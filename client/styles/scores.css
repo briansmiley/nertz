@@ -411,6 +411,7 @@
   .pad.results > .go {
     grid-area: 1 / 3;
     padding: 0.45rem 1.2rem 0.55rem;
+    font-size: 1rem;
   }
 
   .pad.results > .tools {
@@ -456,8 +457,7 @@
   }
 
   .pad.results > .go {
-    padding-inline: 0.6rem;
-    font-size: 1.6rem;
+    padding-inline: 0.8rem;
   }
 
   .pad.results > .tools {
