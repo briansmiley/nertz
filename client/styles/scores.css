@@ -483,3 +483,14 @@
     text-align: left;
   }
 }
+
+/* The round's heading (the fourth: Player, Played, Nertz, Round) stands over its figures, as clear of the rule before the totals as they are, so the arrow beside
+   it when it is sorted by sits in that space and not on the rule. (Last, to outdo the narrow sheet's closer headings.) */
+.scores thead tr:first-child th:nth-child(4) {
+  padding-right: 1.3rem;
+}
+
+/* A bot's name whoever deals may write over: its dashed line close under the name, clear of the pad's ruling. */
+.scores input.botname {
+  line-height: 1.1;
+}
