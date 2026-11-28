@@ -21,7 +21,7 @@ import { feedbackHandler, type FeedbackOptions } from './feedback';
 import { perfLogHandler } from './perflog';
 import { PERF_LOGS_PATH } from '../shared/perf';
 import { guard } from './guard';
-import { Room, type Conn, type Kept, type RoomOptions } from './room';
+import { KEPT, Room, type Conn, type Kept, type RoomOptions } from './room';
 import { seatAt, type Tables } from './seat';
 
 const ROOM_TTL_MS = 10 * 60_000; // a room with no connections lives this long
@@ -219,9 +219,11 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (path === '/healthz') {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        // `games`: tables someone is at that have dealt (in a round or between rounds). A deploy to main waits for none.
+        // `games`: tables someone is at that have dealt (in a round or between rounds). `kept`: the shape this server keeps
+        // its tables in (`KEPT`). A deploy to main whose `KEPT` is not this one cannot bring the tables back, so it waits
+        // for no game on (.github/workflows/deploy.yml).
         const games = [...rooms.values()].filter((room) => room.connected > 0 && room.phase !== 'lobby').length;
-        res.end(JSON.stringify({ ok: true, rooms: rooms.size, connections: wss.clients.size, games }));
+        res.end(JSON.stringify({ ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT }));
       } else if (path === '/tables') {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
