@@ -1,6 +1,7 @@
 # Push to `staging` -> https://nertz-staging.fly.dev ; push to `main` -> https://nertz.fly.dev .
 # Both run the checks first, then deploy at once: open tables are kept on the volume and come back paused (SMI-189),
-# so a deploy no longer waits for the games to end.
+# so a deploy no longer waits for the games to end. Except on main when what a table keeps has changed (`KEPT`, against
+# the one the live server says on /healthz): the new server could not bring those tables back, so it waits for none (SMI-385).
 name: Deploy
 
 on:
@@ -41,4 +42,22 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master as of 2026-11-21
       - name: Build the image
         run: flyctl deploy --app "$APP" --remote-only --build-only --push --image-label "$GITHUB_SHA"
+      - name: Wait for no game on, if the tables could not come back
+        if: github.ref_name == 'main'
+        run: |
+          # The shape this build keeps tables in, and the live server's. The same: deploy at once. Not, or not said (a
+          # server from before /healthz said it): asked every 30 seconds for up to 90 minutes until no game is on (a table
+          # someone is at that has dealt; a lobby doesn't count).
+          new=$(grep -oP '^export const KEPT = \K[0-9]+' server/room.ts)
+          live=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz" | jq -r '.kept // "none"' || echo unknown)
+          if [ -n "$new" ] && [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new): deploying at once."; exit 0; fi
+          echo "KEPT goes from $live to $new: the open tables would not come back. Waiting for no game on."
+          for i in $(seq 1 180); do
+            n=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz" | jq -r '.games // .connections' || echo unknown)
+            if [ "$n" = "0" ]; then echo "No game on: deploying."; exit 0; fi
+            echo "$n game(s) on; waiting."
+            sleep 30
+          done
+          echo "Still in use after 90 minutes. Re-run this job when the tables are empty."
+          exit 1
       - run: flyctl deploy --app "$APP" --ha=false --image "registry.fly.io/$APP:$GITHUB_SHA"
