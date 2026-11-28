@@ -496,3 +496,20 @@
 .scores input.botname {
   line-height: 1.1;
 }
+
+/* The headings over the figures in one line: the two cards, the stamped N and the words on the same baseline and of
+   about one height (the cards smaller, the N a little larger than the words), the sorted one's underline close under it. */
+.scores thead .played {
+  width: 1.4em;
+  height: 1.4em;
+  vertical-align: -0.3em;
+}
+
+.scores thead .called {
+  font-size: 1.2em;
+  vertical-align: -0.05em;
+}
+
+.scores th[aria-sort] .sort {
+  text-underline-offset: 0.12em;
+}
