@@ -1127,18 +1127,19 @@ function Results({ room }: { room: RoomView }) {
           <tbody>
             {rows.map((s) => {
               const p = of(s);
-              /** No longer at the table: they stood up since (watching, or waiting for a seat again), or left. Their line is the round's, faint, the chip an outline: the colour is not theirs any more. */
+              /** No longer at the table: they stood up since (watching, or waiting for a seat again), or left. Their line is the round's, faint, and their name not in the colour they played in: it is not theirs any more; the name says why. */
               const up = !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
               return (
               <tr key={s.seat} className={`${s.id === room.me ? 'you' : ''}${up ? ' up' : ''}`}>
                 <th scope="row">
                   <span className="who">
-                  <i className="chip" style={up ? { borderColor: backColour(s.seat) } : { background: backColour(s.seat) }} data-tip={up ?? undefined} />
+                  {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                   <Name host={p?.isHost} className="nm">
-                    {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
+                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up ?? undefined}>
+                      {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
+                    </span>
                   </Name>
                   {p?.handle && <Follow handle={p.handle} name={p.name} small />}
-                  {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                   {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
                   </span>
                 </th>
@@ -1166,12 +1167,13 @@ function Results({ room }: { room: RoomView }) {
                 <tr key={`new${p.id}`} className={`joining${p.id === room.me ? ' you' : ''}`}>
                   <th scope="row">
                     <span className="who">
-                    <i className="chip" style={{ background: backColour(p.seat) }} />
+                    {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                     <Name host={p.isHost} className="nm">
-                      <Named who={p}>{p.name}</Named>
+                      <span style={{ color: backColour(p.seat) }}>
+                        <Named who={p}>{p.name}</Named>
+                      </span>
                     </Name>
                     {p.handle && <Follow handle={p.handle} name={p.name} small />}
-                    {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                     {me?.isHost && p.id !== room.me && <Unseat who={p} />}
                     </span>
                   </th>

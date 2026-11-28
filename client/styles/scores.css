@@ -219,7 +219,7 @@
 }
 
 /* A line of someone no longer at the table (they stood up since the round, or left): the whole of it faint, the name
-   slanted like the note of someone coming in, the chip only the outline of the colour they played it in. */
+   slanted like the note of someone coming in, not in the colour they played in. */
 .scores tr.up th,
 .scores tr.up td {
   color: var(--ink-soft);
@@ -269,19 +269,12 @@
 
 /* The names' column is what is left once the figures have their width: it asks for none of its own (max-width 0), so
    the sheet is never wider than the screen, and takes all the room there is (width 100%). A name that does not fit
-   gives way. */
+   gives way (in .who, whose name clips itself, so what stands in the margin is not cut). */
 .scores tbody th {
   font-weight: 600;
   font-size: 1.05rem;
   width: 100%;
   max-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.scores tbody th .chip {
-  margin-right: 0.5rem;
-  border-color: var(--ink);
 }
 
 .scores td {
@@ -317,8 +310,8 @@
   background: rgba(242, 179, 32, 0.3);
 }
 
-/* (Your line's colour reaches a little to the left of your chip, so the chip is not at its very edge; the names stay in
-   line with everyone else's.) */
+/* (Your line's colour reaches a little to the left of your name, so the stand-up eye in the margin is not cut off by it;
+   the names stay in line with everyone else's.) */
 .scores tr.you th:first-child {
   box-shadow: -0.4rem 0 rgba(242, 179, 32, 0.3);
 }
@@ -367,11 +360,24 @@
   }
 }
 
-/* A line of the score sheet: chip, name, the host's mark, the eye, the ×. In a narrow window the name is what gives way. */
+/* A line of the score sheet: (the eye, in the margin,) name, the host's mark, the ×. In a narrow window the name is what gives way. */
 .scores .who {
   display: flex;
   align-items: center;
   min-width: 0;
+  position: relative;
+}
+
+/* The stand-up eye stands in the margin to the name's left, so the names are in line whether or not a line has it. */
+.scores .who > .pop-at {
+  position: absolute;
+  right: 100%;
+  display: grid;
+}
+
+.scores .who .standup {
+  margin: 0;
+  padding: 0 0.1rem;
 }
 
 .scores .who .nm {
@@ -386,8 +392,7 @@
   max-width: 100%;
 }
 
-.scores .who .unseat,
-.scores .who .chip {
+.scores .who .unseat {
   flex: none;
 }
 
