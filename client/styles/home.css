@@ -273,6 +273,12 @@
 .spread .turn {
   position: absolute;
   inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* Its underside: the back it will land as. */
+.spread .turn > .under {
+  transform: rotateY(180deg);
 }
 
 .spread .mini:has(.turn) {
