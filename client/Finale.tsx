@@ -706,6 +706,11 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
   return { cards: [...resting, ...wash], landed };
 }
 
+/** Whether anything in frame `b` has moved since frame `a` (or come, or gone). */
+export function moved(a: readonly Stamp[], b: readonly Stamp[]): boolean {
+  return a.length !== b.length || b.some((s, i) => s.some((v, j) => v !== a[i]![j]));
+}
+
 /** Draws them, in that order. */
 function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<number, HTMLCanvasElement>, dpr: number, cards: readonly Stamp[]): void {
   const { w, h } = plan;
@@ -794,23 +799,28 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
     let shown = '';
     let last = 0;
     let late = 0;
+    let slow = false;
+    let before: Stamp[] = [];
     /** The screen's own frame: the shortest gap between two frames so far. A phone saving power gives 30 a second, and keeps to it. */
     let beat = Infinity;
     const frame = (now: number) => {
       const t = instant ? end : now - began.current;
       // Measured, not guessed: if this machine keeps missing frames at full resolution (a high-density screen
-      // without a GPU), draw the moving cards at 1x. Nobody can tell while they move, and the piles they come
-      // to rest in are redrawn sharp below. Missing means losing a whole frame of the screen's own, five times in a
-      // row: a slow screen is not a slow machine, and one slow commit is not either.
+      // without a GPU), the canvas is drawn at 1x while anything on it moves. Nobody can tell while the cards move;
+      // the moment none does (the wash lying still while the tray's piles come out, or the piles all sorted), it is
+      // drawn sharp again. Missing means losing a whole frame of the screen's own, five times in a row: a slow screen
+      // is not a slow machine, and one slow commit is not either.
       if (last) {
         const gap = now - last;
         beat = Math.min(beat, gap);
         late = gap > Math.max(24, beat * 2) ? late + 1 : 0;
-        if (scale > 1 && late >= 5) setup(1);
+        slow ||= late >= 5;
       }
       last = now;
-      if (t >= end && scale < full) setup(full);
       const { cards, landed: counts } = frameAt(plan, stage, t, trayFrom.current, turn);
+      const k = slow && t < end && moved(before, cards) ? 1 : full;
+      if (k !== scale) setup(k);
+      before = cards;
       paint(c, plan, sprites, scale, cards);
       if (counts.join() !== shown) {
         shown = counts.join();

@@ -4,7 +4,7 @@ import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, type Spot } from '../shared/table';
 import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
-import { blockParts, frameAt, LABEL, planFinale, restAt, stampAt, TILT, TIMING, trayAt } from './Finale';
+import { blockParts, frameAt, LABEL, moved, planFinale, restAt, stampAt, TILT, TIMING, trayAt } from './Finale';
 import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
@@ -682,6 +682,19 @@ describe('table layout', () => {
       expect(taken('out', 'wash', trayAt)).toBe(13 * n);
       expect(taken('out', 'wash', trayAt - 12)).toBe(13 * n);
     }
+  });
+
+  it("tells when nothing on the wash moves (so a slow machine draws it sharp): it lies still while the tray's piles come out", () => {
+    const game = played(inPlay(seats(4), lcg(11)));
+    const at = (stage: Stage, t: number) => frameAt(planFinale(computeLayout(1280, 800, game, 0, stage), game), stage, t, trayAt).cards;
+    const movesAt = (stage: Stage, t: number) => moved(at(stage, t), at(stage, t + 16));
+    expect(movesAt('spread', 100)).toBe(true);
+    expect(movesAt('out', TIMING.spread + 100)).toBe(false);
+    expect(movesAt('out', trayAt - 30)).toBe(false);
+    expect(movesAt('wash', trayAt + 100)).toBe(true);
+    expect(movesAt('sheet', 60000)).toBe(false);
+    // A card come onto it, or gone, is a change too.
+    expect(moved(at('out', trayAt - 30), at('wash', trayAt - 30))).toBe(true);
   });
 
   it('gathers each pile out in front of its player, on the felt and clear of the wash, with a label that touches nothing else: 2 to 6 players, every chair', () => {

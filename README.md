@@ -873,7 +873,8 @@ would still need one of the options above, and serving both from one origin is s
 - **The wash is a canvas.** At the end of a round up to ~300 card backs move at once, so they are drawn on one canvas
   rather than as elements. Measured in Chromium with 6 players and 222 cards in the middle: a steady 60 frames a second at
   1x and 2x pixel density with a GPU, and at 1x without one. Without a GPU at 2x it misses frames, notices (five late
-  frames), and draws the moving cards at 1x until they come to rest.
+  frames), and draws the wash at 1x while cards on it move, and sharp again whenever none does (the wash lying still
+  while the tray's piles come out, the piles sorted).
 - **The deal** is drawn from where each stock lies, and only the cards that leave it move (23 per player, 20 under the
   small-table rule); the rest stay: they are the stock. Resizing the window during the deal moves each deck, and the cards already out, to the new layout
   and the deal carries on. In a background tab the browser slows timers, so cards can leave the deck late there. The
