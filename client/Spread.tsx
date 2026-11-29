@@ -21,6 +21,11 @@ const DOUBLE = 350;
 /** How long a wave runs, from the first card's start to the last one's landing (ms). */
 const WAVE = (CARDS - 1) * STAGGER + 2 * HALF * 1000;
 
+/** The two halves' pacing, so that the card's width as seen (the cosine of its angle) narrows to nothing and widens again at
+ *  an even rate: an angle eased in and out narrows slowly, then snaps through edge-on in a few frames. */
+const toEdge = (p: number) => Math.acos(1 - p) / (Math.PI / 2);
+const fromEdge = (p: number) => 1 - Math.acos(p) / (Math.PI / 2);
+
 /** Once the picture of `back` is in (or has failed, or taken too long), so that a card turned over never lands blank. Called
  *  a turn ahead too, to send for it early: by the press the browser has it (or is already fetching it). */
 function loaded(back: Back): Promise<unknown> {
@@ -60,8 +65,8 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
       await loaded(next);
       deal(still ? 0 : half - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
       await Promise.all([
-        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : half, ease: 'easeIn' }),
-        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : half, delay: still ? 0 : half, ease: 'easeOut' }),
+        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : half, ease: toEdge }),
+        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : half, delay: still ? 0 : half, ease: fromEdge }),
       ]);
     } catch {
       // (a turn cut short, e.g. the page left mid-turn: the card still lands as its new back)
