@@ -743,8 +743,10 @@ is a few kilobytes and a busy table is a few messages a second.
   `nertz-staging`. The `Dockerfile` and `fly.toml` are their whole configuration: port 8080, health check on `/healthz`,
   connection-based concurrency.
 - `.github/workflows/deploy.yml` deploys them: a push to `staging` runs the checks and deploys staging; a push to `main`
-  runs the checks and deploys prod, games or not (they come back paused, below), unless what a table keeps has changed (`KEPT`, against the `kept` the live server gives on `/healthz`): then it waits up to 90 minutes for no game on (even where those tables can be upgraded, below). Exactly one machine each
-  (`--ha=false`): two would split tables across processes.
+  runs the checks and deploys prod, games or not (they come back paused, below), unless what a table keeps has changed
+  (`KEPT`, against the `kept` the live server gives on `/healthz`): then it waits up to 90 minutes for no game on (even
+  where those tables can be upgraded, below). Exactly one machine each (`--ha=false`): two would split tables across
+  processes.
 - An idle machine is suspended, memory kept (`auto_stop_machines = "suspend"`), and resumed on the next request. Fly only
   suspends a machine with no open connections, and every player at a table holds a websocket, so a game in progress keeps
   it up.
@@ -754,11 +756,11 @@ is a few kilobytes and a busy table is a few messages a second.
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" and keep trying; the next
   server brings the tables back with everyone away, and each window sits back down by its token, signed in or not, at
   a round still paused: anyone in it unpauses. A table with a round on is also written every 30 seconds if it has
-  changed, so a crash costs at most that much of the round. A table nobody comes back to is forgotten as ever. A change to what a table keeps puts `KEPT` (in `server/room.ts`)
-  up by one and adds to `UPGRADES` how a table of the last version becomes one of this, where it can: a table kept by a
-  server from before is brought back upgraded, and one that cannot be is not brought back. The same change deletes every
-  upgrade from a version older than production's (the `kept` on its `/healthz`). With no
-  database (no `DATA_DIR`), every table and score is gone, as before.
+  changed, so a crash costs at most that much of the round. A table nobody comes back to is forgotten as ever. A change
+  to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
+  version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
+  that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the
+  `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
 - Outgrowing one machine (unlikely) means routing by table code, for example with Fly's `fly-replay` header, so that a table
   always lands on the machine that owns it.
 

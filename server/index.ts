@@ -204,7 +204,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     : undefined;
   const tableOptions: RoomOptions = { hearMs, deal: options.deal, record };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
-  // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade from it) is kept no longer.
+  // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
+  // from it) is kept no longer.
   for (const { code, kept: was } of (db?.prepare('select code, kept from room').all() ?? []) as { code: string; kept: string }[]) {
     const room = await attempt(`table ${code} could not be brought back`, () => Room.restored(JSON.parse(was) as Kept, tableOptions));
     if (!room) {

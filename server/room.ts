@@ -168,12 +168,12 @@ export const KEPT = 5;
 export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e' };
 
 /**
- * How a `Kept` of each version before `KEPT` becomes one of the next (`v` up by one), on the JSON as it was written:
- * `Room.restored` takes one up step by step to `KEPT`. A version with none here is not brought back.
+ * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
+ * takes one up step by step to `KEPT`, and puts its `v` up with each. A version with none here is not brought back.
  */
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   // Each player keeps where their chat begins (SMI-378). Before, everyone at the table was shown all of it: so they still are.
-  4: (kept) => ({ ...kept, v: 5, players: kept.players.map((p) => ({ ...p, chatFrom: 0 })) }),
+  4: (kept) => ({ ...kept, players: kept.players.map((p) => ({ ...p, chatFrom: 0 })) }),
 };
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
@@ -583,7 +583,7 @@ export class Room {
    * One kept by a server from before is upgraded first (`UPGRADES`); null for one that cannot be (`KEPT`).
    */
   static restored(kept: Kept, options: RoomOptions = {}): Room | null {
-    for (let up = UPGRADES[kept.v]; up; up = UPGRADES[kept.v]) kept = up(kept);
+    for (let up = UPGRADES[kept.v]; up; up = UPGRADES[kept.v]) kept = { ...up(kept), v: kept.v + 1 };
     if (kept.v !== KEPT) return null;
     const room = new Room(kept.code, options);
     room.phase = kept.phase;

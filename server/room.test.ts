@@ -2755,7 +2755,7 @@ describe('a table kept over a restart of the server', () => {
       .update([...paths(wire(room.kept()), '', new Set())].sort().join('\n'))
       .digest('hex')
       .slice(0, 12);
-    expect(shape, `what a table keeps has changed: put KEPT up to ${KEPT + 1} and add ${KEPT + 1}: '${shape}' to KEPT_SHAPES (server/room.ts)`).toBe(KEPT_SHAPES[KEPT]);
+    expect(shape, `what a table keeps has changed: put KEPT up to ${KEPT + 1}, add ${KEPT + 1}: '${shape}' to KEPT_SHAPES, and add to UPGRADES how a table of version ${KEPT} becomes one, where it can (server/room.ts)`).toBe(KEPT_SHAPES[KEPT]);
     room.close();
   });
 
