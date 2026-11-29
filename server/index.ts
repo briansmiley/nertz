@@ -204,7 +204,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     : undefined;
   const tableOptions: RoomOptions = { hearMs, deal: options.deal, record };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
-  // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise) is kept no longer.
+  // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
+  // from it) is kept no longer.
   for (const { code, kept: was } of (db?.prepare('select code, kept from room').all() ?? []) as { code: string; kept: string }[]) {
     const room = await attempt(`table ${code} could not be brought back`, () => Room.restored(JSON.parse(was) as Kept, tableOptions));
     if (!room) {
@@ -220,8 +221,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       if (path === '/healthz') {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         // `games`: tables someone is at that have dealt (in a round or between rounds). `kept`: the shape this server keeps
-        // its tables in (`KEPT`). A deploy to main whose `KEPT` is not this one cannot bring the tables back, so it waits
-        // for no game on (.github/workflows/deploy.yml).
+        // its tables in (`KEPT`). A deploy to main whose `KEPT` is not this one waits for no game on
+        // (.github/workflows/deploy.yml).
         const games = [...rooms.values()].filter((room) => room.connected > 0 && room.phase !== 'lobby').length;
         res.end(JSON.stringify({ ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT }));
       } else if (path === '/tables') {
