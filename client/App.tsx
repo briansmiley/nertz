@@ -780,8 +780,8 @@ function Lobby({ room }: { room: RoomView }) {
         <Sitters room={room} />
         <TableRules room={room} />
         {me?.isHost ? (
-          <button className="go" disabled={!ready} onClick={start}>
-            {ready ? 'Deal the first round' : <Short />}
+          <button className="go" disabled={!ready} onClick={start} aria-label={ready ? 'Deal the first round' : undefined}>
+            {ready ? <><span className="full">Deal the first round</span><span className="brief">Deal</span></> : <Short />}
           </button>
         ) : (
           <p className="wait">Waiting for {host?.name ?? 'the host'} to deal.</p>

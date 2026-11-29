@@ -433,6 +433,11 @@ button.code.copy small {
   line-height: 1.38rem;
 }
 
+/* (Its short label is for the band a phone on its side has it in.) */
+.pad.lobby .brief {
+  display: none;
+}
+
 /* Under the title, you: your colour, your backs and your name, the name over a small line (you, and the eye). */
 .top {
   display: flex;
@@ -502,8 +507,7 @@ button.code.copy small {
 }
 
 /* A phone on its side: the head in one band, so the seats have the height. The table's code, you beside it, then the
-   tools, then the button that closes it (Deal the first round, or Done on the sheet over the felt), which would be
-   under the fold at the foot. */
+   tools; on the sheet over the felt, Done after them (it would be under the fold at the foot). */
 @media (orientation: landscape) and (max-height: 499px) {
   .pad.lobby {
     width: min(100%, 48rem);
@@ -550,25 +554,46 @@ button.code.copy small {
     align-self: end;
   }
 
-  .pad.lobby {
+  .over > .pad.lobby {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+
+  .over > .pad.lobby > .go {
+    grid-area: 1 / 4;
+    padding: 0.45rem 1.2rem 0.55rem;
+  }
+
+  .solo.over.lobby {
+    padding: 0.6rem;
+  }
+}
+
+/* From the width where that band has room for it beside your colour and your name, the lobby's button is in it as Done
+   is (at the foot it is under the fold), and short: Deal. Narrower, it stays at the foot. */
+@media (orientation: landscape) and (max-height: 499px) and (min-width: 730px) {
+  /* (Only on a sheet that has the button: an empty column would still take its gap from the tools.) */
+  .pad.lobby:has(> .go) {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
   .pad.lobby > .go {
     grid-area: 1 / 4;
-    white-space: nowrap;
-    font-size: 0.95rem;
-    line-height: 1.2rem;
-    padding: 0.4rem 0.9rem 0.5rem;
+    padding: 0.45rem 1.2rem 0.55rem;
   }
 
-  /* Its waiting line is longer than the label, and would push you out of the band: it takes two lines. */
+  .pad.lobby > .go .full {
+    display: none;
+  }
+
+  .pad.lobby > .go .brief {
+    display: inline;
+  }
+
+  /* Its waiting line has no short form: small and on two lines, it leaves your name its room. */
   .pad.lobby > .go:disabled {
-    max-width: 9.5rem;
-    white-space: normal;
-  }
-
-  .solo.over.lobby {
-    padding: 0.6rem;
+    max-width: 7.4rem;
+    padding-inline: 0.6rem;
+    font-size: 0.75rem;
+    line-height: 1.1rem;
   }
 }
