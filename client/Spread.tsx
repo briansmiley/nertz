@@ -32,14 +32,14 @@ function loaded(back: Back): Promise<unknown> {
 }
 
 /** One back of the hand: what it shows, and its turn over when pressed or when a wave reaches it. A press while it turns is
- *  let go. Both sides are drawn all along, the next back already on the underside (and so painted before the turn starts):
- *  the turn is one sweep through edge-on with nothing put in mid-turn, which a phone would stall on, a frame or more. */
+ *  let go. Two flat cards, one over the other: the one showing, and the back it will land as, drawn and painted beforehand
+ *  but standing edge-on, so unseen. A turn takes the first to edge-on and brings the second down from it: nothing is
+ *  painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back, edge-on. */
 function Card({ seat, wave }: { seat: number; wave: number }) {
-  // Side 0 faces up at 0deg, side 1 at 180deg; the one down holds the back drawn a turn ahead.
   const [sides, setSides] = useState<[Back, Back]>(['plain', 'plain']);
   const [scope, animate] = useAnimate<HTMLSpanElement>();
   const turning = useRef(false);
-  const up = useRef(0);
+  const up = useRef(0); // which of the two is showing
   const latestSides = useRef(sides);
   latestSides.current = sides;
   useEffect(() => {
@@ -49,23 +49,26 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
   }, []);
 
   const turn = async () => {
-    if (turning.current) return;
+    if (turning.current || !scope.current) return;
     turning.current = true;
     const from = up.current;
     const next = latestSides.current[1 - from]!;
+    const [away, toward] = [scope.current.children[from]!, scope.current.children[1 - from]!];
     const still = calm(); // reduced motion: the new back, without the turn
     try {
       await loaded(next);
       deal(still ? 0 : HALF - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
-      await animate(scope.current, { rotateY: [from * 180, from * 180 + 180] }, { duration: still ? 0 : 2 * HALF, ease: 'easeInOut' });
+      await Promise.all([
+        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : HALF, ease: 'easeIn' }),
+        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : HALF, delay: still ? 0 : HALF, ease: 'easeOut' }),
+      ]);
     } catch {
       // (a turn cut short, e.g. the page left mid-turn: the card still lands as its new back)
     }
     up.current = 1 - from;
-    if (scope.current) void animate(scope.current, { rotateY: up.current * 180 }, { duration: 0 }); // 360 is 0: no change seen
     const ahead = anotherBack(next);
     void loaded(ahead);
-    setSides((s) => (from === 0 ? [ahead, s[1]] : [s[0], ahead])); // onto the side now down
+    setSides((s) => (from === 0 ? [ahead, s[1]] : [s[0], ahead])); // onto the one now edge-on
     turning.current = false;
   };
 
@@ -77,15 +80,14 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
     return () => clearTimeout(t);
   }, [wave, seat]);
 
-  const side = (i: number) => {
-    const { className, style } = backOf(backColour(seat), sides[i]!, true);
-    return <span className={i ? `${className} under` : className} style={style} />;
-  };
   return (
     <span className="mini" style={{ '--i': seat } as CSSProperties} onClick={turn}>
-      <span ref={scope} className="turn">
-        {side(0)}
-        {side(1)}
+      <span ref={scope} className="turns">
+        {sides.map((back, i) => (
+          <span key={i} className="turn">
+            <span {...backOf(backColour(seat), back, true)} />
+          </span>
+        ))}
       </span>
     </span>
   );
