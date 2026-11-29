@@ -502,7 +502,8 @@ button.code.copy small {
 }
 
 /* A phone on its side: the head in one band, so the seats have the height. The table's code, you beside it, then the
-   tools; on the sheet over the felt, Done after them (it would be under the fold at the foot). */
+   tools, then the button that closes it (Deal the first round, or Done on the sheet over the felt), which would be
+   under the fold at the foot. */
 @media (orientation: landscape) and (max-height: 499px) {
   .pad.lobby {
     width: min(100%, 48rem);
@@ -549,13 +550,22 @@ button.code.copy small {
     align-self: end;
   }
 
-  .over > .pad.lobby {
+  .pad.lobby {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
   }
 
-  .over > .pad.lobby > .go {
+  .pad.lobby > .go {
     grid-area: 1 / 4;
-    padding: 0.45rem 1.2rem 0.55rem;
+    white-space: nowrap;
+    font-size: 0.95rem;
+    line-height: 1.2rem;
+    padding: 0.4rem 0.9rem 0.5rem;
+  }
+
+  /* Its waiting line is longer than the label, and would push you out of the band: it takes two lines. */
+  .pad.lobby > .go:disabled {
+    max-width: 9.5rem;
+    white-space: normal;
   }
 
   .solo.over.lobby {
