@@ -60,13 +60,12 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
     const next = latestSides.current[1 - from]!;
     const [away, toward] = [scope.current.children[from]!, scope.current.children[1 - from]!];
     const still = calm(); // reduced motion: the new back, without the turn
-    const half = HALF * 1.6; // DEBUG (not to merge): every card at the speed of the second in the slow-motion build
     try {
       await loaded(next);
-      deal(still ? 0 : half - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
+      deal(still ? 0 : HALF - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
       await Promise.all([
-        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : half, ease: toEdge }),
-        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : half, delay: still ? 0 : half, ease: fromEdge }),
+        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : HALF, ease: toEdge }),
+        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : HALF, delay: still ? 0 : HALF, ease: fromEdge }),
       ]);
     } catch {
       // (a turn cut short, e.g. the page left mid-turn: the card still lands as its new back)
