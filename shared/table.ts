@@ -133,7 +133,7 @@ export function openPlace(placed: readonly Pt[], n: number): Pt | null {
 
 /** Points of a disc of radius 1 on a fine grid, its middle first and then outwards: where `roomNear` looks. */
 const NEAR: readonly Pt[] = (() => {
-  const k = 10;
+  const k = 20; // a tenth of a card apart, out to the two cards an Ace looks for room within (client/hand.ts)
   const pts: Pt[] = [];
   for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) if (Math.hypot(i, j) <= k) pts.push({ x: i / k, y: j / k });
   return pts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
