@@ -55,7 +55,7 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
     const next = latestSides.current[1 - from]!;
     const [away, toward] = [scope.current.children[from]!, scope.current.children[1 - from]!];
     const still = calm(); // reduced motion: the new back, without the turn
-    const half = HALF * (1 + (3 * seat) / (CARDS - 1)); // DEBUG (not to merge): the first card at full speed, the last at a quarter
+    const half = HALF * 1.6; // DEBUG (not to merge): every card at the speed of the second in the slow-motion build
     try {
       await loaded(next);
       deal(still ? 0 : half - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
