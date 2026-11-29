@@ -686,7 +686,10 @@ describe('table layout', () => {
 
   it("tells when nothing on the wash moves (so a slow machine draws it sharp): it lies still while the tray's piles come out", () => {
     const game = played(inPlay(seats(4), lcg(11)));
-    const at = (stage: Stage, t: number) => frameAt(planFinale(computeLayout(1280, 800, game, 0, stage), game), stage, t, trayAt).cards;
+    // One plan for each stage, as the canvas has: a card is the same card from frame to frame.
+    const plans = new Map<Stage, ReturnType<typeof planFinale>>();
+    const plan = (stage: Stage) => plans.get(stage) ?? plans.set(stage, planFinale(computeLayout(1280, 800, game, 0, stage), game)).get(stage)!;
+    const at = (stage: Stage, t: number) => frameAt(plan(stage), stage, t, trayAt).cards;
     const movesAt = (stage: Stage, t: number) => moved(at(stage, t), at(stage, t + 16));
     expect(movesAt('spread', 100)).toBe(true);
     expect(movesAt('out', TIMING.spread + 100)).toBe(false);
