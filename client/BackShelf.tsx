@@ -188,22 +188,25 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
   const fanOf = (group: (typeof groups)[number]): Back[] => group.backs.slice(0, FAN);
   const dealt = useRef<HTMLDivElement>(null);
   const shelf = useRef<HTMLDivElement>(null);
-  /** While the cards dealt out are being gathered back into their pile (a press meanwhile does nothing). */
-  const gathering = useRef(false);
+  /** While the cards dealt out are being gathered back into their pile: what to do once they are (the latest press meanwhile's, in place of the one that began it). */
+  const gathering = useRef<(() => void) | null>(null);
   /** The deal of the spread shown, if it was dealt: its pile's fan as it was (top card first), each card's way out, and how to stop what is still to come of it (its start, its sounds). */
   const dealing = useRef<{ fanned: Back[]; runs: Animation[]; stop: () => void } | null>(null);
   /**
    * The cards dealt out go back into their pile (any still on their way first put down): each the way it came, backwards
    * and quickly, so that the few its fan is shown by end up where they lie in it, and the rest past its end, unseen.
    * Then `then`, which puts the pile back (and deals another, if one was pressed): its own fan is there at once, in
-   * their place.
+   * their place. A pile pressed while they go back is the one dealt once they are: its `then` in place of this one.
    */
   function gather(then: () => void) {
+    if (gathering.current) {
+      gathering.current = then;
+      return;
+    }
     const spread = dealt.current;
     const pile = shelf.current?.querySelector<HTMLElement>('.pile.open');
-    if (gathering.current) return;
     if (!spread || !pile || !shown || calm()) return then();
-    gathering.current = true;
+    gathering.current = then;
     const lays = [...spread.children] as HTMLElement[];
     const minis = [...pile.querySelectorAll<HTMLElement>('.stack .mini')];
     for (const mini of minis) mini.style.transition = 'none';
@@ -245,12 +248,13 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     });
     Promise.all(runs.map((run) => run.finished)).then(
       () => {
-        gathering.current = false;
-        flushSync(then); // (the pile's fan in the same frame as the cards that came back to it go)
+        const next = gathering.current!;
+        gathering.current = null;
+        flushSync(next); // (the pile's fan in the same frame as the cards that came back to it go)
         requestAnimationFrame(() => requestAnimationFrame(() => minis.forEach((mini) => (mini.style.transition = ''))));
       },
       () => {
-        gathering.current = false;
+        gathering.current = null;
         minis.forEach((mini) => (mini.style.transition = ''));
       },
     );
