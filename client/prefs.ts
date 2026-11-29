@@ -12,6 +12,12 @@ export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/p
 export const FACES = ['owner', 'mine', 'big'] as const;
 export type Faces = (typeof FACES)[number];
 
+/** The columns of the score sheet, each of which its lines can be sorted by: `calls` and `total` are the two kept across rounds. */
+export const COLUMNS = ['name', 'played', 'nertz', 'round', 'calls', 'total', 'average'] as const;
+export type Column = (typeof COLUMNS)[number];
+/** What the score sheet is sorted by: a column, its best first, or (`reversed`) the other way round. */
+export type Sort = { by: Column; reversed: boolean };
+
 export interface Prefs {
   /** The game's sounds off. Voice chat is not muted by it: only by its own level, or by `levels.master`. */
   muted: boolean;
@@ -50,6 +56,8 @@ export interface Prefs {
    * or from one kind (the name of a group in `BACK_GROUPS`). Null: always `back`.
    */
   random: string | null;
+  /** What the score sheet is sorted by, kept from round to round. */
+  sheetSort: Sort;
   /** The key that mutes and unmutes the sound (a KeyboardEvent `code`); null: none. */
   soundKey: string | null;
   /** The key that mutes and unmutes your microphone while you are in voice, likewise. */
@@ -113,7 +121,7 @@ function fromOne(volume?: unknown, others?: unknown): Levels {
   return { master: 1, mine, others: mine * Math.sqrt(unit(others, 0.25)), voice: 1 };
 }
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, calm: null, deck: 'modern', back: 'plain', night: false, faces: 'owner', bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, offline: false, saveStats: true, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, calm: null, deck: 'modern', back: 'plain', night: false, faces: 'owner', bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -163,6 +171,12 @@ function cleanMic(v: unknown): Mic {
   return { level: 2 * unit(typeof m.level === 'number' ? m.level / 2 : null, 0.5), gate: unit(m.gate, 0) };
 }
 
+function cleanSort(v: unknown): Sort {
+  const s = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
+  const by = COLUMNS.find((c) => c === s.by);
+  return by ? { by, reversed: s.reversed === true } : DEFAULT_PREFS.sheetSort;
+}
+
 /** Whatever was stored, made into valid preferences: unknown or damaged fields fall back to the defaults. */
 export function cleanPrefs(raw: unknown): Prefs {
   const v = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
@@ -183,6 +197,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     offline: v.offline === true,
     saveStats: v.saveStats !== false,
     random: isLot(v.random) ? v.random : null,
+    sheetSort: cleanSort(v.sheetSort),
     ...cleanKeys(v),
   };
 }

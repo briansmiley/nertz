@@ -9,7 +9,7 @@ import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isRoomCode, MAX_NAME_LENGTH,
 import type { BotLevel, OpenTables, PlayerView, RoomView, RoundLine, TableSummary } from '../shared/types';
 import { backColour, backOf, BACKS, Face } from './cards/Face';
 import { BackPicker, YourBackPicker, YourBacks } from './BackPicker';
-import { calm, lookOf, usePrefs } from './prefs';
+import { calm, lookOf, setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { Chat, signed } from './Chat';
 import { written } from './Profile';
 import { useDismiss } from './dismiss';
@@ -1022,9 +1022,6 @@ function Snipes({ snipes, top, who }: { snipes: NonNullable<NonNullable<RoomView
   );
 }
 
-/** The columns of the score sheet, each of which its lines can be sorted by: `calls` and `total` are the two kept across rounds. */
-type Column = 'name' | 'played' | 'nertz' | 'round' | 'calls' | 'total' | 'average';
-
 /** Points per round kept; none for a line with no rounds yet, which goes after every other. */
 const average = (l: { total: number; rounds: number }) => (l.rounds > 0 ? l.total / l.rounds : -Infinity);
 
@@ -1039,9 +1036,6 @@ const BEST_FIRST: Record<Column, (a: RoundLine, b: RoundLine) => number> = {
   average: (a, b) => (average(a) === average(b) ? 0 : average(b) - average(a)),
 };
 
-/** What the sheet is sorted by: a column, its best first, or (`reversed`) the other way round. */
-type Sort = { by: Column; reversed: boolean };
-
 /** The sheet's lines in that order. A tie goes by the round's points, then the total. */
 export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort): RoundLine[] =>
   [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
@@ -1050,8 +1044,8 @@ function Results({ room }: { room: RoomView }) {
   const round = room.lastRound;
   const me = room.players.find((p) => p.id === room.me);
   const host = room.players.find((p) => p.isHost);
-  /** What this viewer has the sheet sorted by: the round's points, the best first, until they press another heading (or the same one again, which turns it over). */
-  const [sort, setSort] = useState<Sort>({ by: 'round', reversed: false });
+  /** What this viewer has the sheet sorted by: the round's points, the best first, until they press another heading (or the same one again, which turns it over). Kept in their preferences, so each round's sheet comes up so. */
+  const { sheetSort: sort } = usePrefs();
   // The sheet goes by the round's own lines (name and total included), so it stays right when someone has left since.
   const rows = sheetOrder((round?.scores ?? []).filter((s) => !s.gone), sort);
   /** A column's heading, which sorts the sheet by it. (Where it is drawn, or cut short, `tip` is the word for it.) */
@@ -1060,7 +1054,7 @@ function Results({ room }: { room: RoomView }) {
     const up = (by === 'name') !== sort.reversed;
     return (
       <th scope="col" {...span} aria-sort={sort.by === by ? (up ? 'ascending' : 'descending') : undefined}>
-        <button type="button" className="sort" aria-label={tip} data-tip={tip} onClick={() => setSort((was) => ({ by, reversed: was.by === by && !was.reversed }))}>
+        <button type="button" className="sort" aria-label={tip} data-tip={tip} onClick={() => setPrefs({ sheetSort: { by, reversed: sort.by === by && !sort.reversed } })}>
           {label}
         </button>
       </th>

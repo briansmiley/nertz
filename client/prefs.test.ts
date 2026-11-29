@@ -12,6 +12,15 @@ describe('cleanPrefs: Tap to play', () => {
   });
 });
 
+describe('cleanPrefs: the score sheet\'s sort', () => {
+  it('keeps a column and its direction, and falls back to the round\'s points', () => {
+    expect(cleanPrefs(null).sheetSort).toEqual({ by: 'round', reversed: false });
+    expect(cleanPrefs({ sheetSort: { by: 'average', reversed: true } }).sheetSort).toEqual({ by: 'average', reversed: true });
+    expect(cleanPrefs({ sheetSort: { by: 'name' } }).sheetSort).toEqual({ by: 'name', reversed: false });
+    for (const bad of ['name', 3, null, { by: 'nope', reversed: true }]) expect(cleanPrefs({ sheetSort: bad }).sheetSort).toEqual({ by: 'round', reversed: false });
+  });
+});
+
 describe('cleanPrefs: hotkeys', () => {
   it('gives the defaults to prefs stored before there were any (or before the sound key)', () => {
     expect(cleanPrefs(null)).toMatchObject({ soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' });
