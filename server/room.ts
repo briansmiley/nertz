@@ -152,7 +152,13 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
 const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem'];
 
-/** Which `Kept` this server writes and reads. Whatever changes what is in one (a field of the room, of a player, of the engine's `GameState`) puts it up by one: a table kept by a server from before is then not brought back. */
+/**
+ * Which `Kept` this server writes. Whatever changes what is in one (a field of the room, of a player, of the engine's
+ * `GameState`) puts it up by one, and adds to `UPGRADES` how one of the last version becomes one of this, where it can:
+ * a table kept by a server from before is then brought back upgraded, and without one it is not brought back. The same
+ * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
+ * once production writes a version, no table of an older one is left.
+ */
 export const KEPT = 5;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
@@ -160,6 +166,15 @@ export const KEPT = 5;
  * up by one and add the new shape under it. Never change one already here.
  */
 export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e' };
+
+/**
+ * How a `Kept` of each version before `KEPT` becomes one of the next (`v` up by one), on the JSON as it was written:
+ * `Room.restored` takes one up step by step to `KEPT`. A version with none here is not brought back.
+ */
+const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
+  // Each player keeps where their chat begins (SMI-378). Before, everyone at the table was shown all of it: so they still are.
+  4: (kept) => ({ ...kept, v: 5, players: kept.players.map((p) => ({ ...p, chatFrom: 0 })) }),
+};
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
 interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'drags' | 'bot'> {
@@ -565,9 +580,10 @@ export class Room {
   /**
    * The table that was kept, back in a server started anew: everyone where they were and away (each comes back to
    * their place by their token, signed in or not), the bots with nothing in mind, and the round stopped (`halt`).
-   * Null for one kept by a server that kept something else (`KEPT`).
+   * One kept by a server from before is upgraded first (`UPGRADES`); null for one that cannot be (`KEPT`).
    */
   static restored(kept: Kept, options: RoomOptions = {}): Room | null {
+    for (let up = UPGRADES[kept.v]; up; up = UPGRADES[kept.v]) kept = up(kept);
     if (kept.v !== KEPT) return null;
     const room = new Room(kept.code, options);
     room.phase = kept.phase;

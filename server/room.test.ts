@@ -2777,6 +2777,31 @@ describe('a table kept over a restart of the server', () => {
     room.close();
   });
 
+  it('kept by a server of version 4 (before each player kept where their chat begins), it comes back upgraded: paused, with its players and all of its chat', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    room.handle(a, { t: 'chat', text: 'hello' });
+    room.join(new FakeConn(), 'Cy', 'tok-cccc'); // (after it was said: the chat of version 4 showed it them all the same)
+    startRound(room, a);
+    room.flush();
+    const now = wire(room.kept());
+    const four = { ...now, v: 4, players: now.players.map(({ chatFrom: _, ...p }) => p) };
+    room.close();
+
+    const back = Room.restored(four, { rng: seeded(2), schedule: () => {} })!;
+    expect(back).toMatchObject({ code: room.code, phase: 'playing', round: 1 });
+    expect(back.kept().v).toBe(KEPT);
+    const [b2, c2] = [new FakeConn(), new FakeConn()];
+    back.join(b2, 'P1', 'tok-0001');
+    back.join(c2, 'Cy', 'tok-cccc');
+    back.flush();
+    expect(b2.room).toMatchObject({ me: b.room.me, seat: 1, phase: 'playing', paused: { by: 'update', done: true } });
+    expect(b2.room.players.map((p) => p.name)).toEqual(b.room.players.map((p) => p.name));
+    for (const conn of [b2, c2]) expect(conn.of('chat').find((m) => m.history)!.lines).toContainEqual(expect.objectContaining({ k: 'said', text: 'hello' }));
+    back.close();
+  });
+
   describe('by the server, in its database', () => {
     let dir: string;
     let server: NertzServer;
