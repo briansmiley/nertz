@@ -1948,6 +1948,8 @@ export const BACK_ART: Record<Exclude<Back, 'plain'>, BackArt> = {
   damask: file(1.3),
   seraph: file(1.25),
   ophan: file(1.25),
+  flaming: file(1.25),
+  shatter: file(1.4),
   rosette: file(1.8),
   check: file(2.2),
   stars: file(2.4),

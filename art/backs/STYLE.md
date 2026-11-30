@@ -166,6 +166,25 @@ owner's ChatGPT subscription instead of the API, after about twenty drafts:
 - The original is in `~/nertz-art/backs/ophan-original.png`. No API spend for the chosen image; the API comparison
   cost $0.12.
 
+## Flaming and Shatter
+
+Both (Celestial, 30 Nov 2026) were made through the Codex CLI with `seraph`, `ophan` and `phoenix` (flattened onto navy)
+as style references, and the same style block as Ophan's remix: "Match the detail level and rendering of our existing
+card backs… bold white shapes on flat deep navy, with a moderate amount of carved woodcut / dry-brush texture… NOT
+cartoonish… Faces, if any, are stern stylised woodcut faces, never cute."
+
+- **`flaming`**: the flaming sword at the gate of Eden (Genesis 3:24): "a tall flaming sword standing point-down in the
+  centre of the card, its blade a column of fire that turns and spirals; two great wings rising behind it." First draft,
+  used as it came. In the text the sword stands beside the cherubim, not in their hands; the wings stand for them.
+  Drafted in the same run: a four-faced cherub, a six-winged living creature, Jacob's ladder, the mighty angel of
+  Revelation 10 and seven trumpets (busier, or too close to Seraph and Ophan).
+- **`shatter`**: from the owner's photo of a bullet hole in a window (`~/nertz-art/backs/shatter-photo.jpg`): "Redraw the
+  glass fracture from the photo itself as a card back: the same shape — two upswept wings of fine radiating crack lines,
+  the curved shell of the impact cone beneath… Nothing of the room." Then one edit from that draft alone: remove the
+  round hole in the middle, and make the cracks to the edges "slightly bolder… still sparse — not a dense web." A
+  version as a little angel of glass, with a halo and a web of cracks, was also drafted.
+- Originals are in `~/nertz-art/backs/` (`flaming-original.png`, `shatter-original.png`). No API spend.
+
 ## Making a back from an image
 
 Crop to 5:7, find the background's tone (the commonest dark value) and the white (the 99.5th percentile), stretch
