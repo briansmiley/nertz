@@ -21,6 +21,12 @@ export interface Seen {
 export const KEYBOARD_MIN = 120;
 
 /**
+ * The window's width. iOS shrinks `innerWidth` to what is seen when the page is pinched in, which would move
+ * everything placed from the window's right edge; so, as with the height, the larger of that and the page's own width.
+ */
+export const width = (): number => Math.max(window.innerWidth, document.documentElement.clientWidth);
+
+/**
  * The window's height. A phone's keyboard does not shrink the window, only what is seen of it; but iOS shrinks
  * `innerHeight` with what is seen (for its keyboard, and for a pinch), so the larger of that and the page's own
  * height is taken. (The other way about, `innerHeight` is the larger while a phone's browser has put its bars away.)
@@ -75,12 +81,12 @@ function insets(): Insets {
   }
   const c = getComputedStyle(probe);
   const px = (v: string) => Math.round(parseFloat(v) || 0);
-  const sideways = window.innerWidth > height();
+  const sideways = width() > height();
   return { l: px(c.paddingLeft), r: px(c.paddingRight), b: sideways ? 0 : px(c.paddingBottom) };
 }
 
 /** The window as it is now: a keyboard coming up leaves it as it was, so nothing laid out in it moves for one. */
-const read = (): Viewport => ({ W: window.innerWidth, H: height(), pad: insets() });
+const read = (): Viewport => ({ W: width(), H: height(), pad: insets() });
 const same = (a: Viewport, b: Viewport): boolean => a.W === b.W && a.H === b.H && a.pad.l === b.pad.l && a.pad.r === b.pad.r && a.pad.b === b.pad.b;
 
 /** The window as last looked at: the same object for as long as nothing of it changes. */
