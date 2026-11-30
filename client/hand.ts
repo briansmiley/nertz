@@ -5,8 +5,8 @@
 //
 // Placement is exact. A card lands only if it is put down on one specific pile (the one under the pointer, else the
 // one under the card's centre, else the one that lies mostly under the card) and fits there; nothing is rerouted. Only
-// an Ace let go on the felt where there is no room for a pile right there starts one at the nearest place that has
-// room, if that is no more than a card away.
+// an Ace let go on the felt where there is no room for a pile right there (on top of a pile, or up against one) starts
+// one at the nearest place that has room, if that is no more than two cards away.
 import { canDrop, grab, piled } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
 import { cardSize, offFelt, roomNear, type Pt } from '../shared/table';
@@ -203,10 +203,10 @@ const reachOf = (d: Grip, L: Layout): number => (d.touch && d.held.k === 'card' 
 const pileUnder = <T extends { hit: Rect }>(d: Grip, at: Aim, piles: readonly T[], L: Layout): T | undefined => dropTarget(piles, pointOf(d, at), at.card, reachOf(d, L));
 /**
  * An Ace that is over no pile of yours aims at the felt under `centre`: that very point if a pile may start there,
- * else the nearest point no more than a card's width away that has room. So one let go a little too near a pile (or
- * hanging over the edge) lands just clear of it, and one let go on top of a pile, or in a crowd, does not. `rect` is
- * where it would land. Returned as soon as any of the card is over the felt, whether or not a pile may start there
- * (`ok`), for the outline.
+ * else the nearest point no more than two cards' widths away that has room. So one let go too near a pile, or on top
+ * of one (where a mouse puts it: a finger carries it risen above the pile it is on), or hanging over the edge, lands
+ * just clear of it; only one let go in a crowd does not. `rect` is where it would land. Returned as soon as any of the
+ * card is over the felt, whether or not a pile may start there (`ok`), for the outline.
  */
 function feltUnder(d: Grip, centre: Pt, { game, you, L }: Scene): { to: PileRef; rect: Rect; ok: boolean } | undefined {
   if (d.held.k !== 'card' || !d.held.ace) return undefined;
@@ -215,7 +215,7 @@ function feltUnder(d: Grip, centre: Pt, { game, you, L }: Scene): { to: PileRef;
   if (offFelt(at, n) > cardSize(n).h / 2) return undefined;
   const to: PileRef = { k: 'felt', x: round3(at.x), y: round3(at.y) };
   if (canDrop(game, you, d.held.id, to)) return { to, rect: landingAt(L, centre), ok: true };
-  const near = roomNear(at, piled(game.slots), n, cardSize(n).w);
+  const near = roomNear(at, piled(game.slots), n, 2 * cardSize(n).w);
   if (near && canDrop(game, you, d.held.id, { k: 'felt', ...near })) return { to: { k: 'felt', ...near }, rect: landingAt(L, toScreen(L.felt, near)), ok: true };
   return { to, rect: landingAt(L, centre), ok: false };
 }

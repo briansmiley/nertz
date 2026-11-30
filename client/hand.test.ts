@@ -135,13 +135,26 @@ describe('carrying a card (a mouse)', () => {
     expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: Math.round(to.x * 1000) / 1000, y: Math.round(to.y * 1000) / 1000 })]);
   });
 
-  it('an Ace on top of a pile is shown that no pile may start there, and goes home', () => {
-    const t = seatAt(game());
-    t.down(t.at('0:DA'));
-    t.move(t.slot(0));
-    expect(t.sight?.felt?.ok).toBe(false);
-    t.up(t.slot(0));
-    expect(t.sent).toEqual([hold('0:DA'), release]);
+  it('an Ace let go on top of a pile starts one just clear of it, where its outline showed it would: by mouse and by finger alike', () => {
+    const [{ w }, gap] = [cardSize(2), pileGap(2)];
+    for (const size of [undefined, phone, { W: 844, H: 390, touch: true }, { W: 1636, H: 948, touch: false }]) {
+      const t = seatAt(game(), size);
+      const there = t.game.slots[0]!.at;
+      t.down(t.at('0:DA'));
+      bring(t, t.slot(0)); // the card itself on the pile: where a mouse that points at the pile has it
+      const felt = t.sight?.felt;
+      expect(felt?.ok).toBe(true);
+      t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
+      const sent = t.sent[1];
+      const to = sent?.k === 'move' && sent.to.k === 'felt' ? sent.to : null;
+      if (!to) throw new Error('not started on the felt');
+      expect(t.game.slots.some((p) => p?.cards[0]?.id === '0:DA')).toBe(true); // the engine took it
+      expect(Math.abs(to.x - there.x)).toBeCloseTo(w + gap, 2); // beside it, up against the room it keeps
+      expect(to.y).toBeCloseTo(there.y, 2);
+      const c = toScreen(t.L.felt, to);
+      expect(felt!.rect.x + felt!.rect.w / 2).toBeCloseTo(c.x);
+      expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
+    }
   });
 
   it('an Ace let go a little too near a pile starts one just clear of it, where its outline showed it would', () => {
@@ -167,14 +180,16 @@ describe('carrying a card (a mouse)', () => {
     expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
   });
 
-  it('an Ace let go in a crowd, with no room within a card of it, still goes home', () => {
-    const s = cardSize(2).w + pileGap(2) + 0.01; // a row of piles just clear of each other
-    const crowd = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }], {
-      slots: [{ cards: pile('S1', 1), x: -s, y: 0 }, { cards: pile('H1', 1), x: 0, y: 0 }, { cards: pile('C1', 1), x: s, y: 0 }],
+  it('an Ace let go in a crowd, with no room within two cards of it, still goes home', () => {
+    const { w, h } = cardSize(3);
+    const [sx, sy] = [w + pileGap(3) + 0.01, h + pileGap(3) + 0.01]; // three rows of three piles, just clear of each other
+    const aces = ['S1', 'H1', 'C1', 'D1'].flatMap((a) => [pile(a, 1), pile(a, 2)]).concat([pile('C1', 0)]);
+    const crowd = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }, {}], {
+      slots: aces.map((cards, i) => ({ cards, x: ((i % 3) - 1) * sx, y: (Math.floor(i / 3) - 1) * sy })),
     });
     const t = seatAt(crowd);
     t.down(t.at('0:DA'));
-    bring(t, toScreen(t.L.felt, { x: s / 2, y: 0 }));
+    bring(t, toScreen(t.L.felt, { x: 0, y: 0 }));
     expect(t.sight?.felt?.ok).toBe(false);
     t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
     expect(t.sent).toEqual([hold('0:DA'), release]);

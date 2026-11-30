@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SLOTS_PER_PLAYER } from './protocol';
-import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, TABLE, tiltAt, type Pt } from './table';
+import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, roomNear, TABLE, tiltAt, type Pt } from './table';
 import { lcg } from './testkit';
 
 const COUNTS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -226,6 +226,15 @@ describe('where piles may go', () => {
     for (let at = openPlace(full, n); at; at = openPlace(full, n)) full.push(at);
     expect(openPlace(full, n)).toBeNull();
     expect(roomAt({ x: 0.2, y: 0.2 }, full, n)).toBe(false);
+  });
+
+  it('roomNear finds a gap a little wider than a card between piles, out of two cards it looks within', () => {
+    const n = 2;
+    const placed = [{ x: 0, y: 0 }, { x: 0.91, y: 0 }, { x: -0.91, y: 0 }, { x: -0.42, y: 0.62 }, { x: 0.5, y: 0.62 }];
+    const near = roomNear({ x: 0, y: 0.26 }, placed, n, 2 * cardSize(n).w);
+    expect(near).not.toBeNull();
+    expect(roomAt(near!, placed, n)).toBe(true);
+    expect(near!.y).toBeCloseTo(0.62, 1); // in the gap between the two lower piles
   });
 
   it('a pile started somewhere gets a small tilt that depends only on where', () => {
