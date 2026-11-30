@@ -144,6 +144,28 @@ the card. A small full moon sits above the top wings*. That gave clean but flat 
 - **Check the centre at card size.** A dark hollow reads in the full image and vanishes in a pile.
 - About $0.17 in all (`--issue` was not given; see the usage log for 27 Nov).
 
+## Ophan
+
+`ophan` (in the Celestial group, 30 Nov 2026) is Ezekiel's wheel within a wheel: rings lined with eyes, rising out of a
+whirlwind of fire and cloud (Ezekiel 1:4, 1:18). It was made through the Codex CLI (`codex exec`), which draws on the
+owner's ChatGPT subscription instead of the API, after about twenty drafts:
+
+1. Drafts with the API and Codex gave three kinds of failure: flat cartoon rings with clip-art wings; fine engravings
+   with realistic eyes (lashes, veins, wet glints) that looked made by a machine; and plain flat emblems.
+2. The owner liked two of the engravings (a ring sphere over a whirlwind, and flaming wheels in close-up) but not their
+   detail. They were remixed with `seraph`, `phoenix` and `loong` (each flattened onto navy) as references: "Match the
+   detail level and rendering of our existing card backs… bold white shapes on flat deep navy, with a moderate amount of
+   carved woodcut / dry-brush texture… not fine engraving and not hairline hatching… NOT cartoonish… Eyes are simple
+   and stylised (almond shape, round pupil, at most one small glint), human, never realistic, never reptile-slit."
+3. The same remix through the API (`gpt-image-2.5-sunburst`, medium) fell back to fine engraving and let a gradient into
+   one background; the Codex ones held the deck's level of detail. The ring sphere over clouds was chosen.
+
+- **Ask for the eyes as a motif.** "Almond outline, round pupil" keeps them drawn; any word of realism brings lashes.
+- **Name our own backs as the detail target**, not only the texture: the seraph alone gave texture but not restraint.
+- **Codex CLI:** put the prompt before `-i image …` (the flag swallows what follows), and give it `</dev/null`.
+- The original is in `~/nertz-art/backs/ophan-original.png`. No API spend for the chosen image; the API comparison
+  cost $0.12.
+
 ## Making a back from an image
 
 Crop to 5:7, find the background's tone (the commonest dark value) and the white (the 99.5th percentile), stretch
