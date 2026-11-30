@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { aboveKeyboard, KEYBOARD_MIN, type Seen } from './viewport';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { aboveKeyboard, KEYBOARD_MIN, width, type Seen } from './viewport';
 
 /** What is seen of a window, unmoved and not pinched in, unless said otherwise. */
 const seen = (width: number, height: number, more: Partial<Seen> = {}): Seen => ({ offsetLeft: 0, offsetTop: 0, width, height, scale: 1, ...more });
@@ -28,5 +28,24 @@ describe('aboveKeyboard', () => {
 
   it('is what is seen above a keyboard while pinched in too', () => {
     expect(aboveKeyboard(793, seen(393 / 2, 210, { scale: 2, offsetTop: 300 }))).toEqual({ x: 0, y: 300, w: 393 / 2, h: 210 });
+  });
+});
+
+describe('width', () => {
+  /** A window `inner` wide as the browser says, on a page `client` wide. */
+  const sized = (inner: number, client: number) => {
+    vi.stubGlobal('window', { innerWidth: inner });
+    vi.stubGlobal('document', { documentElement: { clientWidth: client } });
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is the page's own while iOS pinches in, so what is placed from the right edge stays put", () => {
+    sized(393 / 2, 393);
+    expect(width()).toBe(393);
+  });
+
+  it('is the whole window beside a scrollbar', () => {
+    sized(1280, 1265);
+    expect(width()).toBe(1280);
   });
 });

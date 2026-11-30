@@ -24,7 +24,7 @@ export const KEYBOARD_MIN = 120;
  * The window's width. iOS shrinks `innerWidth` to what is seen when the page is pinched in, which would move
  * everything placed from the window's right edge; so, as with the height, the larger of that and the page's own width.
  */
-const width = (): number => Math.max(window.innerWidth, document.documentElement.clientWidth);
+export const width = (): number => Math.max(window.innerWidth, document.documentElement.clientWidth);
 
 /**
  * The window's height. A phone's keyboard does not shrink the window, only what is seen of it; but iOS shrinks
