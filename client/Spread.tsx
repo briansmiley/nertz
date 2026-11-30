@@ -10,8 +10,9 @@ import { deal } from './sound';
 
 /** (Six, as the fan was drawn: the table seats ten now, the picture does not have to.) */
 const CARDS = 6;
-/** Each half of the turn: edge-on, then down again. */
-const HALF = 0.22;
+/** Each half of the turn: edge-on, then down again. The angle runs at an even rate (8deg a frame at 60 fps): eased in and
+ *  out, it sped up into edge-on, where the card's width as seen changes fastest anyway, and seemed to snap through it. */
+const HALF = 0.2;
 /** How far ahead of edge-on the flick sounds (s): the sound's onset leads the eye a touch. */
 const SNAP = 0.03;
 /** How long after one card of the wave starts turning the next one does (ms). */
@@ -32,35 +33,44 @@ function loaded(back: Back): Promise<unknown> {
 }
 
 /** One back of the hand: what it shows, and its turn over when pressed or when a wave reaches it. A press while it turns is
- *  let go. */
+ *  let go. Two flat cards, one over the other: the one showing, and the back it will land as, drawn and painted beforehand
+ *  but standing edge-on, so unseen. A turn takes the first to edge-on and brings the second down from it: nothing is
+ *  painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back, edge-on. */
 function Card({ seat, wave }: { seat: number; wave: number }) {
-  const [back, setBack] = useState<Back>('plain');
+  const [sides, setSides] = useState<[Back, Back]>(['plain', 'plain']);
   const [scope, animate] = useAnimate<HTMLSpanElement>();
   const turning = useRef(false);
-  // Drawn a turn ahead, so a press turns over a card whose picture is already in: six pictures sent for at a time, not all.
-  const ahead = useRef<Back>('plain');
+  const up = useRef(0); // which of the two is showing
+  const latestSides = useRef(sides);
+  latestSides.current = sides;
   useEffect(() => {
-    ahead.current = anotherBack('plain');
-    void loaded(ahead.current);
+    const next = anotherBack('plain');
+    void loaded(next);
+    setSides(['plain', next]);
   }, []);
 
   const turn = async () => {
-    if (turning.current) return;
-    const next = ahead.current;
-    ahead.current = anotherBack(next);
-    void loaded(ahead.current);
+    if (turning.current || !scope.current) return;
     turning.current = true;
+    const from = up.current;
+    const next = latestSides.current[1 - from]!;
+    const [away, toward] = [scope.current.children[from]!, scope.current.children[1 - from]!];
     const still = calm(); // reduced motion: the new back, without the turn
-    deal(still ? 0 : HALF - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
     try {
-      await Promise.all([loaded(next), still || animate(scope.current, { rotateY: 90 }, { duration: HALF, ease: 'easeIn' })]);
-      setBack(next);
-      if (!still && scope.current) await animate(scope.current, { rotateY: [-90, 0] }, { duration: HALF, ease: 'easeOut' });
+      await loaded(next);
+      deal(still ? 0 : HALF - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
+      await Promise.all([
+        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : HALF, ease: 'linear' }),
+        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : HALF, delay: still ? 0 : HALF, ease: 'linear' }),
+      ]);
     } catch {
-      setBack(next); // (a turn cut short, e.g. the page left mid-turn: the card still lands as its new back)
-    } finally {
-      turning.current = false;
+      // (a turn cut short, e.g. the page left mid-turn: the card still lands as its new back)
     }
+    up.current = 1 - from;
+    const ahead = anotherBack(next);
+    void loaded(ahead);
+    setSides((s) => (from === 0 ? [ahead, s[1]] : [s[0], ahead])); // onto the one now edge-on
+    turning.current = false;
   };
 
   const latest = useRef(turn);
@@ -73,8 +83,12 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
 
   return (
     <span className="mini" style={{ '--i': seat } as CSSProperties} onClick={turn}>
-      <span ref={scope} className="turn">
-        <span {...backOf(backColour(seat), back, true)} />
+      <span ref={scope} className="turns">
+        {sides.map((back, i) => (
+          <span key={i} className="turn">
+            <span {...backOf(backColour(seat), back, true)} />
+          </span>
+        ))}
       </span>
     </span>
   );
