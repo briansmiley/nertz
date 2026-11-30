@@ -4,7 +4,7 @@ import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, type Spot } from '../shared/table';
 import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
-import { blockParts, frameAt, LABEL, planFinale, restAt, stampAt, TILT, TIMING, trayAt } from './Finale';
+import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
@@ -682,6 +682,76 @@ describe('table layout', () => {
       expect(taken('out', 'wash', trayAt)).toBe(13 * n);
       expect(taken('out', 'wash', trayAt - 12)).toBe(13 * n);
     }
+  });
+
+  it("tells when nothing on the wash moves (so a slow machine draws it sharp): it lies still while the tray's piles come out", () => {
+    const game = played(inPlay(seats(4), lcg(11)));
+    // One plan for each stage, as the canvas has: a card is the same card from frame to frame.
+    const plans = new Map<Stage, ReturnType<typeof planFinale>>();
+    const plan = (stage: Stage) => plans.get(stage) ?? plans.set(stage, planFinale(computeLayout(1280, 800, game, 0, stage), game)).get(stage)!;
+    const at = (stage: Stage, t: number) => frameAt(plan(stage), stage, t, trayAt).cards;
+    const movesAt = (stage: Stage, t: number) => moved(at(stage, t), at(stage, t + 16));
+    expect(movesAt('spread', 700)).toBe(true);
+    expect(movesAt('out', TIMING.spread + 100)).toBe(false);
+    expect(movesAt('out', trayAt - 30)).toBe(false);
+    expect(movesAt('wash', trayAt + 700)).toBe(true);
+    expect(movesAt('sheet', 60000)).toBe(false);
+    // A card come onto it, or gone, is a change too.
+    expect(moved(at('out', trayAt - 30), at('wash', trayAt - 30))).toBe(true);
+  });
+
+  it('draws only what has changed from one frame of the wash to the next, and never leaves a stale card: nothing while it lies still, one card for each that lands on its pile', () => {
+    const game = played(inPlay(seats(6), lcg(11)));
+    const k = 2;
+    const meet = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const end = washedAt(game.tray.length) + sortMs(6);
+    const stages: [Stage, number, number][] = [['spread', 0, TIMING.spread], ['out', TIMING.spread, trayAt], ['wash', trayAt, washedAt(game.tray.length)], ['sort', washedAt(game.tray.length), end + 100]];
+    const drawn = { sorted: 0, loose: 0, whole: 0, stillOut: 0 };
+    for (const [stage, from, to] of stages) {
+      const plan = planFinale(computeLayout(1280, 800, game, 0, stage), game);
+      // The two canvases: the sorted piles, and the wash over them. Each starts a stage with nothing to go by.
+      const was: Record<'sorted' | 'loose', Shown | null> = { sorted: null, loose: null };
+      for (let t = from; t < to; t += 1000 / 60) {
+        const frame = frameAt(plan, stage, t, trayAt);
+        const layers = { sorted: frame.cards.slice(0, frame.sorted), loose: frame.cards.slice(frame.sorted) };
+        for (const which of ['sorted', 'loose'] as const) {
+          const now: Shown = { cards: layers[which], boxes: layers[which].map((s) => boxOf(plan, s, k)) };
+          const before = was[which];
+          const plot = redraw(before, now);
+          was[which] = now;
+          drawn.whole += now.cards.length;
+          if (plot.all) {
+            expect(before === null || which === 'loose', `${stage} ${t}: the sorted piles are never drawn afresh`).toBe(true);
+            drawn[which] += now.cards.length;
+            continue;
+          }
+          drawn[which] += plot.within.length + plot.onTop.length;
+          if (stage === 'out') drawn.stillOut += plot.within.length + plot.onTop.length + plot.clear.length;
+          if (which === 'sorted') expect(plot.clear, `${stage} ${t}: a card lands on top of its pile`).toEqual([]);
+          const old = new Map(before!.cards.map((s, i) => [s[0].id, i]));
+          const redone = new Set([...plot.within, ...plot.onTop]);
+          now.cards.forEach((s, i) => {
+            const j = old.get(s[0].id);
+            const b = j === undefined ? null : before!.cards[j]!;
+            const same = b !== null && s.every((v, n) => v === b[n]);
+            // A card that moved or came is drawn again, and where it was is cleared.
+            if (!same) expect(redone.has(i), `${stage} ${t}: card ${s[0].id} changed and is drawn`).toBe(true);
+            if (!same && b) expect(plot.clear).toContain(before!.boxes[j!]);
+            // Whatever reaches into a cleared box is drawn again there; whatever is drawn whole on top has nothing over it.
+            if (plot.clear.some((d) => meet(now.boxes[i]!, d))) expect(redone.has(i), `${stage} ${t}: card ${s[0].id} lies in a cleared box`).toBe(true);
+            if (plot.onTop.includes(i)) expect(now.boxes.slice(i + 1).some((o) => meet(o, now.boxes[i]!))).toBe(false);
+          });
+          // Where a card that has gone was is cleared too.
+          const here = new Set(now.cards.map((s) => s[0].id));
+          before!.cards.forEach((s, j) => here.has(s[0].id) || expect(plot.clear).toContain(before!.boxes[j]));
+        }
+      }
+    }
+    // Nothing is drawn while the wash lies still; each card is drawn once on its pile; and over the whole wash far fewer
+    // cards are drawn than drawing every card every frame takes.
+    expect(drawn.stillOut).toBe(0);
+    expect(drawn.sorted).toBe(game.slots.reduce((n, p) => n + (p?.cards.length ?? 0), 0) + game.tray.reduce((n, p) => n + p.length, 0));
+    expect(drawn.loose).toBeLessThan(drawn.whole * 0.5);
   });
 
   it('gathers each pile out in front of its player, on the felt and clear of the wash, with a label that touches nothing else: 2 to 6 players, every chair', () => {

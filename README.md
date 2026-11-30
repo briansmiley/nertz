@@ -875,10 +875,17 @@ would still need one of the options above, and serving both from one origin is s
   label higher or lower beside it, instead of level with it; each has its player's colour chip. Label placement is
   checked for 2 to 6 players at 1280 x 720 and 1440 x 900; in a smaller window labels may overlap something. The
   NERTZ! stamp across your own hand is large and stays up through the sequence.
-- **The wash is a canvas.** At the end of a round up to ~300 card backs move at once, so they are drawn on one canvas
-  rather than as elements. Measured in Chromium with 6 players and 222 cards in the middle: a steady 60 frames a second at
-  1x and 2x pixel density with a GPU, and at 1x without one. Without a GPU at 2x it misses frames, notices (five late
-  frames), and draws the moving cards at 1x until they come to rest.
+- **The wash is two canvases.** At the end of a round up to ~300 card backs move, so they are drawn on canvases rather
+  than as elements: the sorted piles on one, and over it the wash and the cards on their way out of it. A frame draws
+  only what has changed since the last (`redraw` in `client/Finale.tsx`): nothing while the wash lies still, one card
+  for each that lands on its pile, and otherwise only the boxes where a card moved, with whatever reaches into them.
+  The result is the same picture, pixel for pixel, as drawing every card afresh (checked at 1x, 2x and 3x). With a GPU
+  either way is cheap. Without one a turned card costs about what it has pixels: 170 cards drawn afresh take about
+  55 ms at 1x and 160 ms at 2x in headless Chromium on a 2-vCPU server, and that was paid every frame. Measured there
+  with 6 players and ~170 cards in the middle, the sorting went from about 10 frames a second to 26 to 35 at 1x. While
+  every card moves (the piles spread out) there is nothing to save: a machine that keeps missing frames after frames
+  that drew (five late in a row) has the wash drawn at 1x while its cards move, and sharp again 0.3 s after they stop.
+  The sorted piles are always sharp.
 - **The deal** is drawn from where each stock lies, and only the cards that leave it move (23 per player, 20 under the
   small-table rule); the rest stay: they are the stock. Resizing the window during the deal moves each deck, and the cards already out, to the new layout
   and the deal carries on. In a background tab the browser slows timers, so cards can leave the deck late there. The
