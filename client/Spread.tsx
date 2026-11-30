@@ -1,12 +1,18 @@
 // The hand fanned out on the home page: six backs, one in each of the first six seat colours, and the ace of spades on
 // top. A back pressed is turned over, and lands as another back of its colour, drawn by chance (never the one it was).
 // The ace pressed twice turns them all, one after another from the red, like a spread of cards flipped down the table.
-import { useAnimate } from 'motion/react';
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { anotherBack, type Back } from '../shared/protocol';
-import { backArt, backColour, backOf, Face } from './cards/Face';
-import { calm, usePrefs } from './prefs';
-import { deal } from './sound';
+import { useAnimate, type Easing } from "motion/react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
+import { anotherBack, type Back } from "../shared/protocol";
+import { backArt, backColour, backOf, Face } from "./cards/Face";
+import { calm, usePrefs } from "./prefs";
+import { deal } from "./sound";
 
 /** (Six, as the fan was drawn: the table seats ten now, the picture does not have to.) */
 const CARDS = 6;
@@ -19,12 +25,30 @@ const STAGGER = 90;
 /** Two presses of the ace this close together are a double press (ms): timed by hand, as a phone's double tap is not a dblclick. */
 const DOUBLE = 350;
 /** How long a wave runs, from the first card's start to the last one's landing (ms). */
-const WAVE = (CARDS - 1) * STAGGER + 2 * HALF * 1000;
+const WAVE = () => (CARDS - 1) * STAGGER + 2 * half() * 1000;
+
+// DEBUG (not to merge): `?tune` on the home page shows a bar to set the turn's length and pacing, kept on this device.
+const TUNE =
+  typeof location !== "undefined" &&
+  new URLSearchParams(location.search).has("tune");
+const tune = TUNE
+  ? {
+      half: Number(localStorage.getItem("tune-half")) || HALF,
+      pace: localStorage.getItem("tune-pace") || "width",
+    }
+  : { half: HALF, pace: "width" };
+const half = () => tune.half;
 
 /** The two halves' pacing, so that the card's width as seen (the cosine of its angle) narrows to nothing and widens again at
  *  an even rate: an angle eased in and out narrows slowly, then snaps through edge-on in a few frames. */
 const toEdge = (p: number) => Math.acos(1 - p) / (Math.PI / 2);
 const fromEdge = (p: number) => 1 - Math.acos(p) / (Math.PI / 2);
+
+const PACE: Record<string, [Easing, Easing]> = {
+  width: [toEdge, fromEdge],
+  angle: ["easeIn", "easeOut"],
+  linear: ["linear", "linear"],
+};
 
 /** Once the picture of `back` is in (or has failed, or taken too long), so that a card turned over never lands blank. Called
  *  a turn ahead too, to send for it early: by the press the browser has it (or is already fetching it). */
@@ -33,7 +57,10 @@ function loaded(back: Back): Promise<unknown> {
   if (!art) return Promise.resolve();
   const img = new Image();
   img.src = art.src;
-  return Promise.race([img.decode().catch(() => {}), new Promise((done) => setTimeout(done, 600))]);
+  return Promise.race([
+    img.decode().catch(() => {}),
+    new Promise((done) => setTimeout(done, 600)),
+  ]);
 }
 
 /** One back of the hand: what it shows, and its turn over when pressed or when a wave reaches it. A press while it turns is
@@ -41,16 +68,16 @@ function loaded(back: Back): Promise<unknown> {
  *  but standing edge-on, so unseen. A turn takes the first to edge-on and brings the second down from it: nothing is
  *  painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back, edge-on. */
 function Card({ seat, wave }: { seat: number; wave: number }) {
-  const [sides, setSides] = useState<[Back, Back]>(['plain', 'plain']);
+  const [sides, setSides] = useState<[Back, Back]>(["plain", "plain"]);
   const [scope, animate] = useAnimate<HTMLSpanElement>();
   const turning = useRef(false);
   const up = useRef(0); // which of the two is showing
   const latestSides = useRef(sides);
   latestSides.current = sides;
   useEffect(() => {
-    const next = anotherBack('plain');
+    const next = anotherBack("plain");
     void loaded(next);
-    setSides(['plain', next]);
+    setSides(["plain", next]);
   }, []);
 
   const turn = async () => {
@@ -58,14 +85,30 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
     turning.current = true;
     const from = up.current;
     const next = latestSides.current[1 - from]!;
-    const [away, toward] = [scope.current.children[from]!, scope.current.children[1 - from]!];
+    const [away, toward] = [
+      scope.current.children[from]!,
+      scope.current.children[1 - from]!,
+    ];
     const still = calm(); // reduced motion: the new back, without the turn
     try {
       await loaded(next);
-      deal(still ? 0 : HALF - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
+      const [easeTo, easeFrom] = PACE[tune.pace] ?? PACE.width!;
+      deal(still ? 0 : half() - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
       await Promise.all([
-        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : HALF, ease: toEdge }),
-        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : HALF, delay: still ? 0 : HALF, ease: fromEdge }),
+        animate(
+          away,
+          { rotateY: [0, 90] },
+          { duration: still ? 0 : half(), ease: easeTo },
+        ),
+        animate(
+          toward,
+          { rotateY: [-90, 0] },
+          {
+            duration: still ? 0 : half(),
+            delay: still ? 0 : half(),
+            ease: easeFrom,
+          },
+        ),
       ]);
     } catch {
       // (a turn cut short, e.g. the page left mid-turn: the card still lands as its new back)
@@ -86,7 +129,11 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
   }, [wave, seat]);
 
   return (
-    <span className="mini" style={{ '--i': seat } as CSSProperties} onClick={turn}>
+    <span
+      className="mini"
+      style={{ "--i": seat } as CSSProperties}
+      onClick={turn}
+    >
       <span ref={scope} className="turns">
         {sides.map((back, i) => (
           <span key={i} className="turn">
@@ -111,20 +158,97 @@ export function Spread() {
       return;
     }
     pressed.current = -Infinity;
-    if (e.timeStamp - waved.current < (calm() ? 0 : WAVE)) return;
+    if (e.timeStamp - waved.current < (calm() ? 0 : WAVE())) return;
     waved.current = e.timeStamp;
     setWave((n) => n + 1);
   };
   return (
-    <div className="spread" aria-hidden="true">
-      {Array.from({ length: CARDS }, (_, seat) => (
-        <Card key={seat} seat={seat} wave={wave} />
-      ))}
-      <span className="mini" style={{ '--i': CARDS } as CSSProperties} onPointerUp={press}>
-        <span className="front">
-          <Face suit="S" rank={1} mini={false} deck={deck} night={night} />
+    <>
+      {TUNE && <Tune wave={() => setWave((n) => n + 1)} />}
+      <div className="spread" aria-hidden="true">
+        {Array.from({ length: CARDS }, (_, seat) => (
+          <Card key={seat} seat={seat} wave={wave} />
+        ))}
+        <span
+          className="mini"
+          style={{ "--i": CARDS } as CSSProperties}
+          onPointerUp={press}
+        >
+          <span className="front">
+            <Face suit="S" rank={1} mini={false} deck={deck} night={night} />
+          </span>
         </span>
-      </span>
+      </div>
+    </>
+  );
+}
+
+/** DEBUG (not to merge): the bar `?tune` shows, fixed along the foot of the screen. */
+function Tune({ wave }: { wave: () => void }) {
+  const [, redraw] = useState(0);
+  const set = (key: "half" | "pace", value: string) => {
+    if (key === "half") tune.half = Number(value);
+    else tune.pace = value;
+    localStorage.setItem(`tune-${key}`, value);
+    redraw((n) => n + 1);
+  };
+  const box: CSSProperties = {
+    position: "fixed",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1000,
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "0.6rem",
+    alignItems: "center",
+    padding: "0.7rem 1rem calc(0.7rem + env(safe-area-inset-bottom))",
+    background: "rgba(0,0,0,0.85)",
+    color: "#fff",
+    font: "16px system-ui, sans-serif",
+  };
+  return (
+    <div style={box}>
+      <label
+        style={{
+          flex: "1 1 100%",
+          display: "flex",
+          gap: "0.6rem",
+          alignItems: "center",
+        }}
+      >
+        <span style={{ minWidth: "6.5em" }}>
+          flip {(2 * tune.half).toFixed(2)} s
+        </span>
+        <input
+          type="range"
+          min={0.08}
+          max={0.6}
+          step={0.01}
+          value={tune.half}
+          onChange={(e) => set("half", e.target.value)}
+          style={{ flex: 1 }}
+        />
+      </label>
+      <select
+        value={tune.pace}
+        onChange={(e) => set("pace", e.target.value)}
+        style={{ font: "inherit" }}
+      >
+        <option value="width">even width (new)</option>
+        <option value="angle">ease in/out angle (old)</option>
+        <option value="linear">linear angle</option>
+      </select>
+      <button type="button" onClick={wave} style={{ font: "inherit" }}>
+        flip all
+      </button>
+      <button
+        type="button"
+        onClick={() => set("half", String(HALF))}
+        style={{ font: "inherit" }}
+      >
+        reset
+      </button>
     </div>
   );
 }
