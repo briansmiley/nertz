@@ -16,7 +16,7 @@ import type { RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { Bug, Gear, MenuIcon } from './icons';
+import { Bug, Gear, MenuIcon, warmMenuIcons } from './icons';
 import { YourBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
@@ -334,6 +334,10 @@ export function Corner({ room }: { room?: RoomView | null }) {
   const admin = !!signedIn(useAccount())?.admin;
   useEffect(() => () => openCorner(null), []); // (a slip does not follow you from one screen's corner to the next)
   const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const id = setTimeout(warmMenuIcons, 1500); // (once the screen is up, before the menu is first opened)
+    return () => clearTimeout(id);
+  }, []);
 
   // The sound key mutes from anywhere (except while typing a name), and says so on the button.
   const said = useHotkey(prefs.soundKey, () => {
