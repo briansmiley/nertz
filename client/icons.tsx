@@ -156,3 +156,16 @@ export function Globe() {
 export function Again() {
   return <img className="art" src="/icons/reset.png" alt="" aria-hidden="true" />;
 }
+
+/** The menu's icons (public/icons), kept loaded and decoded: the slip is mounted only while open, so its first opening would paint them late. */
+const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart'];
+const warm: HTMLImageElement[] = [];
+export function warmMenuIcons() {
+  if (warm.length) return;
+  for (const name of MENU_ICONS) {
+    const img = new Image();
+    img.src = `/icons/${name}.png`;
+    img.decode().catch(() => {});
+    warm.push(img);
+  }
+}
