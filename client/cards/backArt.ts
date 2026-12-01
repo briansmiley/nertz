@@ -1485,32 +1485,41 @@ function corridor(small: boolean): string {
  * family and up out of the other, that runs between two hexagons of the other family. (In apothems of the heart's
  * hexagon: rings out to 72/37, bands to 103/37; a family's hexagons 250/37 apart across, 347/37 down, the second
  * family half across from the first and 135/37 lower.)
+ *
+ * The white is one path filled by winding, not a mask (Safari draws a masked picture blurred): each band's hexagon
+ * one way round, its ring and the stem's cut through it the other. A ring is clear of every neighbour's band, so it
+ * empties only its own, while two bands overlapping stay white.
  */
 function overlook(small: boolean): string {
   const u = (F.w / (small ? 1.5 : 2.5)) / 250; // one unit of the carpet
   const [across, down, lower] = [250 * u, 347 * u, 135 * u];
   const [heart, ring, band, stem] = [37 * u, 72 * u, 103 * u, 22 * u];
-  // A pointy-topped hexagon by its apothem.
-  const hex = (cx: number, cy: number, a: number): string => poly(Array.from({ length: 6 }, (_, i) => [cx + ((2 * a) / Math.sqrt(3)) * Math.sin((i * Math.PI) / 3), cy - ((2 * a) / Math.sqrt(3)) * Math.cos((i * Math.PI) / 3)] as const));
-  let [outer, inner, stems, hearts] = ['', '', '', ''];
+  // A pointy-topped hexagon by its apothem, clockwise; `back`: the other way round.
+  const hex = (cx: number, cy: number, a: number, back = false): string => {
+    const p = Array.from({ length: 6 }, (_, i) => [cx + ((2 * a) / Math.sqrt(3)) * Math.sin((i * Math.PI) / 3), cy - ((2 * a) / Math.sqrt(3)) * Math.cos((i * Math.PI) / 3)] as const);
+    return poly(back ? p.reverse() : p);
+  };
+  // How far below its middle a hexagon of apothem `a` ends, the stem's half-width to the side of its bottom corner.
+  const end = (a: number): number => (2 * a - stem) / Math.sqrt(3);
+  let [white, hearts] = ['', ''];
   const [x0, y0] = [F.x + F.w / 2, F.y + F.h / 2 - lower / 2];
   for (let i = -Math.ceil(F.w / across) - 1; i * across < F.w + across; i++) {
     for (let j = -Math.ceil(F.h / down) - 1; j * down < F.h + down; j++) {
       for (const second of [false, true]) {
         const [cx, cy] = [x0 + i * across + (second ? across / 2 : 0), y0 + j * down + (second ? lower : 0)];
-        outer += hex(cx, cy, band);
-        inner += hex(cx, cy, ring);
-        // (The stem is cut from the centre out through the band; beyond it, it is the ground between the other family's bands.)
-        stems += `M${n(cx - stem)} ${n(cy)}h${n(2 * stem)}V${n(cy + (second ? -1 : 1) * band * 1.2)}h${n(-2 * stem)}Z`;
+        const d = second ? -1 : 1; // the stem's way: down, or up
+        // The stem's cut through the band, from the ring to the band's edge (beyond it, it is the ground between the
+        // other family's bands), the other way round from the band's hexagon.
+        const cut: [number, number][] = [
+          [cx + stem, cy + d * end(ring)], [cx, cy + (d * 2 * ring) / Math.sqrt(3)], [cx - stem, cy + d * end(ring)],
+          [cx - stem, cy + d * end(band)], [cx, cy + (d * 2 * band) / Math.sqrt(3)], [cx + stem, cy + d * end(band)],
+        ];
+        white += hex(cx, cy, band) + hex(cx, cy, ring, true) + poly(second ? cut.reverse() : cut);
         hearts += hex(cx, cy, heart);
       }
     }
   }
-  return frame(
-    clipped(`<mask id="o"><path d="${outer}" fill="#fff" stroke="none"/><path d="${inner}" fill="#000" stroke="none"/><path d="${stems}" fill="#000" stroke="none"/></mask><rect x="${F.x}" y="${F.y}" width="${F.w}" height="${F.h}" fill="#fff" stroke="none" mask="url(#o)"/><path d="${hearts}" fill="${HALF}" stroke="none"/>`),
-    1,
-    small,
-  );
+  return frame(clipped(`<path d="${white}" fill="#fff" stroke="none"/><path d="${hearts}" fill="${HALF}" stroke="none"/>`), 1, small);
 }
 
 /** A pointy-topped hexagon's corners, from the top round to the right: `r` from the middle to a corner. */
