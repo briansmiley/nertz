@@ -658,7 +658,7 @@ export type Stamp = [Mover, number, number, number, number];
  * says how far a card has got. `trayFrom` is when the finished piles were let go, on the same clock; `order[i]` is
  * when pile i is gathered (0 first): one player's cards at a time.
  */
-export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, order: readonly number[] = []): { cards: Stamp[]; landed: number[] } {
+export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, order: readonly number[] = []): { cards: Stamp[]; landed: number[]; sorted: number } {
   const { w, h } = plan;
   const landed = plan.piles.map(() => 0);
   // The wash is simply one big mixed-up mess in the middle: the cards slide out of their piles to scattered places,
@@ -702,23 +702,120 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
   }
   // A card on its way out to its pile keeps its place in the heap: it slides out from under whatever lay on it, and
   // never jumps to the top. The gathered piles are clear of the wash, and are drawn first, so it still lands on top
-  // of its own (cards land in the order they lie in the heap).
-  return { cards: [...resting, ...wash], landed };
+  // of its own (cards land in the order they lie in the heap). The first `sorted` of them are the ones lying on their piles.
+  return { cards: [...resting, ...wash], landed, sorted: resting.length };
 }
 
-/** Draws them, in that order. */
-function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<number, HTMLCanvasElement>, dpr: number, cards: readonly Stamp[]): void {
+/** Whether anything in frame `b` has moved since frame `a` (or come, or gone). */
+export function moved(a: readonly Stamp[], b: readonly Stamp[]): boolean {
+  return a.length !== b.length || b.some((s, i) => s.some((v, j) => v !== a[i]![j]));
+}
+
+/** A machine found slow draws the wash sharp again once nothing on it has moved for this long: not for the beat between two players' piles. */
+const SHARPEN_MS = 300;
+
+/** A part of a canvas, in its own pixels: left, top, right, bottom. */
+export type Box = readonly [number, number, number, number];
+
+/** The pixels a card's picture (shadow and all) can touch on a canvas drawn at `k` px per CSS px, and one to spare all round. */
+export function boxOf(plan: Plan, [, x, y, rot, size]: Stamp, k: number): Box {
+  const pad = Math.ceil(plan.w * 0.08);
+  const [w, h] = [(plan.w + 2 * pad) * size * k, (plan.h + 2 * pad) * size * k];
+  const [cos, sin] = [Math.abs(Math.cos(rot)), Math.abs(Math.sin(rot))];
+  const [hw, hh] = [(cos * w + sin * h) / 2, (sin * w + cos * h) / 2];
+  const [cx, cy] = [(x - plan.area.x) * k, (y - plan.area.y) * k];
+  return [Math.floor(cx - hw) - 1, Math.floor(cy - hh) - 1, Math.ceil(cx + hw) + 1, Math.ceil(cy + hh) + 1];
+}
+
+const meet = (a: Box, b: Box): boolean => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** What a canvas shows: its cards in the order they were drawn, and the box of each. */
+export interface Shown {
+  cards: readonly Stamp[];
+  boxes: readonly Box[];
+}
+
+/**
+ * What it takes to turn a canvas showing `was` into one showing `now`, drawing as little as that needs. Software
+ * drawing (no GPU) costs about as much per card drawn as a card has pixels, so the cards that have not moved are
+ * left as they are:
+ * - `all`: draw everything afresh (nothing to go by, or most of it moved, or the cards changed their order);
+ * - otherwise clear the `clear` boxes (where a card that moved, came or went was and is) and, inside them only, draw
+ *   the cards `within` (every card that reaches into one, in order, so what lies over and under is as it was); then
+ *   draw the cards `onTop` whole (new ones with nothing over them: a card landing on its pile costs one card).
+ * Nothing moved: nothing to clear and nothing to draw. Cards are told apart by their id, so a canvas can go from one
+ * plan's frame to the next plan's (a new stage of the same wash).
+ */
+export function redraw(was: Shown | null, now: Shown): { all: true } | { all: false; clear: Box[]; within: number[]; onTop: number[] } {
+  if (!was) return { all: true };
+  const at = new Map(was.cards.map((s, i) => [s[0].id, i]));
+  const clear: Box[] = [];
+  const fresh: number[] = [];
+  let [kept, last, changed] = [0, -1, 0];
+  for (let i = 0; i < now.cards.length; i++) {
+    const s = now.cards[i]!;
+    const j = at.get(s[0].id);
+    if (j === undefined) {
+      fresh.push(i);
+      continue;
+    }
+    if (j < last) return { all: true }; // (two cards have changed places: what lies over what is no longer what is drawn)
+    [last, kept] = [j, kept + 1];
+    const b = was.cards[j]!;
+    if (s[1] === b[1] && s[2] === b[2] && s[3] === b[3] && s[4] === b[4]) continue;
+    changed++;
+    clear.push(was.boxes[j]!, now.boxes[i]!);
+  }
+  if (kept < was.cards.length) {
+    const here = new Set(now.cards.map((s) => s[0].id));
+    was.cards.forEach((s, j) => here.has(s[0].id) || clear.push(was.boxes[j]!));
+  }
+  // (Most of it on the move, as when the piles are spread out: clipping to that many boxes costs more than it saves.)
+  if (changed + fresh.length > Math.max(8, now.cards.length / 2)) return { all: true };
+  const onTop: number[] = [];
+  for (const i of fresh) {
+    const box = now.boxes[i]!;
+    let over = false;
+    for (let j = i + 1; j < now.cards.length && !over; j++) over = meet(box, now.boxes[j]!);
+    if (over) clear.push(box);
+    else onTop.push(i);
+  }
+  const top = new Set(onTop);
+  const within: number[] = [];
+  if (clear.length) now.boxes.forEach((b, i) => !top.has(i) && clear.some((d) => meet(b, d)) && within.push(i));
+  return { all: false, clear, within, onTop };
+}
+
+/** Draws `cards` on a canvas that shows `was` (null: nothing to go by), in that order, at `k` px per CSS px, and says what it shows now and whether anything had to be drawn. */
+export function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<number, HTMLCanvasElement>, k: number, was: Shown | null, cards: readonly Stamp[]): { shown: Shown; drew: boolean } {
   const { w, h } = plan;
   const pad = Math.ceil(w * 0.08);
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+  const shown = { cards, boxes: cards.map((s) => boxOf(plan, s, k)) };
+  const plot = redraw(was, shown);
   // Each with its centre at (x, y), turned by `rot`, `size` times as large as a card in the wash.
-  for (const [mv, x, y, rot, size] of cards) {
-    const cos = Math.cos(rot) * dpr * size;
-    const sin = Math.sin(rot) * dpr * size;
-    c.setTransform(cos, sin, -sin, cos, (x - plan.area.x) * dpr, (y - plan.area.y) * dpr);
+  const stamp = ([mv, x, y, rot, size]: Stamp) => {
+    const cos = Math.cos(rot) * k * size;
+    const sin = Math.sin(rot) * k * size;
+    c.setTransform(cos, sin, -sin, cos, (x - plan.area.x) * k, (y - plan.area.y) * k);
     c.drawImage(sprites.get(mv.owner)!, -w / 2 - pad, -h / 2 - pad, w + 2 * pad, h + 2 * pad);
+  };
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (plot.all) {
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    cards.forEach(stamp);
+    return { shown, drew: true };
   }
+  if (plot.clear.length) {
+    c.save();
+    c.beginPath();
+    for (const [x0, y0, x1, y1] of plot.clear) c.rect(x0, y0, x1 - x0, y1 - y0);
+    c.clip();
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    for (const i of plot.within) stamp(cards[i]!);
+    c.restore();
+  }
+  for (const i of plot.onTop) stamp(cards[i]!);
+  return { shown, drew: plot.clear.length + plot.onTop.length > 0 };
 }
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -748,6 +845,12 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
   const chosen = game.players.map((p) => backFor(looks, p.seat).join(' ')).join();
   const plan = useMemo(() => planFinale(L, game), [L, game]);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const sorted = useRef<HTMLCanvasElement>(null);
+  /**
+   * What the two canvases show and at what resolution the wash is drawn, kept from one stage to the next (`of` says
+   * what it holds for: the canvases' size, the cards' size and their backs), and whether this machine was found slow.
+   */
+  const kept = useRef<{ of: string; scale: number; loose: Shown | null; lying: Shown | null; slow: boolean } | null>(null);
   const began = useRef(0);
   /** When the table let go of the finished piles (ms on this clock): they spread out from then. */
   const trayFrom = useRef(Infinity);
@@ -766,57 +869,90 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
 
   // Before the browser paints: the commit that takes a pile's cards off the table is the one that draws them here.
   useLayoutEffect(() => {
-    const el = canvas.current;
-    const c = el?.getContext('2d');
-    if (!el || !c) return;
+    const [el, under] = [canvas.current, sorted.current];
+    const [c, u] = [el?.getContext('2d'), under?.getContext('2d')];
+    if (!el || !under || !c || !u) return;
     // As sharp as the cards it takes over from: a phone's screen is 3x.
     const full = Math.min(3, window.devicePixelRatio || 1);
-    let scale = full;
-    let sprites = new Map<number, HTMLCanvasElement>();
-    const setup = (k: number) => {
-      scale = k;
-      el.width = Math.round(plan.area.w * k);
-      el.height = Math.round(plan.area.h * k);
-      sprites = new Map(
-        plan.piles.map((p) => {
-          const [back, bare] = backFor(looks, p.seat);
-          const art = backArt(back, bare, drawnMini(plan.w));
-          const img = art && pictureOf(art.src, () => setArrived((a) => a + 1));
-          return [p.seat, backSprite(backColour(p.seat), plan.w, plan.h, k * Math.max(1, plan.scale), art && img ? { img, zoom: art.zoom, edge: art.edge } : undefined, bare)];
-        }),
-      );
+    // Each player's back at each resolution in use: made when first wanted, and kept (going to 1x and back makes none anew).
+    const made = new Map<number, Map<number, HTMLCanvasElement>>();
+    const sprites = (k: number) =>
+      made.get(k) ??
+      made
+        .set(
+          k,
+          new Map(
+            plan.piles.map((p) => {
+              const [back, bare] = backFor(looks, p.seat);
+              const art = backArt(back, bare, drawnMini(plan.w));
+              const img = art && pictureOf(art.src, () => setArrived((a) => a + 1));
+              return [p.seat, backSprite(backColour(p.seat), plan.w, plan.h, k * Math.max(1, plan.scale), art && img ? { img, zoom: art.zoom, edge: art.edge } : undefined, bare)];
+            }),
+          ),
+        )
+        .get(k)!;
+    const sized = (canvas: HTMLCanvasElement, k: number) => {
+      const [w, h] = [Math.round(plan.area.w * k), Math.round(plan.area.h * k)];
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
     };
-    setup(full);
+    // What each canvas shows (null: nothing to go by, draw it all): a frame draws only what has changed since, and so
+    // does a new stage, as long as the canvases and the cards' pictures are what they were.
+    const of = [plan.area.x, plan.area.y, plan.area.w, plan.area.h, plan.w, plan.h, plan.scale, full, arrived, chosen].join();
+    if (kept.current?.of !== of) {
+      kept.current = { of, scale: full, loose: null, lying: null, slow: kept.current?.slow ?? false };
+      sized(el, full);
+      sized(under, full);
+    }
+    const show = kept.current;
+    const setup = (k: number) => {
+      show.scale = k;
+      sized(el, k);
+      show.loose = null;
+    };
     began.current ||= performance.now();
     if (onCanvas(stage, 'tray')) trayFrom.current = Math.min(trayFrom.current, performance.now() - began.current);
     const end = plan.sortAt + sortMs(n);
     let raf = 0;
     let shown = '';
+    let turnShown = NaN;
     let last = 0;
     let late = 0;
+    let drew = false;
+    let movedAt = -Infinity;
     /** The screen's own frame: the shortest gap between two frames so far. A phone saving power gives 30 a second, and keeps to it. */
     let beat = Infinity;
     const frame = (now: number) => {
       const t = instant ? end : now - began.current;
-      // Measured, not guessed: if this machine keeps missing frames at full resolution (a high-density screen
-      // without a GPU), draw the moving cards at 1x. Nobody can tell while they move, and the piles they come
-      // to rest in are redrawn sharp below. Missing means losing a whole frame of the screen's own, five times in a
-      // row: a slow screen is not a slow machine, and one slow commit is not either.
+      // Measured, not guessed: if this machine keeps missing frames while the wash is being drawn at full resolution
+      // (a high-density screen without a GPU), the wash is drawn at 1x while its cards move. Nobody can tell while
+      // they move; once none has for a moment (the wash lying still while the tray's piles come out, or all sorted),
+      // it is drawn sharp again. Missing means losing a whole frame of the screen's own, five times in a row, each
+      // after a frame that drew something here: a slow screen is not a slow machine, one slow commit is not either,
+      // and frames lost while the canvas did nothing say nothing about the canvas.
       if (last) {
         const gap = now - last;
         beat = Math.min(beat, gap);
-        late = gap > Math.max(24, beat * 2) ? late + 1 : 0;
-        if (scale > 1 && late >= 5) setup(1);
+        late = drew && gap > Math.max(24, beat * 2) ? late + 1 : 0;
+        show.slow ||= late >= 5;
       }
       last = now;
-      if (t >= end && scale < full) setup(full);
-      const { cards, landed: counts } = frameAt(plan, stage, t, trayFrom.current, turn);
-      paint(c, plan, sprites, scale, cards);
+      const { cards, landed: counts, sorted: lie } = frameAt(plan, stage, t, trayFrom.current, turn);
+      const [piled, washed] = [cards.slice(0, lie), cards.slice(lie)];
+      if (!show.loose || moved(show.loose.cards, washed)) movedAt = now;
+      const k = show.slow && t < end && now - movedAt < SHARPEN_MS ? 1 : full;
+      if (k !== show.scale) setup(k);
+      // The sorted piles lie under the wash, on a canvas of their own that is never less than sharp: a card landing
+      // there is one card drawn on it, and nothing a card flies over has to be drawn again for it.
+      const below = paint(u, plan, sprites(full), full, show.lying, piled);
+      const above = paint(c, plan, sprites(show.scale), show.scale, show.loose, washed);
+      [show.lying, show.loose, drew] = [below.shown, above.shown, below.drew || above.drew];
       if (counts.join() !== shown) {
         shown = counts.join();
         setLanded(counts);
       }
-      setGathered(t < plan.sortAt ? -1 : Math.min(n - 1, Math.floor((t - plan.sortAt) / TIMING.sortEach)));
+      const gatheredNow = t < plan.sortAt ? -1 : Math.min(n - 1, Math.floor((t - plan.sortAt) / TIMING.sortEach));
+      if (gatheredNow !== turnShown) setGathered((turnShown = gatheredNow));
       if (t >= end) return;
       raf = requestAnimationFrame(frame);
     };
@@ -836,6 +972,8 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
           ))}
         </div>
       ))}
+      {/* Two canvases, one over the other: the piles as they are sorted, and over them the wash and the cards on their way out of it. */}
+      <canvas ref={sorted} className="wash sorted" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
       <canvas ref={canvas} className="wash" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
       {plan.piles.map((p, i) => {
         const left = scores.find((s) => s.seat === p.seat)?.nertzLeft ?? 0;
