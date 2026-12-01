@@ -158,7 +158,7 @@ export function Again() {
 }
 
 /** The menu's icons (public/icons), kept loaded and decoded: the slip is mounted only while open, so its first opening would paint them late. */
-const MENU_ICONS = ['pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart'];
+const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart'];
 const warm: HTMLImageElement[] = [];
 export function warmMenuIcons() {
   if (warm.length) return;
