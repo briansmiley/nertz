@@ -67,7 +67,7 @@ export const CARD_BACKS = {
   facets: 'Facets',
   hatch: 'Hatch',
   sunburst: 'Sunburst',
-  'penrose-triangle': 'Penrose',
+  'penrose-triangle': 'Tribar',
   blocks: 'Blocks',
   fans: 'Fans',
   tripods: 'Tripods',
@@ -76,7 +76,7 @@ export const CARD_BACKS = {
   waves: 'Waves',
   flow: 'Flow',
   life: 'Life',
-  penrose: 'Rhombs',
+  penrose: 'Penrose',
   hat: 'Einstein 3',
   // (Three renditions of the hat tiling: outlines only, the turned-over hats white, and those with the hats round them shaded.)
   'hat-two': 'Einstein 2',
