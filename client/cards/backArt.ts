@@ -1495,7 +1495,7 @@ function overlook(small: boolean): string {
   const [across, down, lower] = [250 * u, 347 * u, 135 * u];
   const [heart, ring, band, stem] = [37 * u, 72 * u, 103 * u, 22 * u];
   // A pointy-topped hexagon's corners by its apothem, from the top round to the right.
-  const hex = (cx: number, cy: number, a: number): (readonly [number, number])[] => Array.from({ length: 6 }, (_, i) => [cx + ((2 * a) / Math.sqrt(3)) * Math.sin((i * Math.PI) / 3), cy - ((2 * a) / Math.sqrt(3)) * Math.cos((i * Math.PI) / 3)] as const);
+  const hex = (cx: number, cy: number, a: number): [number, number][] => hexCorners(cx, cy, (2 * a) / Math.sqrt(3));
   // How far below its middle a hexagon of apothem `a` ends at the side of the stem.
   const end = (a: number): number => (2 * a - stem) / Math.sqrt(3);
   let [white, hearts] = ['', ''];

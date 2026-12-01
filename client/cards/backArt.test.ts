@@ -14,4 +14,10 @@ describe('the backs', () => {
   it('every back is shown under one kind, once', () => {
     expect(BACK_GROUPS.flatMap((g) => g.backs).sort()).toEqual(Object.keys(CARD_BACKS).sort());
   });
+
+  it('Overlook is drawn without a mask, which Safari would draw blurred', () => {
+    const art = BACK_ART.overlook;
+    if (art.k !== 'drawn') throw new Error('Overlook is drawn');
+    for (const small of [false, true]) expect(art.draw(small)).not.toContain('<mask');
+  });
 });
