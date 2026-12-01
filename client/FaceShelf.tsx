@@ -52,8 +52,8 @@ export function FaceShelf() {
                 ))}
               </button>
               <div className="about">
-                {/* (Yours has a gold square round its name and small cards: the fan is too ragged a shape to frame.) */}
-                <div className="pick">
+                {/* (Yours has a gold square round its name and small cards: the fan is too ragged a shape to frame. Tapping them chooses it too; the fan stays the one control for keyboards and screen readers.) */}
+                <div className="pick" onClick={() => setPrefs({ deck })}>
                   <h3>{DECKS[deck]}</h3>
                   <div className="smalls">
                     {HAND.map(([suit, rank], i) => (
