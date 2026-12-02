@@ -590,10 +590,12 @@ fieldset.rules .check {
   }
 }
 
-/* In your settings, on a phone: how to be rid of the browser's bars, and to turn the screen on its side. */
+/* In your settings, on a phone: how to be rid of the browser's bars, and to hold the screen upright or on its side. One row. */
 .whole {
-  display: grid;
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   font-size: 14px;
 }
 
@@ -616,7 +618,7 @@ fieldset.rules .check {
 }
 
 .whole .go {
-  justify-self: start;
+  margin-right: 4px;
   padding: 6px 12px;
   font-size: 13px;
 }
@@ -799,4 +801,10 @@ fieldset.rules .check {
 /* The (i) beside Card faces: a line for each choice. */
 .info .tip .line {
   display: block;
+}
+
+/* The phone in the two hold buttons, a little bigger than the corner's icons: it carries a padlock. */
+.whole .icon svg {
+  width: 1.6rem;
+  height: 1.6rem;
 }

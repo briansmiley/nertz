@@ -275,48 +275,66 @@ function Heard({ gate }: { gate: number }) {
   );
 }
 
-/** Whether the screen is held sideways (`screen.orientation.lock`). Kept out here: the menu comes and goes while it is held. */
-let sideways = false;
-const turners = new Set<() => void>();
-function hold(on: boolean): void {
-  sideways = on;
-  for (const l of turners) l();
+/** Which way the screen is held (`screen.orientation.lock`), if it is. Kept out here: the menu comes and goes while it is held. */
+type Way = 'portrait' | 'landscape';
+let held: Way | null = null;
+const holders = new Set<() => void>();
+function hold(way: Way | null): void {
+  held = way;
+  for (const l of holders) l();
 }
 
 /** The browser lets go of the screen once the game leaves full screen, installed or not. */
 function letGo(): void {
   if (document.fullscreenElement) return;
   document.removeEventListener('fullscreenchange', letGo);
-  hold(false);
+  hold(null);
 }
 
 /**
- * Holds the screen sideways, or lets go. Android holds it only while the game has the whole screen, so that is taken first where it hasn't it yet
- * (a tab, or an installed game shown with the browser's bars).
+ * Holds the screen one way, or lets go if it is held that way already. Android holds it only while the game has the whole screen, so that is
+ * taken first where it hasn't it yet (a tab, or an installed game shown with the browser's bars). Shown held as soon as it is asked for: with the
+ * phone's own turning off, Chrome turns the screen but may never settle the promise, which left the button offering what had already happened.
  */
-async function turn(): Promise<void> {
-  if (sideways) {
-    document.removeEventListener('fullscreenchange', letGo);
+async function lockTo(way: Way): Promise<void> {
+  document.removeEventListener('fullscreenchange', letGo);
+  if (held === way) {
     screen.orientation.unlock();
-    return hold(false);
+    return hold(null);
   }
   if (!document.fullscreenElement && !window.matchMedia('(display-mode: fullscreen)').matches) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-  await screen.orientation.lock('landscape');
   document.addEventListener('fullscreenchange', letGo);
-  hold(true);
+  const was = held;
+  hold(way);
+  await screen.orientation.lock(way).catch((e: unknown) => {
+    if (held === way) hold(was);
+    throw e;
+  });
+}
+
+/** A phone, upright or on its side, a padlock on its screen (the lock stays upright). */
+function PhoneLock({ way }: { way: Way }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2.2" transform={way === 'landscape' ? 'rotate(90 12 12)' : undefined} />
+      <rect x="9.3" y="11.3" width="5.4" height="4.2" rx="0.8" fill="currentColor" stroke="none" />
+      <path d="M10.4 11.3V10a1.6 1.6 0 0 1 3.2 0v1.3" strokeWidth="1.4" />
+    </svg>
+  );
 }
 
 /**
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
  * a button does it, which says so itself, unlabelled. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
  * it, said in one line after the label.
- * Beside it, where the screen can be held on its side (Android, which allows it only while the game has the whole screen), a second button turns it
- * sideways, taking the whole screen first if need be, and back: for a phone whose own turning is switched off.
- * Nothing is shown with a mouse, nor once the game already has the screen to itself, but for that second button.
+ * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two round buttons hold it
+ * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
+ * switched off, or that turns when it shouldn't.
+ * Nothing is shown with a mouse, nor once the game already has the screen to itself, but for the two.
  */
 function WholeScreen() {
   const [full, setFull] = useState(() => !!document.fullscreenElement);
-  const held = useSyncExternalStore((l) => (turners.add(l), () => void turners.delete(l)), () => sideways);
+  const way = useSyncExternalStore((l) => (holders.add(l), () => void holders.delete(l)), () => held);
   useEffect(() => {
     const on = () => setFull(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', on);
@@ -341,11 +359,15 @@ function WholeScreen() {
           {full ? 'Leave full screen' : 'Use the whole screen'}
         </button>
       )}
-      {lockable && (
-        <button type="button" className="go" onClick={() => turn().catch(() => {})}>
-          {held ? 'Turn upright' : 'Turn sideways'}
-        </button>
-      )}
+      {lockable &&
+        (['portrait', 'landscape'] as const).map((w) => {
+          const label = `${way === w ? 'Unlock' : 'Lock'} ${w}`;
+          return (
+            <button key={w} type="button" className={`icon${way === w ? ' on' : ''}`} aria-pressed={way === w} aria-label={label} data-tip={label} onClick={() => lockTo(w).catch(() => {})}>
+              <PhoneLock way={w} />
+            </button>
+          );
+        })}
     </div>
   );
 }
