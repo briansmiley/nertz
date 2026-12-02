@@ -10,6 +10,7 @@ import { downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent
 import type { Card, GameState, Intent } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { KEPT, KEPT_SHAPES, Room, testing, type Conn } from './room';
+import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
 // ---------------------------------------------------------------- helpers
@@ -2878,6 +2879,39 @@ describe('a table kept over a restart of the server', () => {
     expect(b2.room.players.map((p) => p.name)).toEqual(b.room.players.map((p) => p.name));
     for (const conn of [b2, c2]) expect(conn.of('chat').find((m) => m.history)!.lines).toContainEqual(expect.objectContaining({ k: 'said', text: 'hello' }));
     back.close();
+  });
+
+  it('kept by a server of version 5 (before only a hand played was recorded), a round under way records every hand in it, as it did; one counting down to NERTZ! comes back before Start, and records only hands played', () => {
+    vi.useFakeTimers();
+    /** The rest of `room`'s round, kept by a server of version 5 and played out by the next with nobody playing a card: what it records. */
+    const recorded = (room: Room): RoundRecord[] => {
+      const now = wire(room.kept());
+      const kept: RoundRecord[] = [];
+      const back = Room.restored({ ...now, v: 5, players: now.players.map(({ acted: _, ...p }) => p) }, { rng: seeded(2), schedule: () => {}, record: (r) => kept.push(r) })!;
+      room.close();
+      const [a, b] = [new FakeConn(), new FakeConn()];
+      back.join(a, 'P0', 'tok-0000');
+      back.join(b, 'P1', 'tok-0001');
+      if (back.game!.status.at === 'ready') {
+        back.handle(a, { t: 'go' });
+        vi.advanceTimersByTime(START_MS);
+      }
+      back.handle(a, { t: 'pause', on: false });
+      sendIntent(back, a, 0, { k: 'end', on: true });
+      sendIntent(back, b, 0, { k: 'end', on: true });
+      expect(back.phase).toBe('results');
+      back.close();
+      return kept;
+    };
+    const playing = roomWith(2);
+    startRound(playing.room, playing.conns[0]!);
+    expect(recorded(playing.room)[0]!.hands).toHaveLength(2);
+    const counting = roomWith(2);
+    counting.room.handle(counting.conns[0]!, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    counting.room.handle(counting.conns[0]!, { t: 'go' });
+    expect(counting.room.game!.status.at).toBe('countdown');
+    expect(recorded(counting.room)[0]!.hands).toEqual([]);
   });
 
   describe('by the server, in its database', () => {
