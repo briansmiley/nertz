@@ -117,6 +117,12 @@ interface Player {
   drags?: { left: number; at: number };
   /** Said they are ready for Start, for the round now dealt. */
   ready?: boolean;
+  /**
+   * Has done something with their cards in the round now dealt: a move, a draw, a hold (anything the engine takes but
+   * a vote, or hearing a call). Only their hand is recorded (`record`, in `settle`): one nobody touched was nobody's
+   * round, and counts for and against nobody. Set in `intent`, the one way anything is played; cleared at each deal.
+   */
+  acted?: true;
   /** Set for a bot. A bot is a player like any other, except that its `conn` is `BOT_CONN` and it never hosts. */
   bot?: { level: BotLevel; memory: BotMemory; timer: ReturnType<typeof setTimeout> | null; pending: { intent: Intent; memory: BotMemory } | null };
 }
@@ -159,13 +165,13 @@ const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot 
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 5;
+export const KEPT = 6;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: '000000000000' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -174,6 +180,11 @@ export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44'
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   // Each player keeps where their chat begins (SMI-378). Before, everyone at the table was shown all of it: so they still are.
   4: (kept) => ({ ...kept, players: kept.players.map((p) => ({ ...p, chatFrom: 0 })) }),
+  // Only a hand played is recorded (SMI-403). Of a round under way, nobody's was known to be: so each is, as before.
+  5: (kept) => {
+    const under = kept.phase === 'playing' && kept.state && !beforeStart(kept.state) ? kept.state : null;
+    return { ...kept, players: kept.players.map((p) => (under?.players.some((g) => g.seat === p.seat) ? { ...p, acted: true as const } : p)) };
+  },
 };
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
@@ -271,7 +282,7 @@ export class Room {
   /**
    * The rest of the round's deal, beside the hands on the table (`state.players`). A hand is its seat's for the round:
    * shuffled once, at the deal or when someone first sits down there before the dealer's Start, and buried as deep as
-   * the hands on the table call for (`withHands`). Getting up before Start puts it aside here (`from`: who got up, a
+   * the hands on the table call for (`withHands`). Getting up, or being away, before Start puts it aside here (`from`: who, a
    * `Player.id`) and sitting down there puts it back, so nobody's face-up cards change, and nobody has other cards by
    * getting up and sitting down again. Kept until Start (`go`), or a deal over.
    */
@@ -690,7 +701,10 @@ export class Room {
     this.seatQueue();
     const dealt = this.table.filter((p) => p.conn);
     this.snipes = [];
-    for (const p of this.players) delete p.ready;
+    for (const p of this.players) {
+      delete p.ready;
+      delete p.acted; // (whatever they did was with cards that are gone)
+    }
     for (const p of this.players) this.draw(p); // (whoever is on a lot with nothing drawn: dealt in or not, here or away)
     this.state = this.deal(dealt.map((p) => p.seat), this.rng);
     // A set-up deal (`?deal=aces`) is for trying things out: only where `testing` is on.
@@ -803,6 +817,7 @@ export class Room {
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
+    if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
     if (!result.ok && intent.k === 'move' && intent.to.k === 'slot') this.sniped(player, intent.cardId, [], intent.to.i); // (a race lost on the way here)
     // A refused drop still empties the hand (see `refused`), which everyone sees and which can end the grace window.
     // And a group whose time has come is down whether or not the intent is taken: its sender's window has it down already.
@@ -883,15 +898,11 @@ export class Room {
     this.stopClock();
     this.pausedBy = null;
     this.stopBots();
-    this.record?.({
-      game: this.sitting,
-      code: this.code,
-      number: this.round,
-      end: status.end,
-      ms: this.played ?? 0,
-      hands: scored.flatMap(({ s, p }) => (p ? [{ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }] : [])), // (a hand is always someone's: the player stays listed, `out`, until the round is over)
-      snipes: [...this.snipes],
-    });
+    // Only the hands someone played are recorded: one nobody touched (away since the deal, or idle) was never in the
+    // round as far as anyone's record goes, nor any snipe of it. With none played, there is no round to record.
+    const hands = scored.flatMap(({ s, p }) => (p?.acted ? [{ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }] : [])); // (a hand is always someone's: the player stays listed, `out`, until the round is over)
+    const played = new Set(hands.map((h) => h.seat));
+    if (hands.length) this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: this.snipes.filter((s) => played.has(s.by) && played.has(s.of)) });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound));
@@ -986,8 +997,11 @@ export class Room {
     this.conns.delete(conn);
     player.conn = null;
     if (leaving) return this.gone(player, 'left');
-    // Away for now: they stay where they were.
+    // Away for now: they stay where they were. Before the dealer's Start their hand is put aside for them, as for
+    // someone getting up (`upFrom`), but they keep the seat: back before Start, they are at it again (`fill`); still
+    // away, they sit the round out.
     this.letGo(player);
+    if (this.unplayed && this.holds(player)) this.putAside(player);
     this.social.left(player, this.players);
     this.unattended();
     this.settle(); // the remaining connected players may now all be stuck
@@ -1134,16 +1148,25 @@ export class Room {
     delete p.standing; // (for good, now)
     if (gone(p)) this.social.left(p, this.players);
     if (this.unplayed) {
-      const game = this.state!;
-      const hand = game.players.find((g) => g.seat === p.seat)!;
-      this.aside.push({ hand, from: p.id });
+      this.putAside(p);
       delete p.ready; // (ready for the hand they had, not whichever they sit down to)
-      this.state = withHands(game, game.players.filter((g) => g !== hand));
       this.sendOff();
     }
     this.fill(); // (whoever waits for a seat has the one this frees, once no round is being played)
     this.settle();
     this.changed();
+  }
+
+  /**
+   * Before the dealer's Start, `p`'s hand comes off the table and is put aside under them (`aside`: sitting down at
+   * that seat again puts it back, `fill`), and the others are buried as deep as the hands left call for (`withHands`:
+   * no face-up card changes). For whoever gets up (`upFrom`), or is away (`drop`).
+   */
+  private putAside(p: Player): void {
+    const game = this.state!;
+    const hand = game.players.find((g) => g.seat === p.seat)!;
+    this.aside.push({ hand, from: p.id });
+    this.state = withHands(game, game.players.filter((g) => g !== hand));
   }
 
   /** The round is over (or dealt over), or not yet started: whoever got up from their cards in it is where their `out` said, now. */
