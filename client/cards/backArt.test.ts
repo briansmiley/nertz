@@ -14,4 +14,10 @@ describe('the backs', () => {
   it('every back is shown under one kind, once', () => {
     expect(BACK_GROUPS.flatMap((g) => g.backs).sort()).toEqual(Object.keys(CARD_BACKS).sort());
   });
+
+  it('no back is drawn with a mask, which Safari would draw blurred', () => {
+    for (const [back, art] of Object.entries(BACK_ART)) {
+      if (art.k === 'drawn') for (const small of [false, true]) expect(art.draw(small), back).not.toContain('<mask');
+    }
+  });
 });

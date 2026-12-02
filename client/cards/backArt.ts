@@ -369,6 +369,30 @@ function walk(small: boolean): string {
 const clipped = (body: string): string => `<clipPath id="f"><rect x="${F.x}" y="${F.y}" width="${F.w}" height="${F.h}"/></clipPath><g clip-path="url(#f)">${body}</g>`;
 const poly = (p: readonly (readonly [number, number])[]): string => `${pts(p)}Z`;
 
+/**
+ * A polygon grown by `r` all round, as one closed path: what it covers with a round-joined stroke 2r wide on it. (Two
+ * points make a line with round ends.) A clip path can take it where a mask could, and Safari draws a mask blurred.
+ */
+const grown = (p: readonly (readonly [number, number])[], r: number): string => {
+  const at = (i: number): readonly [number, number] => p[(i + p.length) % p.length]!;
+  const o = p.reduce((s, [x, y], i) => s + x * at(i + 1)[1] - at(i + 1)[0] * y, 0) > 0 ? 1 : -1;
+  const out = (i: number): [number, number] => {
+    const [[x0, y0], [x1, y1]] = [at(i), at(i + 1)];
+    const l = Math.hypot(x1 - x0, y1 - y0);
+    return [(o * (y1 - y0)) / l, (o * (x0 - x1)) / l];
+  };
+  return `${p
+    .map(([x, y], i) => {
+      const [[ax, ay], [bx, by]] = [out(i - 1), out(i)];
+      const [turn, dot] = [o * (ax * by - ay * bx), ax * bx + ay * by];
+      if (turn >= 0 && Math.atan2(Math.abs(turn), dot) > 0.15) return `L${n(x + r * ax)} ${n(y + r * ay)}A${r} ${r} 0 0 ${o > 0 ? 1 : 0} ${n(x + r * bx)} ${n(y + r * by)}`;
+      const k = r / (1 + dot); // a corner that turns in, or hardly turns: where the two grown sides meet
+      return `L${n(x + k * (ax + bx))} ${n(y + k * (ay + by))}`;
+    })
+    .join('')
+    .replace('L', 'M')}Z`;
+};
+
 /** In the manner of Mondrian: the field cut again and again into rectangles by heavy lines, a few of them filled, some solid and some half. */
 function mondrian(small: boolean): string {
   const roll = dice(small ? 3 : 14);
@@ -636,14 +660,13 @@ function compass(small: boolean): string {
   };
   let white = '';
   let bare = '';
-  let all = '';
+  const star: [number, number][] = []; // the outline of all the points together
   for (let k = 0; k < 4; k++) {
     const deg = k * 90;
     const tip = at(deg, reach(deg));
     // A long point: its left half white, its right half bare.
     white += poly([[cx, cy], at(deg - 45, waist), tip]);
     bare += poly([[cx, cy], tip, at(deg + 45, waist)]);
-    all += poly([[cx, cy], at(deg - 45, waist), tip, at(deg + 45, waist)]);
     // The short point between this one and the next: what shows of it beside the two long points.
     const [p, corner] = [at(deg + 45, short), at(deg + 45, waist)];
     const next = at(deg + 90, reach(deg + 90));
@@ -651,11 +674,11 @@ function compass(small: boolean): string {
     const right = cross(p, at(deg + 90, 11), next, corner);
     white += poly([p, left, corner]);
     bare += poly([p, corner, right]);
-    all += poly([p, left, corner, right]);
+    star.push(tip, left, p, right);
   }
   const rings = small ? `<circle cx="${cx}" cy="${cy}" r="${n(F.w * 0.4)}" stroke-width="2"/>` : `<circle cx="${cx}" cy="${cy}" r="${n(F.w * 0.43)}" stroke-width="0.9"/><circle cx="${cx}" cy="${cy}" r="${n(F.w * 0.34)}" stroke-width="2.2"/>`;
   return frame(
-    `<mask id="m"><rect width="${W}" height="${H}" fill="#fff"/><path d="${all}" fill="#000" stroke="#000" stroke-width="1.6"/></mask><g mask="url(#m)">${rings}</g>` +
+    `<clipPath id="m"><path d="M0 0H${W}V${H}H0Z${grown(star, 0.8)}" clip-rule="evenodd"/></clipPath><g clip-path="url(#m)">${rings}</g>` +
       `<path d="${white}" fill="#fff" stroke="none"/><path d="${bare}" stroke-linejoin="miter"/>`,
     small ? 1.3 : 0.7,
     small,
@@ -1122,42 +1145,47 @@ function giglio(small: boolean): string {
 
 /**
  * A lotus seen from the side, drawn the same on both halves: pointed petals fanned out from one foot, the nearer
- * ones lying over the farther, each with a vein down its middle; an arch over it and the water under it. (The petals
- * are painted one over another in a mask, each with a bare rim round it, so that a nearer one cuts into those behind.)
+ * ones lying over the farther, each with a vein down its middle; an arch over it and the water under it. (Each petal
+ * has a bare rim round it, so that a nearer one cuts into those behind: all that is behind it is clipped to outside
+ * its outline grown by the rim.)
  */
 function lotus(small: boolean): string {
   const [cx, by] = [W / 2, H / 2 + 15];
   const rim = small ? 2.6 : 1.5;
   const rad = (deg: number): number => (deg * Math.PI) / 180;
-  /** A petal from the foot: `lean` degrees off upright, `long` from foot to tip, `wide` at its widest, its foot `out` to the side. */
-  const petal = (lean: number, long: number, wide: number, out = 0, vein = true): string => {
+  /**
+   * A petal from the foot: `lean` degrees off upright, `long` from foot to tip, `wide` at its widest, its foot `out` to
+   * the side. Its shape, the vein cut out of it, and its outline grown by the rim (the curves followed in short steps).
+   */
+  const petal = (lean: number, long: number, wide: number, out = 0, vein = true): [shape: string, rimmed: string] => {
     const [dx, dy] = [Math.sin(rad(lean)), -Math.cos(rad(lean))];
     const [px, py] = [-dy, dx];
     const [bx, b2] = [cx + out, by];
-    const at = (along: number, side: number): string => `${n(bx + dx * long * along + px * wide * side)} ${n(b2 + dy * long * along + py * wide * side)}`;
+    const xy = (along: number, side: number): [number, number] => [bx + dx * long * along + px * wide * side, b2 + dy * long * along + py * wide * side];
+    const at = (along: number, side: number): string => xy(along, side).map(n).join(' ');
     const shape = `M${at(0, 0)}C${at(0.22, 0.95)} ${at(0.68, 1.05)} ${at(1, 0)}C${at(0.68, -1.05)} ${at(0.22, -0.95)} ${at(0, 0)}Z`;
-    return (
-      `<path d="${shape}" fill="#fff" stroke="#000" stroke-width="${rim * 2}" paint-order="stroke"/>` +
-      (vein && !small ? `<path d="M${at(0.2, 0)}L${at(0.86, 0)}" stroke="#000" stroke-width="0.8" fill="none"/>` : '')
-    );
+    const edge = (t: number, side: number): [number, number] => xy(3 * (1 - t) * t * (0.22 * (1 - t) + 0.68 * t) + t ** 3, side * 3 * (1 - t) * t * (0.95 * (1 - t) + 1.05 * t));
+    const steps = Array.from({ length: 24 }, (_, i) => i / 24);
+    const outline = [...steps.map((t) => edge(t, 1)), ...steps.map((t) => edge(1 - t, -1))];
+    return [shape + (vein && !small ? grown([xy(0.2, 0), xy(0.86, 0)], 0.4) : ''), grown(outline, rim)];
   };
   // From the back to the front: the tall ones behind, then each pair further out and lower, then the short ones in front.
   const order: [lean: number, long: number, wide: number][] = [[0, 46, 9.5], [20, 43, 9], [40, 40, 9], [60, 37, 8.5], [79, 35, 7.5], [95, 31, 6]];
-  let petals = '';
-  for (const [lean, long, wide] of order) petals += lean ? petal(-lean, long, wide) + petal(lean, long, wide) : petal(0, long, wide);
-  petals += petal(-30, 31, 8.5) + petal(30, 31, 8.5) + petal(-11, 28, 8) + petal(11, 28, 8) + petal(0, 24, 7.5);
+  const petals = order.flatMap(([lean, long, wide]) => (lean ? [petal(-lean, long, wide), petal(lean, long, wide)] : [petal(0, long, wide)]));
+  petals.push(petal(-30, 31, 8.5), petal(30, 31, 8.5), petal(-11, 28, 8), petal(11, 28, 8), petal(0, 24, 7.5));
   // The arch over it (two broken rings), and the water: lines under the foot, shorter and shorter.
   const ring = (r: number, from: number, to: number): string => `M${n(cx + r * Math.sin(rad(from)))} ${n(by - 14 - r * Math.cos(rad(from)))}A${r} ${r} 0 0 1 ${n(cx + r * Math.sin(rad(to)))} ${n(by - 14 - r * Math.cos(rad(to)))}`;
   const line = small ? 1.6 : 0.8;
   const arch = small ? ring(33, -62, 62) : ring(34, -82, 82) + ring(30, -38, 38) + ring(30, -70, -50) + ring(30, 50, 70);
   const water = [[30, 6], [22, 10], [13, 14]].map(([half, down]) => `M${n(cx - half!)} ${n(by + down!)}H${n(cx + half!)}`).join('');
-  return frame(
-    `<mask id="lo" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#000" stroke="none"/>` +
-      `<path d="${arch}${small ? '' : water}" stroke="#fff" stroke-width="${line}" fill="none"/>${petals}</mask>` +
-      `<rect x="${F.x}" y="${F.y}" width="${F.w}" height="${F.h}" fill="#fff" stroke="none" mask="url(#lo)"/>`,
-    1,
-    small,
+  // From the back: each petal over all that is behind it, and that clipped to outside its rim.
+  const art = petals.reduce(
+    (behind, [shape, rimmed], i) =>
+      `<clipPath id="lo${i}"><path d="M0 0H${W}V${H}H0Z${rimmed}" clip-rule="evenodd"/></clipPath><g clip-path="url(#lo${i})">${behind}</g>` +
+      `<path d="${shape}" fill="#fff" fill-rule="evenodd" stroke="none"/>`,
+    `<path d="${arch}${small ? '' : water}" stroke-width="${line}"/>`,
   );
+  return frame(art, 1, small);
 }
 
 /**
@@ -1485,32 +1513,41 @@ function corridor(small: boolean): string {
  * family and up out of the other, that runs between two hexagons of the other family. (In apothems of the heart's
  * hexagon: rings out to 72/37, bands to 103/37; a family's hexagons 250/37 apart across, 347/37 down, the second
  * family half across from the first and 135/37 lower.)
+ *
+ * Each band is one plain shape, not a mask (Safari draws a masked picture blurred): out round its hexagon from one
+ * side of the stem to the other, and back round the ring. All go the same way round, so where two overlap it stays
+ * white.
  */
 function overlook(small: boolean): string {
   const u = (F.w / (small ? 1.5 : 2.5)) / 250; // one unit of the carpet
   const [across, down, lower] = [250 * u, 347 * u, 135 * u];
   const [heart, ring, band, stem] = [37 * u, 72 * u, 103 * u, 22 * u];
-  // A pointy-topped hexagon by its apothem.
-  const hex = (cx: number, cy: number, a: number): string => poly(Array.from({ length: 6 }, (_, i) => [cx + ((2 * a) / Math.sqrt(3)) * Math.sin((i * Math.PI) / 3), cy - ((2 * a) / Math.sqrt(3)) * Math.cos((i * Math.PI) / 3)] as const));
-  let [outer, inner, stems, hearts] = ['', '', '', ''];
+  // A pointy-topped hexagon's corners by its apothem, from the top round to the right.
+  const hex = (cx: number, cy: number, a: number): [number, number][] => hexCorners(cx, cy, (2 * a) / Math.sqrt(3));
+  // How far below its middle a hexagon of apothem `a` ends at the side of the stem.
+  const end = (a: number): number => (2 * a - stem) / Math.sqrt(3);
+  let [white, hearts] = ['', ''];
   const [x0, y0] = [F.x + F.w / 2, F.y + F.h / 2 - lower / 2];
   for (let i = -Math.ceil(F.w / across) - 1; i * across < F.w + across; i++) {
     for (let j = -Math.ceil(F.h / down) - 1; j * down < F.h + down; j++) {
       for (const second of [false, true]) {
         const [cx, cy] = [x0 + i * across + (second ? across / 2 : 0), y0 + j * down + (second ? lower : 0)];
-        outer += hex(cx, cy, band);
-        inner += hex(cx, cy, ring);
-        // (The stem is cut from the centre out through the band; beyond it, it is the ground between the other family's bands.)
-        stems += `M${n(cx - stem)} ${n(cy)}h${n(2 * stem)}V${n(cy + (second ? -1 : 1) * band * 1.2)}h${n(-2 * stem)}Z`;
-        hearts += hex(cx, cy, heart);
+        // The stem leaves by the bottom corner, or by the top; beyond the band it is the ground between the other family's bands.
+        const [d, k] = second ? ([-1, 0] as const) : ([1, 3] as const);
+        const [outer, inner] = [hex(cx, cy, band), hex(cx, cy, ring)];
+        white += poly([
+          [cx - d * stem, cy + d * end(band)],
+          ...[1, 2, 3, 4, 5].map((c) => outer[(k + c) % 6]!),
+          [cx + d * stem, cy + d * end(band)],
+          [cx + d * stem, cy + d * end(ring)],
+          ...[5, 4, 3, 2, 1].map((c) => inner[(k + c) % 6]!),
+          [cx - d * stem, cy + d * end(ring)],
+        ]);
+        hearts += poly(hex(cx, cy, heart));
       }
     }
   }
-  return frame(
-    clipped(`<mask id="o"><path d="${outer}" fill="#fff" stroke="none"/><path d="${inner}" fill="#000" stroke="none"/><path d="${stems}" fill="#000" stroke="none"/></mask><rect x="${F.x}" y="${F.y}" width="${F.w}" height="${F.h}" fill="#fff" stroke="none" mask="url(#o)"/><path d="${hearts}" fill="${HALF}" stroke="none"/>`),
-    1,
-    small,
-  );
+  return frame(clipped(`<path d="${white}" fill="#fff" stroke="none"/><path d="${hearts}" fill="${HALF}" stroke="none"/>`), 1, small);
 }
 
 /** A pointy-topped hexagon's corners, from the top round to the right: `r` from the middle to a corner. */
