@@ -162,9 +162,20 @@ export function Turn({ way, on }: { way: 'portrait' | 'landscape'; on: boolean }
   return <img className="art" src={`/icons/turn-${way}${on ? '-on' : ''}.png`} alt="" aria-hidden="true" />;
 }
 
-/** The whole screen: four corners, arrows out to them round a heart (take it), or in from them to a diamond (leave it). */
+/**
+ * The whole screen: four corners, arrows out to them round a heart (take it), or in from them to a diamond (leave it).
+ * The corners and arrows are drawn art; the heart and diamond are one shape drawn here, which turns smoothly from one to the other (settings.css, `.pip`).
+ * Its box is the art's own (public/icons/screen-*.png are cut from x 24, 144 wide, of a 192 square).
+ */
 export function WholeScreenIcon({ full }: { full: boolean }) {
-  return <img className="art" src={`/icons/screen-${full ? 'leave' : 'whole'}.png`} alt="" aria-hidden="true" />;
+  return (
+    <span className="screen-art" aria-hidden="true">
+      <img className="art" src={`/icons/screen-${full ? 'leave' : 'whole'}.png`} alt="" />
+      <svg viewBox="24 0 144 192">
+        <path className={`pip ${full ? 'diamond' : 'heart'}`} />
+      </svg>
+    </span>
+  );
 }
 
 /** The menu's icons (public/icons), kept loaded and decoded: the slip is mounted only while open, so its first opening would paint them late. */
