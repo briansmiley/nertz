@@ -157,7 +157,7 @@ export function Again() {
   return <img className="art" src="/icons/reset.png" alt="" aria-hidden="true" />;
 }
 
-/** Holding the screen one way: the phone that way, an arrow turning it (clockwise onto its side, anticlockwise back upright), its screen marigold while held. */
+/** Holding the screen one way: the phone that way, an arrow turning it (clockwise onto its side, anticlockwise back upright); while held, its screen marigold with a padlock in place of the pip. */
 export function Turn({ way, on }: { way: 'portrait' | 'landscape'; on: boolean }) {
   return <img className="art" src={`/icons/turn-${way}${on ? '-on' : ''}.png`} alt="" aria-hidden="true" />;
 }
