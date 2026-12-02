@@ -171,7 +171,7 @@ export const KEPT = 6;
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: '000000000000' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -899,10 +899,10 @@ export class Room {
     this.pausedBy = null;
     this.stopBots();
     // Only the hands someone played are recorded: one nobody touched (away since the deal, or idle) was never in the
-    // round as far as anyone's record goes, nor any snipe of it. With none played, there is no round to record.
+    // round as far as anyone's record goes, nor any snipe of it. (With none played, it is told all the same, and kept nowhere: see `RoundRecord.hands`.)
     const hands = scored.flatMap(({ s, p }) => (p?.acted ? [{ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }] : [])); // (a hand is always someone's: the player stays listed, `out`, until the round is over)
     const recorded = new Set(hands.map((h) => h.seat));
-    if (hands.length) this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: this.snipes.filter((s) => recorded.has(s.by) && recorded.has(s.of)) });
+    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: this.snipes.filter((s) => recorded.has(s.by) && recorded.has(s.of)) });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound));

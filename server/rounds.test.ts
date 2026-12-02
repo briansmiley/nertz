@@ -361,13 +361,23 @@ describe('a room hands its rounds over', () => {
       ['Bob', 'bob'],
     ]);
 
-    // Nobody plays a card: the round is scored at the table, and recorded nowhere.
+    // Nobody plays a card: the round is scored at the table, and told with no hand, which is kept nowhere.
     startRound(room, a);
     room.handle(a, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     room.handle(c, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     expect(room.phase).toBe('results');
     expect(room.lastRound).toMatchObject({ end: { by: 'vote' } });
-    expect(kept).toHaveLength(1);
+    expect(kept).toHaveLength(2);
+    expect(kept[1]!.hands).toEqual([]);
+    const db = openDb(':memory:');
+    try {
+      const rounds = openRounds(db);
+      for (const r of kept) rounds.keep(r);
+      expect((db.prepare('select count(*) as n from round').get() as { n: number }).n).toBe(1);
+      expect(rounds.stats('ada')).toMatchObject({ rounds: 1 });
+    } finally {
+      db.close();
+    }
   });
 
   it('who someone is signed in as is what their connection last said: signed out and back, the hand is nobody\'s', () => {

@@ -14,7 +14,10 @@ export interface RoundRecord {
   end: RoundEnd;
   /** How long it was played, ms: from the word NERTZ! to its end, not counting time paused. */
   ms: number;
-  /** Each hand's score, with who played it if they were signed in (`account`), and for a bot's hand how quick it was. */
+  /**
+   * Each hand someone played (server/room.ts `acted`): its score, with who played it if they were signed in (`account`),
+   * and for a bot's hand how quick it was. A hand nobody played is not here; a round with none is not kept (`keep`).
+   */
   hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
   /** Each snipe in it: the seat that sniped, the seat sniped, and the card. */
   snipes: { by: number; of: number; card: string }[];
@@ -126,6 +129,7 @@ export function openRounds(db: Db): Rounds {
   const sat = db.prepare('select 1 from round r join hand h on h.round = r.id where r.game = ? and h.account = ? limit 1');
   return {
     keep(r, at = Date.now(), offline) {
+      if (!r.hands.length) return; // (nobody played it)
       transaction(db, () => {
         const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null);
         if (!made.changes) return;
