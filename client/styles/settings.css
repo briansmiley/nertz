@@ -802,9 +802,3 @@ fieldset.rules .check {
 .info .tip .line {
   display: block;
 }
-
-/* The phone in the two hold buttons, a little bigger than the corner's icons: the arrow turning it goes round the outside. */
-.whole .icon svg {
-  width: 1.6rem;
-  height: 1.6rem;
-}

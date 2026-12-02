@@ -157,8 +157,13 @@ export function Again() {
   return <img className="art" src="/icons/reset.png" alt="" aria-hidden="true" />;
 }
 
+/** Holding the screen one way: the phone that way, an arrow turning it (clockwise onto its side, anticlockwise back upright), its screen marigold while held. */
+export function Turn({ way, on }: { way: 'portrait' | 'landscape'; on: boolean }) {
+  return <img className="art" src={`/icons/turn-${way}${on ? '-on' : ''}.png`} alt="" aria-hidden="true" />;
+}
+
 /** The menu's icons (public/icons), kept loaded and decoded: the slip is mounted only while open, so its first opening would paint them late. */
-const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart'];
+const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart', 'turn-portrait', 'turn-portrait-on', 'turn-landscape', 'turn-landscape-on'];
 const warm: HTMLImageElement[] = [];
 export function warmMenuIcons() {
   if (warm.length) return;

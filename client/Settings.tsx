@@ -16,7 +16,7 @@ import type { RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { Bug, Gear, MenuIcon, warmMenuIcons } from './icons';
+import { Bug, Gear, MenuIcon, Turn, warmMenuIcons } from './icons';
 import { YourBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
@@ -312,22 +312,11 @@ async function lockTo(way: Way): Promise<void> {
   });
 }
 
-/** A phone, upright or on its side, and an arrow turning round it: clockwise onto its side, anticlockwise back upright. */
-function PhoneTurn({ way }: { way: Way }) {
-  const side = way === 'landscape';
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x={side ? 5.5 : 8.5} y={side ? 8.5 : 5.5} width={side ? 13 : 7} height={side ? 7 : 13} rx="1.6" />
-      <path d="M12 3a9 9 0 0 1 9 9m-2.2-2.2L21 12l2.2-2.2" transform={side ? undefined : 'matrix(-1 0 0 1 24 0)'} />
-    </svg>
-  );
-}
-
 /**
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
  * a button does it, which says so itself, unlabelled. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
  * it, said in one line after the label.
- * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two round buttons (a phone, an arrow turning it) hold it
+ * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two drawn buttons (a phone, an arrow turning it) hold it
  * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
  * switched off, or that turns when it shouldn't.
  * Nothing is shown with a mouse, nor once the game already has the screen to itself, but for the two.
@@ -364,7 +353,7 @@ function WholeScreen() {
           const label = `${way === w ? 'Unlock' : 'Lock'} ${w}`;
           return (
             <button key={w} type="button" className={`icon${way === w ? ' on' : ''}`} aria-pressed={way === w} aria-label={label} data-tip={label} onClick={() => lockTo(w).catch(() => {})}>
-              <PhoneTurn way={w} />
+              <Turn way={w} on={way === w} />
             </button>
           );
         })}
