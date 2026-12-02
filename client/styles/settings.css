@@ -590,11 +590,10 @@ fieldset.rules .check {
   }
 }
 
-/* In your settings, on a phone: how to be rid of the browser's bars. */
+/* In your settings, on a phone: how to be rid of the browser's bars, and to turn the screen on its side. */
 .whole {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  gap: 10px;
   font-size: 14px;
 }
 
@@ -617,6 +616,7 @@ fieldset.rules .check {
 }
 
 .whole .go {
+  justify-self: start;
   padding: 6px 12px;
   font-size: 13px;
 }
