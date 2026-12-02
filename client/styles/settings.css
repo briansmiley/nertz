@@ -595,7 +595,7 @@ fieldset.rules .check {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
   font-size: 14px;
 }
 
@@ -617,10 +617,16 @@ fieldset.rules .check {
   content: ':';
 }
 
-.whole .go {
-  margin-right: 4px;
-  padding: 6px 12px;
-  font-size: 13px;
+/* (All drawn icons, a little bigger than the menu's and close together: one control in three.) */
+.whole .icon {
+  width: auto;
+  height: auto;
+}
+
+/* (Each drawn only as wide as its art, at one height, so the gaps between them are even.) */
+.whole .icon > img.art {
+  width: auto;
+  height: 2.9rem;
 }
 
 .slip a.decks {

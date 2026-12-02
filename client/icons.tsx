@@ -162,8 +162,13 @@ export function Turn({ way, on }: { way: 'portrait' | 'landscape'; on: boolean }
   return <img className="art" src={`/icons/turn-${way}${on ? '-on' : ''}.png`} alt="" aria-hidden="true" />;
 }
 
+/** The whole screen: four corners, arrows out to them (take it) or in from them (leave it). */
+export function WholeScreenIcon({ full }: { full: boolean }) {
+  return <img className="art" src={`/icons/screen-${full ? 'leave' : 'whole'}.png`} alt="" aria-hidden="true" />;
+}
+
 /** The menu's icons (public/icons), kept loaded and decoded: the slip is mounted only while open, so its first opening would paint them late. */
-const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart', 'turn-portrait', 'turn-portrait-on', 'turn-landscape', 'turn-landscape-on'];
+const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart', 'turn-portrait', 'turn-portrait-on', 'turn-landscape', 'turn-landscape-on', 'screen-whole', 'screen-leave'];
 const warm: HTMLImageElement[] = [];
 export function warmMenuIcons() {
   if (warm.length) return;

@@ -16,7 +16,7 @@ import type { RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { Bug, Gear, MenuIcon, Turn, warmMenuIcons } from './icons';
+import { Bug, Gear, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { YourBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
@@ -314,7 +314,7 @@ async function lockTo(way: Way): Promise<void> {
 
 /**
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
- * a button does it, which says so itself, unlabelled. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
+ * a drawn button does it (four corners, arrows out; in, to leave), unlabelled but for its tooltip. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
  * it, said in one line after the label.
  * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two drawn buttons (a phone, an arrow turning it) hold it
  * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
@@ -344,8 +344,14 @@ function WholeScreen() {
   return (
     <div className="whole">
       {ask && (
-        <button type="button" className="go" onClick={() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {})}>
-          {full ? 'Leave full screen' : 'Use the whole screen'}
+        <button
+          type="button"
+          className="icon"
+          aria-label={full ? 'Leave full screen' : 'Use the whole screen'}
+          data-tip={full ? 'Leave full screen' : 'Use the whole screen'}
+          onClick={() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {})}
+        >
+          <WholeScreenIcon full={full} />
         </button>
       )}
       {lockable &&
