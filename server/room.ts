@@ -901,8 +901,8 @@ export class Room {
     // Only the hands someone played are recorded: one nobody touched (away since the deal, or idle) was never in the
     // round as far as anyone's record goes, nor any snipe of it. With none played, there is no round to record.
     const hands = scored.flatMap(({ s, p }) => (p?.acted ? [{ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }] : [])); // (a hand is always someone's: the player stays listed, `out`, until the round is over)
-    const played = new Set(hands.map((h) => h.seat));
-    if (hands.length) this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: this.snipes.filter((s) => played.has(s.by) && played.has(s.of)) });
+    const recorded = new Set(hands.map((h) => h.seat));
+    if (hands.length) this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: this.snipes.filter((s) => recorded.has(s.by) && recorded.has(s.of)) });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound));
