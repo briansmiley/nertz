@@ -15,9 +15,9 @@ describe('the backs', () => {
     expect(BACK_GROUPS.flatMap((g) => g.backs).sort()).toEqual(Object.keys(CARD_BACKS).sort());
   });
 
-  it('Overlook is drawn without a mask, which Safari would draw blurred', () => {
-    const art = BACK_ART.overlook;
-    if (art.k !== 'drawn') throw new Error('Overlook is drawn');
-    for (const small of [false, true]) expect(art.draw(small)).not.toContain('<mask');
+  it('no back is drawn with a mask, which Safari would draw blurred', () => {
+    for (const [back, art] of Object.entries(BACK_ART)) {
+      if (art.k === 'drawn') for (const small of [false, true]) expect(art.draw(small), back).not.toContain('<mask');
+    }
   });
 });
