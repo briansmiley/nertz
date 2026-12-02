@@ -279,29 +279,62 @@ function Heard({ gate }: { gate: number }) {
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
  * a button does it, which says so itself, unlabelled. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
  * it, said in one line after the label.
- * Nothing is shown with a mouse, nor once the game already has the screen to itself.
+ * Beside it, where the screen can be held on its side (Android, which allows it only while the game has the whole screen), a second button turns it
+ * sideways, taking the whole screen first if need be, and back: for a phone whose own turning is switched off.
+ * Nothing is shown with a mouse, nor once the game already has the screen to itself, but for that second button.
  */
 function WholeScreen() {
   const [full, setFull] = useState(() => !!document.fullscreenElement);
-  useEffect(() => {
-    const on = () => setFull(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', on);
-    return () => document.removeEventListener('fullscreenchange', on);
-  }, []);
+  /** Whether the screen is held sideways (`screen.orientation.lock`): let go of by the browser once the game leaves full screen. */
+  const [sideways, setSideways] = useState(false);
   const alone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
-  if (!window.matchMedia('(pointer: coarse)').matches || (alone && !full)) return null;
+  useEffect(() => {
+    const on = () => {
+      setFull(!!document.fullscreenElement);
+      if (!document.fullscreenElement && !alone) setSideways(false);
+    };
+    const turned = () => {
+      if (screen.orientation.type.startsWith('portrait')) setSideways(false);
+    };
+    document.addEventListener('fullscreenchange', on);
+    screen.orientation?.addEventListener('change', turned);
+    return () => {
+      document.removeEventListener('fullscreenchange', on);
+      screen.orientation?.removeEventListener('change', turned);
+    };
+  }, [alone]);
+  if (!window.matchMedia('(pointer: coarse)').matches) return null;
   const able = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
+  const lockable = typeof screen.orientation?.lock === 'function' && (able || alone);
+  const ask = able && (full || !alone);
+  if (!ask && !lockable)
+    return alone ? null : (
+      <div className="whole note">
+        <b>Full screen</b>
+        <small>add page to Home Screen</small>
+      </div>
+    );
+  const turn = async () => {
+    if (sideways) {
+      screen.orientation.unlock();
+      setSideways(false);
+      return;
+    }
+    if (!full && !alone) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation.lock('landscape');
+    setSideways(true);
+  };
   return (
-    <div className={able ? 'whole' : 'whole note'}>
-      {able ? (
+    <div className="whole">
+      {ask && (
         <button type="button" className="go" onClick={() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {})}>
           {full ? 'Leave full screen' : 'Use the whole screen'}
         </button>
-      ) : (
-        <>
-          <b>Full screen</b>
-          <small>add page to Home Screen</small>
-        </>
+      )}
+      {lockable && (
+        <button type="button" className="go" onClick={() => turn().catch(() => {})}>
+          {sideways ? 'Turn upright' : 'Turn sideways'}
+        </button>
       )}
     </div>
   );

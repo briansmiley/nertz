@@ -592,8 +592,9 @@ fieldset.rules .check {
 
 /* In your settings, on a phone: how to be rid of the browser's bars. */
 .whole {
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 14px;
 }
 
@@ -616,7 +617,6 @@ fieldset.rules .check {
 }
 
 .whole .go {
-  justify-self: start;
   padding: 6px 12px;
   font-size: 13px;
 }
