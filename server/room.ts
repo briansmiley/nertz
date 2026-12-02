@@ -9,7 +9,7 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, expireGrace, finishDeal, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpDeal, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpDeal, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
@@ -182,7 +182,7 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   4: (kept) => ({ ...kept, players: kept.players.map((p) => ({ ...p, chatFrom: 0 })) }),
   // Only a hand played is recorded (SMI-403). Of a round under way, nobody's was known to be: so each is, as before.
   5: (kept) => {
-    const under = kept.phase === 'playing' && kept.state && !beforeStart(kept.state) ? kept.state : null;
+    const under = kept.phase === 'playing' && kept.state && hasOpened(kept.state) ? kept.state : null; // (a count comes back before Start: `halt`)
     return { ...kept, players: kept.players.map((p) => (under?.players.some((g) => g.seat === p.seat) ? { ...p, acted: true as const } : p)) };
   },
 };
@@ -438,6 +438,7 @@ export class Room {
           if (seated(who) && !this.room()) return; // (no room among those watching)
           if (this.holds(who)) return this.upFrom(who, 'stood'); // up from cards of the round: see there
           who.seat = who.queued = null;
+          delete who.ready; // (away before Start, ready for the hand put aside: not whichever they sit down to)
           this.social.unseated(who, this.players);
         }
         this.fill(); // a seat is theirs at once if there is one; or the one they left is someone's who was waiting
@@ -616,6 +617,8 @@ export class Room {
     room.startTold = kept.startTold;
     room.played = kept.played;
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
+    // Everyone is away now: before the dealer's Start, their hands are put aside for them, as for anyone away then (`drop`).
+    if (room.unplayed) for (const p of room.table) if (!p.conn && room.holds(p)) room.putAside(p);
     return room;
   }
 
