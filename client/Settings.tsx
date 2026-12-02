@@ -10,7 +10,7 @@
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and house rules on the lobby sheet, for everyone to read.
 // Also the small icon buttons the sheets share (`Pop`, `Robot`, `RobotPlus`; the rest are in icons.tsx).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
@@ -275,6 +275,37 @@ function Heard({ gate }: { gate: number }) {
   );
 }
 
+/** Whether the screen is held sideways (`screen.orientation.lock`). Kept out here: the menu comes and goes while it is held. */
+let sideways = false;
+const turners = new Set<() => void>();
+function hold(on: boolean): void {
+  sideways = on;
+  for (const l of turners) l();
+}
+
+/** The browser lets go of the screen once the game leaves full screen, installed or not. */
+function letGo(): void {
+  if (document.fullscreenElement) return;
+  document.removeEventListener('fullscreenchange', letGo);
+  hold(false);
+}
+
+/**
+ * Holds the screen sideways, or lets go. Android holds it only while the game has the whole screen, so that is taken first where it hasn't it yet
+ * (a tab, or an installed game shown with the browser's bars).
+ */
+async function turn(): Promise<void> {
+  if (sideways) {
+    document.removeEventListener('fullscreenchange', letGo);
+    screen.orientation.unlock();
+    return hold(false);
+  }
+  if (!document.fullscreenElement && !window.matchMedia('(display-mode: fullscreen)').matches) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  await screen.orientation.lock('landscape');
+  document.addEventListener('fullscreenchange', letGo);
+  hold(true);
+}
+
 /**
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
  * a button does it, which says so itself, unlabelled. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
@@ -285,24 +316,13 @@ function Heard({ gate }: { gate: number }) {
  */
 function WholeScreen() {
   const [full, setFull] = useState(() => !!document.fullscreenElement);
-  /** Whether the screen is held sideways (`screen.orientation.lock`): let go of by the browser once the game leaves full screen. */
-  const [sideways, setSideways] = useState(false);
-  const alone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  const held = useSyncExternalStore((l) => (turners.add(l), () => void turners.delete(l)), () => sideways);
   useEffect(() => {
-    const on = () => {
-      setFull(!!document.fullscreenElement);
-      if (!document.fullscreenElement && !alone) setSideways(false);
-    };
-    const turned = () => {
-      if (screen.orientation.type.startsWith('portrait')) setSideways(false);
-    };
+    const on = () => setFull(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', on);
-    screen.orientation?.addEventListener('change', turned);
-    return () => {
-      document.removeEventListener('fullscreenchange', on);
-      screen.orientation?.removeEventListener('change', turned);
-    };
-  }, [alone]);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const alone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
   if (!window.matchMedia('(pointer: coarse)').matches) return null;
   const able = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
   const lockable = typeof screen.orientation?.lock === 'function' && (able || alone);
@@ -314,16 +334,6 @@ function WholeScreen() {
         <small>add page to Home Screen</small>
       </div>
     );
-  const turn = async () => {
-    if (sideways) {
-      screen.orientation.unlock();
-      setSideways(false);
-      return;
-    }
-    if (!full && !alone) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-    await screen.orientation.lock('landscape');
-    setSideways(true);
-  };
   return (
     <div className="whole">
       {ask && (
@@ -333,7 +343,7 @@ function WholeScreen() {
       )}
       {lockable && (
         <button type="button" className="go" onClick={() => turn().catch(() => {})}>
-          {sideways ? 'Turn upright' : 'Turn sideways'}
+          {held ? 'Turn upright' : 'Turn sideways'}
         </button>
       )}
     </div>
