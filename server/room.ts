@@ -62,10 +62,11 @@ export interface Conn {
  *   at the table   `seat` is a number: dealt into every round that begins while they are here
  *   in the queue   `queued` is a number: waiting for a seat, first come first
  *   watching       neither: no seat, and not asking for one
- * It changes only in `fill` (queue to table), on `sit` (asking for a seat, giving it up), in `sendOff` and in `remove`.
+ * It changes only in `fill` (queue to table), on `sit` (asking for a seat), in `sendOff` and in `remove`.
  * Someone at the table takes one of its seats (`Room.seats`), unless they are `out`.
  *
- * Apart from that: here or away (`conn`); and up from their cards (`out`).
+ * Apart from that, what an event records of them (the facts of `who is where`, which says what follows from each):
+ * here or away (`conn`); chose to watch (`standing` for now, `out` for good); left for good (`out`).
  */
 interface Player {
   id: number;
@@ -84,19 +85,20 @@ interface Player {
   /** Their number in the queue for a seat (a count, not a clock: lower is earlier); null when they are not in it. Never set together with `seat`. */
   queued: number | null;
   /**
-   * Up for good from their cards in the round being played: they stood up (or were stood up by whoever deals), left,
-   * or were sent away. For the round it is all one: their cards lie where they are and are scored as they lie (if they
-   * played them: rule 3); they play no more of it and have no say in its votes; and they hold the seat only for those cards, until it is over
-   * (`sendOff`). What becomes of them then is what this says: whoever stood up is watching, whoever left is off the
+   * Up from the table for good: they chose to watch ('stood': their own word, that of whoever deals, or away as play
+   * opened, rule 2), left ('left'), or were sent away by whoever deals ('kicked'). A fact, recorded in `up` and nowhere
+   * else; what follows from it is rule 4 (`who is where`). With cards of theirs in a round not over it is all one for
+   * the round: the cards lie where they are and are scored as they lie (if they played them: rule 3); they play no more
+   * of it and have no say in its votes; and they hold the seat only for those cards. What becomes of them once none
+   * lie there (`sendOff`: at once, with none) is what this says: whoever stood up is watching, whoever left is off the
    * list, and whoever was sent away is off the score sheet too. Only someone who stood up is still here meanwhile: the
-   * other two are gone now (`gone`), and back by their token they are someone new. (With no cards in play none of this
-   * waits: see `sit` and `gone`.)
+   * other two are gone now (`gone`), and back by their token they are someone new.
    */
   out?: 'stood' | 'left' | 'kicked';
   /**
-   * Standing up, for now, from their cards in the round being played: they said so themselves (`sit` off), and may take
-   * it back until the round is over (`sit` on, or any move of theirs). Meanwhile they are as good as away: their cards
-   * lie as they are and they have no say in its votes. When it is over (`sendOff`) they are watching.
+   * Chose to watch, for now, from their cards in the round being played: a fact, their own word (`sit` off), which they
+   * may take back until the round is over (`sit` on, or any move of theirs). Meanwhile they are as good as away: their
+   * cards lie as they are and they have no say in its votes (`playing`). When it is over (`sendOff`) they are watching.
    */
   standing?: true;
   score: number;
@@ -304,7 +306,7 @@ export class Room {
   private hearTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last round whose start the chat was told of. */
   private startTold = 0;
-  /** Back from a restart (`restored`), with everyone away, and play not opened since (`opened`): nobody is stood up for being away yet. */
+  /** A fact of the table: back from a restart (`restored`), with everyone away, and play not opened since (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
   private back = false;
   /** Who paused the round in play, if it is paused (`Pause`, with the player themself): someone in the room, or the server stopping for an update (`halt`). */
   private pausedBy: Paused | null = null;
@@ -420,11 +422,11 @@ export class Room {
         return;
       case 'sit': {
         // Asking for a seat, or giving it (or a place in the queue) up to watch: oneself, or whoever deals for someone else.
-        // (Not someone up from their cards: until the round is over they are neither playing nor watching. See `out`.)
+        // (Not someone up for good with cards still lying: until the round is over they are neither playing nor watching. See `out`.)
         const who = msg.id === undefined ? player : this.players.find((p) => p.id === msg.id);
         if (!who || who.bot || who.out || (who !== player && player !== this.dealer)) return;
         // Someone getting up from their own cards in a round under way stands, and may sit back down until it is over.
-        // (Before the dealer's Start they give the seat up, their hand put aside; whoever deals standing someone else up is for good: `upFrom`, below.)
+        // (Before the dealer's Start, or by the word of whoever deals, it is for good: `up`, below.)
         if (who === player && this.holds(who) && !this.unplayed) {
           if (msg.on === !who.standing) return;
           if (msg.on) delete who.standing;
@@ -438,7 +440,7 @@ export class Room {
         } else {
           if (!seated(who) && who.queued === null) return;
           if (seated(who) && !this.room()) return; // (no room among those watching)
-          return this.standUp(who);
+          return this.up(who, 'stood');
         }
         this.fill(); // a seat is theirs at once if there is one; or the one they left is someone's who was waiting
         return this.changed();
@@ -459,7 +461,7 @@ export class Room {
           this.conns.delete(theirs);
           out.conn = null;
         }
-        this.gone(out, 'kicked');
+        this.up(out, 'kicked');
         theirs?.close('You were removed from the table by whoever deals.'); // (their window goes home, and does not come straight back)
         return;
       }
@@ -695,9 +697,10 @@ export class Room {
    * the dealer has said Start is dealt into it as it lies (`fill`).
    */
   private dealOut(setUp?: SetUp): void {
-    // The cards of whatever round there was are gone with it. So nobody is `out` any more (that is only ever said of
-    // cards in play), and with no round on the queue sits down. Done here, where a round is replaced, and in `settle`,
-    // where one ends: the only two places a round goes away, so that no caller has to remember.
+    // The cards of whatever round there was are gone with it. So whoever was up from theirs is where they chose to be
+    // (rule 4), and with no round on the queue sits down. Done here, where a round is replaced, and in `settle`, where
+    // one ends: the only two places a round goes away, so that no caller has to remember.
+    this.state = null;
     this.sendOff();
     this.aside = [];
     this.seatQueue();
@@ -753,7 +756,7 @@ export class Room {
     // may take a seat again once back. (Not the first time after a restart: everyone came back away, and their windows
     // may not have found it yet. Nor with nobody here at all: then the round waits for them, `unattended`.)
     const away = this.table.filter((q) => taking(q) && !q.conn);
-    if (!this.back && this.table.some((q) => !q.bot && q.conn)) for (const p of away) this.standUp(p);
+    if (!this.back && this.table.some((q) => !q.bot && q.conn)) for (const p of away) this.up(p, 'stood');
     this.back = false;
     // Play is open: the bots start looking at their cards now, like everyone else.
     for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p, true);
@@ -1010,7 +1013,7 @@ export class Room {
     if (!player) return;
     this.conns.delete(conn);
     player.conn = null;
-    if (leaving) return this.gone(player, 'left');
+    if (leaving) return this.up(player, 'left');
     // Away for now: they stay where they were, seat and all. Before the dealer's Start their hand is put aside (rule 1),
     // and back by then they are at it again; still away as play opens, they are stood up (rule 2).
     this.letGo(player);
@@ -1023,7 +1026,14 @@ export class Room {
 
   // ------------------------------------------------------------ who is where
   //
-  // Whether anyone is in a round, keeps their seat, or is scored follows from three rules, each applied in one place:
+  // What is known of anyone at a table is three facts, and all an event does is record one:
+  //   here or away      `conn`: a window of theirs comes (`join`) or goes (`drop`). After a restart everyone is away,
+  //                     and the table knows it is back from one until play next opens (`back`).
+  //   chose to watch    `standing`, for now: their own word in a round under way, theirs to take back (`sit`, or playing
+  //                     a card). `out: 'stood'`, for good: their own word otherwise, or that of whoever deals (`sit`),
+  //                     or rule 2 (`up`).
+  //   left for good     `out: 'left'`, or `'kicked'` by whoever deals (`up`).
+  // Whether anyone is in a round, keeps their seat, or is scored follows from four rules, each applied in one place:
   //   1. Dealt in: before the dealer's Start, a round's hands are exactly those of whoever plays at the table and is
   //      here (`dealIn`). Away, standing up or gone, their hand is put aside; back, they have it again. From Start on
   //      the hands on the table are the round's, whatever becomes of their players.
@@ -1031,8 +1041,11 @@ export class Room {
   //      (Not the first time after a restart, when everyone came back away; nor with nobody here, when it waits.)
   //   3. Scored: a hand is scored, recorded and counted among its player's rounds only if they did something with it
   //      (`acted`; `settle`). One nobody touched was nobody's round: an idle hand is as good as an away one.
-  // The events (coming and going, standing, leaving, being sent away, a deal, play opening, the end) only move people
-  // and call on these.
+  //   4. Up from the table: whoever chose to watch or left plays no more of the round (`playing`), and takes no seat
+  //      (`taking`). Up for good, they are where they chose to be (watching, or off the list) once no cards of theirs
+  //      lie in a round not over (`sendOff`): at once with none, or before Start, when theirs are put aside (rule 1);
+  //      otherwise when it is over, or dealt over, and their cards lie until then, scored as they lie (rule 3). Up for
+  //      now, they are watching when it is over, unless they sat back down.
 
   /** Those at the table, in seat order. */
   private get table(): Seated[] {
@@ -1049,7 +1062,7 @@ export class Room {
     return this.table.filter((p) => playing(p) && p.conn).length;
   }
 
-  /** Are cards of `p`'s in a round that is not over, dealt into the one now on the table? (Played by them, or lying there: see `out`.) */
+  /** Are cards of `p`'s in a round that is not over, dealt into the one now on the table? (Played by them, or lying there: see `out`.) What `sendOff` waits for. */
   private holds(p: Player): boolean {
     return this.phase === 'playing' && seated(p) && !!this.state?.players.some((g) => g.seat === p.seat);
   }
@@ -1164,49 +1177,23 @@ export class Room {
   }
 
   /**
-   * The one place where anyone gives up their place at the table (or in the queue) to watch: they said so, or whoever
-   * deals did (`sit`), or they were away as play opened (`opened`). With cards in a round not over they get up from
-   * them (`upFrom`), and are watching once it is.
+   * The one place where it is recorded that `p` is up from the table for good (`Player.out`): they chose to watch (their
+   * word, or that of whoever deals: `sit`; away as play opened: `opened`), left (`drop`), or were sent away (`kick`, a
+   * bot taken off). Nothing here says where that puts them: the rules do (rule 1, `dealIn`: before Start their hand is
+   * put aside; rule 4, `sendOff`: with no cards lying they are there at once). With cards of theirs in the round, one
+   * in their hand goes home first, and whoever remains may now all be stuck, or all have voted to end it (`settle`).
    */
-  private standUp(p: Player): void {
-    if (this.holds(p)) return this.upFrom(p, 'stood'); // up from cards of the round: see there
-    p.seat = p.queued = null;
-    delete p.ready; // (away before Start, ready for the hand put aside: not whichever they sit down to)
-    this.social.unseated(p, this.players);
-    this.fill(); // the seat is someone's who was waiting
-    this.changed();
-  }
-
-  /**
-   * `p` is gone for good: they left, or were sent away. With cards in a round that is not over (theirs to play, or
-   * already lying there since they stood up) they get up from them (`upFrom`); otherwise they are off the list now.
-   */
-  private gone(p: Player, how: 'left' | 'kicked'): void {
-    if (this.holds(p)) return this.upFrom(p, how);
-    this.remove(p, how === 'kicked');
-    this.fill(); // a seat may be free: the first in the queue has it
-    this.changed();
-  }
-
-  /**
-   * The one place where anyone gets up from their cards in a round not over: stood up, left, or sent away (`out`, which
-   * also says what becomes of them when it is). A card in their hand goes home first; and whoever remains may now all
-   * be stuck, or all have voted to end it. Before the dealer's Start nothing has been played, so nothing lies there
-   * and nothing waits: their hand comes off the table and is put aside (`aside`), the others are buried as deep as
-   * the hands left call for (`withHands`: no face-up card changes), and they are where `out` says at once.
-   */
-  private upFrom(p: Player, how: NonNullable<Player['out']>): void {
-    this.letGo(p);
+  private up(p: Player, how: NonNullable<Player['out']>): void {
+    const cards = this.holds(p);
+    if (cards) this.letGo(p);
     p.out = how;
     delete p.standing; // (for good, now)
     if (gone(p)) this.social.left(p, this.players);
-    if (this.unplayed) {
-      this.dealIn(); // (their hand is put aside: they no longer play it)
-      delete p.ready; // (ready for the hand they had, not whichever they sit down to)
-      this.sendOff();
-    }
+    this.dealIn();
+    if (!this.holds(p)) delete p.ready; // (ready for the hand they had, not whichever they sit down to)
+    this.sendOff();
     this.fill(); // (whoever waits for a seat has the one this frees, once no round is being played)
-    this.settle();
+    if (cards) this.settle();
     this.changed();
   }
 
@@ -1222,15 +1209,21 @@ export class Room {
     this.state = withHands(game, game.players.filter((g) => g !== hand));
   }
 
-  /** The round is over (or dealt over), or not yet started: whoever got up from their cards in it is where their `out` said, now. */
+  /**
+   * Rule 4 (see `who is where`), the one place it is applied, and the one place where anyone gives up their place at
+   * the table (or in the queue): whoever is up for good (`out`) with no cards lying in a round not over is where they
+   * chose to be, watching or off the list; and with no round under way (over, or dealt over), so is whoever stood up
+   * for now. Asked after each such fact is recorded (`up`), and wherever a round goes away (`settle`, `dealOut`).
+   */
   private sendOff(): void {
-    for (const p of this.players.filter((q) => q.out)) {
+    for (const p of this.players.filter((q) => q.out && !this.holds(q))) {
       if (p.out === 'stood') {
         delete p.out;
-        p.seat = null;
+        p.seat = p.queued = null;
         this.social.unseated(p, this.players);
       } else this.remove(p, p.out === 'kicked');
     }
+    if (this.roundOn) return; // (standing is of a round under way, until it is over)
     for (const p of this.players.filter((q) => q.standing)) {
       delete p.standing;
       p.seat = null;
@@ -1267,7 +1260,7 @@ export class Room {
   /**
    * Whoever deals seats a bot, and takes one off (`removeBot`): in the lobby, on the score sheet, and before their
    * Start, never once it is pressed. A bot sits down and gets up the way a person does: before Start it is dealt its
-   * seat's hand (`fill`), and taken off it puts that hand aside (`gone`, `upFrom`). Nobody else's face-up cards change.
+   * seat's hand (`fill`), and taken off it puts that hand aside (`up`). Nobody else's face-up cards change.
    * `as` and `backs`: what it was called and played with at the table it comes from (client/net.ts `playOnline`).
    */
   private addBot(by: Player, level: BotLevel, as?: string, backs?: Backs): void {
@@ -1330,7 +1323,7 @@ export class Room {
   private removeBot(by: Player, seat: number): void {
     const player = this.players.find((p) => p.seat === seat);
     if (by !== this.dealer || (this.phase === 'playing' && !this.unplayed) || !player?.bot) return;
-    this.gone(player, 'kicked'); // (its line of the last round stays for the cards it left on the table, but off the score sheet: a bot sent away is gone)
+    this.up(player, 'kicked'); // (its line of the last round stays for the cards it left on the table, but off the score sheet: a bot sent away is gone)
   }
 
   /**
