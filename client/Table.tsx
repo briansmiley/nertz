@@ -770,7 +770,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         const wait = dealWait(i, dealMs, work.length);
         const under = out.length - i; // cards of the deck beneath this one that are also on their way out
         if (wait === null) continue;
-        const lift = deckLift(under, p.seat === you, hand.s);
+        const lift = deckLift(under, p.stock.length, p.seat === you, hand.s);
         plan.set(c.id, { x: top.x + ux * lift, y: top.y + uy * lift, under, wait, unseen: edges.has(lift) });
         if (byId.has(c.id)) edges.add(lift);
       }

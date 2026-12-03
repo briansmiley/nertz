@@ -1261,14 +1261,20 @@ describe('the deal', () => {
     expect(Array.from({ length: LEAVING }, (_, i) => dealWait(i, 0)).every((w) => w === null)).toBe(true); // nothing left to deal
   });
 
-  it('stacks the deck on the stock as more of it: the same cards to an edge, the edges as far apart', () => {
-    const L = computeLayout(1280, 720, inPlay(seats(2), lcg(7)), 0);
-    for (const [hand, mine, per] of [[L.me!, true, 3], [L.opponents[0]!, false, 12]] as const) {
-      const ys = [...new Set(L.cards.filter((c) => c.mine === mine && c.pile === 'stock' && c.x === hand.stock.x).map((c) => c.y))].sort((a, b) => a - b);
-      const edge = ys[2]! - ys[1]!; // between two of the stock's edges (its top card lies part of one above the next)
-      expect(deckLift(1, mine, hand.s)).toBeCloseTo(edge, 9); // the bottom of the deck, one edge over the stock's top card
-      expect(deckLift(per, mine, hand.s)).toBe(deckLift(1, mine, hand.s)); // `per` cards to an edge
-      expect(deckLift(per + 1, mine, hand.s)).toBeCloseTo(2 * edge, 9);
+  it('stacks the deck on the stock as more of it, where a stock holding its cards too has its edges', () => {
+    const g = inPlay(seats(2), lcg(7));
+    const L = computeLayout(1280, 720, g, 0);
+    const short = computeLayout(1280, 720, { ...g, players: g.players.map((p) => ({ ...p, stock: p.stock.slice(0, 1) })) }, 0); // a stock of one card
+    for (const [i, mine, per] of [[0, true, 3], [1, false, 12]] as const) {
+      const hand = mine ? L.me! : L.opponents[0]!;
+      const stock = g.players[i]!.stock;
+      const at = (l: typeof L, id: string) => l.cards.find((c) => c.card.id === id)!.y;
+      // On the whole stock the whole deck lies level with the row, as a full stock's top card does: one stock, no taller.
+      expect(at(L, stock.at(-1)!.id) - deckLift(LEAVING, stock.length, mine, hand.s)).toBeCloseTo(hand.stock.y, 9);
+      // On one card, `per` of the deck to an edge, at the stock's own edges.
+      expect(at(short, stock[0]!.id) - deckLift(1, 1, mine, hand.s)).toBeCloseTo(at(L, stock[per]!.id), 9);
+      expect(deckLift(per, 1, mine, hand.s)).toBe(deckLift(1, 1, mine, hand.s));
+      expect(at(short, stock[0]!.id) - deckLift(per + 1, 1, mine, hand.s)).toBeCloseTo(at(L, stock[2 * per]!.id), 9);
     }
   });
 });
