@@ -1,8 +1,9 @@
 // The hand fanned out on the home page: six backs, one in each of the first six seat colours, and the ace of spades on
 // top. A back pressed is turned over, and lands as another back of its colour, drawn by chance (never the one it was).
-// The ace pressed twice turns them all, one after another from the red, like a spread of cards flipped down the table.
+// The ace pressed twice turns them all, one after another from the red, like a spread of cards flipped down the table; a
+// finger swiped (or the mouse dragged) across the fan turns each back as it passes onto it, a riffle that follows the hand.
 import { useAnimate } from 'motion/react';
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { anotherBack, type Back } from '../shared/protocol';
 import { backArt, backColour, backOf, Face } from './cards/Face';
 import { calm, usePrefs } from './prefs';
@@ -32,11 +33,12 @@ function loaded(back: Back): Promise<unknown> {
   return Promise.race([img.decode().catch(() => {}), new Promise((done) => setTimeout(done, 600))]);
 }
 
-/** One back of the hand: what it shows, and its turn over when pressed or when a wave reaches it. A press while it turns is
- *  let go. Two flat cards, one over the other: the one showing, and the back it will land as, drawn and painted beforehand
- *  but standing edge-on, so unseen. A turn takes the first to edge-on and brings the second down from it: nothing is
- *  painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back, edge-on. */
-function Card({ seat, wave }: { seat: number; wave: number }) {
+/** One back of the hand: what it shows, and its turn over when pressed, swept over or reached by a wave. One asked while
+ *  it turns is let go. Two flat cards, one over the other: the one showing, and the back it will land as, drawn and painted
+ *  beforehand but standing edge-on, so unseen. A turn takes the first to edge-on and brings the second down from it:
+ *  nothing is painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back,
+ *  edge-on. */
+function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObject<(() => void)[]> }) {
   const [sides, setSides] = useState<[Back, Back]>(['plain', 'plain']);
   const [scope, animate] = useAnimate<HTMLSpanElement>();
   const turning = useRef(false);
@@ -75,6 +77,7 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
 
   const latest = useRef(turn);
   latest.current = turn;
+  turns.current[seat] = turn; // (the fan's pointer, which is the spread's, turns it)
   useEffect(() => {
     if (!wave) return;
     const t = setTimeout(() => latest.current(), calm() ? 0 : seat * STAGGER); // reduced motion: all at once, no wave
@@ -82,7 +85,7 @@ function Card({ seat, wave }: { seat: number; wave: number }) {
   }, [wave, seat]);
 
   return (
-    <span className="mini" style={{ '--i': seat } as CSSProperties} onClick={turn}>
+    <span className="mini" style={{ '--i': seat } as CSSProperties}>
       <span ref={scope} className="turns">
         {sides.map((back, i) => (
           <span key={i} className="turn">
@@ -111,12 +114,62 @@ export function Spread() {
     waved.current = e.timeStamp;
     setWave((n) => n + 1);
   };
+
+  // One pointer on the fan at a time, held by the spread (a finger is held by the card it pressed, so the others would never
+  // hear of it): which card it pressed (0 to CARDS - 1 a back, CARDS the ace), which it is over now, and whether it has moved
+  // off the one it pressed. A press let go where it was is a tap: a back turns, the ace counts a press. A sweep turns the back
+  // it pressed as it leaves it, then each back it passes onto, either way, as often as it comes back to one.
+  const turns = useRef<(() => void)[]>([]);
+  const pointer = useRef<{ id: number; pressed: number | null; over: number | null; swept: boolean } | null>(null);
+  const under = (e: PointerEvent<HTMLDivElement>) => {
+    const card = document.elementFromPoint(e.clientX, e.clientY)?.closest('.mini');
+    const seat = card?.parentElement === e.currentTarget ? Array.from(e.currentTarget.children).indexOf(card) : -1;
+    return seat < 0 ? null : seat;
+  };
+  const turnBack = (seat: number | null) => {
+    if (seat !== null && seat < CARDS) turns.current[seat]?.();
+  };
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    if (pointer.current || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const seat = under(e);
+    pointer.current = { id: e.pointerId, pressed: seat, over: seat, swept: false };
+  };
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    const seat = under(e);
+    if (seat === p.over) return;
+    if (!p.swept) turnBack(p.pressed);
+    p.swept = true;
+    p.over = seat;
+    turnBack(seat);
+  };
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    const p = pointer.current;
+    if (!p || p.id !== e.pointerId) return;
+    pointer.current = null;
+    if (p.swept || p.pressed === null) return;
+    if (p.pressed === CARDS) press(e);
+    else turnBack(p.pressed);
+  };
+  const cancel = (e: PointerEvent<HTMLDivElement>) => {
+    if (pointer.current?.id === e.pointerId) pointer.current = null; // the page took it, to scroll
+  };
+
   return (
-    <div className="spread" aria-hidden="true">
+    <div
+      className="spread"
+      aria-hidden="true"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={cancel}
+    >
       {Array.from({ length: CARDS }, (_, seat) => (
-        <Card key={seat} seat={seat} wave={wave} />
+        <Card key={seat} seat={seat} wave={wave} turns={turns} />
       ))}
-      <span className="mini" style={{ '--i': CARDS } as CSSProperties} onPointerUp={press}>
+      <span className="mini" style={{ '--i': CARDS } as CSSProperties}>
         <span className="front">
           <Face suit="S" rank={1} mini={false} deck={deck} night={night} />
         </span>
