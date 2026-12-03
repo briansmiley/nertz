@@ -5,7 +5,7 @@ import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABL
 import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, deckLift, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -1259,6 +1259,17 @@ describe('the deal', () => {
     expect(gone).toBeLessThan(LEAVING);
     waits.forEach((w, i) => expect(w).toBe(i < gone ? null : dealWait(i, DEAL_MS)! - late));
     expect(Array.from({ length: LEAVING }, (_, i) => dealWait(i, 0)).every((w) => w === null)).toBe(true); // nothing left to deal
+  });
+
+  it('stacks the deck on the stock as more of it: the same cards to an edge, the edges as far apart', () => {
+    const L = computeLayout(1280, 720, inPlay(seats(2), lcg(7)), 0);
+    for (const [hand, mine, per] of [[L.me!, true, 3], [L.opponents[0]!, false, 12]] as const) {
+      const ys = [...new Set(L.cards.filter((c) => c.mine === mine && c.pile === 'stock' && c.x === hand.stock.x).map((c) => c.y))].sort((a, b) => a - b);
+      const edge = ys[2]! - ys[1]!; // between two of the stock's edges (its top card lies part of one above the next)
+      expect(deckLift(1, mine, hand.s)).toBeCloseTo(edge, 9); // the bottom of the deck, one edge over the stock's top card
+      expect(deckLift(per, mine, hand.s)).toBe(deckLift(1, mine, hand.s)); // `per` cards to an edge
+      expect(deckLift(per + 1, mine, hand.s)).toBeCloseTo(2 * edge, 9);
+    }
   });
 });
 

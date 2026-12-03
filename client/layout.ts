@@ -299,6 +299,8 @@ export function drawnMini(w: number, was?: boolean): boolean {
 const LEAN = 0.55;
 /** The stock shows one edge for every this many cards left, so you can see it getting thin. */
 const STOCK_PER_EDGE = 3;
+/** Someone else's stock, drawn small, shows one for every four times as many (fewer cards to draw). */
+const perEdge = (mine: boolean): number => (mine ? STOCK_PER_EDGE : 4 * STOCK_PER_EDGE);
 /** A stock this many edges high (or higher: the deck being dealt) has its top card level with the other piles. */
 const STOCK_FULL_EDGES = 10;
 const WASTE_SHOWN = 4;
@@ -426,6 +428,16 @@ function pilesOf(h: Pick<HandSpec, 'x' | 'y' | 'w' | 'gap' | 'wide' | 'rows'>) {
 /** How far below the row the bottom card of a full stock lies, for cards `w` wide (its top card is level with the row). */
 const stockDrop = (w: number): number => STOCK_FULL_EDGES * 2 * LEAN * (w / CARD_W);
 
+/**
+ * The deck being dealt (Table.tsx) lies on the stock as more of it: an edge for every so many cards, as many as the
+ * stock has, each the stock's edge higher. How far above the stock's top card the card with `under` cards of the deck
+ * at or beneath it lies, for cards drawn `s` times full size. Cards that lie at the same height make one edge.
+ */
+export function deckLift(under: number, mine: boolean, s: number): number {
+  const per = perEdge(mine);
+  return Math.ceil(under / per) * (per / STOCK_PER_EDGE) * 2 * LEAN * s;
+}
+
 interface Open {
   work: boolean;
   nertz: boolean;
@@ -489,7 +501,7 @@ function placeHand(p: PlayerState, h: HandSpec, out: Placed[]): Seat {
   const top = p.stock.length - 1;
   const stockLow = stockDrop(h.w); // where the bottom card of the stock lies, below the row
   p.stock.forEach((c, j) => {
-    if (j % (h.mine ? STOCK_PER_EDGE : 4 * STOCK_PER_EDGE) === 0 || j === top) put(c, stockX, ny + Math.max(0, STOCK_FULL_EDGES - j / STOCK_PER_EDGE) * lean * 2, 20 + j, 'stock', false);
+    if (j % perEdge(h.mine) === 0 || j === top) put(c, stockX, ny + Math.max(0, STOCK_FULL_EDGES - j / STOCK_PER_EDGE) * lean * 2, 20 + j, 'stock', false);
   });
 
   const n = p.waste.length - lifted;

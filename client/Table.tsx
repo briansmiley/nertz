@@ -15,7 +15,7 @@ import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { Finale, finaleSteps, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, rowEnd, shapeOf, TAG_H, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, deckLift, dealWait, drawnMini, keepOut, MOTION, onCanvas, rowEnd, shapeOf, TAG_H, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -123,6 +123,8 @@ interface Dealt {
   y: number;
   under: number;
   wait: number;
+  /** Lies under another card of the deck at the same edge: not seen until it leaves. */
+  unseen: boolean;
 }
 
 /** Lets the drag code move card elements directly, without re-rendering React on every pointer event. */
@@ -171,7 +173,7 @@ const CardView = memo(function CardView(p: CardProps) {
   const s = useMotionValue(p.s);
   const z = useMotionValue(levelOf(p.z, doing.current));
   const r = useMotionValue(p.rot);
-  const o = useMotionValue(1);
+  const o = useMotionValue(dealt?.unseen ? 0 : 1);
   const goal = useRef({ x: p.x, y: p.y, s: p.s, z: p.z, rot: p.rot });
   const whose = useRef(p.whose);
   const pile = useRef(p.pile);
@@ -312,11 +314,12 @@ const CardView = memo(function CardView(p: CardProps) {
   useEffect(() => {
     if (doing.current.k !== 'deck') return;
     const turn = setTimeout(() => {
+      o.set(1); // (seen as it leaves, if it lay unseen in the deck)
       be({ k: 'travelling', by: whose.current });
       fly(DEAL);
     }, leaves - performance.now());
     return () => clearTimeout(turn);
-  }, [fly, be, leaves]);
+  }, [fly, be, leaves, o]);
 
   useEffect(() => {
     const take = (k: 'held' | 'carried', i: number) => {
@@ -757,14 +760,22 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       if (!hand) continue;
       const work = p.work.flatMap((w) => w.cards);
       const out = [...work, ...p.nertz];
-      out.forEach((c, i) => {
+      // It lies as the stock does (`deckLift`): of the cards at one edge only the lowest on the table is seen, the
+      // others unseen on it until each leaves, so no shadows pile up between them.
+      const edges = new Set<number>();
+      const top = byId.get(p.stock.at(-1)?.id ?? '')?.y ?? hand.stock.y; // the stock's top card
+      for (let i = out.length - 1; i >= 0; i--) {
+        const c = out[i]!;
         const wait = dealWait(i, dealMs, work.length);
         const under = out.length - i; // cards of the deck beneath this one that are also on their way out
-        if (wait !== null) plan.set(c.id, { x: hand.stock.x, y: hand.stock.y - under * 0.3 * hand.s, under, wait });
-      });
+        if (wait === null) continue;
+        const lift = deckLift(under, p.seat === you, hand.s);
+        plan.set(c.id, { x: hand.stock.x, y: top - lift, under, wait, unseen: edges.has(lift) });
+        if (byId.has(c.id)) edges.add(lift);
+      }
     }
     return plan;
-  }, [dealing, dealMs, game.players, L, you]);
+  }, [dealing, dealMs, game.players, L, you, byId]);
   const grace = inGrace(game);
   /** Who paused the round, if it is paused (`Pause`). */
   const pausedBy = room.paused;
