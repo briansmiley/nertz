@@ -250,6 +250,8 @@ function Short() {
 
 /** The server deals only to players who are connected, and needs two of them. */
 const enoughToDeal = (room: RoomView): boolean => room.players.filter((p) => p.connected && hasSeat(p)).length >= MIN_PLAYERS;
+/** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
+export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round' : 'Away');
 
 /** Each half of the pad's turn over: edge-on, then down again on its other side. */
 const PAD_HALF = 0.2;
@@ -1172,7 +1174,7 @@ function Results({ room }: { room: RoomView }) {
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    {p.connected ? 'In next round' : 'Away'}
+                    {comingIn(p)}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>

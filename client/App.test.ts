@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { RoundLine } from '../shared/types';
-import { sheetOrder } from './App';
+import { PLAIN_LOOK } from '../shared/protocol';
+import type { PlayerView, RoundLine } from '../shared/types';
+import { comingIn, sheetOrder } from './App';
 
 /** A line of the sheet: whose, what they played and had left in the nertz pile, and what they have kept across rounds. */
 const line = (name: string, played: number, nertzLeft: number, total: number, calls = 0): RoundLine => ({ seat: 0, id: 0, name, played, nertzLeft, delta: played - 2 * nertzLeft, total, rounds: 2, calls });
@@ -31,5 +32,11 @@ describe('the score sheet', () => {
   it('turns over, ties and all, the other way round', () => {
     expect(names(sheetOrder(lines, { by: 'total', reversed: true }))).toBe('Di Al Bo Cy');
     expect(names(sheetOrder(lines, { by: 'calls', reversed: true }))).toBe('Di Al Bo Cy');
+  });
+
+  it('says of whoever is seated with no line of the round that they are in the next one; of someone away, that they are away, as the server deals only to whoever is here', () => {
+    const seated = (connected: boolean): PlayerView => ({ id: 1, seat: 1, name: 'Bo', connected, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
+    expect(comingIn(seated(true))).toBe('In next round');
+    expect(comingIn(seated(false))).toBe('Away');
   });
 });
