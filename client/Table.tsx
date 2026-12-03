@@ -763,14 +763,15 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       // It lies as the stock does (`deckLift`): of the cards at one edge only the lowest on the table is seen, the
       // others unseen on it until each leaves, so no shadows pile up between them.
       const edges = new Set<number>();
-      const top = byId.get(p.stock.at(-1)?.id ?? '')?.y ?? hand.stock.y; // the stock's top card
+      const top = byId.get(p.stock.at(-1)?.id ?? '') ?? hand.stock; // the stock's top card
+      const [ux, uy] = hand.turn === 90 ? [1, 0] : hand.turn === -90 ? [-1, 0] : [0, -1]; // up the stock, as its hand is turned
       for (let i = out.length - 1; i >= 0; i--) {
         const c = out[i]!;
         const wait = dealWait(i, dealMs, work.length);
         const under = out.length - i; // cards of the deck beneath this one that are also on their way out
         if (wait === null) continue;
         const lift = deckLift(under, p.seat === you, hand.s);
-        plan.set(c.id, { x: hand.stock.x, y: top - lift, under, wait, unseen: edges.has(lift) });
+        plan.set(c.id, { x: top.x + ux * lift, y: top.y + uy * lift, under, wait, unseen: edges.has(lift) });
         if (byId.has(c.id)) edges.add(lift);
       }
     }
