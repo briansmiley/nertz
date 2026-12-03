@@ -237,10 +237,17 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   round waits for each player's window to say it has the call, a round trip, at most 1 second (`HEAR_MS`); a window that
   has not said by then (asleep in the background, say) is taken to have.
 - **Scoring**, strictly: +1 for each of your cards in the middle (piles and tray), −2 for each card left in your nertz pile.
-  No bonus for going out. Scores add up over rounds.
+  No bonus for going out. Scores add up over rounds. A hand nobody touched (no move, draw or card taken up: away since
+  the deal, or idle) is not scored: it has no line on the score sheet, costs its player nothing and is not among their
+  rounds. It comes down to three rules, each applied in one place (`server/room.ts`, "who is where"): before Start a
+  round's hands are those of whoever plays at the table and is here; whoever is away as play opens is stood up; and a
+  hand is scored only if its player did something with it.
 - **Table management**: the person who opened the table deals. If they are not connected, the first connected player may deal
   instead; the role returns when they are back. A round is dealt only to players who are connected at that moment. Someone
-  who was away keeps their seat and score, watches if they return mid-round, and is dealt in next round. Whoever comes to a table
+  still away when play opens (the dealer's Start and its count) is stood up then: they keep their score, watch once they
+  are back, and take a seat again by asking. Dealt in and away only from the count on, their cards lie as they are,
+  untouched and so not scored, and they are watching once the round is over. (Not the first round played after a server restart,
+  when everyone comes back away; nor when nobody of the round is there at all, which waits for them.) Whoever comes to a table
   sits down at it if a seat is free and no round is being played, as whoever opens it does; otherwise they come in to
   watch, and have a seat by asking for one ("Take a seat"): the line that says so stands along the foot of their window, and
   the table is laid out above it, so it lies on nobody's cards. A
@@ -251,8 +258,8 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   pressing **Sit back down** (in the menu, or where "I'm stuck" was) or by playing a card, and if you have not by the
   time the round is over you are watching from then on. (Until the dealer has said Start nothing has been played: whoever sits down or
   comes back by then is dealt in, and **Stand up** gives your seat up to watch, your cards coming off the table. Dropping
-  off by then takes your cards off too, but you keep the seat: back before Start, you are at the same cards; still away,
-  you sit the round out. Neither
+  off by then takes your cards off too, but you keep the seat: back before Start, you are at the same cards; still away
+  when play opens, you are stood up. Neither
   changes anyone else's face-up cards, only how deep they are buried (see Small tables). A hand is its seat's for the round: sit back down and you have the same seat (while
   nobody else has taken it) and the same cards, and whoever takes a seat someone left has the cards dealt there. Only **Restart round** shuffles again.)
   The score sheet lists the round's best first; pressing a column's heading sorts it by that column instead (again,
@@ -266,7 +273,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   up gives the seat up to watch; sending away puts them out of the table altogether, and back by the same window they
   are someone new. Between rounds either happens at once, and so it does until the dealer has said Start (their cards
   come off the table). In a round, it is the same for its cards whichever it is (and
-  the same as pressing Leave): their cards lie where they are, marked "left", and are scored as they lie; they play no
+  the same as pressing Leave): their cards lie where they are, marked "left", and are scored as they lie (if they had played them); they play no
   more of it and no longer count in "I'm stuck", the vote to end the round, or whether the table is jammed, so those
   who remain can carry on, unstick or end it without them. The seat is held for those cards until the round is over.
   Then whoever was stood up is watching (and can take a seat again), and whoever was sent away is off the list and off
@@ -836,9 +843,10 @@ would still need one of the options above, and serving both from one origin is s
 
 ## Known limits
 
-- **Someone who never comes back** keeps their seat until they press Leave, whoever deals stands them up or sends them
-  away, or the table expires. They are not dealt cards while away, but they count towards the six seats. Only whoever
-  deals can do that: if that is the one who is not looking (connected, but gone), nobody can.
+- **Someone who never comes back** is stood up when the next round's play opens, and stays on the table's list,
+  watching, until they press Leave, whoever deals sends them away, or the table expires. Until then they count towards
+  the six seats. Someone connected but not looking is not away: only whoever deals can stand them up, and if that is the
+  one not looking, nobody can.
 - **Every table is on the home page, unless its host makes it private.** **Tables** lists, to anyone, each table someone
   is at just now (the twenty where something happened last): its code, the names at it, and its round. A new table is
   listed only once it has been open 8 seconds, so a host who ticks **Private table** (in the settings, under Host, at any

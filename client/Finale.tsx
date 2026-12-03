@@ -862,7 +862,7 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
   // The round's lowest score is gathered first and its best last.
   const delta = (seat: number) => scores.find((s) => s.seat === seat)?.delta ?? 0;
   const turn = useMemo(() => gatherOrder(plan.piles.map((p) => delta(p.seat))), [plan, scores]);
-  const best = Math.max(...plan.piles.map((p) => delta(p.seat)));
+  const best = Math.max(...scores.filter((s) => plan.piles.some((p) => p.seat === s.seat)).map((s) => s.delta)); // (a hand nobody touched has no line: it wins nothing)
   /** On a cleared table the NERTZ! stamps have gone with the hands: they come down again on the pile of everyone who went out. */
   const out = L.cleared ? wentOut(game) : [];
   const stamps = plan.piles.filter((p) => out.includes(p.seat)).map((p) => ({ seat: p.seat, at: stampAt(p, plan.label.k, plan.piles) }));
@@ -976,7 +976,9 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
       <canvas ref={sorted} className="wash sorted" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
       <canvas ref={canvas} className="wash" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
       {plan.piles.map((p, i) => {
-        const left = scores.find((s) => s.seat === p.seat)?.nertzLeft ?? 0;
+        const line = scores.find((s) => s.seat === p.seat);
+        if (!line) return null; // a hand nobody touched is not scored: no label on its (empty) pile
+        const left = line.nertzLeft;
         const won = done >= n && delta(p.seat) === best;
         // Which end of its box the pile is at: the text is set against that end.
         const off = p.label.x + p.label.w / 2 - (p.x + p.w / 2);

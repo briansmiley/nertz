@@ -341,7 +341,7 @@ describe('a room hands its rounds over', () => {
   });
 
   // SMI-403: a hand nobody played (its player idle, or gone without the server knowing) was a free win for everyone else.
-  it("leaves out a hand nobody played, a bot's too, though the score sheet has it; and a round nobody played is not recorded at all", () => {
+  it("leaves out a hand nobody played, a bot's too, at the table as in the record; and a round nobody played is not recorded at all", () => {
     const kept: RoundRecord[] = [];
     const { room } = roomWith(0, { deal: rigged, record: (r) => kept.push(r) });
     const [a, b, c] = [new FakeConn(), new FakeConn(), new FakeConn()];
@@ -354,19 +354,19 @@ describe('a room hands its rounds over', () => {
     room.handle(b, { t: 'sit', on: false }); // played, then stood up: still theirs
     room.handle(c, { t: 'intent', seq: 0, intent: { k: 'end', on: true } }); // a vote is not playing
     room.handle(a, { t: 'intent', seq: 0, intent: { k: 'nertz' } });
-    expect(room.lastRound!.scores.map((s) => s.name)).toEqual(['Ada', 'Bob', 'Cy', 'Bot Ada']);
+    expect(room.lastRound!.scores.map((s) => s.name)).toEqual(['Ada', 'Bob']); // (SMI-405: nor on the score sheet)
     expect(kept).toHaveLength(1);
     expect(kept[0]!.hands.map((h) => [h.name, h.account])).toEqual([
       ['Ada', 'ada'],
       ['Bob', 'bob'],
     ]);
 
-    // Nobody plays a card: the round is scored at the table, and told with no hand, which is kept nowhere.
+    // Nobody plays a card: the round is over with nobody's line on the sheet, and told with no hand, which is kept nowhere.
     startRound(room, a);
     room.handle(a, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     room.handle(c, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     expect(room.phase).toBe('results');
-    expect(room.lastRound).toMatchObject({ end: { by: 'vote' } });
+    expect(room.lastRound).toMatchObject({ end: { by: 'vote' }, scores: [] });
     expect(kept).toHaveLength(2);
     expect(kept[1]!.hands).toEqual([]);
     const db = openDb(':memory:');
