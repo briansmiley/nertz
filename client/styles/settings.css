@@ -132,6 +132,8 @@ body:has(.corner.right) .ping {
   height: 0.55rem;
   border-radius: 3px 3px 0 0;
   background: var(--red);
+  z-index: 1; /* over the slip's own positioned rows, which would otherwise paint across it */
+  pointer-events: none;
 }
 
 .slip h3 {
