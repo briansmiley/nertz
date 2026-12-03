@@ -1153,7 +1153,7 @@ function Results({ room }: { room: RoomView }) {
               </tr>
               );
             })}
-            {/* Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal. */}
+            {/* Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in. */}
             {room.players
               .filter(hasSeat)
               .filter((p) => !rows.some((s) => s.id === p.id))
@@ -1172,7 +1172,7 @@ function Results({ room }: { room: RoomView }) {
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    In next round
+                    {p.connected ? 'In next round' : 'Away'}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>
