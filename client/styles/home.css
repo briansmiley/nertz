@@ -260,6 +260,7 @@
   height: 150px;
   margin: 0 0 1.5rem 0.5rem;
   touch-action: pan-y;
+  touch-action: pan-y pinch-zoom; /* and the page still pinches in from here, where that is understood */
 }
 
 .spread .mini {

@@ -38,6 +38,15 @@ function loaded(back: Back): Promise<unknown> {
  *  beforehand but standing edge-on, so unseen. A turn takes the first to edge-on and brings the second down from it:
  *  nothing is painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back,
  *  edge-on. */
+/** The cards a pointer on the fan passes onto as it moves from one card to another (null: off the fan), in the order it
+ *  passes them: a quick flick lands a move a card or two on, and the ones between were passed over too. */
+export function passed(from: number | null, to: number | null): number[] {
+  if (to === null) return [];
+  if (from === null) return [to];
+  const step = Math.sign(to - from);
+  return Array.from({ length: Math.abs(to - from) }, (_, i) => from + step * (i + 1));
+}
+
 function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObject<(() => void)[]> }) {
   const [sides, setSides] = useState<[Back, Back]>(['plain', 'plain']);
   const [scope, animate] = useAnimate<HTMLSpanElement>();
@@ -118,7 +127,8 @@ export function Spread() {
   // One pointer on the fan at a time, held by the spread (a finger is held by the card it pressed, so the others would never
   // hear of it): which card it pressed (0 to CARDS - 1 a back, CARDS the ace), which it is over now, and whether it has moved
   // off the one it pressed. A press let go where it was is a tap: a back turns, the ace counts a press. A sweep turns the back
-  // it pressed as it leaves it, then each back it passes onto, either way, as often as it comes back to one.
+  // it pressed as it leaves it, then each back it passes onto (or over, between two moves), either way, as often as it comes
+  // back to one.
   const turns = useRef<(() => void)[]>([]);
   const pointer = useRef<{ id: number; pressed: number | null; over: number | null; swept: boolean } | null>(null);
   const under = (e: PointerEvent<HTMLDivElement>) => {
@@ -142,8 +152,8 @@ export function Spread() {
     if (seat === p.over) return;
     if (!p.swept) turnBack(p.pressed);
     p.swept = true;
+    passed(p.over, seat).forEach(turnBack);
     p.over = seat;
-    turnBack(seat);
   };
   const up = (e: PointerEvent<HTMLDivElement>) => {
     const p = pointer.current;
