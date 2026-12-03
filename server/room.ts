@@ -304,6 +304,8 @@ export class Room {
   private hearTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last round whose start the chat was told of. */
   private startTold = 0;
+  /** Back from a restart (`restored`), with everyone away, and play not opened since (`opened`): nobody is stood up for being away yet. */
+  private back = false;
   /** Who paused the round in play, if it is paused (`Pause`, with the player themself): someone in the room, or the server stopping for an update (`halt`). */
   private pausedBy: Paused | null = null;
   /** The round's clock: what it had run up before it was last stopped, and since when it is running now (ms epoch; null while it is not). */
@@ -436,10 +438,7 @@ export class Room {
         } else {
           if (!seated(who) && who.queued === null) return;
           if (seated(who) && !this.room()) return; // (no room among those watching)
-          if (this.holds(who)) return this.upFrom(who, 'stood'); // up from cards of the round: see there
-          who.seat = who.queued = null;
-          delete who.ready; // (away before Start, ready for the hand put aside: not whichever they sit down to)
-          this.social.unseated(who, this.players);
+          return this.standUp(who);
         }
         this.fill(); // a seat is theirs at once if there is one; or the one they left is someone's who was waiting
         return this.changed();
@@ -617,6 +616,7 @@ export class Room {
     room.startTold = kept.startTold;
     room.played = kept.played;
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
+    room.back = true;
     // Everyone is away now: before the dealer's Start, their hands are put aside for them, as for anyone away then (`drop`).
     if (room.unplayed) for (const p of room.table) if (!p.conn && room.holds(p)) room.putAside(p);
     return room;
@@ -750,6 +750,12 @@ export class Room {
     if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
     this.playingSince = Date.now();
+    // Whoever is still away as play opens is stood up: they watch, their score kept, and may take a seat again once back.
+    // (Not the first time after a restart: everyone came back away, and their windows may not have found it yet. Nor
+    // with nobody here at all: then the round waits for them, `unattended`.)
+    const away = this.table.filter((q) => taking(q) && !q.conn);
+    if (!this.back && this.table.some((q) => !q.bot && q.conn)) for (const p of away) this.standUp(p);
+    this.back = false;
     // Play is open: the bots start looking at their cards now, like everyone else.
     for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p, true);
     this.unattended();
@@ -1125,6 +1131,20 @@ export class Room {
       this.sitDown(p, seat);
       this.host ??= p;
     }
+  }
+
+  /**
+   * The one place where anyone gives up their place at the table (or in the queue) to watch: they said so, or whoever
+   * deals did (`sit`), or they were away as play opened (`opened`). With cards in a round not over they get up from
+   * them (`upFrom`), and are watching once it is.
+   */
+  private standUp(p: Player): void {
+    if (this.holds(p)) return this.upFrom(p, 'stood'); // up from cards of the round: see there
+    p.seat = p.queued = null;
+    delete p.ready; // (away before Start, ready for the hand put aside: not whichever they sit down to)
+    this.social.unseated(p, this.players);
+    this.fill(); // the seat is someone's who was waiting
+    this.changed();
   }
 
   /**

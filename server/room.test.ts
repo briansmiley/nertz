@@ -518,7 +518,7 @@ describe('Room', () => {
   });
 
   // SMI-403: someone dealt in who was away at Start kept their hand, which nobody played, and it was scored and recorded.
-  it('before Start, someone away has their hand put aside but keeps their seat: back before Start, the same cards; still away at Start, they sit the round out and are dealt the next', () => {
+  it('before Start, someone away has their hand put aside but keeps their seat: back before Start, the same cards; still away as play opens, they are stood up to watch, and sit down again by asking', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(3);
     const [a, b] = conns as [FakeConn, FakeConn, FakeConn];
@@ -543,25 +543,105 @@ describe('Room', () => {
     }
     expect(room.game!.status.at).toBe('ready');
 
-    // Still away at Start (the dealer, here: whoever deals meanwhile starts without them), they sit the round out, seated.
+    // Still away as play opens (the dealer, here: whoever deals meanwhile starts without them), they are stood up then.
     room.disconnect(a);
     expect(room.game!.players.map((p) => p.seat)).toEqual([1, 2]);
     room.handle(b, { t: 'go' });
+    expect(whereAll(room, b)).toEqual(['P0@0', 'P1@1', 'P2@2']); // (during the count, still seated)
     vi.advanceTimersByTime(START_MS);
     expect(room.game!.status.at).toBe('play');
+    expect(whereAll(room, b)).toEqual(['P1@1', 'P2@2', 'P0:w']);
     const a2 = new FakeConn();
     room.join(a2, 'P0', 'tok-0000');
     room.flush();
-    expect(a2.last.room).toMatchObject({ seat: 0, game: { status: { at: 'play' } } });
+    expect(a2.last.room).toMatchObject({ seat: null, game: { status: { at: 'play' } } });
     expect(room.game!.players.map((p) => p.seat)).toEqual([1, 2]);
-    expect(whereAll(room, a2)).toEqual(['P0@0', 'P1@1', 'P2@2']);
     sendIntent(room, b, 0, { k: 'end', on: true });
     sendIntent(room, c, 0, { k: 'end', on: true });
     expect(room.phase).toBe('results');
     expect(room.lastRound!.scores.map((s) => s.seat)).toEqual([1, 2]);
-    // And dealt into the next, like anyone here.
+    // Watching, still the host; a seat is theirs by asking, and they are dealt into the next.
+    sitDown(room, a2);
+    expect(whereAll(room, a2)).toEqual(['P0@0', 'P1@1', 'P2@2']);
     room.handle(a2, { t: 'start' });
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2]);
+  });
+
+  // SMI-405: someone who closed their window stayed at the table, away, round after round.
+  it('away during the count, someone is still at their cards if back before play opens; still away then, they are up from them, and watching once the round is over, their score kept', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    room.handle(a, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    room.handle(a, { t: 'go' });
+    room.disconnect(c);
+    const c2 = new FakeConn();
+    room.join(c2, 'P2', 'tok-0002');
+    vi.advanceTimersByTime(START_MS);
+    expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2]);
+    expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2']);
+    sendIntent(room, a, 0, { k: 'end', on: true });
+    sendIntent(room, b, 0, { k: 'end', on: true });
+    sendIntent(room, c2, 0, { k: 'end', on: true });
+    const before = room.lastRound!.scores.find((s) => s.seat === 2)!.total;
+
+    room.handle(a, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    room.handle(a, { t: 'go' });
+    room.disconnect(c2);
+    vi.advanceTimersByTime(START_MS);
+    // Their cards lie as they are, the seat held for them, and the round goes on without their say.
+    expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2]);
+    sendIntent(room, a, 1, { k: 'end', on: true });
+    sendIntent(room, b, 1, { k: 'end', on: true });
+    expect(room.phase).toBe('results');
+    expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2:w']);
+    const theirs = room.lastRound!.scores.find((s) => s.seat === 2)!;
+    expect(theirs.total).toBe(before + theirs.delta);
+  });
+
+  it('whoever is away as play opens is stood up, the host too, who still hosts and deals once back; not with nobody here, nor the first time after a restart', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    const [a, b] = conns as [FakeConn, FakeConn, FakeConn];
+    room.handle(a, { t: 'addBot', level: 'slow' });
+    room.disconnect(a); // (the host)
+    startRound(room, b);
+    expect(whereAll(room, b)).toEqual(['P1@1', 'P2@2', 'Bot Ada@3', 'P0:w']); // (a bot is never away)
+    const a2 = new FakeConn();
+    room.join(a2, 'P0', 'tok-0000');
+    room.flush();
+    expect(a2.last.room.players.find((p) => p.name === 'P0')).toMatchObject({ seat: null, isHost: true });
+    const before = room.game;
+    room.handle(a2, { t: 'redeal' }); // (whoever deals, watching)
+    expect(room.game).not.toBe(before);
+
+    // Nobody of the round here as play opens: it waits for them, and nobody is stood up.
+    const two = roomWith(2);
+    const [x, y] = two.conns as [FakeConn, FakeConn];
+    two.room.handle(x, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    two.room.handle(x, { t: 'go' });
+    two.room.disconnect(x);
+    two.room.disconnect(y);
+    vi.advanceTimersByTime(START_MS);
+    expect(two.room.game!.status.at).toBe('play');
+    two.room.join(x, 'P0', 'tok-0000');
+    expect(whereAll(two.room, x)).toEqual(['P0@0', 'P1@1']);
+
+    // Back from a restart, everyone is away: the first round played after it stands nobody up, the next does.
+    const three = roomWith(3);
+    const back = Room.restored(wire(three.room.kept()), { rng: seeded(2), schedule: () => {} })!;
+    const [p, q] = [new FakeConn(), new FakeConn()];
+    back.join(p, 'P0', 'tok-0000');
+    back.join(q, 'P1', 'tok-0001');
+    startRound(back, p);
+    expect(whereAll(back, p)).toEqual(['P0@0', 'P1@1', 'P2@2']);
+    sendIntent(back, p, 0, { k: 'end', on: true });
+    sendIntent(back, q, 0, { k: 'end', on: true });
+    startRound(back, p);
+    expect(whereAll(back, p)).toEqual(['P0@0', 'P1@1', 'P2:w']);
   });
 
   it('away before Start and given a seat no more by whoever deals, someone is not ready for whichever hand they sit down to next', () => {
@@ -1018,7 +1098,7 @@ describe('Room', () => {
     sitDown(room, conns[9]!);
     expect(seatless()).toEqual(['B:q', 'P9:q']); // and now waits behind B
     // A round with only two of them here; one goes; the dealer's deal over is refused, and B stays where they are.
-    for (const c of conns.slice(2, 9)) room.disconnect(c);
+    for (const c of conns.slice(2)) room.disconnect(c); // (all but two: away as play opens, they are stood up, and P9 waits away)
     room.disconnect(a);
     startRound(room, conns[0]!);
     room.disconnect(conns[1]!);
