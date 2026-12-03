@@ -2237,6 +2237,18 @@ describe('Room', () => {
       expect(holding(room)).toEqual([null, null, null]);
     });
 
+    it('whoever stood up for now is scored for the hand they played when the last one in grace walks out', () => {
+      const { room, a, b, c, C } = table();
+      sendIntent(room, a, 0, { k: 'draw' }); // (a plays, and so is scored)
+      room.handle(a, { t: 'sit', on: false }); // and stands up, for now
+      sendIntent(room, c, 0, hold(C.aceS));
+      sendIntent(room, b, 0, { k: 'nertz' });
+      expect(inGrace(room.game!)).toEqual([2]);
+      room.handle(c, { t: 'leave' }); // the round is over with it, and scored with a's hand as a's
+      expect(room.phase).toBe('results');
+      expect(room.lastRound!.scores.map((s) => [s.name, s.seat])).toEqual([['P0', 0], ['P1', 1], ['P2', 2]]); // prettier-ignore
+    });
+
     describe('a call reaches each window a moment after it is made', () => {
       /** The same table, waiting for a call to reach the others' windows as the server does. */
       const listening = () => table(undefined, HEAR_MS);
@@ -2975,6 +2987,27 @@ describe('a table kept over a restart of the server', () => {
 
     expect(Room.restored({ ...wire(room.kept()), v: 0 })).toBeNull();
     room.close();
+  });
+
+  it('someone standing up for now in the count, kept over a restart, keeps their seat when someone else comes and goes', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    const [a, , c] = conns as [FakeConn, FakeConn, FakeConn];
+    room.handle(a, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    room.handle(a, { t: 'go' });
+    room.join(new FakeConn(), 'W', 'tok-wwww'); // watching: the round is on
+    room.handle(c, { t: 'sit', on: false }); // standing up, for now
+    const back = restart(room);
+    room.close();
+    expect(back.game!.status.at).toBe('ready');
+    const [a2, w2] = [new FakeConn(), new FakeConn()];
+    back.join(a2, 'P0', 'tok-0000');
+    back.join(w2, 'W', 'tok-wwww');
+    back.handle(w2, { t: 'leave' });
+    back.flush();
+    expect(a2.room.players.find((p) => p.name === 'P2')).toMatchObject({ seat: 2 });
+    back.close();
   });
 
   it('kept by a server of version 4 (before each player kept where their chat begins), it comes back upgraded: paused, with its players and all of its chat', () => {

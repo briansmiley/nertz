@@ -1041,8 +1041,8 @@ export class Room {
   //      (Not the first time after a restart, when everyone came back away; nor with nobody here, when it waits.)
   //   3. Scored: a hand is scored, recorded and counted among its player's rounds only if they did something with it
   //      (`acted`; `settle`). One nobody touched was nobody's round: an idle hand is as good as an away one.
-  //   4. Up from the table: whoever chose to watch or left plays no more of the round (`playing`), and takes no seat
-  //      (`taking`). Up for good, they are where they chose to be (watching, or off the list) once no cards of theirs
+  //   4. Up from the table: whoever chose to watch or left plays no more of the round (`playing`); up for good, they take
+  //      no seat (`taking`), and are where they chose to be (watching, or off the list) once no cards of theirs
   //      lie in a round not over (`sendOff`): at once with none, or before Start, when theirs are put aside (rule 1);
   //      otherwise when it is over, or dealt over, and their cards lie until then, scored as they lie (rule 3). Up for
   //      now, they are watching when it is over, unless they sat back down.
@@ -1212,7 +1212,7 @@ export class Room {
   /**
    * Rule 4 (see `who is where`), the one place it is applied, and the one place where anyone gives up their place at
    * the table (or in the queue): whoever is up for good (`out`) with no cards lying in a round not over is where they
-   * chose to be, watching or off the list; and with no round under way (over, or dealt over), so is whoever stood up
+   * chose to be, watching or off the list; and once the round goes away (scored, or dealt over), so is whoever stood up
    * for now. Asked after each such fact is recorded (`up`), and wherever a round goes away (`settle`, `dealOut`).
    */
   private sendOff(): void {
@@ -1223,7 +1223,7 @@ export class Room {
         this.social.unseated(p, this.players);
       } else this.remove(p, p.out === 'kicked');
     }
-    if (this.roundOn) return; // (standing is of a round under way, until it is over)
+    if (this.phase === 'playing' && this.state) return; // (standing is for the round: until it is scored, or dealt over)
     for (const p of this.players.filter((q) => q.standing)) {
       delete p.standing;
       p.seat = null;
