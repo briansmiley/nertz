@@ -31,7 +31,7 @@ export const local = (carried?: Carried): Dial => (heard) => {
     schedule: (flush) => queueMicrotask(flush),
     testing: () => import.meta.env.DEV,
     record: (round) => {
-      if (getPrefs().saveStats) keep(round);
+      if (getPrefs().saveStats && round.hands.length) keep(round); // (a round nobody played is nobody's)
     },
   };
   /** The one table there is here: the one carried here, or the one opened, once it is. */

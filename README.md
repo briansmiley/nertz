@@ -250,7 +250,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   shown as away, your cards lie as they are, and the votes (stuck, end round) go on without you; you sit back down by
   pressing **Sit back down** (in the menu, or where "I'm stuck" was) or by playing a card, and if you have not by the
   time the round is over you are watching from then on. (Until the dealer has said Start nothing has been played: whoever sits down or
-  comes back by then is dealt in, and **Stand up** gives your seat up to watch, your cards coming off the table. Neither
+  comes back by then is dealt in, and **Stand up** gives your seat up to watch, your cards coming off the table. Dropping
+  off by then takes your cards off too, but you keep the seat: back before Start, you are at the same cards; still away,
+  you sit the round out. Neither
   changes anyone else's face-up cards, only how deep they are buried (see Small tables). A hand is its seat's for the round: sit back down and you have the same seat (while
   nobody else has taken it) and the same cards, and whoever takes a seat someone left has the cards dealt there. Only **Restart round** shuffles again.)
   The score sheet lists the round's best first; pressing a column's heading sorts it by that column instead (again,
@@ -939,7 +941,8 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
 - **Rounds** (`server/rounds.ts`): every round played to its end, by anyone: when, at which table and in which sitting
   at it (`game`: from the table's opening, or its last start-over), how it ended, how long it took, each hand's score,
   who played it within the sitting, the name it was played under and whether they had left before the end, and each snipe (who sniped whom, with which card). A hand played signed in also
-  carries the account's id. A round left unfinished (everyone gone, or the server restarted) is not kept. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
+  carries the account's id. A hand nobody played (no move, draw or card taken up in the round: idle, or gone unnoticed) is
+  left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone, or the server restarted) is not kept. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
 - **Reports** (`server/reports.ts`): what players send with the bug button (see [Feedback](#feedback)).
 - **Accounts**: Better Auth's own tables (user, session, account, verification), which it brings up to date on boot:
   who signed in, as Google or their email says. Nothing of ours writes to them.

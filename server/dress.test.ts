@@ -218,7 +218,7 @@ describe('coming back', () => {
     expect(room.join(new FakeConn(), 'P2', 'tok-another-window', true)).toBeNull(); // the name of someone away, and a new token
     expect(everyone()).toHaveLength(4);
     expect(everyone().filter((p) => p.name === 'P2').map((p) => [p.seat, p.connected])).toEqual([[2, false], [3, true]]); // prettier-ignore
-    expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2, 3]); // (before Start: dealt in, to their own seat; the one away keeps the cards they were dealt)
+    expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 3]); // (before Start: dealt in, to their own seat; the one away has theirs put aside for them)
     expect(room.join(c, 'P2', 'tok-0002')).toBeNull(); // and the one who was away is back by their token: in their seat
     expect(kept(2).seat).toBe(2);
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2, 3]);

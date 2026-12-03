@@ -10,6 +10,7 @@ import { downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent
 import type { Card, GameState, Intent } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { KEPT, KEPT_SHAPES, Room, testing, type Conn } from './room';
+import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
 // ---------------------------------------------------------------- helpers
@@ -399,16 +400,19 @@ describe('Room', () => {
     room.handle(b, { t: 'pause', on: false }); // (with nobody of the round here, it waited)
     sendIntent(room, b, 0, { k: 'nertz' });
     room.handle(b, { t: 'start' }); // (the dealer while the host is away)
+    // Away before Start, their hands are put aside for them; whoever sits down meanwhile is dealt in beside what is left.
+    const theirs = room.game!.players;
+    expect(theirs.map((p) => p.seat)).toEqual([1, 2]);
     room.disconnect(b);
     room.disconnect(c);
+    expect(room.game!.players).toEqual([]);
     const d = new FakeConn();
-    const theirs = room.game!.players;
     room.join(d, 'D', 'tok-dddd', true);
+    expect(room.game!.players.map((p) => p.seat)).toEqual([3]);
+    room.join(b, 'P1', 'tok-0001');
+    room.join(c, 'P2', 'tok-0002');
     expect(room.game!.players.map((p) => p.seat)).toEqual([1, 2, 3]);
     expect(room.game!.players.slice(0, 2).map(faceUps)).toEqual(theirs.map(faceUps));
-    const three = room.game!.players;
-    room.join(b, 'P1', 'tok-0001');
-    expect(room.game!.players).toEqual(three);
   });
 
   it("before Start, sitting down and standing up change nobody else's face-up cards, only how deep they are buried, and whoever sits back down has the hand they got up from: a hand is its seat's for the round", () => {
@@ -511,6 +515,74 @@ describe('Room', () => {
     expect(room.game!.players.map((p) => p.stock.length)).toEqual([35, 35]);
     expect(room.game!.players.map(faceUps)).toEqual(dealt.slice(0, 2).map(faceUps));
     expect(checkInvariants(room.game!)).toBeNull();
+  });
+
+  // SMI-403: someone dealt in who was away at Start kept their hand, which nobody played, and it was scored and recorded.
+  it('before Start, someone away has their hand put aside but keeps their seat: back before Start, the same cards; still away at Start, they sit the round out and are dealt the next', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    const [a, b] = conns as [FakeConn, FakeConn, FakeConn];
+    const hands = () => JSON.stringify(room.game!.players);
+    room.handle(a, { t: 'start' });
+    const dealt = hands();
+    const others = room.game!.players.slice(0, 2).map(faceUps);
+    // During the deal, and again while the table waits for Start.
+    let c = conns[2]!;
+    for (const wait of [0, DEAL_MS]) {
+      vi.advanceTimersByTime(wait);
+      room.disconnect(c);
+      expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2']);
+      expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1]);
+      expect(room.game!.players.map(faceUps)).toEqual(others);
+      expect(room.game!.slots).toHaveLength(8);
+      expect(checkInvariants(room.game!)).toBeNull();
+      c = new FakeConn();
+      expect(room.join(c, 'P2', 'tok-0002', true)).toBeNull();
+      expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2']);
+      expect(hands()).toBe(dealt);
+    }
+    expect(room.game!.status.at).toBe('ready');
+
+    // Still away at Start (the dealer, here: whoever deals meanwhile starts without them), they sit the round out, seated.
+    room.disconnect(a);
+    expect(room.game!.players.map((p) => p.seat)).toEqual([1, 2]);
+    room.handle(b, { t: 'go' });
+    vi.advanceTimersByTime(START_MS);
+    expect(room.game!.status.at).toBe('play');
+    const a2 = new FakeConn();
+    room.join(a2, 'P0', 'tok-0000');
+    room.flush();
+    expect(a2.last.room).toMatchObject({ seat: 0, game: { status: { at: 'play' } } });
+    expect(room.game!.players.map((p) => p.seat)).toEqual([1, 2]);
+    expect(whereAll(room, a2)).toEqual(['P0@0', 'P1@1', 'P2@2']);
+    sendIntent(room, b, 0, { k: 'end', on: true });
+    sendIntent(room, c, 0, { k: 'end', on: true });
+    expect(room.phase).toBe('results');
+    expect(room.lastRound!.scores.map((s) => s.seat)).toEqual([1, 2]);
+    // And dealt into the next, like anyone here.
+    room.handle(a2, { t: 'start' });
+    expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2]);
+  });
+
+  it('away before Start and given a seat no more by whoever deals, someone is not ready for whichever hand they sit down to next', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    const [a, , c] = conns as [FakeConn, FakeConn, FakeConn];
+    room.handle(a, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    room.handle(c, { t: 'ready', on: true });
+    room.flush();
+    const id = c.room.me;
+    room.disconnect(c);
+    room.handle(a, { t: 'sit', id, on: false });
+    room.handle(a, { t: 'addBot', level: 'slow' }); // (at the seat they had, with the hand put aside there)
+    const c2 = new FakeConn();
+    room.join(c2, 'P2', 'tok-0002');
+    room.handle(c2, { t: 'sit', on: true });
+    room.flush();
+    const them = a.last.room.players.find((p) => p.id === id)!;
+    expect(them.seat).toBe(3);
+    expect(them.ready).toBeUndefined();
   });
 
   it("before Start, whoever deals may seat a bot and take one off, the way a person sits down and gets up: nobody else's face-up cards change; not once Start is pressed", () => {
@@ -1484,8 +1556,10 @@ describe('Room', () => {
       expect(room).toMatchObject({ phase: 'playing', connected: 0, game: { status: { at: 'ready' } } });
       vi.advanceTimersByTime(60 * 60_000);
       expect(room.game!.status.at).toBe('ready');
+      expect(room.game!.players).toEqual([]); // (every hand put aside, for whoever comes back to it)
       const a2 = new FakeConn();
       room.join(a2, 'P0', 'tok-0000', true);
+      room.join(new FakeConn(), 'P1', 'tok-0001', true);
       room.flush();
       expect(a2.last.room).toMatchObject({ timerMs: null, game: { status: { at: 'ready' } } });
       expect(faces(a2.last)).toBe(true);
@@ -2759,18 +2833,23 @@ describe('a table kept over a restart of the server', () => {
     room.close();
   });
 
-  it("kept while its cards were being dealt, the round comes back waiting for the dealer's Start; a table kept by a server that kept them otherwise does not come back", () => {
+  it("kept while its cards were being dealt, the round comes back waiting for the dealer's Start, with each hand put aside until its player is back; a table kept by a server that kept them otherwise does not come back", () => {
     vi.useFakeTimers();
-    const { room, conns } = roomWith(2);
+    const { room, conns } = roomWith(3);
     room.handle(conns[0]!, { t: 'start' });
     expect(room.game!.status.at).toBe('dealing');
+    const dealt = room.game!.players;
     const back = restart(room);
     expect(back.game!.status.at).toBe('ready');
-    const a = new FakeConn();
+    expect(back.game!.players).toEqual([]); // (everyone is away)
+    const [a, b] = [new FakeConn(), new FakeConn()];
     back.join(a, 'P0', 'tok-0000');
+    back.join(b, 'P1', 'tok-0001');
+    expect(back.game!.players.map(({ seat, nertz }) => ({ seat, nertz }))).toEqual(dealt.slice(0, 2).map(({ seat, nertz }) => ({ seat, nertz }))); // (the same cards)
     back.handle(a, { t: 'go' }); // (whoever opened the table deals, as before)
     vi.advanceTimersByTime(START_MS);
     expect(back.game!.status.at).toBe('play');
+    expect(back.game!.players.map((p) => p.seat)).toEqual([0, 1]); // (P2, still away at Start, sits the round out: SMI-403)
     back.close();
 
     expect(Room.restored({ ...wire(room.kept()), v: 0 })).toBeNull();
@@ -2800,6 +2879,39 @@ describe('a table kept over a restart of the server', () => {
     expect(b2.room.players.map((p) => p.name)).toEqual(b.room.players.map((p) => p.name));
     for (const conn of [b2, c2]) expect(conn.of('chat').find((m) => m.history)!.lines).toContainEqual(expect.objectContaining({ k: 'said', text: 'hello' }));
     back.close();
+  });
+
+  it('kept by a server of version 5 (before only a hand played was recorded), a round under way records every hand in it, as it did; one counting down to NERTZ! comes back before Start, and records only hands played', () => {
+    vi.useFakeTimers();
+    /** The rest of `room`'s round, kept by a server of version 5 and played out by the next with nobody playing a card: what it records. */
+    const recorded = (room: Room): RoundRecord[] => {
+      const now = wire(room.kept());
+      const kept: RoundRecord[] = [];
+      const back = Room.restored({ ...now, v: 5, players: now.players.map(({ acted: _, ...p }) => p) }, { rng: seeded(2), schedule: () => {}, record: (r) => kept.push(r) })!;
+      room.close();
+      const [a, b] = [new FakeConn(), new FakeConn()];
+      back.join(a, 'P0', 'tok-0000');
+      back.join(b, 'P1', 'tok-0001');
+      if (back.game!.status.at === 'ready') {
+        back.handle(a, { t: 'go' });
+        vi.advanceTimersByTime(START_MS);
+      }
+      back.handle(a, { t: 'pause', on: false });
+      sendIntent(back, a, 0, { k: 'end', on: true });
+      sendIntent(back, b, 0, { k: 'end', on: true });
+      expect(back.phase).toBe('results');
+      back.close();
+      return kept;
+    };
+    const playing = roomWith(2);
+    startRound(playing.room, playing.conns[0]!);
+    expect(recorded(playing.room)[0]!.hands).toHaveLength(2);
+    const counting = roomWith(2);
+    counting.room.handle(counting.conns[0]!, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    counting.room.handle(counting.conns[0]!, { t: 'go' });
+    expect(counting.room.game!.status.at).toBe('countdown');
+    expect(recorded(counting.room)[0]!.hands).toEqual([]);
   });
 
   describe('by the server, in its database', () => {
