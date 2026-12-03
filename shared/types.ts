@@ -240,7 +240,7 @@ export interface PlayerView {
   standing?: true;
   /** Total across finished rounds. */
   score: number;
-  /** How many rounds that is the total of: the ones they were dealt into (fewer than the table has played, for someone who came later or was away). */
+  /** How many rounds that is the total of: the ones they played a card of (fewer than the table has played, for someone who came later, was away, or never touched their hand). */
   rounds: number;
   /** How many of those rounds they got Nertz in (`RoundEnd.out`). */
   calls: number;

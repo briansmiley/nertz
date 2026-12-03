@@ -82,10 +82,11 @@ describe('Room', () => {
     const [a, b] = conns as [FakeConn, FakeConn];
     startRound(room, a);
     const [aceA, aceB, twoA, twoB] = [workTop(room.game!, 0, 0), workTop(room.game!, 1, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1)]; // spades
+    sendIntent(room, b, 0, { k: 'draw' }); // (b plays: a snipe is between two hands scored)
     sendIntent(room, a, 0, move(aceA, felt(0, 0)));
-    sendIntent(room, b, 0, move(aceB, felt(0, 0))); // an Ace beaten to a place is no snipe: it has others
+    sendIntent(room, b, 1, move(aceB, felt(0, 0))); // an Ace beaten to a place is no snipe: it has others
     sendIntent(room, a, 1, move(twoA, slot(0)));
-    sendIntent(room, b, 1, move(twoB, slot(0))); // too late: a's two is on it
+    sendIntent(room, b, 2, move(twoB, slot(0))); // too late: a's two is on it
     room.handle(b, { t: 'tried', card: twoB, seen: [aceA] }); // and their window had refused it too: counted once
     room.handle(a, { t: 'tried', card: twoA, seen: [aceA] }); // (theirs is on the pile)
     expect(send(room, b, { t: 'sniped', slot: 0 })).toBe(true); // a window from before: taken, and nothing comes of it
@@ -320,6 +321,7 @@ describe('Room', () => {
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2:w']);
     startRound(room, a);
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1]); // not dealt in, though seats are free
+    sendIntent(room, b, 0, { k: 'draw' });
     sendIntent(room, a, 0, { k: 'nertz' });
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2:w']); // nor seated when the round ends: they chose to watch
     sitDown(room, b, 2); // not theirs to seat
@@ -556,8 +558,10 @@ describe('Room', () => {
     room.flush();
     expect(a2.last.room).toMatchObject({ seat: null, game: { status: { at: 'play' } } });
     expect(room.game!.players.map((p) => p.seat)).toEqual([1, 2]);
-    sendIntent(room, b, 0, { k: 'end', on: true });
-    sendIntent(room, c, 0, { k: 'end', on: true });
+    sendIntent(room, b, 0, { k: 'draw' });
+    sendIntent(room, c, 0, { k: 'draw' });
+    sendIntent(room, b, 1, { k: 'end', on: true });
+    sendIntent(room, c, 1, { k: 'end', on: true });
     expect(room.phase).toBe('results');
     expect(room.lastRound!.scores.map((s) => s.seat)).toEqual([1, 2]);
     // Watching, still the host; a seat is theirs by asking, and they are dealt into the next.
@@ -581,10 +585,11 @@ describe('Room', () => {
     vi.advanceTimersByTime(START_MS);
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2]);
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2']);
+    sendIntent(room, c2, 0, { k: 'draw' });
     sendIntent(room, a, 0, { k: 'end', on: true });
     sendIntent(room, b, 0, { k: 'end', on: true });
-    sendIntent(room, c2, 0, { k: 'end', on: true });
-    const before = room.lastRound!.scores.find((s) => s.seat === 2)!.total;
+    sendIntent(room, c2, 1, { k: 'end', on: true });
+    const before = room.lastRound!.scores.find((s) => s.seat === 2)!;
 
     room.handle(a, { t: 'start' });
     vi.advanceTimersByTime(DEAL_MS);
@@ -597,8 +602,24 @@ describe('Room', () => {
     sendIntent(room, b, 1, { k: 'end', on: true });
     expect(room.phase).toBe('results');
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2:w']);
-    const theirs = room.lastRound!.scores.find((s) => s.seat === 2)!;
-    expect(theirs.total).toBe(before + theirs.delta);
+    // Their cards were never touched: the round has no line of theirs, and their score and rounds are as they were.
+    expect(room.lastRound!.scores.some((s) => s.seat === 2)).toBe(false);
+    room.flush();
+    expect(a.last.room.players.find((p) => p.name === 'P2')).toMatchObject({ score: before.total, rounds: before.rounds });
+  });
+
+  // SMI-405: a hand nobody touched is not scored at the table either, as it is not recorded (SMI-403).
+  it('scores only the hands someone played: an untouched one has no line, and its player\'s total and rounds stay as they were', () => {
+    const { room, conns } = roomWith(3);
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    room.handle(a, { t: 'addBot', level: 'slow' }); // (with no time going by, it never moves)
+    startRound(room, a);
+    sendIntent(room, b, 0, { k: 'draw' });
+    for (const x of [a, b, c]) sendIntent(room, x, 1, { k: 'end', on: true }); // (a vote is not playing)
+    expect(room.lastRound).toMatchObject({ end: { by: 'vote' } });
+    expect(room.lastRound!.scores.map((s) => [s.name, s.delta, s.total, s.rounds])).toEqual([['P1', -26, -26, 1]]);
+    room.flush();
+    expect(a.last.room.players.map((p) => [p.name, p.score, p.rounds])).toEqual([['P0', 0, 0], ['P1', -26, 1], ['P2', 0, 0], ['Bot Ada', 0, 0]]);
   });
 
   it('whoever is away as play opens is stood up, the host too, who still hosts and deals once back; not with nobody here, nor the first time after a restart', () => {
@@ -722,7 +743,8 @@ describe('Room', () => {
     const w = new FakeConn();
     room.join(w, 'W', 'tok-wwww', true);
     startRound(room, conns[0]!);
-    sendIntent(room, conns[0]!, 0, { k: 'nertz' });
+    for (const c of conns) sendIntent(room, c, 0, { k: 'draw' }); // (everyone plays: a hand nobody touched has no line)
+    sendIntent(room, conns[0]!, 1, { k: 'nertz' });
     standUp(room, conns[3]!);
     room.flush();
     expect(w.last.room).toMatchObject({ me: MAX_PLAYERS, seat: 3 });
@@ -751,6 +773,7 @@ describe('Room', () => {
     const { room, conns } = roomWith(3, { deal: rigged([1]) });
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     startRound(room, a);
+    sendIntent(room, a, 0, { k: 'draw' });
     room.disconnect(a); // the host is away: B deals, and sends the host away
     room.handle(b, { t: 'kick', id: 0 });
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2]); // the cards stay for the round
@@ -778,6 +801,8 @@ describe('Room', () => {
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     const late = new FakeConn();
     startRound(room, a);
+    sendIntent(room, b, 0, { k: 'draw' });
+    sendIntent(room, c, 0, { k: 'draw' });
     room.handle(c, { t: 'leave' });
     room.join(late, 'Late', 'tok-late', true);
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2', 'Late:q']); // listed while their cards lie there, as having left
@@ -852,6 +877,7 @@ describe('Room', () => {
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     startRound(room, a);
+    sendIntent(room, c, 0, { k: 'draw' });
     sendIntent(room, a, 0, { k: 'end', on: true });
     sendIntent(room, b, 0, { k: 'end', on: true });
     expect(room.phase).toBe('playing'); // C, here, has not voted
@@ -867,6 +893,7 @@ describe('Room', () => {
     const d = new FakeConn();
     room.join(d, 'D', 'tok-dddd', true);
     startRound(room, a);
+    sendIntent(room, d, 0, { k: 'draw' });
     standUp(room, a, 3);
     room.handle(a, { t: 'kick', id: 3 });
     expect(d.closed).toBe(true);
@@ -1414,8 +1441,10 @@ describe('Room', () => {
   it('counts Nertz for everyone whose nertz pile is empty when it is called, not only for the one who called', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(3, { deal: rigged([0, 1]) });
-    const [a, b] = conns as [FakeConn, FakeConn, FakeConn];
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     startRound(room, a);
+    sendIntent(room, a, 0, { k: 'draw' });
+    sendIntent(room, c, 0, { k: 'draw' });
     sendIntent(room, b, 0, { k: 'nertz' });
     room.flush();
     expect(room.phase).toBe('results');
@@ -1434,6 +1463,7 @@ describe('Room', () => {
     sendIntent(room, a, 1, move(workTop(room.game!, 0, 0), felt(-0.6, 0)));
     sendIntent(room, b, 0, move(workTop(room.game!, 1, 0), felt(0.6, 0)));
     sendIntent(room, b, 1, move(workTop(room.game!, 1, 2), felt(1.5, 0)));
+    sendIntent(room, c, 0, { k: 'draw' });
     room.flush();
     expect(a.last.room.timerMs).toBeNull();
     sendIntent(room, b, 2, { k: 'nertz' });
@@ -1484,12 +1514,15 @@ describe('Room', () => {
     const calls = () => (room.flush(), a.last.room.players.map((p) => [p.name, p.calls]));
     expect(calls()).toEqual([['P0', 0], ['P1', 0]]);
     startRound(room, a);
+    sendIntent(room, a, 0, { k: 'draw' });
     sendIntent(room, b, 0, { k: 'nertz' });
     expect(room.lastRound!.scores.map((s) => [s.name, s.calls])).toEqual([['P0', 0], ['P1', 1]]);
     expect(calls()).toEqual([['P0', 0], ['P1', 1]]);
     startRound(room, a);
-    sendIntent(room, a, 0, { k: 'end', on: true });
-    sendIntent(room, b, 1, { k: 'end', on: true });
+    sendIntent(room, a, 1, { k: 'draw' });
+    sendIntent(room, b, 1, { k: 'draw' });
+    sendIntent(room, a, 2, { k: 'end', on: true });
+    sendIntent(room, b, 2, { k: 'end', on: true });
     expect(room.lastRound).toMatchObject({ end: { by: 'vote' } });
     expect(room.lastRound!.scores.map((s) => s.calls)).toEqual([0, 1]);
     // Away and back by the same token, they are who they were: their count with them, as their score is.
@@ -1498,6 +1531,7 @@ describe('Room', () => {
     room.join(b2, 'P1', 'tok-0001');
     expect(calls()).toEqual([['P0', 0], ['P1', 1]]);
     startRound(room, a);
+    sendIntent(room, a, 3, { k: 'draw' });
     sendIntent(room, b2, 0, { k: 'nertz' });
     expect(room.lastRound!.scores.map((s) => [s.calls, s.rounds])).toEqual([[0, 3], [2, 3]]);
     // Gone from the table, the count stays in their line of the round.
@@ -1966,6 +2000,7 @@ describe('Room', () => {
 
     it('a holder with a legal spot gets a window: everyone else is frozen, only the held card moves, and the move ends the round and scores', () => {
       const { room, a, b, c, A } = table();
+      sendIntent(room, c, 0, { k: 'draw' }); // (c plays too, and so is scored)
       sendIntent(room, a, 0, hold(A.aceS));
       sendIntent(room, b, 0, { k: 'nertz' });
       room.flush();
@@ -1979,16 +2014,16 @@ describe('Room', () => {
 
       vi.advanceTimersByTime(1500);
       const before = room.game;
-      sendIntent(room, c, 0, { k: 'draw' }); // frozen
-      sendIntent(room, c, 1, move(workTop(room.game!, 2, 0), felt(0, 0)));
-      sendIntent(room, c, 2, hold(workTop(room.game!, 2, 0)));
+      sendIntent(room, c, 1, { k: 'draw' }); // frozen
+      sendIntent(room, c, 2, move(workTop(room.game!, 2, 0), felt(0, 0)));
+      sendIntent(room, c, 3, hold(workTop(room.game!, 2, 0)));
       sendIntent(room, b, 1, { k: 'draw' });
       sendIntent(room, a, 1, { k: 'draw' }); // in grace, but that is not putting the card down
       sendIntent(room, a, 2, hold(A.aceH));
       expect(room.game).toBe(before);
       room.flush();
       expect(a.last).toMatchObject({ ack: 2, room: { phase: 'playing', timerMs: GRACE_MS - 1500 } }); // a duration, counted down
-      expect(c.last.ack).toBe(2);
+      expect(c.last.ack).toBe(3);
 
       sendIntent(room, a, 4, move(A.aceS, felt(0.5, 0.3)));
       room.flush();
@@ -2100,12 +2135,13 @@ describe('Room', () => {
 
     it('the window closes by itself after 4 seconds: the card goes back and the round is scored without it', () => {
       const { room, a, b, c, A } = table();
+      sendIntent(room, c, 0, { k: 'draw' }); // (c plays too, and so is scored)
       sendIntent(room, a, 0, hold(A.aceS));
       sendIntent(room, b, 0, { k: 'nertz' });
       room.flush();
       vi.advanceTimersByTime(GRACE_MS - 1);
       expect(room.phase).toBe('playing');
-      sendIntent(room, c, 0, { k: 'draw' });
+      sendIntent(room, c, 1, { k: 'draw' });
       room.flush();
       expect(c.last.room.timerMs).toBe(1);
       const sent = a.states.length;
@@ -2208,13 +2244,14 @@ describe('Room', () => {
 
       it('a card taken up as the call went out, its hold reaching the server after the call, has its one move', () => {
         const { room, a, b, c, A, C } = listening();
+        sendIntent(room, c, 0, { k: 'draw' }); // (c plays too, and so is scored)
         sendIntent(room, b, 0, { k: 'nertz' });
         expect([calledBy(room.game!), inGrace(room.game!), yetToHear(room.game!)]).toEqual([1, [], [0, 2]]);
         expect(room.phase).toBe('playing'); // nobody holds a card, but the call has not reached a's window, nor c's
         sendIntent(room, a, 0, hold(A.aceS)); // sent before a's window had the call
         sendIntent(room, a, 1, HEARD);
-        sendIntent(room, c, 0, HEARD);
-        sendIntent(room, c, 1, hold(C.aceS)); // sent after c's window had it: too late
+        sendIntent(room, c, 1, HEARD);
+        sendIntent(room, c, 2, hold(C.aceS)); // sent after c's window had it: too late
         expect([inGrace(room.game!), yetToHear(room.game!), holding(room)]).toEqual([[0], [], [A.aceS, null, null]]);
         room.flush();
         expect(a.last.room).toMatchObject({ phase: 'playing', timerMs: GRACE_MS });
@@ -2841,13 +2878,15 @@ describe('a table kept over a restart of the server', () => {
     const [a, b] = conns as [FakeConn, FakeConn];
     room.handle(a, { t: 'addBot', level: 'slow' });
     startRound(room, a);
-    sendIntent(room, a, 0, { k: 'end', on: true });
-    sendIntent(room, b, 0, { k: 'end', on: true }); // a first round, for there to be scores
+    sendIntent(room, a, 0, { k: 'draw' });
+    sendIntent(room, b, 0, { k: 'draw' });
+    sendIntent(room, a, 1, { k: 'end', on: true });
+    sendIntent(room, b, 1, { k: 'end', on: true }); // a first round, for there to be scores
     expect(room.phase).toBe('results');
     startRound(room, a);
-    sendIntent(room, a, 1, { k: 'draw' }); // a group in flight off a's stock
-    sendIntent(room, b, 1, hold(workTop(room.game!, 1, 0))); // and a card in b's hand
-    sendIntent(room, b, 2, { k: 'end', on: true }); // and b's word that it should end, which is not a's
+    sendIntent(room, a, 2, { k: 'draw' }); // a group in flight off a's stock
+    sendIntent(room, b, 2, hold(workTop(room.game!, 1, 0))); // and a card in b's hand
+    sendIntent(room, b, 3, { k: 'end', on: true }); // and b's word that it should end, which is not a's
     room.flush();
     const was = room.game!;
     expect(hand(was, 0).draw).toMatchObject({ n: 3 });
@@ -2892,11 +2931,13 @@ describe('a table kept over a restart of the server', () => {
     room.handle(a, { t: 'addBot', level: 'slow' });
     room.handle(a, { t: 'chat', text: 'hello' });
     startRound(room, a);
-    sendIntent(room, a, 0, { k: 'end', on: true });
-    sendIntent(room, b, 0, { k: 'end', on: true }); // a round over, for `lastRound`
+    sendIntent(room, a, 0, { k: 'draw' });
+    sendIntent(room, b, 0, { k: 'draw' });
+    sendIntent(room, a, 1, { k: 'end', on: true });
+    sendIntent(room, b, 1, { k: 'end', on: true }); // a round over, for `lastRound`
     startRound(room, a);
-    sendIntent(room, a, 1, { k: 'draw' }); // a group in flight
-    sendIntent(room, b, 1, hold(workTop(room.game!, 1, 0))); // a card in hand
+    sendIntent(room, a, 2, { k: 'draw' }); // a group in flight
+    sendIntent(room, b, 2, hold(workTop(room.game!, 1, 0))); // a card in hand
     vi.advanceTimersByTime(1000);
     /** Every path in `v` and the kind of value at it: an array's items as one, and a key that is a number as any number. */
     const paths = (v: unknown, at: string, into: Set<string>): Set<string> => {

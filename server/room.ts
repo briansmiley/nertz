@@ -85,8 +85,8 @@ interface Player {
   queued: number | null;
   /**
    * Up for good from their cards in the round being played: they stood up (or were stood up by whoever deals), left,
-   * or were sent away. For the round it is all one: their cards lie where they are and are scored as they lie; they
-   * play no more of it and have no say in its votes; and they hold the seat only for those cards, until it is over
+   * or were sent away. For the round it is all one: their cards lie where they are and are scored as they lie (if they
+   * played them: rule 3); they play no more of it and have no say in its votes; and they hold the seat only for those cards, until it is over
    * (`sendOff`). What becomes of them then is what this says: whoever stood up is watching, whoever left is off the
    * list, and whoever was sent away is off the score sheet too. Only someone who stood up is still here meanwhile: the
    * other two are gone now (`gone`), and back by their token they are someone new. (With no cards in play none of this
@@ -105,7 +105,7 @@ interface Player {
   ack: number;
   /** Owes this player a snapshot at the next flush. */
   dirty: boolean;
-  /** How many rounds their score is the sum of: those they were dealt into. */
+  /** How many rounds their score is the sum of: those they played (rule 3, `settle`). */
   rounds?: number;
   /** How many of those rounds they ended by calling Nertz. */
   calls?: number;
@@ -119,8 +119,8 @@ interface Player {
   ready?: boolean;
   /**
    * Has done something with their cards in the round now dealt: a move, a draw, a hold (anything the engine takes but
-   * a vote, or hearing a call). Only their hand is recorded (`record`, in `settle`): one nobody touched was nobody's
-   * round, and counts for and against nobody. Set in `intent`, the one way anything is played; cleared at each deal.
+   * a vote, or hearing a call). Only their hand is scored and recorded (rule 3, `settle`): one nobody touched was
+   * nobody's round, and counts for and against nobody. Set in `intent`, the one way anything is played; cleared at each deal.
    */
   acted?: true;
   /** Set for a bot. A bot is a player like any other, except that its `conn` is `BOT_CONN` and it never hosts. */
@@ -617,8 +617,7 @@ export class Room {
     room.played = kept.played;
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
     room.back = true;
-    // Everyone is away now: before the dealer's Start, their hands are put aside for them, as for anyone away then (`drop`).
-    if (room.unplayed) for (const p of room.table) if (!p.conn && room.holds(p)) room.putAside(p);
+    room.dealIn(); // (everyone is away now: before the dealer's Start, rule 1 puts their hands aside)
     return room;
   }
 
@@ -750,9 +749,9 @@ export class Room {
     if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
     this.playingSince = Date.now();
-    // Whoever is still away as play opens is stood up: they watch, their score kept, and may take a seat again once back.
-    // (Not the first time after a restart: everyone came back away, and their windows may not have found it yet. Nor
-    // with nobody here at all: then the round waits for them, `unattended`.)
+    // Rule 2 (see `who is where`): whoever is still away as play opens is stood up; they watch, their score kept, and
+    // may take a seat again once back. (Not the first time after a restart: everyone came back away, and their windows
+    // may not have found it yet. Nor with nobody here at all: then the round waits for them, `unattended`.)
     const away = this.table.filter((q) => taking(q) && !q.conn);
     if (!this.back && this.table.some((q) => !q.bot && q.conn)) for (const p of away) this.standUp(p);
     this.back = false;
@@ -887,16 +886,24 @@ export class Room {
     if (status.at !== 'over') return;
     this.stopRoundTimer();
     const out = wentOut(this.state);
-    const scored = scoreRound(this.state).map((s) => ({ s, p: this.players.find((p) => p.seat === s.seat) }));
+    // Scored (rule 3, see `who is where`): a hand whose player did something with it. One nobody touched (away since
+    // the deal, or idle) was nobody's round: it has no line on the sheet, so it costs them nothing and is not among
+    // their rounds, and no record keeps it (nor any snipe of it).
+    const scored = scoreRound(this.state).flatMap((s) => {
+      const p = this.players.find((q) => q.seat === s.seat); // (a hand is always someone's: the player stays listed, `out`, until the round is over)
+      return p?.acted ? [{ s, p }] : [];
+    });
     const scores = scored.map(({ s, p }) => {
       const called = out.includes(s.seat) ? 1 : 0;
-      if (p) p.score += s.delta;
-      if (p) p.rounds = (p.rounds ?? 0) + 1;
-      if (p) p.calls = (p.calls ?? 0) + called;
-      return { ...s, id: p?.id ?? -1, name: p?.name ?? '', total: p?.score ?? s.delta, rounds: p?.rounds ?? 1, calls: p?.calls ?? called, ...(p ? { look: p.look } : {}) };
+      p.score += s.delta;
+      p.rounds = (p.rounds ?? 0) + 1;
+      p.calls = (p.calls ?? 0) + called;
+      return { ...s, id: p.id, name: p.name, total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
     });
+    const inScore = new Set(scored.map(({ s }) => s.seat));
+    const sniped = this.snipes.filter((s) => inScore.has(s.by) && inScore.has(s.of)); // (a snipe is between two hands scored)
     const pairs = new Map<string, { by: number; of: number; n: number }>();
-    for (const s of this.snipes) {
+    for (const s of sniped) {
       const pair = pairs.get(`${s.by}>${s.of}`) ?? { by: s.by, of: s.of, n: 0 };
       pair.n++;
       pairs.set(`${s.by}>${s.of}`, pair);
@@ -907,11 +914,9 @@ export class Room {
     this.stopClock();
     this.pausedBy = null;
     this.stopBots();
-    // Only the hands someone played are recorded: one nobody touched (away since the deal, or idle) was never in the
-    // round as far as anyone's record goes, nor any snipe of it. (With none played, it is told all the same, and kept nowhere: see `RoundRecord.hands`.)
-    const hands = scored.flatMap(({ s, p }) => (p?.acted ? [{ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }] : [])); // (a hand is always someone's: the player stays listed, `out`, until the round is over)
-    const recorded = new Set(hands.map((h) => h.seat));
-    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: this.snipes.filter((s) => recorded.has(s.by) && recorded.has(s.of)) });
+    // (With none played, the round is told all the same, and kept nowhere: see `RoundRecord.hands`.)
+    const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }));
+    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: sniped });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound));
@@ -1006,11 +1011,10 @@ export class Room {
     this.conns.delete(conn);
     player.conn = null;
     if (leaving) return this.gone(player, 'left');
-    // Away for now: they stay where they were. Before the dealer's Start their hand is put aside for them, as for
-    // someone getting up (`upFrom`), but they keep the seat: back before Start, they are at it again (`fill`); still
-    // away, they sit the round out.
+    // Away for now: they stay where they were, seat and all. Before the dealer's Start their hand is put aside (rule 1),
+    // and back by then they are at it again; still away as play opens, they are stood up (rule 2).
     this.letGo(player);
-    if (this.unplayed && this.holds(player)) this.putAside(player);
+    this.dealIn();
     this.social.left(player, this.players);
     this.unattended();
     this.settle(); // the remaining connected players may now all be stuck
@@ -1018,6 +1022,17 @@ export class Room {
   }
 
   // ------------------------------------------------------------ who is where
+  //
+  // Whether anyone is in a round, keeps their seat, or is scored follows from three rules, each applied in one place:
+  //   1. Dealt in: before the dealer's Start, a round's hands are exactly those of whoever plays at the table and is
+  //      here (`dealIn`). Away, standing up or gone, their hand is put aside; back, they have it again. From Start on
+  //      the hands on the table are the round's, whatever becomes of their players.
+  //   2. Seat kept: whoever is at the table but away as play opens is stood up to watch, their score kept (`opened`).
+  //      (Not the first time after a restart, when everyone came back away; nor with nobody here, when it waits.)
+  //   3. Scored: a hand is scored, recorded and counted among its player's rounds only if they did something with it
+  //      (`acted`; `settle`). One nobody touched was nobody's round: an idle hand is as good as an away one.
+  // The events (coming and going, standing, leaving, being sent away, a deal, play opening, the end) only move people
+  // and call on these.
 
   /** Those at the table, in seat order. */
   private get table(): Seated[] {
@@ -1108,15 +1123,30 @@ export class Room {
   /**
    * The one place where anyone sits down. Free seats go to those in the queue who are here, first come first (someone
    * away keeps their place in it). Not while a round is being played: then when it is over. And whoever sits down, or
-   * comes back, before the dealer's Start is in the round: their seat's hand goes on the table, the one put aside
-   * there (`aside`) or, the first time anyone has sat there since the deal, one shuffled now. Every hand on the table
-   * is then buried as deep as so many hands are dealt (`withHands`); no face-up card changes.
+   * comes back, before the dealer's Start is in the round (rule 1, `dealIn`).
    */
   private fill(): void {
     if (this.roundOn) return;
     this.seatQueue();
+    this.dealIn();
+  }
+
+  /**
+   * Rule 1 (see `who is where`), the one place it is applied: before the dealer's Start, the hands on the table are
+   * exactly those of whoever plays at it and is here. Anyone else's comes off and is put aside (`putAside`); anyone's
+   * missing goes on, the one put aside at that seat or, the first time anyone has sat there since the deal, one
+   * shuffled now. Every hand on the table is then buried as deep as so many hands are dealt (`withHands`); no face-up
+   * card changes.
+   */
+  private dealIn(): void {
     if (!this.unplayed) return;
-    for (const p of this.table.filter((q) => q.conn && !this.holds(q))) {
+    for (const p of this.table) {
+      const dealt = playing(p) && !!p.conn;
+      if (dealt === this.holds(p)) continue;
+      if (!dealt) {
+        this.putAside(p);
+        continue;
+      }
       const i = this.aside.findIndex((a) => a.hand.seat === p.seat);
       const hand = i < 0 ? this.deal([p.seat], this.rng).players[0]! : this.aside.splice(i, 1)[0]!.hand;
       this.state = withHands(this.state!, [...this.state!.players, hand]);
@@ -1171,7 +1201,7 @@ export class Room {
     delete p.standing; // (for good, now)
     if (gone(p)) this.social.left(p, this.players);
     if (this.unplayed) {
-      this.putAside(p);
+      this.dealIn(); // (their hand is put aside: they no longer play it)
       delete p.ready; // (ready for the hand they had, not whichever they sit down to)
       this.sendOff();
     }
@@ -1182,8 +1212,8 @@ export class Room {
 
   /**
    * Before the dealer's Start, `p`'s hand comes off the table and is put aside under them (`aside`: sitting down at
-   * that seat again puts it back, `fill`), and the others are buried as deep as the hands left call for (`withHands`:
-   * no face-up card changes). For whoever gets up (`upFrom`), or is away (`drop`).
+   * that seat again puts it back, `dealIn`), and the others are buried as deep as the hands left call for (`withHands`:
+   * no face-up card changes).
    */
   private putAside(p: Player): void {
     const game = this.state!;

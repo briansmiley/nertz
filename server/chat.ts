@@ -41,8 +41,8 @@ export function roundOver(round: number, result: RoundResult): Extract<ChatEvent
   const shown = result.scores.filter((l) => !l.gone);
   const most = Math.max(...shown.map((l) => l.delta));
   const { end } = result;
-  // (Whoever got Nertz was dealt in, so the round has a line for each of them.)
-  const out = end.by === 'nertz' ? end.out.map((seat) => scored(result.scores.find((l) => l.seat === seat)!)) : end.by;
+  // (Only among those with a line: a hand nobody touched is not scored, whatever lies on its nertz pile.)
+  const out = end.by === 'nertz' ? end.out.flatMap((seat) => result.scores.filter((l) => l.seat === seat).map(scored)) : end.by;
   return { k: 'over', round, end: out, best: shown.filter((l) => l.delta === most).map(scored) };
 }
 
