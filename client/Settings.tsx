@@ -10,13 +10,13 @@
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and house rules on the lobby sheet, for everyone to read.
 // Also the small icon buttons the sheets share (`Pop`, `Robot`, `RobotPlus`; the rest are in icons.tsx).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { Bug, Gear, MenuIcon, warmMenuIcons } from './icons';
+import { Bug, Gear, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { YourBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
@@ -275,34 +275,94 @@ function Heard({ gate }: { gate: number }) {
   );
 }
 
+/** Which way the screen is held (`screen.orientation.lock`), if it is. Kept out here: the menu comes and goes while it is held. */
+type Way = 'portrait' | 'landscape';
+let held: Way | null = null;
+const holders = new Set<() => void>();
+function hold(way: Way | null): void {
+  held = way;
+  for (const l of holders) l();
+}
+
+/** The browser lets go of the screen once the game leaves full screen, installed or not. */
+function letGo(): void {
+  if (document.fullscreenElement) return;
+  document.removeEventListener('fullscreenchange', letGo);
+  hold(null);
+}
+
+/**
+ * Holds the screen one way, or lets go if it is held that way already. Android holds it only while the game has the whole screen, so that is
+ * taken first where it hasn't it yet (a tab, or an installed game shown with the browser's bars). Shown held as soon as it is asked for: with the
+ * phone's own turning off, Chrome turns the screen but may never settle the promise, which left the button offering what had already happened.
+ */
+async function lockTo(way: Way): Promise<void> {
+  document.removeEventListener('fullscreenchange', letGo);
+  if (held === way) {
+    screen.orientation.unlock();
+    return hold(null);
+  }
+  if (!document.fullscreenElement && !window.matchMedia('(display-mode: fullscreen)').matches) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  document.addEventListener('fullscreenchange', letGo);
+  const was = held;
+  hold(way);
+  await screen.orientation.lock(way).catch((e: unknown) => {
+    if (held === way) hold(was);
+    throw e;
+  });
+}
+
 /**
  * On a phone, how to be rid of the browser's bars. Where the browser can take the whole screen when asked (Android),
- * a button does it, which says so itself, unlabelled. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
+ * a drawn button does it (four corners, arrows out; in, to leave), unlabelled but for its tooltip. Elsewhere (an iPhone) it cannot be asked: there the game has to be put on the home screen and opened from
  * it, said in one line after the label.
- * Nothing is shown with a mouse, nor once the game already has the screen to itself.
+ * Beside it, where the screen can be held one way (Android, which allows it only while the game has the whole screen), two drawn buttons (a phone, an arrow turning it) hold it
+ * upright or on its side, taking the whole screen first if need be; the one lit is let go of when pressed again. For a phone whose own turning is
+ * switched off, or that turns when it shouldn't.
+ * Nothing is shown with a mouse, nor once the game already has the screen to itself, but for the two.
  */
 function WholeScreen() {
   const [full, setFull] = useState(() => !!document.fullscreenElement);
+  const way = useSyncExternalStore((l) => (holders.add(l), () => void holders.delete(l)), () => held);
   useEffect(() => {
     const on = () => setFull(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', on);
     return () => document.removeEventListener('fullscreenchange', on);
   }, []);
   const alone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
-  if (!window.matchMedia('(pointer: coarse)').matches || (alone && !full)) return null;
+  if (!window.matchMedia('(pointer: coarse)').matches) return null;
   const able = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function';
+  const lockable = typeof screen.orientation?.lock === 'function' && (able || alone);
+  const ask = able && (full || !alone);
+  if (!ask && !lockable)
+    return alone ? null : (
+      <div className="whole note">
+        <b>Full screen</b>
+        <small>add page to Home Screen</small>
+      </div>
+    );
   return (
-    <div className={able ? 'whole' : 'whole note'}>
-      {able ? (
-        <button type="button" className="go" onClick={() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {})}>
-          {full ? 'Leave full screen' : 'Use the whole screen'}
+    <div className="whole">
+      {ask && (
+        <button
+          type="button"
+          className="icon"
+          aria-label={full ? 'Leave full screen' : 'Use the whole screen'}
+          data-tip={full ? 'Leave full screen' : 'Use the whole screen'}
+          onClick={() => (full ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {})}
+        >
+          <WholeScreenIcon full={full} />
         </button>
-      ) : (
-        <>
-          <b>Full screen</b>
-          <small>add page to Home Screen</small>
-        </>
       )}
+      {lockable &&
+        (['portrait', 'landscape'] as const).map((w) => {
+          const label = `${way === w ? 'Unlock' : 'Lock'} ${w}`;
+          return (
+            <button key={w} type="button" className={`icon${way === w ? ' on' : ''}`} aria-pressed={way === w} aria-label={label} data-tip={label} onClick={() => lockTo(w).catch(() => {})}>
+              <Turn way={w} on={way === w} />
+            </button>
+          );
+        })}
     </div>
   );
 }

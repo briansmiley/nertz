@@ -233,7 +233,8 @@ describe('a room hands its rounds over', () => {
   /** Seat 0 is dealt an empty nertz pile: they have only to call. */
   const rigged = (seats: readonly number[], rng: Rng): GameState => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] });
 
-  it('as each is scored: every hand, and whose it was if they were signed in', () => {
+  it('as each is scored: every hand played, and whose it was if they were signed in', () => {
+    vi.useFakeTimers();
     const kept: RoundRecord[] = [];
     const { room } = roomWith(0, { deal: rigged, record: (r) => kept.push(r) });
     const [a, b] = [new FakeConn(), new FakeConn()];
@@ -241,6 +242,13 @@ describe('a room hands its rounds over', () => {
     room.join(b, 'Guest', 'tok-000b', true);
     room.handle(a, { t: 'addBot', level: 'slow' });
     startRound(room, a);
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    // The bot plays too, and has no card in hand when Ada calls.
+    const bot = () => room.game!.players.find((p) => p.seat === 2)!;
+    const dealt = JSON.stringify(bot());
+    for (let i = 0; i < 2000 && (JSON.stringify(bot()) === dealt || bot().holding !== null); i++) vi.advanceTimersByTime(50);
+    expect(JSON.stringify(bot())).not.toBe(dealt);
+    vi.useRealTimers();
     expect(kept).toEqual([]);
     room.handle(a, { t: 'intent', seq: 0, intent: { k: 'nertz' } });
     expect(room.phase).toBe('results');
@@ -256,7 +264,7 @@ describe('a room hands its rounds over', () => {
     expect(kept[0]!.hands[1]!.name).toBe('Guest');
     expect(new Set(kept[0]!.hands.map((h) => h.player)).size).toBe(3);
 
-    // The next round is of the same sitting; once the table is started over, its rounds are of another.
+    // The next round is of the same sitting; once the table is started over, its rounds are of another. (Ada's hand alone is played.)
     startRound(room, a);
     room.handle(a, { t: 'intent', seq: 1, intent: { k: 'nertz' } });
     expect(kept[1]!.game).toBe(kept[0]!.game);
@@ -274,6 +282,8 @@ describe('a room hands its rounds over', () => {
     room.join(phone, 'Ada', 'tok-000a', true, signedAs('ada'));
     room.join(b, 'Bob', 'tok-000b', true, signedAs('bob'));
     startRound(room, phone);
+    room.handle(phone, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'draw' } });
     room.flush();
     const seat = phone.last.room.seat;
     // The phone goes away mid-round; the computer, a token of its own, opens the table signed in as Ada.
@@ -290,7 +300,7 @@ describe('a room hands its rounds over', () => {
     expect(computer.closed).toBe(true);
     expect(tab.last.room.seat).toBe(seat);
     room.handle(tab, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
-    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
+    room.handle(b, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     expect(kept[0]!.hands.map((h) => h.account)).toEqual(['ada', 'bob']);
   });
 
@@ -319,13 +329,55 @@ describe('a room hands its rounds over', () => {
     room.join(b, 'Bob', 'tok-000b', true, signedAs('bob'));
     room.join(c, 'Cy', 'tok-000c', true);
     startRound(room, a);
-    room.handle(b, { t: 'leave' });
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(c, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(b, { t: 'leave' }); // (having played: their hand is theirs, and says they left)
     room.handle(a, { t: 'intent', seq: 0, intent: { k: 'nertz' } });
     expect(kept[0]!.hands.map((h) => [h.name, h.account, h.out])).toEqual([
       ['Ada', 'ada', null],
       ['Bob', 'bob', 'left'],
       ['Cy', null, null],
     ]);
+  });
+
+  // SMI-403: a hand nobody played (its player idle, or gone without the server knowing) was a free win for everyone else.
+  it("leaves out a hand nobody played, a bot's too, though the score sheet has it; and a round nobody played is not recorded at all", () => {
+    const kept: RoundRecord[] = [];
+    const { room } = roomWith(0, { deal: rigged, record: (r) => kept.push(r) });
+    const [a, b, c] = [new FakeConn(), new FakeConn(), new FakeConn()];
+    room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
+    room.join(b, 'Bob', 'tok-000b', true, signedAs('bob'));
+    room.join(c, 'Cy', 'tok-000c', true);
+    room.handle(a, { t: 'addBot', level: 'slow' }); // (with no time going by, it never moves)
+    startRound(room, a);
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(b, { t: 'sit', on: false }); // played, then stood up: still theirs
+    room.handle(c, { t: 'intent', seq: 0, intent: { k: 'end', on: true } }); // a vote is not playing
+    room.handle(a, { t: 'intent', seq: 0, intent: { k: 'nertz' } });
+    expect(room.lastRound!.scores.map((s) => s.name)).toEqual(['Ada', 'Bob', 'Cy', 'Bot Ada']);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.hands.map((h) => [h.name, h.account])).toEqual([
+      ['Ada', 'ada'],
+      ['Bob', 'bob'],
+    ]);
+
+    // Nobody plays a card: the round is scored at the table, and told with no hand, which is kept nowhere.
+    startRound(room, a);
+    room.handle(a, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    room.handle(c, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    expect(room.phase).toBe('results');
+    expect(room.lastRound).toMatchObject({ end: { by: 'vote' } });
+    expect(kept).toHaveLength(2);
+    expect(kept[1]!.hands).toEqual([]);
+    const db = openDb(':memory:');
+    try {
+      const rounds = openRounds(db);
+      for (const r of kept) rounds.keep(r);
+      expect((db.prepare('select count(*) as n from round').get() as { n: number }).n).toBe(1);
+      expect(rounds.stats('ada')).toMatchObject({ rounds: 1 });
+    } finally {
+      db.close();
+    }
   });
 
   it('who someone is signed in as is what their connection last said: signed out and back, the hand is nobody\'s', () => {
@@ -337,8 +389,10 @@ describe('a room hands its rounds over', () => {
     const again = new FakeConn();
     room.join(again, 'Ada', 'tok-000a', true, null); // the same window, come back signed out
     startRound(room, again);
-    room.handle(again, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
-    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
+    room.handle(again, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(again, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    room.handle(b, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     expect(kept[0]!.hands.map((h) => h.account)).toEqual([null, 'bob']);
   });
 
@@ -385,6 +439,8 @@ describe('over the wire', () => {
     const g = await Client.open(server.port, a.last.room.code, 'Guest');
     const room = server.rooms.get(a.last.room.code)!;
     await startOver(room, a, [a, g]);
+    await a.did({ k: 'draw' }); // (a hand nobody played is not recorded)
+    await g.did({ k: 'draw' });
     await a.did({ k: 'end', on: true });
     await g.did({ k: 'end', on: true });
     await vi.waitFor(() => expect(room.phase).toBe('results'));
@@ -426,6 +482,8 @@ describe('over the wire', () => {
     const g = await Client.open(server.port, a.last.room.code, 'Guest');
     const room = server.rooms.get(a.last.room.code)!;
     await startOver(room, a, [a, g]);
+    await a.did({ k: 'draw' });
+    await g.did({ k: 'draw' });
     await a.did({ k: 'end', on: true });
     await g.did({ k: 'end', on: true });
     await vi.waitFor(() => expect(room.phase).toBe('results'));
@@ -486,6 +544,7 @@ describe('over the wire', () => {
     const g = await Client.open(server.port, a.last.room.code, 'Guest');
     const room = server.rooms.get(a.last.room.code)!;
     await startOver(room, a, [a, b, g]);
+    for (const c of [a, b, g]) await c.did({ k: 'draw' });
     for (const c of [a, b, g]) await c.did({ k: 'end', on: true });
     await vi.waitFor(() => expect(room.phase).toBe('results'));
 
@@ -576,6 +635,8 @@ describe('over the wire', () => {
     await startOver(room, a, [a, g]);
     expect((await elsewhere.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
     a.send({ t: 'join', room: a.last.room.code, name: 'Ada', token: a.token }); // (their socket, opened signed in, joining again: still nobody)
+    await a.did({ k: 'draw' });
+    await g.did({ k: 'draw' });
     await a.did({ k: 'end', on: true });
     await g.did({ k: 'end', on: true });
     await vi.waitFor(() => expect(room.phase).toBe('results'));
@@ -592,6 +653,8 @@ describe('over the wire', () => {
     const g = await Client.open(server.port, a.last.room.code, 'Guest');
     const room = server.rooms.get(a.last.room.code)!;
     await startOver(room, a, [a, g]);
+    await a.did({ k: 'draw' });
+    await g.did({ k: 'draw' });
     await a.did({ k: 'end', on: true });
     await g.did({ k: 'end', on: true });
     await vi.waitFor(() => expect(room.phase).toBe('results'));
