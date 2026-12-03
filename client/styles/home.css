@@ -253,11 +253,14 @@
   color: var(--chalk-dim);
 }
 
-/* Six decks, one per player, fanned with the ace of spades on top. */
+/* Six decks, one per player, fanned with the ace of spades on top. A finger swiped across them is the fan's (it turns the
+   backs, client/Spread.tsx); one drawn up or down still scrolls the page. */
 .spread {
   display: flex;
   height: 150px;
   margin: 0 0 1.5rem 0.5rem;
+  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom; /* and the page still pinches in from here, where that is understood */
 }
 
 .spread .mini {
