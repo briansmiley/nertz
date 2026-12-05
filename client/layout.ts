@@ -597,7 +597,7 @@ const TRAY_IN = TRAY_SHOW + TRAY_PAD;
 /** Piles are not squared up: each sits a little further in or out than the one before. */
 const TRAY_JOG = [0, 0.08, 0.03];
 /** Slid out for a finished pile in hand, the tray comes `in` card widths further in and rises `up` of a card's height. */
-const TRAY_OUT = { in: 1.1, up: 0.5 };
+const TRAY_OUT = { in: 2, up: 1 };
 /** Over your hand while it is out, the tray and its piles (OWN_Z and above), under anything in the air. */
 const TRAY_OUT_Z = 8000;
 /** The top corners of the window are kept clear of hands: the chat button's on the left, the grace countdown's on the right. */
