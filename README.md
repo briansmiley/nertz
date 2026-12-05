@@ -239,9 +239,13 @@ To try the production shape locally: `npm run build && npm start`, then open htt
 - **Scoring**, strictly: +1 for each of your cards in the middle (piles and tray), −2 for each card left in your nertz pile.
   No bonus for going out. Scores add up over rounds. A hand nobody touched (no move, draw or card taken up: away since
   the deal, or idle) is not scored: it has no line on the score sheet, costs its player nothing and is not among their
-  rounds. It comes down to three rules, each applied in one place (`server/room.ts`, "who is where"): before Start a
-  round's hands are those of whoever plays at the table and is here; whoever is away as play opens is stood up; and a
-  hand is scored only if its player did something with it.
+  rounds. It comes down to three facts about each player, which are all that coming, going, standing up, leaving and
+  being sent away record (here or away; chose to watch, for now or for good; left for good), and four rules, each
+  applied in one place (`server/room.ts`, "who is where"): before Start a round's hands are those of whoever plays at
+  the table and is here; whoever is away as play opens is stood up; a hand is scored only if its player did something
+  with it; and whoever chose to watch or left plays no more of the round, and is watching (or gone) once no cards of
+  theirs lie in a round not over: at once with none, and otherwise when it is over, their cards lying as they are
+  until then.
 - **Table management**: the person who opened the table deals. If they are not connected, the first connected player may deal
   instead; the role returns when they are back. A round is dealt only to players who are connected at that moment. Someone
   still away when play opens (the dealer's Start and its count) is stood up then: they keep their score, watch once they
