@@ -847,7 +847,7 @@ const skipAt = (at: Corners, clock: ClockAt | null): Rect | null =>
  * - Where the clock is in line after the button, all of this starts after the clock instead. `computeLayout` puts it
  *   there only where your line and the pills are then as whole as without it (otherwise it tries the clock's next place).
  * - The count on your nertz pile is placed first, and all of this keeps clear of it; where its place under the pile's
- *   corner is the menu's button, it stands at the top corner instead.
+ *   corner is the menu's button (or Skip after it), it stands at the top corner instead.
  */
 function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt | null, skip: Rect | null, fit: Fittings, h: HandSpec, trayX: number): Furniture {
   const { nertzX, rowY, workX, stockX } = pilesOf(h);
@@ -856,10 +856,13 @@ function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt
   const nertzR = nertzX + ow;
   const base = rowY + oh; // the bottom of the row
   const two = fit.vote ? 2 : 1;
+  // What stands from the left in the menu's row: the button, the clock in line after it, Skip after them.
+  const corner = [at.knobs, ...(clock ? [clock] : []), ...(skip ? [skip] : [])];
   // The count on your nertz pile is there before anything else, and the rest keeps clear of it. Where its place under
-  // the pile's corner is the menu's button, it stands at the top corner instead.
+  // the pile's corner is the menu's button (or Skip after it), it stands at the top corner instead.
   const sides = { ...keep, b: 0 }; // (`H` already stops short of the bottom the screen keeps)
-  const countUp = !h.rows && meets(countBox(countOn(h, nertzX, rowY), W, H, sides), at.knobs);
+  const hung = countBox(countOn(h, nertzX, rowY), W, H, sides);
+  const countUp = !h.rows && corner.some((r) => meets(hung, r));
   const badge = countBox(countOn({ ...h, countUp }, nertzX, rowY), W, H, sides);
   if (h.rows) {
     const from = Math.max(nertzR + 10, badge.x + badge.w + 2);
@@ -883,8 +886,6 @@ function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt
   }
 
   const roomy = at.shape === 'wide';
-  // What stands from the left in the menu's row: the button, the clock in line after it, Skip after them.
-  const corner = [at.knobs, ...(clock ? [clock] : []), ...(skip ? [skip] : [])];
   const rowR = skip ? skip.x + skip.w : rowEnd(at, clock);
   const right = Math.min(trayX, at.feedback?.x ?? W, W - keep.r) - 8; // nothing of this goes further right
   const boxR = h.x + 7 * ow + 4 * h.gap + 2 * h.wide + 2 * h.fan;
