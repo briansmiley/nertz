@@ -67,7 +67,7 @@ export interface Placed {
   at: number;
   /** Tilt in degrees: a pile in the middle is never quite square. */
   rot: number;
-  /** A card of the deck being dealt that lies in the stock under an edge: there to be dealt, but not seen till it leaves. */
+  /** A card of the deck being dealt that lies in the stock under an edge: there to be dealt, but not seen till it is the top (client/Table.tsx). */
   hid?: true;
 }
 
@@ -490,7 +490,7 @@ function placeHand(p: PlayerState, h: HandSpec, out: Placed[]): Seat {
   const lifted = p.draw && !p.draw.down ? (p.draw.off ?? p.draw.n) : 0;
   //
   // While the round is dealt, the deck still to be dealt lies on the stock as more of it (`undealt`), and its cards are
-  // dealt off it as any card leaves the stock. Those that show no edge lie in it unseen, to be seen as each leaves.
+  // dealt off it one by one. Those that show no edge lie in it unseen (`hid`), each seen once it is the top.
   // (Over a full stock the cards are level with its top, and lie under it: the top is the one that shows.)
   const top = p.stock.length - 1;
   const deck = p.stock.length - (p.deck ?? 0);
