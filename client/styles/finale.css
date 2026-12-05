@@ -346,3 +346,8 @@
 .skip.aside {
   translate: 0 -50%;
 }
+
+/* (On a phone the layout keeps it a place as wide as its icon: layout.ts `SKIP`.) */
+.skip.aside small {
+  display: none;
+}
