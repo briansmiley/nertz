@@ -245,7 +245,8 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   the table and is here; whoever is away as play opens is stood up; a hand is scored only if its player did something
   with it; and whoever chose to watch or left plays no more of the round, and is watching (or gone) once no cards of
   theirs lie in a round not over: at once with none, and otherwise when it is over, their cards lying as they are
-  until then.
+  until then. Getting up (any of those ways, not just dropping off) in the dealer's "1, 2, 3" takes the count back to
+  waiting for Start, so it is before Start for them too: up at once, and the dealer presses Start again.
 - **Table management**: the person who opened the table deals. If they are not connected, the first connected player may deal
   instead; the role returns when they are back. A round is dealt only to players who are connected at that moment. Someone
   still away when play opens (the dealer's Start and its count) is stood up then: they keep their score, watch once they
@@ -257,11 +258,12 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   the table is laid out above it, so it lies on nobody's cards. A
   seat asked for is given at once if one is free and no round is being played, and otherwise by the queue, first asked
   first, when the round is over or a seat comes free; whoever asked can think again and just watch, and anyone at the
-  table can stand up between rounds. In a round under way, **Stand up** in the menu stands you up for now: you are
+  table can stand up between rounds. Once play is open, **Stand up** in the menu stands you up for now: you are
   shown as away, your cards lie as they are, and the votes (stuck, end round) go on without you; you sit back down by
   pressing **Sit back down** (in the menu, or where "I'm stuck" was) or by playing a card, and if you have not by the
   time the round is over you are watching from then on. (Until the dealer has said Start nothing has been played: whoever sits down or
-  comes back by then is dealt in, and **Stand up** gives your seat up to watch, your cards coming off the table. Dropping
+  comes back by then is dealt in, and **Stand up** gives your seat up to watch, your cards coming off the table. In
+  the "1, 2, 3" it does the same, and the count stops: the table waits for Start again. Dropping
   off by then takes your cards off too, but you keep the seat: back before Start, you are at the same cards; still away
   when play opens, you are stood up. Neither
   changes anyone else's face-up cards, only how deep they are buried (see Small tables). A hand is its seat's for the round: sit back down and you have the same seat (while
@@ -275,8 +277,8 @@ To try the production shape locally: `npm run build && npm start`, then open htt
 - **Standing someone up, sending someone away.** Whoever deals can do either to anyone else at any time, a round in
   play included: pressing a name at the table (or the eye and the × beside it on the lobby and the score sheet). Standing
   up gives the seat up to watch; sending away puts them out of the table altogether, and back by the same window they
-  are someone new. Between rounds either happens at once, and so it does until the dealer has said Start (their cards
-  come off the table). In a round, it is the same for its cards whichever it is (and
+  are someone new. Between rounds either happens at once, and so it does until play opens (their cards come off the
+  table; in the "1, 2, 3", the count stops and the table waits for Start again, as for a bot taken off). In a round, it is the same for its cards whichever it is (and
   the same as pressing Leave): their cards lie where they are, marked "left", and are scored as they lie (if they had played them); they play no
   more of it and no longer count in "I'm stuck", the vote to end the round, or whether the table is jammed, so those
   who remain can carry on, unstick or end it without them. The seat is held for those cards until the round is over.
@@ -395,7 +397,7 @@ bot sits down and gets up as a person does: it is dealt its seat's hand, and tak
 else's face-up cards change. A bot takes a seat
 with its own back colour and a name ("Bot Ada", "Bot Bix", ...), is marked "bot" in the lobby list and beside its name on
 the table, and counts as a connected player everywhere: for the two-player minimum, for the six seats, for the "everyone is
-stuck" vote and for scoring. A bot never deals, cannot be added or removed once Start is pressed, and does not keep a table alive:
+stuck" vote and for scoring. A bot never deals, cannot be added once Start is pressed nor removed once play is open (taken off in the "1, 2, 3", it stops the count as a person getting up does), and does not keep a table alive:
 a lobby with only bots left is forgotten at once, and a table nobody is connected to expires as usual, bots or not.
 
 The lobby sheet is one size however many sit down: its list of names has a line for each of the ten seats a table can
