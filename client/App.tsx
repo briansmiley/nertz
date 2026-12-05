@@ -250,6 +250,8 @@ function Short() {
 
 /** The server deals only to players who are connected, and needs two of them. */
 const enoughToDeal = (room: RoomView): boolean => room.players.filter((p) => p.connected && hasSeat(p)).length >= MIN_PLAYERS;
+/** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
+export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round' : 'Away');
 
 /** Each half of the pad's turn over: edge-on, then down again on its other side. */
 const PAD_HALF = 0.2;
@@ -973,7 +975,8 @@ function Sitters({ room }: { room: RoomView }) {
         {picking === 'you' && me && <YourBackPicker colour={backColour(hasSeat(me) ? me.seat : 0)} onClose={() => setPicking(null)} />}
         {picked && (
           <BackPicker
-            title={`${picked.name}'s card backs`}
+            title="Card backs"
+            whose={picked.name}
             colour={backColour(picked.seat)}
             bare={false}
             back={botHas}
@@ -1153,7 +1156,7 @@ function Results({ room }: { room: RoomView }) {
               </tr>
               );
             })}
-            {/* Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal. */}
+            {/* Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in. */}
             {room.players
               .filter(hasSeat)
               .filter((p) => !rows.some((s) => s.id === p.id))
@@ -1172,7 +1175,7 @@ function Results({ room }: { room: RoomView }) {
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    In next round
+                    {comingIn(p)}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>

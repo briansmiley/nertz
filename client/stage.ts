@@ -2,6 +2,7 @@
 // window keeps of its own: how far it has got through the end of a round, and which round that was.
 import type { RoomView } from '../shared/types';
 import { revealed, type Stage } from './layout';
+export { ending } from './layout';
 
 /** The step of the end of round this window is at, and the round it is of: a step of any other round means nothing. */
 export interface Step {
@@ -21,9 +22,6 @@ export function stageOf(results: boolean, round: number, step: Step | null, calm
   if (step?.round === round) return step.stage;
   return calm ? 'sheet' : 'flip';
 }
-
-/** The end of a round is playing out. */
-export const ending = (stage: Stage): boolean => stage !== 'live' && stage !== 'sheet';
 
 /** The round whose result this window has yet to show: the one being played, or the one whose end is playing out until its winner is marked. */
 export const unrevealed = (stage: Stage, round: number): number | null => (revealed(stage) ? null : round);

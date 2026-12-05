@@ -18,10 +18,11 @@ const PANELS = { backs: 'Backs', faces: 'Faces' } as const;
 type Panel = keyof typeof PANELS;
 
 /**
- * `colour`: the colour the backs are first shown in (whoever's they are: theirs at the table). `faces`: your own cards
+ * `whose`: whose backs these are, when not your own (a bot's), named small under the title. `colour`: the colour the
+ * backs are first shown in (whoever's they are: theirs at the table). `faces`: your own cards
  * are being chosen, so the faces can be shown in place of the backs. `onBare`: whether these backs can go without their white edge.
  */
-export function BackPicker({ title, colour, bare, back, random, onPick, onRandom, onBare, onClose, faces }: { faces?: boolean; title: string; colour: string; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void; onBare?: (bare: boolean) => void; onClose: () => void }) {
+export function BackPicker({ title, whose, colour, bare, back, random, onPick, onRandom, onBare, onClose, faces }: { faces?: boolean; title: string; whose?: string; colour: string; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void; onBare?: (bare: boolean) => void; onClose: () => void }) {
   const [ink, setInk] = useState(() => Math.max(0, (BACKS as readonly string[]).indexOf(colour)));
   const [panel, setPanel] = useState<Panel>('backs');
   /** The one shown first and large; the other after it, small, to be pressed. */
@@ -33,11 +34,14 @@ export function BackPicker({ title, colour, bare, back, random, onPick, onRandom
   }, [onClose]);
   // (Put straight into the page, not into the sheet it was opened from: the lobby's lies at a slight angle, and anything inside it would lie at that angle too and be placed by it, not by the window.)
   return createPortal(
-    <div className="picker" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="picker" role="dialog" aria-modal="true" aria-label={whose ? `${whose}'s ${title.toLowerCase()}` : title}>
       <div className="showroom">
         <header>
           <MenuBack onClick={onClose} />
-          <h1>{title}</h1>
+          <div className="title">
+            <h1>{title}</h1>
+            {whose && <p>{whose}</p>}
+          </div>
           {/* A back drawn by lot for a table, from all of them: up here, apart from how the backs are shown below. (From one kind only: the first card of that kind's spread.) */}
           <button type="button" className={`edge${random === 'all' ? ' on' : ''}`} aria-pressed={random === 'all'} data-tip="Any back at all, drawn by lot when a table's first round is dealt, and kept for that table" onClick={() => onRandom(random === 'all' ? null : 'all')}>
             <span className="lever" />

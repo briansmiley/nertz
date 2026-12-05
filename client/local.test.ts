@@ -150,7 +150,7 @@ describe('a local line', () => {
     };
     await playRound();
     expect(w.room()).toMatchObject({ phase: 'results', round: 1 });
-    expect(w.room()!.lastRound!.scores).toHaveLength(4);
+    expect(w.room()!.lastRound!.scores).toHaveLength(3); // the bots': you touched nothing, so yours is not scored
     await playRound();
     expect(w.room()).toMatchObject({ phase: 'results', round: 2 });
 

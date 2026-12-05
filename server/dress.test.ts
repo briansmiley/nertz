@@ -23,10 +23,11 @@ function roomWith(n: number): { room: Room; conns: FakeConn[]; everyone: () => P
   return { room, conns, everyone, kept, shown };
 }
 
-/** Ends the round, once its cards are down: the dealer's Start, the count, and seat 0 (dealt no nertz pile) calls. (Fake timers.) */
-function callNertz(room: Room, conn: FakeConn): void {
+/** Ends the round, once its cards are down: the dealer's Start, the count, a draw by each of `played`, and seat 0 (dealt no nertz pile) calls. (Fake timers.) */
+function callNertz(room: Room, conn: FakeConn, played: readonly FakeConn[] = []): void {
   send(room, conn, { t: 'go' });
   vi.advanceTimersByTime(START_MS);
+  for (const p of played) room.handle(p, { t: 'intent', seq: 1000, intent: { k: 'draw' } }); // (only a hand played is scored)
   room.handle(conn, { t: 'intent', seq: 1000, intent: { k: 'nertz' } });
   expect(room.phase).toBe('results');
 }
@@ -77,7 +78,7 @@ describe('a back by lot', () => {
     const drawn = shown(1).look.backs;
     expect(shown(1)).toSatisfy(inLot('Plants'));
     vi.advanceTimersByTime(DEAL_MS);
-    callNertz(room, a);
+    callNertz(room, a, [b]);
     expect(shown(1).look.backs).toEqual(drawn); // kept to the end of the round, and on its finished table
     expect(conns[0]!.room.lastRound!.scores.find((l) => l.seat === 1)!.look!.backs).toEqual(drawn);
     send(room, a, { t: 'reset' });
