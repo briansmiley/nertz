@@ -23,7 +23,7 @@
 .showroom .title p {
   position: absolute;
   inset: 100% 0 auto;
-  margin: -6px 0 0;
+  margin: -2px 0 0;
   overflow: hidden;
   font-size: 0.85rem;
   line-height: 1.2;
