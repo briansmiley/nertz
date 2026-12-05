@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
 import type { Card, GameState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { computeLayout, countBox, nameWidth, TAG_H, type ChatButton, type Fittings, type Insets, type Layout, type Rect } from './layout';
+import { computeLayout, countBox, nameWidth, shapeOf, TAG_H, type ChatButton, type Fittings, type Insets, type Layout, type Rect } from './layout';
 
 /** Phones upright and on their sides, small and low desktop windows, and the usual ones. */
 const WINDOWS: [number, number][] = [
@@ -54,6 +54,7 @@ function things(L: Layout, W: number, H: number, vote: boolean): Record<string, 
     knobs: [L.at.knobs],
     feedback: L.at.feedback ? [L.at.feedback] : [],
     clock: L.clock ? [L.clock] : [],
+    skip: L.skip ? [L.skip] : [],
     name: L.name ? [L.name] : [],
     count: [countBox(me.count, W, H, L.keep)],
     stuck: [L.stuck!],
@@ -224,6 +225,29 @@ describe('what stands round the cards', () => {
         }
       }
     }
+  });
+
+  it('keeps Skip clear of your line and all else while the end of a round plays out on a phone on its side (SMI-416)', () => {
+    // (Five at the table on an iPhone on its side, 734x337: Skip stood after the clock, on the start of your line.)
+    const sides: [number, number][] = [[734, 337], [852, 393], ...WINDOWS.filter(([w, h]) => shapeOf(w, h) === 'low')];
+    const bad: string[] = [];
+    for (const [W, H] of sides) {
+      for (const n of PLAYERS) {
+        for (const keep of insetsOf(W, H)) {
+          for (const vote of [false, true]) {
+            for (const name of ['Brian', 'Bartholomew-Fitzgerald']) {
+              const fit: Fittings = { chat: CHATS.voice, clock: true, vote, name: nameWidth(name, '-104') };
+              const L = computeLayout(W, H, longPiles(n, 8), 0, 'flip', null, keep, [], fit);
+              const where = `${W}x${H}, ${n} players${keep.l ? ', notched' : ''}${vote ? ', vote' : ''}, ${name}`;
+              expect(L.skip, where).not.toBeNull();
+              const found = wrong(L, W, H, keep, vote);
+              if (found.length) bad.push(`${where}: ${found.join('; ')}`);
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
   });
 
   it("has feedback's own button bottom right, level with the menu's and under the tray, but on a phone, where it is in the menu (SMI-265)", () => {
