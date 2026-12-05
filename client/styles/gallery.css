@@ -13,8 +13,28 @@
   margin-bottom: 8px;
 }
 
+.showroom .title {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* (Whose they are, under the title and out of the row's height, so the row is no taller than for your own.) */
+.showroom .title p {
+  position: absolute;
+  inset: 100% 0 auto;
+  margin: -2px 0 0;
+  overflow: hidden;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--chalk-dim);
+}
+
 .showroom h1 {
   margin: 0;
+  white-space: nowrap;
   font: 400 clamp(2rem, 6vw, 3.1rem)/1 var(--display);
   letter-spacing: 0.01em;
   color: var(--chalk);
@@ -23,6 +43,7 @@
 
 /* (The switch for a back by lot stands at the far end of the page's title.) */
 .showroom header .edge {
+  flex: none;
   margin-left: auto;
 }
 
