@@ -80,8 +80,12 @@ function rewire(): void {
   buses = { me: bus('me'), other: bus('other') };
 }
 
-/** First user gesture: make the audio context and fetch the samples. Later gestures: wake it if the browser put it to sleep. */
-function wake(): void {
+/**
+ * The audio context, made as the page loads, and the samples fetched and decoded into it then: a browser lets a page make
+ * one before any gesture, only not start it (it starts asleep). So a first gesture finds them ready, even one heard while
+ * it is under way, like a swipe across the home page's fan, which would otherwise find nothing loaded yet.
+ */
+function make(): void {
   if (!ctx) {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
@@ -108,7 +112,12 @@ function wake(): void {
         .catch(() => {}); // a sample that will not load is a cue that stays silent
     }
   }
-  if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+}
+
+/** A user gesture: wake the audio context if it is asleep (as it starts, and when the browser puts it to sleep). */
+function wake(): void {
+  make();
+  if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {});
 }
 
 let looking: ReturnType<typeof setTimeout> | undefined;
@@ -132,7 +141,9 @@ function later(delay: number | undefined, start: Start): Stop {
 }
 
 if (typeof window !== 'undefined') {
-  for (const type of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(type, wake, { capture: true, passive: true });
+  make();
+  // (`pointerup` and `click` as well: iOS lets a tap start audio as it ends, and may not count a touch that moved at all.)
+  for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'touchend']) window.addEventListener(type, wake, { capture: true, passive: true });
   watchPrefs(() => {
     if (ctx && buses) for (const who of ['me', 'other'] as const) buses[who].gain.setTargetAtTime(level(who), ctx.currentTime, 0.015);
   });
