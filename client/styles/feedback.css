@@ -84,6 +84,7 @@
   border: 1.5px dashed rgba(40, 40, 60, 0.45);
   border-radius: 8px;
   cursor: pointer;
+  overflow: hidden; /* (its unseen input's own button runs on past it in WebKit, and would make the slip scroll sideways) */
 }
 
 @media (hover: hover) {
