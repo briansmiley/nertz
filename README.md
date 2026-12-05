@@ -126,7 +126,7 @@ What you see around a round:
   Your cards do not look grabbable meanwhile. NERTZ! is the one thing it does not hold up.
   The **tray** runs off the right edge of the window beside your hand: finished piles are pushed half
   off-screen there, the near side of every King peeking out from under the next. While you carry a finished pile it
-  lights up and slides well out over your hand, a little taller, the piles in it spreading over the room; let go
+  lights up and slides well out over your hand, a card taller, the piles in it spreading over the room; let go
   anywhere from just short of it to the edge of the screen, and it slides back.
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
 - **The grace window**: a small countdown ring in the top right, for everyone, while cards that were in hand at the call may

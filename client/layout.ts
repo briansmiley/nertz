@@ -147,7 +147,7 @@ export interface Layout {
   slotHit: (Rect | null)[];
   /** The side area for completed piles, beside your hand. It runs off the right edge of the window: half of it is beyond the edge. */
   tray: Rect;
-  /** The tray slid out to meet a finished pile in hand: further in over your hand and a little taller, over whatever is there. */
+  /** The tray slid out to meet a finished pile in hand: two cards further in over your hand and a card taller, over whatever is there. */
   trayOpen: Rect;
   /** Where a finished pile may be let go to land in the tray: the slid-out tray and a little short of it, and all the way past the edge. */
   trayHit: Rect;
@@ -1125,7 +1125,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
   const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : at.feedback ? at.feedback.y - 8 : H - 10) - trayTop };
-  // While a finished pile is in hand (`carrying`) the tray slides out to meet it, over your hand and up a little, and
+  // While a finished pile is in hand (`carrying`) the tray slides out to meet it, over your hand and up a card, and
   // the piles already in it spread over the room it gains; let go, it slides back.
   const outIn = Math.min(trayIn + tw * TRAY_OUT.in, W * 0.45);
   const outTop = Math.max(4, tray.y - th * TRAY_OUT.up);
