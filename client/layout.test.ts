@@ -564,6 +564,11 @@ describe('table layout', () => {
         expect(out.trayOpen.x).toBeLessThan(L.tray.x - slotsOf(L)[0]!.w);
         expect(out.trayOpen.y).toBeLessThan(L.tray.y);
         expect(inside(out.trayHit, out.trayOpen.x + 1, out.trayOpen.y + 1)).toBe(true);
+        // Your stock and waste, where the slid-out tray does not lie over them (upright, under it), put a pile back: they are not the tray.
+        for (const c of out.cards.filter((c) => c.mine && (c.pile === 'stock' || c.pile === 'waste'))) {
+          const foot = { x: c.x + 2, y: c.y + c.s * CARD_H - 2 };
+          if (!inside(out.trayOpen, foot.x, foot.y)) expect(inside(out.trayHit, foot.x, foot.y)).toBe(false);
+        }
         const spread = out.cards.filter((c) => c.pile === 'tray' && 'rank' in c.card && c.card.rank === 13);
         expect(spread).toHaveLength(n);
         for (const c of spread) {

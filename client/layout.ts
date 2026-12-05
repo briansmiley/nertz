@@ -1130,8 +1130,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const outIn = Math.min(trayIn + tw * TRAY_OUT.in, W * 0.45);
   const outTop = Math.max(4, tray.y - th * TRAY_OUT.up);
   const trayOpen: Rect = { x: W - outIn, y: outTop, w: outIn + trayIn, h: tray.y + tray.h - outTop };
-  // Dropping a finished pile is not a precision job: anywhere from a little short of the slid-out tray to past the edge of the screen.
-  const trayHit: Rect = { x: trayOpen.x - fw * 0.4, y: trayOpen.y - fh * 0.3, w: fw * 0.4 + trayOpen.w + W, h: trayOpen.h + fh * 0.3 + H };
+  // Dropping a finished pile is not a precision job: anywhere from a little short of the slid-out tray to past the edge of
+  // the screen. (Upright, not below it: the stock and the waste are there.)
+  const trayHit: Rect = { x: trayOpen.x - fw * 0.4, y: trayOpen.y - fh * 0.3, w: fw * 0.4 + trayOpen.w + W, h: trayOpen.h + fh * 0.3 + (tall && mine ? 0 : H) };
   const inTray = carrying ? trayOpen : tray;
   const trays = game.tray.length;
   const trayStep = trays > 1 ? Math.min(th * (carrying ? 0.6 : 0.36), (inTray.h - 2 * pad - th) / (trays - 1)) : 0;
