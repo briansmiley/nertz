@@ -77,15 +77,68 @@ jobs:
             flyctl volumes create nertz_data --app "$APP" --region sjc --size 1 --yes
             echo "made=true" >> "$GITHUB_OUTPUT"
           fi
-      # A new preview starts from staging's database, scrubbed; never on a later push (the volume has its own by then),
-      # never from nertz itself, and never failing the preview: without it, the preview starts empty.
+      - name: Its secrets
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+        run: |
+          # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Nothing for
+          # feedback: a preview's reports go nowhere. AUTH_SECRET is made once per app, so later pushes keep sessions.
+          # TESTING=1: the aids for trying things out (`?deal=`, Shift+N; README "Run the two-window demo"), which
+          # staging and production never have.
+          set -- PUBLIC_URL="https://$APP.fly.dev" TESTING=1
+          secrets=$(flyctl secrets list --app "$APP" --json)
+          if ! jq -e 'any(.[]?; .name == "AUTH_SECRET")' <<< "$secrets" > /dev/null; then
+            set -- "$@" AUTH_SECRET="$(openssl rand -hex 32)"
+          fi
+          if [ -n "$RESEND_API_KEY" ]; then set -- "$@" RESEND_API_KEY="$RESEND_API_KEY"; fi
+          if [ -n "$EMAIL_FROM" ]; then set -- "$@" EMAIL_FROM="$EMAIL_FROM"; fi
+          # Staged: the deploy below takes them up.
+          flyctl secrets set --app "$APP" --stage "$@"
+      - name: Deploy
+        id: deploy
+        run: |
+          # The volume ties the machine to one host. When that host has no room ("could not reserve resource for
+          # machine: insufficient memory available to fulfill request on the current host"), no retry can move it,
+          # so the preview starts over on a new volume instead (the next step). Any other failure fails the run.
+          set -o pipefail
+          if flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
+            exit 0
+          fi
+          grep -qiE 'insufficient (memory|resources)|could not reserve resource' "$RUNNER_TEMP/deploy.log" || exit 1
+          echo "::warning::$APP's host has no room for it: starting the preview over on a new machine and volume."
+          echo "full=true" >> "$GITHUB_OUTPUT"
+      - name: Start over, its host being full
+        id: over
+        if: steps.deploy.outputs.full == 'true'
+        run: |
+          # Its data goes with it: a preview's is a copy of staging's anyway, and the steps below copy it in again.
+          # Only ever a preview, never nertz or nertz-staging (moving those is SMI-275).
+          [[ $APP =~ ^nertz-pr-[0-9]+$ ]] || { echo "::error::$APP is not a preview: not starting it over."; exit 1; }
+          # The machine before the volume (a volume still attached to one cannot be destroyed), each listed on its own
+          # line, so that a list that fails stops the step.
+          machines=$(flyctl machines list --app "$APP" --json)
+          for id in $(jq -r '.[]?.id' <<< "$machines"); do flyctl machines destroy "$id" --app "$APP" --force; done
+          volumes=$(flyctl volumes list --app "$APP" --json)
+          for id in $(jq -r '.[]? | select(.name == "nertz_data" and (.state | test("destroy") | not)) | .id' <<< "$volumes"); do
+            flyctl volumes destroy "$id" --app "$APP" --yes
+          done
+          # And the new volume before the deploy that mounts it, as for a new preview (above). Fly places it afresh.
+          flyctl volumes create nertz_data --app "$APP" --region sjc --size 1 --yes
+          echo "made=true" >> "$GITHUB_OUTPUT"
+      - name: Deploy again, once
+        if: steps.over.outcome == 'success'
+        run: flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false
+      # A new volume starts from staging's database, scrubbed: a new preview's, or one started over above. Never on a
+      # later push (the volume has its own by then), never from nertz itself, and never failing the preview: without
+      # it, the preview starts empty.
       - uses: actions/setup-node@v4
-        if: steps.volume.outputs.made == 'true'
+        if: steps.volume.outputs.made == 'true' || steps.over.outputs.made == 'true'
         with:
           node-version: 24
       - name: A copy of staging's database, scrubbed
         id: seed
-        if: steps.volume.outputs.made == 'true'
+        if: steps.volume.outputs.made == 'true' || steps.over.outputs.made == 'true'
         continue-on-error: true
         env:
           FROM: nertz-staging
@@ -113,26 +166,6 @@ jobs:
           const count = (t) => (has(t) ? db.prepare(`select count(*) as n from "${t}"`).get().n : '-');
           console.log(['user', 'profile', 'round', 'hand', 'report', 'session', 'verification'].map((t) => `${t} ${count(t)}`).join(', '));
           JS
-      - name: Its secrets
-        env:
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
-        run: |
-          # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Nothing for
-          # feedback: a preview's reports go nowhere. AUTH_SECRET is made once per app, so later pushes keep sessions.
-          # TESTING=1: the aids for trying things out (`?deal=`, Shift+N; README "Run the two-window demo"), which
-          # staging and production never have.
-          set -- PUBLIC_URL="https://$APP.fly.dev" TESTING=1
-          secrets=$(flyctl secrets list --app "$APP" --json)
-          if ! jq -e 'any(.[]?; .name == "AUTH_SECRET")' <<< "$secrets" > /dev/null; then
-            set -- "$@" AUTH_SECRET="$(openssl rand -hex 32)"
-          fi
-          if [ -n "$RESEND_API_KEY" ]; then set -- "$@" RESEND_API_KEY="$RESEND_API_KEY"; fi
-          if [ -n "$EMAIL_FROM" ]; then set -- "$@" EMAIL_FROM="$EMAIL_FROM"; fi
-          # Staged: the deploy below takes them up.
-          flyctl secrets set --app "$APP" --stage "$@"
-      - name: Deploy
-        run: flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false
       - name: The copy in place
         id: place
         if: steps.seed.outcome == 'success'
@@ -150,9 +183,13 @@ jobs:
       - name: Say where, on the PR
         env:
           SHA: ${{ github.event.pull_request.head.sha }}
+          OVER: ${{ steps.over.outcome == 'success' }}
         run: |
           # One comment per PR: the address once, then a line for each deploy, so it keeps its own history.
           line="- $(date -u '+%Y-%m-%d %H:%M UTC'): deployed [\`${SHA:0:7}\`](https://github.com/$GITHUB_REPOSITORY/commit/$SHA)"
+          if [ "$OVER" = true ]; then
+            line="$line, **started over** on a new machine and volume (its host had no room): accounts, tables and anything else made on it before are gone"
+          fi
           id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARK\"))) | .id" | head -n 1)
           if [ -n "$id" ]; then

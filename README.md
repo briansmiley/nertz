@@ -786,6 +786,9 @@ is a few kilobytes and a busy table is a few messages a second.
 - Set up like the real apps (the same `fly.toml`, with `--app`): one machine, suspended when idle,
   and a 1 GB `nertz_data` volume at `/data`, so accounts, pictures and anything else kept outlive pushes to the PR. The
   workflow makes the volume once, before the first deploy, since a mount added to a machine with no volume destroys it.
+- If a deploy fails because the preview's Fly host has no room ("insufficient memory available … on the current host"),
+  the workflow starts the preview over: it destroys the machine and volume, makes a new volume seeded from staging as
+  for a new preview, deploys once more, and says so on the PR comment. Anything made on the preview before is gone.
 - A new preview starts from a copy of **staging's database**, taken when its volume is made and never again: read-only
   from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
   put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over; the files beside the
