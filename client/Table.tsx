@@ -15,7 +15,7 @@ import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { Finale, finaleSteps, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, shapeOf, TAG_H, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, shapeOf, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -117,12 +117,17 @@ const flat = (rot: number, turn: number): string => {
   return `${rot ? `rotate(${rot}deg) ` : ''}${w > 0.9995 ? '' : `scaleX(${w < 0.001 ? 0.001 : w})`}` || 'none';
 };
 
-/** A card that is still in the deck when it first appears: where the deck is, how many cards under it are dealt after it, and how long until it is dealt. */
+/**
+ * A card that lies on the stock when the deal is first seen: where it lies, how many cards under it are dealt after it,
+ * how long until it is dealt (null: it stays, the stock's own), and until it is seen (it shows no edge till the card
+ * over it has gone).
+ */
 interface Dealt {
   x: number;
   y: number;
   under: number;
-  wait: number;
+  wait: number | null;
+  seen: number;
 }
 
 /** Lets the drag code move card elements directly, without re-rendering React on every pointer event. */
@@ -165,13 +170,13 @@ const drawn = (look: Look): Pick<CardProps, 'deck' | 'night' | 'back' | 'bare'> 
 const CardView = memo(function CardView(p: CardProps) {
   const dealt = useRef(p.deal).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
-  const doing = useRef<Doing>(dealt ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
+  const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
   const x = useMotionValue(dealt?.x ?? p.x);
   const y = useMotionValue(dealt?.y ?? p.y);
   const s = useMotionValue(p.s);
   const z = useMotionValue(levelOf(p.z, doing.current));
   const r = useMotionValue(p.rot);
-  const o = useMotionValue(1);
+  const o = useMotionValue(dealt?.seen ? 0 : 1);
   const goal = useRef({ x: p.x, y: p.y, s: p.s, z: p.z, rot: p.rot });
   const whose = useRef(p.whose);
   const pile = useRef(p.pile);
@@ -218,7 +223,8 @@ const CardView = memo(function CardView(p: CardProps) {
     return () => move.stop();
   }, [p.face, turn]);
   /** When this card leaves the deck (performance clock), if it is in one. */
-  const leaves = useRef(dealt ? performance.now() + dealt.wait : 0).current;
+  const leaves = useRef(dealt ? performance.now() + (dealt.wait ?? 0) : 0).current;
+  const seen = useRef(dealt ? performance.now() + dealt.seen : 0).current;
 
   /** The card takes up something else, or the layout has it lie at another level: the one place its level is set. */
   const be = useCallback((d: Doing) => {
@@ -310,13 +316,14 @@ const CardView = memo(function CardView(p: CardProps) {
 
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
-    if (doing.current.k !== 'deck') return;
+    const show = setTimeout(() => o.set(1), seen - performance.now()); // (the card over it has gone)
+    if (doing.current.k !== 'deck') return () => clearTimeout(show);
     const turn = setTimeout(() => {
       be({ k: 'travelling', by: whose.current });
       fly(DEAL);
     }, leaves - performance.now());
-    return () => clearTimeout(turn);
-  }, [fly, be, leaves]);
+    return () => (clearTimeout(show), clearTimeout(turn));
+  }, [fly, be, leaves, seen, o]);
 
   useEffect(() => {
     const take = (k: 'held' | 'carried', i: number) => {
@@ -745,26 +752,34 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** Clear-first: with a finished pile of yours waiting, anything but carrying it to the tray is answered with a shake, and the pile then says what it wants (clearFirst.tsx). */
   const must = useClearFirst(room);
 
-  // The deal. Every player's cards start as one deck where their stock lies, and the nertz pile and the work piles
-  // are dealt off it one card after another, everyone's at once. `timerMs` says how far along the server is: in a
-  // window that arrives late (a reload) the cards already dealt are simply in place and the rest follow on time.
+  // The deal. Every player's cards start as one deck lying on their stock as more of it, laid out with it
+  // (layout.ts `undealt`), and the nertz pile and the work piles are dealt off it one card after another, everyone's
+  // at once, each card on its own clock; a card that shows no edge is seen once the one over it has gone, so the stock
+  // lowers as it would. `timerMs` says how far along the server is: in a window that arrives late (a reload) the cards
+  // already dealt are simply in place and the rest follow on time.
   const dealMs = replaying ? DEAL_MS : room.timerMs;
   const deck = useMemo(() => {
     const plan = new Map<string, Dealt>();
     if (!dealing || dealMs === null || calm()) return plan;
-    for (const p of game.players) {
-      const hand = p.seat === you ? L.me : L.opponents.find((o) => o.seat === p.seat);
-      if (!hand) continue;
+    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)));
+    const on = new Map(laid.cards.map((c) => [c.card.id, c]));
+    for (const p of hands) {
       const work = p.work.flatMap((w) => w.cards);
       const out = [...work, ...p.nertz];
+      const leaves = (i: number) => dealWait(i, dealMs, work.length);
       out.forEach((c, i) => {
-        const wait = dealWait(i, dealMs, work.length);
-        const under = out.length - i; // cards of the deck beneath this one that are also on their way out
-        if (wait !== null) plan.set(c.id, { x: hand.stock.x, y: hand.stock.y - under * 0.3 * hand.s, under, wait });
+        const wait = leaves(i);
+        const at = on.get(c.id);
+        if (wait === null || !at) return;
+        plan.set(c.id, { x: at.x, y: at.y, under: out.length - i, wait, seen: at.hid ? (leaves(i - 1) ?? 0) : 0 });
       });
+      // The stock's own top lies under the deck until the deck's last card has gone.
+      const top = byId.get(p.stock.at(-1)?.id ?? '');
+      const last = leaves(out.length - 1);
+      if (top && last !== null && !on.get(top.card.id)) plan.set(top.card.id, { x: top.x, y: top.y, under: 0, wait: null, seen: last });
     }
     return plan;
-  }, [dealing, dealMs, game.players, L, you]);
+  }, [dealing, dealMs, W, H, game, you, stage, peek, pad, sitting, fit, hands, byId]);
   const grace = inGrace(game);
   /** Who paused the round, if it is paused (`Pause`). */
   const pausedBy = room.paused;
