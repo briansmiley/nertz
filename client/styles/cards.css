@@ -109,6 +109,11 @@
   pointer-events: none;
 }
 
+/* A card of the deck being dealt that shows no edge of the stock (layout.ts `Placed.hid`): seen once it leaves. */
+.card.hid {
+  visibility: hidden;
+}
+
 /* With reduced motion the deal is not played: the cards are simply there, after a short fade. */
 .card.dealt {
   animation: dealt 0.3s ease-out;

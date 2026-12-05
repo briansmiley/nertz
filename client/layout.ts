@@ -67,6 +67,8 @@ export interface Placed {
   at: number;
   /** Tilt in degrees: a pile in the middle is never quite square. */
   rot: number;
+  /** A card of the deck being dealt that lies in the stock under an edge: there to be dealt, but not seen till it leaves. */
+  hid?: true;
 }
 
 /** A centre pile's place on this screen: where its card lies, and its tilt in degrees. */
@@ -299,8 +301,6 @@ export function drawnMini(w: number, was?: boolean): boolean {
 const LEAN = 0.55;
 /** The stock shows one edge for every this many cards left, so you can see it getting thin. */
 const STOCK_PER_EDGE = 3;
-/** Someone else's stock, drawn small, shows one for every four times as many (fewer cards to draw). */
-const perEdge = (mine: boolean): number => (mine ? STOCK_PER_EDGE : 4 * STOCK_PER_EDGE);
 /** A stock this many edges high (or higher: the deck being dealt) has its top card level with the other piles. */
 const STOCK_FULL_EDGES = 10;
 const WASTE_SHOWN = 4;
@@ -428,22 +428,6 @@ function pilesOf(h: Pick<HandSpec, 'x' | 'y' | 'w' | 'gap' | 'wide' | 'rows'>) {
 /** How far below the row the bottom card of a full stock lies, for cards `w` wide (its top card is level with the row). */
 const stockDrop = (w: number): number => STOCK_FULL_EDGES * 2 * LEAN * (w / CARD_W);
 
-/** How many edges below the row the stock's card with `j` cards under it lies: none once the stock is full. */
-const stockEdges = (j: number): number => Math.max(0, STOCK_FULL_EDGES - j / STOCK_PER_EDGE);
-
-/**
- * The deck being dealt (Table.tsx) lies on the stock as more of it, where a stock holding the deck's cards too would
- * have them: each at the height of the stock's edge at or above it. So on a full stock the deck lies level with the
- * row, as a full stock's top does, and the two are one stock. How far above the stock's top card (of `stock` cards)
- * the card with `under` cards of the deck at or beneath it lies, for cards drawn `s` times full size. Cards that lie at
- * the same height make one edge.
- */
-export function deckLift(under: number, stock: number, mine: boolean, s: number): number {
-  const per = perEdge(mine);
-  const edge = Math.ceil((stock - 1 + under) / per) * per; // the card of such a stock that shows this one's edge
-  return ((stock ? stockEdges(stock - 1) : 0) - stockEdges(edge)) * 2 * LEAN * s;
-}
-
 interface Open {
   work: boolean;
   nertz: boolean;
@@ -504,10 +488,18 @@ function placeHand(p: PlayerState, h: HandSpec, out: Placed[]): Seat {
   // above the stock, not quite square, so three separate cards are seen to be pulled. The complete group is held
   // there a beat (the last step), then lands on the waste, every card turning over as it goes, the last on top.
   const lifted = p.draw && !p.draw.down ? (p.draw.off ?? p.draw.n) : 0;
+  //
+  // While the round is dealt, the deck still to be dealt lies on the stock as more of it (`undealt`), and its cards are
+  // dealt off it as any card leaves the stock. Those that show no edge lie in it unseen, to be seen as each leaves.
+  // (Over a full stock the cards are level with its top, and lie under it: the top is the one that shows.)
   const top = p.stock.length - 1;
+  const deck = p.stock.length - (p.deck ?? 0);
   const stockLow = stockDrop(h.w); // where the bottom card of the stock lies, below the row
   p.stock.forEach((c, j) => {
-    if (j % perEdge(h.mine) === 0 || j === top) put(c, stockX, ny + stockEdges(j) * lean * 2, 20 + j, 'stock', false);
+    const edges = Math.max(0, STOCK_FULL_EDGES - j / STOCK_PER_EDGE);
+    const edge = j === top || (j % (h.mine ? STOCK_PER_EDGE : 4 * STOCK_PER_EDGE) === 0 && edges > 0);
+    if (edge || j >= deck) put(c, stockX, ny + edges * lean * 2, 20 + j, 'stock', false);
+    if (!edge && j >= deck) out.at(-1)!.hid = true;
   });
 
   const n = p.waste.length - lifted;
@@ -1440,6 +1432,21 @@ export function dealWait(i: number, dealMs: number, work = 10): number | null {
   const at = i < work ? (i * DEAL.work) / work : DEAL.work + DEAL.pause + (i - work) * DEAL.stream;
   const wait = DEAL.lead + at - (DEAL_MS - dealMs);
   return wait >= 0 ? wait : null;
+}
+
+/**
+ * A hand as it is drawn while the round is dealt, `dealMs` of the deal left: the cards yet to leave its deck (`dealWait`)
+ * lie on its stock as more of it, the next to leave on top, and are not yet in the piles they are dealt to.
+ */
+export function undealt(p: PlayerState, dealMs: number): PlayerState {
+  const work = p.work.reduce((n, w) => n + w.cards.length, 0);
+  const out = [...p.work.flatMap((w) => w.cards), ...p.nertz];
+  const gone = out.findIndex((_, i) => dealWait(i, dealMs, work) !== null);
+  if (gone < 0) return p;
+  let i = 0;
+  const kept = (cards: AnyCard[]) => cards.filter(() => i++ < gone);
+  const deck = out.slice(gone).reverse();
+  return { ...p, work: p.work.map((w) => ({ ...w, cards: kept(w.cards) })), nertz: kept(p.nertz), stock: [...p.stock, ...deck], deck: deck.length };
 }
 
 /** When each card of a full deal lands and flicks (work-pile cards first, then the nertz pile), in seconds from now. */

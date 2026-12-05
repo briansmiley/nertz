@@ -24,8 +24,6 @@ export type Doing =
   | { k: 'pile' }
   /** On its way to another pile, or back to its own out of a hand; `turning`: in the first half of turning face-up on the way. */
   | { k: 'travelling' | 'turning'; by: Whose }
-  /** Waiting in the deck before the deal, with `under` cards beneath it that are dealt after it. */
-  | { k: 'deck'; under: number; by: Whose }
   /** In your own hand ('held') or, as reported, in someone else's ('carried'): the `i`th of the cards in it. */
   | { k: 'held' | 'carried'; i: number };
 
@@ -46,14 +44,13 @@ export const inHand = (d: Doing): d is Doing & { k: 'held' | 'carried' } => d.k 
  * Where a card in the air is stacked, by whose it is.
  *
  * Yours, and the table's: over every card lying in its place (in play none lies higher than 7600, layout.ts), at the
- * level it is going to lie at plus `flying`; one in your hand over all of that. A deck waits at `deck`, each card by
-how many are dealt after it.
+ * level it is going to lie at plus `flying`; one in your hand over all of that.
  *
  * Someone else's: over everyone else's hands and the middle, which lie under 6000, and under your own hand, which lies
  * at 6400 and up (layout.ts `OWN_Z`). Your hand is what you are playing: a card on its way from someone else's never
  * hides it. That band has room only for a card's place within its pile (`within`), not for the whole of where it lies.
  */
-const AIR = { yours: { deck: 10000, flying: 10000, hand: 30000 }, theirs: { deck: 6000, flying: 6060, hand: 6260 } } as const;
+const AIR = { yours: { flying: 10000, hand: 30000 }, theirs: { flying: 6060, hand: 6260 } } as const;
 /** A card's place within its hand, or within its pile in the middle: the layout numbers each hand's cards, and each pile's, within 200 of where that hand or pile starts. */
 const within = (lies: number): number => lies % 200;
 
@@ -71,7 +68,5 @@ export function levelOf(lies: number, d: Doing): number {
       // then the card that ends on top. So until then the cards keep the order they were held in, which is the other
       // way round: their order within the hand (its piles are numbered within a hundred) is mirrored.
       return air.flying + at - 2 * (at % 100) + 99;
-    case 'deck':
-      return air.deck + d.under; // (under 52: a card leaving the deck is over those still in it)
   }
 }

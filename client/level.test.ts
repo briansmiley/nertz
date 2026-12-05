@@ -50,16 +50,8 @@ describe('a card\'s level', () => {
     }
   });
 
-  it('in the deck, the cards that leave first are on top, whatever level they are dealt to, and a card leaving it is over those still in it', () => {
-    for (const by of ['yours', 'theirs'] as const) {
-      expect(levelOf(6400, { k: 'deck', under: 3, by })).toBeGreaterThan(levelOf(6490, { k: 'deck', under: 2, by }));
-      const lies = by === 'yours' ? 6400 : 1000;
-      expect(levelOf(lies, travelling(by))).toBeGreaterThan(levelOf(lies, { k: 'deck', under: 51, by }));
-    }
-  });
-
   it('a card in your own hand is over everything; one someone else carries is over every card of theirs on its way', () => {
-    const flying = Math.max(...LYING.flatMap((z) => (['yours', 'theirs', 'table'] as const).flatMap((by) => [levelOf(z, travelling(by)), levelOf(z, turning(by)), levelOf(z, { k: 'deck', under: 52, by })])));
+    const flying = Math.max(...LYING.flatMap((z) => (['yours', 'theirs', 'table'] as const).flatMap((by) => [levelOf(z, travelling(by)), levelOf(z, turning(by))])));
     expect(levelOf(1000, { k: 'held', i: 0 })).toBeGreaterThan(flying);
     const carried = levelOf(1000, { k: 'carried', i: 0 });
     expect(levelOf(1000, { k: 'carried', i: 1 })).toBeGreaterThan(carried);
@@ -78,12 +70,11 @@ describe('a card\'s level', () => {
           const where = `${n} players, ${W}x${H}${peek === null ? '' : ', looking at a pile'}`;
           const yours = L.cards.filter((c) => whoseOf(c) === 'yours').map((c) => c.z);
           const others = L.cards.filter((c) => whoseOf(c) !== 'yours').map((c) => c.z);
-          // Their card in the air is on its way to a place in their hand or in the middle, or is in their hand or their deck.
+          // Their card in the air is on its way to a place in their hand or in the middle, or is in their hand.
           const theirs = L.cards.find((c) => whoseOf(c) === 'theirs')!.z;
           const aloft = [
             ...others.flatMap((z) => [levelOf(z, travelling('theirs')), levelOf(z, turning('theirs'))]),
             ...Array.from({ length: 13 }, (_, i) => levelOf(theirs, { k: 'carried', i })),
-            ...Array.from({ length: 52 }, (_, under) => levelOf(theirs, { k: 'deck', under, by: 'theirs' })),
           ];
           expect(Math.max(...aloft), where).toBeLessThan(Math.min(...yours));
           expect(Math.min(...aloft), where).toBeGreaterThan(Math.max(...others));

@@ -5,7 +5,7 @@ import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABL
 import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, deckLift, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -1261,20 +1261,29 @@ describe('the deal', () => {
     expect(Array.from({ length: LEAVING }, (_, i) => dealWait(i, 0)).every((w) => w === null)).toBe(true); // nothing left to deal
   });
 
-  it('stacks the deck on the stock as more of it, where a stock holding its cards too has its edges', () => {
-    const g = inPlay(seats(2), lcg(7));
-    const L = computeLayout(1280, 720, g, 0);
-    const short = computeLayout(1280, 720, { ...g, players: g.players.map((p) => ({ ...p, stock: p.stock.slice(0, 1) })) }, 0); // a stock of one card
-    for (const [i, mine, per] of [[0, true, 3], [1, false, 12]] as const) {
-      const hand = mine ? L.me! : L.opponents[0]!;
-      const stock = g.players[i]!.stock;
-      const at = (l: typeof L, id: string) => l.cards.find((c) => c.card.id === id)!.y;
-      // On the whole stock the whole deck lies level with the row, as a full stock's top card does: one stock, no taller.
-      expect(at(L, stock.at(-1)!.id) - deckLift(LEAVING, stock.length, mine, hand.s)).toBeCloseTo(hand.stock.y, 9);
-      // On one card, `per` of the deck to an edge, at the stock's own edges.
-      expect(at(short, stock[0]!.id) - deckLift(1, 1, mine, hand.s)).toBeCloseTo(at(L, stock[per]!.id), 9);
-      expect(deckLift(per, 1, mine, hand.s)).toBe(deckLift(1, 1, mine, hand.s));
-      expect(at(short, stock[0]!.id) - deckLift(per + 1, 1, mine, hand.s)).toBeCloseTo(at(L, stock[2 * per]!.id), 9);
+  it('lays the deck still to be dealt out as the top of the stock, seen just as a stock holding its cards is, and lower as each leaves', () => {
+    const g: GameState = { ...inPlay(seats(4), lcg(7)), status: { at: 'dealing' } };
+    for (const [W, H] of [[393, 852], [1280, 800]] as const) {
+      const tops: number[] = [];
+      for (let left = DEAL_MS; left >= 0; left -= 50) {
+        const dealt = { ...g, players: g.players.map((p) => undealt(p, left)) };
+        const L = computeLayout(W, H, dealt, 0);
+        // As a stock with those cards on top would be: the same cards seen where they are seen, nothing more.
+        const stock = computeLayout(W, H, { ...dealt, players: dealt.players.map(({ deck: _, ...p }) => p) }, 0);
+        expect(L.cards.filter((c) => !c.hid), `${W}x${H}, ${left}ms left`).toEqual(stock.cards);
+        if (left === DEAL_MS) expect(L.opponents.some((o) => o.turn !== 0)).toBe(W > H); // (a desktop seats hands down its sides, turned)
+        // And every card of the deck is there, unseen in the stock, to be dealt from where it lies in it.
+        for (const p of dealt.players) {
+          const deck = p.stock.slice(p.stock.length - (p.deck ?? 0));
+          expect(deck.every((c) => L.cards.some((l) => l.card.id === c.id && l.pile === 'stock'))).toBe(true);
+          expect(p.stock.length + p.work.reduce((n, w) => n + w.cards.length, 0) + p.nertz.length).toBe(g.players[p.seat]!.stock.length + LEAVING);
+        }
+        const mine = dealt.players[0]!;
+        tops.push(L.cards.find((c) => c.card.id === mine.stock.at(-1)!.id)!.y);
+        if (left === DEAL_MS) expect(tops[0]).toBeCloseTo(L.me!.stock.y, 9); // the whole deck on it: a full stock, level with the row
+      }
+      expect(tops.every((y, i) => i === 0 || y >= tops[i - 1]!)).toBe(true); // lower as the cards leave it
+      expect(tops.at(-1)).toBeGreaterThan(tops[0]!);
     }
   });
 });
