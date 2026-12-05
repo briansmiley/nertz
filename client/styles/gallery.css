@@ -29,7 +29,7 @@
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: rgba(241, 234, 216, 0.7);
+  color: var(--chalk-dim);
 }
 
 .showroom h1 {

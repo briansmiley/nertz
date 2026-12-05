@@ -18,7 +18,8 @@ const PANELS = { backs: 'Backs', faces: 'Faces' } as const;
 type Panel = keyof typeof PANELS;
 
 /**
- * `colour`: the colour the backs are first shown in (whoever's they are: theirs at the table). `faces`: your own cards
+ * `whose`: whose backs these are, when not your own (a bot's), named small under the title. `colour`: the colour the
+ * backs are first shown in (whoever's they are: theirs at the table). `faces`: your own cards
  * are being chosen, so the faces can be shown in place of the backs. `onBare`: whether these backs can go without their white edge.
  */
 export function BackPicker({ title, whose, colour, bare, back, random, onPick, onRandom, onBare, onClose, faces }: { faces?: boolean; title: string; whose?: string; colour: string; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void; onBare?: (bare: boolean) => void; onClose: () => void }) {
