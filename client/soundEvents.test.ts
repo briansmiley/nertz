@@ -423,6 +423,8 @@ describe('sound cues from rendered state', () => {
     // More snapshots during the count (someone reconnected, a refused intent) do not start it again.
     expect(soundCues(frame('countdown', { timerMs: START_MS }), frame('countdown', { timerMs: START_MS - 900 }))).toEqual([]);
     expect(soundCues(frame('countdown', { timerMs: 300 }), frame('play'))).toEqual([{ k: 'open' }]);
+    // A count called off (someone got up from the table, or a deploy) takes back its ticks still to come.
+    expect(soundCues(frame('countdown', { timerMs: 2000 }), frame('ready'))).toEqual([{ k: 'uncount' }]);
     expect(soundCues(frame('play'), frame('play'))).toEqual([]);
     // The word at the start is its own cue: never the call that ends a round.
     expect(soundCues(frame('countdown'), frame('play')).some((c) => c.k === 'nertz')).toBe(false);
