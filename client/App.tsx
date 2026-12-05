@@ -975,7 +975,8 @@ function Sitters({ room }: { room: RoomView }) {
         {picking === 'you' && me && <YourBackPicker colour={backColour(hasSeat(me) ? me.seat : 0)} onClose={() => setPicking(null)} />}
         {picked && (
           <BackPicker
-            title={`${picked.name}'s card backs`}
+            title="Card backs"
+            whose={picked.name}
             colour={backColour(picked.seat)}
             bare={false}
             back={botHas}
