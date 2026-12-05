@@ -539,7 +539,10 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
   // by the layout too, and the cards round it: nothing here is measured off the page or put down by hand.
   const fit = useFittings(room);
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands), [W, H, game, you, stage, peek, pad, sitting, fit, hands]);
+  const [held, setHeld] = useState<Held | null>(null);
+  /** A finished pile in hand: the tray slides out to meet it. */
+  const carrying = held?.k === 'pile';
+  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, carrying), [W, H, game, you, stage, peek, pad, sitting, fit, hands, carrying]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
   useLayoutEffect(() => setBoard(board), [board]);
@@ -577,7 +580,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const handles = useRef<Handles>(new Map()).current;
   /** What the pointer has hold of: hand.ts decides, `act` below carries it out. */
   const grasp = useRef<Grasp>(EMPTY);
-  const [held, setHeld] = useState<Held | null>(null);
   /** The finished pile in hand is over the tray. */
   const [hot, setHot] = useState(false);
   /** What the table says, as it stacks on the felt while it lasts (feed.ts). Across the middle: the snipes you were in, and the reshuffle. Small along its lower edge: the snipes between others. */
@@ -803,8 +805,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** A click on the stock, or Space: one draw (or the waste turned back over). Its group comes in one step and is dealt out here, on the round's clock (net.ts). */
   const dealGroup = useCallback(() => send({ k: 'draw' }), []);
 
-  /** While a finished pile is in hand the tray comes a little way in from the edge to meet it. */
-  const trayOpen: Rect = { ...L.tray, x: L.tray.x - L.tray.w * 0.18, w: L.tray.w * 1.18 };
   /** At most DRAG_HZ a second, and never once the hand is open or the table gone. */
   const telling = useMemo(() => reporter((at) => post({ t: 'drag', ...at })), []);
   useEffect(() => telling.stop, [telling]);
@@ -1024,7 +1024,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
           </div>
         );
       })}
-      <div className={`tray${held?.k === 'pile' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={box(held?.k === 'pile' ? trayOpen : L.tray)} />
+      <div className={`tray${carrying ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={box(carrying ? L.trayOpen : L.tray)} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
@@ -1150,7 +1150,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
 
       {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it, nor when it is
           over one. (Only the tray, for a finished pile: that says nothing.) */}
-      {held?.k === 'pile' && <div className={`ring${hot ? ' hot' : ''}`} style={box(trayOpen)} />}
+      {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={box(L.trayOpen)} />}
       {/* An Ace is in hand that may go anywhere there is room: what is not room. Around every pile, the gap the rules
           keep (shared/table.ts `clash`); the edge of the felt is the other limit, and is drawn up while this lasts. */}
       {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length))} />)}

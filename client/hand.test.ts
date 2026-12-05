@@ -590,6 +590,14 @@ describe('a finished pile of yours', () => {
     expect(t.hand).toBeNull();
   });
 
+  it('the tray slides out to meet it and takes it anywhere it slid over, well short of where it rests', () => {
+    const t = seatAt(finished());
+    const far = { x: t.L.trayOpen.x + 4, y: t.L.trayOpen.y + 4 };
+    expect(far.x).toBeLessThan(t.L.tray.x - t.L.slots[0]!.w);
+    t.drag(t.slot(0), far);
+    expect(t.sent).toEqual([{ k: 'clear', slot: 0 }]);
+  });
+
   it('let go anywhere but over the tray it goes back, and nothing is sent', () => {
     const t = seatAt(finished());
     t.drag(t.slot(0), off);

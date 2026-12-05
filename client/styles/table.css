@@ -159,6 +159,8 @@
     opacity 0.4s,
     left 0.16s ease-out,
     width 0.16s ease-out,
+    top 0.16s ease-out,
+    height 0.16s ease-out,
     border-color 0.2s,
     background-color 0.2s;
 }
@@ -167,7 +169,9 @@
   border-color: rgba(242, 179, 32, 0.55);
 }
 
+/* Slid out to meet a finished pile in hand, it lies over your hand, under its own piles (layout.ts TRAY_OUT_Z). */
 .tray.open {
+  z-index: 7990;
   border-color: var(--marigold);
   background: rgba(242, 179, 32, 0.12);
 }
