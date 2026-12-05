@@ -1,7 +1,7 @@
 // The hand fanned out on the home page: six backs, one in each of the first six seat colours, and the ace of spades on
 // top. A back pressed is turned over, and lands as another back of its colour, drawn by chance (never the one it was).
 // The ace pressed twice turns them all, one after another from the red, like a spread of cards flipped down the table; a
-// finger swiped (or the mouse dragged) across the fan sets off the same wave, from the end the swipe began at.
+// finger swiped (or the mouse dragged) across the fan left to right sets off the same wave.
 import { useAnimate } from 'motion/react';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { anotherBack, type Back } from '../shared/protocol';
@@ -38,7 +38,7 @@ function loaded(back: Back): Promise<unknown> {
  *  beforehand but standing edge-on, so unseen. A turn takes the first to edge-on and brings the second down from it:
  *  nothing is painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back,
  *  edge-on. */
-function Card({ seat, wave, reverse, turns }: { seat: number; wave: number; reverse: boolean; turns: RefObject<(() => void)[]> }) {
+function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObject<(() => void)[]> }) {
   const [sides, setSides] = useState<[Back, Back]>(['plain', 'plain']);
   const [scope, animate] = useAnimate<HTMLSpanElement>();
   const turning = useRef(false);
@@ -80,9 +80,9 @@ function Card({ seat, wave, reverse, turns }: { seat: number; wave: number; reve
   turns.current[seat] = turn; // (the fan's pointer, which is the spread's, turns it)
   useEffect(() => {
     if (!wave) return;
-    const t = setTimeout(() => latest.current(), calm() ? 0 : (reverse ? CARDS - 1 - seat : seat) * STAGGER); // reduced motion: all at once, no wave
+    const t = setTimeout(() => latest.current(), calm() ? 0 : seat * STAGGER); // reduced motion: all at once, no wave
     return () => clearTimeout(t);
-  }, [wave, seat]); // (`reverse` is read as the wave starts, and is set with it)
+  }, [wave, seat]);
 
   return (
     <span className="mini" style={{ '--i': seat } as CSSProperties}>
@@ -99,15 +99,15 @@ function Card({ seat, wave, reverse, turns }: { seat: number; wave: number; reve
 
 export function Spread() {
   const { deck, night } = usePrefs(); // a card shown for its own sake is one of yours
-  const [wave, setWave] = useState({ n: 0, reverse: false });
+  const [wave, setWave] = useState(0);
   const pressed = useRef(-Infinity);
   const waved = useRef(-Infinity);
   // A wave asked for while one runs is let go, as a press on a turning card is: a second wave on top of the first would
   // put off the cards not yet reached and pass over the ones still turning, and leave a gap in the middle of the wave.
-  const startWave = (at: number, reverse: boolean) => {
+  const startWave = (at: number) => {
     if (at - waved.current < (calm() ? 0 : WAVE)) return;
     waved.current = at;
-    setWave(({ n }) => ({ n: n + 1, reverse }));
+    setWave((n) => n + 1);
   };
   const press = (e: PointerEvent) => {
     if (e.timeStamp - pressed.current >= DOUBLE) {
@@ -115,15 +115,15 @@ export function Spread() {
       return;
     }
     pressed.current = -Infinity;
-    startWave(e.timeStamp, false);
+    startWave(e.timeStamp);
   };
 
   // One pointer on the fan at a time, held by the spread (a finger is held by the card it pressed, so the others would never
   // hear of it): which card it pressed (0 to CARDS - 1 a back, CARDS the ace), which it is over now, and whether it has moved
   // off the one it pressed. A press let go where it was is a tap: a back turns, the ace counts a press. A sweep, once it moves
-  // onto another card, sets off the wave (backwards if it ran toward the red), once however far it goes.
+  // onto a card to the right of the one it pressed, sets off the wave, once however far it goes; one to the left does nothing.
   const turns = useRef<(() => void)[]>([]);
-  const pointer = useRef<{ id: number; pressed: number | null; over: number | null; swept: boolean } | null>(null);
+  const pointer = useRef<{ id: number; pressed: number | null; over: number | null; swept: boolean; waved: boolean } | null>(null);
   const under = (e: PointerEvent<HTMLDivElement>) => {
     const card = document.elementFromPoint(e.clientX, e.clientY)?.closest('.mini');
     const seat = card?.parentElement === e.currentTarget ? Array.from(e.currentTarget.children).indexOf(card) : -1;
@@ -136,7 +136,7 @@ export function Spread() {
     if (pointer.current || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const seat = under(e);
-    pointer.current = { id: e.pointerId, pressed: seat, over: seat, swept: false };
+    pointer.current = { id: e.pointerId, pressed: seat, over: seat, swept: false, waved: false };
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
     const p = pointer.current;
@@ -144,9 +144,11 @@ export function Spread() {
     const seat = under(e);
     if (seat === p.over) return;
     p.over = seat;
-    if (p.swept || seat === null || p.pressed === null) return;
-    p.swept = true;
-    startWave(e.timeStamp, seat < p.pressed);
+    if (seat === null || p.pressed === null) return;
+    p.swept = true; // (no longer a tap, whichever way it went)
+    if (p.waved || seat < p.pressed) return;
+    p.waved = true;
+    startWave(e.timeStamp);
   };
   const up = (e: PointerEvent<HTMLDivElement>) => {
     const p = pointer.current;
@@ -170,7 +172,7 @@ export function Spread() {
       onPointerCancel={cancel}
     >
       {Array.from({ length: CARDS }, (_, seat) => (
-        <Card key={seat} seat={seat} wave={wave.n} reverse={wave.reverse} turns={turns} />
+        <Card key={seat} seat={seat} wave={wave} turns={turns} />
       ))}
       <span className="mini" style={{ '--i': CARDS } as CSSProperties}>
         <span className="front">
