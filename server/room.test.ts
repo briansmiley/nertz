@@ -90,7 +90,7 @@ describe('Room', () => {
     const later = open('later', { seated: 5, long: true });
     expect([later.room.phase, later.room.round, later.room.lastRound?.scores.length]).toEqual(['results', 3, 5]);
     expect(later.view.players.filter((p) => p.bot).every((p) => p.name.length >= 18)).toBe(true);
-    expect(later.view.lastRound!.scores.every((s) => s.rounds === 3)).toBe(true);
+    expect(later.view.rounds.at(-1)!.scores.every((s) => s.rounds === 3)).toBe(true);
     const nertz = open('nertz');
     expect(nertz.room.game!.status.at).toBe('play');
     vi.advanceTimersByTime(2000);
