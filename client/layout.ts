@@ -1274,7 +1274,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     game.tray.forEach((pile, k) => {
       const sc = TRAY_SCATTER[k % TRAY_SCATTER.length]!;
       const home: Rect = carrying
-        ? { x: inTray.x + pad + sc.across * trayRoom, y: inTray.y + pad + k * trayStep - (k > 0 ? sc.up * th : 0), w: tw, h: th }
+        ? { x: inTray.x + pad + sc.across * trayRoom, y: inTray.y + pad + k * trayStep - Math.min(sc.up * th, k * trayStep), w: tw, h: th }
         : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: inTray.y + pad + k * trayStep, w: tw, h: th };
       // A finished pile is turned face-down as it is put aside: it is out of the game, and solid like any other card.
       // Every card of a finished pile is drawn (squared up in the tray), so that when the pile comes out on the table
