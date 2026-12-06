@@ -474,6 +474,9 @@ else's quieter by default (Others at 40%, and under a lower ceiling than yours).
 
 - The card noises are recordings from Kenney's CC0 "Casino Audio" pack, cut down to 13 short MP3s (66 kB in all); the
   tones are synthesised. Sources and licence: [`client/sounds/CREDITS.md`](client/sounds/CREDITS.md).
+- To audition sounds, `scripts/soundboard.sh` builds a page of the game's clips and every sound in four CC0 packs
+  (Kenney's Casino Audio, Interface Sounds and RPG sounds, and "51 UI sound effects"), downloaded into the gitignored
+  `soundboard/`. New clips are cut from a pack recording with ffmpeg, the way `client/sounds/CREDITS.md` describes.
 - `client/sound.ts` has one function per cue (Web Audio: each sound a one-shot with its own short envelope, into a gain for
   its channel, yours or other players' cards, and from both into one limiter, at most 18 at once). The audio context is
   made on the first click or key press, as browsers require.
