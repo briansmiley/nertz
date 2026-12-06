@@ -14,7 +14,7 @@ import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } f
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
-import { Finale, finaleSteps, sortings } from './Finale';
+import { Finale, finaleSteps, sortings, SPREAD_MS } from './Finale';
 import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, emptying, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
@@ -70,6 +70,8 @@ const REBURY_IN = () => ({ duration: REBURY.in, ease: 'easeOut' }) as const;
 const crossing = (far: number) => ({ duration: Math.min(0.45, 0.16 + far / 2400), ease: 'easeInOut' }) as const;
 /** How long the mouse has to rest on one of your work piles before it fans out in full: sweeping across them does nothing. */
 const PEEK_MS = 380;
+/** How long after the wash's cards have landed the tray slides out at the round's end (it stays out about 0.4 s before its piles come out). */
+const TRAY_AFTER_WASH_MS = 150;
 /**
  * Which way a reburied card slides at the place `c` (`REBURY`): at a work pile, out from behind it, along the way it
  * fans and away from its face-up cards (from its top card to `c`); at the stock not at all.
@@ -598,8 +600,17 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const carrying = held?.k === 'pile';
   /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
   const [looking, setLooking] = useState(false);
+  /** At the round's end the tray slides out only once the middle's cards lie spread in the wash, and a beat after. */
+  const [washed, setWashed] = useState(false);
+  useEffect(() => {
+    setWashed(false);
+    if (stage !== 'spread') return;
+    const t = setTimeout(() => setWashed(true), SPREAD_MS + TRAY_AFTER_WASH_MS);
+    return () => clearTimeout(t);
+  }, [stage]);
+  const emptyingNow = emptying(stage, game) && (stage === 'out' || (stage === 'spread' && washed));
   /** The one switch for the slid-out tray, whatever slides it out. */
-  const trayOut = carrying || looking || emptying(stage, game);
+  const trayOut = carrying || looking || emptyingNow;
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
