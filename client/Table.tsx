@@ -108,6 +108,8 @@ interface Handle {
   o: MotionValue<number>;
   /** Tilt, degrees. */
   r: MotionValue<number>;
+  /** How far it is turned over, degrees (0 face-up, 180 face-down). */
+  turn: MotionValue<number>;
   /** Into a hand, yours ('held') or someone else's ('carried'), as the `i`th card in it: from here on whoever has it says where it is, not the layout. */
   take(k: 'held' | 'carried', i: number): void;
   /** Out of the hand: animate to wherever the layout currently wants this card. */
@@ -170,7 +172,8 @@ interface CardProps {
   /**
    * A card new to the table that comes with a finished pile into the tray (in the middle only the top two of a pile are
    * drawn): the card that was on top of that pile. It rides on that card from wherever it is until it is in the tray,
-   * so the pile goes as one stack, turned over, only the Ace's back on top. Read once, when the card first appears.
+   * so the pile goes as one stack, turned over with it (`overturn`), only the Ace's back on top once it is past edge-on.
+   * Read once, when the card first appears.
    */
   ride: Handle | undefined;
 }
@@ -207,7 +210,7 @@ const CardView = memo(function CardView(p: CardProps) {
    * about its own upright is just that card drawn narrower, so it is drawn flat: one side at a time, as wide as the
    * turn leaves it (`flat`). Written to the element directly; React does not hear of it.
    */
-  const turn = useMotionValue(turnedTo(p.face));
+  const turn = useMotionValue(ride?.turn.get() ?? turnedTo(p.face));
   const flipEl = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const write = () => {
@@ -243,6 +246,23 @@ const CardView = memo(function CardView(p: CardProps) {
     doing.current = d;
     z.set(levelOf(goal.current.z, d));
   }, [z]);
+
+  /**
+   * A finished pile turned over on its way into the tray, read as one stack: its cards stay in the order they were in,
+   * the King on top (`turning`, see `levelOf`), until they are past edge-on, and then lie in the order they will lie in,
+   * the Ace's back on top (`then`). Each card goes by its own turn, which the cards riding on the King share (`ride`), so
+   * they all change places on the same frame.
+   */
+  const overturn = useCallback((by: Whose, then: Doing) => {
+    if (calm() || turn.get() > 90) return be(then);
+    const n = flight.current;
+    be({ k: 'turning', by });
+    const off = turn.on('change', (t) => {
+      if (t <= 90) return;
+      off();
+      if (flight.current === n && doing.current.k === 'turning') be(then);
+    });
+  }, [be, turn]);
 
   /** Moves it to where the layout wants it, and has it lie in its pile once it is there. */
   const fly = useCallback((move: { duration: number } = p.slow ? TURN() : MOVE(), veiled = false, passing = false) => {
@@ -321,8 +341,9 @@ const CardView = memo(function CardView(p: CardProps) {
       const n = flight.current;
       be({ k: 'turning', by });
       setTimeout(() => flight.current === n && be(on), FLIP().duration * 500);
-    } else be(on);
-  }, [p.x, p.y, p.s, p.z, p.rot, p.whose, p.pile, p.slow, p.slide, p.deal?.x, p.deal?.y, go, fly, be, x, y, s]);
+    } else if (faceWas.current !== 'down' && p.face === 'down' && p.slide && from !== p.pile) overturn(by, on);
+    else be(on);
+  }, [p.x, p.y, p.s, p.z, p.rot, p.whose, p.pile, p.slow, p.slide, p.deal?.x, p.deal?.y, go, fly, be, overturn, x, y, s]);
 
   useEffect(() => {
     faceWas.current = p.face; // (after the effect above, which asks what it was)
@@ -330,13 +351,18 @@ const CardView = memo(function CardView(p: CardProps) {
 
   // Come with a finished pile (`ride`): over the card it rides on, where that card is, until that card is where this
   // one is going, and lies down a moment after it does (a card lies down in its pile a moment after it gets there,
-  // `fly`). Should that card never get there, this one goes the rest of the way on its own.
+  // `fly`). It turns over with that card, as far as it is to be turned (`overturn`). Should that card never get there,
+  // this one goes the rest of the way on its own.
   const riding = useRef(!!ride);
   useEffect(() => {
     if (!ride || !riding.current) return;
     const n = ++flight.current;
-    be({ k: 'travelling', by: whose.current });
     el.current?.setAttribute('data-passing', ''); // out of the pointer's way till it lies in the tray (styles/cards.css)
+    const to = turnedTo(turnedWas.current);
+    const turning = () => (turn.set(ride.turn.get()), turn.get() === to && offTurn());
+    const offTurn = ride.turn.on('change', turning);
+    turning();
+    overturn(whose.current, { k: 'travelling', by: whose.current });
     const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r]] as const;
     const follow = () => {
       if (!riding.current) return;
@@ -349,9 +375,9 @@ const CardView = memo(function CardView(p: CardProps) {
     };
     const offs = pairs.map(([, its]) => its.on('change', follow));
     follow();
-    const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), fly()), 1500);
-    return () => (offs.forEach((off) => off()), clearTimeout(late));
-  }, [ride, x, y, s, r, be, fly]);
+    const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), offTurn(), turn.set(to), fly()), 1500);
+    return () => (offs.forEach((off) => off()), offTurn(), clearTimeout(late));
+  }, [ride, x, y, s, r, turn, be, fly, overturn]);
 
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
@@ -375,9 +401,9 @@ const CardView = memo(function CardView(p: CardProps) {
       be({ k: 'travelling', by: mover(from, whose.current) });
       go(whose.current === 'yours');
     };
-    p.handles.set(p.id, { x, y, s, o, r, take, settle });
+    p.handles.set(p.id, { x, y, s, o, r, turn, take, settle });
     return () => void p.handles.delete(p.id);
-  }, [p.id, p.handles, x, y, s, o, r, go, be]);
+  }, [p.id, p.handles, x, y, s, o, r, turn, go, be]);
 
   return (
     <motion.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>

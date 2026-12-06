@@ -50,6 +50,20 @@ describe('a card\'s level', () => {
     }
   });
 
+  it('a finished pile turning over into the tray has its King on top till it is edge-on, and then the Ace, over every pile lying still', () => {
+    // The tray's levels (layout.ts): its piles from 5200 at rest, from 8000 slid out, 20 apart, the King first (`turnedOver`).
+    for (const base of [5200, 8000]) {
+      for (const k of [0, 4, 5, 9]) {
+        const pile = Array.from({ length: 13 }, (_, j) => base + k * 20 + j);
+        const turned = pile.map((z) => levelOf(z, turning('table')));
+        const flipped = pile.map((z) => levelOf(z, travelling('table')));
+        expect(turned.indexOf(Math.max(...turned))).toBe(0);
+        expect(flipped.indexOf(Math.max(...flipped))).toBe(12);
+        expect(Math.min(...turned, ...flipped)).toBeGreaterThan(Math.max(...LYING, base + 199));
+      }
+    }
+  });
+
   it('in the deck, the cards that leave first are on top, whatever level they are dealt to, and a card leaving it is over those still in it', () => {
     for (const by of ['yours', 'theirs'] as const) {
       expect(levelOf(6400, { k: 'deck', under: 3, by })).toBeGreaterThan(levelOf(6490, { k: 'deck', under: 2, by }));
