@@ -761,7 +761,7 @@ describe('table layout', () => {
     const pile = (seat: number, x: number, y: number, total: number) => ({ seat, x, y, w, h, total, label: { x: 0, y: 0, w: 1, h: 1 }, side: 'below' as const });
     const mover = (id: string, pile: number, k: number, of: number): Mover => ({ id, owner: pile, x: 80, y: 80, angle: 0, radius: 0, spin: 0, delay: 0, tray: false, pile, k, of, tilt: 0, rot0: 0 });
     const movers = [mover('going', 0, 7, 8), mover('lying1', 1, 0, 2), mover('lying2', 1, 1, 2), mover('landed', 0, 0, 8)];
-    const plan = (at: number) => ({ area: { x: 0, y: 0, w: 400, h: 400 }, movers, sortAt: 5000, piles: [pile(0, at, at, 2), pile(1, 300, 300, 2)], w, h, scale: 1, cx: 100, cy: 100, rx: 10, ry: 10 }) as unknown as Plan;
+    const plan = (at: number, ms = movers) => ({ area: { x: 0, y: 0, w: 400, h: 400 }, movers: ms, sortAt: 5000, piles: [pile(0, at, at, 2), pile(1, 300, 300, 2)], w, h, scale: 1, cx: 100, cy: 100, rx: 10, ry: 10 }) as unknown as Plan;
     const ids = (p: Plan, t: number) => {
       const f = frameAt(p, 'sort', t, 0, [0, 1]);
       return { ids: f.cards.map(([mv]) => mv.id), loose: f.loose, sorted: f.sorted };
@@ -778,6 +778,9 @@ describe('table layout', () => {
     expect(goesAt).toBeGreaterThan(landedAt);
     expect(ids(plan(250), goesAt + 20)).toEqual({ ids: ['going', 'lying1', 'lying2', 'landed'], loose: 3, sorted: 1 });
     expect(ids(plan(250), goesAt + LAND_MS / 2)).toEqual({ ids: ['lying1', 'lying2', 'landed', 'going'], loose: 2, sorted: 1 });
+    // Out from under those, it passes over the rest of the wash too: a card lying in its way that it did not set out from under.
+    const inWay: Mover = { ...mover('inWay', 1, 0, 2), angle: Math.PI / 4, radius: 17 };
+    expect(ids(plan(250, [...movers.slice(0, 3), inWay, movers[3]!]), goesAt + LAND_MS / 2)).toEqual({ ids: ['lying1', 'lying2', 'inWay', 'landed', 'going'], loose: 3, sorted: 1 });
   });
 
   it('gathers each pile out in front of its player, on the felt and clear of the wash, with a label that touches nothing else: 2 to 6 players, every chair', () => {

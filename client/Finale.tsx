@@ -669,7 +669,7 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
   const rx = plan.rx * WASH_SPREAD.x;
   const ry = plan.ry * WASH_SPREAD.y;
   const wash: Stamp[] = [];
-  const going = new Set<Stamp>();
+  const going = new Map<Stamp, Box>(); // a card on its way out, and where it lay in the wash
   const resting: Stamp[] = [];
   for (const mv of plan.movers) {
     const pile = plan.piles[mv.pile]!;
@@ -696,6 +696,7 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
       y = lerp(y, plan.gather.cy + Math.sin(a) * r * plan.gather.ry, g);
       size = lerp(1, plan.scale, g);
     }
+    const lay = q > 0 && boxOf(plan, [mv, x, y, rot, size], 1);
     if (q > 0) {
       x = lerp(x, px, q);
       y = lerp(y, py, q);
@@ -704,19 +705,20 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
     }
     const s: Stamp = [mv, x, y, rot, size];
     wash.push(s);
-    if (q > 0) going.add(s);
+    if (lay) going.set(s, lay);
   }
-  // A card on its way out to its pile keeps its place in the heap while anything in the wash still lies over it: it
-  // slides out from under whatever lay on it, and never jumps to the top. Once it is clear of that, or reaches over a
-  // pile (it can't be both under the wash and over the piles, which lie over the wash), it is drawn over everything,
-  // and so lands on top of its own pile. (Moving between the two layers it shows no change where it is clear.)
+  // A card on its way out to its pile keeps its place in the heap while what lay on it in the wash still lies over it:
+  // it slides out from under that, and never jumps to the top. Once it is clear of that, or its face reaches over a
+  // pile's (it can't be both under the wash and over the piles, which lie over the wash), it is drawn over everything,
+  // the rest of the wash too, and so lands on top of its own pile. (Changing layer it shows no change where it is clear.)
   if (!going.size) return { cards: [...wash, ...resting], landed, loose: wash.length, sorted: resting.length };
-  const piled = resting.map((s) => boxOf(plan, s, 1));
+  const piled = resting.map((s) => boxOf(plan, s, 1, 0));
   const [lying, flying, over]: [Stamp[], Stamp[], Box[]] = [[], [], []];
   for (let i = wash.length - 1; i >= 0; i--) {
     const s = wash[i]!;
     const box = boxOf(plan, s, 1);
-    if (going.has(s) && (!over.some((o) => meet(o, box)) || piled.some((p) => meet(p, box)))) {
+    const lay = going.get(s);
+    if (lay && (!over.some((o) => meet(o, lay) && meet(o, box)) || piled.some((p) => meet(p, boxOf(plan, s, 1, 0))))) {
       flying.push(s);
       continue;
     }
@@ -739,9 +741,11 @@ const SHARPEN_MS = 300;
 /** A part of a canvas, in its own pixels: left, top, right, bottom. */
 export type Box = readonly [number, number, number, number];
 
-/** The pixels a card's picture (shadow and all) can touch on a canvas drawn at `k` px per CSS px, and one to spare all round. */
-export function boxOf(plan: Plan, [, x, y, rot, size]: Stamp, k: number): Box {
-  const pad = Math.ceil(plan.w * 0.08);
+/**
+ * The pixels a card's picture (shadow and all) can touch on a canvas drawn at `k` px per CSS px, and one to spare all
+ * round; with `pad` 0, the card's face alone.
+ */
+export function boxOf(plan: Plan, [, x, y, rot, size]: Stamp, k: number, pad = Math.ceil(plan.w * 0.08)): Box {
   const [w, h] = [(plan.w + 2 * pad) * size * k, (plan.h + 2 * pad) * size * k];
   const [cos, sin] = [Math.abs(Math.cos(rot)), Math.abs(Math.sin(rot))];
   const [hw, hh] = [(cos * w + sin * h) / 2, (sin * w + cos * h) / 2];
