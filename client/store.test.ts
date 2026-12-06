@@ -1181,4 +1181,29 @@ describe('a page put up anew while the window was open', () => {
     expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
     expect(page.reload).toHaveBeenCalledTimes(times);
   });
+
+  it('says it is updating for two minutes at most when the server does not come back, and is loaded anew if it comes back later', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    welcome(last(), OLD);
+    last().closed(CLOSE_UPDATE);
+    const fail = async (ms: number) => {
+      for (let t = 0; t < ms; t += 5_000) {
+        await vi.advanceTimersByTimeAsync(5_000); // (a reconnect at least this often)
+        last().closed(); // (no server there: a preview torn down, a deploy that failed)
+      }
+    };
+    await fail(115_000);
+    expect(net.current().status).toBe('updating');
+    await fail(5_000);
+    expect(net.current()).toMatchObject({ status: 'reconnecting', room: { code: 'ABCD' }, error: null });
+    await fail(60_000);
+    expect(net.current().status).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(5_000);
+    welcome(last(), NEW);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
 });

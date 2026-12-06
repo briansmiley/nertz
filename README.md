@@ -787,10 +787,11 @@ is a few kilobytes and a busy table is a few messages a second.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
   table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, settings, chat; no card in
-  hand, no timer) and closes every socket saying why. The windows say "Updating the game…" and keep trying; the next
-  server brings the tables back with everyone away, and each window sits back down by its token, signed in or not, at
-  a round still paused: anyone in it unpauses. A table with a round on is also written every 30 seconds if it has
-  changed, so a crash costs at most that much of the round. A table nobody comes back to is forgotten as ever. A change
+  hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
+  then that the server cannot be reached) and keep trying; the next server brings the tables back with everyone away,
+  and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
+  table with a round on is also written every 30 seconds if it has changed, so a crash costs at most that much of the
+  round. A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
   that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the

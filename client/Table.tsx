@@ -1298,11 +1298,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <div className="paper-card" role="dialog" aria-label="Paused">
         <h2>Paused</h2>
         {pausedBy.by === 'update' ? (
-          // (Paused by the server going down for an update: while it is away, that it will be back; once it is, that play can go on.)
-          <>
-            <p>Game paused while the server updates.</p>
-            {pausedBy.done ? <p className="done">Update complete. Ready to resume.</p> : <p>It’ll be back in a moment<Dots /></p>}
-          </>
+          // (Paused by the server going down for an update: while it is away, that it will be back; once it is, that play can go on.
+          // Away past the time an update takes (`updating` no more), it says nothing of one: the line over the table says the connection is lost.)
+          (pausedBy.done || status === 'updating') && (
+            <>
+              <p>Game paused while the server updates.</p>
+              {pausedBy.done ? <p className="done">Update complete. Ready to resume.</p> : <p>It’ll be back in a moment<Dots /></p>}
+            </>
+          )
         ) : (
           // (Where nobody else can come, who paused it is no news: only you could have, or the window did when you left it.)
           others && <p>{pausedBy.id === room.me ? 'You paused the round.' : `${room.players.find((p) => p.id === pausedBy.id)?.name ?? 'Someone'} paused the round.`}</p>

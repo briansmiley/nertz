@@ -214,7 +214,7 @@ export function hello(room: string | null, name: string, token: string): ClientM
 /**
  * `rejoining`: connecting, to sit back down at the table it was at, after a reload (`resume`), until it is seated or
  * gives up. `updating`: reconnecting, and the line went down because the server stopped to be put up anew (it said so:
- * `CLOSE_UPDATE`).
+ * `CLOSE_UPDATE`), for as long as that plausibly takes (`UPDATE_MS`); after that, plain `reconnecting`.
  */
 export type Status = 'idle' | 'connecting' | 'rejoining' | 'online' | 'reconnecting' | 'updating';
 
@@ -262,6 +262,14 @@ let heard = 0;
 let watch: ReturnType<typeof setInterval> | undefined;
 /** How long a window that has just come back (online again, or to the front) gives the server to answer before it reconnects. */
 const PROBE_MS = 3_000;
+/**
+ * How long a window whose line the server closed for an update (`CLOSE_UPDATE`) says it is updating while it cannot get
+ * back: a deploy's machine swap takes about 20s (the server stops within `kill_timeout`, 15s, the new one is checked
+ * after 5s), so a server not back in 2 minutes is not coming back soon (a preview torn down, a deploy that failed).
+ */
+const UPDATE_MS = 120_000;
+/** When the server closed this session's line for an update, until the session is back at its table or ends: `UPDATE_MS`, and the reload on the way back (`renew`). */
+let updateAt: number | null = null;
 let memoryToken: string | undefined;
 
 function set(next: Partial<Omit<NetState, 'offline'>> = {}): void {
@@ -422,6 +430,7 @@ function stop(error: string | null): void {
 /** The session is over, its line and all it had of the table with it. What is on screen is left to whoever ends it: `stop` goes home, `open` keeps it until its own table is there. */
 function end(): void {
   clearTimeout(retry);
+  updateAt = null;
   clearInterval(watch);
   if (!session?.local) keep(null);
   session = null;
@@ -494,7 +503,9 @@ const social = (msg: SocialServerMsg): void => {
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
   state: (msg) => {
     attempts = 0;
-    const updated = state.status === 'updating';
+    // (Back from an update, however long it took: past `UPDATE_MS` it is no longer said, but the page is still renewed.)
+    const updated = updateAt !== null;
+    updateAt = null;
     if (session && !last) {
       const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
       session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
@@ -570,7 +581,8 @@ function connect(carried?: Carried): void {
 /**
  * The line is down: the socket said it closed, or it has gone silent (`SILENT_MS`), which is all a window is told of a
  * line that died while it was off the network. Either way the socket is done with, and the window reconnects; its seat
- * is waiting for it. `update`: the server closed it to be put up anew, which the window says until it is back.
+ * is waiting for it. `update`: the server closed it to be put up anew, which the window says until it is back, or for
+ * `UPDATE_MS` (each failed reconnect drops here again, so it stops saying it then, give or take a retry).
  */
 function dropped(update = false): void {
   const old = socket;
@@ -580,7 +592,8 @@ function dropped(update = false): void {
   // as far as this window has dealt them (one that is down here stays down), and no further.
   sync = { ...sync, pending: [] };
   timed(null);
-  const status = update || state.status === 'updating' ? 'updating' : 'reconnecting';
+  if (update) updateAt ??= Date.now();
+  const status = updateAt !== null && Date.now() - updateAt < UPDATE_MS ? 'updating' : 'reconnecting';
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
   if (sync.server || !last) show({ status, error: last ? null : 'Cannot reach the game server. Still trying…' });
   else set({ status, error: null });
@@ -646,6 +659,7 @@ function carry(kept: Kept): void {
   if (!session || session.local) return;
   const paused = last?.paused?.by === 'player';
   clearTimeout(retry);
+  updateAt = null;
   socket?.close();
   socket = null;
   timed(null);
