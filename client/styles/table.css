@@ -147,7 +147,8 @@
   }
 }
 
-/* The tray: finished piles pushed off the side of the table. It runs off the right edge (half of it is beyond the
+/* The tray: finished piles pushed off the side of the table. It slides out and back with its piles, on their clock
+   (layout.ts SLIDE: Table.tsx moves it, not a transition here). It runs off the right edge (half of it is beyond the
    window), so only the near edge of each pile shows, every King peeking out from under the next. */
 .tray {
   position: absolute;
@@ -157,10 +158,6 @@
   pointer-events: none;
   transition:
     opacity 0.4s,
-    left 0.16s ease-out,
-    width 0.16s ease-out,
-    top 0.16s ease-out,
-    height 0.16s ease-out,
     border-color 0.2s,
     background-color 0.2s;
 }

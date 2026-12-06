@@ -1465,6 +1465,13 @@ export function aloftPath(
  */
 /** How long a card takes to glide to its place (`move`) and to turn over (`flip`), in s; reduced motion has none (client/Table.tsx). */
 export const MOTION = { move: 0.15, flip: 0.16 } as const;
+/**
+ * The tray slides out and back on this one clock, and every card of its piles with it, so a pile keeps its place on
+ * the tray throughout (one that changes place in it goes straight there in the same time). Both are moved by
+ * motion on the same frames (Table.tsx `SLID`), not the tray by CSS: a CSS transition starts on a clock of its own.
+ * The curve is CSS's ease-out.
+ */
+export const SLIDE = { duration: 0.16, ease: [0, 0, 0.58, 1] } as const;
 
 export const DEAL = { lead: 100, work: 1300, pause: 180, stream: 50, duration: 0.38, ease: [0.2, 0.8, 0.2, 1] } as const;
 
