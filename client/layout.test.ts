@@ -546,6 +546,7 @@ describe('table layout', () => {
             const w = c.s * CARD_W;
             expect(w).toBeGreaterThanOrEqual(slotsOf(L)[0]!.w - 1e-9); // never smaller than in the middle
             expect(inside(L.tray, c.x + 1, c.y + 1)).toBe(true);
+            expect(Math.min(c.x - L.tray.x, c.y - L.tray.y)).toBeGreaterThanOrEqual(L.trayPad - 1e-9); // in from its rail (table.css)
             expect(W - c.x).toBeGreaterThan(w * 0.5); // more than half of the King is on the table...
             expect(c.x + w).toBeGreaterThan(W); // ...and the rest of it is over the edge
             expect(c.y + w * (CARD_H / CARD_W)).toBeLessThanOrEqual(L.tray.y + L.tray.h + 0.01);
@@ -576,6 +577,7 @@ describe('table layout', () => {
         for (const c of spread) {
           const w = c.s * CARD_W;
           expect(inside(out.trayOpen, c.x + 1, c.y + 1)).toBe(true);
+          expect(Math.min(c.x - out.trayOpen.x, c.y - out.trayOpen.y)).toBeGreaterThanOrEqual(out.trayPad - 1e-9);
           expect(W - c.x).toBeGreaterThan(w * 0.5);
           expect(c.y + w * (CARD_H / CARD_W)).toBeLessThanOrEqual(out.trayOpen.y + out.trayOpen.h + 0.01);
         }
