@@ -160,7 +160,7 @@ export function setUpDeal(state: GameState, name: SetUp): GameState {
  * For trying things out (never in production, server/room.ts `screen`): a round in play rearranged so that `seat` has
  * just put the King on a pile of its own spades in the middle (to be carried to the tray before anything else), and the
  * tray already holds `tray` finished piles: hearts, then diamonds, of each hand in turn (at most two each). Their cards
- * come out of wherever they lay in the hands; everything else stays as it was.
+ * come out of wherever they lay in the hands, the gaps they leave filled from the stock (the waste goes back onto it).
  */
 export function setUpFinished(state: GameState, seat: number, tray: number): GameState {
   const n = state.players.length;
@@ -172,18 +172,16 @@ export function setUpFinished(state: GameState, seat: number, tray: number): Gam
     const all = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.stock, ...p.waste].filter((c): c is Card => !isHidden(c) && c.suit === suit);
     return all.sort((a, b) => a.rank - b.rank);
   };
-  const players = state.players.map((p): PlayerState => ({
-    ...p,
-    nertz: p.nertz.filter((c) => !gone(c)),
-    work: p.work.map((w) => {
-      const cards = w.cards.filter((c) => !gone(c));
-      return { cards, down: Math.max(0, Math.min(w.cards.slice(0, w.down).filter((c) => !gone(c)).length, cards.length - 1)) };
-    }),
-    stock: p.stock.filter((c) => !gone(c)),
-    waste: p.waste.filter((c) => !gone(c)),
-    holding: null,
-    draw: null,
-  }));
+  const players = state.players.map((p): PlayerState => {
+    // A card taken out of the nertz pile or a work pile has its place filled from the stock, while the stock lasts.
+    const stock = [...p.stock, ...p.waste].filter((c) => !gone(c));
+    const refill = (cards: AnyCard[]): AnyCard[] => cards.flatMap((c) => (!gone(c) ? [c] : stock.length ? [stock.pop()!] : []));
+    const work = p.work.map((w) => {
+      const cards = refill(w.cards);
+      return { cards, down: Math.max(0, Math.min(w.down, cards.length - 1)) };
+    });
+    return { ...p, nertz: refill(p.nertz), work, stock, waste: [], holding: null, draw: null };
+  });
   const slots = [...state.slots];
   const at = openPlace(piled(slots), n) ?? { x: 0, y: 0 };
   slots[slots.findIndex((s) => !s)] = { cards: pileOf(piles.at(-1)!) as CentrePile['cards'], at: { ...at, r: tiltAt(at) } };
