@@ -257,9 +257,11 @@ const CardView = memo(function CardView(p: CardProps) {
     if (calm() || turn.get() > 90) return be(then);
     const n = flight.current;
     be({ k: 'turning', by });
+    let done = false;
     const off = turn.on('change', (t) => {
-      if (t <= 90) return;
-      off();
+      if (done || t <= 90) return;
+      done = true;
+      queueMicrotask(off); // (not while the turn is telling its listeners: the next one would be missed, motion's `notify`)
       if (flight.current === n && doing.current.k === 'turning') be(then);
     });
   }, [be, turn]);
@@ -341,8 +343,10 @@ const CardView = memo(function CardView(p: CardProps) {
       const n = flight.current;
       be({ k: 'turning', by });
       setTimeout(() => flight.current === n && be(on), FLIP().duration * 500);
-    } else if (faceWas.current !== 'down' && p.face === 'down' && p.slide && from !== p.pile) overturn(by, on);
-    else be(on);
+    } else if (p.slide && p.face === 'down' && (from !== p.pile ? faceWas.current !== 'down' : doing.current.k === 'turning')) {
+      // A finished pile turned over into the tray, or still turning over as the tray slides back under it.
+      overturn(by, on);
+    } else be(on);
   }, [p.x, p.y, p.s, p.z, p.rot, p.whose, p.pile, p.slow, p.slide, p.deal?.x, p.deal?.y, go, fly, be, overturn, x, y, s]);
 
   useEffect(() => {
@@ -359,7 +363,7 @@ const CardView = memo(function CardView(p: CardProps) {
     const n = ++flight.current;
     el.current?.setAttribute('data-passing', ''); // out of the pointer's way till it lies in the tray (styles/cards.css)
     const to = turnedTo(turnedWas.current);
-    const turning = () => (turn.set(ride.turn.get()), turn.get() === to && offTurn());
+    const turning = () => (turn.set(ride.turn.get()), turn.get() === to && queueMicrotask(offTurn)); // (as in `overturn`)
     const offTurn = ride.turn.on('change', turning);
     turning();
     overturn(whose.current, { k: 'travelling', by: whose.current });
