@@ -42,6 +42,8 @@ import { clamp } from '../shared/numbers';
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
 const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as const;
 const FLIP = () => ({ duration: calm() ? 0 : MOTION.flip, ease: 'easeInOut' }) as const;
+/** A finished pile turning over into the tray: slow enough to be seen as a stack turned over. The tray waits for it (`landing`). */
+const TURN_OVER = () => ({ duration: calm() ? 0 : 0.45, ease: 'easeInOut' }) as const;
 /** Turning the middle face-down at the end of a round is slower: it is a moment, not a move. */
 const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const;
 /** The tray sliding out or back, and its piles with it (`SLIDE`). */
@@ -56,7 +58,7 @@ const UNSEEN = () => (calm() ? { duration: 0 } : ({ type: 'spring', stiffness: 1
 const FINISH = () => (calm() ? { duration: 0 } : ({ type: 'spring', stiffness: 500, damping: 45 } as const));
 const turnedTo = (face: Showing): number => (face === 'up' ? 0 : face === 'unseen' && !calm() ? EDGE : 180);
 /** How a card turns from showing `was` to showing `face`: the one place that is decided. */
-const turnOf = (was: Showing, face: Showing, slow: boolean) => (slow ? TURN() : face === 'unseen' ? UNSEEN() : was === 'unseen' && face === 'up' ? FINISH() : FLIP());
+const turnOf = (was: Showing, face: Showing, slow: boolean, tray: boolean) => (slow ? TURN() : face === 'unseen' ? UNSEEN() : was === 'unseen' && face === 'up' ? FINISH() : tray && face === 'down' ? TURN_OVER() : FLIP());
 /**
  * A card reburied before play (`reburiedSince`) does not cross between the stock and a work pile. It goes from where it
  * lay (`Ghost`) and comes into its new place, each at the level it lies at, so never over the face-up cards: at a work
@@ -233,11 +235,13 @@ const CardView = memo(function CardView(p: CardProps) {
   const turnedWas = useRef(p.face);
   const slow = useRef(p.slow);
   slow.current = p.slow;
+  const slide = useRef(p.slide);
+  slide.current = p.slide;
   useEffect(() => {
     if (turnedWas.current === p.face) return;
     const was = turnedWas.current;
     turnedWas.current = p.face;
-    const move = animate(turn, turnedTo(p.face), turnOf(was, p.face, slow.current));
+    const move = animate(turn, turnedTo(p.face), turnOf(was, p.face, slow.current, slide.current));
     return () => move.stop();
   }, [p.face, turn]);
   /** When this card leaves the deck (performance clock), if it is in one. */
@@ -628,6 +632,16 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const [held, setHeld] = useState<Held | null>(null);
   /** A finished pile in hand: the tray slides out to meet it. */
   const carrying = held?.k === 'pile';
+  /**
+   * A finished pile just let go into the tray: the tray stands slid out while it lands and turns over (`TURN_OVER`),
+   * and only then slides back with it.
+   */
+  const [landing, setLanding] = useState(false);
+  useEffect(() => {
+    if (!landing) return;
+    const t = setTimeout(() => setLanding(false), TURN_OVER().duration * 1000);
+    return () => clearTimeout(t);
+  }, [landing]);
   /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
   const [looking, setLooking] = useState(false);
   /** At the round's end the tray slides out only once the middle's cards lie spread in the wash, and a beat after. */
@@ -640,7 +654,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   }, [stage]);
   const emptyingNow = emptying(stage, game) && (stage === 'out' || (stage === 'spread' && washed));
   /** The one switch for the slid-out tray, whatever slides it out. */
-  const trayOut = carrying || looking || emptyingNow;
+  const trayOut = carrying || landing || looking || emptyingNow;
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
@@ -951,7 +965,10 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     const { effects, ...next } = decide(grasp.current, g, scene);
     grasp.current = next;
     for (const fx of effects) {
-      if (fx.k === 'send') send(fx.intent);
+      if (fx.k === 'send') {
+        // A pile let go into the open tray keeps it open while it lands (`landing`).
+        if (send(fx.intent) && fx.intent.k === 'clear' && carrying && !calm()) setLanding(true);
+      }
       else if (fx.k === 'tried') post({ t: 'tried', card: fx.card, seen: fx.seen });
       else if (fx.k === 'deal') dealGroup();
       else if (fx.k === 'nag') nag();
