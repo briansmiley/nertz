@@ -5,7 +5,7 @@ import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABL
 import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, emptying, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -649,8 +649,10 @@ describe('table layout', () => {
     expect(spread.cards.filter((c) => c.pile === 'tray').every((c) => inside(spread.tray, c.x + 1, c.y + 1))).toBe(true);
     const out = computeLayout(1280, 800, game, 0, 'out');
     expect(out.cards.filter((c) => c.pile === 'tray').every((c) => c.face !== 'up' && !inside(out.tray, c.x + 1, c.y + 1))).toBe(true);
-    // The round's end slides the tray out (Table.tsx, `trayOut`): its piles lie spread over it while the middle turns and spreads, then come out from there to the same places as ever.
-    const opened = (stage: Stage) => computeLayout(1280, 800, game, 0, stage, null, undefined, [], undefined, game.players, true);
+    // The round's end slides the tray out (`emptying`, one of Table.tsx's `trayOut`): its piles lie spread over it while the middle turns and spreads, then come out from there to the same places as ever.
+    expect((['live', 'flip', 'spread', 'out', 'wash'] as const).map((stage) => emptying(stage, game))).toEqual([false, true, true, true, false]);
+    expect(emptying('flip', { ...game, tray: [] })).toBe(false);
+    const opened = (stage: Stage) => computeLayout(1280, 800, game, 0, stage, null, undefined, [], undefined, game.players, emptying(stage, game));
     for (const stage of ['flip', 'spread'] as const) {
       const at = opened(stage);
       const piles = at.cards.filter((c) => c.pile === 'tray');

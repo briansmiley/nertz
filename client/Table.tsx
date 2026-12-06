@@ -15,7 +15,7 @@ import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { Finale, finaleSteps, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, emptying, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -557,10 +557,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const carrying = held?.k === 'pile';
   /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
   const [looking, setLooking] = useState(false);
-  /** The round is over and its finished piles are still to come out of the tray: it slides out, and they come out from there. */
-  const emptying = playingOut && !onCanvas(stage, 'tray') && game.tray.length > 0;
   /** The one switch for the slid-out tray, whatever slides it out. */
-  const trayOut = carrying || looking || emptying;
+  const trayOut = carrying || looking || emptying(stage, game);
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;

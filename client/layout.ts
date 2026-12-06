@@ -45,6 +45,8 @@ export const revealed = (stage: Stage): boolean => STAGES.indexOf(stage) >= STAG
  * here and nowhere else (not a clock of their own), so at every stage a card is drawn by exactly one of the two.
  */
 export const onCanvas = (stage: Stage, pile: 'slot' | 'tray'): boolean => STAGES.indexOf(stage) >= STAGES.indexOf(pile === 'slot' ? 'spread' : 'wash');
+/** The round is over and its finished piles are still to come out of the tray: it slides out (`trayOut`), and they come out from there. */
+export const emptying = (stage: Stage, game: GameState): boolean => ending(stage) && !onCanvas(stage, 'tray') && game.tray.length > 0;
 
 /**
  * Which side of a card shows. Where it lies says face-up or face-down; a card that lies face-up but whose face this
