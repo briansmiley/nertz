@@ -1295,7 +1295,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     )}
     {stage === 'sheet' && sheet}
     {seatsOpen && seats(unseat)}
-    {/* The round's clock, where the layout has a free place for it. (Over the score sheet too: it has stopped.) */}
+    {/* The round's clock, where the layout has a free place for it. (Under the score sheet, which covers it.) */}
     {L.clock && room.clock && <Clock clock={room.clock} at={L.clock} />}
     </>
   );
