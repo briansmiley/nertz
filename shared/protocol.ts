@@ -217,11 +217,13 @@ export type SetUp = (typeof SET_UPS)[number];
  * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `nertz`: a bot goes out a moment after play
  * opens, so the banner and the end of the round play out; `paused`; `finished`: your King just put on a pile of your
  * spades, with `tray` finished piles in the tray; `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with
- * every seat taken; `feedback`, `settings`: a round in play with that slip open (the window opens those itself).
+ * every seat taken; `feedback`, `settings`: a round in play with that slip open (the window opens those itself). `busy`:
+ * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
+ * table so opened is dealt the same every time.
  */
 export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'seats', 'full', 'feedback', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
-export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean };
+export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
 
 export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
@@ -560,7 +562,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_PLAYERS * 2 ? { n: n as number } : null);
       const seated = count(v.seated);
       const tray = count(v.tray);
-      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }) } : null;
+      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }) } : null;
     }
     case 'go':
       return { t: 'go' };

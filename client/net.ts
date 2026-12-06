@@ -373,7 +373,7 @@ function setUpInUrl(): SetUp | undefined {
 }
 
 /**
- * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`),
+ * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`, `&busy` for a round in play),
  * which this window asks of the table it has just opened, where `testing` is on. The server builds it (server/room.ts
  * `screen`); the seats sheet and the corner's slips the window opens itself (client/Table.tsx).
  */
@@ -384,7 +384,7 @@ export function screenInUrl(): ScreenAsked | undefined {
   const count = (k: string): { n: number } | null => (Number.isInteger(Number(q.get(k) ?? '-')) ? { n: Number(q.get(k)) } : null);
   const seated = count('seated');
   const tray = count('tray');
-  return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }) };
+  return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }) };
 }
 
 /**

@@ -41,10 +41,13 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
 - `?screen=<name>` in the address: the page opens a new table, with you as "You", straight into that screen (or, at
   home, a name and **New Table** do), with bots seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
-  as a name may be. The screens:
-  - `sheet`: the score sheet after round 1; `later`: after round 3.
+  as a name may be. The table is dealt the same every time. The screens:
+  - `sheet`: the score sheet after round 1; `later`: after round 3, each round its own (‹ › on the sheet): other
+    points, another time, and another bot gone out where there are several.
   - `nertz`: a bot goes out a moment after play opens: the "got Nertz!" banner, and the end of the round played out on
-    the table, then the sheet.
+    the table, then the sheet. `&busy`: the middle is already full of everyone's piles, with a few finished in the tray,
+    so the end of the round has a real wash to sort (`?screen=nertz&busy&seated=5`). (`&busy` does the same for
+    `paused`, `feedback` and `settings`.)
   - `paused`: a round in play, paused by you.
   - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
     finished piles in the tray already (none if not said).

@@ -156,22 +156,30 @@ export function setUpDeal(state: GameState, name: SetUp): GameState {
   return { ...state, players };
 }
 
+/** For trying things out (`setUpMiddle`): `seat`'s cards of `suit` from the Ace up to `top`, as one pile. */
+type Run = { seat: number; suit: Suit; top: number };
+
 /**
- * For trying things out (never in production, server/room.ts `screen`): a round in play rearranged so that `seat` has
- * just put the King on a pile of its own spades in the middle (to be carried to the tray before anything else), and the
- * tray already holds `tray` finished piles: hearts, then diamonds, of each hand in turn (at most two each). Their cards
- * come out of wherever they lay in the hands, the gaps they leave filled from the stock (the waste goes back onto it).
+ * For trying things out (never in production, server/room.ts `screen`): a round in play rearranged so that the middle
+ * holds the `centre` piles (each where a new pile may next go, in turn; one there is no room for is left out) and the
+ * tray the `tray` piles (each up to its King). Their cards come out of wherever they lay in the hands, the gaps they
+ * leave filled from the stock while it lasts (the waste goes back onto it).
  */
-export function setUpFinished(state: GameState, seat: number, tray: number): GameState {
+function setUpMiddle(state: GameState, centre: readonly Run[], tray: readonly Run[]): GameState {
   const n = state.players.length;
-  const trayed = Array.from({ length: Math.min(tray, 2 * n) }, (_, i) => ({ seat: state.players[i % n]!.seat, suit: (['H', 'D'] as const)[Math.floor(i / n)]! }));
-  const piles = [...trayed, { seat, suit: 'S' as Suit }];
-  const gone = (c: AnyCard) => !isHidden(c) && piles.some((p) => p.seat === c.owner && p.suit === c.suit);
-  const pileOf = ({ seat: s, suit }: { seat: number; suit: Suit }): Card[] => {
-    const p = state.players.find((q) => q.seat === s)!;
-    const all = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.stock, ...p.waste].filter((c): c is Card => !isHidden(c) && c.suit === suit);
+  const cardsOf = ({ seat, suit, top }: Run): Card[] => {
+    const p = state.players.find((q) => q.seat === seat)!;
+    const all = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.stock, ...p.waste].filter((c): c is Card => !isHidden(c) && c.suit === suit && c.rank <= top);
     return all.sort((a, b) => a.rank - b.rank);
   };
+  const slots = [...state.slots];
+  const placed = centre.filter((run) => {
+    const at = slots.includes(null) ? openPlace(piled(slots), n) : null;
+    if (at) slots[slots.indexOf(null)] = { cards: cardsOf(run) as CentrePile['cards'], at: { ...at, r: tiltAt(at) } };
+    return at !== null;
+  });
+  const runs = [...placed, ...tray];
+  const gone = (c: AnyCard) => !isHidden(c) && runs.some((r) => r.seat === c.owner && r.suit === c.suit && c.rank <= r.top);
   const players = state.players.map((p): PlayerState => {
     // A card taken out of the nertz pile or a work pile has its place filled from the stock, while the stock lasts.
     const stock = [...p.stock, ...p.waste].filter((c) => !gone(c));
@@ -182,10 +190,32 @@ export function setUpFinished(state: GameState, seat: number, tray: number): Gam
     });
     return { ...p, nertz: refill(p.nertz), work, stock, waste: [], holding: null, draw: null };
   });
-  const slots = [...state.slots];
-  const at = openPlace(piled(slots), n) ?? { x: 0, y: 0 };
-  slots[slots.findIndex((s) => !s)] = { cards: pileOf(piles.at(-1)!) as CentrePile['cards'], at: { ...at, r: tiltAt(at) } };
-  return { ...state, players, slots, tray: [...state.tray, ...trayed.map(pileOf)] };
+  return { ...state, players, slots, tray: [...state.tray, ...tray.map(cardsOf)] };
+}
+
+/**
+ * For trying things out (`setUpMiddle`): `seat` has just put the King on a pile of its own spades in the middle (to be
+ * carried to the tray before anything else), and the tray already holds `tray` finished piles: hearts, then diamonds,
+ * of each hand in turn (at most two each).
+ */
+export function setUpFinished(state: GameState, seat: number, tray: number): GameState {
+  const n = state.players.length;
+  const trayed = Array.from({ length: Math.min(tray, 2 * n) }, (_, i): Run => ({ seat: state.players[i % n]!.seat, suit: (['H', 'D'] as const)[Math.floor(i / n)]!, top: KING }));
+  return setUpMiddle(state, [{ seat, suit: 'S', top: KING }], trayed);
+}
+
+/**
+ * For trying things out (`setUpMiddle`): a round well under way. The clubs of the first three hands are finished in the
+ * tray (of the first two in `variant` 1, the first in 2), and every other suit of every hand lies in the middle, run up
+ * from its Ace to somewhere between the 2 and the 9: to other cards in each `variant`, so that rounds set up so differ.
+ */
+export function setUpBusy(state: GameState, variant = 0): GameState {
+  const tray = state.players.slice(0, 3 - (variant % 3)).map((p): Run => ({ seat: p.seat, suit: 'C', top: KING }));
+  // (A suit at a time, round the hands: the middle a mix of everyone's, as play leaves it.)
+  const centre = SUITS.flatMap((suit, k) =>
+    state.players.flatMap((p, i): Run[] => (tray.some((t) => t.seat === p.seat && t.suit === suit) ? [] : [{ seat: p.seat, suit, top: 2 + ((5 * i + 3 * k + 7 * variant) % 8) }])),
+  );
+  return setUpMiddle(state, centre, tray);
 }
 
 // ---------------------------------------------------------------- legality
