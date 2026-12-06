@@ -271,6 +271,12 @@ export function trayStack(k: number, j: number, w: number): { x: number; y: numb
   return { ...o, rot: o.rot + Math.sin(k * 7.13 + 1.7) * 11 };
 }
 
+/**
+ * A finished pile lies in the tray turned over, as a real stack put aside would: the Ace on top, the King at the bottom.
+ * (The game keeps each pile in the order it was played, Ace first.) Every reader of the tray's piles goes through this.
+ */
+export const turnedOver = <T>(pile: readonly T[]): T[] => [...pile].reverse();
+
 /** Room the grace countdown is given on the table: its greatest width, its height, and its distance from the right edge. */
 export const COUNTDOWN = { w: 168, h: 44, right: 14 };
 /** Height of the name line above an opponent's hand. */
@@ -1305,11 +1311,12 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       const home: Rect = trayOut
         ? { x: inTray.x + pad + sc.across * trayRoom, y: inTray.y + pad + k * trayStep - Math.min(sc.up * th, k * trayStep), w: tw, h: th }
         : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: inTray.y + pad + k * trayStep, w: tw, h: th };
-      // A finished pile is turned face-down as it is put aside: it is out of the game, and solid like any other card.
+      // A finished pile is turned over as it is put aside (`turnedOver`), the Ace's back on top: it is out of the game,
+      // and solid like any other card.
       // Every card of a finished pile is drawn (squared up in the tray), so that when the pile comes out on the table
       // at the end of the round it is a stack you can see the size of: each card a little off the last.
       const r = stage === 'out' ? out[k]! : home;
-      pile.forEach((card, j) => {
+      turnedOver(pile).forEach((card, j) => {
         const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: trayOut ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
         cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (stage === 'out' ? 20100 : trayOut ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
