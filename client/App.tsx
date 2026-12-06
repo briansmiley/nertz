@@ -21,7 +21,7 @@ import { Asked, Back, ICONS, Sure } from './Menu';
 import { openAction, press, type ActionId } from './actions';
 import { addBot, botBack, create, join, kick, nameBot, passHost, removeBot, roomInUrl, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
 import { clockText, Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
-import { Chair, Check, Door, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
+import { Chair, Check, Door, GlobeOff, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
 import { useSounds } from './sound';
 import { Spread } from './Spread';
 import { Table } from './Table';
@@ -113,11 +113,21 @@ function Line({ back, onTuck, offer }: { back: boolean; onTuck: () => void; offe
   );
 }
 
+// The globe is shown only once the line is down, when fetching it is slowest: load and decode it now, so it comes up
+// with its words and not a moment after them.
+// (Kept for the page's life, so the decoded picture stays in memory.)
+const globe = typeof Image === 'undefined' ? null : new Image();
+if (globe) {
+  globe.src = '/icons/offline.png';
+  void globe.decode().catch(() => {});
+}
+
 /** With the line down at a table nobody else is at but bots: play it on here, with no line (client/net.ts `playOffline`). Nothing, at any other table. */
 function PlayOffline({ room }: { room: RoomView }) {
   if (!portable(room, useReach())) return null;
   return (
     <button type="button" className="offer" onClick={playOffline}>
+      <GlobeOff />
       Play offline
     </button>
   );

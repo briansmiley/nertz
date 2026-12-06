@@ -39,6 +39,18 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   up with Q♥ down to A♠ on the nertz pile, to build the longest work pile). It stays in the address when the table's code
   is added.
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
+- `?screen=<name>` in the address: the page opens a new table, with you as "You", straight into that screen (or, at
+  home, a name and **New Table** do), with bots seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
+  as a name may be. The screens:
+  - `sheet`: the score sheet after round 1; `later`: after round 3.
+  - `nertz`: a bot goes out a moment after play opens: the "got Nertz!" banner, and the end of the round played out on
+    the table, then the sheet.
+  - `paused`: a round in play, paused by you.
+  - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
+    finished piles in the tray already (none if not said).
+  - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
+  - `full`: the lobby with every seat taken.
+  - `feedback`, `settings`: a round in play with that slip of the menu open.
 
 Controls:
 
@@ -126,7 +138,9 @@ What you see around a round:
   Your cards do not look grabbable meanwhile. NERTZ! is the one thing it does not hold up.
   The **tray** runs off the right edge of the window beside your hand: finished piles are pushed half
   off-screen there, the near side of every King peeking out from under the next. While you carry a finished pile it
-  lights up and comes a little way in; let go anywhere from just short of it to the edge of the screen.
+  lights up and slides well out over your hand, a card taller, the piles in it spreading over the room; let go
+  anywhere from just short of it to the edge of the screen, and it slides back. A tap or a click on it during a round
+  slides it out the same way, to see what is in it; the next tap, on it or anywhere, slides it back.
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
 - **The grace window**: a small countdown ring in the top right, for everyone, while cards that were in hand at the call may
   still land, with "Put it down!" or the name of whoever is being waited for. Nobody is ever seated in that corner. If
@@ -465,15 +479,19 @@ If you and the bot are both truly stuck, see "A round nobody ends" under [Known 
 deck: 7 or 10 to the work piles, then the 13 of the nertz pile), a faint slide on pick-up, a thunk on a work pile, one
 soft flick for each card dealt off the stock (the group turning up makes no sound of its own), the same firm card sound
 for every card played to the middle whatever its rank, a two-note chime for a King, a slide for a pile going to the
-tray, a dull tap when a card goes back (put down nowhere, or beaten to its pile, or tried while a finished pile of
+tray, a soft leathery rustle as the tray slides out and another as it slides back (yours only, and not as the end of a round
+shuts it), a dull tap when a card goes back (put down nowhere, or beaten to its pile, or tried while a finished pile of
 yours is waiting for the tray), a knock for each of "1, 2, 3" and a bright light hit on the opening "NERTZ!", one loud
 hit when Nertz is called at the end, a tick each second of the grace window for whoever still holds a card, a quick
 riffle when a table that was stuck has its stocks turned over (the one sound for it, in place of a slide for each waste
 that goes back), and a riffle, flicks and a small flourish through the end-of-round sequence. Your own cards sound at full level, everyone
 else's quieter by default (Others at 40%, and under a lower ceiling than yours).
 
-- The card noises are recordings from Kenney's CC0 "Casino Audio" pack, cut down to 13 short MP3s (66 kB in all); the
-  tones are synthesised. Sources and licence: [`client/sounds/CREDITS.md`](client/sounds/CREDITS.md).
+- The card noises are recordings from Kenney's CC0 "Casino Audio" pack and the tray's leather from his "RPG Audio", cut down
+  to 15 short MP3s (73 kB in all); the tones are synthesised. Sources and licence: [`client/sounds/CREDITS.md`](client/sounds/CREDITS.md).
+- To audition sounds, `scripts/soundboard.sh` builds a page of the game's clips and every sound in four CC0 packs
+  (Kenney's Casino Audio, Interface Sounds and RPG sounds, and "51 UI sound effects"), downloaded into the gitignored
+  `soundboard/`. New clips are cut from a pack recording with ffmpeg, the way `client/sounds/CREDITS.md` describes.
 - `client/sound.ts` has one function per cue (Web Audio: each sound a one-shot with its own short envelope, into a gain for
   its channel, yours or other players' cards, and from both into one limiter, at most 18 at once). The audio context is
   made on the first click or key press, as browsers require.
@@ -736,7 +754,7 @@ client/   Vite + React
   tip.ts        the game's own tooltip, in place of the browser's `title`: one for the page, beside any element with a `data-tip`, on mouse hover or keyboard focus (never on touch), kept on screen and out of the way of clicks
   sound.ts      Web Audio: one function per cue, and the hook that plays them
   soundEvents.ts  pure: which cues a change of the rendered table calls for
-  sounds/       13 short card recordings (CC0, see sounds/CREDITS.md)
+  sounds/       15 short recordings (CC0, see sounds/CREDITS.md)
   Chat.tsx      the chat panel: text, voice controls, host switches
   social.ts     chat lines, switches and voice presence as the server reports them
   voice.ts      microphone, WebRTC mesh, speaking meter
@@ -769,10 +787,11 @@ is a few kilobytes and a busy table is a few messages a second.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
   table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, settings, chat; no card in
-  hand, no timer) and closes every socket saying why. The windows say "Updating the game…" and keep trying; the next
-  server brings the tables back with everyone away, and each window sits back down by its token, signed in or not, at
-  a round still paused: anyone in it unpauses. A table with a round on is also written every 30 seconds if it has
-  changed, so a crash costs at most that much of the round. A table nobody comes back to is forgotten as ever. A change
+  hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
+  then that the server cannot be reached) and keep trying; the next server brings the tables back with everyone away,
+  and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
+  table with a round on is also written every 30 seconds if it has changed, so a crash costs at most that much of the
+  round. A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
   that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the

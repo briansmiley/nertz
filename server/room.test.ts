@@ -77,6 +77,41 @@ describe('Room', () => {
     }
   });
 
+  it('opens a new table straight into a screen (`?screen=`) where testing is on, by the room\'s own steps; refused where it is off', () => {
+    vi.useFakeTimers();
+    const open = (screen: unknown, more: object = {}, on = true) => {
+      const { room, conns } = roomWith(1, { testing: () => on });
+      expect(send(room, conns[0]!, { t: 'screen', screen, ...more })).toBe(true);
+      room.flush();
+      return { room, view: conns[0]!.last.room };
+    };
+    const first = open('sheet');
+    expect([first.room.phase, first.room.round, first.room.lastRound?.scores.length, first.room.lastRound?.end.by]).toEqual(['results', 1, 2, 'nertz']);
+    const later = open('later', { seated: 5, long: true });
+    expect([later.room.phase, later.room.round, later.room.lastRound?.scores.length]).toEqual(['results', 3, 5]);
+    expect(later.view.players.filter((p) => p.bot).every((p) => p.name.length >= 18)).toBe(true);
+    expect(later.view.rounds.at(-1)!.scores.every((s) => s.rounds === 3)).toBe(true);
+    const nertz = open('nertz');
+    expect(nertz.room.game!.status.at).toBe('play');
+    vi.advanceTimersByTime(2000);
+    expect(nertz.room.phase).toBe('results'); // a bot went out a moment after play opened
+    const paused = open('paused', { seated: 3 });
+    expect([paused.room.game!.status.at, paused.view.paused?.by, paused.view.players.length]).toEqual(['play', 'player', 3]);
+    const finished = open('finished', { tray: 3 });
+    expect(mustClear(finished.room.game!, 0)).toBe(true);
+    expect(finished.room.game!.tray).toHaveLength(3);
+    expect(checkInvariants(finished.room.game!)).toBeNull();
+    const seats = open('seats');
+    expect([seats.room.phase, seats.room.round, seats.room.game!.status.at]).toEqual(['playing', 2, 'ready']);
+    expect(open('full').view.seats).toEqual({ of: MAX_PLAYERS, taken: MAX_PLAYERS });
+    expect(open('settings').room.game!.status.at).toBe('play');
+
+    const none = roomWith(1, { testing: () => true });
+    expect(send(none.room, none.conns[0]!, { t: 'screen', screen: 'no-such-screen' })).toBe(false);
+    const refused = open('later', { seated: 5 }, false);
+    expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
+  });
+
   it('counts a snipe: beaten to a pile by the very card one was about to play there, once, and says so with the scores', () => {
     const { room, conns } = roomWith(2, { deal: rigged([0]) });
     const [a, b] = conns as [FakeConn, FakeConn];
