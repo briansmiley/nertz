@@ -649,6 +649,17 @@ describe('table layout', () => {
     expect(spread.cards.filter((c) => c.pile === 'tray').every((c) => inside(spread.tray, c.x + 1, c.y + 1))).toBe(true);
     const out = computeLayout(1280, 800, game, 0, 'out');
     expect(out.cards.filter((c) => c.pile === 'tray').every((c) => c.face !== 'up' && !inside(out.tray, c.x + 1, c.y + 1))).toBe(true);
+    // The round's end slides the tray out (Table.tsx, `trayOut`): its piles lie spread over it while the middle turns and spreads, then come out from there to the same places as ever.
+    const opened = (stage: Stage) => computeLayout(1280, 800, game, 0, stage, null, undefined, [], undefined, game.players, true);
+    for (const stage of ['flip', 'spread'] as const) {
+      const at = opened(stage);
+      const piles = at.cards.filter((c) => c.pile === 'tray');
+      expect(piles).toHaveLength(game.tray.flat().length);
+      for (const c of piles) expect(inside(at.trayOpen, c.x + 1, c.y + 1)).toBe(true);
+      expect(piles.some((c) => !inside(at.tray, c.x + 1, c.y + 1))).toBe(true);
+    }
+    const from = (L: Layout) => L.cards.filter((c) => c.pile === 'tray').map(({ card, x, y, z, rot }) => ({ id: card.id, x, y, z, rot }));
+    expect(from(opened('out'))).toEqual(from(out));
     // From the wash on, the middle's cards are the canvas's business.
     expect(computeLayout(1280, 800, game, 0, 'wash').cards.some((c) => c.pile === 'slot' || c.pile === 'tray')).toBe(false);
   });

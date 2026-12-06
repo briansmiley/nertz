@@ -156,7 +156,7 @@ interface CardProps {
   back: Back | null;
   bare: boolean;
   slow: boolean;
-  /** A card of a pile in the tray, in play: it moves with the tray as it slides (`SLIDE`). */
+  /** A card of a pile in the tray, until it comes out at the round's end: it moves with the tray as it slides (`SLIDE`). */
   slide: boolean;
   /** The pile it lies in. */
   pile: string;
@@ -557,8 +557,10 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const carrying = held?.k === 'pile';
   /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
   const [looking, setLooking] = useState(false);
+  /** The round is over and its finished piles are still to come out of the tray: it slides out, and they come out from there. */
+  const emptying = playingOut && !onCanvas(stage, 'tray') && game.tray.length > 0;
   /** The one switch for the slid-out tray, whatever slides it out. */
-  const trayOut = carrying || looking;
+  const trayOut = carrying || looking || emptying;
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
@@ -1057,7 +1059,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         );
       })}
       {/* It slides on the clock its piles keep (`SLID`), moved on the same frames as their cards: so they go together. */}
-      <motion.div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayAt.borderRadius }} initial={false} animate={{ left: trayAt.left, top: trayAt.top, width: trayAt.width, height: trayAt.height }} transition={SLID()} />
+      <motion.div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale && !trayOut ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayAt.borderRadius }} initial={false} animate={{ left: trayAt.left, top: trayAt.top, width: trayAt.width, height: trayAt.height }} transition={SLID()} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
@@ -1210,7 +1212,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             face={replaying ? 'down' : c.face}
             {...drawn(dress(c.card.owner))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
-            slide={!results && c.pile === 'tray'}
+            slide={c.pile === 'tray' && stage !== 'out'}
             pile={`${c.pile} ${c.at}`}
             cls={cardClass(c)}
             handles={handles}

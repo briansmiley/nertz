@@ -1163,8 +1163,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
   const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : at.feedback ? at.feedback.y - 8 : H - 10) - trayTop };
-  // Slid out (`trayOut`: a finished pile is in hand, or the tray was tapped to look at it) the tray comes out over your
-  // hand and up a card, and the piles already in it spread over the room it gains; then it slides back.
+  // Slid out (`trayOut`: a finished pile is in hand, the tray was tapped to look at it, or the round is over and its
+  // piles are to come out) the tray comes out over your hand and up a card, and the piles already in it spread over
+  // the room it gains; then it slides back.
   const outIn = Math.min(trayIn + tw * TRAY_OUT.in, W * 0.45);
   const outTop = Math.max(4, tray.y - th * TRAY_OUT.up);
   const trayOpen: Rect = { x: W - outIn, y: outTop, w: outIn + trayIn, h: tray.y + tray.h - outTop };
