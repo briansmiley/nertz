@@ -596,6 +596,16 @@ const TRAY_SHOW = 0.62;
 const TRAY_IN = TRAY_SHOW + TRAY_PAD;
 /** Piles are not squared up: each sits a little further in or out than the one before. */
 const TRAY_JOG = [0, 0.08, 0.03];
+/** Slid out, each pile lies where this says (by pile, repeating): how far across the room it has, how far up from its place down the tray (of a card's height), and its tilt in degrees. */
+const TRAY_SCATTER = [
+  { across: 0, up: 0, rot: -3 },
+  { across: 0.8, up: 0.1, rot: 2.5 },
+  { across: 0.25, up: 0.04, rot: -1.5 },
+  { across: 1, up: 0.14, rot: 3.5 },
+  { across: 0.5, up: 0.02, rot: -3.5 },
+  { across: 0.1, up: 0.12, rot: 1 },
+  { across: 0.65, up: 0.07, rot: -2 },
+];
 /** Slid out for a finished pile in hand, the tray comes `in` card widths further in and rises `up` of a card's height. */
 const TRAY_OUT = { in: 2, up: 1 };
 /** Over your hand while it is out, the tray and its piles (OWN_Z and above), under anything in the air. */
@@ -1136,8 +1146,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const inTray = carrying ? trayOpen : tray;
   const trays = game.tray.length;
   const trayStep = trays > 1 ? Math.min(th * (carrying ? 0.6 : 0.36), (inTray.h - 2 * pad - th) / (trays - 1)) : 0;
-  // (Slid out, each pile also lies a little further out than the one before, the last still showing what it does at rest.)
-  const trayAcross = carrying && trays > 1 ? Math.min(tw * 0.3, (outIn - pad - tw * TRAY_SHOW) / (trays - 1)) : 0;
+  // (Slid out, the piles lie scattered across the room instead, each still showing what it does at rest.)
+  const trayRoom = outIn - pad - tw * TRAY_SHOW;
   // End of round: the tray piles walk out to a row across the middle of the table.
   const outStep = trays > 1 ? Math.min(fw * 1.15, (middle.w * 0.8 - fw) / (trays - 1)) : 0;
   const out = game.tray.map((_, k): Rect => ({ x: W / 2 - (outStep * (trays - 1) + fw) / 2 + k * outStep, y: middle.y + (middle.h - fh) / 2, w: fw, h: fh }));
@@ -1262,13 +1272,16 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   }
   if (!onCanvas(stage, 'tray')) {
     game.tray.forEach((pile, k) => {
-      const home: Rect = { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw + k * trayAcross, y: inTray.y + pad + k * trayStep, w: tw, h: th };
+      const sc = TRAY_SCATTER[k % TRAY_SCATTER.length]!;
+      const home: Rect = carrying
+        ? { x: inTray.x + pad + sc.across * trayRoom, y: inTray.y + pad + k * trayStep - (k > 0 ? sc.up * th : 0), w: tw, h: th }
+        : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: inTray.y + pad + k * trayStep, w: tw, h: th };
       // A finished pile is turned face-down as it is put aside: it is out of the game, and solid like any other card.
       // Every card of a finished pile is drawn (squared up in the tray), so that when the pile comes out on the table
       // at the end of the round it is a stack you can see the size of: each card a little off the last.
       const r = stage === 'out' ? out[k]! : home;
       pile.forEach((card, j) => {
-        const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: 0 };
+        const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: carrying ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
         cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (stage === 'out' ? 20100 : carrying ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
