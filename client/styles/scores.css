@@ -523,13 +523,14 @@
   white-space: nowrap;
 }
 
-/* Back and forward through the sitting's rounds, either side of the heading: the bare glyphs, in its ink; at an end, faint and inert. */
+/* Back and forward through the sitting's rounds, either side of the heading: the bare glyphs, in its ink; at an end, faint and inert.
+   Each is a finger's width to press (more than the glyph, taken back by its margins, so the heading's line stays as it was). */
 .pad.results h2 .step {
-  margin: 0;
-  padding: 0 0.3em;
+  margin: -0.3em -0.15em;
+  padding: 0.3em 0.45em;
   border: 0;
   background: none;
-  font-size: 1.15em;
+  font-size: 1.2em;
   line-height: 1;
   color: inherit;
   opacity: 0.7;
