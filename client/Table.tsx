@@ -367,7 +367,7 @@ const CardView = memo(function CardView(p: CardProps) {
     const offTurn = ride.turn.on('change', turning);
     turning();
     overturn(whose.current, { k: 'travelling', by: whose.current });
-    const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r]] as const;
+    const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r], [o, ride.o]] as const; // (as see-through as it: it is over this one till edge-on)
     const follow = () => {
       if (!riding.current) return;
       if (flight.current !== n) return void (riding.current = false); // sent somewhere else meanwhile
@@ -375,13 +375,13 @@ const CardView = memo(function CardView(p: CardProps) {
       const g = goal.current;
       if (x.get() !== g.x || y.get() !== g.y || s.get() !== g.s || r.get() !== g.rot) return;
       riding.current = false;
-      setTimeout(() => flight.current === n && (be(IN_PILE), el.current?.removeAttribute('data-passing')), 80);
+      setTimeout(() => flight.current === n && (be(IN_PILE), o.set(1), el.current?.removeAttribute('data-passing')), 80);
     };
     const offs = pairs.map(([, its]) => its.on('change', follow));
     follow();
     const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), offTurn(), turn.set(to), fly()), 1500);
     return () => (offs.forEach((off) => off()), offTurn(), clearTimeout(late));
-  }, [ride, x, y, s, r, turn, be, fly, overturn]);
+  }, [ride, x, y, s, r, o, turn, be, fly, overturn]);
 
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
