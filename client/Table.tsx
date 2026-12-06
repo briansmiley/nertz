@@ -322,7 +322,8 @@ const CardView = memo(function CardView(p: CardProps) {
   }, [p.face]);
 
   // Come with a finished pile (`ride`): over the card it rides on, where that card is, until that card is where this
-  // one is going. (Should that card never get there, this one goes the rest of the way on its own.)
+  // one is going, and lies down a moment after it does (a card lies down in its pile a moment after it gets there,
+  // `fly`). Should that card never get there, this one goes the rest of the way on its own.
   const riding = useRef(!!ride);
   useEffect(() => {
     if (!ride || !riding.current) return;
@@ -336,7 +337,7 @@ const CardView = memo(function CardView(p: CardProps) {
       const g = goal.current;
       if (x.get() !== g.x || y.get() !== g.y || s.get() !== g.s || r.get() !== g.rot) return;
       riding.current = false;
-      be(IN_PILE);
+      setTimeout(() => flight.current === n && be(IN_PILE), 80);
     };
     const offs = pairs.map(([, its]) => its.on('change', follow));
     follow();
