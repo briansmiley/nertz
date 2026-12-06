@@ -513,3 +513,12 @@
 .scores th[aria-sort] .sort {
   text-underline-offset: 0.12em;
 }
+
+.pad.results h2 .took {
+  font-family: var(--num);
+  font-weight: 700;
+  font-size: 1.1em;
+  letter-spacing: 0.04em;
+  opacity: 0.6;
+  white-space: nowrap;
+}
