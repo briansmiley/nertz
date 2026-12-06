@@ -14,8 +14,8 @@ import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } f
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
-import { Finale, finaleSteps, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { Finale, finaleSteps, sortings, SPREAD_MS } from './Finale';
+import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, emptying, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -29,7 +29,8 @@ import { Dots } from './Dots';
 import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, screenInUrl, sit, testing, useNet, useReach } from './net';
 import { openCorner } from './Menu';
 import { Clock } from './Settings';
-import { Chair, FastForward } from './icons';
+import { Chair, Door, FastForward } from './icons';
+import { Asked } from './Menu';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
@@ -69,6 +70,8 @@ const REBURY_IN = () => ({ duration: REBURY.in, ease: 'easeOut' }) as const;
 const crossing = (far: number) => ({ duration: Math.min(0.45, 0.16 + far / 2400), ease: 'easeInOut' }) as const;
 /** How long the mouse has to rest on one of your work piles before it fans out in full: sweeping across them does nothing. */
 const PEEK_MS = 380;
+/** How long after the wash's cards have landed the tray slides out at the round's end (it stays out about 0.4 s before its piles come out). */
+const TRAY_AFTER_WASH_MS = 150;
 /**
  * Which way a reburied card slides at the place `c` (`REBURY`): at a work pile, out from behind it, along the way it
  * fans and away from its face-up cards (from its top card to `c`); at the stock not at all.
@@ -159,7 +162,7 @@ interface CardProps {
   back: Back | null;
   bare: boolean;
   slow: boolean;
-  /** A card of a pile in the tray, in play: it moves with the tray as it slides (`SLIDE`). */
+  /** A card of a pile in the tray, until it comes out at the round's end: it moves with the tray as it slides (`SLIDE`). */
   slide: boolean;
   /** The pile it lies in. */
   pile: string;
@@ -524,15 +527,15 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 
 /**
  * For whoever deals, someone else's name at the table, in the middle of a round too: pressed, the eye and the × beside
- * it, as on the score sheet. The eye stands them up (their cards lie there for the round, and they watch); the × sends
- * them away.
+ * it, as on the score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they
+ * watch); the × sends them away.
  */
 function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  /** The × asks twice: mid-round, sending someone away cannot be taken back. */
-  const [sure, setSure] = useState(false);
+  /** Which of the two is being asked about. */
+  const [asking, setAsking] = useState<'up' | 'away' | null>(null);
   const root = useRef<HTMLSpanElement>(null);
-  const shut = () => (setOpen(false), setSure(false));
+  const shut = () => (setOpen(false), setAsking(null));
   useDismiss(root, open, shut);
   return (
     <span className="hosting" ref={root} onPointerDown={(e) => e.stopPropagation()}>
@@ -541,14 +544,16 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
       </button>
       {open && (
         <>
-          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => (sit(false, who.id), shut())}>
+          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
             <Chair />
           </button>
-          <button type="button" className={`unseat${sure ? ' sure' : ''}`} aria-label={`Send ${who.name} away${sure ? '?' : ''}`} data-tip={`Send ${who.name} away${sure ? '?' : ''}`} onClick={() => (sure ? (kick(who.id), shut()) : setSure(true))}>
+          <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
             ×
           </button>
         </>
       )}
+      {asking === 'up' && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'away' && <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
     </span>
   );
 }
@@ -625,8 +630,17 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const carrying = held?.k === 'pile';
   /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
   const [looking, setLooking] = useState(false);
+  /** At the round's end the tray slides out only once the middle's cards lie spread in the wash, and a beat after. */
+  const [washed, setWashed] = useState(false);
+  useEffect(() => {
+    setWashed(false);
+    if (stage !== 'spread') return;
+    const t = setTimeout(() => setWashed(true), SPREAD_MS + TRAY_AFTER_WASH_MS);
+    return () => clearTimeout(t);
+  }, [stage]);
+  const emptyingNow = emptying(stage, game) && (stage === 'out' || (stage === 'spread' && washed));
   /** The one switch for the slid-out tray, whatever slides it out. */
-  const trayOut = carrying || looking;
+  const trayOut = carrying || looking || emptyingNow;
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
@@ -1125,7 +1139,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         );
       })}
       {/* It slides on the clock its piles keep (`SLID`), moved on the same frames as their cards: so they go together. */}
-      <motion.div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayAt.borderRadius }} initial={false} animate={{ left: trayAt.left, top: trayAt.top, width: trayAt.width, height: trayAt.height }} transition={SLID()} />
+      <motion.div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale && !trayOut ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayAt.borderRadius }} initial={false} animate={{ left: trayAt.left, top: trayAt.top, width: trayAt.width, height: trayAt.height }} transition={SLID()} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
@@ -1138,7 +1152,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
               {dealer && p && !p.bot && !p.left && !results ? (
-                <Hosting who={p}>
+                <Hosting key={p.id} who={p}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
                   </Name>
@@ -1278,7 +1292,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             face={replaying ? 'down' : c.face}
             {...drawn(dress(c.card.owner))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
-            slide={!results && c.pile === 'tray'}
+            slide={c.pile === 'tray' && stage !== 'out'}
             pile={`${c.pile} ${c.at}`}
             cls={cardClass(c)}
             handles={handles}

@@ -53,7 +53,7 @@ export function finaleSteps(trayPiles: number, players: number, clear: boolean):
     ['sheet', won + TIMING.hold],
   ];
 }
-const SPREAD_MS = 950; // a card's trip from its pile out into the wash: unhurried, so the mess is made, not thrown
+export const SPREAD_MS = 950; // a card's trip from its pile out into the wash: unhurried, so the mess is made, not thrown
 export const LAND_MS = 620; // a card's trip from the wash onto its owner's pile
 
 /**
