@@ -372,9 +372,9 @@ export function king(who: Who = 'me'): void {
   tone(392, { gain: 0.07, dur: 0.28, delay: 0.015, partials: BELL, who });
 }
 
-/** The tray slid out (`out`) or back, in your own window: a rustle of cloth, on your own channel. */
+/** The tray slid out (`out`) or back, in your own window: a soft rustle of leather, on your own channel. */
 export function traySlide(out: boolean): void {
-  hit(out ? 'cloth-open' : 'cloth-close', { gain: 0.4 });
+  hit(out ? 'leather-open' : 'leather-close', { gain: 0.4 });
 }
 
 export function clearPile(who: Who = 'me'): void {

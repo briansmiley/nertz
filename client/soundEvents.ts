@@ -52,7 +52,7 @@ export type Cue =
   | { k: 'uncount' }
   /** The word at the start, "NERTZ!": play is open. (Not the call that ends a round: that is `nertz`.) */
   | { k: 'open' }
-  /** The tray slid out (`out`) or back, in your own window: a rustle of cloth. */
+  /** The tray slid out (`out`) or back, in your own window: a soft rustle of leather. */
   | { k: 'tray'; out: boolean };
 
 /** A number whose moment passed less than this long ago still ticks (the snapshot took a moment to get here). */

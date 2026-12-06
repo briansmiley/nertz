@@ -2,7 +2,7 @@
 
 The recordings here come from two packs by Kenney Vleugels: **Casino Audio (1.1)**
 (<https://kenney.nl/assets/casino-audio>), every card sound, and **RPG Audio**
-(<https://kenney.nl/assets/rpg-audio>), the tray's cloth. Both are released under
+(<https://kenney.nl/assets/rpg-audio>), the tray's leather. Both are released under
 [Creative Commons Zero (CC0 1.0)](http://creativecommons.org/publicdomain/zero/1.0/):
 public domain, free for personal and commercial use, credit not required. Each
 pack's own `License.txt` says so:
@@ -14,7 +14,7 @@ pack's own `License.txt` says so:
 The originals are stereo Ogg Vorbis. Each file here is a cut of one of them,
 mixed to mono, faded at both ends, normalised to a peak of -3 dBFS and encoded
 as MP3 (which every browser's Web Audio decoder reads, Safari included). About
-74 kB in all.
+73 kB in all.
 
 | File | From | Cut (s) | Used for |
 | --- | --- | --- | --- |
@@ -31,8 +31,8 @@ as MP3 (which every browser's Web Audio decoder reads, Safari included). About
 | `lift.mp3` | `card-slide-7.ogg` | 0.15 - 0.48 | picking a card up |
 | `shuffle.mp3` | `card-shuffle.ogg` | 0.06 - 1.86 | the wash at the end of a round, the reshuffle of a table that was stuck |
 | `fan.mp3` | `card-fan-1.ogg` | 0.00 - 0.72 | the score sheet appearing |
-| `cloth-open.mp3` | RPG Audio `cloth2.ogg` | 0.03 - 0.36 | the tray sliding out |
-| `cloth-close.mp3` | RPG Audio `cloth4.ogg` | 0.04 - 0.37 | the tray sliding back |
+| `leather-open.mp3` | RPG Audio `handleSmallLeather.ogg` | 0.07 - 0.34 | the tray sliding out |
+| `leather-close.mp3` | RPG Audio `handleSmallLeather2.ogg` | 0.11 - 0.31 | the tray sliding back |
 
 The tones (the ding for a card played to the middle, the King's chime, the
 Nertz chord, the countdown tick) are not recordings: `../sound.ts` synthesises
