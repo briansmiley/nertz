@@ -14,8 +14,8 @@ import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } f
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
-import { Finale, finaleSteps, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { Finale, finaleSteps, sortings, SPREAD_MS } from './Finale';
+import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, emptying, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -29,7 +29,8 @@ import { Dots } from './Dots';
 import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, screenInUrl, sit, testing, useNet, useReach } from './net';
 import { openCorner } from './Menu';
 import { Clock } from './Settings';
-import { Chair, FastForward } from './icons';
+import { Chair, Door, FastForward } from './icons';
+import { Asked } from './Menu';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
@@ -69,6 +70,8 @@ const REBURY_IN = () => ({ duration: REBURY.in, ease: 'easeOut' }) as const;
 const crossing = (far: number) => ({ duration: Math.min(0.45, 0.16 + far / 2400), ease: 'easeInOut' }) as const;
 /** How long the mouse has to rest on one of your work piles before it fans out in full: sweeping across them does nothing. */
 const PEEK_MS = 380;
+/** How long after the wash's cards have landed the tray slides out at the round's end (it stays out about 0.4 s before its piles come out). */
+const TRAY_AFTER_WASH_MS = 150;
 /**
  * Which way a reburied card slides at the place `c` (`REBURY`): at a work pile, out from behind it, along the way it
  * fans and away from its face-up cards (from its top card to `c`); at the stock not at all.
@@ -157,7 +160,7 @@ interface CardProps {
   back: Back | null;
   bare: boolean;
   slow: boolean;
-  /** A card of a pile in the tray, in play: it moves with the tray as it slides (`SLIDE`). */
+  /** A card of a pile in the tray, until it comes out at the round's end: it moves with the tray as it slides (`SLIDE`). */
   slide: boolean;
   /** The pile it lies in. */
   pile: string;
@@ -167,6 +170,12 @@ interface CardProps {
   deal: Dealt | undefined;
   /** Reburied into the place it now lies in (`REBURY`): where it comes in from, off that place, and how far its hand has moved to another place round the table meanwhile (px). */
   rebury: { off: Pt; far: number } | undefined;
+  /**
+   * A card new to the table that comes with a finished pile into the tray (in the middle only the top two of a pile are
+   * drawn): the card that was on top of that pile. It rides on that card from wherever it is until it is in the tray,
+   * so the pile goes as one stack, turned over, only the Ace's back on top. Read once, when the card first appears.
+   */
+  ride: Handle | undefined;
 }
 
 /** A card's props for how it looks, each a value of its own: a snapshot brings new looks, and a card is drawn again only if its own has changed. */
@@ -174,13 +183,14 @@ const drawn = (look: Look): Pick<CardProps, 'deck' | 'night' | 'back' | 'bare'> 
 
 const CardView = memo(function CardView(p: CardProps) {
   const dealt = useRef(p.deal).current;
+  const ride = useRef(p.ride).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
   const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
-  const x = useMotionValue(dealt?.x ?? p.x);
-  const y = useMotionValue(dealt?.y ?? p.y);
-  const s = useMotionValue(p.s);
+  const x = useMotionValue(dealt?.x ?? ride?.x.get() ?? p.x);
+  const y = useMotionValue(dealt?.y ?? ride?.y.get() ?? p.y);
+  const s = useMotionValue(ride?.s.get() ?? p.s);
   const z = useMotionValue(levelOf(p.z, doing.current));
-  const r = useMotionValue(p.rot);
+  const r = useMotionValue(ride?.r.get() ?? p.rot);
   const o = useMotionValue(dealt?.seen ? 0 : 1);
   const goal = useRef({ x: p.x, y: p.y, s: p.s, z: p.z, rot: p.rot });
   const whose = useRef(p.whose);
@@ -320,6 +330,31 @@ const CardView = memo(function CardView(p: CardProps) {
   useEffect(() => {
     faceWas.current = p.face; // (after the effect above, which asks what it was)
   }, [p.face]);
+
+  // Come with a finished pile (`ride`): over the card it rides on, where that card is, until that card is where this
+  // one is going, and lies down a moment after it does (a card lies down in its pile a moment after it gets there,
+  // `fly`). Should that card never get there, this one goes the rest of the way on its own.
+  const riding = useRef(!!ride);
+  useEffect(() => {
+    if (!ride || !riding.current) return;
+    const n = ++flight.current;
+    be({ k: 'travelling', by: whose.current });
+    el.current?.setAttribute('data-passing', ''); // out of the pointer's way till it lies in the tray (styles/cards.css)
+    const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r]] as const;
+    const follow = () => {
+      if (!riding.current) return;
+      if (flight.current !== n) return void (riding.current = false); // sent somewhere else meanwhile
+      pairs.forEach(([mine, its]) => mine.set(its.get()));
+      const g = goal.current;
+      if (x.get() !== g.x || y.get() !== g.y || s.get() !== g.s || r.get() !== g.rot) return;
+      riding.current = false;
+      setTimeout(() => flight.current === n && (be(IN_PILE), el.current?.removeAttribute('data-passing')), 80);
+    };
+    const offs = pairs.map(([, its]) => its.on('change', follow));
+    follow();
+    const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), fly()), 1500);
+    return () => (offs.forEach((off) => off()), clearTimeout(late));
+  }, [ride, x, y, s, r, be, fly]);
 
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
@@ -462,15 +497,15 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 
 /**
  * For whoever deals, someone else's name at the table, in the middle of a round too: pressed, the eye and the × beside
- * it, as on the score sheet. The eye stands them up (their cards lie there for the round, and they watch); the × sends
- * them away.
+ * it, as on the score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they
+ * watch); the × sends them away.
  */
 function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  /** The × asks twice: mid-round, sending someone away cannot be taken back. */
-  const [sure, setSure] = useState(false);
+  /** Which of the two is being asked about. */
+  const [asking, setAsking] = useState<'up' | 'away' | null>(null);
   const root = useRef<HTMLSpanElement>(null);
-  const shut = () => (setOpen(false), setSure(false));
+  const shut = () => (setOpen(false), setAsking(null));
   useDismiss(root, open, shut);
   return (
     <span className="hosting" ref={root} onPointerDown={(e) => e.stopPropagation()}>
@@ -479,14 +514,16 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
       </button>
       {open && (
         <>
-          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => (sit(false, who.id), shut())}>
+          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
             <Chair />
           </button>
-          <button type="button" className={`unseat${sure ? ' sure' : ''}`} aria-label={`Send ${who.name} away${sure ? '?' : ''}`} data-tip={`Send ${who.name} away${sure ? '?' : ''}`} onClick={() => (sure ? (kick(who.id), shut()) : setSure(true))}>
+          <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
             ×
           </button>
         </>
       )}
+      {asking === 'up' && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'away' && <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
     </span>
   );
 }
@@ -563,8 +600,17 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const carrying = held?.k === 'pile';
   /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
   const [looking, setLooking] = useState(false);
+  /** At the round's end the tray slides out only once the middle's cards lie spread in the wash, and a beat after. */
+  const [washed, setWashed] = useState(false);
+  useEffect(() => {
+    setWashed(false);
+    if (stage !== 'spread') return;
+    const t = setTimeout(() => setWashed(true), SPREAD_MS + TRAY_AFTER_WASH_MS);
+    return () => clearTimeout(t);
+  }, [stage]);
+  const emptyingNow = emptying(stage, game) && (stage === 'out' || (stage === 'spread' && washed));
   /** The one switch for the slid-out tray, whatever slides it out. */
-  const trayOut = carrying || looking;
+  const trayOut = carrying || looking || emptyingNow;
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
@@ -1063,7 +1109,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         );
       })}
       {/* It slides on the clock its piles keep (`SLID`), moved on the same frames as their cards: so they go together. */}
-      <motion.div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayAt.borderRadius }} initial={false} animate={{ left: trayAt.left, top: trayAt.top, width: trayAt.width, height: trayAt.height }} transition={SLID()} />
+      <motion.div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale && !trayOut ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayAt.borderRadius }} initial={false} animate={{ left: trayAt.left, top: trayAt.top, width: trayAt.width, height: trayAt.height }} transition={SLID()} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
@@ -1076,7 +1122,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
               {dealer && p && !p.bot && !p.left && !results ? (
-                <Hosting who={p}>
+                <Hosting key={p.id} who={p}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
                   </Name>
@@ -1216,12 +1262,13 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             face={replaying ? 'down' : c.face}
             {...drawn(dress(c.card.owner))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
-            slide={!results && c.pile === 'tray'}
+            slide={c.pile === 'tray' && stage !== 'out'}
             pile={`${c.pile} ${c.at}`}
             cls={cardClass(c)}
             handles={handles}
             deal={deck.get(c.card.id)}
             rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
+            ride={c.pile === 'tray' && !handles.has(c.card.id) ? handles.get(game.tray[c.at]!.at(-1)!.id) : undefined}
           />
         );
       })}
