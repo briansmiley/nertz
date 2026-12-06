@@ -19,7 +19,7 @@ import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
-import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
+import { decide, drawnAt, EMPTY, pastTops, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening } from './Opening';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
@@ -666,6 +666,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   if (drawnAs.current.game !== game) drawnAs.current = { game, byId, before: { game: drawnAs.current.game, byId: drawnAs.current.byId } };
   else drawnAs.current.byId = byId;
   const before = drawnAs.current.before;
+  /** The middle's piles over the last moment, for what a card taken up now was racing for (hand.ts `PICKUP_GRACE`). */
+  const past = useState(() => pastTops(game))[0];
+  past.saw(game);
   const reburied = useMemo(() => (before ? reburiedSince(before.game, game) : new Map<string, number>()), [game]);
   /** Where the cards reburied since lay, each going from there as a `Ghost`. (Not in the deal: a card still in the deck went from nowhere anyone sees.) */
   const [ghosts, setGhosts] = useState<{ key: string; c: Placed; off: Pt }[]>([]);
@@ -927,7 +930,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
 
   /** Your setting for moving a card without dragging it: tap (or click) it, then where it goes. */
   const tapToMove = prefs.tapToMove;
-  const scene: Scene = { game, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking, plays: playable };
+  const scene: Scene = { game, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking, plays: playable, topsThen: past.then };
 
   /** A click on the stock, or Space: one draw (or the waste turned back over). Its group comes in one step and is dealt out here, on the round's clock (net.ts). */
   const dealGroup = useCallback(() => send({ k: 'draw' }), []);
