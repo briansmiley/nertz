@@ -350,11 +350,6 @@
   }
 }
 
-.tag .hosting .unseat.sure {
-  opacity: 1;
-  color: var(--red);
-}
-
 .count {
   position: absolute;
   z-index: 9000;
@@ -785,6 +780,11 @@
   inset: 0;
   z-index: 49000; /* over the menu and everything it opens, under the connection banner */
   background: rgba(0, 0, 0, 0.35);
+}
+
+/* (A question with a name in it: a long name of one word goes to the next line rather than off the card.) */
+.asked h2 {
+  overflow-wrap: anywhere;
 }
 
 .paper-card .go small {

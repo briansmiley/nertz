@@ -26,9 +26,11 @@ import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { Dots } from './Dots';
-import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, sit, testing, useNet, useReach } from './net';
+import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, screenInUrl, sit, testing, useNet, useReach } from './net';
+import { openCorner } from './Menu';
 import { Clock } from './Settings';
-import { Chair, FastForward } from './icons';
+import { Chair, Door, FastForward } from './icons';
+import { Asked } from './Menu';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
@@ -166,6 +168,12 @@ interface CardProps {
   deal: Dealt | undefined;
   /** Reburied into the place it now lies in (`REBURY`): where it comes in from, off that place, and how far its hand has moved to another place round the table meanwhile (px). */
   rebury: { off: Pt; far: number } | undefined;
+  /**
+   * A card new to the table that comes with a finished pile into the tray (in the middle only the top two of a pile are
+   * drawn): the card that was on top of that pile. It rides on that card from wherever it is until it is in the tray,
+   * so the pile goes as one stack, turned over, only the Ace's back on top. Read once, when the card first appears.
+   */
+  ride: Handle | undefined;
 }
 
 /** A card's props for how it looks, each a value of its own: a snapshot brings new looks, and a card is drawn again only if its own has changed. */
@@ -173,13 +181,14 @@ const drawn = (look: Look): Pick<CardProps, 'deck' | 'night' | 'back' | 'bare'> 
 
 const CardView = memo(function CardView(p: CardProps) {
   const dealt = useRef(p.deal).current;
+  const ride = useRef(p.ride).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
   const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
-  const x = useMotionValue(dealt?.x ?? p.x);
-  const y = useMotionValue(dealt?.y ?? p.y);
-  const s = useMotionValue(p.s);
+  const x = useMotionValue(dealt?.x ?? ride?.x.get() ?? p.x);
+  const y = useMotionValue(dealt?.y ?? ride?.y.get() ?? p.y);
+  const s = useMotionValue(ride?.s.get() ?? p.s);
   const z = useMotionValue(levelOf(p.z, doing.current));
-  const r = useMotionValue(p.rot);
+  const r = useMotionValue(ride?.r.get() ?? p.rot);
   const o = useMotionValue(dealt?.seen ? 0 : 1);
   const goal = useRef({ x: p.x, y: p.y, s: p.s, z: p.z, rot: p.rot });
   const whose = useRef(p.whose);
@@ -319,6 +328,31 @@ const CardView = memo(function CardView(p: CardProps) {
   useEffect(() => {
     faceWas.current = p.face; // (after the effect above, which asks what it was)
   }, [p.face]);
+
+  // Come with a finished pile (`ride`): over the card it rides on, where that card is, until that card is where this
+  // one is going, and lies down a moment after it does (a card lies down in its pile a moment after it gets there,
+  // `fly`). Should that card never get there, this one goes the rest of the way on its own.
+  const riding = useRef(!!ride);
+  useEffect(() => {
+    if (!ride || !riding.current) return;
+    const n = ++flight.current;
+    be({ k: 'travelling', by: whose.current });
+    el.current?.setAttribute('data-passing', ''); // out of the pointer's way till it lies in the tray (styles/cards.css)
+    const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r]] as const;
+    const follow = () => {
+      if (!riding.current) return;
+      if (flight.current !== n) return void (riding.current = false); // sent somewhere else meanwhile
+      pairs.forEach(([mine, its]) => mine.set(its.get()));
+      const g = goal.current;
+      if (x.get() !== g.x || y.get() !== g.y || s.get() !== g.s || r.get() !== g.rot) return;
+      riding.current = false;
+      setTimeout(() => flight.current === n && (be(IN_PILE), el.current?.removeAttribute('data-passing')), 80);
+    };
+    const offs = pairs.map(([, its]) => its.on('change', follow));
+    follow();
+    const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), fly()), 1500);
+    return () => (offs.forEach((off) => off()), clearTimeout(late));
+  }, [ride, x, y, s, r, be, fly]);
 
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
@@ -461,15 +495,15 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 
 /**
  * For whoever deals, someone else's name at the table, in the middle of a round too: pressed, the eye and the × beside
- * it, as on the score sheet. The eye stands them up (their cards lie there for the round, and they watch); the × sends
- * them away.
+ * it, as on the score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they
+ * watch); the × sends them away.
  */
 function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  /** The × asks twice: mid-round, sending someone away cannot be taken back. */
-  const [sure, setSure] = useState(false);
+  /** Which of the two is being asked about. */
+  const [asking, setAsking] = useState<'up' | 'away' | null>(null);
   const root = useRef<HTMLSpanElement>(null);
-  const shut = () => (setOpen(false), setSure(false));
+  const shut = () => (setOpen(false), setAsking(null));
   useDismiss(root, open, shut);
   return (
     <span className="hosting" ref={root} onPointerDown={(e) => e.stopPropagation()}>
@@ -478,14 +512,16 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
       </button>
       {open && (
         <>
-          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => (sit(false, who.id), shut())}>
+          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
             <Chair />
           </button>
-          <button type="button" className={`unseat${sure ? ' sure' : ''}`} aria-label={`Send ${who.name} away${sure ? '?' : ''}`} data-tip={`Send ${who.name} away${sure ? '?' : ''}`} onClick={() => (sure ? (kick(who.id), shut()) : setSure(true))}>
+          <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
             ×
           </button>
         </>
       )}
+      {asking === 'up' && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'away' && <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
     </span>
   );
 }
@@ -497,7 +533,12 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
  */
 export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode; seats: (close: () => void) => ReactNode }) {
   const game = room.game!;
-  const [seating, setSeating] = useState(false);
+  // A table opened into a screen (`?screen=`, where `testing` is on): the seats sheet, or a slip of the corner's, open as it comes.
+  const [seating, setSeating] = useState(() => testing(room) && screenInUrl()?.screen === 'seats');
+  useEffect(() => {
+    const screen = testing(room) ? screenInUrl()?.screen : undefined;
+    if (screen === 'feedback' || screen === 'settings') openCorner(screen === 'feedback' ? 'feedback' : 'menu');
+  }, []);
   const unseat = useCallback(() => setSeating(false), []);
   const unplayed = beforeStart(game);
   const dealer = room.players.find((p) => p.id === room.me)?.isHost === true;
@@ -1070,7 +1111,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
               {dealer && p && !p.bot && !p.left && !results ? (
-                <Hosting who={p}>
+                <Hosting key={p.id} who={p}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
                   </Name>
@@ -1216,6 +1257,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             handles={handles}
             deal={deck.get(c.card.id)}
             rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
+            ride={c.pile === 'tray' && !handles.has(c.card.id) ? handles.get(game.tray[c.at]!.at(-1)!.id) : undefined}
           />
         );
       })}
@@ -1292,11 +1334,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <div className="paper-card" role="dialog" aria-label="Paused">
         <h2>Paused</h2>
         {pausedBy.by === 'update' ? (
-          // (Paused by the server going down for an update: while it is away, that it will be back; once it is, that play can go on.)
-          <>
-            <p>Game paused while the server updates.</p>
-            {pausedBy.done ? <p className="done">Update complete. Ready to resume.</p> : <p>It’ll be back in a moment<Dots /></p>}
-          </>
+          // (Paused by the server going down for an update: while it is away, that it will be back; once it is, that play can go on.
+          // Away past the time an update takes (`updating` no more), it says nothing of one: the line over the table says the connection is lost.)
+          (pausedBy.done || status === 'updating') && (
+            <>
+              <p>Game paused while the server updates.</p>
+              {pausedBy.done ? <p className="done">Update complete. Ready to resume.</p> : <p>It’ll be back in a moment<Dots /></p>}
+            </>
+          )
         ) : (
           // (Where nobody else can come, who paused it is no news: only you could have, or the window did when you left it.)
           others && <p>{pausedBy.id === room.me ? 'You paused the round.' : `${room.players.find((p) => p.id === pausedBy.id)?.name ?? 'Someone'} paused the round.`}</p>

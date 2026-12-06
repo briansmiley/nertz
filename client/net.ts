@@ -19,7 +19,7 @@ import { MOTION } from './layout';
 import { useSyncExternalStore } from 'react';
 import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
-import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SET_UPS, SILENT_MS, STOCK_CARD_MS, type Backs, type ClientMsg, type ServerMsg, type SetUp } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
 import { perfMessage, perfOn, perfStatus } from './perf';
@@ -214,7 +214,7 @@ export function hello(room: string | null, name: string, token: string): ClientM
 /**
  * `rejoining`: connecting, to sit back down at the table it was at, after a reload (`resume`), until it is seated or
  * gives up. `updating`: reconnecting, and the line went down because the server stopped to be put up anew (it said so:
- * `CLOSE_UPDATE`).
+ * `CLOSE_UPDATE`), for as long as that plausibly takes (`UPDATE_MS`); after that, plain `reconnecting`.
  */
 export type Status = 'idle' | 'connecting' | 'rejoining' | 'online' | 'reconnecting' | 'updating';
 
@@ -262,6 +262,14 @@ let heard = 0;
 let watch: ReturnType<typeof setInterval> | undefined;
 /** How long a window that has just come back (online again, or to the front) gives the server to answer before it reconnects. */
 const PROBE_MS = 3_000;
+/**
+ * How long a window whose line the server closed for an update (`CLOSE_UPDATE`) says it is updating while it cannot get
+ * back: a deploy's machine swap takes about 20s (the server stops within `kill_timeout`, 15s, the new one is checked
+ * after 5s), so a server not back in 2 minutes is not coming back soon (a preview torn down, a deploy that failed).
+ */
+const UPDATE_MS = 120_000;
+/** When the server closed this session's line for an update, until the session is back at its table or ends: `UPDATE_MS`, and the reload on the way back (`renew`). */
+let updateAt: number | null = null;
 let memoryToken: string | undefined;
 
 function set(next: Partial<Omit<NetState, 'offline'>> = {}): void {
@@ -365,6 +373,21 @@ function setUpInUrl(): SetUp | undefined {
 }
 
 /**
+ * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`),
+ * which this window asks of the table it has just opened, where `testing` is on. The server builds it (server/room.ts
+ * `screen`); the seats sheet and the corner's slips the window opens itself (client/Table.tsx).
+ */
+export function screenInUrl(): ScreenAsked | undefined {
+  if (typeof location === 'undefined') return undefined;
+  const q = new URLSearchParams(location.search);
+  const screen = SCREENS.find((s) => s === q.get('screen'));
+  const count = (k: string): { n: number } | null => (Number.isInteger(Number(q.get(k) ?? '-')) ? { n: Number(q.get(k)) } : null);
+  const seated = count('seated');
+  const tray = count('tray');
+  return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }) };
+}
+
+/**
  * What survives a reload: from the window's first snapshot of a table until its session ends, sessionStorage says
  * where it sits and as whom, and the address names the table (a link to share). Written and cleared here alone. Only
  * `room` is the session's: anything else in the address (a set-up deal) stays as it was.
@@ -394,7 +417,7 @@ export function resume(): void {
   }
   const room = roomInUrl();
   if (room && seat?.room === room && typeof seat.name === 'string') open(room, seat.name, 'rejoining');
-  else peek(); // (the boot this page was served by, to know a later one by)
+  else peek(!room && !!screenInUrl()); // (the boot this page was served by, to know a later one by)
 }
 
 /** The one way out of a session but another taking its place (`open`): leaving, sent away, refused. Home at once. */
@@ -407,6 +430,7 @@ function stop(error: string | null): void {
 /** The session is over, its line and all it had of the table with it. What is on screen is left to whoever ends it: `stop` goes home, `open` keeps it until its own table is there. */
 function end(): void {
   clearTimeout(retry);
+  updateAt = null;
   clearInterval(watch);
   if (!session?.local) keep(null);
   session = null;
@@ -436,8 +460,11 @@ function booted(id: string): void {
   stale ||= id !== boot;
   renew();
 }
-/** A window at no table holds no socket: it opens one only to hear the server's boot, and closes it on the answer. (Offline it asks nothing.) */
-function peek(): void {
+/**
+ * A window at no table holds no socket: it opens one only to hear the server's boot, and closes it on the answer. (Offline it asks nothing.)
+ * `screen`: the page was loaded with a screen in the address (`?screen=`) and no table, and where `testing` is on a new table is opened into it at once.
+ */
+function peek(screen = false): void {
   if (session || typeof document === 'undefined' || !reach().server) return;
   const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
   ws.onmessage = (e) => {
@@ -445,6 +472,7 @@ function peek(): void {
     try {
       const msg = JSON.parse(String(e.data)) as ServerMsg;
       if (msg.t === 'welcome') booted(msg.boot);
+      if (msg.t === 'welcome' && screen && msg.testing) create('You');
     } catch {
       // not the server's: next time
     }
@@ -475,10 +503,16 @@ const social = (msg: SocialServerMsg): void => {
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
   state: (msg) => {
     attempts = 0;
-    const updated = state.status === 'updating';
+    // (Back from an update, however long it took: past `UPDATE_MS` it is no longer said, but the page is still renewed.)
+    const updated = updateAt !== null;
+    updateAt = null;
     if (session && !last) {
+      const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
       session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
       if (!session.local) keep({ room: session.room, name: session.name });
+      // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
+      const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
+      if (asked) post({ t: 'screen', ...asked });
     }
     sync = onSnapshot(sync, msg);
     last = sync.server;
@@ -547,7 +581,8 @@ function connect(carried?: Carried): void {
 /**
  * The line is down: the socket said it closed, or it has gone silent (`SILENT_MS`), which is all a window is told of a
  * line that died while it was off the network. Either way the socket is done with, and the window reconnects; its seat
- * is waiting for it. `update`: the server closed it to be put up anew, which the window says until it is back.
+ * is waiting for it. `update`: the server closed it to be put up anew, which the window says until it is back, or for
+ * `UPDATE_MS` (each failed reconnect drops here again, so it stops saying it then, give or take a retry).
  */
 function dropped(update = false): void {
   const old = socket;
@@ -557,7 +592,8 @@ function dropped(update = false): void {
   // as far as this window has dealt them (one that is down here stays down), and no further.
   sync = { ...sync, pending: [] };
   timed(null);
-  const status = update || state.status === 'updating' ? 'updating' : 'reconnecting';
+  if (update) updateAt ??= Date.now();
+  const status = updateAt !== null && Date.now() - updateAt < UPDATE_MS ? 'updating' : 'reconnecting';
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
   if (sync.server || !last) show({ status, error: last ? null : 'Cannot reach the game server. Still trying…' });
   else set({ status, error: null });
@@ -623,6 +659,7 @@ function carry(kept: Kept): void {
   if (!session || session.local) return;
   const paused = last?.paused?.by === 'player';
   clearTimeout(retry);
+  updateAt = null;
   socket?.close();
   socket = null;
   timed(null);

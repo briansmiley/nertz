@@ -248,6 +248,31 @@ describe('the connection', () => {
     expect(old.sent).toEqual([]);
     expect(last().sent.map((m) => m.t)).toEqual(['join', 'deck']);
   });
+
+  it('a page loaded with a screen in the address (`?screen=`) opens a new table into it where testing is on, and asks it once: not again on a reload', async () => {
+    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, addEventListener: () => {} });
+    const testingAt = (code: string) => ({ ...at(code), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code, testing: true }) });
+    const screens = () => last().sent.filter((m) => m.t === 'screen');
+    page.search = '?screen=sheet&seated=5';
+    await reload();
+    last().deliver({ t: 'welcome', boot: BOOT });
+    expect(sockets()).toBe(1); // testing off: it stays at home
+
+    await reload();
+    last().deliver({ t: 'welcome', boot: BOOT, testing: true });
+    expect(sockets()).toBe(3);
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
+    last().deliver(testingAt('ABCD'));
+    expect(screens()).toEqual([{ t: 'screen', screen: 'sheet', seated: 5 }]);
+    expect(address()).toBe('?screen=sheet&seated=5&room=ABCD');
+
+    await reload(); // sits back down at it
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD' });
+    last().deliver(testingAt('ABCD'));
+    expect(screens()).toEqual([]);
+  });
 });
 
 describe('a line that dies without a word', () => {
@@ -1155,5 +1180,30 @@ describe('a page put up anew while the window was open', () => {
     last().deliver(at('ABCD'));
     expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
     expect(page.reload).toHaveBeenCalledTimes(times);
+  });
+
+  it('says it is updating for two minutes at most when the server does not come back, and is loaded anew if it comes back later', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    welcome(last(), OLD);
+    last().closed(CLOSE_UPDATE);
+    const fail = async (ms: number) => {
+      for (let t = 0; t < ms; t += 5_000) {
+        await vi.advanceTimersByTimeAsync(5_000); // (a reconnect at least this often)
+        last().closed(); // (no server there: a preview torn down, a deploy that failed)
+      }
+    };
+    await fail(115_000);
+    expect(net.current().status).toBe('updating');
+    await fail(5_000);
+    expect(net.current()).toMatchObject({ status: 'reconnecting', room: { code: 'ABCD' }, error: null });
+    await fail(60_000);
+    expect(net.current().status).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(5_000);
+    welcome(last(), NEW);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
+    expect(page.reload).toHaveBeenCalledTimes(1);
   });
 });

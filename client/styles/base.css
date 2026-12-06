@@ -210,20 +210,30 @@ button {
   }
 }
 
-/* What the connection card offers while the line is down (App.tsx `PlayOffline`): ink on the card, not chalk on ink. */
+/* What the connection card offers while the line is down (App.tsx `PlayOffline`): the menu's globe and words, small and
+   bare (menu.css `.worded`), so it reads as a way out rather than the card's main act. */
 .banner.net .offer {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
   margin-left: 4px;
-  padding: 4px 12px 5px;
-  border-color: var(--ink);
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
   color: var(--ink);
-  font-size: 15px;
+  font: 600 14px/1.2 var(--ui);
+  white-space: nowrap;
+}
+
+.banner.net .offer img.art {
+  width: 1.5em;
+  height: 1.5em;
 }
 
 @media (hover: hover) {
   .banner.net .offer:hover {
-    background: var(--ink);
-    color: var(--card);
+    text-decoration: underline;
   }
 }
 

@@ -39,6 +39,18 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   up with Q♥ down to A♠ on the nertz pile, to build the longest work pile). It stays in the address when the table's code
   is added.
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
+- `?screen=<name>` in the address: the page opens a new table, with you as "You", straight into that screen (or, at
+  home, a name and **New Table** do), with bots seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
+  as a name may be. The screens:
+  - `sheet`: the score sheet after round 1; `later`: after round 3.
+  - `nertz`: a bot goes out a moment after play opens: the "got Nertz!" banner, and the end of the round played out on
+    the table, then the sheet.
+  - `paused`: a round in play, paused by you.
+  - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
+    finished piles in the tray already (none if not said).
+  - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
+  - `full`: the lobby with every seat taken.
+  - `feedback`, `settings`: a round in play with that slip of the menu open.
 
 Controls:
 
@@ -277,7 +289,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   On that sheet the line of anyone no longer at the table (stood up to watch, waiting for a seat again, or gone) is
   faint, its name slanted and its chip only the outline of the colour they played in.
 - **Standing someone up, sending someone away.** Whoever deals can do either to anyone else at any time, a round in
-  play included: pressing a name at the table (or the eye and the × beside it on the lobby and the score sheet). Standing
+  play included: pressing a name at the table (or the eye and the × beside it on the lobby and the score sheet), each asked once more first. Standing
   up gives the seat up to watch; sending away puts them out of the table altogether, and back by the same window they
   are someone new. Between rounds either happens at once, and so it does until play opens (their cards come off the
   table; in the "1, 2, 3", the count stops and the table waits for Start again, as for a bot taken off). In a round, it is the same for its cards whichever it is (and
@@ -775,10 +787,11 @@ is a few kilobytes and a busy table is a few messages a second.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
   table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, settings, chat; no card in
-  hand, no timer) and closes every socket saying why. The windows say "Updating the game…" and keep trying; the next
-  server brings the tables back with everyone away, and each window sits back down by its token, signed in or not, at
-  a round still paused: anyone in it unpauses. A table with a round on is also written every 30 seconds if it has
-  changed, so a crash costs at most that much of the round. A table nobody comes back to is forgotten as ever. A change
+  hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
+  then that the server cannot be reached) and keep trying; the next server brings the tables back with everyone away,
+  and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
+  table with a round on is also written every 30 seconds if it has changed, so a crash costs at most that much of the
+  round. A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
   that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the
