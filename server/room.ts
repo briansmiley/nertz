@@ -22,7 +22,7 @@ import type { RoundRecord } from './rounds';
 
 /**
  * Whether the aids for trying things out are on: set-up deals (`?deal=`) and a bot going out on demand (Shift+N). On in
- * local development (any NODE_ENV but production) and wherever `TESTING=1` is set (previews); off on staging and
+ * local development (any NODE_ENV but production) and wherever `TESTING=1` is set (previews and staging); off on
  * production. Read each time, so that a test can set it. Every window is told, in `RoomView.testing`.
  */
 export const testing = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
