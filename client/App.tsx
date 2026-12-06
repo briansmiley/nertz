@@ -21,7 +21,7 @@ import { Back, ICONS, Sure } from './Menu';
 import { openAction, press, type ActionId } from './actions';
 import { addBot, botBack, create, join, kick, nameBot, passHost, removeBot, roomInUrl, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
 import { clockText, Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
-import { Chair, Check, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
+import { Chair, Check, GlobeOff, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
 import { useSounds } from './sound';
 import { Spread } from './Spread';
 import { Table } from './Table';
@@ -118,6 +118,7 @@ function PlayOffline({ room }: { room: RoomView }) {
   if (!portable(room, useReach())) return null;
   return (
     <button type="button" className="offer" onClick={playOffline}>
+      <GlobeOff />
       Play offline
     </button>
   );
