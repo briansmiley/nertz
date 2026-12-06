@@ -365,10 +365,10 @@ function Unseat({ who }: { who: PlayerView }) {
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <button type="button" className="unseat" aria-label={`Remove ${who.name}`} data-tip={who.bot ? `Remove ${who.name}` : `Remove ${who.name} from the table`} onClick={() => (who.bot ? who.seat !== null && removeBot(who.seat) : setAsking(true))}>
+      <button type="button" className="unseat" aria-label={who.bot ? `Remove ${who.name}` : `Kick ${who.name}`} data-tip={who.bot ? `Remove ${who.name}` : `Kick ${who.name}`} onClick={() => (who.bot ? who.seat !== null && removeBot(who.seat) : setAsking(true))}>
         ×
       </button>
-      {asking && <Asked question={`Remove ${who.name}?`} label="Remove" icon={<Door />} yes={() => (setAsking(false), kick(who.id))} no={() => setAsking(false)} />}
+      {asking && <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (setAsking(false), kick(who.id))} no={() => setAsking(false)} />}
     </>
   );
 }

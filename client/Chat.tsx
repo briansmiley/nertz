@@ -242,14 +242,14 @@ export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
                   </button>
                 )}
                 {hosting && p.id !== room.me && (
-                  <button type="button" className="mic-at" aria-label={`Remove ${p.name}`} data-tip={`Remove ${p.name} from the table`} onClick={() => setSending(p)}>
+                  <button type="button" className="mic-at" aria-label={`Kick ${p.name}`} data-tip={`Kick ${p.name}`} onClick={() => setSending(p)}>
                     ×
                   </button>
                 )}
               </li>
             ))}
           </ul>
-          {sending && <Asked question={`Remove ${sending.name}?`} label="Remove" icon={<Door />} yes={() => (kick(sending.id), setSending(null))} no={() => setSending(null)} />}
+          {sending && <Asked question={`Kick ${sending.name}?`} label="Kick" icon={<Door />} yes={() => (kick(sending.id), setSending(null))} no={() => setSending(null)} />}
         </section>
       )}
 

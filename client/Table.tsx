@@ -515,13 +515,13 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
           <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
             <Chair />
           </button>
-          <button type="button" className="unseat" aria-label={`Send ${who.name} away`} data-tip={`Send ${who.name} away`} onClick={() => setAsking('away')}>
+          <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
             ×
           </button>
         </>
       )}
       {asking === 'up' && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
-      {asking === 'away' && <Asked question={`Remove ${who.name}?`} label="Remove" icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'away' && <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
     </span>
   );
 }
