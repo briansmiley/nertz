@@ -132,7 +132,7 @@ describe('Room', () => {
     expect(looks(open('nertz', { busy: true, seated: 5 }).room.game!)).toBe(looks(busy));
     vi.advanceTimersByTime(2000);
     expect(room.phase).toBe('results'); // a bot went out as without `busy`
-    expect(room.lastRound!.scores.every((s) => s.played > 0)).toBe(true);
+    expect(room.lastRound!.scores.map((s) => s.played > 0)).toEqual([true, true, true, true, true]); // everyone's hand is scored, as played
 
     const rounds = open('later', { seated: 3 }).view.rounds;
     expect(rounds).toHaveLength(3);

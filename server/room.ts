@@ -1505,11 +1505,15 @@ export class Room {
       this.go(by);
       this.hurry(); // "...NERTZ!"
     };
-    const playOut = (i: number) => {
-      open();
-      for (const p of this.table) p.acted = true; // (as though everyone had played: every hand is scored)
+    // The round just opened, as though well under way: everyone has played, and the clock has run.
+    const underWay = (i: number) => {
+      for (const p of this.table) p.acted = true; // (every hand is scored)
       if (this.state) this.state = setUpBusy(this.state, i);
       this.played = SCREEN_ROUND_MS[i % SCREEN_ROUND_MS.length]!; // (play opened just now: the clock reads this)
+    };
+    const playOut = (i: number) => {
+      open();
+      underWay(i);
       this.debugBotOut(by, i);
       this.hurry(); // the grace after the call
     };
@@ -1520,7 +1524,7 @@ export class Room {
       this.hurry(); // round 2 dealt: the window opens its seats sheet
     }
     if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings') open();
-    if (busy && screen !== 'finished' && this.state && isLive(this.state)) this.state = setUpBusy(this.state);
+    if (busy && screen !== 'finished' && this.state && isLive(this.state)) underWay(0);
     // (A moment after play opens, so that a window there sees the call come and the round end.)
     if (screen === 'nertz') this.later(NERTZ_SCREEN_MS, () => this.debugBotOut(by));
     if (screen === 'paused') this.pause(by, true);
