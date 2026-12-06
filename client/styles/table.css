@@ -373,6 +373,12 @@
   pointer-events: none;
 }
 
+/* Someone else's count is theirs like the rest of their hand: over everyone else's cards, the middle's and any of
+   theirs in the air (client/level.ts), and under your own hand (layout.ts OWN_Z) and the tray slid out over it. */
+.count.theirs {
+  z-index: 6390;
+}
+
 /* Your own line (your picture, name and total), in the place the layout keeps for it (client/layout.ts, `furnish`).
    It is written from the end of its place that the layout says, and never past it: where it must be cut short, your
    name gives way and your total stays whole. */

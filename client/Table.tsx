@@ -1007,10 +1007,10 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const placing = held?.k === 'card' && held.ace;
 
   /** How many cards a hand's nertz pile has, on the pile (`Seat.count`), kept inside the window. */
-  const count = (s: Seat) => {
+  const count = (s: Seat, theirs: boolean) => {
     const at = countBox(s.count, W, H, pad); // (as the layout kept clear of it)
     return (
-      <b className="count" style={{ left: at.x + at.w / 2, top: at.y + at.h / 2, '--d': `${s.count.d}px` } as CSSProperties}>
+      <b className={`count${theirs ? ' theirs' : ''}`} style={{ left: at.x + at.w / 2, top: at.y + at.h / 2, '--d': `${s.count.d}px` } as CSSProperties}>
         {s.nertzCount}
       </b>
     );
@@ -1067,7 +1067,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             {[o.nertz, ...o.workAt, o.stockPad, o.waste].map((r, i) => (
               <div key={i} className="slot" style={box(r)} />
             ))}
-            {!dealing && st && count(o)}
+            {!dealing && st && count(o, true)}
           </div>
         );
       })}
@@ -1095,7 +1095,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
           </div>
           <div className="slot" style={box(me.waste)} />
           {/* Your pile wears its count as everyone else's does. (None left: the call stands there instead.) */}
-          {!dealing && me.nertzCount > 0 && count(me)}
+          {!dealing && me.nertzCount > 0 && count(me, false)}
 
           {mineLine}
 

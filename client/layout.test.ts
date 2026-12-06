@@ -94,6 +94,8 @@ describe('table layout', () => {
           // (In a window narrower than the table is laid out for, your hand reaches the mute button's corner: a known limit.)
           const things = [...hands, me, trayOnScreen, chat, pill, ...(W >= 1280 ? [knobs] : [])];
           for (const [i, a] of things.entries()) for (const [j, b] of things.slice(i + 1).entries()) expect(overlap(a, b), `${at}: thing ${i} and thing ${i + 1 + j}`).toBe(false);
+          // Someone else's count lies under your hand (table.css): so it never meets it.
+          for (const o of L.opponents) expect(overlap(countBox(o.count, W, H), me), `${at}: seat ${o.seat}'s count`).toBe(false);
           for (const r of [...hands, me]) {
             expect(r.x, at).toBeGreaterThanOrEqual(0);
             expect(r.y, at).toBeGreaterThanOrEqual(0);
