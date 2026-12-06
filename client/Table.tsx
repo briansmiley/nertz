@@ -34,7 +34,7 @@ import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { Name } from './Host';
 import { calm, lookOf, seenLook, usePrefs } from './prefs';
-import { beaten, hush, sniped as snipeSound, stage as stageSound } from './sound';
+import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp } from '../shared/numbers';
 
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
@@ -757,6 +757,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const { others } = reach;
   /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace.) */
   const frozen = replaying || !isLive(game) || paused;
+  // The tray rustles as it slides out and back, whatever slid it; not as the end of the round shuts it.
+  useTraySound(trayOut, stage === 'live' && !frozen);
   // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
   useEffect(() => {
     if (stage !== 'live' || frozen) {

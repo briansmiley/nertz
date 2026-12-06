@@ -19,7 +19,7 @@ import type { Sorting } from './Finale';
 import { dealTimes, type Stage } from './layout';
 import { Pending, type Start, type Stop } from './pending';
 import { getPrefs, loudness, watchPrefs } from './prefs';
-import { graceTicking, soundCues, type Cue, type Frame, type Who } from './soundEvents';
+import { graceTicking, soundCues, trayCue, type Cue, type Frame, type Who } from './soundEvents';
 import { Voices, type Voice } from './voices';
 
 const FILES = import.meta.glob<string>('./sounds/*.mp3', { eager: true, query: '?url', import: 'default' });
@@ -372,6 +372,11 @@ export function king(who: Who = 'me'): void {
   tone(392, { gain: 0.07, dur: 0.28, delay: 0.015, partials: BELL, who });
 }
 
+/** The tray slid out (`out`) or back, in your own window: a rustle of cloth, on your own channel. */
+export function traySlide(out: boolean): void {
+  hit(out ? 'cloth-open' : 'cloth-close', { gain: 0.4 });
+}
+
 export function clearPile(who: Who = 'me'): void {
   hit('slide-1', { gain: 0.42, who });
 }
@@ -552,7 +557,19 @@ function play(cue: Cue): void {
       return uncount();
     case 'open':
       return opened();
+    case 'tray':
+      return traySlide(cue.out);
   }
+}
+
+/** The tray's rustle as it slides out or back (`trayCue`): `out` is Table.tsx's one switch for it. */
+export function useTraySound(out: boolean, live: boolean): void {
+  const was = useRef(out);
+  useEffect(() => {
+    const cue = trayCue(was.current, out, live);
+    was.current = out;
+    if (cue) play(cue);
+  }, [out, live]);
 }
 
 /** Sounds for whatever changes between one rendered room and the next, and the tick of the grace countdown. */
