@@ -657,8 +657,11 @@ export type Stamp = [Mover, number, number, number, number];
  * of a pile on a stage, and what it has let go of is drawn here from that very frame, where it lay. The clock only
  * says how far a card has got. `trayFrom` is when the finished piles were let go, on the same clock; `order[i]` is
  * when pile i is gathered (0 first): one player's cards at a time.
+ *
+ * Drawn in three layers, bottom to top: the first `loose` cards lie in the wash; the next `sorted` lie on their piles,
+ * over the wash wherever a pile reaches into it; and the rest are on their way out to their piles, over everything.
  */
-export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, order: readonly number[] = []): { cards: Stamp[]; landed: number[]; sorted: number } {
+export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, order: readonly number[] = []): { cards: Stamp[]; landed: number[]; loose: number; sorted: number } {
   const { w, h } = plan;
   const landed = plan.piles.map(() => 0);
   // The wash is simply one big mixed-up mess in the middle: the cards slide out of their piles to scattered places,
@@ -666,6 +669,7 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
   const rx = plan.rx * WASH_SPREAD.x;
   const ry = plan.ry * WASH_SPREAD.y;
   const wash: Stamp[] = [];
+  const going = new Set<Stamp>();
   const resting: Stamp[] = [];
   for (const mv of plan.movers) {
     const pile = plan.piles[mv.pile]!;
@@ -698,12 +702,30 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
       rot = lerp(rot, mv.tilt, q);
       size = lerp(size, plan.scale, q);
     }
-    wash.push([mv, x, y, rot, size]);
+    const s: Stamp = [mv, x, y, rot, size];
+    wash.push(s);
+    if (q > 0) going.add(s);
   }
-  // A card on its way out to its pile keeps its place in the heap: it slides out from under whatever lay on it, and
-  // never jumps to the top. The gathered piles are clear of the wash, and are drawn first, so it still lands on top
-  // of its own (cards land in the order they lie in the heap). The first `sorted` of them are the ones lying on their piles.
-  return { cards: [...resting, ...wash], landed, sorted: resting.length };
+  // A card on its way out to its pile keeps its place in the heap while anything in the wash still lies over it: it
+  // slides out from under whatever lay on it, and never jumps to the top. Once it is clear of that, or reaches over a
+  // pile (it can't be both under the wash and over the piles, which lie over the wash), it is drawn over everything,
+  // and so lands on top of its own pile. (Moving between the two layers it shows no change where it is clear.)
+  if (!going.size) return { cards: [...wash, ...resting], landed, loose: wash.length, sorted: resting.length };
+  const piled = resting.map((s) => boxOf(plan, s, 1));
+  const [lying, flying, over]: [Stamp[], Stamp[], Box[]] = [[], [], []];
+  for (let i = wash.length - 1; i >= 0; i--) {
+    const s = wash[i]!;
+    const box = boxOf(plan, s, 1);
+    if (going.has(s) && (!over.some((o) => meet(o, box)) || piled.some((p) => meet(p, box)))) {
+      flying.push(s);
+      continue;
+    }
+    lying.push(s);
+    over.push(box);
+  }
+  lying.reverse();
+  flying.reverse();
+  return { cards: [...lying, ...resting, ...flying], landed, loose: lying.length, sorted: resting.length };
 }
 
 /** Whether anything in frame `b` has moved since frame `a` (or come, or gone). */
@@ -846,11 +868,12 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
   const plan = useMemo(() => planFinale(L, game), [L, game]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sorted = useRef<HTMLCanvasElement>(null);
+  const flight = useRef<HTMLCanvasElement>(null);
   /**
-   * What the two canvases show and at what resolution the wash is drawn, kept from one stage to the next (`of` says
+   * What the three canvases show and at what resolution the wash is drawn, kept from one stage to the next (`of` says
    * what it holds for: the canvases' size, the cards' size and their backs), and whether this machine was found slow.
    */
-  const kept = useRef<{ of: string; scale: number; loose: Shown | null; lying: Shown | null; slow: boolean } | null>(null);
+  const kept = useRef<{ of: string; scale: number; loose: Shown | null; lying: Shown | null; going: Shown | null; slow: boolean } | null>(null);
   const began = useRef(0);
   /** When the table let go of the finished piles (ms on this clock): they spread out from then. */
   const trayFrom = useRef(Infinity);
@@ -869,9 +892,9 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
 
   // Before the browser paints: the commit that takes a pile's cards off the table is the one that draws them here.
   useLayoutEffect(() => {
-    const [el, under] = [canvas.current, sorted.current];
-    const [c, u] = [el?.getContext('2d'), under?.getContext('2d')];
-    if (!el || !under || !c || !u) return;
+    const [el, under, top] = [canvas.current, sorted.current, flight.current];
+    const [c, u, f] = [el?.getContext('2d'), under?.getContext('2d'), top?.getContext('2d')];
+    if (!el || !under || !top || !c || !u || !f) return;
     // As sharp as the cards it takes over from: a phone's screen is 3x.
     const full = Math.min(3, window.devicePixelRatio || 1);
     // Each player's back at each resolution in use: made when first wanted, and kept (going to 1x and back makes none anew).
@@ -900,15 +923,18 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
     // does a new stage, as long as the canvases and the cards' pictures are what they were.
     const of = [plan.area.x, plan.area.y, plan.area.w, plan.area.h, plan.w, plan.h, plan.scale, full, arrived, chosen].join();
     if (kept.current?.of !== of) {
-      kept.current = { of, scale: full, loose: null, lying: null, slow: kept.current?.slow ?? false };
+      kept.current = { of, scale: full, loose: null, lying: null, going: null, slow: kept.current?.slow ?? false };
       sized(el, full);
       sized(under, full);
+      sized(top, full);
     }
     const show = kept.current;
     const setup = (k: number) => {
       show.scale = k;
       sized(el, k);
+      sized(top, k);
       show.loose = null;
+      show.going = null;
     };
     began.current ||= performance.now();
     if (onCanvas(stage, 'tray')) trayFrom.current = Math.min(trayFrom.current, performance.now() - began.current);
@@ -937,16 +963,18 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
         show.slow ||= late >= 5;
       }
       last = now;
-      const { cards, landed: counts, sorted: lie } = frameAt(plan, stage, t, trayFrom.current, turn);
-      const [piled, washed] = [cards.slice(0, lie), cards.slice(lie)];
-      if (!show.loose || moved(show.loose.cards, washed)) movedAt = now;
+      const { cards, landed: counts, loose, sorted: lie } = frameAt(plan, stage, t, trayFrom.current, turn);
+      const [washed, piled, going] = [cards.slice(0, loose), cards.slice(loose, loose + lie), cards.slice(loose + lie)];
+      if (!show.loose || !show.going || moved(show.loose.cards, washed) || moved(show.going.cards, going)) movedAt = now;
       const k = show.slow && t < end && now - movedAt < SHARPEN_MS ? 1 : full;
       if (k !== show.scale) setup(k);
-      // The sorted piles lie under the wash, on a canvas of their own that is never less than sharp: a card landing
-      // there is one card drawn on it, and nothing a card flies over has to be drawn again for it.
-      const below = paint(u, plan, sprites(full), full, show.lying, piled);
-      const above = paint(c, plan, sprites(show.scale), show.scale, show.loose, washed);
-      [show.lying, show.loose, drew] = [below.shown, above.shown, below.drew || above.drew];
+      // The sorted piles lie between the wash and the cards on their way out of it, on a canvas of their own that is
+      // never less than sharp: a card landing there is one card drawn on it, and nothing a card flies over has to be
+      // drawn again for it. The wash and the cards in flight are what move: drawn at 1x while they do, on a slow machine.
+      const below = paint(c, plan, sprites(show.scale), show.scale, show.loose, washed);
+      const mid = paint(u, plan, sprites(full), full, show.lying, piled);
+      const above = paint(f, plan, sprites(show.scale), show.scale, show.going, going);
+      [show.loose, show.lying, show.going, drew] = [below.shown, mid.shown, above.shown, below.drew || mid.drew || above.drew];
       if (counts.join() !== shown) {
         shown = counts.join();
         setLanded(counts);
@@ -972,9 +1000,11 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
           ))}
         </div>
       ))}
-      {/* Two canvases, one over the other: the piles as they are sorted, and over them the wash and the cards on their way out of it. */}
-      <canvas ref={sorted} className="wash sorted" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
+      {/* Three canvases, one over the other: the wash, the piles as they are sorted (over the wash where one reaches into
+          it), and the cards on their way out of the wash to them. */}
       <canvas ref={canvas} className="wash" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
+      <canvas ref={sorted} className="wash sorted" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
+      <canvas ref={flight} className="wash" style={{ left: plan.area.x, top: plan.area.y, width: plan.area.w, height: plan.area.h }} />
       {plan.piles.map((p, i) => {
         const line = scores.find((s) => s.seat === p.seat);
         if (!line) return null; // a hand nobody touched is not scored: no label on its (empty) pile
