@@ -529,7 +529,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const stageWas = useRef(stage);
   useEffect(() => {
     // The riffle of the wash and each player's cards arriving, on the canvas's schedule; the flourish of the score sheet.
-    stageSound(stageWas.current, stage, sortings(game, room.lastRound?.scores ?? [], clears));
+    stageSound(stageWas.current, stage, sortings(game, room.rounds.at(-1)?.scores ?? [], clears));
     stageWas.current = stage;
   }, [stage]);
   useEffect(() => hush, []); // (a table left mid-wash, back to the lobby or sent away, takes its sound with it)
@@ -788,7 +788,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const chosen = lookOf(prefs);
   const myLook: Look = chosen.backs.k === 'lot' ? { ...chosen, backs: info(you)?.look.backs ?? chosen.backs } : chosen;
   /** This seat's line of the round just scored. The finished table goes by it: whoever played the round may have left since. */
-  const line = (seat: number) => (results ? room.lastRound?.scores.find((s) => s.seat === seat) : undefined);
+  const lastRound = room.rounds.at(-1);
+  const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
   /**
    * Whose faces and backs the cards from `seat` have: yours, if it is yours; the player's who sits there, as they have them now; but on the
    * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
@@ -1249,7 +1250,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         />
       )}
 
-      {finale && room.lastRound && <Finale L={L} game={game} scores={room.lastRound.scores} name={(seat) => line(seat)?.name ?? name(seat)} stage={stage} looks={dress} />}
+      {finale && lastRound && <Finale L={L} game={game} scores={lastRound.scores} name={(seat) => line(seat)?.name ?? name(seat)} stage={stage} looks={dress} />}
       {/* A button of its own (a tap meant for a card must not throw the end of the round away), in the bar on a phone. */}
       {playingOut && (
         // Level with the menu's button, on every screen (so clear of what the screen keeps at its bottom, as that is). On

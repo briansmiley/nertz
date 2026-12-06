@@ -35,6 +35,6 @@ export const unrevealed = (stage: Stage, round: number): number | null => (revea
 export function handsAt(stage: Stage, room: RoomView): number[] {
   const seats = room.game?.players.map((g) => g.seat) ?? [];
   if (stage !== 'sheet') return seats;
-  const played = (seat: number) => room.lastRound?.scores.find((s) => s.seat === seat)?.id;
+  const played = (seat: number) => room.rounds.at(-1)?.scores.find((s) => s.seat === seat)?.id;
   return seats.filter((seat) => room.players.some((p) => p.seat === seat && p.id === played(seat)));
 }

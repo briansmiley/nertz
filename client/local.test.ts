@@ -150,7 +150,7 @@ describe('a local line', () => {
     };
     await playRound();
     expect(w.room()).toMatchObject({ phase: 'results', round: 1 });
-    expect(w.room()!.lastRound!.scores).toHaveLength(3); // the bots': you touched nothing, so yours is not scored
+    expect(w.room()!.rounds.at(-1)!.scores).toHaveLength(3); // the bots': you touched nothing, so yours is not scored
     await playRound();
     expect(w.room()).toMatchObject({ phase: 'results', round: 2 });
 
@@ -247,7 +247,7 @@ describe('a table carried to a local line', () => {
     const was = ada.room;
     const kept = wire(room.carried(ada)!);
     const w = await sat({ kept, paused: false });
-    expect(w.room()).toMatchObject({ phase: 'results', round: 1, paused: null, lastRound: was.lastRound });
+    expect(w.room()).toMatchObject({ phase: 'results', round: 1, paused: null, rounds: was.rounds });
     w.say({ t: 'start' });
     await vi.advanceTimersByTimeAsync(0);
     expect(w.room()).toMatchObject({ phase: 'playing', round: 2 });

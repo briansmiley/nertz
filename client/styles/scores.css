@@ -396,6 +396,13 @@
   flex: none;
 }
 
+/* The score sheet stands from a fixed top, not centred: stepping through the rounds (‹ ›) changes its height, and
+   centred, the heading and its arrows would move with it under your finger. */
+.solo.over:has(> .pad.results) {
+  place-items: start center;
+  padding-top: max(1.5rem, 8vh);
+}
+
 /* A phone, on its side or upright: the round, then Next round (or who deals it) and the tools, in one band at the head of the sheet,
    as on the lobby's sheet, so none of them is under the fold; the sheet a little tighter, so more of it is above it. */
 @media (orientation: landscape) and (max-height: 499px), (orientation: portrait) and (max-width: 639px) {
@@ -521,4 +528,28 @@
   letter-spacing: 0.04em;
   opacity: 0.6;
   white-space: nowrap;
+}
+
+/* Back and forward through the sitting's rounds, either side of the heading: the bare glyphs, in its ink; at an end, faint and inert.
+   Each is a finger's width to press (more than the glyph, taken back by its margins, so the heading's line stays as it was). */
+.pad.results h2 .step {
+  margin: -0.3em -0.15em;
+  padding: 0.3em 0.45em;
+  border: 0;
+  background: none;
+  font-size: 1.2em;
+  line-height: 1;
+  color: inherit;
+  opacity: 0.7;
+}
+
+.pad.results h2 .step:disabled {
+  opacity: 0.18;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .pad.results h2 .step:not(:disabled):hover {
+    opacity: 1;
+  }
 }

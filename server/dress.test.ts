@@ -80,7 +80,7 @@ describe('a back by lot', () => {
     vi.advanceTimersByTime(DEAL_MS);
     callNertz(room, a, [b]);
     expect(shown(1).look.backs).toEqual(drawn); // kept to the end of the round, and on its finished table
-    expect(conns[0]!.room.lastRound!.scores.find((l) => l.seat === 1)!.look!.backs).toEqual(drawn);
+    expect(conns[0]!.room.rounds.at(-1)!.scores.find((l) => l.seat === 1)!.look!.backs).toEqual(drawn);
     send(room, a, { t: 'reset' });
     expect(shown(1).look.backs).toEqual(lot('Plants'));
     send(room, a, { t: 'start' });
