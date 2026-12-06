@@ -127,7 +127,8 @@ What you see around a round:
   The **tray** runs off the right edge of the window beside your hand: finished piles are pushed half
   off-screen there, the near side of every King peeking out from under the next. While you carry a finished pile it
   lights up and slides well out over your hand, a card taller, the piles in it spreading over the room; let go
-  anywhere from just short of it to the edge of the screen, and it slides back.
+  anywhere from just short of it to the edge of the screen, and it slides back. A tap or a click on it during a round
+  slides it out the same way, to see what is in it; the next tap, on it or anywhere, slides it back.
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
 - **The grace window**: a small countdown ring in the top right, for everyone, while cards that were in hand at the call may
   still land, with "Put it down!" or the name of whoever is being waited for. Nobody is ever seated in that corner. If

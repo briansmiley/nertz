@@ -549,7 +549,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const [held, setHeld] = useState<Held | null>(null);
   /** A finished pile in hand: the tray slides out to meet it. */
   const carrying = held?.k === 'pile';
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, carrying), [W, H, game, you, stage, peek, pad, sitting, fit, hands, carrying]);
+  /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
+  const [looking, setLooking] = useState(false);
+  /** The one switch for the slid-out tray, whatever slides it out. */
+  const trayOut = carrying || looking;
+  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
   useLayoutEffect(() => setBoard(board), [board]);
@@ -749,7 +753,10 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const frozen = replaying || !isLive(game) || paused;
   // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
   useEffect(() => {
-    if (stage !== 'live' || frozen) setPeek(null);
+    if (stage !== 'live' || frozen) {
+      setPeek(null);
+      setLooking(false);
+    }
   }, [stage, frozen]);
   /** Clear-first: with a finished pile of yours waiting, anything but carrying it to the tray is answered with a shake, and the pile then says what it wants (clearFirst.tsx). */
   const must = useClearFirst(room);
@@ -815,7 +822,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
 
   /** Your setting for moving a card without dragging it: tap (or click) it, then where it goes. */
   const tapToMove = prefs.tapToMove;
-  const scene: Scene = { game, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, plays: playable };
+  const scene: Scene = { game, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking, plays: playable };
 
   /** A click on the stock, or Space: one draw (or the waste turned back over). Its group comes in one step and is dealt out here, on the round's clock (net.ts). */
   const dealGroup = useCallback(() => send({ k: 'draw' }), []);
@@ -857,6 +864,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       else if (fx.k === 'tried') post({ t: 'tried', card: fx.card, seen: fx.seen });
       else if (fx.k === 'deal') dealGroup();
       else if (fx.k === 'nag') nag();
+      else if (fx.k === 'look') setLooking(fx.out);
       else {
         // On a touch screen a tap on one of your work piles fans it out in full, and another tap (anywhere) closes it.
         const i = columnAt(fx.x, fx.y);
@@ -1037,7 +1045,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
           </div>
         );
       })}
-      <div className={`tray${carrying ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={box(carrying ? L.trayOpen : L.tray)} />
+      <div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={box(trayOut ? L.trayOpen : L.tray)} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);

@@ -151,7 +151,7 @@ export interface Layout {
   slotHit: (Rect | null)[];
   /** The side area for completed piles, beside your hand. It runs off the right edge of the window: half of it is beyond the edge. */
   tray: Rect;
-  /** The tray slid out to meet a finished pile in hand: two cards further in over your hand and a card taller, over whatever is there. */
+  /** The tray slid out (to meet a finished pile in hand, or to be looked at): two cards further in over your hand and a card taller, over whatever is there. */
   trayOpen: Rect;
   /** Where a finished pile may be let go to land in the tray: the slid-out tray and a little short of it, and all the way past the edge. */
   trayHit: Rect;
@@ -620,7 +620,7 @@ const TRAY_SCATTER = [
   { across: 0.1, up: 0.12, rot: 1 },
   { across: 0.65, up: 0.07, rot: -2 },
 ];
-/** Slid out for a finished pile in hand, the tray comes `in` card widths further in and rises `up` of a card's height. */
+/** Slid out (for a finished pile in hand, or to be looked at), the tray comes `in` card widths further in and rises `up` of a card's height. */
 const TRAY_OUT = { in: 2, up: 1 };
 /** Over your hand while it is out, the tray and its piles (OWN_Z and above), under anything in the air. */
 const TRAY_OUT_Z = 8000;
@@ -1000,7 +1000,7 @@ const OPP_SIZE = [0, 0.062, 0.056, 0.046, 0.04, 0.035];
  * left and right edges for your neighbours. The felt is as large as fits
  * between all the hands.
  */
-export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: PlayerState[] = game.players, carrying = false): Layout {
+export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: PlayerState[] = game.players, trayOut = false): Layout {
   const H = fullH - keep.b; // the strip at the bottom that the screen keeps is simply not used
   const cards: Placed[] = [];
   const n = game.players.length; // (the felt and its cards are sized for those in the round)
@@ -1163,17 +1163,17 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
   const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : at.feedback ? at.feedback.y - 8 : H - 10) - trayTop };
-  // While a finished pile is in hand (`carrying`) the tray slides out to meet it, over your hand and up a card, and
-  // the piles already in it spread over the room it gains; let go, it slides back.
+  // Slid out (`trayOut`: a finished pile is in hand, or the tray was tapped to look at it) the tray comes out over your
+  // hand and up a card, and the piles already in it spread over the room it gains; then it slides back.
   const outIn = Math.min(trayIn + tw * TRAY_OUT.in, W * 0.45);
   const outTop = Math.max(4, tray.y - th * TRAY_OUT.up);
   const trayOpen: Rect = { x: W - outIn, y: outTop, w: outIn + trayIn, h: tray.y + tray.h - outTop };
   // Dropping a finished pile is not a precision job: anywhere from a little short of the slid-out tray to past the edge of
   // the screen. (Upright, not below it: the stock and the waste are there.)
   const trayHit: Rect = { x: trayOpen.x - fw * 0.4, y: trayOpen.y - fh * 0.3, w: fw * 0.4 + trayOpen.w + W, h: trayOpen.h + fh * 0.3 + (tall && mine ? 0 : H) };
-  const inTray = carrying ? trayOpen : tray;
+  const inTray = trayOut ? trayOpen : tray;
   const trays = game.tray.length;
-  const trayStep = trays > 1 ? Math.min(th * (carrying ? 0.6 : 0.36), (inTray.h - 2 * pad - th) / (trays - 1)) : 0;
+  const trayStep = trays > 1 ? Math.min(th * (trayOut ? 0.6 : 0.36), (inTray.h - 2 * pad - th) / (trays - 1)) : 0;
   // (Slid out, the piles lie scattered across the room instead, each still showing what it does at rest.)
   const trayRoom = outIn - pad - tw * TRAY_SHOW;
   // End of round: the tray piles walk out to a row across the middle of the table.
@@ -1302,7 +1302,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   if (!onCanvas(stage, 'tray')) {
     game.tray.forEach((pile, k) => {
       const sc = TRAY_SCATTER[k % TRAY_SCATTER.length]!;
-      const home: Rect = carrying
+      const home: Rect = trayOut
         ? { x: inTray.x + pad + sc.across * trayRoom, y: inTray.y + pad + k * trayStep - Math.min(sc.up * th, k * trayStep), w: tw, h: th }
         : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: inTray.y + pad + k * trayStep, w: tw, h: th };
       // A finished pile is turned face-down as it is put aside: it is out of the game, and solid like any other card.
@@ -1310,9 +1310,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       // at the end of the round it is a stack you can see the size of: each card a little off the last.
       const r = stage === 'out' ? out[k]! : home;
       pile.forEach((card, j) => {
-        const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: carrying ? sc.rot : 0 };
+        const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: trayOut ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (stage === 'out' ? 20100 : carrying ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (stage === 'out' ? 20100 : trayOut ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
     });
   }

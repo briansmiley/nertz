@@ -636,6 +636,61 @@ describe('a finished pile of yours', () => {
   });
 });
 
+describe('looking in the tray', () => {
+  /** A point on the tray where it rests, on screen. */
+  const onTray = (t: Seated): Pt => ({ x: t.L.tray.x + 3, y: t.L.tray.y + t.L.tray.h / 2 });
+  const out = { k: 'look', out: true };
+  const back = { k: 'look', out: false };
+  /** As `game`, with two piles in the tray. */
+  const played = (): GameState => table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, {}], { tray: [pile('S13', 1), pile('H13', 1)] });
+
+  it('a tap on the tray slides it out, the piles in it spread over it; a tap on it again slides it back, and takes up nothing it hides', () => {
+    const t = seatAt(played(), phone);
+    const rest = t.L.cards.filter((c) => c.pile === 'tray').map((c) => c.y);
+    const looks = () => t.did.filter((e) => e.k === 'look');
+    t.tap(onTray(t));
+    expect(looks()).toEqual([out]);
+    expect(t.L.cards.filter((c) => c.pile === 'tray').map((c) => c.y)).not.toEqual(rest);
+    // Upright, your last work pile is under it as it lies slid out.
+    const hidden = t.L.cards.find((c) => c.mine && c.face === 'up' && inside(t.L.trayOpen, t.at(c.card.id).x, t.at(c.card.id).y))!.card.id;
+    t.tap(t.at(hidden));
+    expect(looks()).toEqual([out, back]);
+    expect(t.hand).toBeNull();
+    expect(t.sent).toEqual([]);
+    expect(t.L.cards.filter((c) => c.pile === 'tray').map((c) => c.y)).toEqual(rest);
+  });
+
+  it('a click does it too; a press anywhere else slides it back and goes on to do what it does', () => {
+    const t = seatAt(played());
+    t.tap(onTray(t));
+    t.tap(t.at('0:H4'));
+    expect(t.did).toEqual([out, back]);
+    expect(t.sent).toEqual([hold('0:H4')]);
+  });
+
+  it('only while the round is played', () => {
+    for (const scene of [{ frozen: true }, { live: false }]) {
+      const t = seatAt(played(), { scene });
+      t.tap(onTray(t));
+      expect(t.did).toEqual([]);
+    }
+  });
+
+  it('a card taken up or carried off beside it does not slide it out, nor does a finished pile put in it', () => {
+    const t = seatAt(game(), phone);
+    const near = t.L.cards.filter((c) => c.mine && c.face === 'up').sort((a, b) => b.x - a.x)[0]!.card.id;
+    t.tap(t.at(near));
+    t.tap(t.at(near));
+    t.drag(t.at(near), onTray(t));
+    expect(t.did.filter((e) => e.k === 'look')).toEqual([]);
+
+    const f = seatAt(finished());
+    f.drag(f.slot(0), onTray(f));
+    expect(f.sent).toEqual([{ k: 'clear', slot: 0 }]);
+    expect(f.did).toEqual([]);
+  });
+});
+
 describe('telling the others where the card is', () => {
   const at = (id: string): DragAt => ({ id, w: 0, h: [0, 0], p: [0, 0] });
 
