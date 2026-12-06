@@ -19,7 +19,7 @@ import { MOTION } from './layout';
 import { useSyncExternalStore } from 'react';
 import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
-import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SET_UPS, SILENT_MS, STOCK_CARD_MS, type Backs, type ClientMsg, type ServerMsg, type SetUp } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
 import { perfMessage, perfOn, perfStatus } from './perf';
@@ -365,6 +365,21 @@ function setUpInUrl(): SetUp | undefined {
 }
 
 /**
+ * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`),
+ * which this window asks of the table it has just opened, where `testing` is on. The server builds it (server/room.ts
+ * `screen`); the seats sheet and the corner's slips the window opens itself (client/Table.tsx).
+ */
+export function screenInUrl(): ScreenAsked | undefined {
+  if (typeof location === 'undefined') return undefined;
+  const q = new URLSearchParams(location.search);
+  const screen = SCREENS.find((s) => s === q.get('screen'));
+  const count = (k: string): { n: number } | null => (Number.isInteger(Number(q.get(k) ?? '-')) ? { n: Number(q.get(k)) } : null);
+  const seated = count('seated');
+  const tray = count('tray');
+  return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }) };
+}
+
+/**
  * What survives a reload: from the window's first snapshot of a table until its session ends, sessionStorage says
  * where it sits and as whom, and the address names the table (a link to share). Written and cleared here alone. Only
  * `room` is the session's: anything else in the address (a set-up deal) stays as it was.
@@ -394,7 +409,7 @@ export function resume(): void {
   }
   const room = roomInUrl();
   if (room && seat?.room === room && typeof seat.name === 'string') open(room, seat.name, 'rejoining');
-  else peek(); // (the boot this page was served by, to know a later one by)
+  else peek(!room && !!screenInUrl()); // (the boot this page was served by, to know a later one by)
 }
 
 /** The one way out of a session but another taking its place (`open`): leaving, sent away, refused. Home at once. */
@@ -436,8 +451,11 @@ function booted(id: string): void {
   stale ||= id !== boot;
   renew();
 }
-/** A window at no table holds no socket: it opens one only to hear the server's boot, and closes it on the answer. (Offline it asks nothing.) */
-function peek(): void {
+/**
+ * A window at no table holds no socket: it opens one only to hear the server's boot, and closes it on the answer. (Offline it asks nothing.)
+ * `screen`: the page was loaded with a screen in the address (`?screen=`) and no table, and where `testing` is on a new table is opened into it at once.
+ */
+function peek(screen = false): void {
   if (session || typeof document === 'undefined' || !reach().server) return;
   const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
   ws.onmessage = (e) => {
@@ -445,6 +463,7 @@ function peek(): void {
     try {
       const msg = JSON.parse(String(e.data)) as ServerMsg;
       if (msg.t === 'welcome') booted(msg.boot);
+      if (msg.t === 'welcome' && screen && msg.testing) create('You');
     } catch {
       // not the server's: next time
     }
@@ -477,8 +496,12 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     attempts = 0;
     const updated = state.status === 'updating';
     if (session && !last) {
+      const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
       session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
       if (!session.local) keep({ room: session.room, name: session.name });
+      // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
+      const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
+      if (asked) post({ t: 'screen', ...asked });
     }
     sync = onSnapshot(sync, msg);
     last = sync.server;

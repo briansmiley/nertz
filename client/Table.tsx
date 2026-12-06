@@ -26,7 +26,8 @@ import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { Dots } from './Dots';
-import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, sit, testing, useNet, useReach } from './net';
+import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, screenInUrl, sit, testing, useNet, useReach } from './net';
+import { openCorner } from './Menu';
 import { Clock } from './Settings';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
@@ -497,7 +498,12 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
  */
 export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode; seats: (close: () => void) => ReactNode }) {
   const game = room.game!;
-  const [seating, setSeating] = useState(false);
+  // A table opened into a screen (`?screen=`, where `testing` is on): the seats sheet, or a slip of the corner's, open as it comes.
+  const [seating, setSeating] = useState(() => testing(room) && screenInUrl()?.screen === 'seats');
+  useEffect(() => {
+    const screen = testing(room) ? screenInUrl()?.screen : undefined;
+    if (screen === 'feedback' || screen === 'settings') openCorner(screen === 'feedback' ? 'feedback' : 'menu');
+  }, []);
   const unseat = useCallback(() => setSeating(false), []);
   const unplayed = beforeStart(game);
   const dealer = room.players.find((p) => p.id === room.me)?.isHost === true;
