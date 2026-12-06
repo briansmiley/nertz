@@ -546,6 +546,8 @@ describe('table layout', () => {
             const w = c.s * CARD_W;
             expect(w).toBeGreaterThanOrEqual(slotsOf(L)[0]!.w - 1e-9); // never smaller than in the middle
             expect(inside(L.tray, c.x + 1, c.y + 1)).toBe(true);
+            expect(Math.min(c.x - L.tray.x, c.y - L.tray.y)).toBeGreaterThanOrEqual(L.trayPad - 1e-9); // in from its edge: its rail (table.css), then clear felt
+            expect(L.trayPad - L.trayRail).toBeGreaterThanOrEqual(6 - 1e-9);
             expect(W - c.x).toBeGreaterThan(w * 0.5); // more than half of the King is on the table...
             expect(c.x + w).toBeGreaterThan(W); // ...and the rest of it is over the edge
             expect(c.y + w * (CARD_H / CARD_W)).toBeLessThanOrEqual(L.tray.y + L.tray.h + 0.01);
@@ -576,11 +578,44 @@ describe('table layout', () => {
         for (const c of spread) {
           const w = c.s * CARD_W;
           expect(inside(out.trayOpen, c.x + 1, c.y + 1)).toBe(true);
+          expect(Math.min(c.x - out.trayOpen.x, c.y - out.trayOpen.y)).toBeGreaterThanOrEqual(out.trayPad - 1e-9);
           expect(W - c.x).toBeGreaterThan(w * 0.5);
           expect(c.y + w * (CARD_H / CARD_W)).toBeLessThanOrEqual(out.trayOpen.y + out.trayOpen.h + 0.01);
         }
         const rest = L.cards.filter((c) => c.pile === 'tray' && 'rank' in c.card && c.card.rank === 13);
         expect(spread.at(-1)!.y - spread[0]!.y).toBeGreaterThan(rest.at(-1)!.y - rest[0]!.y);
+      }
+    }
+  });
+
+  it('slid out, every tilted pile lies clear of the rail and wholly in the window (SMI-435)', () => {
+    const full = played(inPlay(seats(6), lcg(6)));
+    for (const [W, H] of [[1280, 800], [852, 393], [393, 852], [734, 337]] as [number, number][]) {
+      for (const piles of [1, 3, 6]) {
+        const L = computeLayout(W, H, { ...full, tray: full.tray.slice(0, piles) }, 0, 'live', null, undefined, [], undefined, full.players, true);
+        const at = `${W}x${H}, ${piles} piles`;
+        expect(L.trayPad - L.trayRail, at).toBeGreaterThanOrEqual(6 - 1e-9);
+        const kings = L.cards.filter((c) => c.pile === 'tray' && 'rank' in c.card && c.card.rank === 13);
+        expect(kings, at).toHaveLength(piles);
+        const xs: number[] = [];
+        for (const c of kings) {
+          // The card turns about its middle (cards.css: .flip); its four corners, turned.
+          const w = c.s * CARD_W;
+          const h = c.s * CARD_H;
+          const a = (c.rot * Math.PI) / 180;
+          const mid = { x: c.x + w / 2, y: c.y + h / 2 };
+          for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+            const px = mid.x + (dx * w * Math.cos(a)) / 2 - (dy * h * Math.sin(a)) / 2;
+            const py = mid.y + (dx * w * Math.sin(a)) / 2 + (dy * h * Math.cos(a)) / 2;
+            expect(px, at).toBeGreaterThanOrEqual(L.trayOpen.x + L.trayPad - 1e-6);
+            expect(py, at).toBeGreaterThanOrEqual(L.trayOpen.y + L.trayPad - 1e-6);
+            expect(py, at).toBeLessThanOrEqual(L.trayOpen.y + L.trayOpen.h - L.trayPad + 1e-6);
+            expect(px, at).toBeLessThanOrEqual(W + 1e-6);
+          }
+          xs.push(c.x);
+        }
+        // Still a scatter, not a column.
+        if (piles >= 3) expect(Math.max(...xs) - Math.min(...xs), at).toBeGreaterThan(kings[0]!.s * CARD_W * 0.3);
       }
     }
   });
