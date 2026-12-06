@@ -5,6 +5,7 @@
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
 // the way to it, likewise, and at the far end leaving the table.
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { RoomView } from '../shared/types';
 import { answer, press, useAsked, type ActionId, type TableAction } from './actions';
 import { Again, Bug, Chair, Chart, Door, Flag, Globe, GlobeOff, PauseIcon, Play, Redeal, Speaker } from './icons';
@@ -110,28 +111,35 @@ export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone
 /** The question an action that cannot be undone asks (actions.ts `press`), over everything; Esc or a tap beside it is no. */
 export function Sure({ room }: { room: RoomView }) {
   const a = useAsked(room);
-  useEffect(() => {
-    if (!a) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') answer(false, room);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [a, room]);
   if (!a?.sure) return null;
   const Icon = ICONS[a.id];
-  return (
-    <div className="asked" onClick={(e) => e.target === e.currentTarget && answer(false, room)}>
-      <div className="paper-card" role="alertdialog" aria-label={`${a.label}: are you sure?`}>
-        <h2>Are you sure?</h2>
-        <button type="button" className="go" onClick={() => answer(true, room)}>
-          <Icon />
-          {a.label}
+  return <Asked label={a.label} icon={<Icon />} yes={() => answer(true, room)} no={() => answer(false, room)} />;
+}
+
+/**
+ * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says: Esc or a tap
+ * beside it is no. Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
+ * press or a key on it reaches nothing under it (Space there is not a draw, nor Esc the slip's).
+ */
+export function Asked({ question, label, icon, yes, no }: { question?: string; label: string; icon: ReactNode; yes: () => void; no: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && no();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [no]);
+  return createPortal(
+    <div className="asked" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && no())} onClick={(e) => (e.stopPropagation(), e.target === e.currentTarget && no())}>
+      <div className="paper-card" role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
+        <h2>{question ?? 'Are you sure?'}</h2>
+        <button type="button" className="go" onClick={yes}>
+          {icon}
+          {label}
         </button>
-        <button type="button" className="quiet" autoFocus onClick={() => answer(false, room)}>
+        <button type="button" className="quiet" autoFocus onClick={no}>
           Cancel
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
