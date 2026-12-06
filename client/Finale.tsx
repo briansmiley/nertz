@@ -119,8 +119,10 @@ const RIM = 5;
 /** How far the solid block behind a pile and its label reaches beyond the two. */
 const BLOCK_PAD = 4;
 const GAP = 6;
-/** How far beyond a card's half-height the strip along the middle of the felt reaches that the sorted piles and their labels keep clear of (`Plan.heap`). */
-const CORE_RY = 5;
+/** The least the wash spreads up and down from the middle of the felt, as a share of a card's height: the sorted piles and their labels leave it that (`Plan.heap`). */
+const CORE_RY = 0.2;
+/** How far from its centre a card of the wash reaches, turned any way (and a little to spare). */
+const turned = (w: number, h: number): number => Math.hypot(w, h) / 2 + 2;
 /** A sorted pile leans as it grows, so its thickness shows: up by at most this share of its height, and 0.4 of that to the left. */
 const LEAN = 0.16;
 const LEAN_X = 0.4;
@@ -301,10 +303,27 @@ export function planFinale(L: Layout, game: GameState): Plan {
   return { ...table, sortAt: sortAt(game.tray.length, L.shape !== 'wide'), movers: shuffled };
 }
 
-/** The wash keeps to the felt: an oval well inside its edge, clear of the rounded corners. */
-function washOnFelt(L: Layout, n: number, w: number, h: number): Pick<Plan, 'cx' | 'cy' | 'rx' | 'ry'> {
-  const [rx, ry] = [feltHw(n) * L.felt.u, L.felt.u];
-  return { cx: L.felt.cx, cy: L.felt.cy, rx: Math.max(w, rx * 0.8 - w / 2), ry: Math.max(h * 0.2, ry * 0.88 - h / 2) };
+/**
+ * The wash keeps to the felt: an oval well inside its edge, clear of the rounded corners. And no card of it, turned
+ * any way, lies over or under a gathered pile or the block behind it (`blockParts`): where a block is in its way, the
+ * oval is brought in, across or along, whichever leaves more of it.
+ */
+function washOnFelt(L: Layout, n: number, w: number, h: number, piles: readonly SortedPile[]): Pick<Plan, 'cx' | 'cy' | 'rx' | 'ry'> {
+  const [cx, cy] = [L.felt.cx, L.felt.cy];
+  let rx = WASH_SPREAD.x * Math.max(w, feltHw(n) * L.felt.u * 0.8 - w / 2);
+  let ry = WASH_SPREAD.y * Math.max(h * 0.2, L.felt.u * 0.88 - h / 2);
+  const span = turned(w, h);
+  for (const r of piles.flatMap(blockParts)) {
+    // The point of the block (grown by `span`) nearest the middle, across and along: inside the oval, it is under the wash.
+    const dx = Math.max(r.x - span - cx, 0, cx - r.x - r.w - span);
+    const dy = Math.max(r.y - span - cy, 0, cy - r.y - r.h - span);
+    if ((dx / rx) ** 2 + (dy / ry) ** 2 >= 1) continue;
+    const across = dx / Math.sqrt(1 - (dy / ry) ** 2);
+    const along = dy / Math.sqrt(1 - (dx / rx) ** 2);
+    if (across / rx > along / ry) rx = Math.max(across, 0.5);
+    else ry = Math.max(along, 0.5);
+  }
+  return { cx, cy, rx, ry };
 }
 
 /** Where the piles are gathered and how far the wash spreads: all of a plan but the cards. */
@@ -320,14 +339,15 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   const h = L.fs * CARD_H;
   const d = { cx: L.felt.cx, cy: L.felt.cy, rx: feltHw(game.players.length) * L.felt.u, ry: L.felt.u };
   const n = game.players.length;
-  // A low strip along the middle of the felt is kept clear. What is left of the felt's height above and below it is
-  // what a pile in front of the seats at the top and the bottom can have.
-  const coreHalf = h / 2 + CORE_RY;
-  const scale = Math.max(0.45, Math.min(1, (d.ry - RIM - GAP - coreHalf) / h));
+  // The middle of the felt is kept for the wash: at the least, its cards' centres this far either side of the middle
+  // and up and down from it, each card turned any way. What is left of the felt's height above and below that is what
+  // a pile in front of the seats at the top and the bottom can have, leaning as it grows.
+  const coreHalf = h * CORE_RY + turned(w, h);
+  const scale = Math.max(0.45, Math.min(1, (d.ry - RIM - GAP - coreHalf) / pileReach({ x: 0, y: 0, w, h }).h));
   const pw = w * scale;
   const ph = h * scale;
-  const core = { rx: Math.max(pw, d.rx * (n > 3 ? 0.2 : 0.26)), ry: CORE_RY };
-  const heap: Rect = { x: d.cx - core.rx - w / 2, y: d.cy - coreHalf, w: 2 * core.rx + w, h: 2 * coreHalf };
+  const core = Math.max(pw, d.rx * (n > 3 ? 0.2 : 0.26)) + turned(w, h);
+  const heap: Rect = { x: d.cx - core, y: d.cy - coreHalf, w: 2 * core, h: 2 * coreHalf };
 
   // A pile goes out towards its player's chair (as this window seats them: `seatDir`), as far as it still lies on the felt.
   const onFelt = (cx: number, cy: number): boolean => offFelt({ x: (Math.abs(cx - d.cx) + pw / 2) / L.felt.u, y: (Math.abs(cy - d.cy) + ph / 2) / L.felt.u }, n) <= -RIM / L.felt.u;
@@ -440,7 +460,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   const piles: SortedPile[] = spots.map((s, i) => ({ seat: s.seat, x: s.x, y: s.y, w: pw, h: ph, total: 0, label: labels[i]!.box, side: labels[i]!.side }));
   const span = Math.hypot(w, h) / 2 + 8; // a card turned to any angle, plus its shadow
   const area: Rect = { x: Math.floor(d.cx - d.rx - span), y: Math.floor(d.cy - d.ry - span), w: Math.ceil(2 * (d.rx + span)), h: Math.ceil(2 * (d.ry + span)) };
-  return { area, piles, w, h, scale, label: { ...LABEL, short: false, k: 1 }, ...washOnFelt(L, n, w, h), heap };
+  return { area, piles, w, h, scale, label: { ...LABEL, short: false, k: 1 }, ...washOnFelt(L, n, w, h, piles), heap };
 }
 
 /**
@@ -552,7 +572,7 @@ function aroundEdges(L: Layout, game: GameState): Ground {
     h: fh,
     scale: w / fw,
     label: { ...(upright ? LABEL_TILE : LABEL_SHORT), short: true, tile: upright, k },
-    ...washOnFelt(L, n, fw, fh),
+    ...washOnFelt(L, n, fw, fh, piles),
     gather: { at: washedAt(game.tray.length), cx, cy: my, rx, ry },
     heap: { x: cx - rx - w / 2, y: my - ry - h / 2, w: 2 * rx + w, h: 2 * ry + h },
   };
@@ -663,8 +683,7 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
   const landed = plan.piles.map(() => 0);
   // The wash is simply one big mixed-up mess in the middle: the cards slide out of their piles to scattered places,
   // at all angles, and lie there. It does not turn, and it is not tidied up before the cards go out to their owners.
-  const rx = plan.rx * WASH_SPREAD.x;
-  const ry = plan.ry * WASH_SPREAD.y;
+  const { rx, ry } = plan;
   const wash: Stamp[] = [];
   const resting: Stamp[] = [];
   for (const mv of plan.movers) {
