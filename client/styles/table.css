@@ -188,12 +188,12 @@
     inset 0 0 22px rgba(242, 179, 32, 0.18);
 }
 
+/* (Its glow without is the ring's, below.) */
 .tray.open.hot {
   box-shadow:
     var(--rail),
     inset 0 0 0 2px var(--marigold),
-    inset 0 0 34px rgba(242, 179, 32, 0.42),
-    0 0 20px 4px rgba(242, 179, 32, 0.4);
+    inset 0 0 34px rgba(242, 179, 32, 0.42);
 }
 
 .tray.gone {
