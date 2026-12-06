@@ -12,7 +12,7 @@ import { roomOf } from '../shared/testkit';
 import type { GameState, Intent, RoomView } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { waitingPile } from './clearFirst';
-import { decide, EMPTY, reporter, sight, type Effect, type Gesture, type Grasp, type Hand, type Scene, type Sight } from './hand';
+import { decide, EMPTY, pastTops, reporter, sight, type Effect, type Gesture, type Grasp, type Hand, type Scene, type Sight } from './hand';
 import { computeLayout, inside, type Layout, type Placed, type Rect } from './layout';
 
 /** `seatAt`: a player at their window. */
@@ -63,6 +63,8 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
   /** The tray stands slid out to be looked at (hand.ts 'look'), and the layout has it so, as in Table.tsx. */
   let looking = false;
   let L = computeLayout(W, H, view, you);
+  /** The middle's piles over the last moment, as Table.tsx keeps them. */
+  const past = pastTops(view);
   const lay = () => (L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, looking));
   const telling = reporter((at) => seat.reports.push(at));
   const look = (): Scene => ({
@@ -77,11 +79,13 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
     waiting: waitingPile(roomOf(game, you, room)),
     looking,
     plays: (intent) => applyIntent(view, you, intent).ok,
+    topsThen: past.then,
     ...scene,
   });
   const snapshot = (next: GameState) => {
     game = next;
     view = viewFor(game, you);
+    past.saw(view);
     lay();
   };
   const under = (p: Pt): Extract<Gesture, { k: 'down' }>['on'] => {

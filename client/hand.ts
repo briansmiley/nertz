@@ -50,8 +50,8 @@ interface Grip {
   home: number;
   /** A finger, not a mouse: the card is carried above it, where it can be seen, and is aimed by its own middle. */
   touch: boolean;
-  /** The card on top of every pile in the middle when this one was picked up (its id; none for an empty place): what has been played since is what there was a race for. */
-  tops: (string | undefined)[];
+  /** The card on top of every pile in the middle a moment (`PICKUP_GRACE`) before this one was picked up: what has been played since is what there was a race for. */
+  tops: Tops;
 }
 /** Where the grabbed card is drawn while it is in hand (its corner), and at what scale. */
 interface Drawn {
@@ -100,6 +100,8 @@ export interface Scene {
   looking: boolean;
   /** Would the window play this intent right now? Asked of the game as it is, not as it was last drawn (client/net.ts `playable`). */
   plays(intent: Intent): boolean;
+  /** The top of every pile in the middle as it was `PICKUP_GRACE` ago (`pastTops`). */
+  topsThen(): Tops;
 }
 
 /** What the browser reports. `on`: the card of the table the pointer went down on, or the stock's place, or neither. */
@@ -117,7 +119,7 @@ export type Gesture =
 /** What is to be done about a gesture, in order. */
 export type Effect =
   | { k: 'send'; intent: Intent }
-  /** One card put back, wherever it was let go: the server says whether it was sniped while in hand (`seen`: the piles' tops when it was taken up). */
+  /** One card put back, wherever it was let go: the server says whether it was sniped while in hand (`seen`: the piles' tops a moment before it was taken up). */
   | { k: 'tried'; card: string; seen: (string | null)[] }
   /** A group off the stock (or the waste turned back over). */
   | { k: 'deal' }
@@ -328,7 +330,7 @@ function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
 }
 
 /** What a press on `on` takes hold of: a finished pile of yours that is waiting, or a card of yours with whatever lies on it. */
-function gripAt(g: Extract<Gesture, { k: 'down' }>, id: string, { game, you, L, byId, waiting }: Scene): Grip | null {
+function gripAt(g: Extract<Gesture, { k: 'down' }>, id: string, { game, you, L, byId, waiting, topsThen }: Scene): Grip | null {
   const placed = byId.get(id);
   let pick: Pick<Grip, 'held' | 'ids' | 'lead'> | null = null;
   if (placed?.pile === 'slot' && placed.at === waiting) {
@@ -338,7 +340,7 @@ function gripAt(g: Extract<Gesture, { k: 'down' }>, id: string, { game, you, L, 
     const got = grab(game, you, id);
     if (got) pick = { held: { k: 'card', id, ace: got.cards.length === 1 && got.cards[0]!.rank === 1 }, ids: got.cards.map((c) => c.id), lead: id };
   }
-  return pick && { ...pick, sx: g.x, sy: g.y, base: pick.ids.map((i) => ({ x: byId.get(i)!.x, y: byId.get(i)!.y })), home: byId.get(pick.lead)!.s, touch: g.touch, tops: game.slots.map((pile) => pile?.cards.at(-1)?.id) };
+  return pick && { ...pick, sx: g.x, sy: g.y, base: pick.ids.map((i) => ({ x: byId.get(i)!.x, y: byId.get(i)!.y })), home: byId.get(pick.lead)!.s, touch: g.touch, tops: topsThen() };
 }
 
 // ---------------------------------------------------------------- the decisions
@@ -417,6 +419,40 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       return gone ? { ...was, hand: null, effects: [] } : stay;
     }
   }
+}
+
+// ---------------------------------------------------------------- the piles a moment ago
+
+/**
+ * How long (ms) before a card is taken up a card played on a pile still counts as beating it there: whoever reaches for
+ * a card the moment it could go somewhere is sniped all the same if someone else's same card got there just before.
+ */
+export const PICKUP_GRACE = 333;
+
+/** The card on top of every pile in the middle (its id; none for an empty place). */
+type Tops = (string | undefined)[];
+
+/**
+ * The tops of the middle's piles over the last moment: `saw` each game as it comes, `then` for the tops as they were
+ * `PICKUP_GRACE` ago (the first ones seen, if that is all there is).
+ */
+export function pastTops(game: GameState): { saw(game: GameState): void; then(): Tops } {
+  const topsOf = (game: GameState): Tops => game.slots.map((pile) => pile?.cards.at(-1)?.id);
+  let kept = [{ at: performance.now(), tops: topsOf(game) }];
+  return {
+    saw(game) {
+      const tops = topsOf(game);
+      const last = kept.at(-1)!.tops;
+      if (tops.length === last.length && tops.every((id, i) => id === last[i])) return;
+      const now = performance.now();
+      // Of those from before the window, only the last can still be asked for.
+      kept = [...kept.slice(Math.max(0, kept.findLastIndex((k) => k.at <= now - PICKUP_GRACE))), { at: now, tops }];
+    },
+    then() {
+      const by = performance.now() - PICKUP_GRACE;
+      return (kept.findLast((k) => k.at <= by) ?? kept[0]!).tops;
+    },
+  };
 }
 
 // ---------------------------------------------------------------- telling the others
