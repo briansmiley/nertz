@@ -4,7 +4,7 @@ import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, type Spot } from '../shared/table';
 import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
-import { blockParts, boxOf, frameAt, LABEL, LAND_MS, moved, planFinale, redraw, restAt, setsOut, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Mover, type Plan, type Shown } from './Finale';
+import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, emptying, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
@@ -754,23 +754,22 @@ describe('table layout', () => {
     const meet = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     const end = washedAt(game.tray.length) + sortMs(6);
     const stages: [Stage, number, number][] = [['spread', 0, TIMING.spread], ['out', TIMING.spread, trayAt], ['wash', trayAt, washedAt(game.tray.length)], ['sort', washedAt(game.tray.length), end + 100]];
-    const drawn = { sorted: 0, loose: 0, going: 0, whole: 0, stillOut: 0 };
+    const drawn = { sorted: 0, loose: 0, whole: 0, stillOut: 0 };
     for (const [stage, from, to] of stages) {
       const plan = planFinale(computeLayout(1280, 800, game, 0, stage), game);
-      // The three canvases: the wash, the sorted piles over it, and the cards on their way out over both. Each starts a stage with nothing to go by.
-      const was: Record<'sorted' | 'loose' | 'going', Shown | null> = { sorted: null, loose: null, going: null };
+      // The two canvases: the sorted piles, and the wash over them. Each starts a stage with nothing to go by.
+      const was: Record<'sorted' | 'loose', Shown | null> = { sorted: null, loose: null };
       for (let t = from; t < to; t += 1000 / 60) {
         const frame = frameAt(plan, stage, t, trayAt);
-        const piled = frame.loose + frame.sorted;
-        const layers = { loose: frame.cards.slice(0, frame.loose), sorted: frame.cards.slice(frame.loose, piled), going: frame.cards.slice(piled) };
-        for (const which of ['loose', 'sorted', 'going'] as const) {
+        const layers = { sorted: frame.cards.slice(0, frame.sorted), loose: frame.cards.slice(frame.sorted) };
+        for (const which of ['sorted', 'loose'] as const) {
           const now: Shown = { cards: layers[which], boxes: layers[which].map((s) => boxOf(plan, s, k)) };
           const before = was[which];
           const plot = redraw(before, now);
           was[which] = now;
           drawn.whole += now.cards.length;
           if (plot.all) {
-            expect(before === null || which !== 'sorted', `${stage} ${t}: the sorted piles are never drawn afresh`).toBe(true);
+            expect(before === null || which === 'loose', `${stage} ${t}: the sorted piles are never drawn afresh`).toBe(true);
             drawn[which] += now.cards.length;
             continue;
           }
@@ -800,35 +799,7 @@ describe('table layout', () => {
     // cards are drawn than drawing every card every frame takes.
     expect(drawn.stillOut).toBe(0);
     expect(drawn.sorted).toBe(game.slots.reduce((n, p) => n + (p?.cards.length ?? 0), 0) + game.tray.reduce((n, p) => n + p.length, 0));
-    expect(drawn.loose + drawn.going).toBeLessThan(drawn.whole * 0.5);
-  });
-
-  it('draws the sorted piles over the cards lying in the wash, and a card on its way out over both, once it is out from under the wash', () => {
-    const [w, h] = [40, 56];
-    // Two players' piles; the four cards lie heaped at one spot of the wash (the first at the bottom), and pile 0 reaches into it.
-    const pile = (seat: number, x: number, y: number, total: number) => ({ seat, x, y, w, h, total, label: { x: 0, y: 0, w: 1, h: 1 }, side: 'below' as const });
-    const mover = (id: string, pile: number, k: number, of: number): Mover => ({ id, owner: pile, x: 80, y: 80, angle: 0, radius: 0, spin: 0, delay: 0, tray: false, pile, k, of, tilt: 0, rot0: 0 });
-    const movers = [mover('going', 0, 7, 8), mover('lying1', 1, 0, 2), mover('lying2', 1, 1, 2), mover('landed', 0, 0, 8)];
-    const plan = (at: number, ms = movers) => ({ area: { x: 0, y: 0, w: 400, h: 400 }, movers: ms, sortAt: 5000, piles: [pile(0, at, at, 2), pile(1, 300, 300, 2)], w, h, scale: 1, cx: 100, cy: 100, rx: 10, ry: 10 }) as unknown as Plan;
-    const ids = (p: Plan, t: number) => {
-      const f = frameAt(p, 'sort', t, 0, [0, 1]);
-      return { ids: f.cards.map(([mv]) => mv.id), loose: f.loose, sorted: f.sorted };
-    };
-    const landedAt = 5000 + LAND_MS; // card 0 of pile 0 (its first card sets out as the sorting starts)
-    const goesAt = setsOut(5000, 0, 7, 8);
-    // Before anything has landed, all four lie in the wash, in the order they are heaped.
-    expect(ids(plan(90), 5000 - 1)).toEqual({ ids: ['going', 'lying1', 'lying2', 'landed'], loose: 4, sorted: 0 });
-    // Landed on a pile that reaches into the wash: drawn after (over) the cards still lying there.
-    expect(ids(plan(90), landedAt)).toEqual({ ids: ['going', 'lying1', 'lying2', 'landed'], loose: 3, sorted: 1 });
-    // On its way out: over everything, the pile it reaches over and the cards lying in the wash both.
-    expect(ids(plan(90), goesAt + 50)).toEqual({ ids: ['lying1', 'lying2', 'landed', 'going'], loose: 2, sorted: 1 });
-    // With its pile clear of the wash, a card just setting out keeps its place under what lay on it, until it is clear of that.
-    expect(goesAt).toBeGreaterThan(landedAt);
-    expect(ids(plan(250), goesAt + 20)).toEqual({ ids: ['going', 'lying1', 'lying2', 'landed'], loose: 3, sorted: 1 });
-    expect(ids(plan(250), goesAt + LAND_MS / 2)).toEqual({ ids: ['lying1', 'lying2', 'landed', 'going'], loose: 2, sorted: 1 });
-    // Out from under those, it passes over the rest of the wash too: a card lying in its way that it did not set out from under.
-    const inWay: Mover = { ...mover('inWay', 1, 0, 2), angle: Math.PI / 4, radius: 17 };
-    expect(ids(plan(250, [...movers.slice(0, 3), inWay, movers[3]!]), goesAt + LAND_MS / 2)).toEqual({ ids: ['lying1', 'lying2', 'inWay', 'landed', 'going'], loose: 3, sorted: 1 });
+    expect(drawn.loose).toBeLessThan(drawn.whole * 0.5);
   });
 
   it('gathers each pile out in front of its player, on the felt and clear of the wash, with a label that touches nothing else: 2 to 6 players, every chair', () => {
