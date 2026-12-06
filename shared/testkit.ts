@@ -354,7 +354,7 @@ export const roomOf = (game: GameState, you: number, extra: Partial<RoomView> = 
   timerMs: null,
   clock: null,
   paused: null,
-  lastRound: null,
+  rounds: [],
   testing: false,
   ...extra,
 });
