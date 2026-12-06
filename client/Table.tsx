@@ -15,7 +15,7 @@ import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { Finale, finaleSteps, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, shapeOf, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -34,7 +34,7 @@ import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { Name } from './Host';
 import { calm, lookOf, seenLook, usePrefs } from './prefs';
-import { beaten, hush, sniped as snipeSound, stage as stageSound } from './sound';
+import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp } from '../shared/numbers';
 
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
@@ -42,6 +42,8 @@ const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as 
 const FLIP = () => ({ duration: calm() ? 0 : MOTION.flip, ease: 'easeInOut' }) as const;
 /** Turning the middle face-down at the end of a round is slower: it is a moment, not a move. */
 const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const;
+/** The tray sliding out or back, and its piles with it (`SLIDE`). */
+const SLID = () => ({ duration: calm() ? 0 : SLIDE.duration, ease: SLIDE.ease });
 /**
  * A card turned up by your own move before its face has come (`unseen`): a soft spring draws it towards EDGE (degrees;
  * 180 is face-down, 90 edge-on), ever slower, its back still showing. When the face comes a stiff spring carries it on
@@ -154,6 +156,8 @@ interface CardProps {
   back: Back | null;
   bare: boolean;
   slow: boolean;
+  /** A card of a pile in the tray, in play: it moves with the tray as it slides (`SLIDE`). */
+  slide: boolean;
   /** The pile it lies in. */
   pile: string;
   cls: string;
@@ -301,14 +305,16 @@ const CardView = memo(function CardView(p: CardProps) {
     }
     if (was.x === p.x && was.y === p.y && was.s === p.s && was.rot === p.rot) return be(doing.current); // (the level it lies at may be another)
     const on = moving(from, p.pile, by, doing.current);
-    go(by === 'yours');
+    // A pile in the tray moves with the tray, on its clock: it is not crossing the table.
+    if (p.slide && from === p.pile) fly(SLID());
+    else go(by === 'yours');
     // Turning face-up on the way (a group off the stock going over onto the waste): see `levelOf`.
     if (faceWas.current === 'down' && p.face !== 'down' && !calm()) {
       const n = flight.current;
       be({ k: 'turning', by });
       setTimeout(() => flight.current === n && be(on), FLIP().duration * 500);
     } else be(on);
-  }, [p.x, p.y, p.s, p.z, p.rot, p.whose, p.pile, p.slow, p.deal?.x, p.deal?.y, go, be, x, y, s]);
+  }, [p.x, p.y, p.s, p.z, p.rot, p.whose, p.pile, p.slow, p.slide, p.deal?.x, p.deal?.y, go, fly, be, x, y, s]);
 
   useEffect(() => {
     faceWas.current = p.face; // (after the effect above, which asks what it was)
@@ -546,7 +552,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
   // by the layout too, and the cards round it: nothing here is measured off the page or put down by hand.
   const fit = useFittings(room);
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands), [W, H, game, you, stage, peek, pad, sitting, fit, hands]);
+  const [held, setHeld] = useState<Held | null>(null);
+  /** A finished pile in hand: the tray slides out to meet it. */
+  const carrying = held?.k === 'pile';
+  /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
+  const [looking, setLooking] = useState(false);
+  /** The one switch for the slid-out tray, whatever slides it out. */
+  const trayOut = carrying || looking;
+  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
   useLayoutEffect(() => setBoard(board), [board]);
@@ -584,7 +597,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const handles = useRef<Handles>(new Map()).current;
   /** What the pointer has hold of: hand.ts decides, `act` below carries it out. */
   const grasp = useRef<Grasp>(EMPTY);
-  const [held, setHeld] = useState<Held | null>(null);
   /** The finished pile in hand is over the tray. */
   const [hot, setHot] = useState(false);
   /** What the table says, as it stacks on the felt while it lasts (feed.ts). Across the middle: the snipes you were in, and the reshuffle. Small along its lower edge: the snipes between others. */
@@ -745,9 +757,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const { others } = reach;
   /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace.) */
   const frozen = replaying || !isLive(game) || paused;
+  // The tray rustles as it slides out and back, whatever slid it; not as the end of the round shuts it.
+  useTraySound(trayOut, stage === 'live' && !frozen);
   // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
   useEffect(() => {
-    if (stage !== 'live' || frozen) setPeek(null);
+    if (stage !== 'live' || frozen) {
+      setPeek(null);
+      setLooking(false);
+    }
   }, [stage, frozen]);
   /** Clear-first: with a finished pile of yours waiting, anything but carrying it to the tray is answered with a shake, and the pile then says what it wants (clearFirst.tsx). */
   const must = useClearFirst(room);
@@ -814,13 +831,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
 
   /** Your setting for moving a card without dragging it: tap (or click) it, then where it goes. */
   const tapToMove = prefs.tapToMove;
-  const scene: Scene = { game, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, plays: playable };
+  const scene: Scene = { game, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking, plays: playable };
 
   /** A click on the stock, or Space: one draw (or the waste turned back over). Its group comes in one step and is dealt out here, on the round's clock (net.ts). */
   const dealGroup = useCallback(() => send({ k: 'draw' }), []);
 
-  /** While a finished pile is in hand the tray comes a little way in from the edge to meet it. */
-  const trayOpen: Rect = { ...L.tray, x: L.tray.x - L.tray.w * 0.18, w: L.tray.w * 1.18 };
   /** At most DRAG_HZ a second, and never once the hand is open or the table gone. */
   const telling = useMemo(() => reporter((at) => post({ t: 'drag', ...at })), []);
   useEffect(() => telling.stop, [telling]);
@@ -858,6 +873,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       else if (fx.k === 'tried') post({ t: 'tried', card: fx.card, seen: fx.seen });
       else if (fx.k === 'deal') dealGroup();
       else if (fx.k === 'nag') nag();
+      else if (fx.k === 'look') setLooking(fx.out);
       else {
         // On a touch screen a tap on one of your work piles fans it out in full, and another tap (anywhere) closes it.
         const i = columnAt(fx.x, fx.y);
@@ -1006,12 +1022,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const finale = onCanvas(stage, 'slot');
   /** An Ace is in hand. */
   const placing = held?.k === 'card' && held.ace;
+  /** Where the tray is: slid out, or at rest. */
+  const trayAt = box(trayOut ? L.trayOpen : L.tray);
 
   /** How many cards a hand's nertz pile has, on the pile (`Seat.count`), kept inside the window. */
-  const count = (s: Seat) => {
+  const count = (s: Seat, theirs: boolean) => {
     const at = countBox(s.count, W, H, pad); // (as the layout kept clear of it)
     return (
-      <b className="count" style={{ left: at.x + at.w / 2, top: at.y + at.h / 2, '--d': `${s.count.d}px` } as CSSProperties}>
+      <b className={`count${theirs ? ' theirs' : ''}`} style={{ left: at.x + at.w / 2, top: at.y + at.h / 2, '--d': `${s.count.d}px` } as CSSProperties}>
         {s.nertzCount}
       </b>
     );
@@ -1038,7 +1056,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
           </div>
         );
       })}
-      <div className={`tray${held?.k === 'pile' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={box(held?.k === 'pile' ? trayOpen : L.tray)} />
+      {/* It slides on the clock its piles keep (`SLID`), moved on the same frames as their cards: so they go together. */}
+      <motion.div className={`tray${trayOut ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${finale ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayAt.borderRadius }} initial={false} animate={{ left: trayAt.left, top: trayAt.top, width: trayAt.width, height: trayAt.height }} transition={SLID()} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
@@ -1068,7 +1087,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             {[o.nertz, ...o.workAt, o.stockPad, o.waste].map((r, i) => (
               <div key={i} className="slot" style={box(r)} />
             ))}
-            {!dealing && st && count(o)}
+            {!dealing && st && count(o, true)}
           </div>
         );
       })}
@@ -1096,7 +1115,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
           </div>
           <div className="slot" style={box(me.waste)} />
           {/* Your pile wears its count as everyone else's does. (None left: the call stands there instead.) */}
-          {!dealing && me.nertzCount > 0 && count(me)}
+          {!dealing && me.nertzCount > 0 && count(me, false)}
 
           {mineLine}
 
@@ -1164,7 +1183,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
 
       {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it, nor when it is
           over one. (Only the tray, for a finished pile: that says nothing.) */}
-      {held?.k === 'pile' && <div className={`ring${hot ? ' hot' : ''}`} style={box(trayOpen)} />}
+      {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={box(L.trayOpen)} />}
       {/* An Ace is in hand that may go anywhere there is room: what is not room. Around every pile, the gap the rules
           keep (shared/table.ts `clash`); the edge of the felt is the other limit, and is drawn up while this lasts. */}
       {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length))} />)}
@@ -1191,6 +1210,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             face={replaying ? 'down' : c.face}
             {...drawn(dress(c.card.owner))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
+            slide={!results && c.pile === 'tray'}
             pile={`${c.pile} ${c.at}`}
             cls={cardClass(c)}
             handles={handles}

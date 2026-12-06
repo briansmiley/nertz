@@ -51,7 +51,9 @@ export type Cue =
   /** The count was called off before play opened (someone got up from the table, or a deploy): its ticks still to come are not heard. */
   | { k: 'uncount' }
   /** The word at the start, "NERTZ!": play is open. (Not the call that ends a round: that is `nertz`.) */
-  | { k: 'open' };
+  | { k: 'open' }
+  /** The tray slid out (`out`) or back, in your own window: a soft rustle of leather. */
+  | { k: 'tray'; out: boolean };
 
 /** A number whose moment passed less than this long ago still ticks (the snapshot took a moment to get here). */
 const BEAT_SLACK_MS = 150;
@@ -160,6 +162,16 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
   const caller = calledBy(b.game);
   if (calledBy(a.game) === null && caller !== null) add({ k: 'nertz', ...(b.players.find((p) => p.seat === caller)?.bot ? { bot: true } : {}) });
   return [...cues.values()];
+}
+
+/**
+ * The tray slid out or back (Table.tsx `trayOut`, whatever slid it: a finished pile in hand, or a tap to look), going
+ * from `was` to `out`: one cue for each change, and none for no change. Shut because the round stopped being played
+ * (`live` no longer), it goes back without a sound: the round's end has its own.
+ */
+export function trayCue(was: boolean, out: boolean, live: boolean): Cue | null {
+  if (was === out) return null;
+  return out || live ? { k: 'tray', out } : null;
 }
 
 /** The grace countdown ticks only for someone who still has a card to put down. */
