@@ -396,6 +396,13 @@
   flex: none;
 }
 
+/* The score sheet stands from a fixed top, not centred: stepping through the rounds (‹ ›) changes its height, and
+   centred, the heading and its arrows would move with it under your finger. */
+.solo.over:has(> .pad.results) {
+  place-items: start center;
+  padding-top: max(1.5rem, 8vh);
+}
+
 /* A phone, on its side or upright: the round, then Next round (or who deals it) and the tools, in one band at the head of the sheet,
    as on the lobby's sheet, so none of them is under the fold; the sheet a little tighter, so more of it is above it. */
 @media (orientation: landscape) and (max-height: 499px), (orientation: portrait) and (max-width: 639px) {
