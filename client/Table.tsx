@@ -1054,7 +1054,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
               {dealer && p && !p.bot && !p.left && !results ? (
-                <Hosting who={p}>
+                <Hosting key={p.id} who={p}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
                   </Name>

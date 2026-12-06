@@ -119,7 +119,7 @@ export function Sure({ room }: { room: RoomView }) {
 /**
  * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says: Esc or a tap
  * beside it is no. Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
- * press on it reaches nothing under it.
+ * press or a key on it reaches nothing under it (Space there is not a draw, nor Esc the slip's).
  */
 export function Asked({ question, label, icon, yes, no }: { question?: string; label: string; icon: ReactNode; yes: () => void; no: () => void }) {
   useEffect(() => {
@@ -128,7 +128,7 @@ export function Asked({ question, label, icon, yes, no }: { question?: string; l
     return () => window.removeEventListener('keydown', onKey);
   }, [no]);
   return createPortal(
-    <div className="asked" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => (e.stopPropagation(), e.target === e.currentTarget && no())}>
+    <div className="asked" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && no())} onClick={(e) => (e.stopPropagation(), e.target === e.currentTarget && no())}>
       <div className="paper-card" role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
         <h2>{question ?? 'Are you sure?'}</h2>
         <button type="button" className="go" onClick={yes}>
