@@ -30,7 +30,7 @@ os.chdir(out)
 # The game's clips, from the table in CREDITS.md: file, the pack recording it was cut from, what it's used for.
 used = {}
 for line in open('../client/sounds/CREDITS.md'):
-    m = re.match(r"\| `([\w-]+\.mp3)` \| `([^`]+)` \| [^|]+\| ([^|]+)\|", line)
+    m = re.match(r"\| `([\w-]+\.mp3)` \| [^`|]*`([^`]+)` \| [^|]+\| ([^|]+)\|", line)
     if m: used[m.group(1)] = (m.group(2), m.group(3).strip())
 cut_from = {src: f for f, (src, _) in used.items()}
 
