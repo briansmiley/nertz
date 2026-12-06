@@ -34,6 +34,8 @@ export type Stage = 'live' | 'flip' | 'spread' | 'out' | 'wash' | 'sort' | 'won'
 const STAGES: readonly Stage[] = ['live', 'flip', 'spread', 'out', 'wash', 'sort', 'won', 'sheet'];
 /** The wash lies spread out and the piles are about to be gathered ('sort'), or have been ('won', 'sheet'). On a phone that is when the table is cleared. */
 export const sorting = (stage: Stage): boolean => STAGES.indexOf(stage) >= STAGES.indexOf('sort');
+/** The end of a round is playing out. */
+export const ending = (stage: Stage): boolean => stage !== 'live' && stage !== 'sheet';
 /** Every player's score for the round is out, and who won it. */
 export const revealed = (stage: Stage): boolean => STAGES.indexOf(stage) >= STAGES.indexOf('won');
 
@@ -67,6 +69,8 @@ export interface Placed {
   at: number;
   /** Tilt in degrees: a pile in the middle is never quite square. */
   rot: number;
+  /** A card of the deck being dealt that lies in the stock under an edge: there to be dealt, but not seen till it is the top (client/Table.tsx). */
+  hid?: true;
 }
 
 /** A centre pile's place on this screen: where its card lies, and its tilt in degrees. */
@@ -187,6 +191,8 @@ export interface Layout {
   vote: Rect | null;
   /** "I'm stuck" and the vote are small pills, not full buttons. */
   pills: boolean;
+  /** Skip to the scores while the end of a round plays out on a phone (`skipAt`). Null: none, or on a wider screen, where it stands in the middle of the bottom edge. */
+  skip: Rect | null;
 }
 
 const RATIO = CARD_H / CARD_W;
@@ -488,10 +494,18 @@ function placeHand(p: PlayerState, h: HandSpec, out: Placed[]): Seat {
   // above the stock, not quite square, so three separate cards are seen to be pulled. The complete group is held
   // there a beat (the last step), then lands on the waste, every card turning over as it goes, the last on top.
   const lifted = p.draw && !p.draw.down ? (p.draw.off ?? p.draw.n) : 0;
+  //
+  // While the round is dealt, the deck still to be dealt lies on the stock as more of it (`undealt`), and its cards are
+  // dealt off it one by one. Those that show no edge lie in it unseen (`hid`), each seen once it is the top.
+  // (Over a full stock the cards are level with its top, and lie under it: the top is the one that shows.)
   const top = p.stock.length - 1;
+  const deck = p.stock.length - (p.deck ?? 0);
   const stockLow = stockDrop(h.w); // where the bottom card of the stock lies, below the row
   p.stock.forEach((c, j) => {
-    if (j % (h.mine ? STOCK_PER_EDGE : 4 * STOCK_PER_EDGE) === 0 || j === top) put(c, stockX, ny + Math.max(0, STOCK_FULL_EDGES - j / STOCK_PER_EDGE) * lean * 2, 20 + j, 'stock', false);
+    const edges = Math.max(0, STOCK_FULL_EDGES - j / STOCK_PER_EDGE);
+    const edge = j === top || (j % (h.mine ? STOCK_PER_EDGE : 4 * STOCK_PER_EDGE) === 0 && edges > 0);
+    if (edge || j >= deck) put(c, stockX, ny + edges * lean * 2, 20 + j, 'stock', false);
+    if (!edge && j >= deck) out.at(-1)!.hid = true;
   });
 
   const n = p.waste.length - lifted;
@@ -822,8 +836,19 @@ interface Furniture {
 
 const meets = (a: Rect, b: Rect, m = 0): boolean => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
 
-/** The end of what stands from the left in the row of the menu's button: the button, and the clock where it is in line after it. */
-export const rowEnd = (at: Corners, clock: ClockAt | null): number => (clock && clock.y < at.knobs.y + at.knobs.h && clock.y + clock.h > at.knobs.y ? clock.x + clock.w : at.knobs.x + at.knobs.w);
+/** The end of what stands from the left in the row of the menu's button: the button, and the clock where it is in line after it (and Skip after them: `skipAt`). */
+const rowEnd = (at: Corners, clock: ClockAt | null): number => (clock && clock.y < at.knobs.y + at.knobs.h && clock.y + clock.h > at.knobs.y ? clock.x + clock.w : at.knobs.x + at.knobs.w);
+
+/** Skip to the scores (Table.tsx) on a phone, where it is its icon alone (finale.css): `w` across. */
+const SKIP = { w: 58 } as const;
+
+/**
+ * Where Skip stands while the end of a round plays out, on a phone, level with the menu's button: upright, in the bar
+ * after the chat's buttons; on its side, in the menu's row after the button (or the clock in line after it), where your
+ * line and the pills then start after it (`furnish`). Null on a wider screen: it stands in the middle of the bottom edge.
+ */
+const skipAt = (at: Corners, clock: ClockAt | null): Rect | null =>
+  at.shape === 'wide' ? null : { x: at.shape === 'tall' ? at.chat.x + at.chat.w + 8 : rowEnd(at, clock) + 8, y: at.knobs.y, w: SKIP.w, h: at.knobs.h };
 
 /**
  * Places what stands by your own hand, given where its piles are (`h`), the buttons in the corners (`at`) and where
@@ -848,19 +873,22 @@ export const rowEnd = (at: Corners, clock: ClockAt | null): number => (clock && 
  * - Where the clock is in line after the button, all of this starts after the clock instead. `computeLayout` puts it
  *   there only where your line and the pills are then as whole as without it (otherwise it tries the clock's next place).
  * - The count on your nertz pile is placed first, and all of this keeps clear of it; where its place under the pile's
- *   corner is the menu's button, it stands at the top corner instead.
+ *   corner is the menu's button (or Skip after it), it stands at the top corner instead.
  */
-function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt | null, fit: Fittings, h: HandSpec, trayX: number): Furniture {
+function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt | null, skip: Rect | null, fit: Fittings, h: HandSpec, trayX: number): Furniture {
   const { nertzX, rowY, workX, stockX } = pilesOf(h);
   const ow = h.w;
   const oh = ow * RATIO;
   const nertzR = nertzX + ow;
   const base = rowY + oh; // the bottom of the row
   const two = fit.vote ? 2 : 1;
+  // What stands from the left in the menu's row: the button, the clock in line after it, Skip after them.
+  const corner = [at.knobs, ...(clock ? [clock] : []), ...(skip ? [skip] : [])];
   // The count on your nertz pile is there before anything else, and the rest keeps clear of it. Where its place under
-  // the pile's corner is the menu's button, it stands at the top corner instead.
+  // the pile's corner is the menu's button (or Skip after it), it stands at the top corner instead.
   const sides = { ...keep, b: 0 }; // (`H` already stops short of the bottom the screen keeps)
-  const countUp = !h.rows && meets(countBox(countOn(h, nertzX, rowY), W, H, sides), at.knobs);
+  const hung = countBox(countOn(h, nertzX, rowY), W, H, sides);
+  const countUp = !h.rows && corner.some((r) => meets(hung, r));
   const badge = countBox(countOn({ ...h, countUp }, nertzX, rowY), W, H, sides);
   if (h.rows) {
     const from = Math.max(nertzR + 10, badge.x + badge.w + 2);
@@ -884,7 +912,7 @@ function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt
   }
 
   const roomy = at.shape === 'wide';
-  const rowR = rowEnd(at, clock);
+  const rowR = skip ? skip.x + skip.w : rowEnd(at, clock);
   const right = Math.min(trayX, at.feedback?.x ?? W, W - keep.r) - 8; // nothing of this goes further right
   const boxR = h.x + 7 * ow + 4 * h.gap + 2 * h.wide + 2 * h.fan;
   const padBase = base + stockDrop(ow); // the bottom of the stock's lowest card
@@ -944,7 +972,7 @@ function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt
     // Tucked under the pile and its count, from the pile's left edge: moved left only as far as keeps it short of your
     // first work pile (which fans down there).
     const tuck: NameAt = { x: Math.max(left, Math.min(nertzX, workX - 6 - w)), y: Math.max(base, badge.y + badge.h) + 4, w, h: NAME.h, full: false, align: 'start' };
-    if (tuck.y + tuck.h <= H - 4 && tuck.x + w <= workX - 6 && ![at.knobs, ...(clock ? [clock] : []), ...shown, badge].some((p) => meets(tuck, p, 4))) return tuck;
+    if (tuck.y + tuck.h <= H - 4 && tuck.x + w <= workX - 6 && ![...corner, ...shown, badge].some((p) => meets(tuck, p, 4))) return tuck;
     // The line moves out of the way rather than grow shorter than what it says: it stops 8 short of the first thing in
     // its row right of the button (the count on the nertz pile, which hangs below the pile's corner, or a pill).
     const row: Rect = { x: left, y, w: right - left, h: NAME.h };
@@ -954,7 +982,7 @@ function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt
     return line.w >= NAME.min && ![...shown, badge].some((p) => meets(line, p, 4)) ? line : null;
   })();
 
-  const things = [at.knobs, ...(clock ? [clock] : []), ...(name ? [name] : []), ...shown].filter((r) => r.y + r.h > base);
+  const things = [...corner, ...(name ? [name] : []), ...shown].filter((r) => r.y + r.h > base);
   /** The top of the first thing under the cards between `x0` and `x1` (4 clear of it). */
   const floor = (x0: number, x1: number): number => Math.min(H - 8, ...things.filter((r) => r.x < x1 + 4 && r.x + r.w > x0 - 4).map((r) => r.y - 4));
   const rooms = [0, 1, 2, 3].map((i) => Math.max(0, floor(workX + i * (ow + h.gap), workX + i * (ow + h.gap) + ow) - base));
@@ -1236,7 +1264,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // The clock stands in the first of its places where nothing of the table is (the felt, someone's hand and name, your
   // own cards), and that leaves your line and the pills as whole as they are without it: it gives way, not they.
   const taken = [...opponents.map((o) => ({ x: o.box.x, y: o.box.y - TAG_H, w: o.box.w, h: o.box.h + TAG_H })), ...(mine ? [{ x: handX, y: ownTop - 6, w: OWN_UNITS * ow, h: H - ownTop + 6 }] : [])];
-  const furnished = (c: ClockAt | null) => (mine ? furnish(W, H, keep, at, c, fit, own, tray.x) : null);
+  const skipped = (c: ClockAt | null) => (ending(stage) ? skipAt(at, c) : null);
+  const furnished = (c: ClockAt | null) => (mine ? furnish(W, H, keep, at, c, skipped(c), fit, own, tray.x) : null);
   const bare = furnished(null);
   const need = clamp(fit.name, NAME.min, NAME.max);
   const whole = (f: Furniture | null): boolean => {
@@ -1290,7 +1319,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
   const cleared = shape !== 'wide' && sorting(stage);
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
 }
 
 /** Is any point of `r` on the felt as drawn (its corners are round)? */
@@ -1449,6 +1478,21 @@ export function dealWait(i: number, dealMs: number, work = 10): number | null {
   const at = i < work ? (i * DEAL.work) / work : DEAL.work + DEAL.pause + (i - work) * DEAL.stream;
   const wait = DEAL.lead + at - (DEAL_MS - dealMs);
   return wait >= 0 ? wait : null;
+}
+
+/**
+ * A hand as it is drawn while the round is dealt, `dealMs` of the deal left: the cards yet to leave its deck (`dealWait`)
+ * lie on its stock as more of it, the next to leave on top, and are not yet in the piles they are dealt to.
+ */
+export function undealt(p: PlayerState, dealMs: number): PlayerState {
+  const work = p.work.reduce((n, w) => n + w.cards.length, 0);
+  const out = [...p.work.flatMap((w) => w.cards), ...p.nertz];
+  const gone = out.findIndex((_, i) => dealWait(i, dealMs, work) !== null);
+  if (gone < 0) return p;
+  let i = 0;
+  const kept = (cards: AnyCard[]) => cards.filter(() => i++ < gone);
+  const deck = out.slice(gone).reverse();
+  return { ...p, work: p.work.map((w) => ({ ...w, cards: kept(w.cards) })), nertz: kept(p.nertz), stock: [...p.stock, ...deck], deck: deck.length };
 }
 
 /** When each card of a full deal lands and flicks (work-pile cards first, then the nertz pile), in seconds from now. */

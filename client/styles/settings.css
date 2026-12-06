@@ -35,7 +35,7 @@
 /* The round's clock: after them or above them, or in small figures after the chat's buttons, wherever the table has a free place for it. */
 .clock {
   position: fixed;
-  z-index: 45000;
+  z-index: 39000; /* over the cards and the cloth, under the score sheet (40000): the clock belongs to the table */
   font: 700 22px/1 var(--num);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;

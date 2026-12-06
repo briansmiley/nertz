@@ -20,7 +20,7 @@ import { Name } from './Host';
 import { Back, ICONS, Sure } from './Menu';
 import { openAction, press, type ActionId } from './actions';
 import { addBot, botBack, create, join, kick, nameBot, passHost, removeBot, roomInUrl, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
-import { Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
+import { clockText, Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
 import { Chair, Check, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
 import { useSounds } from './sound';
 import { Spread } from './Spread';
@@ -975,7 +975,8 @@ function Sitters({ room }: { room: RoomView }) {
         {picking === 'you' && me && <YourBackPicker colour={backColour(hasSeat(me) ? me.seat : 0)} onClose={() => setPicking(null)} />}
         {picked && (
           <BackPicker
-            title={`${picked.name}'s card backs`}
+            title="Card backs"
+            whose={picked.name}
             colour={backColour(picked.seat)}
             bare={false}
             back={botHas}
@@ -1091,7 +1092,7 @@ function Results({ room }: { room: RoomView }) {
   return (
     <main className="solo over">
       <Pad wide className="results">
-        <h2>Round {room.round}</h2>
+        <h2>Round {room.round}{room.clock && <span className="took"> · {clockText(room.clock.ms)}</span>}</h2>
         {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. (Not if all who got it were sent away since: a bot that called, then removed.) */}
         {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'The table jammed: nobody could move. Scored as it stands.' : end?.by === 'vote' ? (end.voters > 1 ? 'Everyone agreed to end the round. Scored as it stands.' : 'Scored as it stands.') : 'Round over.'}</p>}
         <table className="scores">

@@ -425,9 +425,9 @@ export class Room {
         // (Not someone up for good with cards still lying: until the round is over they are neither playing nor watching. See `out`.)
         const who = msg.id === undefined ? player : this.players.find((p) => p.id === msg.id);
         if (!who || who.bot || who.out || (who !== player && player !== this.dealer)) return;
-        // Someone getting up from their own cards in a round under way stands, and may sit back down until it is over.
-        // (Before the dealer's Start, or by the word of whoever deals, it is for good: `up`, below.)
-        if (who === player && this.holds(who) && !this.unplayed) {
+        // Someone getting up from their own cards in a round being played stands, and may sit back down until it is over.
+        // (Before play opens, or by the word of whoever deals, it is for good: `up`, below.)
+        if (who === player && this.holds(who) && hasOpened(this.state!)) {
           if (msg.on === !who.standing) return;
           if (msg.on) delete who.standing;
           else who.standing = true;
@@ -539,13 +539,23 @@ export class Room {
     if (this.phase !== 'playing' || !this.state) return;
     const { at } = this.state.status;
     if (at === 'grace') return this.graceExpired();
-    this.stopRoundTimer();
-    if (at === 'dealing' || at === 'countdown') this.state = { ...this.state, status: { at: 'ready' } };
+    this.backToStart();
     if (at === 'play') {
       this.state = { ...this.state, players: this.state.players.map(({ ending, ...p }) => ({ ...p, stuck: false })) };
       this.stopPlay(by);
     }
     this.changed();
+  }
+
+  /**
+   * Whatever of the round is on a timer stops, and a deal or a count under way is back to waiting for the dealer's
+   * Start: as the server stops for an update (`halt`), and as anyone gets up from their cards in the count (`up`). Who
+   * is dealt in then follows as before any Start (rule 1, `dealIn`), and only the dealer's Start counts again.
+   */
+  private backToStart(): void {
+    this.stopRoundTimer();
+    const at = this.state?.status.at;
+    if (at === 'dealing' || at === 'countdown') this.state = { ...this.state!, status: { at: 'ready' } };
   }
 
   /** The table as it is now, to keep: see `Kept`. */
@@ -1029,7 +1039,7 @@ export class Room {
   // What is known of anyone at a table is three facts, and all an event does is record one:
   //   here or away      `conn`: a window of theirs comes (`join`) or goes (`drop`). After a restart everyone is away,
   //                     and the table knows it is back from one until play next opens (`back`).
-  //   chose to watch    `standing`, for now: their own word in a round under way, theirs to take back (`sit`, or playing
+  //   chose to watch    `standing`, for now: their own word once play is open, theirs to take back (`sit`, or playing
   //                     a card). `out: 'stood'`, for good: their own word otherwise, or that of whoever deals (`sit`),
   //                     or rule 2 (`up`).
   //   left for good     `out: 'left'`, or `'kicked'` by whoever deals (`up`).
@@ -1045,7 +1055,8 @@ export class Room {
   //      no seat (`taking`), and are where they chose to be (watching, or off the list) once no cards of theirs
   //      lie in a round not over (`sendOff`): at once with none, or before Start, when theirs are put aside (rule 1);
   //      otherwise when it is over, or dealt over, and their cards lie until then, scored as they lie (rule 3). Up for
-  //      now, they are watching when it is over, unless they sat back down.
+  //      now, they are watching when it is over, unless they sat back down. Getting up from cards in the count takes
+  //      it back to before Start (`up`), so up for good or for now, nobody is ever up with cards of theirs in it.
 
   /** Those at the table, in seat order. */
   private get table(): Seated[] {
@@ -1180,10 +1191,14 @@ export class Room {
    * The one place where it is recorded that `p` is up from the table for good (`Player.out`): they chose to watch (their
    * word, or that of whoever deals: `sit`; away as play opened: `opened`), left (`drop`), or were sent away (`kick`, a
    * bot taken off). Nothing here says where that puts them: the rules do (rule 1, `dealIn`: before Start their hand is
-   * put aside; rule 4, `sendOff`: with no cards lying they are there at once). With cards of theirs in the round, one
+   * put aside; rule 4, `sendOff`: with no cards lying they are there at once). With cards of theirs in the count, it is
+   * taken back to before Start first (`backToStart`), so that is where it is. With cards of theirs in the round, one
    * in their hand goes home first, and whoever remains may now all be stuck, or all have voted to end it (`settle`).
    */
   private up(p: Player, how: NonNullable<Player['out']>): void {
+    // Getting up from cards in the count takes it back to before the dealer's Start: from there it is as before any
+    // Start (their hand put aside, and they are where they chose to be at once), and the dealer presses Start again.
+    if (this.holds(p) && this.state!.status.at === 'countdown') this.backToStart();
     const cards = this.holds(p);
     if (cards) this.letGo(p);
     p.out = how;
@@ -1322,7 +1337,7 @@ export class Room {
 
   private removeBot(by: Player, seat: number): void {
     const player = this.players.find((p) => p.seat === seat);
-    if (by !== this.dealer || (this.phase === 'playing' && !this.unplayed) || !player?.bot) return;
+    if (by !== this.dealer || (this.phase === 'playing' && !!this.state && hasOpened(this.state)) || !player?.bot) return;
     this.up(player, 'kicked'); // (its line of the last round stays for the cards it left on the table, but off the score sheet: a bot sent away is gone)
   }
 

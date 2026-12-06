@@ -175,8 +175,8 @@ function hit(name: string, o: HitShot = {}): Stop {
 }
 
 /** A soft bell-like tone: a few sine partials under one fast-attack (`attack`, seconds), exponential-decay envelope. */
-function tone(freq: number, o: ToneShot = {}): void {
-  later(o.delay, (delay) => startTone(freq, o, delay));
+function tone(freq: number, o: ToneShot = {}): Stop {
+  return later(o.delay, (delay) => startTone(freq, o, delay));
 }
 
 /** A note that slides from `from` to `to` (Hz) as it sounds, fading out as it goes. */
@@ -456,10 +456,15 @@ export function nertz(): void {
   [523.25, 659.25, 783.99, 1046.5].forEach((hz, i) => tone(hz, { gain: 0.2, dur: 1.2, delay: at + i * 0.012, partials: CHIME }));
 }
 
+/** The count's ticks, so a count called off can keep the ones still to come from being heard (`uncount`). */
+const counting: Stop[] = [];
 /** One number of the dealer's "1, 2, 3": a knock and a short low note, the same for everyone. */
 export function countBeat(delay = 0): void {
-  hit('tap-1', { gain: 0.55, rate: 1.2, delay });
-  tone(587.33, { gain: 0.15, dur: 0.14, delay, partials: TICK });
+  counting.push(hit('tap-1', { gain: 0.55, rate: 1.2, delay }), tone(587.33, { gain: 0.15, dur: 0.14, delay, partials: TICK }));
+}
+/** The count was called off: whatever of its ticks is still to come is not heard. */
+function uncount(): void {
+  for (const stop of counting.splice(0)) stop();
 }
 
 /** "NERTZ!" at the start: play is open. A bright, light hit; nothing like the loud call that ends a round. */
@@ -541,7 +546,10 @@ function play(cue: Cue): void {
       if (cue.bot) botSays();
       return nertz();
     case 'count':
+      uncount(); // (a count before it is done with)
       return cue.at.forEach(countBeat);
+    case 'uncount':
+      return uncount();
     case 'open':
       return opened();
   }

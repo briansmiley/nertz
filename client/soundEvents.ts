@@ -48,6 +48,8 @@ export type Cue =
   | { k: 'nertz'; bot?: boolean }
   /** The dealer said go: one tick per number of "1, 2, 3" still to come, each `at` that many seconds from now. */
   | { k: 'count'; at: number[] }
+  /** The count was called off before play opened (someone got up from the table, or a deploy): its ticks still to come are not heard. */
+  | { k: 'uncount' }
   /** The word at the start, "NERTZ!": play is open. (Not the call that ends a round: that is `nertz`.) */
   | { k: 'open' };
 
@@ -108,6 +110,7 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
 
   // The opening: the count starts once (its ticks are scheduled from the duration the snapshot carried), play opens once.
   if (b.game.status.at === 'countdown' && a.game.status.at !== 'countdown') add({ k: 'count', at: startBeats(b.timerMs ?? START_MS) });
+  if (a.game.status.at === 'countdown' && b.game.status.at !== 'countdown' && !hasOpened(b.game)) add({ k: 'uncount' });
   if (hasOpened(b.game) && !hasOpened(a.game)) add({ k: 'open' });
 
   // The table was stuck and the server turned every stock over: said once, for the table, not hand by hand.
