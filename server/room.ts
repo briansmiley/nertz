@@ -795,8 +795,8 @@ export class Room {
   /**
    * Was `victim` sniped with `card` in hand? The one judge of it (`snipedBy`), asked of the pile at `slot` for a move
    * refused on arrival there, and of every pile for a card its window put back, wherever it was let go (`seen`: each
-   * pile's top when the card was taken up). Counted once for each card that did it, shown with the round's scores, and
-   * told to everyone in the room at once, and where the chat is.
+   * pile's top a moment before the card was taken up, client/hand.ts `PICKUP_GRACE`). Counted once for each card that
+   * did it, shown with the round's scores, and told to everyone in the room at once, and where the chat is.
    */
   private sniped(victim: Player, card: string, seen: (string | null)[], at?: number): void {
     if (this.phase !== 'playing' || !this.state || !taking(victim)) return;

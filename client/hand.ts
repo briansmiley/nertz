@@ -50,7 +50,7 @@ interface Grip {
   home: number;
   /** A finger, not a mouse: the card is carried above it, where it can be seen, and is aimed by its own middle. */
   touch: boolean;
-  /** The card on top of every pile in the middle a moment (`PICKUP_GRACE`) before this one was picked up: what has been played since is what there was a race for. */
+  /** The card on top of every pile in the middle a moment (`PICKUP_GRACE`) before this one was picked up: what has been played since is what there was a race for. (None for a pile begun since, all of it played in that moment.) */
   tops: Tops;
 }
 /** Where the grabbed card is drawn while it is in hand (its corner), and at what scale. */
@@ -340,7 +340,7 @@ function gripAt(g: Extract<Gesture, { k: 'down' }>, id: string, { game, you, L, 
     const got = grab(game, you, id);
     if (got) pick = { held: { k: 'card', id, ace: got.cards.length === 1 && got.cards[0]!.rank === 1 }, ids: got.cards.map((c) => c.id), lead: id };
   }
-  return pick && { ...pick, sx: g.x, sy: g.y, base: pick.ids.map((i) => ({ x: byId.get(i)!.x, y: byId.get(i)!.y })), home: byId.get(pick.lead)!.s, touch: g.touch, tops: topsThen() };
+  return pick && { ...pick, sx: g.x, sy: g.y, base: pick.ids.map((i) => ({ x: byId.get(i)!.x, y: byId.get(i)!.y })), home: byId.get(pick.lead)!.s, touch: g.touch, tops: topsThen().map((top, i) => (game.slots[i]?.cards.some((c) => c.id === top) ? top : undefined)) };
 }
 
 // ---------------------------------------------------------------- the decisions

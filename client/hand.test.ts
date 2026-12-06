@@ -239,6 +239,20 @@ describe('carrying a card (a mouse)', () => {
     expect(t.sent).toEqual([hold('0:S2'), release]);
   });
 
+  it('a pile cleared and begun again in its place just before this card was taken up: the server is asked of the new pile from its Ace, not of the one that is gone', () => {
+    vi.useFakeTimers();
+    const t = seatAt(table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'H2' }, { work: ['HA', 'H2'] }], { slots: [pile('S13', 1)] }));
+    vi.advanceTimersByTime(1000);
+    t.plays(1, { k: 'clear', slot: 0 });
+    t.plays(1, move('1:HA', { k: 'felt', x: 0, y: 0 })); // (in the place the Spades left)
+    vi.advanceTimersByTime(PICKUP_GRACE - 50);
+    t.down(t.at('0:H2'));
+    t.move(by(t.at('0:H2'), 0, -30));
+    t.plays(1, move('1:H2', slot(0))); // the same card, there first
+    t.up(off);
+    expect(t.did).toEqual([{ k: 'tried', card: '0:H2', seen: t.game.slots.map(() => null) }]);
+  });
+
   it('the pile took the card as the table was last drawn, but the game has moved on and the window will not play it: the card is put back, and the server is asked about that too', () => {
     const t = seatAt(game(), { scene: { plays: (intent) => intent.k !== 'move' } });
     t.drag(t.at('0:S2'), t.slot(0));
