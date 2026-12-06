@@ -39,8 +39,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   up with Q♥ down to A♠ on the nertz pile, to build the longest work pile). It stays in the address when the table's code
   is added.
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
-- `?screen=<name>` in the address, then a name and **New Table**: the table opens straight into that screen, with bots
-  seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
+- `?screen=<name>` in the address: the page opens a new table, with you as "You", straight into that screen (or, at
+  home, a name and **New Table** do), with bots seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
   as a name may be. The screens:
   - `sheet`: the score sheet after round 1; `later`: after round 3.
   - `nertz`: a bot goes out a moment after play opens: the "got Nertz!" banner, and the end of the round played out on

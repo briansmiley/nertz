@@ -248,6 +248,31 @@ describe('the connection', () => {
     expect(old.sent).toEqual([]);
     expect(last().sent.map((m) => m.t)).toEqual(['join', 'deck']);
   });
+
+  it('a page loaded with a screen in the address (`?screen=`) opens a new table into it where testing is on, and asks it once: not again on a reload', async () => {
+    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, addEventListener: () => {} });
+    const testingAt = (code: string) => ({ ...at(code), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code, testing: true }) });
+    const screens = () => last().sent.filter((m) => m.t === 'screen');
+    page.search = '?screen=sheet&seated=5';
+    await reload();
+    last().deliver({ t: 'welcome', boot: BOOT });
+    expect(sockets()).toBe(1); // testing off: it stays at home
+
+    await reload();
+    last().deliver({ t: 'welcome', boot: BOOT, testing: true });
+    expect(sockets()).toBe(3);
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
+    last().deliver(testingAt('ABCD'));
+    expect(screens()).toEqual([{ t: 'screen', screen: 'sheet', seated: 5 }]);
+    expect(address()).toBe('?screen=sheet&seated=5&room=ABCD');
+
+    await reload(); // sits back down at it
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD' });
+    last().deliver(testingAt('ABCD'));
+    expect(screens()).toEqual([]);
+  });
 });
 
 describe('a line that dies without a word', () => {
