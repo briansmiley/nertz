@@ -147,7 +147,8 @@
   }
 }
 
-/* The tray: finished piles pushed off the side of the table. It runs off the right edge (half of it is beyond the
+/* The tray: finished piles pushed off the side of the table. It slides out and back with its piles, on their clock
+   (layout.ts SLIDE: Table.tsx moves it, not a transition here). It runs off the right edge (half of it is beyond the
    window), so only the near edge of each pile shows, every King peeking out from under the next. */
 .tray {
   position: absolute;
@@ -157,8 +158,6 @@
   pointer-events: none;
   transition:
     opacity 0.4s,
-    left 0.16s ease-out,
-    width 0.16s ease-out,
     border-color 0.2s,
     background-color 0.2s;
 }
@@ -167,13 +166,16 @@
   border-color: rgba(242, 179, 32, 0.55);
 }
 
+/* Slid out to meet a finished pile in hand, it lies over your hand (all but hidden under it), under its own piles
+   (layout.ts TRAY_OUT_Z). */
 .tray.open {
+  z-index: 7990;
   border-color: var(--marigold);
-  background: rgba(242, 179, 32, 0.12);
+  background: rgba(40, 60, 50, 0.94);
 }
 
 .tray.open.hot {
-  background: rgba(242, 179, 32, 0.3);
+  background: rgba(82, 84, 45, 0.94);
   box-shadow: 0 0 22px 6px rgba(242, 179, 32, 0.5);
 }
 
@@ -366,6 +368,12 @@
   background: var(--chalk);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   pointer-events: none;
+}
+
+/* Someone else's count is theirs like the rest of their hand: over everyone else's cards, the middle's and any of
+   theirs in the air (client/level.ts), and under your own hand (layout.ts OWN_Z) and the tray slid out over it. */
+.count.theirs {
+  z-index: 6390;
 }
 
 /* Your own line (your picture, name and total), in the place the layout keeps for it (client/layout.ts, `furnish`).

@@ -8,7 +8,7 @@ import { CALL_OFF_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/p
 import { felt, inPlay, lcg, move, rig, roomOf, slot, toPlay, upWork, withPile, work, workTop } from '../shared/testkit';
 import type { Card, GameState, Intent, RoomView } from '../shared/types';
 import { dealOut, freshDealing, freshSync, glideMs, named, onSend, onSnapshot, type Dealing, type Sync } from './net';
-import { graceTicking, soundCues, startBeats, type Cue, type Frame } from './soundEvents';
+import { graceTicking, soundCues, startBeats, trayCue, type Cue, type Frame } from './soundEvents';
 
 /** Two players whose work piles are single face-up cards: A-spades, 2-spades, A-hearts and a black 5 on which nothing fits yet; on the waste, a red 4 that fits on the 5. */
 const rigged = (emptyNertz: number[] = []): GameState => rig(inPlay([0, 1], lcg(7)), { work: ['S1', 'S2', 'H1', 'C5'], waste: ['D4'], emptyNertz });
@@ -496,5 +496,31 @@ describe('an Ace on the felt', () => {
     expect(cues).toContainEqual({ k: 'home', who: 'me' });
     expect(cues).toContainEqual({ k: 'centre', who: 'other' });
     expect(workTop(s.frame.room!.game!, 0, 0)).toBe(mine);
+  });
+});
+
+describe('the tray sliding out and back', () => {
+  /** The cues for a run of renders, each `[out, live]`, as useTraySound hears them. */
+  const heard = (renders: [out: boolean, live: boolean][]): Cue[] => {
+    let was = renders[0]![0];
+    return renders.slice(1).flatMap(([out, live]) => {
+      const cue = trayCue(was, out, live);
+      was = out;
+      return cue ? [cue] : [];
+    });
+  };
+  const open: Cue = { k: 'tray', out: true };
+  const shut: Cue = { k: 'tray', out: false };
+
+  it('rustles once as it slides out and once as it slides back, whatever slid it, and not on renders that change nothing', () => {
+    expect(heard([[false, true], [true, true], [true, true], [true, true], [false, true], [false, true]])).toEqual([open, shut]);
+    expect(trayCue(false, false, true)).toBeNull();
+    expect(trayCue(true, true, true)).toBeNull();
+  });
+
+  it('is silent when the end of the round shuts it, or a pause does', () => {
+    // Nertz is called with the tray out: the round stops being played, then the tray goes back.
+    expect(heard([[false, true], [true, true], [true, false], [false, false]])).toEqual([open]);
+    expect(trayCue(true, false, false)).toBeNull();
   });
 });

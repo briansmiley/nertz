@@ -117,7 +117,7 @@ describe('a table rebuilt from a snapshot', () => {
     expect(was.clock).toMatchObject({ running: true });
     t.room.close();
     const { room, ada, view } = back(was);
-    expect(view).toMatchObject({ code: 'TEST', phase: 'playing', round: 1, me: was.me, seat: was.seat, settings: was.settings, seats: was.seats, lastRound: null });
+    expect(view).toMatchObject({ code: 'TEST', phase: 'playing', round: 1, me: was.me, seat: was.seat, settings: was.settings, seats: was.seats, rounds: [] });
     expect(view.players).toEqual(was.players);
     expect(view.clock).toEqual({ ms: was.clock!.ms, running: false });
     expect(view.paused).toEqual({ by: 'update', done: true }); // (as any table brought back: client/local.ts starts it again)
@@ -139,10 +139,10 @@ describe('a table rebuilt from a snapshot', () => {
     vi.advanceTimersByTime(3000);
     t.room.handle(t.ada, { t: 'intent', seq: 0, intent: { k: 'end', on: true } }); // (hers is the only vote)
     const was = t.view();
-    expect(was).toMatchObject({ phase: 'results', lastRound: { end: { by: 'vote', voters: 1 } } });
+    expect(was).toMatchObject({ phase: 'results', rounds: [{ end: { by: 'vote', voters: 1 } }] });
     t.room.close();
     const { room, ada, view } = back(was);
-    expect(view.lastRound).toEqual(was.lastRound);
+    expect(view.rounds).toEqual(was.rounds);
     expect(view.players.map((p) => [p.name, p.score, p.rounds, p.calls])).toEqual(was.players.map((p) => [p.name, p.score, p.rounds, p.calls]));
     expect(view).toMatchObject({ phase: 'results', round: 1, paused: null });
     room.handle(ada, { t: 'start' });

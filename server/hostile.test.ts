@@ -334,7 +334,7 @@ describe('a hostile client over real sockets', () => {
     expect(room.game!.tray).toHaveLength(1);
     await a2.did({ k: 'nertz' });
     await vi.waitFor(() => expect(b.last.room.phase).toBe('results'));
-    expect(b.last.room.lastRound!.scores.find((s) => s.seat === a.seat)!.played).toBe(13);
+    expect(b.last.room.rounds.at(-1)!.scores.find((s) => s.seat === a.seat)!.played).toBe(13);
     await converged(room, [a2, b]);
   });
 
