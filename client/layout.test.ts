@@ -649,6 +649,15 @@ describe('table layout', () => {
     expect(spread.cards.filter((c) => c.pile === 'tray').every((c) => inside(spread.tray, c.x + 1, c.y + 1))).toBe(true);
     const out = computeLayout(1280, 800, game, 0, 'out');
     expect(out.cards.filter((c) => c.pile === 'tray').every((c) => c.face !== 'up' && !inside(out.tray, c.x + 1, c.y + 1))).toBe(true);
+    // Each pile lies turned over, as a real stack would: the King at the bottom and the Ace's back on top, in the tray (at
+    // rest or slid out, its piles scattered) and out of it at the end of the round.
+    const slid = computeLayout(1280, 800, game, 0, 'live', null, undefined, [], undefined, game.players, true);
+    for (const L of [live, slid, out]) {
+      game.tray.forEach((pile, k) => {
+        const drawn = L.cards.filter((c) => c.pile === 'tray' && c.at === k).sort((a, b) => a.z - b.z);
+        expect(drawn.map((c) => c.card.id)).toEqual([...pile].reverse().map((c) => c.id));
+      });
+    }
     // From the wash on, the middle's cards are the canvas's business.
     expect(computeLayout(1280, 800, game, 0, 'wash').cards.some((c) => c.pile === 'slot' || c.pile === 'tray')).toBe(false);
   });
@@ -659,6 +668,8 @@ describe('table layout', () => {
     const plan = planFinale(L, game);
     expect(plan.movers).toHaveLength(4 * 13 + 3);
     expect(plan.piles.map((p) => p.total)).toEqual([16, 13, 13, 13]);
+    // The finished piles join the wash in the order they lie turned over, so the Ace that was on top stays on top.
+    expect(plan.movers.filter((m) => m.tray).map((m) => m.id)).toEqual(game.tray.flatMap((pile) => [...pile].reverse().map((c) => c.id)));
     for (const m of plan.movers) expect(plan.piles[m.pile]!.seat).toBe(m.owner);
     for (const [i, a] of plan.piles.entries()) for (const b of plan.piles.slice(i + 1)) expect(overlap(a, b)).toBe(false);
   });

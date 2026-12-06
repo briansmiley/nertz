@@ -167,6 +167,12 @@ interface CardProps {
   deal: Dealt | undefined;
   /** Reburied into the place it now lies in (`REBURY`): where it comes in from, off that place, and how far its hand has moved to another place round the table meanwhile (px). */
   rebury: { off: Pt; far: number } | undefined;
+  /**
+   * A card new to the table that comes with a finished pile into the tray (in the middle only the top two of a pile are
+   * drawn): the card that was on top of that pile. It rides on that card from wherever it is until it is in the tray,
+   * so the pile goes as one stack, turned over, only the Ace's back on top. Read once, when the card first appears.
+   */
+  ride: Handle | undefined;
 }
 
 /** A card's props for how it looks, each a value of its own: a snapshot brings new looks, and a card is drawn again only if its own has changed. */
@@ -174,13 +180,14 @@ const drawn = (look: Look): Pick<CardProps, 'deck' | 'night' | 'back' | 'bare'> 
 
 const CardView = memo(function CardView(p: CardProps) {
   const dealt = useRef(p.deal).current;
+  const ride = useRef(p.ride).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
   const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
-  const x = useMotionValue(dealt?.x ?? p.x);
-  const y = useMotionValue(dealt?.y ?? p.y);
-  const s = useMotionValue(p.s);
+  const x = useMotionValue(dealt?.x ?? ride?.x.get() ?? p.x);
+  const y = useMotionValue(dealt?.y ?? ride?.y.get() ?? p.y);
+  const s = useMotionValue(ride?.s.get() ?? p.s);
   const z = useMotionValue(levelOf(p.z, doing.current));
-  const r = useMotionValue(p.rot);
+  const r = useMotionValue(ride?.r.get() ?? p.rot);
   const o = useMotionValue(dealt?.seen ? 0 : 1);
   const goal = useRef({ x: p.x, y: p.y, s: p.s, z: p.z, rot: p.rot });
   const whose = useRef(p.whose);
@@ -320,6 +327,31 @@ const CardView = memo(function CardView(p: CardProps) {
   useEffect(() => {
     faceWas.current = p.face; // (after the effect above, which asks what it was)
   }, [p.face]);
+
+  // Come with a finished pile (`ride`): over the card it rides on, where that card is, until that card is where this
+  // one is going, and lies down a moment after it does (a card lies down in its pile a moment after it gets there,
+  // `fly`). Should that card never get there, this one goes the rest of the way on its own.
+  const riding = useRef(!!ride);
+  useEffect(() => {
+    if (!ride || !riding.current) return;
+    const n = ++flight.current;
+    be({ k: 'travelling', by: whose.current });
+    el.current?.setAttribute('data-passing', ''); // out of the pointer's way till it lies in the tray (styles/cards.css)
+    const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r]] as const;
+    const follow = () => {
+      if (!riding.current) return;
+      if (flight.current !== n) return void (riding.current = false); // sent somewhere else meanwhile
+      pairs.forEach(([mine, its]) => mine.set(its.get()));
+      const g = goal.current;
+      if (x.get() !== g.x || y.get() !== g.y || s.get() !== g.s || r.get() !== g.rot) return;
+      riding.current = false;
+      setTimeout(() => flight.current === n && (be(IN_PILE), el.current?.removeAttribute('data-passing')), 80);
+    };
+    const offs = pairs.map(([, its]) => its.on('change', follow));
+    follow();
+    const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), fly()), 1500);
+    return () => (offs.forEach((off) => off()), clearTimeout(late));
+  }, [ride, x, y, s, r, be, fly]);
 
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
@@ -1222,6 +1254,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             handles={handles}
             deal={deck.get(c.card.id)}
             rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
+            ride={c.pile === 'tray' && !handles.has(c.card.id) ? handles.get(game.tray[c.at]!.at(-1)!.id) : undefined}
           />
         );
       })}
