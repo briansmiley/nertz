@@ -17,11 +17,11 @@ import { usePicture } from './picture';
 import { Dots } from './Dots';
 import { Dropdown } from './Dropdown';
 import { Name } from './Host';
-import { Back, ICONS, Sure } from './Menu';
+import { Asked, Back, ICONS, Sure } from './Menu';
 import { openAction, press, type ActionId } from './actions';
 import { addBot, botBack, create, join, kick, nameBot, passHost, removeBot, roomInUrl, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
 import { clockText, Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
-import { Chair, Check, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
+import { Chair, Check, Door, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
 import { useSounds } from './sound';
 import { Spread } from './Spread';
 import { Table } from './Table';
@@ -350,12 +350,16 @@ function AddBot({ room }: { room: RoomView }) {
   );
 }
 
-/** A small × beside a name, for whoever deals: a bot is sent away; a person is put out of the table, as if they had left. */
+/** A small × beside a name, for whoever deals: a bot is sent away; a person, once whoever deals is sure, is put out of the table, as if they had left. */
 function Unseat({ who }: { who: PlayerView }) {
+  const [asking, setAsking] = useState(false);
   return (
-    <button type="button" className="unseat" aria-label={`Remove ${who.name}`} data-tip={who.bot ? `Remove ${who.name}` : `Remove ${who.name} from the table`} onClick={() => (who.bot ? who.seat !== null && removeBot(who.seat) : kick(who.id))}>
-      ×
-    </button>
+    <>
+      <button type="button" className="unseat" aria-label={`Remove ${who.name}`} data-tip={who.bot ? `Remove ${who.name}` : `Remove ${who.name} from the table`} onClick={() => (who.bot ? who.seat !== null && removeBot(who.seat) : setAsking(true))}>
+        ×
+      </button>
+      {asking && <Asked label={`Remove ${who.name}`} icon={<Door />} yes={() => (setAsking(false), kick(who.id))} no={() => setAsking(false)} />}
+    </>
   );
 }
 
@@ -411,8 +415,9 @@ function Colour({ room, seat }: { room: RoomView; seat: number }) {
 }
 
 /**
- * Up from the table to watch: your own row, or (whoever deals) someone else's. An eye; the × beside it sends away
- * altogether. Whoever hosts the table is asked first whether to hand it on, and to whom: some go on dealing from the side.
+ * Up from the table to watch: your own row, or (whoever deals) someone else's, once they are sure. An eye; the × beside
+ * it sends away altogether. Whoever hosts the table is asked first whether to hand it on, and to whom: some go on dealing
+ * from the side.
  */
 function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   const may = useReach().others;
@@ -420,15 +425,17 @@ function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   const says = mine ? 'Stand up (spectate)' : `Stand ${who.name} up (spectate)`;
   const heirs = mine && who.isHost ? room.players.filter((p) => hasSeat(p) && !p.bot && p.id !== who.id) : [];
   const [step, setStep] = useState<'ask' | 'pick' | null>(null);
+  const [asking, setAsking] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(root, !!step, () => setStep(null));
-  const up = () => (sit(false, mine ? undefined : who.id), setStep(null));
+  const up = () => (sit(false, mine ? undefined : who.id), setStep(null), setAsking(false));
   if (!may) return null;
   return (
     <span className="pop-at" ref={root}>
-      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (heirs.length ? setStep(step ? null : 'ask') : up())}>
+      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (heirs.length ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
         <Chair />
       </button>
+      {asking && <Asked label={`Stand ${who.name} up`} icon={<Chair />} yes={up} no={() => setAsking(false)} />}
       {step && (
         <div className="pop handon" role="dialog" aria-label="Transfer host role">
           {step === 'ask' ? (

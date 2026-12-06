@@ -348,11 +348,6 @@
   }
 }
 
-.tag .hosting .unseat.sure {
-  opacity: 1;
-  color: var(--red);
-}
-
 .count {
   position: absolute;
   z-index: 9000;

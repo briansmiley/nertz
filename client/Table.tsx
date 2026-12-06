@@ -28,7 +28,8 @@ import { useFeed, useSlide } from './feed';
 import { Dots } from './Dots';
 import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, sit, testing, useNet, useReach } from './net';
 import { Clock } from './Settings';
-import { Chair, FastForward } from './icons';
+import { Chair, Door, FastForward } from './icons';
+import { Asked } from './Menu';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
@@ -455,15 +456,15 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 
 /**
  * For whoever deals, someone else's name at the table, in the middle of a round too: pressed, the eye and the × beside
- * it, as on the score sheet. The eye stands them up (their cards lie there for the round, and they watch); the × sends
- * them away.
+ * it, as on the score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they
+ * watch); the × sends them away.
  */
 function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  /** The × asks twice: mid-round, sending someone away cannot be taken back. */
-  const [sure, setSure] = useState(false);
+  /** Which of the two is being asked about. */
+  const [asking, setAsking] = useState<'up' | 'away' | null>(null);
   const root = useRef<HTMLSpanElement>(null);
-  const shut = () => (setOpen(false), setSure(false));
+  const shut = () => (setOpen(false), setAsking(null));
   useDismiss(root, open, shut);
   return (
     <span className="hosting" ref={root} onPointerDown={(e) => e.stopPropagation()}>
@@ -472,14 +473,16 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
       </button>
       {open && (
         <>
-          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => (sit(false, who.id), shut())}>
+          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
             <Chair />
           </button>
-          <button type="button" className={`unseat${sure ? ' sure' : ''}`} aria-label={`Send ${who.name} away${sure ? '?' : ''}`} data-tip={`Send ${who.name} away${sure ? '?' : ''}`} onClick={() => (sure ? (kick(who.id), shut()) : setSure(true))}>
+          <button type="button" className="unseat" aria-label={`Send ${who.name} away`} data-tip={`Send ${who.name} away`} onClick={() => setAsking('away')}>
             ×
           </button>
         </>
       )}
+      {asking === 'up' && <Asked label={`Stand ${who.name} up`} icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'away' && <Asked label={`Remove ${who.name}`} icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
     </span>
   );
 }

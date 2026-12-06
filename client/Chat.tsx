@@ -3,12 +3,13 @@
 // small slip for voice: who is there, and Join; once in, mute yourself and Leave.
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
-import type { RoomView } from '../shared/types';
+import type { PlayerView, RoomView } from '../shared/types';
 import { backColour, nameColour } from './cards/Face';
 import { useDismiss } from './dismiss';
 import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
-import { RobotBroken, Sit, Speaker } from './icons';
+import { Door, RobotBroken, Sit, Speaker } from './icons';
+import { Asked } from './Menu';
 import { MicLevels } from './Settings';
 import { useCorners } from './fittings';
 import { chatLines } from './layout';
@@ -103,6 +104,8 @@ export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
   const prefs = usePrefs();
   const voice = useVoice();
   const [draft, setDraft] = useState('');
+  /** The watcher whoever hosts is asked about sending away. */
+  const [sending, setSending] = useState<PlayerView | null>(null);
   const { open } = social;
   const toggle = (what: Open) => setOpen(open === what ? null : what);
   const hosting = !!room.players.find((p) => p.id === room.me)?.isHost;
@@ -239,13 +242,14 @@ export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
                   </button>
                 )}
                 {hosting && p.id !== room.me && (
-                  <button type="button" className="mic-at" aria-label={`Remove ${p.name}`} data-tip={`Remove ${p.name} from the table`} onClick={() => kick(p.id)}>
+                  <button type="button" className="mic-at" aria-label={`Remove ${p.name}`} data-tip={`Remove ${p.name} from the table`} onClick={() => setSending(p)}>
                     ×
                   </button>
                 )}
               </li>
             ))}
           </ul>
+          {sending && <Asked label={`Remove ${sending.name}`} icon={<Door />} yes={() => (kick(sending.id), setSending(null))} no={() => setSending(null)} />}
         </section>
       )}
 

@@ -275,7 +275,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   On that sheet the line of anyone no longer at the table (stood up to watch, waiting for a seat again, or gone) is
   faint, its name slanted and its chip only the outline of the colour they played in.
 - **Standing someone up, sending someone away.** Whoever deals can do either to anyone else at any time, a round in
-  play included: pressing a name at the table (or the eye and the × beside it on the lobby and the score sheet). Standing
+  play included: pressing a name at the table (or the eye and the × beside it on the lobby and the score sheet), each asked once more first. Standing
   up gives the seat up to watch; sending away puts them out of the table altogether, and back by the same window they
   are someone new. Between rounds either happens at once, and so it does until play opens (their cards come off the
   table; in the "1, 2, 3", the count stops and the table waits for Start again, as for a bot taken off). In a round, it is the same for its cards whichever it is (and
