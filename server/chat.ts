@@ -36,7 +36,7 @@ const ICE = iceFromEnv();
  * The notice that round `round` is over, from its score sheet and with its numbers. Whoever scored most is picked
  * among the lines the sheet shows (not one sent away since, `gone`); whoever got Nertz is named whatever became of them.
  */
-export function roundOver(round: number, result: RoundResult): Extract<ChatEvent, { k: 'over' }> {
+export function roundOver(round: number, result: Pick<RoundResult, 'end' | 'scores'>): Extract<ChatEvent, { k: 'over' }> {
   const scored = (l: RoundLine): Scored => ({ who: l.id, name: l.name, points: l.delta });
   const shown = result.scores.filter((l) => !l.gone);
   const most = Math.max(...shown.map((l) => l.delta));

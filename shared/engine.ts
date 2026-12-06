@@ -156,6 +156,38 @@ export function setUpDeal(state: GameState, name: SetUp): GameState {
   return { ...state, players };
 }
 
+/**
+ * For trying things out (never in production, server/room.ts `screen`): a round in play rearranged so that `seat` has
+ * just put the King on a pile of its own spades in the middle (to be carried to the tray before anything else), and the
+ * tray already holds `tray` finished piles: hearts, then diamonds, of each hand in turn (at most two each). Their cards
+ * come out of wherever they lay in the hands, the gaps they leave filled from the stock (the waste goes back onto it).
+ */
+export function setUpFinished(state: GameState, seat: number, tray: number): GameState {
+  const n = state.players.length;
+  const trayed = Array.from({ length: Math.min(tray, 2 * n) }, (_, i) => ({ seat: state.players[i % n]!.seat, suit: (['H', 'D'] as const)[Math.floor(i / n)]! }));
+  const piles = [...trayed, { seat, suit: 'S' as Suit }];
+  const gone = (c: AnyCard) => !isHidden(c) && piles.some((p) => p.seat === c.owner && p.suit === c.suit);
+  const pileOf = ({ seat: s, suit }: { seat: number; suit: Suit }): Card[] => {
+    const p = state.players.find((q) => q.seat === s)!;
+    const all = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.stock, ...p.waste].filter((c): c is Card => !isHidden(c) && c.suit === suit);
+    return all.sort((a, b) => a.rank - b.rank);
+  };
+  const players = state.players.map((p): PlayerState => {
+    // A card taken out of the nertz pile or a work pile has its place filled from the stock, while the stock lasts.
+    const stock = [...p.stock, ...p.waste].filter((c) => !gone(c));
+    const refill = (cards: AnyCard[]): AnyCard[] => cards.flatMap((c) => (!gone(c) ? [c] : stock.length ? [stock.pop()!] : []));
+    const work = p.work.map((w) => {
+      const cards = refill(w.cards);
+      return { cards, down: Math.max(0, Math.min(w.down, cards.length - 1)) };
+    });
+    return { ...p, nertz: refill(p.nertz), work, stock, waste: [], holding: null, draw: null };
+  });
+  const slots = [...state.slots];
+  const at = openPlace(piled(slots), n) ?? { x: 0, y: 0 };
+  slots[slots.findIndex((s) => !s)] = { cards: pileOf(piles.at(-1)!) as CentrePile['cards'], at: { ...at, r: tiltAt(at) } };
+  return { ...state, players, slots, tray: [...state.tray, ...trayed.map(pileOf)] };
+}
+
 // ---------------------------------------------------------------- legality
 
 /** Can `card` go on a work pile whose top is `onto` (undefined = empty pile)? One rank down, opposite colour. */

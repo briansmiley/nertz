@@ -21,7 +21,7 @@ import { feedbackHandler, type FeedbackOptions } from './feedback';
 import { perfLogHandler } from './perflog';
 import { PERF_LOGS_PATH } from '../shared/perf';
 import { guard } from './guard';
-import { KEPT, Room, type Conn, type Kept, type RoomOptions } from './room';
+import { KEPT, Room, testing, type Conn, type Kept, type RoomOptions } from './room';
 import { seatAt, type Tables } from './seat';
 
 const ROOM_TTL_MS = 10 * 60_000; // a room with no connections lives this long
@@ -353,7 +353,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       ws.close(CLOSE_OVER, fit);
     };
     const conn: Conn = { send, close: over };
-    send({ t: 'welcome', boot });
+    send({ t: 'welcome', boot, ...(testing() && { testing: true as const }) });
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
     const seat = seatAt(conn, tables, () => signed.get(ws) ?? null);
 

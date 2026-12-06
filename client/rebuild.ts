@@ -4,6 +4,8 @@
 //   the faces of the cards that lie face-down. Every face in sight stays where it is; each deck's other faces are
 //     shuffled over its face-down cards (their ids, and where they lie, are in the snapshot).
 //   whose the hands put aside before Start were, and the round's snipes so far: none.
+//   the rounds before the latest, if the line went during a round (`RoomView.rounds` has them only while the score
+//     sheet is up): none.
 //   what was said in chat: nothing (a table of the window's own has no chat).
 //   who anyone is signed in as: nobody (offline you are a name).
 //   which sitting of the table it is, for the record: it is on no record from here on.
@@ -34,7 +36,7 @@ function turnedUp(game: GameState, rng: Rng): GameState {
 
 /**
  * The table `view` shows, as one is kept (`Kept`, for `Room.restored`): you (`token`, this window's) and the bots where
- * you all were, with your scores, names and cards' looks, the table's rules and seats, its last round, the round's clock
+ * you all were, with your scores, names and cards' looks, the table's rules and seats, its rounds, the round's clock
  * as it read, and the round itself with its face-down cards filled in (see above). Only for a table you are `alone` at.
  */
 export function rebuild(view: RoomView, token: string, rng: Rng = Math.random): Kept {
@@ -44,7 +46,7 @@ export function rebuild(view: RoomView, token: string, rng: Rng = Math.random): 
     code: view.code,
     phase: view.phase,
     round: view.round,
-    lastRound: view.lastRound,
+    rounds: view.rounds,
     settings: view.settings,
     capacity: view.seats.of,
     social: { text: false, voice: false, watchText: true, watchVoice: true, lines: [], nextId: 1 },

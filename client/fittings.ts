@@ -43,7 +43,7 @@ export function fittingsOf(room: RoomView | null | undefined, social: Parameters
  * end of a round that is the total before the round's points, then after them: the line is as wide as the wider.
  */
 function lineWidth(room: RoomView, me: PlayerView): number {
-  const l = room.phase === 'results' ? room.lastRound?.scores.find((s) => s.seat === me.seat) : undefined;
+  const l = room.phase === 'results' ? room.rounds.at(-1)?.scores.find((s) => s.seat === me.seat) : undefined;
   return l ? Math.max(nameWidth(l.name, String(l.total - l.delta)), nameWidth(l.name, String(l.total))) : nameWidth(me.name, String(me.score));
 }
 

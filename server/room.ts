@@ -9,8 +9,8 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpDeal, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type SetUp } from '../shared/protocol';
+import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpDeal, setUpFinished, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, type Backs, type ClientMsg, type DragAt, type Look, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
@@ -158,6 +158,10 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
+/** The bots' names at a table opened into a screen with long names (`screen`): as long as a name may be. */
+const LONG_NAMES = ['Bartholomew Quincey', 'Maximiliana Rosewood', 'Constantinople Jones', 'Wilhelmina Blackwood', 'Archibald Pennyworth', 'Seraphina Montgomery', 'Ptolemy Vanderbilt', 'Evangeline Holloway', 'Leopoldine Ashcombe'];
+/** How long after play opens a bot goes out, at a table opened into the `nertz` screen. */
+const NERTZ_SCREEN_MS = 1500;
 const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem'];
 
 /**
@@ -167,13 +171,13 @@ const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot 
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 6;
+export const KEPT = 7;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -186,6 +190,12 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   5: (kept) => {
     const under = kept.phase === 'playing' && kept.state && hasOpened(kept.state) ? kept.state : null; // (a count comes back before Start: `halt`)
     return { ...kept, players: kept.players.map((p) => (under?.players.some((g) => g.seat === p.seat) ? { ...p, acted: true as const } : p)) };
+  },
+  // The sitting's rounds are kept (SMI-423), where only the last was: it is the first of them. (Its time is known only while its sheet is up.)
+  6: (kept) => {
+    const { lastRound, ...rest } = kept as Kept & { lastRound: Omit<RoundResult, 'round' | 'ms'> | null };
+    const up = kept.phase === 'results';
+    return { ...rest, rounds: lastRound ? [{ ...lastRound, round: up ? kept.round : kept.round - 1, ms: up ? (kept.played ?? 0) : 0 }] : [] };
   },
 };
 
@@ -206,7 +216,7 @@ export interface Kept {
   code: string;
   phase: Phase;
   round: number;
-  lastRound: RoundResult | null;
+  rounds: RoundResult[];
   settings: TableSettings;
   capacity: number;
   /** Only on a private table. One kept before there were any has none and comes back public, so `KEPT` stands. */
@@ -262,7 +272,12 @@ export class Room {
   get game(): GameState | null {
     return this.state;
   }
-  lastRound: RoundResult | null = null;
+  /** The rounds played at this sitting, the first first (`RoomView.rounds`). */
+  rounds: RoundResult[] = [];
+  /** The round just scored, whose sheet is up: the last of `rounds`. */
+  get lastRound(): RoundResult | null {
+    return this.rounds.at(-1) ?? null;
+  }
   /** House rules: they change only between rounds. */
   settings: TableSettings = { ...DEFAULT_SETTINGS };
   /** How many seats the table has: the host's to set, between rounds (`resize`). See `seats`. */
@@ -301,7 +316,7 @@ export class Room {
    * set on the way into its status (`timeRound`, which calls off whatever ran before) and is gone on the way out: it
    * fired, or the round was dealt anew or is over.
    */
-  private roundTimer: { handle: ReturnType<typeof setTimeout>; endsAt: number } | null = null;
+  private roundTimer: { handle: ReturnType<typeof setTimeout>; endsAt: number; fn: () => void } | null = null;
   /** Within the grace after a call, the end of its wait to be heard (`hearMs`): set with the round timer, and called off with it. */
   private hearTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last round whose start the chat was told of. */
@@ -485,6 +500,8 @@ export class Room {
         return this.dealOut();
       case 'debugBotOut':
         return this.debugBotOut(player);
+      case 'screen':
+        return this.screen(player, msg);
       case 'botName': {
         // Whoever deals names the bots: any time, like their backs. (Not a name someone at the table has.)
         const bot = this.players.find((p) => p.seat === msg.seat);
@@ -565,7 +582,7 @@ export class Room {
       code: this.code,
       phase: this.phase,
       round: this.round,
-      lastRound: this.lastRound,
+      rounds: this.rounds,
       settings: this.settings,
       capacity: this.capacity,
       ...(this.unlisted ? { unlisted: true } : {}),
@@ -611,7 +628,7 @@ export class Room {
     const room = new Room(kept.code, options);
     room.phase = kept.phase;
     room.round = kept.round;
-    room.lastRound = kept.lastRound;
+    room.rounds = kept.rounds;
     room.settings = kept.settings;
     room.capacity = kept.capacity;
     room.unlisted = kept.unlisted ?? false;
@@ -807,6 +824,7 @@ export class Room {
     this.stopRoundTimer();
     this.roundTimer = {
       endsAt: Date.now() + ms,
+      fn,
       handle: this.later(ms, () => {
         this.roundTimer = null; // (a timer called off never fires: one that fires is this one)
         fn();
@@ -922,7 +940,7 @@ export class Room {
       pairs.set(`${s.by}>${s.of}`, pair);
     }
     const snipes = [...pairs.values()].sort((a, b) => b.n - a.n || a.by - b.by || a.of - b.of);
-    this.lastRound = { end: status.end, scores, ...(snipes.length ? { snipes } : {}) };
+    this.rounds = [...this.rounds, { round: this.round, ms: this.playedMs(), end: status.end, scores, ...(snipes.length ? { snipes } : {}) }];
     this.phase = 'results';
     this.stopClock();
     this.pausedBy = null;
@@ -932,7 +950,7 @@ export class Room {
     this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: sniped });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
-    this.social.tell(this.players, roundOver(this.round, this.lastRound));
+    this.social.tell(this.players, roundOver(this.round, this.lastRound!)); // (as `sendOff` has left it: without whoever was sent away)
   }
 
   /**
@@ -1254,7 +1272,7 @@ export class Room {
   private remove(p: Player, offSheet = false): void {
     if (p.bot?.timer) clearTimeout(p.bot.timer);
     this.players = this.players.filter((q) => q !== p);
-    if (offSheet && this.lastRound) this.lastRound = { ...this.lastRound, scores: this.lastRound.scores.map((l) => (l.id === p.id ? { ...l, gone: true } : l)) };
+    if (offSheet && this.lastRound) this.rounds = [...this.rounds.slice(0, -1), { ...this.lastRound, scores: this.lastRound.scores.map((l) => (l.id === p.id ? { ...l, gone: true } : l)) }];
     if (this.host === p) this.host = this.heir();
     this.social.left(p, this.players);
   }
@@ -1310,7 +1328,7 @@ export class Room {
     this.round = 0;
     this.sitting = uuid();
     this.startTold = 0;
-    this.lastRound = null;
+    this.rounds = [];
     this.state = null;
     this.phase = 'lobby';
     this.fill();
@@ -1459,6 +1477,50 @@ export class Room {
     this.intent(bot, bot.ack + 1, { k: 'nertz' });
   }
 
+  /**
+   * For trying things out (`SCREENS`): only where `testing` is on, for whoever deals, at a table just opened. Bots sit
+   * down until `seated` are at it, and the table is taken to the screen by the room's own steps, each timed one done at
+   * once (`hurry`): the deal, the dealer's Start, a bot going out, a pause.
+   */
+  private screen(by: Player, { screen, seated = 2, tray = 0, long = false }: ScreenAsked): void {
+    if (!this.testing() || by !== this.dealer || this.phase !== 'lobby' || this.round > 0) return;
+    const want = screen === 'full' ? this.capacity : Math.min(Math.max(seated, MIN_PLAYERS), this.capacity);
+    while (this.table.length < want && this.seatFor() !== null) this.addBot(by, 'slow');
+    if (long) this.players.filter((p) => p.bot).forEach((p, i) => (p.name = LONG_NAMES[i % LONG_NAMES.length]!));
+    const open = () => {
+      this.start(by);
+      this.hurry(); // dealt
+      this.go(by);
+      this.hurry(); // "...NERTZ!"
+    };
+    const playOut = () => {
+      open();
+      for (const p of this.table) p.acted = true; // (as though everyone had played: every hand is scored)
+      this.debugBotOut(by);
+      this.hurry(); // the grace after the call
+    };
+    if (screen === 'sheet' || screen === 'seats') playOut();
+    if (screen === 'later') for (let i = 0; i < 3; i++) playOut();
+    if (screen === 'seats') {
+      this.start(by);
+      this.hurry(); // round 2 dealt: the window opens its seats sheet
+    }
+    if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings') open();
+    // (A moment after play opens, so that a window there sees the call come and the round end.)
+    if (screen === 'nertz') this.later(NERTZ_SCREEN_MS, () => this.debugBotOut(by));
+    if (screen === 'paused') this.pause(by, true);
+    if (screen === 'finished' && this.state) this.state = setUpFinished(this.state, at(by), tray);
+    this.changed();
+  }
+
+  /** For trying things out (`screen`): the round's timed status (the deal, the "1, 2, 3", the grace after a call) is up now. */
+  private hurry(): void {
+    const timer = this.roundTimer;
+    if (!timer) return;
+    this.stopRoundTimer();
+    timer.fn();
+  }
+
   /** The bot's plan came to nothing before it acted on it: it picks another and acts on that after a short pause, not a whole one. */
   private rethink(player: Player): void {
     const bot = player.bot!;
@@ -1521,7 +1583,7 @@ export class Room {
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
-      lastRound: this.lastRound,
+      rounds: this.phase === 'results' ? this.rounds : this.rounds.slice(-1),
       testing: this.testing(),
     };
   }

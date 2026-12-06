@@ -12,7 +12,7 @@ import { DRAG_HZ, type DragAt } from '../shared/protocol';
 import { cardSize, offFelt, roomNear, type Pt } from '../shared/table';
 import type { GameState, Intent, PileRef } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { dropTarget, landingAt, middle, toScreen, toTable, type Layout, type Placed, type Rect } from './layout';
+import { dropTarget, inside, landingAt, middle, toScreen, toTable, type Layout, type Placed, type Rect } from './layout';
 import { clamp, round3 } from '../shared/numbers';
 
 const DRAG_SLOP = 6; // px of travel before a press becomes a carry
@@ -96,6 +96,8 @@ export interface Scene {
   tapToMove: boolean;
   /** The slot of your finished pile that is waiting to be carried to the tray, or -1 (clearFirst.tsx `waitingPile`). */
   waiting: number;
+  /** The tray stands slid out because it was tapped (or clicked), to see what is in it. */
+  looking: boolean;
   /** Would the window play this intent right now? Asked of the game as it is, not as it was last drawn (client/net.ts `playable`). */
   plays(intent: Intent): boolean;
 }
@@ -122,7 +124,9 @@ export type Effect =
   /** Clear-first: something other than the waiting pile was tried. */
   | { k: 'nag' }
   /** A tap on a touch screen that took nothing up: the work pile under it fans out in full, or the one that is closes. */
-  | { k: 'fan'; x: number; y: number };
+  | { k: 'fan'; x: number; y: number }
+  /** A tap on the tray that took nothing up slides it out to be looked at; the next press anywhere slides it back. Nothing is sent. */
+  | { k: 'look'; out: boolean };
 
 export interface Step extends Grasp {
   effects: Effect[];
@@ -350,6 +354,14 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       // back and does nothing more, exactly as letting go of it there would: it does not deal from the stock, nor
       // take up another card.
       if (d?.phase === 'tapped' && g.main) return { hand: null, spent: true, effects: put(d, { pointer: g, card: null }, scene) };
+      // The tray slid out to be looked at: the next press slides it back. One on the tray, which lies over your hand
+      // and hides it, does nothing more; anywhere else the press goes on to do what it does.
+      if (scene.looking && g.main && !d) {
+        const back: Effect = { k: 'look', out: false };
+        if (inside(scene.L.trayOpen, g.x, g.y)) return { hand: null, spent: true, effects: [back] };
+        const then = decide(was, g, { ...scene, looking: false });
+        return { ...then, effects: [back, ...then.effects] };
+      }
       if (scene.frozen || d || !g.main || !g.on) return stay;
       const placed = g.on === 'stock' ? undefined : scene.byId.get(g.on.card);
       if (scene.waiting >= 0 && (g.on === 'stock' || placed?.mine)) return { ...was, effects: [{ k: 'nag' }] };
@@ -370,7 +382,10 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       const taken = d?.phase === 'pressed' && g.pointer === d.pointer && scene.live && scene.tapToMove && !was.spent ? take(d, 'tapped', g, scene) : null;
       if (taken) return { spent: false, ...taken };
       const fan: Effect[] = g.touch && (!d || d.phase === 'pressed') && scene.live && !scene.frozen && !was.spent ? [{ k: 'fan', x: g.x, y: g.y }] : [];
-      if (!d || d.phase === 'tapped' || g.pointer !== d.pointer) return { hand: d, spent: false, effects: fan };
+      // A tap or a click on the tray (or a finger's slip short of it) where it took nothing up slides it out, to see what is in it.
+      const { tray } = scene.L;
+      const look: Effect[] = !d && scene.live && !scene.frozen && !scene.looking && !was.spent && inside({ ...tray, x: tray.x - TAP_SLOP, w: tray.w + TAP_SLOP }, g.x, g.y) ? [{ k: 'look', out: true }] : [];
+      if (!d || d.phase === 'tapped' || g.pointer !== d.pointer) return { hand: d, spent: false, effects: [...fan, ...look] };
       if (d.phase === 'pressed') return { hand: null, spent: false, effects: fan };
       return { hand: null, spent: false, effects: put(d, { pointer: g, card: cardOf(d) }, scene) };
     }

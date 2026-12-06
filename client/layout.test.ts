@@ -94,6 +94,8 @@ describe('table layout', () => {
           // (In a window narrower than the table is laid out for, your hand reaches the mute button's corner: a known limit.)
           const things = [...hands, me, trayOnScreen, chat, pill, ...(W >= 1280 ? [knobs] : [])];
           for (const [i, a] of things.entries()) for (const [j, b] of things.slice(i + 1).entries()) expect(overlap(a, b), `${at}: thing ${i} and thing ${i + 1 + j}`).toBe(false);
+          // Someone else's count lies under your hand (table.css): so it never meets it.
+          for (const o of L.opponents) expect(overlap(countBox(o.count, W, H), me), `${at}: seat ${o.seat}'s count`).toBe(false);
           for (const r of [...hands, me]) {
             expect(r.x, at).toBeGreaterThanOrEqual(0);
             expect(r.y, at).toBeGreaterThanOrEqual(0);
@@ -557,6 +559,28 @@ describe('table layout', () => {
         expect(inside(L.trayHit, W - 1, mid)).toBe(true);
         expect(inside(L.trayHit, W + 200, mid)).toBe(true); // a captured pointer can be outside the window
         for (const r of slotsOf(L)) expect(overlap(L.trayHit, r)).toBe(false);
+        // Slid out for a finished pile in hand: further in and taller, the piles spread over it, every one still showing; the drop area takes all of it.
+        const out = computeLayout(W, H, full, 0, 'live', null, undefined, [], undefined, full.players, true);
+        expect(out.tray).toEqual(L.tray);
+        expect(out.trayHit).toEqual(L.trayHit);
+        expect(out.trayOpen.x).toBeLessThan(L.tray.x - slotsOf(L)[0]!.w);
+        expect(out.trayOpen.y).toBeLessThan(L.tray.y);
+        expect(inside(out.trayHit, out.trayOpen.x + 1, out.trayOpen.y + 1)).toBe(true);
+        // Your stock and waste, where the slid-out tray does not lie over them (upright, under it), put a pile back: they are not the tray.
+        for (const c of out.cards.filter((c) => c.mine && (c.pile === 'stock' || c.pile === 'waste'))) {
+          const foot = { x: c.x + 2, y: c.y + c.s * CARD_H - 2 };
+          if (!inside(out.trayOpen, foot.x, foot.y)) expect(inside(out.trayHit, foot.x, foot.y)).toBe(false);
+        }
+        const spread = out.cards.filter((c) => c.pile === 'tray' && 'rank' in c.card && c.card.rank === 13);
+        expect(spread).toHaveLength(n);
+        for (const c of spread) {
+          const w = c.s * CARD_W;
+          expect(inside(out.trayOpen, c.x + 1, c.y + 1)).toBe(true);
+          expect(W - c.x).toBeGreaterThan(w * 0.5);
+          expect(c.y + w * (CARD_H / CARD_W)).toBeLessThanOrEqual(out.trayOpen.y + out.trayOpen.h + 0.01);
+        }
+        const rest = L.cards.filter((c) => c.pile === 'tray' && 'rank' in c.card && c.card.rank === 13);
+        expect(spread.at(-1)!.y - spread[0]!.y).toBeGreaterThan(rest.at(-1)!.y - rest[0]!.y);
       }
     }
   });
@@ -625,9 +649,10 @@ describe('table layout', () => {
     expect(spread.cards.filter((c) => c.pile === 'tray').every((c) => inside(spread.tray, c.x + 1, c.y + 1))).toBe(true);
     const out = computeLayout(1280, 800, game, 0, 'out');
     expect(out.cards.filter((c) => c.pile === 'tray').every((c) => c.face !== 'up' && !inside(out.tray, c.x + 1, c.y + 1))).toBe(true);
-    // Each pile lies turned over, as a real stack would: the King at the bottom and the Ace's back on top, in the tray and
-    // out of it at the end of the round.
-    for (const L of [live, out]) {
+    // Each pile lies turned over, as a real stack would: the King at the bottom and the Ace's back on top, in the tray (at
+    // rest or slid out, its piles scattered) and out of it at the end of the round.
+    const slid = computeLayout(1280, 800, game, 0, 'live', null, undefined, [], undefined, game.players, true);
+    for (const L of [live, slid, out]) {
       game.tray.forEach((pile, k) => {
         const drawn = L.cards.filter((c) => c.pile === 'tray' && c.at === k).sort((a, b) => a.z - b.z);
         expect(drawn.map((c) => c.card.id)).toEqual([...pile].reverse().map((c) => c.id));
