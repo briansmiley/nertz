@@ -112,6 +112,35 @@ describe('Room', () => {
     expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
   });
 
+  it('opens a screen with a busy middle (`&busy`): every hand\'s piles in it and a few in the tray, the same every time; and `later`\'s three rounds each its own', () => {
+    vi.useFakeTimers();
+    const open = (screen: string, more: object = {}, rng: Rng = seeded(1)) => {
+      const { room, conns } = roomWith(1, { testing: () => true, rng });
+      expect(send(room, conns[0]!, { t: 'screen', screen, ...more })).toBe(true);
+      room.flush();
+      return { room, view: conns[0]!.last.room };
+    };
+    const { room } = open('nertz', { busy: true, seated: 5 });
+    const busy = room.game!;
+    expect(checkInvariants(busy)).toBeNull();
+    expect(busy.status.at).toBe('play');
+    expect(busy.tray).toHaveLength(3);
+    const piles = busy.slots.flatMap((s) => (s ? [s] : []));
+    expect(piles.length).toBeGreaterThanOrEqual(12);
+    expect(new Set(piles.map((p) => p.cards[0].owner)).size).toBe(5);
+    const looks = (g: GameState) => JSON.stringify([g.slots.map((s) => s && { at: s.at, cards: s.cards.map((c) => `${c.owner}${c.suit}${c.rank}`) }), g.players.map((p) => p.nertz.map((c) => (isHidden(c) ? '?' : `${c.suit}${c.rank}`)))]);
+    expect(looks(open('nertz', { busy: true, seated: 5 }, seeded(2)).room.game!)).toBe(looks(busy)); // (whatever the room's own rng)
+    vi.advanceTimersByTime(2000);
+    expect(room.phase).toBe('results'); // a bot went out as without `busy`
+    expect(room.lastRound!.scores.map((s) => s.played > 0)).toEqual([true, true, true, true, true]); // everyone's hand is scored, as played
+
+    const rounds = open('later', { seated: 3 }).view.rounds;
+    expect(rounds).toHaveLength(3);
+    expect(new Set(rounds.map((r) => r.ms)).size).toBe(3);
+    expect(new Set(rounds.map((r) => JSON.stringify(r.scores.map((s) => s.delta)))).size).toBe(3);
+    expect(new Set(rounds.map((r) => (r.end.by === 'nertz' ? r.end.seat : null))).size).toBe(2); // each of the two bots goes out in turn
+  });
+
   it('counts a snipe: beaten to a pile by the very card one was about to play there, once, and says so with the scores', () => {
     const { room, conns } = roomWith(2, { deal: rigged([0]) });
     const [a, b] = conns as [FakeConn, FakeConn];
