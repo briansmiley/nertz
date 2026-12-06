@@ -211,6 +211,17 @@ export function anotherBack(had: Back | undefined, pool: readonly Back[] = Objec
 /** For trying things out (never in production): the set-up deals Start may ask for (`?deal=aces`), each dealt by `setUpDeal`. */
 export const SET_UPS = ['aces', 'two-piles', 'out', 'run'] as const;
 export type SetUp = (typeof SET_UPS)[number];
+/**
+ * For trying things out (never in production): the screens a new table can be opened straight into (`?screen=sheet`),
+ * each built by the room (server/room.ts `screen`) with `seated` at the table (you and bots), the bots' names long if
+ * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `nertz`: a bot goes out a moment after play
+ * opens, so the banner and the end of the round play out; `paused`; `finished`: your King just put on a pile of your
+ * spades, with `tray` finished piles in the tray; `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with
+ * every seat taken; `feedback`, `settings`: a round in play with that slip open (the window opens those itself).
+ */
+export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'seats', 'full', 'feedback', 'settings'] as const;
+export type Screen = (typeof SCREENS)[number];
+export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean };
 
 export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
@@ -219,6 +230,8 @@ export type ClientMsg =
   | { t: 'join'; room: string; name: string; token: string }
   /** `deal`: a set-up deal instead of a random one, refused by a server in production. */
   | { t: 'start'; deal?: SetUp }
+  /** For trying things out, refused by a server in production: the table, just opened, is built into a screen at once (`SCREENS`). Whoever deals, in the lobby before the first round. */
+  | ({ t: 'screen' } & ScreenAsked)
   /** Dealer only, once the cards are dealt and the table is waiting (`game.status` is `ready`): count "1, 2, 3, Nertz!" and open play. */
   | { t: 'go' }
   /** Once the cards are dealt, before Start: I am ready (or, off, not after all). Shown to everyone; the dealer still says when. */
@@ -538,6 +551,13 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
     case 'start': {
       const setUp = SET_UPS.find((s) => s === v.deal);
       return setUp ? { t: 'start', deal: setUp } : { t: 'start' };
+    }
+    case 'screen': {
+      const screen = SCREENS.find((s) => s === v.screen);
+      const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_PLAYERS * 2 ? { n: n as number } : null);
+      const seated = count(v.seated);
+      const tray = count(v.tray);
+      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }) } : null;
     }
     case 'go':
       return { t: 'go' };

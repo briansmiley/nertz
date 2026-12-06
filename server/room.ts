@@ -9,8 +9,8 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpDeal, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type SetUp } from '../shared/protocol';
+import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpDeal, setUpFinished, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, type Backs, type ClientMsg, type DragAt, type Look, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
@@ -158,6 +158,10 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
+/** The bots' names at a table opened into a screen with long names (`screen`): as long as a name may be. */
+const LONG_NAMES = ['Bartholomew Quincey', 'Maximiliana Rosewood', 'Constantinople Jones', 'Wilhelmina Blackwood', 'Archibald Pennyworth', 'Seraphina Montgomery', 'Ptolemy Vanderbilt', 'Evangeline Holloway', 'Leopoldine Ashcombe'];
+/** How long after play opens a bot goes out, at a table opened into the `nertz` screen. */
+const NERTZ_SCREEN_MS = 1500;
 const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem'];
 
 /**
@@ -301,7 +305,7 @@ export class Room {
    * set on the way into its status (`timeRound`, which calls off whatever ran before) and is gone on the way out: it
    * fired, or the round was dealt anew or is over.
    */
-  private roundTimer: { handle: ReturnType<typeof setTimeout>; endsAt: number } | null = null;
+  private roundTimer: { handle: ReturnType<typeof setTimeout>; endsAt: number; fn: () => void } | null = null;
   /** Within the grace after a call, the end of its wait to be heard (`hearMs`): set with the round timer, and called off with it. */
   private hearTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last round whose start the chat was told of. */
@@ -485,6 +489,8 @@ export class Room {
         return this.dealOut();
       case 'debugBotOut':
         return this.debugBotOut(player);
+      case 'screen':
+        return this.screen(player, msg);
       case 'botName': {
         // Whoever deals names the bots: any time, like their backs. (Not a name someone at the table has.)
         const bot = this.players.find((p) => p.seat === msg.seat);
@@ -807,6 +813,7 @@ export class Room {
     this.stopRoundTimer();
     this.roundTimer = {
       endsAt: Date.now() + ms,
+      fn,
       handle: this.later(ms, () => {
         this.roundTimer = null; // (a timer called off never fires: one that fires is this one)
         fn();
@@ -1457,6 +1464,50 @@ export class Room {
     bot.bot.pending = null;
     this.state = { ...this.state, players: this.state.players.map((g) => (g.seat === bot.seat ? { ...g, holding: null, nertz: [], stock: [...g.nertz, ...g.stock] } : g)) };
     this.intent(bot, bot.ack + 1, { k: 'nertz' });
+  }
+
+  /**
+   * For trying things out (`SCREENS`): only where `testing` is on, for whoever deals, at a table just opened. Bots sit
+   * down until `seated` are at it, and the table is taken to the screen by the room's own steps, each timed one done at
+   * once (`hurry`): the deal, the dealer's Start, a bot going out, a pause.
+   */
+  private screen(by: Player, { screen, seated = 2, tray = 0, long = false }: ScreenAsked): void {
+    if (!this.testing() || by !== this.dealer || this.phase !== 'lobby' || this.round > 0) return;
+    const want = screen === 'full' ? this.capacity : Math.min(Math.max(seated, MIN_PLAYERS), this.capacity);
+    while (this.table.length < want && this.seatFor() !== null) this.addBot(by, 'slow');
+    if (long) this.players.filter((p) => p.bot).forEach((p, i) => (p.name = LONG_NAMES[i % LONG_NAMES.length]!));
+    const open = () => {
+      this.start(by);
+      this.hurry(); // dealt
+      this.go(by);
+      this.hurry(); // "...NERTZ!"
+    };
+    const playOut = () => {
+      open();
+      for (const p of this.table) p.acted = true; // (as though everyone had played: every hand is scored)
+      this.debugBotOut(by);
+      this.hurry(); // the grace after the call
+    };
+    if (screen === 'sheet' || screen === 'seats') playOut();
+    if (screen === 'later') for (let i = 0; i < 3; i++) playOut();
+    if (screen === 'seats') {
+      this.start(by);
+      this.hurry(); // round 2 dealt: the window opens its seats sheet
+    }
+    if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings') open();
+    // (A moment after play opens, so that a window there sees the call come and the round end.)
+    if (screen === 'nertz') this.later(NERTZ_SCREEN_MS, () => this.debugBotOut(by));
+    if (screen === 'paused') this.pause(by, true);
+    if (screen === 'finished' && this.state) this.state = setUpFinished(this.state, at(by), tray);
+    this.changed();
+  }
+
+  /** For trying things out (`screen`): the round's timed status (the deal, the "1, 2, 3", the grace after a call) is up now. */
+  private hurry(): void {
+    const timer = this.roundTimer;
+    if (!timer) return;
+    this.stopRoundTimer();
+    timer.fn();
   }
 
   /** The bot's plan came to nothing before it acted on it: it picks another and acts on that after a short pause, not a whole one. */
