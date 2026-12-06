@@ -373,9 +373,10 @@ function setUpInUrl(): SetUp | undefined {
 }
 
 /**
- * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`, `&busy` for a round in play),
- * which this window asks of the table it has just opened, where `testing` is on. The server builds it (server/room.ts
- * `screen`); the seats sheet and the corner's slips the window opens itself (client/Table.tsx).
+ * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`,
+ * `&busy` for a round in play), which this window asks of the table it has just opened, where `testing` is on. The
+ * server builds it (server/room.ts `screen`); the seats sheet and the corner's slips the window opens itself
+ * (client/Table.tsx).
  */
 export function screenInUrl(): ScreenAsked | undefined {
   if (typeof location === 'undefined') return undefined;

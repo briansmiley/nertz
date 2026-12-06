@@ -114,8 +114,8 @@ describe('Room', () => {
 
   it('opens a screen with a busy middle (`&busy`): every hand\'s piles in it and a few in the tray, the same every time; and `later`\'s three rounds each its own', () => {
     vi.useFakeTimers();
-    const open = (screen: string, more: object = {}) => {
-      const { room, conns } = roomWith(1, { testing: () => true });
+    const open = (screen: string, more: object = {}, rng: Rng = seeded(1)) => {
+      const { room, conns } = roomWith(1, { testing: () => true, rng });
       expect(send(room, conns[0]!, { t: 'screen', screen, ...more })).toBe(true);
       room.flush();
       return { room, view: conns[0]!.last.room };
@@ -129,7 +129,7 @@ describe('Room', () => {
     expect(piles.length).toBeGreaterThanOrEqual(12);
     expect(new Set(piles.map((p) => p.cards[0].owner)).size).toBe(5);
     const looks = (g: GameState) => JSON.stringify([g.slots.map((s) => s && { at: s.at, cards: s.cards.map((c) => `${c.owner}${c.suit}${c.rank}`) }), g.players.map((p) => p.nertz.map((c) => (isHidden(c) ? '?' : `${c.suit}${c.rank}`)))]);
-    expect(looks(open('nertz', { busy: true, seated: 5 }).room.game!)).toBe(looks(busy));
+    expect(looks(open('nertz', { busy: true, seated: 5 }, seeded(2)).room.game!)).toBe(looks(busy)); // (whatever the room's own rng)
     vi.advanceTimersByTime(2000);
     expect(room.phase).toBe('results'); // a bot went out as without `busy`
     expect(room.lastRound!.scores.map((s) => s.played > 0)).toEqual([true, true, true, true, true]); // everyone's hand is scored, as played
