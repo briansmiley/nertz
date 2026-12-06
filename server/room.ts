@@ -9,7 +9,7 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpDeal, setUpFinished, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpBusy, setUpDeal, setUpFinished, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, type Backs, type ClientMsg, type DragAt, type Look, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
@@ -162,6 +162,13 @@ const BOT_CONN: Conn = { send: () => {}, close: () => {} };
 const LONG_NAMES = ['Bartholomew Quincey', 'Maximiliana Rosewood', 'Constantinople Jones', 'Wilhelmina Blackwood', 'Archibald Pennyworth', 'Seraphina Montgomery', 'Ptolemy Vanderbilt', 'Evangeline Holloway', 'Leopoldine Ashcombe'];
 /** How long after play opens a bot goes out, at a table opened into the `nertz` screen. */
 const NERTZ_SCREEN_MS = 1500;
+/** How long each round played out on the way to a screen's sheet ran, in turn: 4:12, 6:47, 2:58. */
+const SCREEN_ROUND_MS = [252_000, 407_000, 178_000];
+/** What a table opened into a screen is dealt by, so that it is dealt the same every time: a seeded linear congruential generator. */
+const screenRng = (): Rng => {
+  let s = 433;
+  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+};
 const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem'];
 
 /**
@@ -711,19 +718,19 @@ export class Room {
     this.changed();
   }
 
-  private start(player: Player, setUp?: SetUp): void {
+  private start(player: Player, setUp?: SetUp, rng: Rng = this.rng): void {
     // Only people who are here get cards. Someone away keeps their seat and score and sits the round out.
     if (player !== this.dealer || this.phase === 'playing' || this.present < MIN_PLAYERS) return;
     this.round++;
-    this.dealOut(setUp);
+    this.dealOut(setUp, rng);
   }
 
   /**
    * The cards of the round are dealt to everyone who is here: at Start in the lobby or on the score sheet, and when
    * whoever deals says to deal it over. Never otherwise: whoever sits down (or comes back) after the deal but before
-   * the dealer has said Start is dealt into it as it lies (`fill`).
+   * the dealer has said Start is dealt into it as it lies (`fill`). (`rng`: a table opened into a screen is dealt by its own.)
    */
-  private dealOut(setUp?: SetUp): void {
+  private dealOut(setUp?: SetUp, rng: Rng = this.rng): void {
     // The cards of whatever round there was are gone with it. So whoever was up from theirs is where they chose to be
     // (rule 4), and with no round on the queue sits down. Done here, where a round is replaced, and in `settle`, where
     // one ends: the only two places a round goes away, so that no caller has to remember.
@@ -738,7 +745,7 @@ export class Room {
       delete p.acted; // (whatever they did was with cards that are gone)
     }
     for (const p of this.players) this.draw(p); // (whoever is on a lot with nothing drawn: dealt in or not, here or away)
-    this.state = this.deal(dealt.map((p) => p.seat), this.rng);
+    this.state = this.deal(dealt.map((p) => p.seat), rng);
     // A set-up deal (`?deal=aces`) is for trying things out: only where `testing` is on.
     if (setUp && this.testing()) this.state = setUpDeal(this.state, setUp);
     this.phase = 'playing';
@@ -1464,11 +1471,13 @@ export class Room {
 
   /**
    * For trying things out (seeing and hearing a bot go out without playing a round through): only where `testing` is on, and only for whoever deals.
-   * The first bot in the round has its nertz pile put under its stock, drops whatever it was about to do, and calls.
+   * The first bot in the round (the `nth`, counting round them, for a screen's rounds) has its nertz pile put under its
+   * stock, drops whatever it was about to do, and calls.
    */
-  private debugBotOut(by: Player): void {
+  private debugBotOut(by: Player, nth = 0): void {
     if (!this.testing() || by !== this.dealer || this.pausedBy || !this.state || !isLive(this.state)) return;
-    const bot = this.players.find((p) => p.bot && this.state!.players.some((g) => g.seat === p.seat));
+    const bots = this.players.filter((p) => p.bot && this.state!.players.some((g) => g.seat === p.seat));
+    const bot = bots[nth % Math.max(1, bots.length)];
     if (!bot?.bot) return;
     if (bot.bot.timer) clearTimeout(bot.bot.timer);
     bot.bot.timer = null;
@@ -1480,32 +1489,42 @@ export class Room {
   /**
    * For trying things out (`SCREENS`): only where `testing` is on, for whoever deals, at a table just opened. Bots sit
    * down until `seated` are at it, and the table is taken to the screen by the room's own steps, each timed one done at
-   * once (`hurry`): the deal, the dealer's Start, a bot going out, a pause.
+   * once (`hurry`): the deal, the dealer's Start, a bot going out, a pause. Each is dealt the same every time (`screenRng`).
+   * A round played out on the way (to a sheet) is one well under way (`setUpBusy`), each its own: another bot goes out
+   * of each, after another time (`SCREEN_ROUND_MS`).
    */
-  private screen(by: Player, { screen, seated = 2, tray = 0, long = false }: ScreenAsked): void {
+  private screen(by: Player, { screen, seated = 2, tray = 0, long = false, busy = false }: ScreenAsked): void {
     if (!this.testing() || by !== this.dealer || this.phase !== 'lobby' || this.round > 0) return;
     const want = screen === 'full' ? this.capacity : Math.min(Math.max(seated, MIN_PLAYERS), this.capacity);
     while (this.table.length < want && this.seatFor() !== null) this.addBot(by, 'slow');
     if (long) this.players.filter((p) => p.bot).forEach((p, i) => (p.name = LONG_NAMES[i % LONG_NAMES.length]!));
+    const rng = screenRng();
     const open = () => {
-      this.start(by);
+      this.start(by, undefined, rng);
       this.hurry(); // dealt
       this.go(by);
       this.hurry(); // "...NERTZ!"
     };
-    const playOut = () => {
+    // The round just opened, as though well under way: everyone has played, and the clock has run.
+    const underWay = (i: number) => {
+      for (const p of this.table) p.acted = true; // (every hand is scored)
+      if (this.state) this.state = setUpBusy(this.state, i);
+      this.played = SCREEN_ROUND_MS[i % SCREEN_ROUND_MS.length]!; // (play opened just now: the clock reads this)
+    };
+    const playOut = (i: number) => {
       open();
-      for (const p of this.table) p.acted = true; // (as though everyone had played: every hand is scored)
-      this.debugBotOut(by);
+      underWay(i);
+      this.debugBotOut(by, i);
       this.hurry(); // the grace after the call
     };
-    if (screen === 'sheet' || screen === 'seats') playOut();
-    if (screen === 'later') for (let i = 0; i < 3; i++) playOut();
+    if (screen === 'sheet' || screen === 'seats') playOut(0);
+    if (screen === 'later') for (let i = 0; i < 3; i++) playOut(i);
     if (screen === 'seats') {
-      this.start(by);
+      this.start(by, undefined, rng);
       this.hurry(); // round 2 dealt: the window opens its seats sheet
     }
     if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings') open();
+    if (busy && screen !== 'finished' && this.state && isLive(this.state)) underWay(0);
     // (A moment after play opens, so that a window there sees the call come and the round end.)
     if (screen === 'nertz') this.later(NERTZ_SCREEN_MS, () => this.debugBotOut(by));
     if (screen === 'paused') this.pause(by, true);
