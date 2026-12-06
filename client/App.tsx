@@ -358,7 +358,7 @@ function Unseat({ who }: { who: PlayerView }) {
       <button type="button" className="unseat" aria-label={`Remove ${who.name}`} data-tip={who.bot ? `Remove ${who.name}` : `Remove ${who.name} from the table`} onClick={() => (who.bot ? who.seat !== null && removeBot(who.seat) : setAsking(true))}>
         ×
       </button>
-      {asking && <Asked label={`Remove ${who.name}`} icon={<Door />} yes={() => (setAsking(false), kick(who.id))} no={() => setAsking(false)} />}
+      {asking && <Asked question={`Remove ${who.name}?`} label="Remove" icon={<Door />} yes={() => (setAsking(false), kick(who.id))} no={() => setAsking(false)} />}
     </>
   );
 }
@@ -435,7 +435,7 @@ function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
       <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (heirs.length ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
         <Chair />
       </button>
-      {asking && <Asked label={`Stand ${who.name} up`} icon={<Chair />} yes={up} no={() => setAsking(false)} />}
+      {asking && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={up} no={() => setAsking(false)} />}
       {step && (
         <div className="pop handon" role="dialog" aria-label="Transfer host role">
           {step === 'ask' ? (

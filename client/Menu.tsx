@@ -117,10 +117,11 @@ export function Sure({ room }: { room: RoomView }) {
 }
 
 /**
- * Are you sure, over everything, of what the one button on it says: Esc or a tap beside it is no. Put straight into the
- * page, so that a slip or a turned name it is asked from does not hold it, and a press on it reaches nothing under it.
+ * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says: Esc or a tap
+ * beside it is no. Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
+ * press on it reaches nothing under it.
  */
-export function Asked({ label, icon, yes, no }: { label: string; icon: ReactNode; yes: () => void; no: () => void }) {
+export function Asked({ question, label, icon, yes, no }: { question?: string; label: string; icon: ReactNode; yes: () => void; no: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && no();
     window.addEventListener('keydown', onKey);
@@ -128,8 +129,8 @@ export function Asked({ label, icon, yes, no }: { label: string; icon: ReactNode
   }, [no]);
   return createPortal(
     <div className="asked" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => (e.stopPropagation(), e.target === e.currentTarget && no())}>
-      <div className="paper-card" role="alertdialog" aria-label={`${label}: are you sure?`}>
-        <h2>Are you sure?</h2>
+      <div className="paper-card" role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
+        <h2>{question ?? 'Are you sure?'}</h2>
         <button type="button" className="go" onClick={yes}>
           {icon}
           {label}

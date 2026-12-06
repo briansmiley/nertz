@@ -481,8 +481,8 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
           </button>
         </>
       )}
-      {asking === 'up' && <Asked label={`Stand ${who.name} up`} icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
-      {asking === 'away' && <Asked label={`Remove ${who.name}`} icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'up' && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'away' && <Asked question={`Remove ${who.name}?`} label="Remove" icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
     </span>
   );
 }

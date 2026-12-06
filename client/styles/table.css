@@ -774,6 +774,11 @@
   background: rgba(0, 0, 0, 0.35);
 }
 
+/* (A question with a name in it: a long name of one word goes to the next line rather than off the card.) */
+.asked h2 {
+  overflow-wrap: anywhere;
+}
+
 .paper-card .go small {
   margin-left: 0.4rem;
   font: 600 0.8rem/1 var(--ui);

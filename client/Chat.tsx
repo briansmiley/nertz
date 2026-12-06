@@ -249,7 +249,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
               </li>
             ))}
           </ul>
-          {sending && <Asked label={`Remove ${sending.name}`} icon={<Door />} yes={() => (kick(sending.id), setSending(null))} no={() => setSending(null)} />}
+          {sending && <Asked question={`Remove ${sending.name}?`} label="Remove" icon={<Door />} yes={() => (kick(sending.id), setSending(null))} no={() => setSending(null)} />}
         </section>
       )}
 
