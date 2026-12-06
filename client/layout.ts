@@ -157,8 +157,10 @@ export interface Layout {
   trayOpen: Rect;
   /** Where a finished pile may be let go to land in the tray: the slid-out tray and a little short of it, and all the way past the edge. */
   trayHit: Rect;
-  /** How far in from the tray's edge its piles lie, at rest or slid out (TRAY_PAD of a pile's width): its rail is no wider. */
+  /** How far in from the tray's edge its piles lie, at rest or slid out: its rail, then TRAY_GAP of clear felt. */
   trayPad: number;
+  /** The width of the tray's rail (table.css draws its border this wide). */
+  trayRail: number;
   /** Where each tray pile stands once it has come out onto the table at the end of a round. */
   out: Rect[];
   /** The box around the felt. */
@@ -618,6 +620,9 @@ const OPP_UNITS = 7 + 4 * OPP.gap + 2 * OPP.wide;
 const TRAY_PAD = 0.12;
 const TRAY_SHOW = 0.62;
 const TRAY_IN = TRAY_SHOW + TRAY_PAD;
+/** The tray's rail is at most TRAY_RAIL px wide (less on a small pile), and the piles lie TRAY_GAP px of felt in from it. */
+const TRAY_RAIL = 6;
+const TRAY_GAP = 4;
 /** Piles are not squared up: each sits a little further in or out than the one before. */
 const TRAY_JOG = [0, 0.08, 0.03];
 /** Slid out, each pile lies where this says (by pile, repeating): how far across the room it has, how far up from its place down the tray (of a card's height), and its tilt in degrees. */
@@ -1165,7 +1170,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // (Watching, with no hand: at the foot of the right edge all the same, and the hands at the right stop above it.)
   const tw = Math.max(fw, ow * 0.6);
   const th = tw * RATIO;
-  const pad = tw * TRAY_PAD;
+  const rail = Math.min(TRAY_RAIL, tw * 0.07);
+  const pad = rail + TRAY_GAP;
   const gapT = ow * TALL.gap;
   const trayIn = tall ? clamp(W - (handX + 4 * ow + 3 * gapT) - 8, tw * 0.3, tw * TRAY_IN) : clamp(W - (handX + OWN_UNITS * ow) - 18, tw * 0.3, tw * TRAY_IN);
   const trayTop = trayTopAt(fh);
@@ -1331,7 +1337,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
   const cleared = shape !== 'wide' && sorting(stage);
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, trayPad: pad, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, trayPad: pad, trayRail: rail, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
 }
 
 /** Is any point of `r` on the felt as drawn (its corners are round)? */
