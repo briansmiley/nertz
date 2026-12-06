@@ -916,6 +916,39 @@ describe('table layout', () => {
     }
   });
 
+  // Regression (SMI-436): the wash spread over the gathered piles low on the felt, and its cards lay over them.
+  it('keeps the wash clear of every gathered pile: no card of it, where it lies on the felt or (on a phone) drawn in, meets a pile or the block behind it', () => {
+    /** Whether a card `w` x `h` centred at (x, y) and turned `rot` meets the rectangle `r` (by the axes of the two). */
+    const meets = (x: number, y: number, rot: number, w: number, h: number, r: Rect): boolean => {
+      const [c, s] = [Math.cos(rot), Math.sin(rot)];
+      const card: (readonly [number, number])[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [x + (i! * w * c - j! * h * s) / 2, y + (i! * w * s + j! * h * c) / 2]);
+      const axes: [number, number][] = [[1, 0], [0, 1], [c, s], [-s, c]];
+      return axes.every(([ax, ay]) => {
+        const along = (ps: readonly (readonly [number, number])[]) => ps.map(([px, py]) => px * ax + py * ay);
+        const [a, b] = [along(card), along(cornersOf(r))];
+        return Math.min(...a) < Math.max(...b) && Math.min(...b) < Math.max(...a);
+      });
+    };
+    const over: string[] = [];
+    for (const [W, H] of [[393, 852], [852, 393], [1280, 800]] as const) {
+      for (const n of [2, 5, 8, 10]) {
+        const game = played(inPlay(seats(n), lcg(n)));
+        for (const you of [0, n - 1]) {
+          const plan = planFinale(computeLayout(W, H, game, you, 'sort'), game);
+          const blocks = plan.piles.flatMap((p) => blockParts(p).map((r) => ({ seat: p.seat, r })));
+          // Every card lying in the wash, the sorting not yet begun: on a phone both on the felt and drawn in to the middle of the cleared table.
+          const moments = plan.gather ? { 'on the felt': plan.gather.at - 1, 'drawn in': plan.sortAt - 1 } : { 'on the felt': plan.sortAt - 1 };
+          for (const [where, t] of Object.entries(moments)) {
+            for (const [mv, x, y, rot, size] of frameAt(plan, 'sort', t, 0).cards) {
+              for (const { seat, r } of blocks) if (meets(x, y, rot, plan.w * size, plan.h * size, r)) over.push(`${n} players at ${W}x${H}, seat ${you}: card ${mv.id} ${where}, over the pile of seat ${seat}`);
+            }
+          }
+        }
+      }
+    }
+    expect(over).toEqual([]);
+  });
+
   // Regression: a drop was judged only by the centre of the grabbed card, so a card held by its corner and
   // pointed straight at a pile was refused.
   it('a release counts for the pile under the pointer, failing that for the pile under the card centre, and failing both for the pile that lies mostly under the card', () => {
