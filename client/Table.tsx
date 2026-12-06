@@ -328,7 +328,8 @@ const CardView = memo(function CardView(p: CardProps) {
   useEffect(() => {
     if (!ride || !riding.current) return;
     const n = ++flight.current;
-    be({ k: 'travelling', by: 'yours' });
+    be({ k: 'travelling', by: whose.current });
+    el.current?.setAttribute('data-passing', ''); // out of the pointer's way till it lies in the tray (styles/cards.css)
     const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r]] as const;
     const follow = () => {
       if (!riding.current) return;
@@ -337,7 +338,7 @@ const CardView = memo(function CardView(p: CardProps) {
       const g = goal.current;
       if (x.get() !== g.x || y.get() !== g.y || s.get() !== g.s || r.get() !== g.rot) return;
       riding.current = false;
-      setTimeout(() => flight.current === n && be(IN_PILE), 80);
+      setTimeout(() => flight.current === n && (be(IN_PILE), el.current?.removeAttribute('data-passing')), 80);
     };
     const offs = pairs.map(([, its]) => its.on('change', follow));
     follow();
