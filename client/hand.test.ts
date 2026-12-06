@@ -7,7 +7,7 @@ import { cardSize, offFelt, pileGap, type Pt } from '../shared/table';
 import { hold, move, pile, slot, table, work } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { reporter } from './hand';
+import { PICKUP_GRACE, reporter } from './hand';
 import { drawnMini, inside, toScreen, toTable, type Rect } from './layout';
 import { seatAt, type Seated } from './testkit';
 
@@ -21,7 +21,7 @@ const game = (): GameState => table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 
 const finished = (): GameState => table([{ nertz: 'C3 DQ', work: ['C5', 'H4', 'DA', 'CK'] }, {}], { slots: [pile('S13', 0)] });
 const phone = { W: 390, H: 844, touch: true };
 const release: Intent = { k: 'release' };
-/** What the server is asked when the one card `card` is put back: was it sniped while in hand? (With every pile's top as it was taken up.) */
+/** What the server is asked when the one card `card` is put back: was it sniped while in hand? (With every pile's top as it was a moment before it was taken up.) */
 const tried = (card: string, of: GameState = game()) => ({ k: 'tried', card, seen: of.slots.map((p) => p?.cards.at(-1)?.id ?? null) });
 const by = (p: Pt, dx: number, dy: number): Pt => ({ x: p.x + dx, y: p.y + dy });
 const middleOf = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -214,6 +214,43 @@ describe('carrying a card (a mouse)', () => {
     t.up(t.slot(0));
     expect(t.did).toEqual([tried('0:S2')]);
     expect(t.sent).toEqual([hold('0:S2'), release]);
+  });
+
+  it('the same card played on a pile just before this one was taken up: the server is asked with the tops from before it, so that counts as a snipe too', () => {
+    vi.useFakeTimers();
+    const t = seatAt(game());
+    vi.advanceTimersByTime(1000);
+    t.plays(1, move('1:S2', slot(0))); // there first, but only just
+    vi.advanceTimersByTime(PICKUP_GRACE - 50);
+    t.drag(t.at('0:S2'), t.slot(0));
+    expect(t.did).toEqual([tried('0:S2')]); // (the top before the Two)
+    expect(t.sent).toEqual([hold('0:S2'), release]);
+  });
+
+  it('the same card played on a pile well before this one was taken up: the server is asked with the tops as they are, as the card never had that place', () => {
+    vi.useFakeTimers();
+    const t = seatAt(game());
+    vi.advanceTimersByTime(1000);
+    t.plays(1, move('1:S2', slot(0)));
+    const then = t.game;
+    vi.advanceTimersByTime(PICKUP_GRACE + 50);
+    t.drag(t.at('0:S2'), t.slot(0));
+    expect(t.did).toEqual([tried('0:S2', then)]); // (the Two on top)
+    expect(t.sent).toEqual([hold('0:S2'), release]);
+  });
+
+  it('a pile cleared and begun again in its place just before this card was taken up: the server is asked of the new pile from its Ace, not of the one that is gone', () => {
+    vi.useFakeTimers();
+    const t = seatAt(table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'H2' }, { work: ['HA', 'H2'] }], { slots: [pile('S13', 1)] }));
+    vi.advanceTimersByTime(1000);
+    t.plays(1, { k: 'clear', slot: 0 });
+    t.plays(1, move('1:HA', { k: 'felt', x: 0, y: 0 })); // (in the place the Spades left)
+    vi.advanceTimersByTime(PICKUP_GRACE - 50);
+    t.down(t.at('0:H2'));
+    t.move(by(t.at('0:H2'), 0, -30));
+    t.plays(1, move('1:H2', slot(0))); // the same card, there first
+    t.up(off);
+    expect(t.did).toEqual([{ k: 'tried', card: '0:H2', seen: t.game.slots.map(() => null) }]);
   });
 
   it('the pile took the card as the table was last drawn, but the game has moved on and the window will not play it: the card is put back, and the server is asked about that too', () => {
