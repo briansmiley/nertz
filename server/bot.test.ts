@@ -414,7 +414,7 @@ describe('Room with bots', () => {
       room.handle(host, { t: 'removeBot', seat: 2 });
       room.flush();
       expect(host.last.room.players.map((p) => p.seat)).toEqual([0, 1]);
-      expect(host.last.room.lastRound!.scores.map((l) => [l.seat, !!l.gone])).toEqual([[0, false], [1, false], [2, true]]); // prettier-ignore
+      expect(host.last.room.rounds.at(-1)!.scores.map((l) => [l.seat, !!l.gone])).toEqual([[0, false], [1, false], [2, true]]); // prettier-ignore
       room.close();
     });
   }, FUZZ_MS);

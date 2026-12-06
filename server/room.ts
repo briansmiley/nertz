@@ -167,13 +167,13 @@ const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot 
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 6;
+export const KEPT = 7;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: 'pending' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -186,6 +186,12 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   5: (kept) => {
     const under = kept.phase === 'playing' && kept.state && hasOpened(kept.state) ? kept.state : null; // (a count comes back before Start: `halt`)
     return { ...kept, players: kept.players.map((p) => (under?.players.some((g) => g.seat === p.seat) ? { ...p, acted: true as const } : p)) };
+  },
+  // The sitting's rounds are kept (SMI-423), where only the last was: it is the first of them. (Its time is known only while its sheet is up.)
+  6: (kept) => {
+    const { lastRound, ...rest } = kept as Kept & { lastRound: Omit<RoundResult, 'round' | 'ms'> | null };
+    const up = kept.phase === 'results';
+    return { ...rest, rounds: lastRound ? [{ ...lastRound, round: up ? kept.round : kept.round - 1, ms: up ? (kept.played ?? 0) : 0 }] : [] };
   },
 };
 
@@ -206,7 +212,7 @@ export interface Kept {
   code: string;
   phase: Phase;
   round: number;
-  lastRound: RoundResult | null;
+  rounds: RoundResult[];
   settings: TableSettings;
   capacity: number;
   /** Only on a private table. One kept before there were any has none and comes back public, so `KEPT` stands. */
@@ -262,7 +268,12 @@ export class Room {
   get game(): GameState | null {
     return this.state;
   }
-  lastRound: RoundResult | null = null;
+  /** The rounds played at this sitting, the first first (`RoomView.rounds`). */
+  rounds: RoundResult[] = [];
+  /** The round just scored, whose sheet is up: the last of `rounds`. */
+  get lastRound(): RoundResult | null {
+    return this.rounds.at(-1) ?? null;
+  }
   /** House rules: they change only between rounds. */
   settings: TableSettings = { ...DEFAULT_SETTINGS };
   /** How many seats the table has: the host's to set, between rounds (`resize`). See `seats`. */
@@ -565,7 +576,7 @@ export class Room {
       code: this.code,
       phase: this.phase,
       round: this.round,
-      lastRound: this.lastRound,
+      rounds: this.rounds,
       settings: this.settings,
       capacity: this.capacity,
       ...(this.unlisted ? { unlisted: true } : {}),
@@ -611,7 +622,7 @@ export class Room {
     const room = new Room(kept.code, options);
     room.phase = kept.phase;
     room.round = kept.round;
-    room.lastRound = kept.lastRound;
+    room.rounds = kept.rounds;
     room.settings = kept.settings;
     room.capacity = kept.capacity;
     room.unlisted = kept.unlisted ?? false;
@@ -922,7 +933,8 @@ export class Room {
       pairs.set(`${s.by}>${s.of}`, pair);
     }
     const snipes = [...pairs.values()].sort((a, b) => b.n - a.n || a.by - b.by || a.of - b.of);
-    this.lastRound = { end: status.end, scores, ...(snipes.length ? { snipes } : {}) };
+    const result: RoundResult = { round: this.round, ms: this.playedMs(), end: status.end, scores, ...(snipes.length ? { snipes } : {}) };
+    this.rounds = [...this.rounds, result];
     this.phase = 'results';
     this.stopClock();
     this.pausedBy = null;
@@ -932,7 +944,7 @@ export class Room {
     this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: sniped });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
-    this.social.tell(this.players, roundOver(this.round, this.lastRound));
+    this.social.tell(this.players, roundOver(this.round, result));
   }
 
   /**
@@ -1247,14 +1259,14 @@ export class Room {
   }
 
   /**
-   * The one place where anyone is taken off the list. Their line of the last round stays on the score sheet as
-   * theirs (it goes by who, not by seat), unless `offSheet`: a bot, or a person, that whoever deals sent away. The
+   * The one place where anyone is taken off the list. Their lines of the sitting's rounds stay on the score sheet as
+   * theirs (they go by who, not by seat), unless `offSheet`: a bot, or a person, that whoever deals sent away. The
    * table falls to its heir if they hosted it.
    */
   private remove(p: Player, offSheet = false): void {
     if (p.bot?.timer) clearTimeout(p.bot.timer);
     this.players = this.players.filter((q) => q !== p);
-    if (offSheet && this.lastRound) this.lastRound = { ...this.lastRound, scores: this.lastRound.scores.map((l) => (l.id === p.id ? { ...l, gone: true } : l)) };
+    if (offSheet) this.rounds = this.rounds.map((r) => ({ ...r, scores: r.scores.map((l) => (l.id === p.id ? { ...l, gone: true } : l)) }));
     if (this.host === p) this.host = this.heir();
     this.social.left(p, this.players);
   }
@@ -1310,7 +1322,7 @@ export class Room {
     this.round = 0;
     this.sitting = uuid();
     this.startTold = 0;
-    this.lastRound = null;
+    this.rounds = [];
     this.state = null;
     this.phase = 'lobby';
     this.fill();
@@ -1521,7 +1533,7 @@ export class Room {
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
-      lastRound: this.lastRound,
+      rounds: this.phase === 'results' ? this.rounds : this.rounds.slice(-1),
       testing: this.testing(),
     };
   }

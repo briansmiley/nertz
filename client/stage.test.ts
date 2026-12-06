@@ -69,14 +69,14 @@ describe('who is at the table between rounds', () => {
   // stood seat 3 up to watch, and added a bot, which sat at seat 4.
   const game = inPlay(seats(4), lcg(7));
   const was = roomOf(game, 0);
-  const lastRound = { end: { by: 'vote' as const, voters: 4 }, scores: seats(4).map((seat) => ({ seat, id: seat, name: `p${seat}`, played: 0, nertzLeft: 0, delta: 0, total: 0, rounds: 1, calls: 0 })) };
+  const rounds = [{ round: 1, ms: 0, end: { by: 'vote' as const, voters: 4 }, scores: seats(4).map((seat) => ({ seat, id: seat, name: `p${seat}`, played: 0, nertzLeft: 0, delta: 0, total: 0, rounds: 1, calls: 0 })) }];
   const players: PlayerView[] = [
     was.players[0]!,
     { ...was.players[0]!, id: 8, seat: 2, name: 'Bot Bix', isHost: false, bot: 'medium' },
     { ...was.players[3]!, seat: null },
     { ...was.players[0]!, id: 9, seat: 4, name: 'Bot Cleo', isHost: false, bot: 'medium' },
   ];
-  const room = roomOf(game, 0, { phase: 'results', lastRound, players });
+  const room = roomOf(game, 0, { phase: 'results', rounds, players });
   const sitting = players.flatMap((p) => (p.seat === null ? [] : [p.seat]));
 
   it('keeps every hand of the round while it is played and while its end plays out: the cards of whoever has gone since lie where they left them', () => {
@@ -85,7 +85,7 @@ describe('who is at the table between rounds', () => {
 
   it('once the score sheet is up, keeps only the hands of those still sitting where they played them', () => {
     expect(handsAt('sheet', room)).toEqual([0]);
-    expect(handsAt('sheet', roomOf(game, 0, { phase: 'results', lastRound }))).toEqual([0, 1, 2, 3]); // (nobody gone: everyone's)
+    expect(handsAt('sheet', roomOf(game, 0, { phase: 'results', rounds }))).toEqual([0, 1, 2, 3]); // (nobody gone: everyone's)
   });
 
   it('lays out a place for each hand of the round still at the table then, and none for anyone gone or anyone who sat down since: they have one at the next deal', () => {
