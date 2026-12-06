@@ -149,34 +149,52 @@
 
 /* The tray: finished piles pushed off the side of the table. It slides out and back with its piles, on their clock
    (layout.ts SLIDE: Table.tsx moves it, not a transition here). It runs off the right edge (half of it is beyond the
-   window), so only the near edge of each pile shows, every King peeking out from under the next. */
+   window), so only the near edge of each pile shows, every King peeking out from under the next.
+   A box let into the table: a walnut rail round a well of darker felt, a brass inlay along the rail's inner edge. What
+   it asks of you (wanted, open, hot, the nudge) is said by the brass and the light it throws in, not by a fill.
+   The piles lie a few pixels of felt in from the rail (layout.ts trayPad, trayRail). */
 .tray {
+  --rail:
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 6px 16px rgba(0, 0, 0, 0.35),
+    inset 0 4px 14px rgba(0, 0, 0, 0.6);
   position: absolute;
-  border: 1.5px solid rgba(241, 234, 216, 0.13);
-  background: rgba(8, 28, 33, 0.34);
-  box-shadow: inset 6px 0 14px -8px rgba(0, 0, 0, 0.55);
+  border: var(--rail-w) solid transparent;
+  background:
+    radial-gradient(ellipse at 35% 40%, #1a4c55 0%, #10353d 70%, #0c2a31 100%) padding-box,
+    linear-gradient(160deg, #6a4527 0%, #4a2e19 40%, #2e1c0f 100%) border-box #0c2a31; /* (for forced colours, which drop the gradients: open, it still hides your hand) */
+  box-shadow:
+    var(--rail),
+    inset 0 0 0 1px rgba(214, 168, 84, 0.28);
   pointer-events: none;
   transition:
     opacity 0.4s,
-    border-color 0.2s,
-    background-color 0.2s;
+    box-shadow 0.2s;
 }
 
 .tray.wanted {
-  border-color: rgba(242, 179, 32, 0.55);
+  box-shadow:
+    var(--rail),
+    inset 0 0 0 1.5px rgba(242, 179, 32, 0.75),
+    inset 0 0 16px rgba(242, 179, 32, 0.16);
 }
 
 /* Slid out to meet a finished pile in hand, it lies over your hand (all but hidden under it), under its own piles
    (layout.ts TRAY_OUT_Z). */
 .tray.open {
   z-index: 7990;
-  border-color: var(--marigold);
-  background: rgba(40, 60, 50, 0.94);
+  box-shadow:
+    var(--rail),
+    inset 0 0 0 1.5px rgba(242, 179, 32, 0.85),
+    inset 0 0 22px rgba(242, 179, 32, 0.18);
 }
 
+/* (Its glow without is the ring's, below.) */
 .tray.open.hot {
-  background: rgba(82, 84, 45, 0.94);
-  box-shadow: 0 0 22px 6px rgba(242, 179, 32, 0.5);
+  box-shadow:
+    var(--rail),
+    inset 0 0 0 2px var(--marigold),
+    inset 0 0 34px rgba(242, 179, 32, 0.42);
 }
 
 .tray.gone {
@@ -207,20 +225,20 @@
   fill: var(--marigold);
 }
 
+/* Round the slid-out tray, over its piles, while a finished pile is carried: a brass edge to its rail, lit up over it. */
 .ring {
   position: absolute;
   z-index: 9500;
   pointer-events: none;
   box-shadow:
-    0 0 0 3px rgba(242, 179, 32, 0.75),
-    0 0 14px 3px rgba(242, 179, 32, 0.35);
+    0 0 0 1.5px rgba(242, 179, 32, 0.7),
+    0 0 12px 2px rgba(242, 179, 32, 0.25);
 }
 
 .ring.hot {
   box-shadow:
-    0 0 0 5px var(--marigold),
-    0 0 22px 8px rgba(242, 179, 32, 0.7);
-  background: rgba(242, 179, 32, 0.22);
+    0 0 0 2.5px var(--marigold),
+    0 0 22px 6px rgba(242, 179, 32, 0.5);
 }
 
 .chip {
@@ -870,18 +888,22 @@
 @keyframes trayflash {
   12%,
   55% {
-    border-color: var(--marigold);
-    background-color: rgba(242, 179, 32, 0.34);
-    box-shadow: 0 0 22px 6px rgba(242, 179, 32, 0.5);
+    box-shadow:
+      var(--rail),
+      inset 0 0 0 2px var(--marigold),
+      inset 0 0 34px rgba(242, 179, 32, 0.42),
+      0 0 20px 4px rgba(242, 179, 32, 0.4);
   }
 }
 
 @keyframes trayflash2 {
   12%,
   55% {
-    border-color: var(--marigold);
-    background-color: rgba(242, 179, 32, 0.34);
-    box-shadow: 0 0 22px 6px rgba(242, 179, 32, 0.5);
+    box-shadow:
+      var(--rail),
+      inset 0 0 0 2px var(--marigold),
+      inset 0 0 34px rgba(242, 179, 32, 0.42),
+      0 0 20px 4px rgba(242, 179, 32, 0.4);
   }
 }
 

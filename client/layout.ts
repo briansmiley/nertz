@@ -157,6 +157,10 @@ export interface Layout {
   trayOpen: Rect;
   /** Where a finished pile may be let go to land in the tray: the slid-out tray and a little short of it, and all the way past the edge. */
   trayHit: Rect;
+  /** How far in from the tray's edge its piles lie, at rest or slid out: its rail, then TRAY_GAP of clear felt. */
+  trayPad: number;
+  /** The width of the tray's rail (table.css draws its border this wide). */
+  trayRail: number;
   /** Where each tray pile stands once it has come out onto the table at the end of a round. */
   out: Rect[];
   /** The box around the felt. */
@@ -611,11 +615,12 @@ const OPP_UNITS = 7 + 4 * OPP.gap + 2 * OPP.wide;
 /**
  * The tray runs off the right edge of the table beside your hand, half of it
  * beyond the edge. A pile in it shows TRAY_SHOW of its width (the King's index
- * and then some), inside TRAY_PAD of padding.
+ * and then some), inside the tray's padding (its rail, then TRAY_GAP).
  */
-const TRAY_PAD = 0.12;
 const TRAY_SHOW = 0.62;
-const TRAY_IN = TRAY_SHOW + TRAY_PAD;
+/** The tray's rail is at most TRAY_RAIL px wide (less on a small pile), and the piles lie TRAY_GAP px of felt in from it. */
+const TRAY_RAIL = 6;
+const TRAY_GAP = 6;
 /** Piles are not squared up: each sits a little further in or out than the one before. */
 const TRAY_JOG = [0, 0.08, 0.03];
 /** Slid out, each pile lies where this says (by pile, repeating): how far across the room it has, how far up from its place down the tray (of a card's height), and its tilt in degrees. */
@@ -1163,9 +1168,10 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // (Watching, with no hand: at the foot of the right edge all the same, and the hands at the right stop above it.)
   const tw = Math.max(fw, ow * 0.6);
   const th = tw * RATIO;
-  const pad = tw * TRAY_PAD;
+  const rail = Math.min(TRAY_RAIL, tw * 0.07);
+  const pad = rail + TRAY_GAP;
   const gapT = ow * TALL.gap;
-  const trayIn = tall ? clamp(W - (handX + 4 * ow + 3 * gapT) - 8, tw * 0.3, tw * TRAY_IN) : clamp(W - (handX + OWN_UNITS * ow) - 18, tw * 0.3, tw * TRAY_IN);
+  const trayIn = tall ? clamp(W - (handX + 4 * ow + 3 * gapT) - 8, tw * 0.3, tw * TRAY_SHOW + pad) : clamp(W - (handX + OWN_UNITS * ow) - 18, tw * 0.3, tw * TRAY_SHOW + pad);
   const trayTop = trayTopAt(fh);
   const at = corners(W, fullH, keep, fit);
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
@@ -1182,9 +1188,16 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const trayHit: Rect = { x: trayOpen.x - fw * 0.4, y: trayOpen.y - fh * 0.3, w: fw * 0.4 + trayOpen.w + W, h: trayOpen.h + fh * 0.3 + (tall && mine ? 0 : H) };
   const inTray = trayOut ? trayOpen : tray;
   const trays = game.tray.length;
-  const trayStep = trays > 1 ? Math.min(th * (trayOut ? 0.6 : 0.36), (inTray.h - 2 * pad - th) / (trays - 1)) : 0;
-  // (Slid out, the piles lie scattered across the room instead, each still showing what it does at rest.)
-  const trayRoom = outIn - pad - tw * TRAY_SHOW;
+  // Slid out, the piles lie scattered across the room instead, tilted. Every corner of a tilted pile stays `pad` in
+  // from the rail (top, left and foot) and from the window's right edge, so all of each shows: where room is short the
+  // scatter closes up, not the padding. (`tilt`: how far a pile's corners reach past its square box, turned `rot`.)
+  const tilt = (rot: number) => {
+    const a = (Math.abs(rot) * Math.PI) / 180;
+    return { x: (tw * Math.cos(a) + th * Math.sin(a) - tw) / 2, y: (tw * Math.sin(a) + th * Math.cos(a) - th) / 2 };
+  };
+  const reach = trayOut ? Math.max(0, ...game.tray.map((_, k) => tilt(TRAY_SCATTER[k % TRAY_SCATTER.length]!.rot).y)) : 0;
+  const trayTopY = inTray.y + pad + reach;
+  const trayStep = trays > 1 ? Math.max(0, Math.min(th * (trayOut ? 0.6 : 0.36), (inTray.h - 2 * (pad + reach) - th) / (trays - 1))) : 0;
   // End of round: the tray piles walk out to a row across the middle of the table.
   const outStep = trays > 1 ? Math.min(fw * 1.15, (middle.w * 0.8 - fw) / (trays - 1)) : 0;
   const out = game.tray.map((_, k): Rect => ({ x: W / 2 - (outStep * (trays - 1) + fw) / 2 + k * outStep, y: middle.y + (middle.h - fh) / 2, w: fw, h: fh }));
@@ -1311,9 +1324,10 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   if (!onCanvas(stage, 'tray')) {
     game.tray.forEach((pile, k) => {
       const sc = TRAY_SCATTER[k % TRAY_SCATTER.length]!;
+      const left = inTray.x + pad + tilt(sc.rot).x;
       const home: Rect = trayOut
-        ? { x: inTray.x + pad + sc.across * trayRoom, y: inTray.y + pad + k * trayStep - Math.min(sc.up * th, k * trayStep), w: tw, h: th }
-        : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: inTray.y + pad + k * trayStep, w: tw, h: th };
+        ? { x: left + sc.across * Math.max(0, W - pad - tilt(sc.rot).x - tw - left), y: trayTopY + k * trayStep - Math.min(sc.up * th, k * trayStep), w: tw, h: th }
+        : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: trayTopY + k * trayStep, w: tw, h: th };
       // A finished pile is turned over as it is put aside (`turnedOver`), the Ace's back on top: it is out of the game,
       // and solid like any other card.
       // Every card of a finished pile is drawn (squared up in the tray), so that when the pile comes out on the table
@@ -1329,7 +1343,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
   const cleared = shape !== 'wide' && sorting(stage);
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, trayPad: pad, trayRail: rail, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
 }
 
 /** Is any point of `r` on the felt as drawn (its corners are round)? */
