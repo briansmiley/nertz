@@ -933,8 +933,7 @@ export class Room {
       pairs.set(`${s.by}>${s.of}`, pair);
     }
     const snipes = [...pairs.values()].sort((a, b) => b.n - a.n || a.by - b.by || a.of - b.of);
-    const result: RoundResult = { round: this.round, ms: this.playedMs(), end: status.end, scores, ...(snipes.length ? { snipes } : {}) };
-    this.rounds = [...this.rounds, result];
+    this.rounds = [...this.rounds, { round: this.round, ms: this.playedMs(), end: status.end, scores, ...(snipes.length ? { snipes } : {}) }];
     this.phase = 'results';
     this.stopClock();
     this.pausedBy = null;
@@ -944,7 +943,7 @@ export class Room {
     this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: sniped });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
-    this.social.tell(this.players, roundOver(this.round, result));
+    this.social.tell(this.players, roundOver(this.round, this.lastRound!)); // (as `sendOff` has left it: without whoever was sent away)
   }
 
   /**
@@ -1259,14 +1258,14 @@ export class Room {
   }
 
   /**
-   * The one place where anyone is taken off the list. Their lines of the sitting's rounds stay on the score sheet as
-   * theirs (they go by who, not by seat), unless `offSheet`: a bot, or a person, that whoever deals sent away. The
+   * The one place where anyone is taken off the list. Their line of the last round stays on the score sheet as
+   * theirs (it goes by who, not by seat), unless `offSheet`: a bot, or a person, that whoever deals sent away. The
    * table falls to its heir if they hosted it.
    */
   private remove(p: Player, offSheet = false): void {
     if (p.bot?.timer) clearTimeout(p.bot.timer);
     this.players = this.players.filter((q) => q !== p);
-    if (offSheet) this.rounds = this.rounds.map((r) => ({ ...r, scores: r.scores.map((l) => (l.id === p.id ? { ...l, gone: true } : l)) }));
+    if (offSheet && this.lastRound) this.rounds = [...this.rounds.slice(0, -1), { ...this.lastRound, scores: this.lastRound.scores.map((l) => (l.id === p.id ? { ...l, gone: true } : l)) }];
     if (this.host === p) this.host = this.heir();
     this.social.left(p, this.players);
   }

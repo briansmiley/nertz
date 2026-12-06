@@ -1667,6 +1667,9 @@ describe('Room', () => {
       [3, 3000, ['P0:3', 'P1:3', 'P2:1']],
     ]);
     expect(sheet(a)).toEqual(sheet(c));
+    room.handle(a, { t: 'kick', id: 1 }); // sent away on the sheet: off this round's lines, not off those before
+    room.flush();
+    expect(a.last.room.rounds.map((r) => r.scores.filter((l) => !l.gone).map((l) => l.name))).toEqual([['P0', 'P1'], ['P0', 'P1'], ['P0', 'P2']]);
     room.handle(a, { t: 'reset' });
     room.flush();
     expect(room.rounds).toEqual([]);
