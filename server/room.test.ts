@@ -9,7 +9,7 @@ import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, ST
 import { downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, toPlay, untilReached, upWork, wire, workTop } from '../shared/testkit';
 import type { Card, GameState, Intent } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
-import { KEPT, KEPT_SHAPES, Room, testing, type Conn } from './room';
+import { KEPT, KEPT_SHAPES, Room, testing, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
@@ -75,6 +75,41 @@ describe('Room', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('opens a new table straight into a screen (`?screen=`) where testing is on, by the room\'s own steps; refused where it is off', () => {
+    vi.useFakeTimers();
+    const open = (screen: unknown, more: object = {}, on = true) => {
+      const { room, conns } = roomWith(1, { testing: () => on });
+      expect(send(room, conns[0]!, { t: 'screen', screen, ...more })).toBe(true);
+      room.flush();
+      return { room, view: conns[0]!.last.room };
+    };
+    const first = open('sheet');
+    expect([first.room.phase, first.room.round, first.room.lastRound?.scores.length, first.room.lastRound?.end.by]).toEqual(['results', 1, 2, 'nertz']);
+    const later = open('later', { seated: 5, long: true });
+    expect([later.room.phase, later.room.round, later.room.lastRound?.scores.length]).toEqual(['results', 3, 5]);
+    expect(later.view.players.filter((p) => p.bot).every((p) => p.name.length >= 18)).toBe(true);
+    expect(later.view.rounds.at(-1)!.scores.every((s) => s.rounds === 3)).toBe(true);
+    const nertz = open('nertz');
+    expect(nertz.room.game!.status.at).toBe('play');
+    vi.advanceTimersByTime(2000);
+    expect(nertz.room.phase).toBe('results'); // a bot went out a moment after play opened
+    const paused = open('paused', { seated: 3 });
+    expect([paused.room.game!.status.at, paused.view.paused?.by, paused.view.players.length]).toEqual(['play', 'player', 3]);
+    const finished = open('finished', { tray: 3 });
+    expect(mustClear(finished.room.game!, 0)).toBe(true);
+    expect(finished.room.game!.tray).toHaveLength(3);
+    expect(checkInvariants(finished.room.game!)).toBeNull();
+    const seats = open('seats');
+    expect([seats.room.phase, seats.room.round, seats.room.game!.status.at]).toEqual(['playing', 2, 'ready']);
+    expect(open('full').view.seats).toEqual({ of: MAX_PLAYERS, taken: MAX_PLAYERS });
+    expect(open('settings').room.game!.status.at).toBe('play');
+
+    const none = roomWith(1, { testing: () => true });
+    expect(send(none.room, none.conns[0]!, { t: 'screen', screen: 'no-such-screen' })).toBe(false);
+    const refused = open('later', { seated: 5 }, false);
+    expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
   });
 
   it('counts a snipe: beaten to a pile by the very card one was about to play there, once, and says so with the scores', () => {
@@ -334,7 +369,7 @@ describe('Room', () => {
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2']);
     room.handle(a, { t: 'kick', id: 1 }); // on the score sheet: gone, not "away, in next round"
     expect(whereAll(room, a)).toEqual(['P0@0', 'P2@2']);
-    expect(a.last.room.lastRound!.scores.map((l) => [l.id, !!l.gone])).toEqual([[0, false], [1, true]]); // prettier-ignore
+    expect(a.last.room.rounds.at(-1)!.scores.map((l) => [l.id, !!l.gone])).toEqual([[0, false], [1, true]]); // prettier-ignore
     expect(b.closed).toBe(true);
     room.handle(a, { t: 'kick', id: 0 }); // (not oneself)
     expect(whereAll(room, a)).toEqual(['P0@0', 'P2@2']);
@@ -841,9 +876,9 @@ describe('Room', () => {
     standUp(room, conns[3]!);
     room.flush();
     expect(w.last.room).toMatchObject({ me: MAX_PLAYERS, seat: 3 });
-    expect(w.last.room.lastRound!.scores.find((s) => s.seat === 3)).toMatchObject({ id: 3, name: 'P3' }); // still on the sheet, as P3's
-    expect(w.last.room.lastRound!.scores.find((s) => s.seat === 3)).not.toHaveProperty('gone');
-    expect(w.last.room.lastRound!.scores.some((s) => s.id === MAX_PLAYERS)).toBe(false);
+    expect(w.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 3)).toMatchObject({ id: 3, name: 'P3' }); // still on the sheet, as P3's
+    expect(w.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 3)).not.toHaveProperty('gone');
+    expect(w.last.room.rounds.at(-1)!.scores.some((s) => s.id === MAX_PLAYERS)).toBe(false);
     // (Up and straight down again: into the same seat.)
     standUp(room, conns[5]!);
     sitDown(room, conns[5]!);
@@ -879,7 +914,7 @@ describe('Room', () => {
     room.flush();
     expect(room.phase).toBe('results');
     expect(c.last.room.players.map((p) => p.name)).toEqual(['P1', 'P2']);
-    expect(c.last.room.lastRound!.scores.find((s) => s.seat === 0)).toMatchObject({ gone: true });
+    expect(c.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 0)).toMatchObject({ gone: true });
     expect(c.last.room.players.find((p) => p.isHost)).toMatchObject({ name: 'P1' });
     room.disconnect(b); // and the table is P1's for good: C deals only while they are away
     room.flush();
@@ -907,12 +942,12 @@ describe('Room', () => {
     room.handle(again, { t: 'leave' }); // (and off again: a watcher goes at once)
     sendIntent(room, a, 0, { k: 'nertz' });
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'Late@2']); // the round is over: gone, and the seat is the next one's
-    expect(a.last.room.lastRound!.scores.find((s) => s.seat === 2)).toMatchObject({ id: 2, name: 'P2', delta: -26, total: -26 });
-    expect(a.last.room.lastRound!.scores.find((s) => s.seat === 2)).not.toHaveProperty('gone');
+    expect(a.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 2)).toMatchObject({ id: 2, name: 'P2', delta: -26, total: -26 });
+    expect(a.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 2)).not.toHaveProperty('gone');
     // On the score sheet there is nothing to wait for: whoever leaves is off the list at once.
     room.handle(b, { t: 'leave' });
     expect(whereAll(room, a)).toEqual(['P0@0', 'Late@2']);
-    expect(a.last.room.lastRound!.scores.map((s) => s.name)).toEqual(['P0', 'P1', 'P2']);
+    expect(a.last.room.rounds.at(-1)!.scores.map((s) => s.name)).toEqual(['P0', 'P1', 'P2']);
     room.handle(a, { t: 'start' });
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 2]);
     expect(checkInvariants(room.game!)).toBeNull();
@@ -1484,7 +1519,7 @@ describe('Room', () => {
     room.handle(a, { t: 'removeBot', seat: 1 });
     room.flush();
     expect(a.last.room.players).toHaveLength(2);
-    expect(a.last.room.lastRound!.end).toEqual({ by: 'vote', voters: 1 });
+    expect(a.last.room.rounds.at(-1)!.end).toEqual({ by: 'vote', voters: 1 });
   });
 
   it('a round ended by vote is over on the final table like any other: no card is left in a hand, no finished pile left to clear', () => {
@@ -1566,7 +1601,9 @@ describe('Room', () => {
     expect(vi.getTimerCount()).toBe(0); // no grace window was opened
     expect(a.last.ack).toBe(2);
     expect(a.last.room.timerMs).toBeNull();
-    expect(a.last.room.lastRound).toEqual({
+    expect(a.last.room.rounds.at(-1)).toEqual({
+      round: 1,
+      ms: expect.any(Number),
       end: { by: 'nertz', seat: 1, out: [1] },
       scores: [
         { seat: 0, id: 0, name: 'P0', played: 1, nertzLeft: 13, rounds: 1, calls: 0, delta: -25, total: -25, look: PLAIN_LOOK },
@@ -1583,7 +1620,7 @@ describe('Room', () => {
     room.handle(c, { t: 'leave' });
     room.flush();
     expect(a.last.room.players).toHaveLength(2); // gone from the list at once; their line of the round stays
-    expect(a.last.room.lastRound!.scores).toHaveLength(3);
+    expect(a.last.room.rounds.at(-1)!.scores).toHaveLength(3);
     expect(filled(a.last.room.game!)).toHaveLength(3);
     const d = new FakeConn();
     expect(room.join(d, 'Dee', 'tok-dddd', true)).toBeNull(); // newcomers are welcome between rounds
@@ -1630,9 +1667,49 @@ describe('Room', () => {
     // Gone from the table, the count stays in their line of the round.
     room.handle(b2, { t: 'leave' });
     room.flush();
-    expect(a.last.room.lastRound!.scores.find((s) => s.name === 'P1')).toMatchObject({ calls: 2, total: room.lastRound!.scores[1]!.total });
+    expect(a.last.room.rounds.at(-1)!.scores.find((s) => s.name === 'P1')).toMatchObject({ calls: 2, total: room.lastRound!.scores[1]!.total });
     room.handle(a, { t: 'reset' });
     expect(calls()).toEqual([['P0', 0]]);
+  });
+
+  it("keeps the sitting's rounds, each with its number, time and lines as they were: all sent while the score sheet is up, the latest alone in play; starting over clears them", () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    /** A round played for `ms` by `players`: each draws, then all of them end it. */
+    const played = (players: FakeConn[], seq: number, ms: number) => {
+      for (const p of players) sendIntent(room, p, seq, { k: 'draw' });
+      vi.advanceTimersByTime(ms);
+      for (const p of players) sendIntent(room, p, seq + 1, { k: 'end', on: true });
+      expect(room.phase).toBe('results');
+    };
+    startRound(room, a);
+    played([a, b], 0, 1000);
+    startRound(room, a);
+    played([a, b], 2, 2000);
+    const c = new FakeConn();
+    expect(room.join(c, 'P2', 'tok-0002', true)).toBeNull(); // sits down after two rounds
+    startRound(room, a);
+    room.flush();
+    expect(c.last.room.rounds.map((r) => r.round)).toEqual([2]); // in play, only the latest: a snapshot goes with every move
+    played([a, b, c], 4, 3000);
+    room.flush();
+    const sheet = (conn: FakeConn) => conn.last.room.rounds.map((r) => [r.round, r.ms, r.scores.map((l) => `${l.name}:${l.rounds}`)]);
+    // The latest last, and the late one's line only in the round they played: the rounds before are as they were.
+    expect(sheet(c)).toEqual([
+      [1, 1000, ['P0:1', 'P1:1']],
+      [2, 2000, ['P0:2', 'P1:2']],
+      [3, 3000, ['P0:3', 'P1:3', 'P2:1']],
+    ]);
+    expect(sheet(a)).toEqual(sheet(c));
+    room.handle(a, { t: 'kick', id: 1 }); // sent away on the sheet: off this round's lines, not off those before
+    room.flush();
+    expect(a.last.room.rounds.map((r) => r.scores.filter((l) => !l.gone).map((l) => l.name))).toEqual([['P0', 'P1'], ['P0', 'P1'], ['P0', 'P2']]);
+    room.handle(a, { t: 'reset' });
+    room.flush();
+    expect(room.rounds).toEqual([]);
+    expect(a.last.room.rounds).toEqual([]);
+    room.close();
   });
 
   it('counts cleared piles in the tray, only lets the player who placed the King clear, and lets them do nothing else first', () => {
@@ -1670,7 +1747,7 @@ describe('Room', () => {
     expect(room.game!.slots[0]!.cards.map((c) => c.id)).toEqual([ace]);
     sendIntent(room, a, 12, { k: 'nertz' });
     room.flush();
-    expect(a.last.room.lastRound!.scores).toEqual([
+    expect(a.last.room.rounds.at(-1)!.scores).toEqual([
       { seat: 0, id: 0, name: 'P0', played: 2, nertzLeft: 0, rounds: 1, calls: 1, delta: 2, total: 2, look: PLAIN_LOOK },
       { seat: 1, id: 1, name: 'P1', played: 12, nertzLeft: room.game!.players[1]!.nertz.length, rounds: 1, calls: 1, delta: 12 - 2 * room.game!.players[1]!.nertz.length, total: 12 - 2 * room.game!.players[1]!.nertz.length, look: PLAIN_LOOK }, // (their nertz pile is empty too: Nertz for them as well)
     ]);
@@ -2099,7 +2176,7 @@ describe('Room', () => {
       room.flush();
       expect(room.phase).toBe('playing');
       for (const conn of [a, b, c]) {
-        expect(conn.last.room).toMatchObject({ phase: 'playing', timerMs: GRACE_MS, lastRound: null });
+        expect(conn.last.room).toMatchObject({ phase: 'playing', timerMs: GRACE_MS, rounds: [] });
         expect(conn.last.room.game!.status).toEqual({ at: 'grace', calledBy: 1, unheard: [] });
         expect(conn.last.room.game!.players.map((p) => p.holding)).toEqual([A.aceS, null, null]);
       }
@@ -2125,7 +2202,7 @@ describe('Room', () => {
       expect(a.last.room).toMatchObject({ phase: 'results', timerMs: null });
       expect(a.last.room.game!.status).toEqual({ at: 'over', end: { by: 'nertz', seat: 1, out: [1] } });
       expect(a.last.room.game!.slots[0]!.cards.map((x) => x.id)).toEqual([A.aceS]);
-      expect(a.last.room.lastRound!.scores.map((x) => [x.played, x.delta])).toEqual([[1, -25], [0, 0], [0, -26]]); // the grace move counted
+      expect(a.last.room.rounds.at(-1)!.scores.map((x) => [x.played, x.delta])).toEqual([[1, -25], [0, 0], [0, -26]]); // the grace move counted
       const rev = room.rev;
       vi.advanceTimersByTime(10_000);
       sendIntent(room, a, 5, move(A.aceH, felt(-0.5, 0))); // exactly one move
@@ -2145,7 +2222,7 @@ describe('Room', () => {
       vi.advanceTimersByTime(GRACE_MS);
       room.flush();
       expect(vi.getTimerCount()).toBe(0);
-      expect(a.last.room).toMatchObject({ phase: 'playing', timerMs: null, lastRound: null, game: { status: { at: 'ready' } } });
+      expect(a.last.room).toMatchObject({ phase: 'playing', timerMs: null, rounds: [], game: { status: { at: 'ready' } } });
     });
 
     // Regression: a drop that lost a race used to leave `holding` set on the server (only an accepted move or an
@@ -2247,7 +2324,7 @@ describe('Room', () => {
       expect(holding(room)).toEqual([null, null, null]); // the drag is cancelled
       expect(workTop(room.game!, 0, 0)).toBe(A.aceS);
       expect(filled(room.game!)).toEqual([]);
-      expect(a.last.room.lastRound!.scores.map((x) => x.delta)).toEqual([-26, 0, -26]);
+      expect(a.last.room.rounds.at(-1)!.scores.map((x) => x.delta)).toEqual([-26, 0, -26]);
       expect(a.last.room.players.map((p) => p.score)).toEqual([-26, 0, -26]);
       sendIntent(room, a, 1, move(A.aceS, felt(0, 0))); // too late
       expect(filled(room.game!)).toEqual([]);
@@ -2287,7 +2364,7 @@ describe('Room', () => {
       expect(room.game!.slots[0]!.cards.map((x) => x.id)).toEqual([A.aceS, C.twoS]);
       expect(workTop(room.game!, 0, 1)).toBe(A.twoS);
       expect(holding(room)).toEqual([null, null, null]);
-      expect(a.last.room.lastRound!.scores.map((x) => x.played)).toEqual([1, 0, 1]);
+      expect(a.last.room.rounds.at(-1)!.scores.map((x) => x.played)).toEqual([1, 0, 1]);
     });
 
     it('waits for every holder: the window stays open until the last one has moved or released', () => {
@@ -2625,8 +2702,8 @@ describe('server over real sockets', () => {
     expect(b.last.room.game!.players[1]!.waste).toHaveLength(0);
     await c.close(); // the last one in grace drops off the network: no need to wait out the clock
     await vi.waitFor(() => expect(a.last.room.phase).toBe('results'));
-    expect(a.last.room).toMatchObject({ timerMs: null, lastRound: { end: { by: 'nertz', seat: 1 } } });
-    expect(a.last.room.lastRound!.scores.map((x) => x.played)).toEqual([1, 0, 0]);
+    expect(a.last.room).toMatchObject({ timerMs: null, rounds: [{ end: { by: 'nertz', seat: 1 } }] });
+    expect(a.last.room.rounds.at(-1)!.scores.map((x) => x.played)).toEqual([1, 0, 0]);
     expect(a.last.room.game).toEqual(wire(viewFor(room.game!, 0)));
     expect(a.last.room.game!.slots[0]!.cards.map((x) => x.id)).toEqual([aceA]);
     expect(a.last.room.game!.players.every((p) => p.holding === null)).toBe(true);
@@ -3039,7 +3116,7 @@ describe('a table kept over a restart of the server', () => {
     sendIntent(room, a, 0, { k: 'draw' });
     sendIntent(room, b, 0, { k: 'draw' });
     sendIntent(room, a, 1, { k: 'end', on: true });
-    sendIntent(room, b, 1, { k: 'end', on: true }); // a round over, for `lastRound`
+    sendIntent(room, b, 1, { k: 'end', on: true }); // a round over, for `rounds`
     startRound(room, a);
     sendIntent(room, a, 2, { k: 'draw' }); // a group in flight
     sendIntent(room, b, 2, hold(workTop(room.game!, 1, 0))); // a card in hand
@@ -3170,6 +3247,23 @@ describe('a table kept over a restart of the server', () => {
     counting.room.handle(counting.conns[0]!, { t: 'go' });
     expect(counting.room.game!.status.at).toBe('countdown');
     expect(recorded(counting.room)[0]!.hands).toEqual([]);
+  });
+
+  it('kept by a server of version 6 (before the sitting kept its rounds), its last round comes back as the first of them, with its number and time', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    startRound(room, a);
+    vi.advanceTimersByTime(1500);
+    sendIntent(room, a, 0, { k: 'end', on: true });
+    sendIntent(room, b, 0, { k: 'end', on: true });
+    const { rounds, ...now } = wire(room.kept());
+    const { round: _, ms: __, ...lastRound } = rounds[0]!;
+    room.close();
+    const back = Room.restored({ ...now, v: 6, lastRound } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    expect(back.rounds).toEqual(rounds);
+    expect(back.rounds[0]).toMatchObject({ round: 1, ms: 1500 });
+    back.close();
   });
 
   describe('by the server, in its database', () => {

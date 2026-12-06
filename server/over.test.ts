@@ -101,7 +101,7 @@ describe('the end of a connection', () => {
     ws.on('message', (data) => got.push(JSON.parse(data.toString())));
     await new Promise((ok, fail) => ws.once('open', ok).once('error', fail));
     ws.send(JSON.stringify({ t: 'ping' }));
-    await vi.waitFor(() => expect(got).toEqual([{ t: 'welcome', boot: expect.any(String) }, { t: 'pong' }]));
+    await vi.waitFor(() => expect(got).toEqual([{ t: 'welcome', boot: expect.any(String), testing: true }, { t: 'pong' }]));
     expect(ws.readyState).toBe(WebSocket.OPEN);
   });
 

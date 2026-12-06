@@ -204,6 +204,10 @@ export interface RoundLine extends RoundScore {
 }
 
 export interface RoundResult {
+  /** Which round of the sitting it was (`RoomView.round` while it was played). */
+  round: number;
+  /** How long it took: the round's clock as it stopped (`RoomView.clock`). */
+  ms: number;
   /** How the round ended: what its `status` came to. */
   end: RoundEnd;
   scores: RoundLine[];
@@ -313,7 +317,12 @@ export interface RoomView {
   clock: { ms: number; running: boolean } | null;
   /** The round is paused (`Pause`): every card is hidden, no move is taken and the bots wait. Null otherwise. */
   paused: Pause | null;
-  lastRound: RoundResult | null;
+  /**
+   * The rounds played since the table last started over, the first first: the latest is the last. All of them while
+   * the score sheet is up (where they are stepped through); otherwise the latest alone, as a snapshot goes with every
+   * move. Each has the lines of who played it, so someone who sat down since has none in the rounds before.
+   */
+  rounds: RoundResult[];
   /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */
   testing: boolean;
 }

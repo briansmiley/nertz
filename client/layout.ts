@@ -151,7 +151,9 @@ export interface Layout {
   slotHit: (Rect | null)[];
   /** The side area for completed piles, beside your hand. It runs off the right edge of the window: half of it is beyond the edge. */
   tray: Rect;
-  /** Where a finished pile may be let go to land in the tray: generous, and all the way past the edge. */
+  /** The tray slid out (to meet a finished pile in hand, or to be looked at): two cards further in over your hand and a card taller, over whatever is there. */
+  trayOpen: Rect;
+  /** Where a finished pile may be let go to land in the tray: the slid-out tray and a little short of it, and all the way past the edge. */
   trayHit: Rect;
   /** Where each tray pile stands once it has come out onto the table at the end of a round. */
   out: Rect[];
@@ -608,6 +610,20 @@ const TRAY_SHOW = 0.62;
 const TRAY_IN = TRAY_SHOW + TRAY_PAD;
 /** Piles are not squared up: each sits a little further in or out than the one before. */
 const TRAY_JOG = [0, 0.08, 0.03];
+/** Slid out, each pile lies where this says (by pile, repeating): how far across the room it has, how far up from its place down the tray (of a card's height), and its tilt in degrees. */
+const TRAY_SCATTER = [
+  { across: 0, up: 0, rot: -3 },
+  { across: 0.8, up: 0.1, rot: 2.5 },
+  { across: 0.25, up: 0.04, rot: -1.5 },
+  { across: 1, up: 0.14, rot: 3.5 },
+  { across: 0.5, up: 0.02, rot: -3.5 },
+  { across: 0.1, up: 0.12, rot: 1 },
+  { across: 0.65, up: 0.07, rot: -2 },
+];
+/** Slid out (for a finished pile in hand, or to be looked at), the tray comes `in` card widths further in and rises `up` of a card's height. */
+const TRAY_OUT = { in: 2, up: 1 };
+/** Over your hand while it is out, the tray and its piles (OWN_Z and above), under anything in the air. */
+const TRAY_OUT_Z = 8000;
 /** The top corners of the window are kept clear of hands: the chat button's on the left, the grace countdown's on the right. */
 const CORNER = COUNTDOWN.w + COUNTDOWN.right + 8;
 /** Clear cloth kept between the felt and every hand. */
@@ -984,7 +1000,7 @@ const OPP_SIZE = [0, 0.062, 0.056, 0.046, 0.04, 0.035];
  * left and right edges for your neighbours. The felt is as large as fits
  * between all the hands.
  */
-export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: PlayerState[] = game.players): Layout {
+export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: PlayerState[] = game.players, trayOut = false): Layout {
   const H = fullH - keep.b; // the strip at the bottom that the screen keeps is simply not used
   const cards: Placed[] = [];
   const n = game.players.length; // (the felt and its cards are sized for those in the round)
@@ -1147,11 +1163,19 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
   const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : at.feedback ? at.feedback.y - 8 : H - 10) - trayTop };
-  const trayH = tray.h;
-  // Dropping a finished pile is not a precision job: anywhere from a little short of the tray to past the edge of the screen.
-  const trayHit: Rect = { x: tray.x - fw * 0.9, y: tray.y - fh * 0.4, w: fw * 0.9 + tray.w + W, h: tray.h + fh * 0.4 + H };
+  // Slid out (`trayOut`: a finished pile is in hand, or the tray was tapped to look at it) the tray comes out over your
+  // hand and up a card, and the piles already in it spread over the room it gains; then it slides back.
+  const outIn = Math.min(trayIn + tw * TRAY_OUT.in, W * 0.45);
+  const outTop = Math.max(4, tray.y - th * TRAY_OUT.up);
+  const trayOpen: Rect = { x: W - outIn, y: outTop, w: outIn + trayIn, h: tray.y + tray.h - outTop };
+  // Dropping a finished pile is not a precision job: anywhere from a little short of the slid-out tray to past the edge of
+  // the screen. (Upright, not below it: the stock and the waste are there.)
+  const trayHit: Rect = { x: trayOpen.x - fw * 0.4, y: trayOpen.y - fh * 0.3, w: fw * 0.4 + trayOpen.w + W, h: trayOpen.h + fh * 0.3 + (tall && mine ? 0 : H) };
+  const inTray = trayOut ? trayOpen : tray;
   const trays = game.tray.length;
-  const trayStep = trays > 1 ? Math.min(th * 0.36, (trayH - 2 * pad - th) / (trays - 1)) : 0;
+  const trayStep = trays > 1 ? Math.min(th * (trayOut ? 0.6 : 0.36), (inTray.h - 2 * pad - th) / (trays - 1)) : 0;
+  // (Slid out, the piles lie scattered across the room instead, each still showing what it does at rest.)
+  const trayRoom = outIn - pad - tw * TRAY_SHOW;
   // End of round: the tray piles walk out to a row across the middle of the table.
   const outStep = trays > 1 ? Math.min(fw * 1.15, (middle.w * 0.8 - fw) / (trays - 1)) : 0;
   const out = game.tray.map((_, k): Rect => ({ x: W / 2 - (outStep * (trays - 1) + fw) / 2 + k * outStep, y: middle.y + (middle.h - fh) / 2, w: fw, h: fh }));
@@ -1277,22 +1301,25 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   }
   if (!onCanvas(stage, 'tray')) {
     game.tray.forEach((pile, k) => {
-      const home: Rect = { x: tray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: tray.y + pad + k * trayStep, w: tw, h: th };
+      const sc = TRAY_SCATTER[k % TRAY_SCATTER.length]!;
+      const home: Rect = trayOut
+        ? { x: inTray.x + pad + sc.across * trayRoom, y: inTray.y + pad + k * trayStep - Math.min(sc.up * th, k * trayStep), w: tw, h: th }
+        : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: inTray.y + pad + k * trayStep, w: tw, h: th };
       // A finished pile is turned face-down as it is put aside: it is out of the game, and solid like any other card.
       // Every card of a finished pile is drawn (squared up in the tray), so that when the pile comes out on the table
       // at the end of the round it is a stack you can see the size of: each card a little off the last.
       const r = stage === 'out' ? out[k]! : home;
       pile.forEach((card, j) => {
-        const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: 0 };
+        const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: trayOut ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (stage === 'out' ? 20100 : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (stage === 'out' ? 20100 : trayOut ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
     });
   }
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
   const cleared = shape !== 'wide' && sorting(stage);
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayHit, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
 }
 
 /** Is any point of `r` on the felt as drawn (its corners are round)? */
@@ -1438,6 +1465,13 @@ export function aloftPath(
  */
 /** How long a card takes to glide to its place (`move`) and to turn over (`flip`), in s; reduced motion has none (client/Table.tsx). */
 export const MOTION = { move: 0.15, flip: 0.16 } as const;
+/**
+ * The tray slides out and back on this one clock, and every card of its piles with it, so a pile keeps its place on
+ * the tray throughout (one that changes place in it goes straight there in the same time). Both are moved by
+ * motion on the same frames (Table.tsx `SLID`), not the tray by CSS: a CSS transition starts on a clock of its own.
+ * The curve is CSS's ease-out.
+ */
+export const SLIDE = { duration: 0.16, ease: [0, 0, 0.58, 1] } as const;
 
 export const DEAL = { lead: 100, work: 1300, pause: 180, stream: 50, duration: 0.38, ease: [0.2, 0.8, 0.2, 1] } as const;
 

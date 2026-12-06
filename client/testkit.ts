@@ -60,7 +60,10 @@ const mid = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = false, room = {}, scene = {} }: { you?: number; W?: number; H?: number; touch?: boolean; room?: Partial<RoomView>; scene?: Partial<Scene> } = {}): Seated {
   let grasp: Grasp = EMPTY;
   let view = viewFor(game, you);
+  /** The tray stands slid out to be looked at (hand.ts 'look'), and the layout has it so, as in Table.tsx. */
+  let looking = false;
   let L = computeLayout(W, H, view, you);
+  const lay = () => (L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, looking));
   const telling = reporter((at) => seat.reports.push(at));
   const look = (): Scene => ({
     game: view,
@@ -72,13 +75,14 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
     frozen: !isLive(view) || !!room.paused,
     tapToMove: true,
     waiting: waitingPile(roomOf(game, you, room)),
+    looking,
     plays: (intent) => applyIntent(view, you, intent).ok,
     ...scene,
   });
   const snapshot = (next: GameState) => {
     game = next;
     view = viewFor(game, you);
-    L = computeLayout(W, H, view, you);
+    lay();
   };
   const under = (p: Pt): Extract<Gesture, { k: 'down' }>['on'] => {
     const top = L.cards.filter((c) => inside({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H }, p.x, p.y)).sort((a, b) => b.z - a.z)[0];
@@ -131,6 +135,10 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
       const { effects, ...next } = decide(grasp, g, look());
       grasp = next;
       for (const fx of effects) {
+        if (fx.k === 'look') {
+          looking = fx.out;
+          lay();
+        }
         if (fx.k !== 'send') seat.did.push(fx);
         else {
           // (As net.ts: what is sent has been asked about, and is played at once.)

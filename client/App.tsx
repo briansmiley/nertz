@@ -1001,7 +1001,7 @@ function Sitters({ room }: { room: RoomView }) {
 }
 
 /** The round's snipes, kept small: one line for the top sniper, and behind a button who did it to whom, the most first. */
-function Snipes({ snipes, top, who }: { snipes: NonNullable<NonNullable<RoomView['lastRound']>['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
+function Snipes({ snipes, top, who }: { snipes: NonNullable<RoomView['rounds'][number]['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
   const [all, setAll] = useState(false);
   return (
     <section className="snipes" aria-label="Snipes">
@@ -1054,7 +1054,16 @@ export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort):
   [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
 
 function Results({ room }: { room: RoomView }) {
-  const round = room.lastRound;
+  /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to the latest, where it always opens. */
+  const [back, setBack] = useState<{ to: number; of: number } | null>(null);
+  const latest = room.rounds.length - 1;
+  const at = back?.of === room.rounds.length ? back.to : latest;
+  const step = (to: number) => setBack({ to, of: room.rounds.length });
+  const round = room.rounds[at];
+  /** Its number: how many rounds the table had played by its end. */
+  const nth = round?.round ?? room.round;
+  /** An earlier round: the sheet as it was then, without anyone who has sat down since. */
+  const earlier = at < latest;
   const me = room.players.find((p) => p.id === room.me);
   const host = room.players.find((p) => p.isHost);
   /** What this viewer has the sheet sorted by: the round's points, the best first, until they press another heading (or the same one again, which turns it over). Kept in their preferences, so each round's sheet comes up so. */
@@ -1094,7 +1103,7 @@ function Results({ room }: { room: RoomView }) {
     <td className="total">{score < 0 ? `−${-score}` : score}</td>
     <td className="total">
       {rounds > 0 ? written(score / rounds, 1) : '–'}
-      {rounds > 0 && rounds < room.round && <small data-tip={`over ${rounds} of the table's ${room.round} rounds`}>({rounds})</small>}
+      {rounds > 0 && rounds < nth && <small data-tip={`over ${rounds} of the table's ${nth} rounds`}>({rounds})</small>}
     </td>
     </>
   );
@@ -1102,7 +1111,17 @@ function Results({ room }: { room: RoomView }) {
   return (
     <main className="solo over">
       <Pad wide className="results">
-        <h2>Round {room.round}{room.clock && <span className="took"> · {clockText(room.clock.ms)}</span>}</h2>
+        <h2>
+          {/* Back and forward through the sitting's rounds: each inert at its end. */}
+          <button type="button" className="step" aria-label="Round before" data-tip={at > 0 ? 'Round before' : undefined} disabled={at <= 0} onClick={() => step(at - 1)}>
+            ‹
+          </button>
+          Round {nth}
+          {round && <span className="took"> · {clockText(round.ms)}</span>}
+          <button type="button" className="step" aria-label="Round after" data-tip={earlier ? 'Round after' : undefined} disabled={!earlier} onClick={() => step(at + 1)}>
+            ›
+          </button>
+        </h2>
         {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. (Not if all who got it were sent away since: a bot that called, then removed.) */}
         {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'The table jammed: nobody could move. Scored as it stands.' : end?.by === 'vote' ? (end.voters > 1 ? 'Everyone agreed to end the round. Scored as it stands.' : 'Scored as it stands.') : 'Round over.'}</p>}
         <table className="scores">
@@ -1166,8 +1185,8 @@ function Results({ room }: { room: RoomView }) {
               </tr>
               );
             })}
-            {/* Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in. */}
-            {room.players
+            {/* (Under the latest round only.) Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in. */}
+            {!earlier && room.players
               .filter(hasSeat)
               .filter((p) => !rows.some((s) => s.id === p.id))
               .map((p) => (
