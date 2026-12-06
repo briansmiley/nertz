@@ -42,6 +42,8 @@ import { clamp } from '../shared/numbers';
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
 const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as const;
 const FLIP = () => ({ duration: calm() ? 0 : MOTION.flip, ease: 'easeInOut' }) as const;
+/** A finished pile turning over into the tray: slow enough to be seen as a stack turned over. The tray waits for it (`landing`). */
+const TURN_OVER = () => ({ duration: calm() ? 0 : 0.45, ease: 'easeInOut' }) as const;
 /** Turning the middle face-down at the end of a round is slower: it is a moment, not a move. */
 const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const;
 /** The tray sliding out or back, and its piles with it (`SLIDE`). */
@@ -56,7 +58,7 @@ const UNSEEN = () => (calm() ? { duration: 0 } : ({ type: 'spring', stiffness: 1
 const FINISH = () => (calm() ? { duration: 0 } : ({ type: 'spring', stiffness: 500, damping: 45 } as const));
 const turnedTo = (face: Showing): number => (face === 'up' ? 0 : face === 'unseen' && !calm() ? EDGE : 180);
 /** How a card turns from showing `was` to showing `face`: the one place that is decided. */
-const turnOf = (was: Showing, face: Showing, slow: boolean) => (slow ? TURN() : face === 'unseen' ? UNSEEN() : was === 'unseen' && face === 'up' ? FINISH() : FLIP());
+const turnOf = (was: Showing, face: Showing, slow: boolean, tray: boolean) => (slow ? TURN() : face === 'unseen' ? UNSEEN() : was === 'unseen' && face === 'up' ? FINISH() : tray && face === 'down' ? TURN_OVER() : FLIP());
 /**
  * A card reburied before play (`reburiedSince`) does not cross between the stock and a work pile. It goes from where it
  * lay (`Ghost`) and comes into its new place, each at the level it lies at, so never over the face-up cards: at a work
@@ -111,6 +113,8 @@ interface Handle {
   o: MotionValue<number>;
   /** Tilt, degrees. */
   r: MotionValue<number>;
+  /** How far it is turned over, degrees (0 face-up, 180 face-down). */
+  turn: MotionValue<number>;
   /** Into a hand, yours ('held') or someone else's ('carried'), as the `i`th card in it: from here on whoever has it says where it is, not the layout. */
   take(k: 'held' | 'carried', i: number): void;
   /** Out of the hand: animate to wherever the layout currently wants this card. */
@@ -173,7 +177,8 @@ interface CardProps {
   /**
    * A card new to the table that comes with a finished pile into the tray (in the middle only the top two of a pile are
    * drawn): the card that was on top of that pile. It rides on that card from wherever it is until it is in the tray,
-   * so the pile goes as one stack, turned over, only the Ace's back on top. Read once, when the card first appears.
+   * so the pile goes as one stack, turned over with it (`overturn`), only the Ace's back on top once it is past edge-on.
+   * Read once, when the card first appears.
    */
   ride: Handle | undefined;
 }
@@ -210,7 +215,7 @@ const CardView = memo(function CardView(p: CardProps) {
    * about its own upright is just that card drawn narrower, so it is drawn flat: one side at a time, as wide as the
    * turn leaves it (`flat`). Written to the element directly; React does not hear of it.
    */
-  const turn = useMotionValue(turnedTo(p.face));
+  const turn = useMotionValue(ride?.turn.get() ?? turnedTo(p.face));
   const flipEl = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const write = () => {
@@ -230,11 +235,13 @@ const CardView = memo(function CardView(p: CardProps) {
   const turnedWas = useRef(p.face);
   const slow = useRef(p.slow);
   slow.current = p.slow;
+  const slide = useRef(p.slide);
+  slide.current = p.slide;
   useEffect(() => {
     if (turnedWas.current === p.face) return;
     const was = turnedWas.current;
     turnedWas.current = p.face;
-    const move = animate(turn, turnedTo(p.face), turnOf(was, p.face, slow.current));
+    const move = animate(turn, turnedTo(p.face), turnOf(was, p.face, slow.current, slide.current));
     return () => move.stop();
   }, [p.face, turn]);
   /** When this card leaves the deck (performance clock), if it is in one. */
@@ -246,6 +253,25 @@ const CardView = memo(function CardView(p: CardProps) {
     doing.current = d;
     z.set(levelOf(goal.current.z, d));
   }, [z]);
+
+  /**
+   * A finished pile turned over on its way into the tray, read as one stack: its cards stay in the order they were in,
+   * the King on top (`turning`, see `levelOf`), until they are past edge-on, and then lie in the order they will lie in,
+   * the Ace's back on top (`then`). Each card goes by its own turn, which the cards riding on the King share (`ride`), so
+   * they all change places on the same frame.
+   */
+  const overturn = useCallback((by: Whose, then: Doing) => {
+    if (calm() || turn.get() > 90) return be(then);
+    const n = flight.current;
+    be({ k: 'turning', by });
+    let done = false;
+    const off = turn.on('change', (t) => {
+      if (done || t <= 90) return;
+      done = true;
+      queueMicrotask(off); // (not while the turn is telling its listeners: the next one would be missed, motion's `notify`)
+      if (flight.current === n && doing.current.k === 'turning') be(then);
+    });
+  }, [be, turn]);
 
   /** Moves it to where the layout wants it, and has it lie in its pile once it is there. */
   const fly = useCallback((move: { duration: number } = p.slow ? TURN() : MOVE(), veiled = false, passing = false) => {
@@ -324,8 +350,11 @@ const CardView = memo(function CardView(p: CardProps) {
       const n = flight.current;
       be({ k: 'turning', by });
       setTimeout(() => flight.current === n && be(on), FLIP().duration * 500);
+    } else if (p.slide && p.face === 'down' && (from !== p.pile ? faceWas.current !== 'down' : doing.current.k === 'turning')) {
+      // A finished pile turned over into the tray, or still turning over as the tray slides back under it.
+      overturn(by, on);
     } else be(on);
-  }, [p.x, p.y, p.s, p.z, p.rot, p.whose, p.pile, p.slow, p.slide, p.deal?.x, p.deal?.y, go, fly, be, x, y, s]);
+  }, [p.x, p.y, p.s, p.z, p.rot, p.whose, p.pile, p.slow, p.slide, p.deal?.x, p.deal?.y, go, fly, be, overturn, x, y, s]);
 
   useEffect(() => {
     faceWas.current = p.face; // (after the effect above, which asks what it was)
@@ -333,14 +362,19 @@ const CardView = memo(function CardView(p: CardProps) {
 
   // Come with a finished pile (`ride`): over the card it rides on, where that card is, until that card is where this
   // one is going, and lies down a moment after it does (a card lies down in its pile a moment after it gets there,
-  // `fly`). Should that card never get there, this one goes the rest of the way on its own.
+  // `fly`). It turns over with that card, as far as it is to be turned (`overturn`). Should that card never get there,
+  // this one goes the rest of the way on its own.
   const riding = useRef(!!ride);
   useEffect(() => {
     if (!ride || !riding.current) return;
     const n = ++flight.current;
-    be({ k: 'travelling', by: whose.current });
     el.current?.setAttribute('data-passing', ''); // out of the pointer's way till it lies in the tray (styles/cards.css)
-    const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r]] as const;
+    const to = turnedTo(turnedWas.current);
+    const turning = () => (turn.set(ride.turn.get()), turn.get() === to && queueMicrotask(offTurn)); // (as in `overturn`)
+    const offTurn = ride.turn.on('change', turning);
+    turning();
+    overturn(whose.current, { k: 'travelling', by: whose.current });
+    const pairs = [[x, ride.x], [y, ride.y], [s, ride.s], [r, ride.r], [o, ride.o]] as const; // (as see-through as it: it is over this one till edge-on)
     const follow = () => {
       if (!riding.current) return;
       if (flight.current !== n) return void (riding.current = false); // sent somewhere else meanwhile
@@ -348,13 +382,13 @@ const CardView = memo(function CardView(p: CardProps) {
       const g = goal.current;
       if (x.get() !== g.x || y.get() !== g.y || s.get() !== g.s || r.get() !== g.rot) return;
       riding.current = false;
-      setTimeout(() => flight.current === n && (be(IN_PILE), el.current?.removeAttribute('data-passing')), 80);
+      setTimeout(() => flight.current === n && (be(IN_PILE), o.set(1), el.current?.removeAttribute('data-passing')), 80);
     };
     const offs = pairs.map(([, its]) => its.on('change', follow));
     follow();
-    const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), fly()), 1500);
-    return () => (offs.forEach((off) => off()), clearTimeout(late));
-  }, [ride, x, y, s, r, be, fly]);
+    const late = setTimeout(() => riding.current && flight.current === n && ((riding.current = false), offTurn(), turn.set(to), fly()), 1500);
+    return () => (offs.forEach((off) => off()), offTurn(), clearTimeout(late));
+  }, [ride, x, y, s, r, o, turn, be, fly, overturn]);
 
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
@@ -378,9 +412,9 @@ const CardView = memo(function CardView(p: CardProps) {
       be({ k: 'travelling', by: mover(from, whose.current) });
       go(whose.current === 'yours');
     };
-    p.handles.set(p.id, { x, y, s, o, r, take, settle });
+    p.handles.set(p.id, { x, y, s, o, r, turn, take, settle });
     return () => void p.handles.delete(p.id);
-  }, [p.id, p.handles, x, y, s, o, r, go, be]);
+  }, [p.id, p.handles, x, y, s, o, r, turn, go, be]);
 
   return (
     <motion.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
@@ -598,6 +632,16 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const [held, setHeld] = useState<Held | null>(null);
   /** A finished pile in hand: the tray slides out to meet it. */
   const carrying = held?.k === 'pile';
+  /**
+   * A finished pile just let go into the tray: the tray stands slid out while it lands and turns over (`TURN_OVER`),
+   * and only then slides back with it.
+   */
+  const [landing, setLanding] = useState(false);
+  useEffect(() => {
+    if (!landing) return;
+    const t = setTimeout(() => setLanding(false), TURN_OVER().duration * 1000);
+    return () => clearTimeout(t);
+  }, [landing]);
   /** The tray was tapped (or clicked) to see what is in it (hand.ts, 'look'): it stands slid out until the next press. */
   const [looking, setLooking] = useState(false);
   /** At the round's end the tray slides out only once the middle's cards lie spread in the wash, and a beat after. */
@@ -610,7 +654,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   }, [stage]);
   const emptyingNow = emptying(stage, game) && (stage === 'out' || (stage === 'spread' && washed));
   /** The one switch for the slid-out tray, whatever slides it out. */
-  const trayOut = carrying || looking || emptyingNow;
+  const trayOut = carrying || landing || looking || emptyingNow;
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
@@ -924,7 +968,10 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     const { effects, ...next } = decide(grasp.current, g, scene);
     grasp.current = next;
     for (const fx of effects) {
-      if (fx.k === 'send') send(fx.intent);
+      if (fx.k === 'send') {
+        // A pile let go into the open tray keeps it open while it lands (`landing`).
+        if (send(fx.intent) && fx.intent.k === 'clear' && carrying && !calm()) setLanding(true);
+      }
       else if (fx.k === 'tried') post({ t: 'tried', card: fx.card, seen: fx.seen });
       else if (fx.k === 'deal') dealGroup();
       else if (fx.k === 'nag') nag();

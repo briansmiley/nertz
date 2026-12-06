@@ -22,7 +22,10 @@ export type Doing =
    * after its top card left, a group counted off the stock). Going nowhere, it keeps its place in the pile.
    */
   | { k: 'pile' }
-  /** On its way to another pile, or back to its own out of a hand; `turning`: in the first half of turning face-up on the way. */
+  /**
+   * On its way to another pile, or back to its own out of a hand; `turning`: in the first half of turning over on the way
+   * (face-up, or a finished pile face-down into the tray).
+   */
   | { k: 'travelling' | 'turning'; by: Whose }
   /** Waiting in the deck before the deal, with `under` cards beneath it that are dealt after it. */
   | { k: 'deck'; under: number; by: Whose }
@@ -69,7 +72,8 @@ export function levelOf(lies: number, d: Doing): number {
     case 'turning':
       // A stack turned over shows the back of the card that was on top of it until the faces come round, and only
       // then the card that ends on top. So until then the cards keep the order they were held in, which is the other
-      // way round: their order within the hand (its piles are numbered within a hundred) is mirrored.
+      // way round: their order within the hand (its piles are numbered within a hundred), or within the tray (a pile's
+      // cards are numbered within twenty, layout.ts), is mirrored.
       return air.flying + at - 2 * (at % 100) + 99;
     case 'deck':
       return air.deck + d.under; // (under 52: a card leaving the deck is over those still in it)
