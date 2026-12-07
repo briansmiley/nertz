@@ -162,7 +162,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         onChange={(e) => setText(e.target.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        placeholder="What's wrong, or what would you like?"
+        placeholder="Something wrong? An idea?"
         aria-label="Your report"
       />
       {state.k === 'error' && (
