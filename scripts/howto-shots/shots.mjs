@@ -1,6 +1,6 @@
 import { chromium, cards, show } from './lib.mjs';
 const URL = process.env.URL;
-const out = new URL('../../client/howto/shots/', import.meta.url).pathname;
+const out = new globalThis.URL('../../client/howto/shots/', import.meta.url).pathname;
 const raw = '/var/tmp/nertz-howto-scratch/raw-';
 const b = await chromium.launch();
 const VP = { viewport: { width: 1100, height: 760 }, deviceScaleFactor: 2 };
