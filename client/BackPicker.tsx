@@ -77,7 +77,7 @@ export function BackPicker({ title, whose, colour, bare, back, random, onPick, o
       </section>
     </div>
   );
-  if (page) return <main>{showroom}</main>;
+  if (page) return <main className="decks-page">{showroom}</main>;
   // (Put straight into the page, not into the sheet it was opened from: the lobby's lies at a slight angle, and anything inside it would lie at that angle too and be placed by it, not by the window.)
   return createPortal(
     <div className="picker" role="dialog" aria-modal="true" aria-label={whose ? `${whose}'s ${title.toLowerCase()}` : title}>
