@@ -52,6 +52,16 @@
   color: var(--ink-soft);
 }
 
+/* Which days the bars are of, between the steps back and forward (the sheet's, scores.css). */
+.usage .window {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+  font: 600 0.85rem/1 var(--num);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The days: a bar each, standing on the rule, its count over it. */
 .usage .days {
   display: grid;
@@ -144,12 +154,29 @@
 }
 
 .usage .games li {
+  border-top: 1px solid var(--rule);
+}
+
+/* The whole sitting is the button that opens its score sheet: plain, as the list was. */
+.usage .games button {
   display: flex;
   flex-wrap: wrap;
   column-gap: 0.6rem;
   align-items: baseline;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--rule);
+  width: 100%;
+  padding: 0.5rem 0 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .usage .games button:hover .code {
+    color: var(--red);
+  }
 }
 
 .usage .games time {
@@ -185,4 +212,26 @@
 .usage .who .bot {
   color: var(--ink-soft);
   font-style: italic;
+}
+
+/* A sitting's score sheet: its table's code and when it ended at the head; the sheet as the table's (scores.css). */
+.usage .slip-head .code {
+  font-family: var(--num);
+  letter-spacing: 0.08em;
+}
+
+.usage .slip-head time {
+  font-size: 0.8em;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.usage .results h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.usage .results .lead {
+  margin: 0;
+  color: var(--ink-soft);
 }

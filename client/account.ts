@@ -7,7 +7,7 @@ import { addressIn, goBack, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
 import { handleOf } from '../shared/protocol';
-import type { Account, Among, Followed, Page, Stats, Usage, Versus, Way } from '../shared/types';
+import type { Account, Among, Followed, Page, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
@@ -363,19 +363,33 @@ export function useFollowing(): Followed[] | null {
 }
 
 /**
- * How much the game is played, for an admin (`GET /usage`), its days as dates here, over the rounds `among` says:
- * asked for each time something that shows it comes up, or changes which. Undefined until it is known; null for no
- * good answer.
+ * How much the game is played, for an admin (`GET /usage`), its days as dates here, the window of them `back`
+ * windows before the latest, over the rounds `among` says: asked for each time something that shows it comes up, or
+ * changes which. Undefined until it is known; null for no good answer.
  */
-export function useUsage(among: Among): Usage | null | undefined {
+export function useUsage(among: Among, back: number): Usage | null | undefined {
   const [usage, setUsage] = useState<Usage | null>();
   useEffect(() => {
     let stale = false;
-    fetch(`/usage?tz=${new Date().getTimezoneOffset()}&among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
+    fetch(`/usage?tz=${new Date().getTimezoneOffset()}&among=${among}&back=${back}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => (res.ok ? ((await res.json()) as Usage) : null))
       .catch(() => null)
       .then((u) => stale || setUsage(u && Array.isArray(u.days) && Array.isArray(u.games) && u.total ? u : null));
     return () => void (stale = true);
-  }, [among]);
+  }, [among, back]);
   return usage;
+}
+
+/** The score sheet of a sitting `useUsage` listed (`GET /usage/<game>`), for an admin: undefined until it is known; null for no good answer. */
+export function useSitting(game: string): RoundResult[] | null | undefined {
+  const [sheet, setSheet] = useState<{ of: string; rounds: RoundResult[] | null }>();
+  useEffect(() => {
+    let stale = false;
+    fetch(`/usage/${encodeURIComponent(game)}`, { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (res) => (res.ok ? ((await res.json()) as RoundResult[]) : null))
+      .catch(() => null)
+      .then((rounds) => stale || setSheet({ of: game, rounds: Array.isArray(rounds) && rounds.length ? rounds : null }));
+    return () => void (stale = true);
+  }, [game]);
+  return sheet?.of === game ? sheet.rounds : undefined;
 }
