@@ -100,7 +100,7 @@ function Figures({ usage, windows, page, open }: { usage: Usage; windows: number
           ›
         </button>
       </p>
-      <ol className="days" aria-label="Games a day">
+      <ol className={`days${windows === 0 ? ' today' : ''}`} aria-label="Games a day">
         {usage.days.map((d) => (
           <li key={d.day} data-tip={`${dayWritten(d.day)}: ${COUNTS.map((c) => said(d[c.key], c)).join(', ')}`}>
             <span style={{ height: `${(d.games / most) * 100}%` }}>{d.games > 0 && <b>{d.games}</b>}</span>
@@ -108,7 +108,7 @@ function Figures({ usage, windows, page, open }: { usage: Usage; windows: number
         ))}
       </ol>
       {/* A notch for each day, its date under it, and the month under the first and under a 1st. */}
-      <ol className="dates" aria-hidden="true">
+      <ol className={`dates${windows === 0 ? ' today' : ''}`} aria-hidden="true">
         {usage.days.map((d, i) => {
           const date = new Date(`${d.day}T12:00`);
           return (
