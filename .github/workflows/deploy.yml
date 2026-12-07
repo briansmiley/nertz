@@ -60,4 +60,9 @@ jobs:
           done
           echo "Still in use after 90 minutes. Re-run this job when the tables are empty."
           exit 1
-      - run: flyctl deploy --app "$APP" --ha=false --image "registry.fly.io/$APP:$GITHUB_SHA"
+      # Staging has the aids for trying things out (TESTING=1: `?screen=`, `?deal=`, Shift+D, Shift+N), so a change can be
+      # seen there with the same links as on its preview; production never has them.
+      - run: |
+          set -- --app "$APP" --ha=false --image "registry.fly.io/$APP:$GITHUB_SHA"
+          if [ "$GITHUB_REF_NAME" = staging ]; then set -- "$@" --env TESTING=1; fi
+          flyctl deploy "$@"
