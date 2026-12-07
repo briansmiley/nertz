@@ -1,7 +1,7 @@
 // The reports players send with the bug button, kept: each a row of `report` (server/db.ts) as it came, and once it
-// has been passed on (server/feedback.ts), what became of it. A screenshot is a file in the reports directory beside
-// the database, `<id>.jpg`, named by the report's id alone: nothing a sender says goes into a path, and nothing serves
-// these files.
+// has been passed on (server/feedback.ts), what became of it. Each screenshot is a file in the reports directory beside
+// the database, `<id>.jpg` and then `<id>-2.jpg` and on, named by the report's id and its place alone: nothing a sender
+// says goes into a path, and nothing serves these files.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -13,6 +13,9 @@ import type { Heading, Report } from './feedback';
  * still passed on): what anyone at all can send must not be able to fill the volume the accounts live on.
  */
 export const MAX_KEPT_IMAGE_BYTES = 200 << 20;
+
+/** How many screenshots a report may carry. */
+export const MAX_IMAGES = 4;
 
 /** A report's id, as the server makes it (and nothing else does): twelve hex digits. */
 export const REPORT_ID = /^[0-9a-f]{12}$/;
@@ -33,10 +36,10 @@ function write(file: string, data: Buffer): boolean {
   }
 }
 
-/** The screenshot of report `id` in `dir` (always a JPEG: feedback.ts accepts no other): its name is made here from the id, never taken from anyone. */
-export function imageFile(dir: string, id: string): string {
-  if (!REPORT_ID.test(id)) throw new Error(`no such report image: ${JSON.stringify(id)}`);
-  return join(dir, `${id}.jpg`);
+/** Screenshot `n` (from 0) of report `id` in `dir` (always a JPEG: feedback.ts accepts no other): its name is made here from the id and `n`, never taken from anyone. */
+export function imageFile(dir: string, id: string, n = 0): string {
+  if (!REPORT_ID.test(id) || !Number.isInteger(n) || n < 0 || n >= MAX_IMAGES) throw new Error(`no such report image: ${JSON.stringify(id)} ${n}`);
+  return join(dir, n ? `${id}-${n + 1}.jpg` : `${id}.jpg`);
 }
 
 /** What became of a report once it was passed on (server/feedback.ts). */
@@ -71,15 +74,23 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_KEPT_IMAGE_BYTES 
   const forget = db.prepare('update report set account = null, name = null where account = ?');
   return {
     add(id, at, r, account) {
-      const fits = dir && r.image && (pictures.get() as { bytes: number }).bytes + r.image.length <= maxImageBytes;
-      // The picture first, then the row: a row never names a file that is not there. ('wx': never over a file already
-      // there.) A picture that cannot be written is left out: the report is kept without it, as past the cap.
-      const file = fits ? imageFile(dir!, id) : null;
-      const image = file && write(file, r.image!) ? r.image! : null;
+      const images = r.images ?? [];
+      const bytes = images.reduce((n, image) => n + image.length, 0);
+      const fits = dir && images.length && (pictures.get() as { bytes: number }).bytes + bytes <= maxImageBytes;
+      // The pictures first, then the row: a row never names a file that is not there. ('wx': never over a file already
+      // there.) If one cannot be written, none is kept: the report is kept without them, as past the cap.
+      const files = fits ? images.map((_, n) => imageFile(dir!, id, n)) : [];
+      const written: string[] = [];
+      for (const [n, file] of files.entries()) {
+        if (!write(file, images[n]!)) break;
+        written.push(file);
+      }
+      const whole = files.length > 0 && written.length === files.length;
+      if (!whole) for (const file of written) rmSync(file, { force: true });
       try {
-        add.run(id, at, r.kind, r.text, r.name ?? null, r.room ?? null, r.context ?? null, account, image?.length ?? null);
+        add.run(id, at, r.kind, r.text, r.name ?? null, r.room ?? null, r.context ?? null, account, whole ? bytes : null);
       } catch (err) {
-        if (image) rmSync(file!, { force: true });
+        for (const file of written) rmSync(file, { force: true });
         throw err;
       }
     },

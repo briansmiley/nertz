@@ -1,10 +1,11 @@
-// Feedback, from the corner's menu: a slip with a text box, Send, and beside it an optional screenshot (a file, dropped, or pasted), sent
+// Feedback, from the corner's menu: a slip with a text box, Send, and up to four screenshots (files, dropped, or pasted), sent
 // to the server's /feedback (server/feedback.ts), which keeps it and passes it on. Bug report or feature request: the same slip.
 // Where it cannot be sent just now it is kept and sent later (client/outbox.ts), and the slip says Saved.
 // On a phone, while its keyboard is up, the slip is laid across what of the screen the keyboard leaves: what kind, the words, and Send.
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type FormEvent } from 'react';
 import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
+import { decksIn } from './address';
 import { thisDevice } from './device';
 import { Bug as BugIcon } from './icons';
 import { rememberedName } from './name';
@@ -61,8 +62,10 @@ async function foldAway(f: HTMLFormElement): Promise<void> {
   await run(f, [{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 6px' }], 400, { easing: 'ease-in' });
 }
 
-/** A screenshot is scaled down to fit this (the longer side) and sent as a JPEG: small enough for the server's cap. */
+/** A screenshot is scaled down to fit this (the longer side) and sent as a JPEG: small enough for the server's cap, four of them. */
 const MAX_SIDE = 1600;
+/** How many screenshots a report may carry (server/reports.ts `MAX_IMAGES`). */
+const MAX_SHOTS = 4;
 
 function BulbIcon() {
   return (
@@ -88,7 +91,7 @@ async function shrink(file: Blob): Promise<string> {
 export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; back?: () => void; close: () => void }) {
   const [kind, setKind] = useState<'bug' | 'idea'>('bug');
   const [text, setText] = useState('');
-  const [image, setImage] = useState<string | null>(null);
+  const [images, setImages] = useState<string[]>([]);
   /** Where it stands: being written, on its way, or what came of it (`Posted`: sent, kept to send later, or not taken). */
   const [state, setState] = useState<{ k: 'idle' | 'sending' } | Posted>({ k: 'idle' });
   /** Sent, or kept to be: either way the slip is done with. */
@@ -108,35 +111,45 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   /** Writing with a phone's keyboard up: the slip is laid over what of the screen the keyboard leaves. */
   const pad = useAboveKeyboard(focused);
 
-  const attach = async (file: Blob | null | undefined) => {
-    if (!file || !file.type.startsWith('image/')) return;
-    try {
-      setImage(await shrink(file));
-    } catch {
-      setState({ k: 'error', message: 'That picture could not be read.' });
-    }
+  /** Adds the pictures of `files`, as many as there is room for. */
+  const attach = async (files: FileList | null | undefined) => {
+    const pictures = [...(files ?? [])].filter((f) => f.type.startsWith('image/')).slice(0, MAX_SHOTS - images.length);
+    // (One that cannot be read does not cost the others.)
+    const shrunk = await Promise.allSettled(pictures.map(shrink));
+    const read = shrunk.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+    setImages((had) => [...had, ...read].slice(0, MAX_SHOTS));
+    if (read.length < shrunk.length) setState({ k: 'error', message: 'That picture could not be read.' });
   };
-  /** A picture dragged from elsewhere and let go anywhere on the slip. */
+  /** Pictures dragged from elsewhere and let go anywhere on the slip. */
   const onDrop = (e: DragEvent) => {
-    const file = [...e.dataTransfer.files].find((f) => f.type.startsWith('image/'));
     e.preventDefault(); // (whatever it was: the browser must not open it in place of the game)
-    if (file) void attach(file);
+    void attach(e.dataTransfer.files);
   };
   const onPaste = (e: ClipboardEvent) => {
-    const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'));
-    if (file) (e.preventDefault(), void attach(file));
+    if ([...e.clipboardData.files].some((f) => f.type.startsWith('image/'))) (e.preventDefault(), void attach(e.clipboardData.files));
   };
+  /** Where another is picked: beside Send while there is none, after the last while there is room. */
+  const add = (
+    <label className="attach" data-tip="Screenshot: click, drag, or paste">
+      <input type="file" accept="image/*" multiple aria-label="Add a screenshot" onChange={(e) => (void attach(e.target.files), (e.target.value = ''))} />
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <circle cx="8.5" cy="10" r="1.6" />
+        <path d="M4 17.5l5-5 3.5 3.5 2.5-2.5 5 4.5" />
+      </svg>
+    </label>
+  );
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!text.trim() || state.k === 'sending') return;
     setState({ k: 'sending' });
     const me = room?.players.find((p) => p.id === room.me);
-    const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : 'first page';
+    const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : decksIn(location.pathname) ? 'decks page' : 'first page';
     try {
       const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
       // (An offline table's code is nobody's to look up.)
-      const [posted] = await Promise.all([post({ kind, text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, image }), wait(SENDING_MS)]);
+      const [posted] = await Promise.all([post({ kind, text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, images }), wait(SENDING_MS)]);
       if (posted.k !== 'error' && document.activeElement instanceof HTMLElement) document.activeElement.blur(); // (on a phone the keyboard goes, and the slip back to its own place, to say it)
       setState(posted);
     } catch {
@@ -183,25 +196,23 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
       <button type="submit" className="go" disabled={!text.trim() || state.k === 'sending' || done} onMouseDown={pad ? (e) => e.preventDefault() : undefined}>
         {state.k === 'sending' ? 'Sending…' : state.k === 'sent' ? 'Sent ✓' : state.k === 'kept' ? 'Saved ✓' : kind === 'bug' ? 'Report bug' : 'Suggest'}
       </button>
-      {/* (After Send, at its side: Tab from the words goes to Send. A screenshot can as well be dragged or pasted anywhere on the slip.) */}
-      {image ? (
-        <div className="shot">
-          <img src={image} alt="The attached screenshot" />
-          <button type="button" className="trash" aria-label="Remove the screenshot" data-tip="Remove the screenshot" onClick={() => setImage(null)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5" />
-            </svg>
-          </button>
+      {/* (After Send: at its side while there is none, under it once there are. Tab from the words goes to Send. Screenshots can as well be dragged or pasted anywhere on the slip.) */}
+      {images.length ? (
+        <div className="shots">
+          {images.map((src, i) => (
+            <div className="shot" key={i}>
+              <img src={src} alt={`Screenshot ${i + 1}`} />
+              <button type="button" className="trash" aria-label={`Remove screenshot ${i + 1}`} data-tip="Remove the screenshot" onClick={() => setImages((had) => had.filter((_, j) => j !== i))}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5" />
+                </svg>
+              </button>
+            </div>
+          ))}
+          {images.length < MAX_SHOTS && add}
         </div>
       ) : (
-        <label className="attach" data-tip="Screenshot: click, drag, or paste">
-          <input type="file" accept="image/*" aria-label="Add a screenshot" onChange={(e) => (void attach(e.target.files?.[0]), (e.target.value = ''))} />
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <circle cx="8.5" cy="10" r="1.6" />
-            <path d="M4 17.5l5-5 3.5 3.5 2.5-2.5 5 4.5" />
-          </svg>
-        </label>
+        add
       )}
     </form>
   );

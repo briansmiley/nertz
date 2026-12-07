@@ -1,10 +1,10 @@
 // Screens around the table: home, lobby, round results.
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, showPage, useAddressed, type Addressed } from './address';
+import { goBack, showPage, useAddressed, useDecks, type Addressed } from './address';
 import { SignIn } from './SignIn';
 import { Follow, FollowingList, Profile, Theirs } from './Profile';
 import { useAnimate } from 'motion/react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Activity, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isRoomCode, MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE_LENGTH, shownBack, type Look } from '../shared/protocol';
 import type { BotLevel, OpenTables, PlayerView, RoomView, RoundLine, RoundResult, TableSummary } from '../shared/types';
 import { backColour, backOf, BACKS, Face } from './cards/Face';
@@ -152,6 +152,8 @@ export function App() {
   /** Whose page the address is, the home page's pad turned over to it, yours or anyone else's. With no server to ask, no one's. */
   const addressed = useAddressed();
   const page = reach.server ? addressed : null;
+  /** The decks page: your own deck style, a page of its own (and kept here, so it needs no server). */
+  const decks = useDecks();
   useSounds(room, net.status === 'online');
   const back = useBack(net.status);
   const [tucked, setTucked] = useTucked(net.status);
@@ -162,7 +164,11 @@ export function App() {
   if (!room) {
     return (
       <>
-        <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} page={page} reach={reach} />
+        {/* (Put away, not gone, under the decks page: what was written in its form is still there on coming back.) */}
+        <Activity mode={decks ? 'hidden' : 'visible'}>
+          <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} page={page} reach={reach} />
+        </Activity>
+        {decks && <YourBackPicker colour={BACKS[0]} />}
         <Corner />
       </>
     );
