@@ -6,7 +6,7 @@ import { Follow, FollowingList, Profile, Theirs } from './Profile';
 import { useAnimate } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isRoomCode, MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE_LENGTH, shownBack, type Look } from '../shared/protocol';
-import type { BotLevel, OpenTables, PlayerView, RoomView, RoundLine, TableSummary } from '../shared/types';
+import type { BotLevel, OpenTables, PlayerView, RoomView, RoundLine, RoundResult, TableSummary } from '../shared/types';
 import { backColour, backOf, BACKS, Face } from './cards/Face';
 import { BackPicker, YourBackPicker, YourBacks } from './BackPicker';
 import { calm, lookOf, setPrefs, usePrefs, type Column, type Sort } from './prefs';
@@ -149,7 +149,7 @@ export function App() {
   const room = net.room;
   const account = useAccount();
   const reach = reachOf(net);
-  /** Whose page the address is: yours is the home page's pad turned over; anyone else's, a page of its own. With no server to ask, no one's. */
+  /** Whose page the address is, the home page's pad turned over to it, yours or anyone else's. With no server to ask, no one's. */
   const addressed = useAddressed();
   const page = reach.server ? addressed : null;
   useSounds(room, net.status === 'online');
@@ -158,11 +158,11 @@ export function App() {
   // (A reload at a table sits straight back down: nothing of the home page meanwhile, unless it cannot.)
   if (!room && net.status === 'rejoining') return null;
   // (Whose it is, yours or not, is not known until the server says who is signed in.)
-  if (!room && page && page.handle !== signedInAs(account)?.handle) return account === 'unknown' ? null : <Someone handle={page.handle} />;
+  if (!room && page && account === 'unknown') return null;
   if (!room) {
     return (
       <>
-        <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} yours={page} reach={reach} />
+        <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} page={page} reach={reach} />
         <Corner />
       </>
     );
@@ -222,21 +222,6 @@ export function App() {
         )
       )}
     </>
-  );
-}
-
-/**
- * Someone's page (`/u/<handle>`), on a pad of its own: for you signed in, theirs; otherwise the way in, which comes back
- * here. Back is the home page.
- */
-function Someone({ handle }: { handle: string }) {
-  const account = useAccount();
-  const ways = waysIn(account);
-  const home = <Back onClick={() => goBack()} />;
-  return (
-    <main className="solo">
-      <Pad>{signedInAs(account) ? <Theirs handle={handle} head={home} /> : ways ? <SignIn ways={ways} head={home} /> : null}</Pad>
-    </main>
   );
 }
 
@@ -599,9 +584,12 @@ function Avatar({ image, name }: { image: string | null; name: string | null }) 
   return <i aria-hidden="true">{[...name][0]!.toUpperCase()}</i>;
 }
 
-/** The home page; `yours`, with the pad turned over to your page, or on it who you follow (the address is yours: `useAddressed`). */
+/**
+ * The home page; at a `page` (the address: `useAddressed`), with the pad turned over to it: your page, or on it who you
+ * follow; or someone else's, for you signed in, and otherwise the way in, which comes back to it.
+ */
 /** `cut`: the server cannot be reached for the table asked for (client/net.ts `unreachable`), which `error` says. */
-function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: boolean; cut: boolean; yours: Addressed | null; reach: Reach }) {
+function Home({ error, busy, cut, page, reach }: { error: string | null; busy: boolean; cut: boolean; page: Addressed | null; reach: Reach }) {
   const invited = reach.others ? roomInUrl() : '';
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
   const [name, setName] = useState(reach.server ? rememberedName : lastName);
@@ -623,16 +611,16 @@ function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: 
     enter(room, sitAs, !signedIn && reach.server);
   };
   /**
-   * The pad turned over to the way in. Signing in from it turns it to your page; signing out of your page turns it
-   * back to the form (client/account.ts), never through the way in.
+   * The pad turned over to the way in. Signing in from it turns it to your page (at someone's page, it stays there);
+   * signing out of your page turns it back to the form (client/account.ts), never through the way in.
    */
   const [wayIn, setWayIn] = useState(false);
   useEffect(() => {
-    if (signedIn && wayIn) (setWayIn(false), showPage(signedIn.handle));
+    if (signedIn && wayIn) (setWayIn(false), page || showPage(signedIn.handle));
   }, [signedIn, wayIn]);
-  /** The side of the pad up: the form, your page, who you follow, or the way in. */
-  const side = yours && signedIn ? (yours.following ? 'following' : 'page') : wayIn && ways ? 'in' : 'form';
-  /** The side the pad shows, which is `side` once it has turned over to it: on your page (or who you follow), the page is laid out for it. */
+  /** The side of the pad up: the form, your page, who you follow, someone else's page, or the way in. */
+  const side = page && signedIn ? (page.handle !== signedIn.handle ? 'theirs' : page.following ? 'following' : 'page') : (page || wayIn) && ways ? 'in' : 'form';
+  /** The side the pad shows, which is `side` once it has turned over to it: on a page (yours, who you follow, or someone else's), the page is laid out for it. */
   const [up, setUp] = useState<string | undefined>(side);
   /** Sign in: the ways in, on the pad; or straight to Google, where it is the only way. */
   const signInNow = () => (ways?.length === 1 && ways[0] === 'google' ? void signIn() : setWayIn(true));
@@ -669,7 +657,7 @@ function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: 
   };
 
   return (
-    <main className={`home${up === 'page' || up === 'following' ? ' ownpage' : ''}`}>
+    <main className={`home${up === 'page' || up === 'following' || up === 'theirs' ? ' ownpage' : ''}`}>
       <div className="hero">
         <Spread />
         <h1>Nertz!</h1>
@@ -680,8 +668,10 @@ function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: 
           <FollowingList head={<Back onClick={() => goBack(signedIn.handle)} />} />
         ) : side === 'page' && signedIn ? (
           <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
+        ) : side === 'theirs' && page ? (
+          <Theirs handle={page.handle} head={<Back onClick={() => goBack()} />} />
         ) : side === 'in' && ways ? (
-          <SignIn ways={ways} head={<Back onClick={() => setWayIn(false)} />} />
+          <SignIn ways={ways} head={<Back onClick={() => (page ? goBack() : setWayIn(false))} />} />
         ) : (
           <form onSubmit={submit}>
             <h2>Pull up a chair</h2>
@@ -1008,7 +998,7 @@ function Sitters({ room }: { room: RoomView }) {
 }
 
 /** The round's snipes, kept small: one line for the top sniper, and behind a button who did it to whom, the most first. */
-function Snipes({ snipes, top, who }: { snipes: NonNullable<RoomView['rounds'][number]['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
+function Snipes({ snipes, top, who }: { snipes: NonNullable<RoundResult['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
   const [all, setAll] = useState(false);
   return (
     <section className="snipes" aria-label="Snipes">
@@ -1061,18 +1051,108 @@ export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort):
   [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
 
 function Results({ room }: { room: RoomView }) {
-  /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to the latest, where it always opens. */
-  const [back, setBack] = useState<{ to: number; of: number } | null>(null);
-  const latest = room.rounds.length - 1;
-  const at = back?.of === room.rounds.length ? back.to : latest;
-  const step = (to: number) => setBack({ to, of: room.rounds.length });
-  const round = room.rounds[at];
-  /** Its number: how many rounds the table had played by its end. */
-  const nth = round?.round ?? room.round;
-  /** An earlier round: the sheet as it was then, without anyone who has sat down since. */
-  const earlier = at < latest;
   const me = room.players.find((p) => p.id === room.me);
   const host = room.players.find((p) => p.isHost);
+  /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
+  const of = (s: { id: number }) => room.players.find((p) => p.id === s.id);
+  return (
+    <main className="solo over">
+      <Pad wide className="results">
+        <Sheet
+          rounds={room.rounds}
+          on={room.round}
+          me={room.me}
+          line={(s) => {
+            const p = of(s);
+            /** No longer at the table: they stood up since (watching, or waiting for a seat again), or left. Their line is the round's, faint, and their name not in the colour they played in: it is not theirs any more; the name says why. */
+            const up = !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            return {
+              up,
+              who: (
+                <>
+                  {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
+                  <Name host={p?.isHost} className="nm">
+                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up ?? undefined}>
+                      {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
+                    </span>
+                  </Name>
+                  {p?.handle && <Follow handle={p.handle} name={p.name} small />}
+                  {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
+                </>
+              ),
+            };
+          }}
+          // Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in.
+          more={(rows, total) =>
+            room.players
+              .filter(hasSeat)
+              .filter((p) => !rows.some((s) => s.id === p.id))
+              .map((p) => (
+                <tr key={`new${p.id}`} className={`joining${p.id === room.me ? ' you' : ''}`}>
+                  <th scope="row">
+                    <span className="who">
+                    {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
+                    <Name host={p.isHost} className="nm">
+                      <span style={{ color: backColour(p.seat) }}>
+                        <Named who={p}>{p.name}</Named>
+                      </span>
+                    </Name>
+                    {p.handle && <Follow handle={p.handle} name={p.name} small />}
+                    {me?.isHost && p.id !== room.me && <Unseat who={p} />}
+                    </span>
+                  </th>
+                  <td colSpan={3} className="note">
+                    {comingIn(p)}
+                  </td>
+                  {total(p.score, p.rounds, p.calls)}
+                </tr>
+              ))
+          }
+          under={<Watching room={room} />}
+        />
+        {me?.isHost ? (
+          <button className="go" disabled={!enoughToDeal(room)} onClick={start} aria-label={enoughToDeal(room) ? 'Next round' : undefined}>
+            {enoughToDeal(room) ? <><span className="full">Next round</span><span className="brief">Next</span></> : <Short />}
+          </button>
+        ) : (
+          <p className="wait">Waiting for {host?.name ?? 'the host'} to deal the next round.</p>
+        )}
+        <div className="tools">
+          {me?.isHost && <AddBot room={room} />}
+          <Act id="reset" room={room} />
+        </div>
+      </Pad>
+    </main>
+  );
+}
+
+/**
+ * A sitting's score sheet, a round at a time, stepped back and forth through its rounds: at the table (`Results`, of
+ * the room's rounds so far, `on` the round it is on), and of a sitting kept (client/Usage.tsx). `me` is whose line is
+ * the viewer's own; `line` what stands in a line's name cell, and why its player is no longer at the table (`up`), if
+ * they are not (each line's name in its seat's colour, unless it says); `more`, under the latest round only, lines
+ * after the round's own; `under`, what comes after the sheet, before the snipes.
+ */
+export function Sheet({ rounds, on, opens, me, line, more, under }: {
+  rounds: RoundResult[];
+  on?: number;
+  /** The round it opens on, its place in `rounds`: the latest if not said (at the table); a sitting kept opens on its first. */
+  opens?: number;
+  me?: number;
+  line?: (s: RoundLine) => { up: string | null; who: ReactNode };
+  more?: (rows: RoundLine[], total: (score: number, rounds: number, calls: number) => ReactNode) => ReactNode;
+  under?: ReactNode;
+}) {
+  /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to where it opens. */
+  const [back, setBack] = useState<{ to: number; of: number } | null>(null);
+  const latest = rounds.length - 1;
+  const at = back?.of === rounds.length ? back.to : (opens ?? latest);
+  const step = (to: number) => setBack({ to, of: rounds.length });
+  const round = rounds[at];
+  /** Its number: how many rounds the table had played by its end. */
+  const nth = round?.round ?? on ?? 0;
+  /** An earlier round: the sheet as it was then, without anyone who has sat down since. */
+  const earlier = at < latest;
   /** What this viewer has the sheet sorted by: the round's points, the best first, until they press another heading (or the same one again, which turns it over). Kept in their preferences, so each round's sheet comes up so. */
   const { sheetSort: sort } = usePrefs();
   // The sheet goes by the round's own lines (name and total included), so it stays right when someone has left since.
@@ -1093,11 +1173,9 @@ function Results({ room }: { room: RoomView }) {
   /** The seats that got Nertz: each has the stamp in their line. */
   const out = end?.by === 'nertz' ? end.out : [];
   // Snipes: whoever beat others to a pile most often, and every pair of who did it to whom.
-  /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
-  const of = (s: { id: number }) => room.players.find((p) => p.id === s.id);
   const who = (seat: number) => {
-    const line = round?.scores.find((s) => s.seat === seat);
-    return line?.id === room.me ? 'You' : (line?.name ?? `Seat ${seat + 1}`);
+    const l = round?.scores.find((s) => s.seat === seat);
+    return l?.id === me ? 'You' : (l?.name ?? `Seat ${seat + 1}`);
   };
   const tally = new Map<number, number>();
   for (const s of round?.snipes ?? []) tally.set(s.by, (tally.get(s.by) ?? 0) + s.n);
@@ -1116,8 +1194,7 @@ function Results({ room }: { room: RoomView }) {
   );
 
   return (
-    <main className="solo over">
-      <Pad wide className="results">
+    <>
         <h2>
           {/* Back and forward through the sitting's rounds: each inert at its end. */}
           <button type="button" className="step" aria-label="Round before" data-tip={at > 0 ? 'Round before' : undefined} disabled={at <= 0} onClick={() => step(at - 1)}>
@@ -1159,28 +1236,24 @@ function Results({ room }: { room: RoomView }) {
           </thead>
           <tbody>
             {rows.map((s) => {
-              const p = of(s);
-              /** No longer at the table: they stood up since (watching, or waiting for a seat again), or left. Their line is the round's, faint, and their name not in the colour they played in: it is not theirs any more; the name says why. */
-              const up = !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
-              return (
-              <tr key={s.seat} className={`${s.id === room.me ? 'you' : ''}${up ? ' up' : ''}`}>
-                <th scope="row">
-                  <span className="who">
-                  {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
-                  <Name host={p?.isHost} className="nm">
-                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up ?? undefined}>
-                      {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
-                    </span>
+              const { up, who } = line?.(s) ?? {
+                up: null,
+                who: (
+                  <Name host={false} className="nm">
+                    <span style={{ color: backColour(s.seat) }}>{s.name}</span>
                   </Name>
-                  {p?.handle && <Follow handle={p.handle} name={p.name} small />}
-                  {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
-                  </span>
+                ),
+              };
+              return (
+              <tr key={s.seat} className={`${s.id === me ? 'you' : ''}${up ? ' up' : ''}`}>
+                <th scope="row">
+                  <span className="who">{who}</span>
                 </th>
                 <td>{signed(s.played)}</td>
                 {/* Whoever got Nertz has no cards left in that pile: their 0, written as the stamp that lay across their hand. */}
                 <td>
                   {out.includes(s.seat) ? (
-                    <span className="called" data-tip={`${s.id === room.me ? 'You' : s.name} got Nertz`}>
+                    <span className="called" data-tip={`${s.id === me ? 'You' : s.name} got Nertz`}>
                       0
                     </span>
                   ) : (
@@ -1192,46 +1265,11 @@ function Results({ room }: { room: RoomView }) {
               </tr>
               );
             })}
-            {/* (Under the latest round only.) Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in. */}
-            {!earlier && room.players
-              .filter(hasSeat)
-              .filter((p) => !rows.some((s) => s.id === p.id))
-              .map((p) => (
-                <tr key={`new${p.id}`} className={`joining${p.id === room.me ? ' you' : ''}`}>
-                  <th scope="row">
-                    <span className="who">
-                    {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
-                    <Name host={p.isHost} className="nm">
-                      <span style={{ color: backColour(p.seat) }}>
-                        <Named who={p}>{p.name}</Named>
-                      </span>
-                    </Name>
-                    {p.handle && <Follow handle={p.handle} name={p.name} small />}
-                    {me?.isHost && p.id !== room.me && <Unseat who={p} />}
-                    </span>
-                  </th>
-                  <td colSpan={3} className="note">
-                    {comingIn(p)}
-                  </td>
-                  {total(p.score, p.rounds, p.calls)}
-                </tr>
-              ))}
+            {!earlier && more?.(rows, total)}
           </tbody>
         </table>
-        <Watching room={room} />
+        {under}
         {round?.snipes && top && <Snipes snipes={round.snipes} top={top} who={who} />}
-        {me?.isHost ? (
-          <button className="go" disabled={!enoughToDeal(room)} onClick={start} aria-label={enoughToDeal(room) ? 'Next round' : undefined}>
-            {enoughToDeal(room) ? <><span className="full">Next round</span><span className="brief">Next</span></> : <Short />}
-          </button>
-        ) : (
-          <p className="wait">Waiting for {host?.name ?? 'the host'} to deal the next round.</p>
-        )}
-        <div className="tools">
-          {me?.isHost && <AddBot room={room} />}
-          <Act id="reset" room={room} />
-        </div>
-      </Pad>
-    </main>
+    </>
   );
 }
