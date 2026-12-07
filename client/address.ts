@@ -37,9 +37,14 @@ export function useAddressed(): Addressed | null {
 /** Marks an address gone to from here, so that coming back from it is the browser's own back. */
 const FROM_HERE = 'nertz.from-here';
 
-/** Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. */
+/**
+ * Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. Already there
+ * (pressed again while the pad turns to it), it stays, so one back still leaves it.
+ */
 export function showPage(handle: string, following = false): void {
-  history.pushState(FROM_HERE, '', pathOf({ handle, following }));
+  const path = pathOf({ handle, following });
+  if (location.pathname === path) return;
+  history.pushState(FROM_HERE, '', path);
   changed();
 }
 

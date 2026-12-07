@@ -611,12 +611,12 @@ function Home({ error, busy, cut, page, reach }: { error: string | null; busy: b
     enter(room, sitAs, !signedIn && reach.server);
   };
   /**
-   * The pad turned over to the way in. Signing in from it turns it to your page; signing out of your page turns it
-   * back to the form (client/account.ts), never through the way in.
+   * The pad turned over to the way in. Signing in from it turns it to your page (at someone's page, it stays there);
+   * signing out of your page turns it back to the form (client/account.ts), never through the way in.
    */
   const [wayIn, setWayIn] = useState(false);
   useEffect(() => {
-    if (signedIn && wayIn) (setWayIn(false), showPage(signedIn.handle));
+    if (signedIn && wayIn) (setWayIn(false), page || showPage(signedIn.handle));
   }, [signedIn, wayIn]);
   /** The side of the pad up: the form, your page, who you follow, someone else's page, or the way in. */
   const side = page && signedIn ? (page.handle !== signedIn.handle ? 'theirs' : page.following ? 'following' : 'page') : (page || wayIn) && ways ? 'in' : 'form';
