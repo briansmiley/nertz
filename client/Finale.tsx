@@ -18,6 +18,7 @@ export const TIMING = { flip: 1000, spread: 1500, out: 1100, wash: 1400, sortEac
 /**
  * On a phone the table is cleared between the wash and the sorting: the hands and the felt fade out, then the places
  * the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This long in all.
+ * (A table with no room for the wash on its felt is cleared before the wash instead, and needs no pause: `Plan.clears`.)
  */
 export const CLEAR_MS = 1300;
 /** While it clears, the wash is drawn in from where it lay on the felt to the middle of the ring of places: this long. */
@@ -30,7 +31,7 @@ const GATHER_MS = 900;
  */
 export const trayAt = TIMING.spread + TIMING.out;
 export const washedAt = (trayPiles: number): number => (trayPiles ? trayAt + TIMING.wash : TIMING.spread + 400);
-/** (`clear`: the table is cleared first, on a phone.) */
+/** (`clear`: the table is cleared between the wash and the sorting, as a phone's is: `Plan.clears`.) */
 export const sortAt = (trayPiles: number, clear = false): number => washedAt(trayPiles) + (clear ? CLEAR_MS : 0);
 /** The piles are gathered one player at a time: this long for `n` players. */
 export const sortMs = (n: number): number => n * TIMING.sortEach;
@@ -38,7 +39,7 @@ export const sortMs = (n: number): number => n * TIMING.sortEach;
  * The end of a round as a schedule: each step after the first ('flip', when the round is scored), and how long after
  * that moment it comes. The one place the steps are timed. The canvas's own clock starts at 'spread', so what it goes
  * by (`washedAt`, `sortAt`) is counted from there. With nothing in the tray, nothing comes out of it: 'out' and 'wash'
- * are one moment. (`clear`: on a phone the table is cleared before the sorting starts.)
+ * are one moment. (`clear`: the table is cleared between the wash and the sorting, as a phone's is.)
  */
 export function finaleSteps(trayPiles: number, players: number, clear: boolean): [Stage, number][] {
   const spread = TIMING.flip;
@@ -83,7 +84,7 @@ export interface Sorting {
 }
 
 /**
- * The sorting of `game` (its scores `scores`, on a table that is cleared first if `clear`): one per player of the
+ * The sorting of `game` (its scores `scores`, on a table that is cleared between the wash and the sorting if `clear`): one per player of the
  * round, in the order of `game.players`, as `planFinale` and `frameAt` lay it out.
  */
 export function sortings(game: GameState, scores: readonly RoundScore[], clear: boolean): Sorting[] {
@@ -242,11 +243,19 @@ export interface Plan {
   w: number;
   h: number;
   /**
-   * On a phone: where the wash is drawn in to as the table is cleared (the middle of the ring of places, and how far
+   * On a cleared table: where the wash is drawn in to as the table is cleared (the middle of the ring of places, and how far
    * from it the cards' centres then go), from `at` ms on the finale's clock. Its cards grow to the size of the piles
-   * as they go: there is room for it now.
+   * as they go: there is room for it now. (`at` null: the table was cleared before the wash, which spreads out right
+   * there, its cards growing as they go.)
    */
-  gather?: { at: number; cx: number; cy: number; rx: number; ry: number };
+  gather?: { at: number | null; cx: number; cy: number; rx: number; ry: number };
+  /**
+   * When the table is cleared (`Layout.cleared`) for the piles to be gathered round the window (`aroundEdges`): never
+   * (null: they are gathered on the felt); on a phone at 'sort', once the wash has lain on the felt among the hands;
+   * and on any table where the wash on the felt has no room clear of every pile (`ROOM`), at 'spread', before a card
+   * of it lands, so that none lies over a hand or a pile.
+   */
+  clears: 'sort' | 'spread' | null;
   /** A card in a sorted pile, as a share of that (smaller where the felt is low for its cards: a table for two). */
   scale: number;
   /** The label of a pile as it is laid out (LABEL, or LABEL_SHORT in fewer words), and how much smaller than that it is shown: `SortedPile.label` is the box it then fills. */
@@ -268,7 +277,7 @@ export interface Plan {
  * (`aroundEdges`).
  */
 export function planFinale(L: Layout, game: GameState): Plan {
-  const table = L.shape !== 'wide' ? aroundEdges(L, game) : onTheFelt(L, game);
+  const table = groundOf(L, game);
   const { piles } = table;
   const pileOf = new Map(piles.map((p, i) => [p.seat, i]));
 
@@ -300,8 +309,35 @@ export function planFinale(L: Layout, game: GameState): Plan {
     mv.k = piles[mv.pile]!.total++;
   });
   for (const mv of shuffled) mv.of = piles[mv.pile]!.total;
-  return { ...table, sortAt: sortAt(game.tray.length, L.shape !== 'wide'), movers: shuffled };
+  return { ...table, sortAt: sortAt(game.tray.length, table.clears === 'sort'), movers: shuffled };
 }
+
+/**
+ * The least the wash on the felt may reach either side of its middle, as a share of a card: across, half its width
+ * (the wash at least two cards wide); along, a tenth of its height (more than one line of cards). Less, and there is
+ * no room for it clear of the piles: the table is cleared instead.
+ */
+const ROOM = { x: 0.5, y: 0.1 };
+
+/**
+ * Where the piles are gathered and the wash lies, and when the table is cleared for them (`Plan.clears`): on the felt
+ * if the wash has room there (`ROOM`), else round the window, as on a phone. A phone's table is always cleared; with
+ * no room on its felt either, that is done before the wash, which then spreads out straight on the cleared table.
+ */
+function groundOf(L: Layout, game: GameState): Ground {
+  const room = (g: Ground) => g.rx >= ROOM.x * g.w && g.ry >= ROOM.y * g.h;
+  if (L.shape === 'wide') {
+    const felt = onTheFelt(L, game);
+    if (room(felt)) return felt;
+  }
+  const ring = aroundEdges(L, game);
+  if (L.shape !== 'wide' && room(ring)) return ring;
+  const { cx, cy, rx, ry } = ring.gather!;
+  return { ...ring, cx, cy, rx, ry, gather: { cx, cy, rx, ry, at: null }, clears: 'spread' };
+}
+
+/** When the table is cleared for the end of `game` as laid out by `L` (`Plan.clears`). */
+export const clearsFrom = (L: Layout, game: GameState): Plan['clears'] => groundOf(L, game).clears;
 
 /**
  * The wash keeps to the felt: an oval well inside its edge, clear of the rounded corners. And no card of it, turned
@@ -460,12 +496,13 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   const piles: SortedPile[] = spots.map((s, i) => ({ seat: s.seat, x: s.x, y: s.y, w: pw, h: ph, total: 0, label: labels[i]!.box, side: labels[i]!.side }));
   const span = Math.hypot(w, h) / 2 + 8; // a card turned to any angle, plus its shadow
   const area: Rect = { x: Math.floor(d.cx - d.rx - span), y: Math.floor(d.cy - d.ry - span), w: Math.ceil(2 * (d.rx + span)), h: Math.ceil(2 * (d.ry + span)) };
-  return { area, piles, w, h, scale, label: { ...LABEL, short: false, k: 1 }, ...washOnFelt(L, n, w, h, piles), heap };
+  return { area, piles, w, h, scale, label: { ...LABEL, short: false, k: 1 }, ...washOnFelt(L, n, w, h, piles), heap, clears: null };
 }
 
 /**
- * On a phone. The cards are washed on the felt as on any table; then the table is cleared (`Layout.cleared`), the wash
- * is drawn in to the middle of the window, and nothing is in the way: the piles stand in a ring round the window, evenly spaced
+ * On a cleared table: a phone's, or any with no room on its felt for the wash (`groundOf`). On a phone the cards are
+ * washed on the felt as on any table; then the table is cleared (`Layout.cleared`), the wash is drawn in to the middle
+ * of the window, and nothing is in the way: the piles stand in a ring round the window, evenly spaced
  * along one loop, in the order of the seats: yours at the bottom in the middle, then clockwise, so with an even number
  * playing whoever sits straight across is at the top in the middle. The drawn-in wash has the room inside the ring.
  *
@@ -481,15 +518,19 @@ function onTheFelt(L: Layout, game: GameState): Ground {
 function aroundEdges(L: Layout, game: GameState): Ground {
   const n = game.players.length;
   const { w: W, h: H } = L.window;
-  /** Held upright (`tall`), or on its side (`low`): this is only ever a phone's. */
+  /** Held upright (`tall`), or on its side (`low`); a wider window with no room on its felt is laid out as one on its side. */
   const upright = L.shape === 'tall';
+  const wide = L.shape === 'wide';
   const view = Math.max(0, game.players.findIndex((p) => p.seat === L.me?.seat));
   const box: Rect = { x: Math.max(EDGE, L.keep.l + BLOCK_PAD), y: upright ? L.bar + 4 : EDGE, w: 0, h: 0 };
   box.w = W - Math.max(EDGE, L.keep.r + BLOCK_PAD) - box.x;
-  box.h = H - EDGE - box.y;
+  // (A wider window keeps its whole bottom edge for its buttons: the menu's, Skip in the middle, feedback's.)
+  box.h = (wide ? L.at.knobs.y - BLOCK_PAD : H - EDGE) - box.y;
   const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
   // On its side: the chat button in the top left corner, the sound and settings buttons (and Skip) in the bottom left.
-  const buttons: Rect[] = upright ? [] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }];
+  // Wider: the chat's buttons in the top left corner.
+  const buttons: Rect[] = upright ? [] : wide ? [L.at.chat] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }];
+  const [top, bottom] = wide ? [L.at.chat.y + L.at.chat.h, box.y + box.h] : [LOW.top, H - LOW.knobs];
   const apart = (a: Rect, b: Rect, by: number): boolean => a.x + a.w + by <= b.x || b.x + b.w + by <= a.x || a.y + a.h + by <= b.y || b.y + b.h + by <= a.y;
 
   const lay = (k: number, power: number) => {
@@ -534,7 +575,7 @@ function aroundEdges(L: Layout, game: GameState): Ground {
     } else {
       const across = (n - 1) % 2;
       const pairs = (n - 1 - across) / 2;
-      const [from, to] = [Math.max(box.y, LOW.top) + uh / 2, H - LOW.knobs - uh / 2];
+      const [from, to] = [Math.max(box.y, top) + uh / 2, bottom - uh / 2];
       const each = pairs > 1 ? Math.min((uh + APART) * 1.5, (to - from) / (pairs - 1)) : 0;
       const lowest = (from + to + each * (pairs - 1)) / 2;
       const left = Array.from({ length: pairs }, (_, i) => ({ x: cx - A, y: lowest - i * each }));
@@ -575,6 +616,7 @@ function aroundEdges(L: Layout, game: GameState): Ground {
     ...washOnFelt(L, n, fw, fh, piles),
     gather: { at: washedAt(game.tray.length), cx, cy: my, rx, ry },
     heap: { x: cx - rx - w / 2, y: my - ry - h / 2, w: 2 * rx + w, h: 2 * ry + h },
+    clears: 'sort',
   };
 }
 
@@ -705,7 +747,8 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
     let y = lerp(mv.y + h / 2, plan.cy + Math.sin(a) * r * ry, spread);
     let rot = lerp(mv.rot0, mv.spin * 0.5, spread);
     let size = 1;
-    if (plan.gather) {
+    if (plan.gather?.at === null) size = lerp(1, plan.scale, spread); // (the wash lies where it would be drawn in to)
+    else if (plan.gather) {
       const g = glideEase(clamp((t - plan.gather.at - mv.delay * (GATHER_MS * 0.3)) / (GATHER_MS * 0.7), 0, 1));
       x = lerp(x, plan.gather.cx + Math.cos(a) * r * plan.gather.rx, g);
       y = lerp(y, plan.gather.cy + Math.sin(a) * r * plan.gather.ry, g);
