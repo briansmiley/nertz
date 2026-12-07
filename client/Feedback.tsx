@@ -113,12 +113,11 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   /** Adds the pictures of `files`, as many as there is room for. */
   const attach = async (files: FileList | null | undefined) => {
     const pictures = [...(files ?? [])].filter((f) => f.type.startsWith('image/')).slice(0, MAX_SHOTS - images.length);
-    try {
-      const shrunk = await Promise.all(pictures.map(shrink));
-      setImages((had) => [...had, ...shrunk].slice(0, MAX_SHOTS));
-    } catch {
-      setState({ k: 'error', message: 'That picture could not be read.' });
-    }
+    // (One that cannot be read does not cost the others.)
+    const shrunk = await Promise.allSettled(pictures.map(shrink));
+    const read = shrunk.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+    setImages((had) => [...had, ...read].slice(0, MAX_SHOTS));
+    if (read.length < shrunk.length) setState({ k: 'error', message: 'That picture could not be read.' });
   };
   /** Pictures dragged from elsewhere and let go anywhere on the slip. */
   const onDrop = (e: DragEvent) => {

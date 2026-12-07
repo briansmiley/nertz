@@ -82,6 +82,7 @@ describe('feedback', () => {
     expect(payload.embeds[0]!.image).toEqual({ url: 'attachment://screenshot.jpg' });
     expect((sent[0]!.get('files[0]') as File).name).toBe('screenshot.jpg');
     expect((sent[0]!.get('files[1]') as File).name).toBe('screenshot-2.jpg');
+    expect(Buffer.from(await (sent[0]!.get('files[1]') as File).arrayBuffer()).toString('base64')).toBe(JPEG2.split(',')[1]);
     expect(sent[0]!.get('files[2]')).toBeNull();
 
     expect((await send({ kind: 'bug' })).status).toBe(400);
@@ -116,7 +117,7 @@ describe('feedback', () => {
     expect(issue.variables.input.description).toContain('> a ready button\n> would be nice');
     // Each screenshot uploaded, and a line of the description each.
     expect(issue.variables.input.description).toContain('![screenshot](https://asset.invalid/x.png)\n![screenshot](https://asset.invalid/x.png)\n\n');
-    expect(calls.filter((c) => c.url === 'https://upload.invalid/x' && c.method === 'PUT')).toHaveLength(2);
+    expect(calls.filter((c) => c.url === 'https://upload.invalid/x' && c.method === 'PUT').map((c) => Buffer.from(c.body as Uint8Array).toString('base64'))).toEqual([JPEG.split(',')[1], JPEG2.split(',')[1]]);
 
     // Discord is told afterwards, and its message links the issue.
     const told = JSON.parse((calls.find((c) => c.url.startsWith(HOOK))!.body as FormData).get('payload_json') as string) as { embeds: { title: string; url: string }[] };
