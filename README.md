@@ -833,6 +833,7 @@ is a few kilobytes and a busy table is a few messages a second.
   2. Add it to the repo's Actions secrets as `FLY_API_TOKEN_PREVIEW`, the whole string, `FlyV1 ` and all.
   3. For email sign-in, add `RESEND_API_KEY` as well (and `EMAIL_FROM`, if not the default sender). Without it, a preview
      has no accounts, only play.
+  4. To be an admin there (Played), add `ADMIN_EMAILS` as well: the same addresses as staging's, comma-separated.
 
 ### Railway or Render
 

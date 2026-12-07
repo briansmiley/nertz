@@ -250,7 +250,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
           if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
           res.end('null');
         });
-      } else if (path === USAGE_PATH) {
+      } else if (path === USAGE_PATH || path.startsWith(`${USAGE_PATH}/`)) {
         if (!usage) return void res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
         usage(req, res).catch((err: unknown) => {
           console.error('usage', err);

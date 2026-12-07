@@ -4,7 +4,7 @@ import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, type Spot } from '../shared/table';
 import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
-import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
+import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, emptying, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
@@ -950,6 +950,81 @@ describe('table layout', () => {
       }
     }
   });
+
+  // Regression (SMI-436): the wash spread over the gathered piles low on the felt, and its cards lay over them. Where
+  // the felt has no room for it clear of every pile (a phone on its side for 2, a small window for 9), it was squashed
+  // to a line or a point, and still lay over some: now the table is cleared before the wash instead.
+  it('keeps the wash clear of every gathered pile: a real oval on the felt with no card of it over a pile or the block behind it, or else the table is cleared before it lands', () => {
+    /** Whether a card `w` x `h` centred at (x, y) and turned `rot` meets the rectangle `r` (by the axes of the two). */
+    const meets = (x: number, y: number, rot: number, w: number, h: number, r: Rect): boolean => {
+      const reach = Math.hypot(w, h) / 2;
+      if (x + reach <= r.x || r.x + r.w <= x - reach || y + reach <= r.y || r.y + r.h <= y - reach) return false; // (nowhere near)
+      const [c, s] = [Math.cos(rot), Math.sin(rot)];
+      const card: (readonly [number, number])[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [x + (i! * w * c - j! * h * s) / 2, y + (i! * w * s + j! * h * c) / 2]);
+      const axes: [number, number][] = [[1, 0], [0, 1], [c, s], [-s, c]];
+      return axes.every(([ax, ay]) => {
+        const along = (ps: readonly (readonly [number, number])[]) => ps.map(([px, py]) => px * ax + py * ay);
+        const [a, b] = [along(card), along(cornersOf(r))];
+        return Math.min(...a) < Math.max(...b) && Math.min(...b) < Math.max(...a);
+      });
+    };
+    // The issue's own windows, and those it went wrong in: a phone on its side, a small one upright, small desktops.
+    const CASES: [number, number, number[]][] = [
+      [393, 852, [2, 5, 8, 10]],
+      [852, 393, [2, 5, 8, 10]],
+      [1280, 800, [2, 5, 8, 9, 10]],
+      [852, 321, [2, 4, 6]],
+      [852, 280, [2, 4, 6]],
+      [734, 321, [2, 4]],
+      [375, 550, [4]],
+      [800, 600, [8, 9]],
+      [1100, 700, [10]],
+    ];
+    const over: string[] = [];
+    const cleared = new Set<string>();
+    for (const [W, H, counts] of CASES) {
+      for (const n of counts) {
+        const game = played(inPlay(seats(n), lcg(n)));
+        for (const you of new Set([0, 1, n - 1])) {
+          const where = `${n} players at ${W}x${H}, seat ${you}`;
+          const L = computeLayout(W, H, game, you, 'sort');
+          const plan = planFinale(L, game);
+          const blocks = plan.piles.flatMap((p) => blockParts(p).map((r) => ({ seat: p.seat, r })));
+          let moments: Record<string, number>;
+          if (plan.clears === 'spread') {
+            // No room on the felt: the table is cleared as the cards go out (Table.tsx), and they spread out straight on
+            // it, to the size of the piles, with no pause before the sorting.
+            cleared.add(`${W}x${H} ${n}`);
+            expect(plan.gather?.at, where).toBeNull();
+            expect(plan.sortAt, where).toBe(sortAt(game.tray.length));
+            moments = { 'spread out on the cleared table': plan.sortAt - 1 };
+            // The cleared table's ring: every block inside the window and off the others.
+            for (const [i, { r }] of blocks.entries()) {
+              expect(r.x >= -0.01 && r.y >= -0.01 && r.x + r.w <= W + 0.01 && r.y + r.h <= H + 0.01, `${where}: a block off the window`).toBe(true);
+              for (const o of blocks.slice(i + 1)) if (o.seat !== blocks[i]!.seat) expect(overlap(r, o.r), `${where}: two blocks overlap`).toBe(false);
+              if (L.shape === 'wide') for (const b of [L.at.chat, L.at.knobs, ...(L.at.feedback ? [L.at.feedback] : [])]) expect(overlap(r, b), `${where}: a block over a corner's button`).toBe(false);
+            }
+          } else {
+            // Room on the felt: a real oval, more than a line of cards and wider than two.
+            expect(plan.rx, where).toBeGreaterThanOrEqual(plan.w * 0.5);
+            expect(plan.ry, where).toBeGreaterThanOrEqual(plan.h * 0.1);
+            expect(plan.clears, where).toBe(L.shape === 'wide' ? null : 'sort');
+            // Every card lying in the wash, the sorting not yet begun: on a phone both on the felt and drawn in to the middle of the cleared table.
+            moments = plan.gather ? { 'on the felt': plan.gather.at! - 1, 'drawn in': plan.sortAt - 1 } : { 'on the felt': plan.sortAt - 1 };
+          }
+          for (const [when, t] of Object.entries(moments)) {
+            for (const [mv, x, y, rot, size] of frameAt(plan, 'sort', t, 0).cards) {
+              for (const { seat, r } of blocks) if (meets(x, y, rot, plan.w * size, plan.h * size, r)) over.push(`${where}: card ${mv.id} ${when}, over the pile of seat ${seat}`);
+            }
+          }
+        }
+      }
+    }
+    expect(over).toEqual([]);
+    // Those it went wrong in are cleared (from some seat at least); the issue's own phone and desktop sizes, with room, are not.
+    for (const c of ['852x321 2', '852x280 2', '852x280 4', '852x280 6', '734x321 2', '734x321 4', '375x550 4', '800x600 9', '1100x700 10']) expect(cleared, c).toContain(c);
+    for (const c of ['393x852 2', '852x393 2', '1280x800 2', '1280x800 5']) expect(cleared, c).not.toContain(c);
+  }, 60_000); // (laying out the felt for 8 or 9 at 800x600 takes seconds)
 
   // Regression: a drop was judged only by the centre of the grabbed card, so a card held by its corner and
   // pointed straight at a pile was refused.

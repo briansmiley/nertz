@@ -437,13 +437,17 @@ export interface Played {
 }
 
 /**
- * How much the game is played (`GET /usage`, for an admin alone): all told; each of the last days, oldest first, by
- * the date it was where the asker is; and the latest sittings, latest first.
+ * How much the game is played (`GET /usage`, for an admin alone): all told; each day of a window of them, oldest
+ * first, by the date it was where the asker is; whether any round was played before it; and the sittings that ended
+ * in it, latest first.
  */
 export interface Usage {
   total: Played;
   days: (Played & { day: string })[];
+  earlier: boolean;
   games: {
+    /** Which sitting it was (`GET /usage/<game>` its score sheet). */
+    game: string;
     /** When its last round ended (ms), the table's code, its rounds and how long they were played (ms). */
     at: number;
     code: string;

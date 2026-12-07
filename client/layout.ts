@@ -182,7 +182,8 @@ export interface Layout {
   cols: boolean;
   /**
    * The end of a round on a phone, once the middle's cards have been washed on the felt: the table is cleared. The
-   * hands and the felt are not shown, and the sorted piles have the whole window (Finale.tsx).
+   * hands and the felt are not shown, and the sorted piles have the whole window (Finale.tsx). (Any table whose felt
+   * has no room for the wash is cleared too, and earlier, as the cards go out into it: Table.tsx, `Plan.clears`.)
    */
   cleared: boolean;
   /** What the screen keeps for itself at its sides (a notch). */

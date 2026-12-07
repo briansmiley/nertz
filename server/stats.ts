@@ -7,7 +7,8 @@
 // and bots, and the person is whoever the cookie says; a round sent twice (by the id its browser gave it) is kept once.
 // `GET /usage` is how much the game is played (`Usage`), for an admin alone (server/accounts.ts): to anyone else signed
 // in it is not there. `?tz=` is the asker's offset from UTC, in minutes behind it, as their browser says (0 unless said);
-// `?among=` counts only the rounds it says, as for a record.
+// `?among=` counts only the rounds it says, as for a record; `?back=` is how many windows of days before the latest
+// one (0 unless said). `GET /usage/<game>` is the score sheet of a sitting it listed (`RoundResult[]`), to an admin alone.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NERTZ_SIZE } from '../shared/engine';
 import { BOT_LEVELS, cleanName, handleOf, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
@@ -121,13 +122,21 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const json = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     if (req.method !== 'GET') return json(405, null);
-    const asked = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const asked = url.searchParams;
     const tz = Number(asked.get('tz') ?? 0);
+    const back = Number(asked.get('back') ?? 0);
     const among = AMONG.find((a) => a === (asked.get('among') ?? 'all'));
     const me = await accounts.who(req.headers);
     if (!me) return json(401, null);
     if (!me.admin) return json(404, null);
-    if (!Number.isInteger(tz) || Math.abs(tz) > 14 * 60 || !among) return json(400, null);
-    json(200, rounds.usage(tz, among));
+    const game = url.pathname.slice(USAGE_PATH.length + 1);
+    if (game) {
+      // (Its id as the browser escaped it: one played offline is under its account's, `account/game`, `offlineRound`.)
+      const sheet = rounds.sitting(decodeURIComponent(game));
+      return sheet.length ? json(200, sheet) : json(404, null);
+    }
+    if (!Number.isInteger(tz) || Math.abs(tz) > 14 * 60 || !among || !whole(back, 0, MOST_ROUNDS)) return json(400, null);
+    json(200, rounds.usage(tz, among, Date.now(), back));
   };
 }

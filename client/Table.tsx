@@ -14,8 +14,8 @@ import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } f
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
-import { Finale, finaleSteps, sortings, SPREAD_MS } from './Finale';
-import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, emptying, keepOut, MOTION, onCanvas, shapeOf, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { clearsFrom, Finale, finaleSteps, sortings, SPREAD_MS } from './Finale';
+import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, emptying, keepOut, MOTION, onCanvas, SLIDE, TAG_H, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -590,8 +590,15 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   // Whatever decks are at the table, as you see them, are fetched before their cards are turned up.
   const decks = room.players.map((p) => seenLook(prefs, p.look).deck);
   useEffect(() => decks.forEach((d) => warm(d)), [decks.join()]);
-  /** A phone, upright or on its side: the table is cleared before the end of a round is sorted (`Layout.cleared`). By the height the layout goes by. */
-  const clears = shapeOf(W, H - pad.b) !== 'wide';
+  // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
+  // by the layout too, and the cards round it: nothing here is measured off the page or put down by hand.
+  const fit = useFittings(room);
+  /**
+   * When the table is cleared at the end of the round (`Plan.clears`): a phone's before the sorting, and any table's
+   * before the wash where its felt has no room for it. As the round's end is laid out for the sorting.
+   */
+  const clearFrom = useMemo(() => (results ? clearsFrom(computeLayout(W, H, game, you, 'sort', null, pad, [], fit), game) : null), [results, W, H, game, you, pad, fit]);
+  const clears = clearFrom === 'sort';
   const [stage, skip] = useStage(results, room.round, game.tray.length, game.players.length, clears);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);
@@ -626,9 +633,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   // The round's hands at the table: once the score sheet is up, only of those still sitting where they played them.
   const kept = handsAt(stage, room).join();
   const hands = useMemo(() => game.players.filter((g) => kept.split(',').includes(`${g.seat}`)), [game, kept]);
-  // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
-  // by the layout too, and the cards round it: nothing here is measured off the page or put down by hand.
-  const fit = useFittings(room);
   const [held, setHeld] = useState<Held | null>(null);
   /** A finished pile in hand: the tray slides out to meet it. */
   const carrying = held?.k === 'pile';
@@ -655,7 +659,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const emptyingNow = emptying(stage, game) && (stage === 'out' || (stage === 'spread' && washed));
   /** The one switch for the slid-out tray, whatever slides it out. */
   const trayOut = carrying || landing || looking || emptyingNow;
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut), [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut]);
+  const L = useMemo(() => {
+    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut);
+    // (No room on the felt for the wash: the table is cleared as the middle's cards go out into it.)
+    return clearFrom === 'spread' && onCanvas(stage, 'slot') ? { ...laid, cleared: true } : laid;
+  }, [W, H, game, you, stage, peek, pad, sitting, fit, hands, trayOut, clearFrom]);
   // The lines under the chat stop short of the felt (none once a phone's table is cleared for the sorted piles).
   const board = L.cleared ? null : L.middle;
   useLayoutEffect(() => setBoard(board), [board]);
