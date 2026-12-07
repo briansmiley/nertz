@@ -1,12 +1,11 @@
 // Feedback, from the corner's menu: a slip with a text box, Send, and up to four screenshots (files, dropped, or pasted), sent
-// to the server's /feedback (server/feedback.ts), which keeps it and passes it on. Bug report or feature request: the same slip.
-// Where it cannot be sent just now it is kept and sent later (client/outbox.ts), and the slip says Saved.
-// On a phone, while its keyboard is up, the slip is laid across what of the screen the keyboard leaves: what kind, the words, and Send.
+// to the server's /feedback (server/feedback.ts), which keeps it and passes it on. Bug report or feature request: the same slip
+// (the server tells which). Where it cannot be sent just now it is kept and sent later (client/outbox.ts), and the slip says Saved.
+// On a phone, while its keyboard is up, the slip is laid across what of the screen the keyboard leaves: the words, and Send.
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type FormEvent } from 'react';
 import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
 import { thisDevice } from './device';
-import { Bug as BugIcon } from './icons';
 import { rememberedName } from './name';
 import { useReach } from './net';
 import { post, type Posted } from './outbox';
@@ -66,14 +65,6 @@ const MAX_SIDE = 1600;
 /** How many screenshots a report may carry (server/reports.ts `MAX_IMAGES`). */
 const MAX_SHOTS = 4;
 
-function BulbIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M9 17.2h6M9.8 20.3h4.4M8.7 14.6a6 6 0 1 1 6.6 0c-.6.5-.9 1.2-.9 2v.6H9.6v-.6c0-.8-.3-1.5-.9-2z" />
-    </svg>
-  );
-}
-
 /** The picture as a JPEG data URL, no larger than MAX_SIDE on its longer side. */
 async function shrink(file: Blob): Promise<string> {
   const bitmap = await createImageBitmap(file);
@@ -88,7 +79,6 @@ async function shrink(file: Blob): Promise<string> {
 
 /** The slip, as the corner opens it (Settings.tsx `Corner`): from the menu (`back`: to it), or from its own button. `close`: put it away. */
 export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; back?: () => void; close: () => void }) {
-  const [kind, setKind] = useState<'bug' | 'idea'>('bug');
   const [text, setText] = useState('');
   const [images, setImages] = useState<string[]>([]);
   /** Where it stands: being written, on its way, or what came of it (`Posted`: sent, kept to send later, or not taken). */
@@ -148,7 +138,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     try {
       const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
       // (An offline table's code is nobody's to look up.)
-      const [posted] = await Promise.all([post({ kind, text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, images }), wait(SENDING_MS)]);
+      const [posted] = await Promise.all([post({ text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, images }), wait(SENDING_MS)]);
       if (posted.k !== 'error' && document.activeElement instanceof HTMLElement) document.activeElement.blur(); // (on a phone the keyboard goes, and the slip back to its own place, to say it)
       setState(posted);
     } catch {
@@ -163,18 +153,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         {back && <Back onClick={back} />}
         <h3>Feedback</h3>
       </header>
-      {/* (Pressed while writing, like Send, they leave the focus in the words.) */}
-      <div className="kinds" role="radiogroup" aria-label="What kind" onMouseDown={pad ? (e) => e.preventDefault() : undefined}>
-        <button type="button" role="radio" aria-checked={kind === 'bug'} className={kind === 'bug' ? 'on' : ''} onClick={() => setKind('bug')}>
-          <BugIcon />
-          Bug
-        </button>
-        <button type="button" role="radio" aria-checked={kind === 'idea'} className={kind === 'idea' ? 'on' : ''} onClick={() => setKind('idea')}>
-          <BulbIcon />
-          Idea
-        </button>
-      </div>
-      {/* (On a phone the keyboard comes up when the words are pressed, not with the slip: what kind, and the screenshot, are seen first.) */}
+      {/* (On a phone the keyboard comes up when the words are pressed, not with the slip: Send, and the screenshot, are seen first.) */}
       <textarea
         autoFocus={!touchOnly()}
         rows={5}
@@ -183,7 +162,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
         onChange={(e) => setText(e.target.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        placeholder={kind === 'bug' ? "What's wrong?" : 'What do you want?'}
+        placeholder="What's wrong, or what would you like?"
         aria-label="Your report"
       />
       {state.k === 'error' && (
@@ -193,7 +172,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
       )}
       {/* (Pressed while writing on a phone, it leaves the focus in the words: the keyboard stays up, and the slip where it is, until they are sent.) */}
       <button type="submit" className="go" disabled={!text.trim() || state.k === 'sending' || done} onMouseDown={pad ? (e) => e.preventDefault() : undefined}>
-        {state.k === 'sending' ? 'Sending…' : state.k === 'sent' ? 'Sent ✓' : state.k === 'kept' ? 'Saved ✓' : kind === 'bug' ? 'Report bug' : 'Suggest'}
+        {state.k === 'sending' ? 'Sending…' : state.k === 'sent' ? 'Sent ✓' : state.k === 'kept' ? 'Saved ✓' : 'Send'}
       </button>
       {/* (After Send: at its side while there is none, under it once there are. Tab from the words goes to Send. Screenshots can as well be dragged or pasted anywhere on the slip.) */}
       {images.length ? (

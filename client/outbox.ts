@@ -7,7 +7,6 @@
 import { newId, queue, send as sent } from './queue';
 
 export interface Report {
-  kind: 'bug' | 'idea';
   text: string;
   name?: string;
   room?: string;

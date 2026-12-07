@@ -15,7 +15,7 @@ async function load(): Promise<typeof import('./outbox')> {
   vi.resetModules();
   return import('./outbox');
 }
-const report = (text: string, ...images: string[]): Report => ({ kind: 'bug', text, context: 'offline · lobby', images });
+const report = (text: string, ...images: string[]): Report => ({ text, context: 'offline · lobby', images });
 /** Reports as they are kept: each with an id of its own. */
 const keep = (...reports: Report[]): void => void storage.set('nertz.outbox', JSON.stringify(reports.map((r, i) => ({ ...r, id: `r${i}` }))));
 /** What is kept, as it was reported (each has an id of its own besides). */

@@ -44,7 +44,7 @@ export function imageFile(dir: string, id: string, n = 0): string {
 
 /** What became of a report once it was passed on (server/feedback.ts). */
 export interface Passed {
-  /** What it was titled, and how much it was judged to matter (if it was judged). */
+  /** What it was titled, whether a bug or an idea, and how much it was judged to matter (if it was judged). */
   heading: Heading;
   /** The address of the issue filed for it, if one was. */
   issue: string | null;
@@ -53,7 +53,7 @@ export interface Passed {
 }
 
 export interface Reports {
-  /** Keeps a report as it came, and who sent it if they were signed in. Throws if it cannot, and then keeps nothing. */
+  /** Keeps a report as it came, and who sent it if they were signed in; a bug until Claude says otherwise (`passedOn`). Throws if it cannot, and then keeps nothing. */
   add(id: string, at: number, report: Report, account: string | null): void;
   /** What became of it once it was passed on. */
   passedOn(id: string, passed: Passed): void;
@@ -70,7 +70,7 @@ export interface ReportsOptions {
 export function openReports(db: Db, { dir, maxImageBytes = MAX_KEPT_IMAGE_BYTES }: ReportsOptions): Reports {
   const add = db.prepare('insert into report (id, created_at, kind, text, name, room, context, account, image_bytes) values (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const pictures = db.prepare('select coalesce(sum(image_bytes), 0) as bytes from report');
-  const passedOn = db.prepare('update report set title = ?, priority = ?, issue = ?, post = ? where id = ?');
+  const passedOn = db.prepare('update report set title = ?, kind = ?, priority = ?, issue = ?, post = ? where id = ?');
   const forget = db.prepare('update report set account = null, name = null where account = ?');
   return {
     add(id, at, r, account) {
@@ -88,13 +88,13 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_KEPT_IMAGE_BYTES 
       const whole = files.length > 0 && written.length === files.length;
       if (!whole) for (const file of written) rmSync(file, { force: true });
       try {
-        add.run(id, at, r.kind, r.text, r.name ?? null, r.room ?? null, r.context ?? null, account, whole ? bytes : null);
+        add.run(id, at, 'bug', r.text, r.name ?? null, r.room ?? null, r.context ?? null, account, whole ? bytes : null);
       } catch (err) {
         for (const file of written) rmSync(file, { force: true });
         throw err;
       }
     },
-    passedOn: (id, { heading, issue, post }) => void passedOn.run(heading.title, heading.priority ?? null, issue, post, id),
+    passedOn: (id, { heading, issue, post }) => void passedOn.run(heading.title, heading.kind, heading.priority ?? null, issue, post, id),
     forget: (account) => void forget.run(account),
   };
 }
