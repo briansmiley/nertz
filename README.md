@@ -54,6 +54,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
+- `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:
 

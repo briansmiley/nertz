@@ -47,9 +47,9 @@ describe('the page', () => {
     expect(await got).toEqual(answer('the new build'));
   }, 10_000);
 
-  it('is the copy kept here with no network at all, at home, at a table named in the address, or on someone\'s page', async () => {
+  it('is the copy kept here with no network at all, at home, at a table named in the address, on someone\'s page, or on the decks page', async () => {
     const w = worker(down);
-    for (const path of ['/', '/?room=ABCD', '/u/0123456789abcdef']) expect(await w.get(path, 'navigate')).toEqual(answer('kept /'));
+    for (const path of ['/', '/?room=ABCD', '/u/0123456789abcdef', '/decks']) expect(await w.get(path, 'navigate')).toEqual(answer('kept /'));
   });
 
   it('is the copy kept here when the server has no answer of its own (a proxy with nothing behind it); what the server does say is what the window gets', async () => {

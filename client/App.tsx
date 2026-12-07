@@ -1,6 +1,6 @@
 // Screens around the table: home, lobby, round results.
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, showPage, useAddressed, type Addressed } from './address';
+import { goBack, showPage, useAddressed, useDecks, type Addressed } from './address';
 import { SignIn } from './SignIn';
 import { Follow, FollowingList, Profile, Theirs } from './Profile';
 import { useAnimate } from 'motion/react';
@@ -152,6 +152,8 @@ export function App() {
   /** Whose page the address is: yours is the home page's pad turned over; anyone else's, a page of its own. With no server to ask, no one's. */
   const addressed = useAddressed();
   const page = reach.server ? addressed : null;
+  /** The decks page: your own deck style, a page of its own (and kept here, so it needs no server). */
+  const decks = useDecks();
   useSounds(room, net.status === 'online');
   const back = useBack(net.status);
   const [tucked, setTucked] = useTucked(net.status);
@@ -159,6 +161,14 @@ export function App() {
   if (!room && net.status === 'rejoining') return null;
   // (Whose it is, yours or not, is not known until the server says who is signed in.)
   if (!room && page && page.handle !== signedInAs(account)?.handle) return account === 'unknown' ? null : <Someone handle={page.handle} />;
+  if (!room && decks) {
+    return (
+      <>
+        <YourBackPicker colour={BACKS[0]} />
+        <Corner />
+      </>
+    );
+  }
   if (!room) {
     return (
       <>

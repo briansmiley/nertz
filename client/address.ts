@@ -1,6 +1,6 @@
 // The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours, on the home page's
 // pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
-// anything else is no one's. Nothing here keeps a copy: it is read from `location` whenever it is wanted, and whoever
+// `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), anything else is no one's. Nothing here keeps a copy: it is read from `location` whenever it is wanted, and whoever
 // wants it is told when it changes, by going to a page or back, or by the browser's own back.
 import { useSyncExternalStore } from 'react';
 import { handleOf } from '../shared/protocol';
@@ -29,18 +29,38 @@ const subscribe = (l: () => void): (() => void) => {
   return () => void listeners.delete(l);
 };
 
+const usePath = (): string => useSyncExternalStore(subscribe, () => location.pathname);
+
 /** Where the address is, if it is a page. */
 export function useAddressed(): Addressed | null {
-  return addressIn(useSyncExternalStore(subscribe, () => location.pathname));
+  return addressIn(usePath());
+}
+
+/** Whether `path` is the decks page (`/decks`, in any case): your deck style. */
+export const decksIn = (path: string): boolean => /^\/decks\/?$/i.test(path);
+
+/** Whether the address is the decks page. */
+export function useDecks(): boolean {
+  return decksIn(usePath());
 }
 
 /** Marks an address gone to from here, so that coming back from it is the browser's own back. */
 const FROM_HERE = 'nertz.from-here';
 
+/** Goes to `path`, from here: the browser's back comes back. */
+function go(path: string): void {
+  history.pushState(FROM_HERE, '', path);
+  changed();
+}
+
 /** Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. */
 export function showPage(handle: string, following = false): void {
-  history.pushState(FROM_HERE, '', pathOf({ handle, following }));
-  changed();
+  go(pathOf({ handle, following }));
+}
+
+/** Goes to the decks page, from here (unless already on it): the browser's back comes back. */
+export function showDecks(): void {
+  if (!decksIn(location.pathname)) go('/decks');
 }
 
 /** Your page's address, once you have moved it from `was` to `now`: followed where it is up, as if it had been there all along. */

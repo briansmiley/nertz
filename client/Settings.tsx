@@ -559,7 +559,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
       </div>
       {/* Your cards: whose faces they have, and beside that your back. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
       <div className="deck">
-        <YourBacks colour={BACKS[0]} />
+        <YourBacks colour={BACKS[0]} table={!!room} />
         <div className="faces">
           <span id="faces-label">
             Card faces{' '}
