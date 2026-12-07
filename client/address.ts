@@ -1,5 +1,5 @@
-// The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours, on the home page's
-// pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
+// The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours or anyone's, on the home
+// page's pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
 // anything else is no one's. Nothing here keeps a copy: it is read from `location` whenever it is wanted, and whoever
 // wants it is told when it changes, by going to a page or back, or by the browser's own back.
 import { useSyncExternalStore } from 'react';
