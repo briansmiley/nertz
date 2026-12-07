@@ -521,7 +521,7 @@
   text-underline-offset: 0.12em;
 }
 
-.pad.results h2 .took {
+.results h2 .took {
   font-family: var(--num);
   font-weight: 700;
   font-size: 1.1em;
@@ -530,9 +530,10 @@
   white-space: nowrap;
 }
 
-/* Back and forward through the sitting's rounds, either side of the heading: the bare glyphs, in its ink; at an end, faint and inert.
+/* Back and forward through the sitting's rounds, either side of the heading (and, for an admin, through windows of days, usage.css): the bare glyphs, in its ink; at an end, faint and inert.
    Each is a finger's width to press (more than the glyph, taken back by its margins, so the heading's line stays as it was). */
-.pad.results h2 .step {
+.results h2 .step,
+.usage .window .step {
   margin: -0.3em -0.15em;
   padding: 0.3em 0.45em;
   border: 0;
@@ -543,13 +544,15 @@
   opacity: 0.7;
 }
 
-.pad.results h2 .step:disabled {
+.results h2 .step:disabled,
+.usage .window .step:disabled {
   opacity: 0.18;
   cursor: default;
 }
 
 @media (hover: hover) {
-  .pad.results h2 .step:not(:disabled):hover {
+  .results h2 .step:not(:disabled):hover,
+  .usage .window .step:not(:disabled):hover {
     opacity: 1;
   }
 }
