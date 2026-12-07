@@ -133,12 +133,7 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
     const game = url.pathname.slice(USAGE_PATH.length + 1);
     if (game) {
       // (Its id as the browser escaped it: one played offline is under its account's, `account/game`, `offlineRound`.)
-      let sheet: ReturnType<Rounds['sitting']> = [];
-      try {
-        sheet = rounds.sitting(decodeURIComponent(game));
-      } catch {
-        // not an id escaped: no sitting's
-      }
+      const sheet = rounds.sitting(decodeURIComponent(game));
       return sheet.length ? json(200, sheet) : json(404, null);
     }
     if (!Number.isInteger(tz) || Math.abs(tz) > 14 * 60 || !among || !whole(back, 0, MOST_ROUNDS)) return json(400, null);

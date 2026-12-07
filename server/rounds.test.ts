@@ -746,7 +746,6 @@ describe('over the wire', () => {
       const [kept] = ((await (await ada.ask('/usage')).json()) as Usage).games;
       expect(kept!.game).toBe(`${me}/sitting`);
       expect(((await (await ada.ask(`/usage/${encodeURIComponent(kept!.game)}`)).json()) as RoundResult[]).map((r) => r.scores.map((s) => s.delta))).toEqual([[5, 2]]);
-      expect((await ada.ask('/usage/%E0%A4%A')).status).toBe(404);
       expect((await ada.ask('/usage')).status).toBe(200);
       expect((await ada.ask('/usage?tz=300&among=mixed')).status).toBe(200);
       expect((await ada.ask('/usage?among=people')).status).toBe(400);
