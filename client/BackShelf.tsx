@@ -46,6 +46,9 @@ const DEAL = faster(DEAL_SPEED);
 const STOW = faster(STOW_SPEED);
 /** How long the card by lot takes to come in, from when the first card is down (and to go, as they are put back). */
 const LOT_MS = 220;
+/** How long the board takes to ease to its new height (and to fold away, as its pile is put back), and how. */
+const BOARD_MS = 420;
+const BOARD_EASE = 'cubic-bezier(0.3, 0, 0.2, 1)';
 /** A point on a card's way: when (ms), where (a place in the fan, counted from its top card; or its own place in the spread), and how it went there from the point before. */
 type Step = { t: number; at: number | 'down'; by?: Curve };
 
@@ -187,6 +190,10 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
   /** The few cards a pile is shown by, top card first: its first, as they lie in its spread (so that dealt out, they go down in order; the chosen one is not put on top). */
   const fanOf = (group: (typeof groups)[number]): Back[] => group.backs.slice(0, FAN);
   const dealt = useRef<HTMLDivElement>(null);
+  /** The board's height as a pile was pressed (0: there was none), for it to ease from there to its new one; null once it has. */
+  const was = useRef<number | null>(null);
+  /** As a pile is put back, the board left empty while it folds down to its first row's height (`row`) and fades away; `at`: that pile's place in the row. */
+  const [fold, setFold] = useState<{ at: number; row: number } | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
   /** While the cards dealt out are being gathered back into their pile (a press meanwhile does nothing). */
   const gathering = useRef(false);
@@ -298,6 +305,20 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
       [...runs, ...lots].forEach((run) => run.cancel());
     };
   }, [shown?.name]);
+  // The board eases from the height it had to its new one: from one kind's spread to another's, from its first row as a
+  // pile is picked up with none dealt out, and down to its first row as its pile is put back, fading away as it goes.
+  // Only the board's own box: its cards lie in its top rows whatever its height (see `ways`, which measures them there).
+  useLayoutEffect(() => {
+    const board = dealt.current;
+    const from = was.current;
+    was.current = null;
+    if (!board || from === null || calm()) return;
+    const run = fold
+      ? board.animate([{ height: `${from}px`, opacity: 1 }, { height: `${fold.row}px`, opacity: 0 }], { duration: BOARD_MS, easing: BOARD_EASE, fill: 'forwards' })
+      : board.animate([{ height: `${from || rowOf(board)}px` }, { height: `${board.offsetHeight}px` }], { duration: BOARD_MS, easing: BOARD_EASE });
+    if (fold) run.finished.then(() => setFold(null), () => {});
+    return () => run.cancel();
+  }, [shown?.name, fold]);
   // (Every back's pictures decoded ahead, once the shelf itself is drawn.)
   useEffect(() => {
     const t = setTimeout(() => decodeAhead(groups.flatMap((g) => g.backs.flatMap((b) => [backArt(b, bare)?.src, backArt(b, bare, true)?.src])).filter((src): src is string => !!src)), 300);
@@ -313,11 +334,15 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
             <button key={group.name} type="button" className={`pile${open === group.name ? ' open' : ''}${holds ? ' holds' : ''}`} aria-expanded={open === group.name} onClick={(e) => {
                 const pressed = e.currentTarget;
                 gather(() => {
-                  if (open !== group.name) {
+                  const board = dealt.current;
+                  const shut = open === group.name;
+                  was.current = board?.offsetHeight ?? 0;
+                  if (!shut) {
                     if (calm()) layOut(); // (dealt out, the sound goes with the cards)
                     fan.current = { pile: pressed, cards: fanned(pressed, top) };
                   }
-                  setOpen(open === group.name ? null : group.name);
+                  setFold(shut && shown && board && !calm() ? { at: groups.indexOf(shown), row: rowOf(board) } : null);
+                  setOpen(shut ? null : group.name);
                 });
               }}>
               <span className="stack">
@@ -335,6 +360,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
           );
         })}
       </div>
+      {!shown && fold && <div key="fold" ref={dealt} className="dealt" style={{ '--at': fold.at, '--piles': groups.length } as CSSProperties} />}
       {shown && (
         <div key={shown.name} ref={dealt} className="dealt" style={{ '--at': groups.indexOf(shown), '--piles': groups.length } as CSSProperties}>
           {/* First in every spread: any one of this kind, drawn by lot for a table, when its first round is dealt. */}
@@ -359,6 +385,14 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
       )}
     </>
   );
+}
+
+/** How high a board is with only its first row of cards in it. */
+function rowOf(board: HTMLElement): number {
+  const first = board.firstElementChild;
+  if (!first) return board.offsetHeight;
+  const { paddingBottom, borderBottomWidth } = getComputedStyle(board);
+  return first.getBoundingClientRect().bottom - board.getBoundingClientRect().top + parseFloat(paddingBottom) + parseFloat(borderBottomWidth);
 }
 
 /** How many degrees an element is turned by its transform. */
