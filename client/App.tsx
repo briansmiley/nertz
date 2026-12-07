@@ -259,10 +259,18 @@ const PAD_HALF = 0.2;
 /** Held through the turn (from nothing it would swell the pad toward the viewer). */
 const PAD_PERSPECTIVE = [1400, 1400];
 
+/** Holds the pad at a size (px), clipping what does not fit it; with none, lets go: it sizes by what it holds. */
+const hold = (pad: HTMLElement, width?: number, height?: number): void => {
+  pad.style.width = width === undefined ? '' : `${width}px`;
+  pad.style.height = height === undefined ? '' : `${height}px`;
+  pad.style.overflow = width === undefined ? '' : 'clip';
+};
+
 /**
  * The score pad. Given a `side`, it is a slip with sides: a new side comes up by the pad turning over like a card,
  * showing what it had until it is edge-on and the new side from there, away from the side it was first shown on and
- * back the other way. Reduced motion (`calm`): the new side, without the turn.
+ * back the other way. As it comes down, it eases from the size of the side it turned away from to the new side's.
+ * Reduced motion (`calm`): the new side, without the turn.
  */
 function Pad({ children, wide, side, onUp, className }: { children: ReactNode; wide?: boolean; side?: string; onUp?: (side: string | undefined) => void; className?: string }) {
   const [scope, animate] = useAnimate<HTMLElement>();
@@ -277,16 +285,27 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
   useEffect(() => {
     const pad = scope.current;
     if (up === side) {
-      // Settled (or turned back before edge-on): down flat, from wherever the turn had got to. Flat, it drops its
-      // transform: the held perspective would leave the pad a containing block, trapping a fixed overlay (the delete
-      // confirm) inside it on phones.
+      // Settled (or turned back before edge-on): down flat, from wherever the turn had got to, a frame on (the page laid
+      // out for the side by then); and, held at a size since edge-on, easing from it to the side's own, as that is at
+      // each step (what comes in meanwhile, eased to as well). Flat, it drops its transform and the size: the held
+      // perspective would leave the pad a containing block, trapping a fixed overlay (the delete confirm) inside it on
+      // phones; and let go, the pad sizes by what it holds again, so what comes in later just grows it.
       if (!turned.current) return;
       let off = false;
-      void animate(pad, { rotateY: 0, transformPerspective: PAD_PERSPECTIVE }, { duration: calm() ? 0 : PAD_HALF, ease: 'easeOut' }).then(() => {
-        if (!off) pad.style.transform = '';
+      let resize: ReturnType<typeof animate> | undefined;
+      const frame = requestAnimationFrame(() => {
+        const ease = { duration: calm() ? 0 : PAD_HALF, ease: 'easeOut' } as const;
+        const from = pad.style.height ? ([pad.offsetWidth, pad.offsetHeight] as const) : null;
+        const down = animate(pad, { rotateY: 0, transformPerspective: PAD_PERSPECTIVE }, ease);
+        resize = from ? animate(0, 1, { ...ease, onUpdate: (t) => (hold(pad), hold(pad, from[0] + (pad.offsetWidth - from[0]) * t, from[1] + (pad.offsetHeight - from[1]) * t)) }) : undefined;
+        void Promise.all([down.finished, resize?.finished]).then(() => {
+          if (!off) (hold(pad), (pad.style.transform = ''));
+        });
       });
       return () => {
         off = true;
+        cancelAnimationFrame(frame);
+        resize?.stop();
       };
     }
     if (calm()) return setUp(side);
@@ -295,6 +314,8 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
     let off = false;
     void animate(pad, { rotateY: way, transformPerspective: PAD_PERSPECTIVE }, { duration: PAD_HALF, ease: 'easeIn' }).then(() => {
       if (off) return;
+      // Edge-on: held at the size of the side going, for the new side to ease from.
+      hold(pad, pad.offsetWidth, pad.offsetHeight);
       void animate(pad, { rotateY: -way }, { duration: 0 });
       setUp(side);
     });
