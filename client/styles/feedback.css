@@ -120,6 +120,14 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.7rem;
+  margin-top: 0.5rem; /* (the bins stand up off them: clear of Send's shadow) */
+}
+
+/* (A phone on its side has little height: with screenshots under Send, the words make room for them.) */
+@media (orientation: landscape) and (max-height: 499px) {
+  .feedback:not(.writing):has(.shots) textarea {
+    height: 4.3rem;
+  }
 }
 
 .feedback .shots > * {
