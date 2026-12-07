@@ -1143,18 +1143,20 @@ function Results({ room }: { room: RoomView }) {
  * they are not (each line's name in its seat's colour, unless it says); `more`, under the latest round only, lines
  * after the round's own; `under`, what comes after the sheet, before the snipes.
  */
-export function Sheet({ rounds, on, me, line, more, under }: {
+export function Sheet({ rounds, on, opens, me, line, more, under }: {
   rounds: RoundResult[];
   on?: number;
+  /** The round it opens on, its place in `rounds`: the latest if not said (at the table); a sitting kept opens on its first. */
+  opens?: number;
   me?: number;
   line?: (s: RoundLine) => { up: string | null; who: ReactNode };
   more?: (rows: RoundLine[], total: (score: number, rounds: number, calls: number) => ReactNode) => ReactNode;
   under?: ReactNode;
 }) {
-  /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to the latest, where it always opens. */
+  /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to where it opens. */
   const [back, setBack] = useState<{ to: number; of: number } | null>(null);
   const latest = rounds.length - 1;
-  const at = back?.of === rounds.length ? back.to : latest;
+  const at = back?.of === rounds.length ? back.to : (opens ?? latest);
   const step = (to: number) => setBack({ to, of: rounds.length });
   const round = rounds[at];
   /** Its number: how many rounds the table had played by its end. */

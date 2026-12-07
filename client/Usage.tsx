@@ -26,7 +26,7 @@ const dayWritten = (day: string): string => new Date(`${day}T12:00`).toLocaleDat
 type Game = Usage['games'][number];
 
 /** When a sitting ended, as it is written: `6 Dec, 21:04`. */
-const when = (at: number): string => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = (at: number): string => { const d = new Date(at); return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
 
 export function UsageSlip({ back }: { back: () => void }) {
   const [among, choose] = useState<Among>('all');
@@ -64,7 +64,7 @@ function Sitting({ game, back }: { game: Game; back: () => void }) {
       ) : (
         rounds && (
           <div className="results">
-            <Sheet rounds={rounds} />
+            <Sheet rounds={rounds} opens={0} />
           </div>
         )
       )}
