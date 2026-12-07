@@ -190,8 +190,8 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
   /** The few cards a pile is shown by, top card first: its first, as they lie in its spread (so that dealt out, they go down in order; the chosen one is not put on top). */
   const fanOf = (group: (typeof groups)[number]): Back[] => group.backs.slice(0, FAN);
   const dealt = useRef<HTMLDivElement>(null);
-  /** The board's height as a pile was pressed (0: there was none), for it to ease from there to its new one; null once it has. */
-  const was = useRef<number | null>(null);
+  /** The board as a pile was pressed (its height 0: there was none), for it to ease from there to how it is now; null once it has. (Its opacity: pressed again as it folds away, it comes back from as faded as it had got.) */
+  const was = useRef<{ height: number; opacity: number } | null>(null);
   /** As a pile is put back, the board left empty while it folds down to its first row's height (`row`) and fades away; `at`: that pile's place in the row. */
   const [fold, setFold] = useState<{ at: number; row: number } | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
@@ -314,8 +314,8 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     was.current = null;
     if (!board || from === null || calm()) return;
     const run = fold
-      ? board.animate([{ height: `${from}px`, opacity: 1 }, { height: `${fold.row}px`, opacity: 0 }], { duration: BOARD_MS, easing: BOARD_EASE, fill: 'forwards' })
-      : board.animate([{ height: `${from || rowOf(board)}px` }, { height: `${board.offsetHeight}px` }], { duration: BOARD_MS, easing: BOARD_EASE });
+      ? board.animate([{ height: `${from.height}px`, opacity: from.opacity }, { height: `${fold.row}px`, opacity: 0 }], { duration: BOARD_MS, easing: BOARD_EASE, fill: 'forwards' })
+      : board.animate([{ height: `${from.height || rowOf(board)}px`, opacity: from.opacity }, { height: `${board.offsetHeight}px`, opacity: 1 }], { duration: BOARD_MS, easing: BOARD_EASE });
     if (fold) run.finished.then(() => setFold(null), () => {});
     return () => run.cancel();
   }, [shown?.name, fold]);
@@ -336,7 +336,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
                 gather(() => {
                   const board = dealt.current;
                   const shut = open === group.name;
-                  was.current = board?.offsetHeight ?? 0;
+                  was.current = { height: board?.offsetHeight ?? 0, opacity: board ? Number(getComputedStyle(board).opacity) : 1 };
                   if (!shut) {
                     if (calm()) layOut(); // (dealt out, the sound goes with the cards)
                     fan.current = { pile: pressed, cards: fanned(pressed, top) };
