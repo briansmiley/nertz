@@ -4,7 +4,7 @@ import { goBack, showPage, useAddressed, useDecks, type Addressed } from './addr
 import { SignIn } from './SignIn';
 import { Follow, FollowingList, Profile, Theirs } from './Profile';
 import { useAnimate } from 'motion/react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Activity, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isRoomCode, MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE_LENGTH, shownBack, type Look } from '../shared/protocol';
 import type { BotLevel, OpenTables, PlayerView, RoomView, RoundLine, TableSummary } from '../shared/types';
 import { backColour, backOf, BACKS, Face } from './cards/Face';
@@ -161,18 +161,14 @@ export function App() {
   if (!room && net.status === 'rejoining') return null;
   // (Whose it is, yours or not, is not known until the server says who is signed in.)
   if (!room && page && page.handle !== signedInAs(account)?.handle) return account === 'unknown' ? null : <Someone handle={page.handle} />;
-  if (!room && decks) {
-    return (
-      <>
-        <YourBackPicker colour={BACKS[0]} />
-        <Corner />
-      </>
-    );
-  }
   if (!room) {
     return (
       <>
-        <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} yours={page} reach={reach} />
+        {/* (Put away, not gone, under the decks page: what was written in its form is still there on coming back.) */}
+        <Activity mode={decks ? 'hidden' : 'visible'}>
+          <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} yours={page} reach={reach} />
+        </Activity>
+        {decks && <YourBackPicker colour={BACKS[0]} />}
         <Corner />
       </>
     );
