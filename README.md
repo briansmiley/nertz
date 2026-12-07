@@ -1114,9 +1114,10 @@ From there it is passed on wherever the server was told, to both if both are set
   sender is their account if they were signed in, else the name they gave (in any case), else nobody, all of whom count
   as one; the issue says who, hashed, on a `**Sender:**` line.
   Optional: `LINEAR_PRIORITY`, `LINEAR_ASSIGNEE`, `LINEAR_STATE` and `LINEAR_PROJECT` say how the issue is filed.
-- `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, and sets the
-  issue's priority by how bad it sounds (High, Medium or Low, over `LINEAR_PRIORITY`; never Urgent, since a player could
-  ask for it). Without it, or if Claude does not answer within ten seconds, a report is titled by its first line.
+- `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, says whether
+  it is a bug or an idea (the Bug or Feature label, Discord's 🐞 or 💡, the row's `kind`), and sets the issue's priority
+  by how bad it sounds (High, Medium or Low, over `LINEAR_PRIORITY`; never Urgent, since a player could ask for it).
+  Without it, or if Claude does not answer within ten seconds, a report is a bug, titled by its first line.
 
 Nothing names a particular server or workspace in the code: `.env.example` lists every name, with what to put there.
 

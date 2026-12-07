@@ -5,15 +5,17 @@
 //   id is kept (on the report's row, and as a `**Discord:**` line on the issue): it is where BinaryBot opens a thread
 //   once a PR for it is ready (the auto-fanout, kept outside this repo).
 // - LINEAR_API_KEY and LINEAR_TEAM (a team's key, like NRZ): an issue is filed in that team, titled "[FEEDBACK] ...",
-//   labelled Bug or Feature and `auto` (each label made if the team has none of that name), the screenshots in its
-//   description. `auto` is what puts it in the way of the auto-fanout (kept outside this repo), which implements it,
-//   and decides how many it takes on at once (of everyone's, and of one sender's, by the issue's `**Sender:**` line).
+//   labelled Bug or Feature (as Claude judged it, below) and `auto` (each label made if the team has none of that
+//   name), the screenshots in its description. `auto` is what puts it in the way of the auto-fanout (kept outside this
+//   repo), which implements it, and decides how many it takes on at once (of everyone's, and of one sender's, by the
+//   issue's `**Sender:**` line).
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
 //   email address, or `me` for whoever the key belongs to), LINEAR_STATE (a status of the team by name, like Todo)
 //   and LINEAR_PROJECT (a project by name).
 // - ANTHROPIC_API_KEY (optional, alongside any of them): Claude Haiku names each report (the title of the issue and
-//   of the Discord message) and judges how much it matters (the issue's priority, over LINEAR_PRIORITY; never Urgent,
-//   since it is the player's word). If it cannot, or there is no key, a report is titled by its first line.
+//   of the Discord message), says whether it is a bug or an idea, and judges how much it matters (the issue's priority,
+//   over LINEAR_PRIORITY; never Urgent, since it is the player's word). If it cannot, or there is no key, a report is a
+//   bug, titled by its first line.
 // With no database and none of them, the sender is told that feedback is not set up.
 import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
@@ -44,7 +46,7 @@ interface Filed {
 /** A Linear team, as the issues are filed in it: its id, the labels they are given, and what else (`extra`) each is filed with. */
 interface Team {
   id: string;
-  labels: Record<Report['kind'] | 'auto', string>;
+  labels: Record<Heading['kind'] | 'auto', string>;
   extra: Record<string, unknown>;
 }
 
@@ -60,7 +62,6 @@ const RATE_WINDOW_MS = 60_000;
 const IMAGE_RE = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/;
 
 export interface Report {
-  kind: 'bug' | 'idea';
   text: string;
   name?: string;
   room?: string;
@@ -99,7 +100,7 @@ export function parseReport(raw: string): Report | null {
   // own lines about the report follow, each on one line. So nothing sent can end a line early and pass for those
   // lines, which the auto-fanout reads as the server's.
   const text = short(typeof v.text === 'string' ? v.text.replace(BREAKS, '\n') : v.text, FEEDBACK_MAX_TEXT);
-  if (!text || (v.kind !== 'bug' && v.kind !== 'idea')) return null;
+  if (!text) return null; // (A `kind`, from a browser before Claude judged it, is not read: Claude's is the one.)
   // A list of them; or, from a report kept by a browser before there could be more than one (client/outbox.ts), `image` alone.
   if (v.images !== undefined && !Array.isArray(v.images)) return null;
   const sent: unknown[] = [...(v.image === undefined || v.image === null ? [] : [v.image]), ...((v.images as unknown[] | undefined) ?? [])];
@@ -113,7 +114,7 @@ export function parseReport(raw: string): Report | null {
   const name = line(v.name, 40);
   const room = line(v.room, 8);
   const context = line(v.context, 400);
-  return { kind: v.kind, text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}) };
+  return { text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}) };
 }
 
 export interface FeedbackOptions {
@@ -128,9 +129,11 @@ export interface FeedbackOptions {
   onDelivered?: (id: string) => void;
 }
 
-/** A report's name, everywhere it goes: Claude's title and priority, or its own first line and no priority. */
+/** A report's name, everywhere it goes: Claude's title, kind and priority; or its own first line, a bug, and no priority. */
 export interface Heading {
   title: string;
+  /** A bug (something wrong or broken) or an idea (a wish or suggestion): the issue's label, and the Discord post's 🐞 or 💡. */
+  kind: 'bug' | 'idea';
   /** Linear's 2 high .. 4 low. (Not 1, urgent: a stranger's words should not be able to page anyone.) */
   priority?: 2 | 3 | 4;
 }
@@ -144,10 +147,11 @@ const clip = (s: string, max: number): string => {
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : s;
 };
 
-const HEADING_SCHEMA = { type: 'object', properties: { title: { type: 'string' }, priority: { type: 'integer', enum: [2, 3, 4] } }, required: ['title', 'priority'], additionalProperties: false } as const;
+const HEADING_SCHEMA = { type: 'object', properties: { kind: { type: 'string', enum: ['bug', 'idea'] }, title: { type: 'string' }, priority: { type: 'integer', enum: [2, 3, 4] } }, required: ['kind', 'title', 'priority'], additionalProperties: false } as const;
 
 const NAMING_PROMPT = `You file player feedback from Nertz, a real-time multiplayer card game played in the browser, as issues for its developer.
 Given one report, answer with:
+- kind: "bug" when it says something is wrong or broken (doesn't work, works badly, looks wrong); "idea" when it wishes for something or suggests a change to how things are. When it is unclear, "bug".
 - title: what the report is about, in at most 8 words, plain and specific, as a developer would title the issue. No quotes, no trailing period, no "Bug:" or "Feature:" prefix.
   A bug report's title says what is wrong now: "Ace won't drop on an empty foundation", "Opening a back pile blinks instead of dealing out".
   A feature request's title says what should be: "Option to mute other players", "Opened back pile should deal its cards out".
@@ -187,7 +191,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   };
 
   /**
-   * The team's id and its labels, looked up once: Bug and Feature (one by the report's kind) and `auto` (on every one). A label of that name is used if the team has one, or the workspace has one for every team; otherwise it is
+   * The team's id and its labels, looked up once: Bug and Feature (one by the report's kind, as Claude judged it) and `auto` (on every one). A label of that name is used if the team has one, or the workspace has one for every team; otherwise it is
    * made for the team. (Asked in two small queries: one that reads every label of a team inside the team is refused by
    * Linear as too complex.)
    */
@@ -234,7 +238,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
 
   /** The report's heading: Claude's if there is a key and it manages, else the report's first line. Never fails. */
   const head = async (id: string, r: Report): Promise<Heading> => {
-    const own: Heading = { title: clip(r.text.split('\n')[0]!.trim(), TITLE_MAX) };
+    const own: Heading = { title: clip(r.text.split('\n')[0]!.trim(), TITLE_MAX), kind: 'bug' };
     if (!claude) return own;
     try {
       const said = await claude.messages.parse({
@@ -242,12 +246,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
         max_tokens: 1024,
         output_config: { effort: 'low', format: jsonSchemaOutputFormat(HEADING_SCHEMA) },
         system: NAMING_PROMPT,
-        messages: [{ role: 'user', content: `Kind: ${r.kind === 'bug' ? 'bug report' : 'feature request'}${r.context ? `\nWhere: ${r.context}` : ''}\n\n<report>\n${r.text}\n</report>` }],
+        messages: [{ role: 'user', content: `${r.context ? `Where: ${r.context}\n\n` : ''}<report>\n${r.text}\n</report>` }],
       });
       const v = said.stop_reason === 'end_turn' ? said.parsed_output : null;
       const title = v ? clip(v.title.replace(/\s+/g, ' ').trim(), TITLE_MAX) : '';
       if (!v || !title) throw new Error(`stopped: ${said.stop_reason}`);
-      return { title, priority: v.priority };
+      return { title, kind: v.kind === 'idea' ? 'idea' : 'bug', priority: v.priority };
     } catch (e) {
       console.error('feedback', id, 'naming with Claude', e);
       return own;
@@ -272,12 +276,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       }
     }
     const picture = pictures.length ? `\n\n${pictures.join('\n')}` : '';
-    const { title, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
+    const { title, kind, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
     const sender = senderKey(r, account);
     const about = [r.name && `**From:** ${r.name}`, r.room && `**Table:** ${r.room}`, r.context && `**Where:** ${r.context}`, `**Report:** ${id}`, `**Sender:** ${sender}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
     const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}`;
-    const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[r.kind], t.labels.auto], ...t.extra, ...(priority ? { priority } : {}) } });
+    const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.auto], ...t.extra, ...(priority ? { priority } : {}) } });
     return { ...made.issueCreate.issue, description };
   };
 
@@ -298,10 +302,10 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       allowed_mentions: { parse: [] }, // what a stranger typed never pings anyone
       embeds: [
         {
-          title: `${r.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
+          title: `${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
-          color: r.kind === 'bug' ? 0xcf2233 : 0xf2b320,
+          color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
           fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
