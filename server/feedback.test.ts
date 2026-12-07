@@ -264,7 +264,7 @@ describe('feedback', () => {
     const reports = openReports(db, { dir, maxImageBytes: 10 });
     const pictures = (...bytes: number[]) => ({ kind: 'bug' as const, text: 'x', images: bytes.map((n) => Buffer.alloc(n)) });
     reports.add('00000000000a', 1, pictures(6), null);
-    reports.add('00000000000b', 2, pictures(2, 2), null); // would make ten: one past the cap, so neither is kept
+    reports.add('00000000000b', 2, pictures(3, 2), null); // would make eleven: past the cap, so neither is kept
     reports.add('00000000000c', 3, pictures(2, 1), null);
     expect(db.prepare('select id, image_bytes as bytes from report order by created_at').all()).toEqual([
       { id: '00000000000a', bytes: 6 },
