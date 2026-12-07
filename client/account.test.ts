@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { claimedBy, read, readFollowing, readPage, readStats, signedIn, sitter, waysIn } from './account';
-import { addressIn } from './address';
+import { addressIn, decksIn } from './address';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or there is no good answer', () => {
@@ -155,6 +155,12 @@ describe('whose page the address is', () => {
     expect(addressIn('/u/ada')).toEqual({ handle: 'ada', following: false });
     expect(addressIn('/u/ada/followers')).toBeNull();
     expect(addressIn('/u/ab/following')).toBeNull();
+  });
+
+  it('is the decks page at /decks, in any case, and nobody\'s page', () => {
+    for (const path of ['/decks', '/decks/', '/Decks']) expect(decksIn(path)).toBe(true);
+    for (const path of ['/', '/decks/more', '/cards', '/u/decks']) expect(decksIn(path)).toBe(false);
+    expect(addressIn('/decks')).toBeNull();
   });
 });
 

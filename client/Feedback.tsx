@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type FormEvent } from 'react';
 import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
+import { decksIn } from './address';
 import { thisDevice } from './device';
 import { rememberedName } from './name';
 import { useReach } from './net';
@@ -134,7 +135,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     if (!text.trim() || state.k === 'sending') return;
     setState({ k: 'sending' });
     const me = room?.players.find((p) => p.id === room.me);
-    const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : 'first page';
+    const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : decksIn(location.pathname) ? 'decks page' : 'first page';
     try {
       const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
       // (An offline table's code is nobody's to look up.)
