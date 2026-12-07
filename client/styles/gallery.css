@@ -6,6 +6,20 @@
   padding: 28px 20px 90px;
 }
 
+/* The decks page (/decks): not scrolled sideways (the last pile's fan runs a few pixels past the edge on a phone), as
+   the sheet of them is not (.picker). */
+.decks-page {
+  overflow-x: clip;
+}
+
+/* The decks page (/decks) on a phone held upright: the menu's button is in the bar across the top (layout.ts `TALL`,
+   `isTall`), so the page begins under the bar. */
+@media (max-width: 639.98px) and (max-aspect-ratio: 5/6) {
+  .decks-page .showroom {
+    padding-top: 58px;
+  }
+}
+
 .showroom header {
   display: flex;
   align-items: center;
