@@ -10,6 +10,7 @@ import { imageFile, openReports } from './reports';
 import { ACCOUNTS, ADA, Browser, fakeGoogle, rows } from './testkit';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+const JPEG2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgAB';
 const HOOK = 'https://discord.invalid/hook';
 /** What Discord answers a webhook asked to wait (`?wait=true`): the message it made. */
 const posted = (id = '1500000000000000001'): Response => Response.json({ id, channel_id: '1571055056319422515' });
@@ -35,7 +36,16 @@ afterEach(async () => {
 describe('feedback', () => {
   it('reads a report, and refuses what is not one', () => {
     expect(parseReport(JSON.stringify({ kind: 'bug', text: ' it broke ', name: 'Sam', room: 'ABCD' }))).toEqual({ kind: 'bug', text: 'it broke', name: 'Sam', room: 'ABCD' });
-    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', image: JPEG }))?.image?.toString('base64')).toBe(JPEG.split(',')[1]);
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', images: [JPEG, JPEG2] }))?.images?.map((b) => b.toString('base64'))).toEqual([JPEG.split(',')[1], JPEG2.split(',')[1]]);
+    // One kept by a browser before there could be more than one: its `image` is the first.
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', image: JPEG }))?.images?.map((b) => b.toString('base64'))).toEqual([JPEG.split(',')[1]]);
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', image: null, images: [] }))).toEqual({ kind: 'idea', text: 'x' });
+    // No more than four, and each of them a JPEG.
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', images: [JPEG, JPEG, JPEG, JPEG] }))?.images).toHaveLength(4);
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', images: [JPEG, JPEG, JPEG, JPEG, JPEG] }))).toBeNull();
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', image: JPEG, images: [JPEG, JPEG, JPEG, JPEG] }))).toBeNull();
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', images: [JPEG, 'data:image/png;base64,iVBORw0KGgo='] }))).toBeNull();
+    expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', images: JPEG }))).toBeNull();
     // Only a JPEG: what the bug button makes of any picture.
     expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x', image: 'data:image/png;base64,iVBORw0KGgo=' }))).toBeNull();
     expect(parseReport(JSON.stringify({ kind: 'bug', text: '   ' }))).toBeNull();
@@ -54,20 +64,26 @@ describe('feedback', () => {
     server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async (_url: unknown, init?: RequestInit) => (sent.push(init!.body as FormData), posted())) as typeof fetch } });
     const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', body: JSON.stringify(body) });
 
-    const res = await send({ kind: 'bug', text: 'the ace made a noise @everyone', name: 'Sam', room: 'ABCD', image: JPEG });
+    const res = await send({ kind: 'bug', text: 'the ace made a noise @everyone', name: 'Sam', room: 'ABCD', images: [JPEG, JPEG2] });
     expect(res.status).toBe(200);
     // It is kept by the time the sender is answered, as it came; what it was titled is noted once it has been passed on.
     expect(kept()).toMatchObject([{ kind: 'bug', text: 'the ace made a noise @everyone', name: 'Sam', room: 'ABCD', account: null }]);
-    // The screenshot is a file beside the database, named by the report's id; the row says only how big it is.
+    // Each screenshot is a file beside the database, named by the report's id and its place; the row says only how big they come to.
     const { id, image_bytes } = kept()[0] as { id: string; image_bytes: number };
     expect(readFileSync(join(dir, 'reports', `${id}.jpg`)).toString('base64')).toBe(JPEG.split(',')[1]);
-    expect(image_bytes).toBe(Buffer.from(JPEG.split(',')[1]!, 'base64').length);
+    expect(readFileSync(join(dir, 'reports', `${id}-2.jpg`)).toString('base64')).toBe(JPEG2.split(',')[1]);
+    expect(image_bytes).toBe(Buffer.from(JPEG.split(',')[1]!, 'base64').length + Buffer.from(JPEG2.split(',')[1]!, 'base64').length);
     await settled(1);
     expect(kept()[0]).toMatchObject({ title: 'the ace made a noise @everyone', priority: null, issue: null, post: '1500000000000000001' });
-    const payload = JSON.parse(sent[0]!.get('payload_json') as string) as { allowed_mentions: unknown; embeds: { description: string }[] };
+    const payload = JSON.parse(sent[0]!.get('payload_json') as string) as { allowed_mentions: unknown; embeds: { description: string; image?: { url: string } }[] };
     expect(payload.embeds[0]!.description).toContain('the ace');
     expect(payload.allowed_mentions).toEqual({ parse: [] });
-    expect(sent[0]!.get('files[0]')).toBeInstanceOf(Blob);
+    // Both attached: the first in the embed, the second beside it.
+    expect(payload.embeds[0]!.image).toEqual({ url: 'attachment://screenshot.jpg' });
+    expect((sent[0]!.get('files[0]') as File).name).toBe('screenshot.jpg');
+    expect((sent[0]!.get('files[1]') as File).name).toBe('screenshot-2.jpg');
+    expect(Buffer.from(await (sent[0]!.get('files[1]') as File).arrayBuffer()).toString('base64')).toBe(JPEG2.split(',')[1]);
+    expect(sent[0]!.get('files[2]')).toBeNull();
 
     expect((await send({ kind: 'bug' })).status).toBe(400);
     expect((await real(`http://localhost:${server.port}/feedback`)).status).toBe(405);
@@ -91,7 +107,7 @@ describe('feedback', () => {
     server = await startServer({ port: 0, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz', priority: 2, assignee: 'me', state: 'Todo', project: 'No such project' }, anthropic: '', onDelivered, fetch: fake } });
     const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', body: JSON.stringify(body) });
 
-    expect((await send({ kind: 'idea', text: 'a ready button\nwould be nice', name: 'Sam', image: JPEG })).status).toBe(200);
+    expect((await send({ kind: 'idea', text: 'a ready button\nwould be nice', name: 'Sam', images: [JPEG, JPEG2] })).status).toBe(200);
     await settled(1);
     const issue = calls.find((c) => (c.body as { query?: string })?.query?.includes('issueCreate'))!.body as { variables: { input: { title: string; description: string; labelIds: string[]; teamId: string } } };
     expect(issue.variables.input).toMatchObject({ teamId: 'team1', title: '[FEEDBACK] a ready button', labelIds: ['feat1', 'auto1'] });
@@ -99,8 +115,9 @@ describe('feedback', () => {
     expect(issue.variables.input).toMatchObject({ priority: 2, assigneeId: 'me1', stateId: 'todo1' });
     expect(issue.variables.input).not.toHaveProperty('projectId');
     expect(issue.variables.input.description).toContain('> a ready button\n> would be nice');
-    expect(issue.variables.input.description).toContain('![screenshot](https://asset.invalid/x.png)');
-    expect(calls.some((c) => c.url === 'https://upload.invalid/x' && c.method === 'PUT')).toBe(true);
+    // Each screenshot uploaded, and a line of the description each.
+    expect(issue.variables.input.description).toContain('![screenshot](https://asset.invalid/x.png)\n![screenshot](https://asset.invalid/x.png)\n\n');
+    expect(calls.filter((c) => c.url === 'https://upload.invalid/x' && c.method === 'PUT').map((c) => Buffer.from(c.body as Uint8Array).toString('base64'))).toEqual([JPEG.split(',')[1], JPEG2.split(',')[1]]);
 
     // Discord is told afterwards, and its message links the issue.
     const told = JSON.parse((calls.find((c) => c.url.startsWith(HOOK))!.body as FormData).get('payload_json') as string) as { embeds: { title: string; url: string }[] };
@@ -246,16 +263,16 @@ describe('feedback', () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const db = openDb(':memory:');
     const reports = openReports(db, { dir, maxImageBytes: 10 });
-    const picture = (bytes: number) => ({ kind: 'bug' as const, text: 'x', image: Buffer.alloc(bytes) });
-    reports.add('00000000000a', 1, picture(6), null);
-    reports.add('00000000000b', 2, picture(6), null); // would make twelve
-    reports.add('00000000000c', 3, picture(4), null);
+    const pictures = (...bytes: number[]) => ({ kind: 'bug' as const, text: 'x', images: bytes.map((n) => Buffer.alloc(n)) });
+    reports.add('00000000000a', 1, pictures(6), null);
+    reports.add('00000000000b', 2, pictures(3, 2), null); // would make eleven: past the cap, so neither is kept
+    reports.add('00000000000c', 3, pictures(2, 1), null);
     expect(db.prepare('select id, image_bytes as bytes from report order by created_at').all()).toEqual([
       { id: '00000000000a', bytes: 6 },
       { id: '00000000000b', bytes: null },
-      { id: '00000000000c', bytes: 4 },
+      { id: '00000000000c', bytes: 3 },
     ]);
-    expect(readdirSync(dir).sort()).toEqual(['00000000000a.jpg', '00000000000c.jpg']);
+    expect(readdirSync(dir).sort()).toEqual(['00000000000a.jpg', '00000000000c-2.jpg', '00000000000c.jpg']);
     reports.passedOn('00000000000b', { heading: { title: 'A title', priority: 3 }, issue: 'https://linear.invalid/NRZ-1', post: '1500000000000000001' });
     expect(db.prepare(`select title, priority, issue, post from report where id = '00000000000b'`).get()).toEqual({ title: 'A title', priority: 3, issue: 'https://linear.invalid/NRZ-1', post: '1500000000000000001' });
     db.close();
@@ -283,7 +300,7 @@ describe('feedback', () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
     const db = openDb(':memory:');
     try {
-      openReports(db, { dir: blocked }).add('0123456789ab', 1, { kind: 'bug', text: 'x', image: Buffer.from('picture') }, null);
+      openReports(db, { dir: blocked }).add('0123456789ab', 1, { kind: 'bug', text: 'x', images: [Buffer.from('picture')] }, null);
       expect(db.prepare('select id, image_bytes from report').all()).toEqual([{ id: '0123456789ab', image_bytes: null }]);
       expect(said).toHaveBeenCalled();
     } finally {
@@ -296,8 +313,10 @@ describe('feedback', () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const db = openDb(':memory:');
     const reports = openReports(db, { dir });
-    const report = () => ({ kind: 'bug' as const, text: 'x', image: Buffer.from('picture') });
+    const report = () => ({ kind: 'bug' as const, text: 'x', images: [Buffer.from('picture')] });
     expect(imageFile('/data/reports', '0123456789ab')).toBe(join('/data/reports', '0123456789ab.jpg'));
+    expect(imageFile('/data/reports', '0123456789ab', 3)).toBe(join('/data/reports', '0123456789ab-4.jpg'));
+    for (const n of [-1, 4, 1.5]) expect(() => imageFile('/data/reports', '0123456789ab', n)).toThrow();
     for (const id of ['../../nertz', '0123456789ab/../x', '/etc/passwd', 'ABCDEF012345', '0123456789a', '']) {
       expect(() => reports.add(id, 1, report(), null)).toThrow();
     }
