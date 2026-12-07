@@ -964,8 +964,8 @@ the address is their page's (`/u/<handle>`, and it follows a handle changed ther
 signed in, is the home page with the pad turned to it. The address is the only thing that says the pad is turned to
 their page (`client/address.ts`); signing out of it, or deleting the account, goes back to `/`.
 
-Everyone signed in also has a page for others to see, at `/u/<handle>`: their name and the picture they put up (never Google's; their initial without one), their record, and under it the
-record of whoever is looking against them. Only someone signed in can see it (anyone else is shown the way in, which
+Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and the picture they put up (never Google's; their initial without one), their record, and under it the
+record of whoever is looking against them. Only someone signed in can see it (anyone else is shown the way in, on the pad, which
 comes back to it). At a table, someone signed in sees the names of the others signed in there as links to their pages,
 in the lobby and on the score sheet; each opens in a tab of its own, so the table stays where it is. A page made
 **Private** is its owner's alone: to anyone else it is not there (the same 404 as a handle that is nobody's), and their

@@ -356,6 +356,11 @@
     display: none;
   }
 
+  /* (Someone else's name is not a heading over the pad but whose page it is: it stays.) */
+  .home .theirs .you > h2 {
+    display: block;
+  }
+
   /* Your page there (and who you follow): the name and the fan a size down, holding only the room they need, and the
      pad as wide as the rest of the line lets it be, up to 29rem; wide enough, your record goes to two lines of five,
      each average over its best. The height pared to fit. (The way in, laid out as a page is, keeps the pad as it was.) */

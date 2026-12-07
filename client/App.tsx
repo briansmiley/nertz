@@ -149,7 +149,7 @@ export function App() {
   const room = net.room;
   const account = useAccount();
   const reach = reachOf(net);
-  /** Whose page the address is: yours is the home page's pad turned over; anyone else's, a page of its own. With no server to ask, no one's. */
+  /** Whose page the address is, the home page's pad turned over to it, yours or anyone else's. With no server to ask, no one's. */
   const addressed = useAddressed();
   const page = reach.server ? addressed : null;
   useSounds(room, net.status === 'online');
@@ -158,11 +158,11 @@ export function App() {
   // (A reload at a table sits straight back down: nothing of the home page meanwhile, unless it cannot.)
   if (!room && net.status === 'rejoining') return null;
   // (Whose it is, yours or not, is not known until the server says who is signed in.)
-  if (!room && page && page.handle !== signedInAs(account)?.handle) return account === 'unknown' ? null : <Someone handle={page.handle} />;
+  if (!room && page && account === 'unknown') return null;
   if (!room) {
     return (
       <>
-        <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} yours={page} reach={reach} />
+        <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} page={page} reach={reach} />
         <Corner />
       </>
     );
@@ -222,21 +222,6 @@ export function App() {
         )
       )}
     </>
-  );
-}
-
-/**
- * Someone's page (`/u/<handle>`), on a pad of its own: for you signed in, theirs; otherwise the way in, which comes back
- * here. Back is the home page.
- */
-function Someone({ handle }: { handle: string }) {
-  const account = useAccount();
-  const ways = waysIn(account);
-  const home = <Back onClick={() => goBack()} />;
-  return (
-    <main className="solo">
-      <Pad>{signedInAs(account) ? <Theirs handle={handle} head={home} /> : ways ? <SignIn ways={ways} head={home} /> : null}</Pad>
-    </main>
   );
 }
 
@@ -599,9 +584,12 @@ function Avatar({ image, name }: { image: string | null; name: string | null }) 
   return <i aria-hidden="true">{[...name][0]!.toUpperCase()}</i>;
 }
 
-/** The home page; `yours`, with the pad turned over to your page, or on it who you follow (the address is yours: `useAddressed`). */
+/**
+ * The home page; at a `page` (the address: `useAddressed`), with the pad turned over to it: your page, or on it who you
+ * follow; or someone else's, for you signed in, and otherwise the way in, which comes back to it.
+ */
 /** `cut`: the server cannot be reached for the table asked for (client/net.ts `unreachable`), which `error` says. */
-function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: boolean; cut: boolean; yours: Addressed | null; reach: Reach }) {
+function Home({ error, busy, cut, page, reach }: { error: string | null; busy: boolean; cut: boolean; page: Addressed | null; reach: Reach }) {
   const invited = reach.others ? roomInUrl() : '';
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
   const [name, setName] = useState(reach.server ? rememberedName : lastName);
@@ -623,16 +611,16 @@ function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: 
     enter(room, sitAs, !signedIn && reach.server);
   };
   /**
-   * The pad turned over to the way in. Signing in from it turns it to your page; signing out of your page turns it
-   * back to the form (client/account.ts), never through the way in.
+   * The pad turned over to the way in. Signing in from it turns it to your page (at someone's page, it stays there);
+   * signing out of your page turns it back to the form (client/account.ts), never through the way in.
    */
   const [wayIn, setWayIn] = useState(false);
   useEffect(() => {
-    if (signedIn && wayIn) (setWayIn(false), showPage(signedIn.handle));
+    if (signedIn && wayIn) (setWayIn(false), page || showPage(signedIn.handle));
   }, [signedIn, wayIn]);
-  /** The side of the pad up: the form, your page, who you follow, or the way in. */
-  const side = yours && signedIn ? (yours.following ? 'following' : 'page') : wayIn && ways ? 'in' : 'form';
-  /** The side the pad shows, which is `side` once it has turned over to it: on your page (or who you follow), the page is laid out for it. */
+  /** The side of the pad up: the form, your page, who you follow, someone else's page, or the way in. */
+  const side = page && signedIn ? (page.handle !== signedIn.handle ? 'theirs' : page.following ? 'following' : 'page') : (page || wayIn) && ways ? 'in' : 'form';
+  /** The side the pad shows, which is `side` once it has turned over to it: on a page (yours, who you follow, or someone else's), the page is laid out for it. */
   const [up, setUp] = useState<string | undefined>(side);
   /** Sign in: the ways in, on the pad; or straight to Google, where it is the only way. */
   const signInNow = () => (ways?.length === 1 && ways[0] === 'google' ? void signIn() : setWayIn(true));
@@ -669,7 +657,7 @@ function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: 
   };
 
   return (
-    <main className={`home${up === 'page' || up === 'following' ? ' ownpage' : ''}`}>
+    <main className={`home${up === 'page' || up === 'following' || up === 'theirs' ? ' ownpage' : ''}`}>
       <div className="hero">
         <Spread />
         <h1>Nertz!</h1>
@@ -680,8 +668,10 @@ function Home({ error, busy, cut, yours, reach }: { error: string | null; busy: 
           <FollowingList head={<Back onClick={() => goBack(signedIn.handle)} />} />
         ) : side === 'page' && signedIn ? (
           <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
+        ) : side === 'theirs' && page ? (
+          <Theirs handle={page.handle} head={<Back onClick={() => goBack()} />} />
         ) : side === 'in' && ways ? (
-          <SignIn ways={ways} head={<Back onClick={() => setWayIn(false)} />} />
+          <SignIn ways={ways} head={<Back onClick={() => (page ? goBack() : setWayIn(false))} />} />
         ) : (
           <form onSubmit={submit}>
             <h2>Pull up a chair</h2>
