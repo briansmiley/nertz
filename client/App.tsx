@@ -253,10 +253,18 @@ const PAD_HALF = 0.2;
 /** Held through the turn (from nothing it would swell the pad toward the viewer). */
 const PAD_PERSPECTIVE = [1400, 1400];
 
+/** Holds the pad at a size (px), clipping what does not fit it; with none, lets go: it sizes by what it holds. */
+const hold = (pad: HTMLElement, width?: number, height?: number): void => {
+  pad.style.width = width === undefined ? '' : `${width}px`;
+  pad.style.height = height === undefined ? '' : `${height}px`;
+  pad.style.overflow = width === undefined ? '' : 'clip';
+};
+
 /**
  * The score pad. Given a `side`, it is a slip with sides: a new side comes up by the pad turning over like a card,
  * showing what it had until it is edge-on and the new side from there, away from the side it was first shown on and
- * back the other way. Reduced motion (`calm`): the new side, without the turn.
+ * back the other way. As it comes down, it eases from the size of the side it turned away from to the new side's.
+ * Reduced motion (`calm`): the new side, without the turn.
  */
 function Pad({ children, wide, side, onUp, className }: { children: ReactNode; wide?: boolean; side?: string; onUp?: (side: string | undefined) => void; className?: string }) {
   const [scope, animate] = useAnimate<HTMLElement>();
@@ -268,6 +276,8 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
   const shown = useRef(children);
   if (up === side) shown.current = children;
   const turned = useRef(false);
+  /** The pad's size easing to the new side's, from the old side's that it was held at (inline) from edge-on. */
+  const resizing = useRef<ReturnType<typeof animate> | null>(null);
   useEffect(() => {
     const pad = scope.current;
     if (up === side) {
@@ -279,8 +289,24 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
       void animate(pad, { rotateY: 0, transformPerspective: PAD_PERSPECTIVE }, { duration: calm() ? 0 : PAD_HALF, ease: 'easeOut' }).then(() => {
         if (!off) pad.style.transform = '';
       });
+      // Held at a size, it eases to the new side's own, measured a frame on (the page laid out for the side by then),
+      // and lets go of it: the pad sizes by what it holds again, so what comes in later just grows it.
+      const frame = requestAnimationFrame(() => {
+        if (!pad.style.height) return;
+        resizing.current?.stop();
+        const from = [pad.offsetWidth, pad.offsetHeight] as const;
+        pad.style.width = pad.style.height = '';
+        const to = [pad.offsetWidth, pad.offsetHeight] as const;
+        hold(pad, ...from);
+        const resize = animate(pad, { width: [from[0], to[0]], height: [from[1], to[1]] }, { duration: calm() ? 0 : PAD_HALF, ease: 'easeOut' });
+        resizing.current = resize;
+        void resize.then(() => {
+          if (resizing.current === resize) (hold(pad), (resizing.current = null));
+        });
+      });
       return () => {
         off = true;
+        cancelAnimationFrame(frame);
       };
     }
     if (calm()) return setUp(side);
@@ -289,6 +315,10 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
     let off = false;
     void animate(pad, { rotateY: way, transformPerspective: PAD_PERSPECTIVE }, { duration: PAD_HALF, ease: 'easeIn' }).then(() => {
       if (off) return;
+      // Edge-on: held at the size it has, the side going's (or wherever its last ease had got to), for the new side.
+      resizing.current?.stop();
+      resizing.current = null;
+      hold(pad, pad.offsetWidth, pad.offsetHeight);
       void animate(pad, { rotateY: -way }, { duration: 0 });
       setUp(side);
     });
