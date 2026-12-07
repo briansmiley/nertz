@@ -61,6 +61,7 @@
   inset: 0;
   z-index: 48000; /* over the score sheet, the chat and your settings (it is opened from them), under the connection banner */
   overflow: hidden auto; /* (not sideways: the last pile's fan runs a few pixels past the edge on a phone) */
+  scrollbar-gutter: stable; /* (as the board eases between heights, a scrollbar coming or going would change how its cards wrap, under them) */
   overscroll-behavior: contain;
   background: inherit; /* the felt, as the body has it */
 }

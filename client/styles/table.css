@@ -150,22 +150,18 @@
 /* The tray: finished piles pushed off the side of the table. It slides out and back with its piles, on their clock
    (layout.ts SLIDE: Table.tsx moves it, not a transition here). It runs off the right edge (half of it is beyond the
    window), so only the near edge of each pile shows, every King peeking out from under the next.
-   A box let into the table: a walnut rail round a well of darker felt, a brass inlay along the rail's inner edge. What
+   A box let into the table (base.css: --walnut, --well, --rail, --brass). What
    it asks of you (wanted, open, hot, the nudge) is said by the brass and the light it throws in, not by a fill.
    The piles lie a few pixels of felt in from the rail (layout.ts trayPad, trayRail). */
 .tray {
-  --rail:
-    0 0 0 1px rgba(0, 0, 0, 0.5),
-    0 6px 16px rgba(0, 0, 0, 0.35),
-    inset 0 4px 14px rgba(0, 0, 0, 0.6);
   position: absolute;
   border: var(--rail-w) solid transparent;
   background:
-    radial-gradient(ellipse at 35% 40%, #1a4c55 0%, #10353d 70%, #0c2a31 100%) padding-box,
-    linear-gradient(160deg, #6a4527 0%, #4a2e19 40%, #2e1c0f 100%) border-box #0c2a31; /* (for forced colours, which drop the gradients: open, it still hides your hand) */
+    var(--well) padding-box,
+    var(--walnut) border-box #0c2a31; /* (for forced colours, which drop the gradients: open, it still hides your hand) */
   box-shadow:
     var(--rail),
-    inset 0 0 0 1px rgba(214, 168, 84, 0.28);
+    var(--brass);
   pointer-events: none;
   transition:
     opacity 0.4s,

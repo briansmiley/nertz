@@ -342,29 +342,38 @@
   opacity: 0.9;
 }
 
-/* The pile that is picked up, dealt out on a darker patch of the cloth, with a notch up to where it came from. */
+/* The pile that is picked up, dealt out on a board let into the cloth: the tray's walnut rail round it (base.css), and
+   a tab of the rail up to where it came from. Its cards lie in its top rows whatever its height, so that it can ease
+   from one height to another (BackShelf) without moving them. */
 .showroom .dealt {
+  --rail-w: 7px;
   position: relative;
   display: flex;
   flex-wrap: wrap;
+  align-content: start;
   gap: 14px 4px;
   margin-top: 4px;
-  padding: 16px 14px 14px;
+  padding: 9px 7px 7px;
+  border: var(--rail-w) solid transparent;
   border-radius: 14px;
-  background: rgba(6, 24, 29, 0.42);
-  box-shadow: inset 0 1px 0 rgba(241, 234, 216, 0.06);
+  background:
+    var(--well) padding-box,
+    var(--walnut) border-box;
+  box-shadow:
+    var(--rail),
+    var(--brass);
 }
 
 .showroom .dealt::before {
   content: '';
   position: absolute;
-  top: -9px;
+  top: calc(-9px - var(--rail-w));
   left: calc((var(--at) + 0.5) * (100% / var(--piles)));
   width: 18px;
   height: 18px;
   margin-left: -9px;
   border-radius: 3px 0 0 0;
-  background: rgba(6, 24, 29, 0.42);
+  background: #67432a;
   clip-path: polygon(0 0, 100% 0, 0 100%);
   transform: rotate(45deg);
 }
@@ -581,10 +590,11 @@
 @media (max-width: 720px) {
   /* On a phone the spread is four across, close together: the cards smaller than they are in your own hand there, their small renditions about the size of another player's. */
   .showroom .dealt {
+    --rail-w: 5px;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
     gap: 4px 0;
-    padding: 10px 4px 8px;
+    padding: 5px 0 3px;
   }
 
   .showroom .lay {
@@ -744,8 +754,9 @@
   }
 
   .showroom .dealt {
+    --rail-w: 5px;
     gap: 8px 0;
-    padding: 10px 8px 8px;
+    padding: 5px 3px 3px;
   }
 
   .showroom .lay {

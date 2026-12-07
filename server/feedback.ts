@@ -1,11 +1,11 @@
 // Bug reports and feature requests: POST /feedback, from the bug button in the corner (client/Feedback.tsx).
-// A report is kept, if there is a database (server/reports.ts): a row of `report`, the screenshot in it, written before
+// A report is kept, if there is a database (server/reports.ts): a row of `report`, its screenshots with it, written before
 // the sender is answered. From there it is passed on to whichever of these is set up:
-// - FEEDBACK_WEBHOOK: a Discord webhook URL. The report is posted to its channel, the screenshot attached. The post's
+// - FEEDBACK_WEBHOOK: a Discord webhook URL. The report is posted to its channel, the screenshots attached. The post's
 //   id is kept (on the report's row, and as a `**Discord:**` line on the issue): it is where BinaryBot opens a thread
 //   once a PR for it is ready (the auto-fanout, kept outside this repo).
 // - LINEAR_API_KEY and LINEAR_TEAM (a team's key, like NRZ): an issue is filed in that team, titled "[FEEDBACK] ...",
-//   labelled Bug or Feature and `auto` (each label made if the team has none of that name), the screenshot in its
+//   labelled Bug or Feature and `auto` (each label made if the team has none of that name), the screenshots in its
 //   description. `auto` is what puts it in the way of the auto-fanout (kept outside this repo), which implements it,
 //   and decides how many it takes on at once (of everyone's, and of one sender's, by the issue's `**Sender:**` line).
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
@@ -20,7 +20,7 @@ import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { Account } from '../shared/types';
-import { newReportId, type Reports } from './reports';
+import { MAX_IMAGES, newReportId, type Reports } from './reports';
 
 /**
  * Who sent a report, as the auto-fanout counts them: their account if they were signed in (whatever name they gave), else the
@@ -52,8 +52,8 @@ interface Team {
 const SNOWFLAKE = /^\d{1,20}$/;
 
 export const FEEDBACK_MAX_TEXT = 2000;
-/** The whole request: the text and one picture (the client scales it down first). */
-const MAX_BODY_BYTES = 3 << 20;
+/** The whole request: the text and its pictures (the client scales each down first), about 2 MB each. */
+const MAX_BODY_BYTES = 9 << 20;
 /** Per address: this many reports in this long. */
 const RATE_MAX = 10;
 const RATE_WINDOW_MS = 60_000;
@@ -66,8 +66,8 @@ export interface Report {
   room?: string;
   /** Where they were and on what: free text the client puts together (screen, window size, browser). */
   context?: string;
-  /** The screenshot: always a JPEG, which is what the bug button makes of any picture (client/Feedback.tsx). */
-  image?: Buffer;
+  /** The screenshots, one to `MAX_IMAGES` (none: left out): always JPEGs, which is what the bug button makes of any picture (client/Feedback.tsx). */
+  images?: Buffer[];
 }
 
 /** What `does` gives; or, if it throws, undefined, with why in the log. */
@@ -100,12 +100,20 @@ export function parseReport(raw: string): Report | null {
   // lines, which the auto-fanout reads as the server's.
   const text = short(typeof v.text === 'string' ? v.text.replace(BREAKS, '\n') : v.text, FEEDBACK_MAX_TEXT);
   if (!text || (v.kind !== 'bug' && v.kind !== 'idea')) return null;
-  const m = typeof v.image === 'string' ? IMAGE_RE.exec(v.image) : null;
-  if (v.image !== undefined && v.image !== null && !m) return null;
+  // A list of them; or, from a report kept by a browser before there could be more than one (client/outbox.ts), `image` alone.
+  if (v.images !== undefined && !Array.isArray(v.images)) return null;
+  const sent: unknown[] = [...(v.image === undefined || v.image === null ? [] : [v.image]), ...((v.images as unknown[] | undefined) ?? [])];
+  if (sent.length > MAX_IMAGES) return null;
+  const images: Buffer[] = [];
+  for (const image of sent) {
+    const m = typeof image === 'string' ? IMAGE_RE.exec(image) : null;
+    if (!m) return null;
+    images.push(Buffer.from(m[1]!, 'base64'));
+  }
   const name = line(v.name, 40);
   const room = line(v.room, 8);
   const context = line(v.context, 400);
-  return { kind: v.kind, text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(m ? { image: Buffer.from(m[1]!, 'base64') } : {}) };
+  return { kind: v.kind, text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}) };
 }
 
 export interface FeedbackOptions {
@@ -249,21 +257,22 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   /** Files the issue; answers with it: its number and address, for the other places to point at. */
   const toLinear = async (id: string, r: Report, heading: Promise<Heading>, account: string | null): Promise<Filed> => {
     const t = await findTeam();
-    // The screenshot goes up to Linear's own storage first; without it the issue is still filed.
-    let picture = '';
-    if (r.image) {
+    // Each screenshot goes up to Linear's own storage first, a line of the description each; without one the issue is still filed.
+    const pictures: string[] = [];
+    for (const [i, image] of (r.images ?? []).entries()) {
       try {
         const type = 'image/jpeg';
-        const up = await gql<{ fileUpload: { uploadFile: { uploadUrl: string; assetUrl: string; headers: { key: string; value: string }[] } } }>('mutation($type: String!, $name: String!, $size: Int!) { fileUpload(contentType: $type, filename: $name, size: $size) { uploadFile { uploadUrl assetUrl headers { key value } } } }', { type, name: `feedback-${id}.jpg`, size: r.image.length });
+        const up = await gql<{ fileUpload: { uploadFile: { uploadUrl: string; assetUrl: string; headers: { key: string; value: string }[] } } }>('mutation($type: String!, $name: String!, $size: Int!) { fileUpload(contentType: $type, filename: $name, size: $size) { uploadFile { uploadUrl assetUrl headers { key value } } } }', { type, name: `feedback-${id}${i ? `-${i + 1}` : ''}.jpg`, size: image.length });
         const f = up.fileUpload.uploadFile;
-        const put = await post(f.uploadUrl, { method: 'PUT', headers: { 'content-type': type, 'cache-control': 'public, max-age=31536000', ...Object.fromEntries(f.headers.map((h) => [h.key, h.value])) }, body: new Uint8Array(r.image) });
+        const put = await post(f.uploadUrl, { method: 'PUT', headers: { 'content-type': type, 'cache-control': 'public, max-age=31536000', ...Object.fromEntries(f.headers.map((h) => [h.key, h.value])) }, body: new Uint8Array(image) });
         if (!put.ok) throw new Error(`upload answered ${put.status}`);
-        picture = `\n\n![screenshot](${f.assetUrl})`;
+        pictures.push(`![screenshot](${f.assetUrl})`);
       } catch (e) {
         console.error('feedback', id, 'screenshot to Linear', e);
       }
     }
-    const { title, priority } = await heading; // (asked for while the team was looked up and the screenshot went up)
+    const picture = pictures.length ? `\n\n${pictures.join('\n')}` : '';
+    const { title, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
     const sender = senderKey(r, account);
     const about = [r.name && `**From:** ${r.name}`, r.room && `**Table:** ${r.room}`, r.context && `**Where:** ${r.context}`, `**Report:** ${id}`, `**Sender:** ${sender}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
@@ -281,9 +290,10 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     await gql('mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: issue.id, input: { description: `${issue.description}  \n**Discord:** ${post}` } });
   };
 
-  /** Posts the report to the webhook's channel; answers with the post's id. (`wait`: Discord then answers with the message it made, not a bare 204.) */
+  /** Posts the report to the webhook's channel, the first screenshot in its embed and any more beside it; answers with the post's id. (`wait`: Discord then answers with the message it made, not a bare 204.) */
   const toDiscord = async (id: string, r: Report, heading: Heading, issue?: Filed): Promise<string> => {
-    const file = r.image ? 'screenshot.jpg' : undefined;
+    const files = (r.images ?? []).map((_, i) => `screenshot${i ? `-${i + 1}` : ''}.jpg`);
+    const file = files[0];
     const payload = {
       allowed_mentions: { parse: [] }, // what a stranger typed never pings anyone
       embeds: [
@@ -300,7 +310,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     };
     const form = new FormData();
     form.append('payload_json', JSON.stringify(payload));
-    if (file) form.append('files[0]', new Blob([new Uint8Array(r.image!)], { type: 'image/jpeg' }), file);
+    for (const [i, name] of files.entries()) form.append(`files[${i}]`, new Blob([new Uint8Array(r.images![i]!)], { type: 'image/jpeg' }), name);
     const url = new URL(webhook!);
     url.searchParams.set('wait', 'true');
     const res = await post(url, { method: 'POST', body: form });
@@ -342,7 +352,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     for await (const chunk of req as AsyncIterable<Buffer>) {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        answer(413, 'That screenshot is too large.');
+        answer(413, 'The screenshots are too large.');
         return void req.destroy();
       }
       chunks.push(chunk);
@@ -361,7 +371,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     void deliver(id, report, account?.id ?? null)
       .then(({ heading, issue, post }) => {
         if (kept) attempt(id, 'noting what became of it', () => kept.passedOn(id, { heading, issue: issue?.url ?? null, post }));
-        else if (!issue && !post) console.error('feedback', id, 'delivered nowhere; the report was', JSON.stringify({ ...report, image: undefined }));
+        else if (!issue && !post) console.error('feedback', id, 'delivered nowhere; the report was', JSON.stringify({ ...report, images: undefined }));
       })
       .finally(() => options.onDelivered?.(id))
       .catch((e: unknown) => console.error('feedback', id, e));

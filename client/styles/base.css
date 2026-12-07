@@ -19,6 +19,15 @@
   --ui: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
   --num: 'Barlow Condensed', 'Arial Narrow', Arial, sans-serif;
   --display: 'Bowlby One', 'Arial Black', Impact, sans-serif;
+  /* A box let into the table (the finished-pile tray, the board backs are dealt out on): a walnut rail round a well of
+     darker felt; the shadows the rail casts and throws in; and a brass inlay along its inner edge. */
+  --walnut: linear-gradient(160deg, #6a4527 0%, #4a2e19 40%, #2e1c0f 100%);
+  --well: radial-gradient(ellipse at 35% 40%, #1a4c55 0%, #10353d 70%, #0c2a31 100%);
+  --rail:
+    0 0 0 1px rgba(0, 0, 0, 0.5),
+    0 6px 16px rgba(0, 0, 0, 0.35),
+    inset 0 4px 14px rgba(0, 0, 0, 0.6);
+  --brass: inset 0 0 0 1px rgba(214, 168, 84, 0.28);
 }
 
 * {

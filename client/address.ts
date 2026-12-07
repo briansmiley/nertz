@@ -1,6 +1,7 @@
-// The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours, on the home page's
-// pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
-// `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), anything else is no one's. Nothing here keeps a copy: it is read from `location` whenever it is wanted, and whoever
+// The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours or anyone's, on the home
+// page's pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
+// `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), anything else is no
+// one's. Nothing here keeps a copy: it is read from `location` whenever it is wanted, and whoever
 // wants it is told when it changes, by going to a page or back, or by the browser's own back.
 import { useSyncExternalStore } from 'react';
 import { handleOf } from '../shared/protocol';
@@ -53,9 +54,13 @@ function go(path: string): void {
   changed();
 }
 
-/** Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. */
+/**
+ * Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. Already there
+ * (pressed again while the pad turns to it), it stays, so one back still leaves it.
+ */
 export function showPage(handle: string, following = false): void {
-  go(pathOf({ handle, following }));
+  const path = pathOf({ handle, following });
+  if (location.pathname !== path) go(path);
 }
 
 /** Goes to the decks page, from here (unless already on it): the browser's back comes back. */
