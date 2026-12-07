@@ -276,37 +276,30 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
   const shown = useRef(children);
   if (up === side) shown.current = children;
   const turned = useRef(false);
-  /** The pad's size easing to the new side's, from the old side's that it was held at (inline) from edge-on. */
-  const resizing = useRef<ReturnType<typeof animate> | null>(null);
   useEffect(() => {
     const pad = scope.current;
     if (up === side) {
-      // Settled (or turned back before edge-on): down flat, from wherever the turn had got to. Flat, it drops its
-      // transform: the held perspective would leave the pad a containing block, trapping a fixed overlay (the delete
-      // confirm) inside it on phones.
+      // Settled (or turned back before edge-on): down flat, from wherever the turn had got to, a frame on (the page laid
+      // out for the side by then); and, held at a size since edge-on, easing from it to the side's own, as that is at
+      // each step (what comes in meanwhile, eased to as well). Flat, it drops its transform and the size: the held
+      // perspective would leave the pad a containing block, trapping a fixed overlay (the delete confirm) inside it on
+      // phones; and let go, the pad sizes by what it holds again, so what comes in later just grows it.
       if (!turned.current) return;
       let off = false;
-      void animate(pad, { rotateY: 0, transformPerspective: PAD_PERSPECTIVE }, { duration: calm() ? 0 : PAD_HALF, ease: 'easeOut' }).then(() => {
-        if (!off) pad.style.transform = '';
-      });
-      // Held at a size, it eases to the new side's own, measured a frame on (the page laid out for the side by then),
-      // and lets go of it: the pad sizes by what it holds again, so what comes in later just grows it.
+      let resize: ReturnType<typeof animate> | undefined;
       const frame = requestAnimationFrame(() => {
-        if (!pad.style.height) return;
-        resizing.current?.stop();
-        const from = [pad.offsetWidth, pad.offsetHeight] as const;
-        pad.style.width = pad.style.height = '';
-        const to = [pad.offsetWidth, pad.offsetHeight] as const;
-        hold(pad, ...from);
-        const resize = animate(pad, { width: [from[0], to[0]], height: [from[1], to[1]] }, { duration: calm() ? 0 : PAD_HALF, ease: 'easeOut' });
-        resizing.current = resize;
-        void resize.then(() => {
-          if (resizing.current === resize) (hold(pad), (resizing.current = null));
+        const ease = { duration: calm() ? 0 : PAD_HALF, ease: 'easeOut' } as const;
+        const from = pad.style.height ? ([pad.offsetWidth, pad.offsetHeight] as const) : null;
+        const down = animate(pad, { rotateY: 0, transformPerspective: PAD_PERSPECTIVE }, ease);
+        resize = from ? animate(0, 1, { ...ease, onUpdate: (t) => (hold(pad), hold(pad, from[0] + (pad.offsetWidth - from[0]) * t, from[1] + (pad.offsetHeight - from[1]) * t)) }) : undefined;
+        void Promise.all([down.finished, resize?.finished]).then(() => {
+          if (!off) (hold(pad), (pad.style.transform = ''));
         });
       });
       return () => {
         off = true;
         cancelAnimationFrame(frame);
+        resize?.stop();
       };
     }
     if (calm()) return setUp(side);
@@ -315,9 +308,7 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
     let off = false;
     void animate(pad, { rotateY: way, transformPerspective: PAD_PERSPECTIVE }, { duration: PAD_HALF, ease: 'easeIn' }).then(() => {
       if (off) return;
-      // Edge-on: held at the size it has, the side going's (or wherever its last ease had got to), for the new side.
-      resizing.current?.stop();
-      resizing.current = null;
+      // Edge-on: held at the size of the side going, for the new side to ease from.
       hold(pad, pad.offsetWidth, pad.offsetHeight);
       void animate(pad, { rotateY: -way }, { duration: 0 });
       setUp(side);
