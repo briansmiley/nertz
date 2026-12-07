@@ -1,5 +1,5 @@
-// The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours, on the home page's
-// pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
+// The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours or anyone's, on the home
+// page's pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
 // anything else is no one's. Nothing here keeps a copy: it is read from `location` whenever it is wanted, and whoever
 // wants it is told when it changes, by going to a page or back, or by the browser's own back.
 import { useSyncExternalStore } from 'react';
@@ -37,9 +37,14 @@ export function useAddressed(): Addressed | null {
 /** Marks an address gone to from here, so that coming back from it is the browser's own back. */
 const FROM_HERE = 'nertz.from-here';
 
-/** Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. */
+/**
+ * Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. Already there
+ * (pressed again while the pad turns to it), it stays, so one back still leaves it.
+ */
 export function showPage(handle: string, following = false): void {
-  history.pushState(FROM_HERE, '', pathOf({ handle, following }));
+  const path = pathOf({ handle, following });
+  if (location.pathname === path) return;
+  history.pushState(FROM_HERE, '', path);
   changed();
 }
 

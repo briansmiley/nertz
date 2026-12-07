@@ -15,7 +15,7 @@ async function load(): Promise<typeof import('./outbox')> {
   vi.resetModules();
   return import('./outbox');
 }
-const report = (text: string, image: string | null = null): Report => ({ kind: 'bug', text, context: 'offline · lobby', image });
+const report = (text: string, ...images: string[]): Report => ({ kind: 'bug', text, context: 'offline · lobby', images });
 /** Reports as they are kept: each with an id of its own. */
 const keep = (...reports: Report[]): void => void storage.set('nertz.outbox', JSON.stringify(reports.map((r, i) => ({ ...r, id: `r${i}` }))));
 /** What is kept, as it was reported (each has an id of its own besides). */
@@ -97,10 +97,10 @@ describe('feedback on its way', () => {
     expect(keptNow()).toEqual([report('one')]);
   });
 
-  it('a screenshot the browser has no room for is left off, and the words kept', async () => {
+  it('screenshots the browser has no room for are left off, and the words kept', async () => {
     const outbox = await load();
     answers = ['down'];
-    expect(await outbox.post(report('big', 'x'.repeat(6000)))).toEqual({ k: 'kept' });
+    expect(await outbox.post(report('big', 'x'.repeat(3000), 'x'.repeat(3000)))).toEqual({ k: 'kept' });
     expect(keptNow()).toEqual([report('big')]);
     expect(await outbox.post(report('y'.repeat(6000)))).toMatchObject({ k: 'error' });
   });
@@ -185,12 +185,22 @@ describe('feedback on its way', () => {
     expect(keptNow().map((r) => r.text)).toEqual(['ahead', 'behind']);
   });
 
-  it('one refused with a screenshot (too big a picture) goes once more without it, rather than losing the words', async () => {
-    storage.set('nertz.outbox', JSON.stringify([{ ...report('big', 'x'.repeat(100)), id: 'a' }, { ...report('next'), id: 'b' }]));
+  it('one refused with screenshots (too big a picture) goes once more without them, rather than losing the words', async () => {
+    storage.set('nertz.outbox', JSON.stringify([{ ...report('big', 'x'.repeat(100), 'y'.repeat(100)), id: 'a' }, { ...report('next'), id: 'b' }]));
     answers = [413, 200];
     const outbox = await load();
     await outbox.flush();
-    expect(sent).toEqual([report('big', 'x'.repeat(100)), report('big'), report('next')]);
+    expect(sent).toEqual([report('big', 'x'.repeat(100), 'y'.repeat(100)), report('big'), report('next')]);
+    expect(storage.has('nertz.outbox')).toBe(false);
+  });
+
+  it('one kept before there could be more than one screenshot is sent as it was kept, and refused, once more without it', async () => {
+    const { images: _, ...old } = report('old');
+    storage.set('nertz.outbox', JSON.stringify([{ ...old, image: 'x'.repeat(100), id: 'a' }]));
+    answers = [413, 200];
+    const outbox = await load();
+    await outbox.flush();
+    expect(sent).toEqual([{ ...old, image: 'x'.repeat(100) }, report('old')]);
     expect(storage.has('nertz.outbox')).toBe(false);
   });
 });

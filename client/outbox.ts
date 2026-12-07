@@ -12,10 +12,17 @@ export interface Report {
   name?: string;
   room?: string;
   context: string;
-  image: string | null;
+  /** Its screenshots, as JPEG data URLs: none to four. */
+  images: string[];
 }
-/** A report as it is kept: with an id of its own, which is how it is taken out again. */
-type Kept = Report & { id: string };
+/**
+ * A report as it is kept: with an id of its own, which is how it is taken out again. (One kept before there could be
+ * more than one screenshot has `image` in place of `images`: it is sent as it is, and the server reads either.)
+ */
+type Kept = (Report | (Omit<Report, 'images'> & { image: string | null })) & { id: string };
+/** `kept` without its screenshots, in the shape of now. */
+const bare = ({ image: _, ...kept }: Kept & { image?: unknown }): Kept => ({ ...kept, images: [] });
+const pictured = (kept: Kept): boolean => ('images' in kept ? kept.images.length > 0 : !!kept.image);
 
 /** What came of a report: sent; kept to send later; or not taken, and why. */
 export type Posted = { k: 'sent' } | { k: 'kept' } | { k: 'error'; message: string };
@@ -52,7 +59,7 @@ const send = ({ id: _, ...report }: Kept, patience: number): Promise<Answer> =>
 
 /**
  * What was kept is sent, the oldest first, until one does not get there (it and the rest wait for next time). One the
- * server refuses for good is tried once more without its screenshot (too big a picture must not cost the words), and
+ * server refuses for good is tried once more without its screenshots (too big a picture must not cost the words), and
  * then dropped.
  */
 const { kept, write, settle, again, flush } = queue<Kept>(KEY, AGAIN_MS, (all) => all[0], async (next) => {
@@ -61,13 +68,13 @@ const { kept, write, settle, again, flush } = queue<Kept>(KEY, AGAIN_MS, (all) =
     if (answer.again) again();
     return false;
   }
-  if (answer.k === 'refused' && next.image) settle(next.id, { ...next, image: null });
+  if (answer.k === 'refused' && pictured(next)) settle(next.id, bare(next));
   else settle(next.id);
   return true;
 });
 export { flush };
 
-/** Sends `report`; or, if it cannot be sent just now, keeps it for later (without its screenshot, if the browser has no room for that). */
+/** Sends `report`; or, if it cannot be sent just now, keeps it for later (without its screenshots, if the browser has no room for them). */
 export async function post(report: Report): Promise<Posted> {
   const mine: Kept = { ...report, id: newId() };
   const answer = await send(mine, PATIENCE_MS);
@@ -75,7 +82,7 @@ export async function post(report: Report): Promise<Posted> {
   if (answer.k === 'later') {
     const before = kept().slice(-(MOST - 1));
     if (answer.again) again();
-    if (write([...before, mine]) || write([...before, { ...mine, image: null }])) return { k: 'kept' };
+    if (write([...before, mine]) || write([...before, bare(mine)])) return { k: 'kept' };
   }
   return { k: 'error', message: answer.message ?? FAILED };
 }

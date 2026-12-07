@@ -1,8 +1,8 @@
 /* The bug button's slip (Feedback.tsx). */
 
-/* What kind, the words, then Send with the screenshot at its side. Plain paper: no red edge. (The space between Send
-   and the screenshot is the screenshot's own margin, not a column gap: once it is gone, folding away, Send is the
-   whole width.) */
+/* What kind, the words, then Send with the screenshot's box at its side; once there are screenshots, they are a row
+   under Send, the box after them while there is room. Plain paper: no red edge. (The space between Send and the box is
+   the box's own margin, not a column gap: once it is gone, folding away, Send is the whole width.) */
 .slip.feedback {
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 0;
@@ -18,8 +18,7 @@
   grid-column: 1;
 }
 
-.feedback .attach,
-.feedback .shot {
+.feedback > .attach {
   grid-column: 2;
   align-self: stretch;
   margin-left: 0.6rem;
@@ -116,10 +115,28 @@
   opacity: 0;
 }
 
-/* The attached screenshot, with a small bin on its corner to take it off again. */
+/* The attached screenshots, side by side in four places, each with a small bin on its corner to take it off again. */
+.feedback .shots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-top: 0.5rem; /* (the bins stand up off them: clear of Send's shadow) */
+}
+
+/* (A phone on its side has little height: with screenshots under Send, the words make room for them.) */
+@media (orientation: landscape) and (max-height: 499px) {
+  .feedback:not(.writing):has(.shots) textarea {
+    height: 4.3rem;
+  }
+}
+
+.feedback .shots > * {
+  width: auto;
+  aspect-ratio: 4 / 3;
+}
+
 .feedback .shot {
   position: relative;
-  width: 4.6rem;
 }
 
 .feedback .shot img {
@@ -209,7 +226,7 @@
 
 .writing .slip-head,
 .writing .attach,
-.writing .shot {
+.writing .shots {
   display: none;
 }
 
@@ -286,22 +303,24 @@
   }
 
   /* Bottom centre of the paper the keyboard leaves, between the pill and button iOS floats at its corners. Not
-     pressable (so the words keep the focus), and its bin is not needed here. The words stop short of it, so it never
-     covers the line being written. */
-  .feedback.writing:has(.shot) textarea {
-    padding-bottom: 4rem;
+     pressable (so the words keep the focus), and their bins are not needed here. The words stop short of them, so they
+     never cover the line being written. */
+  .feedback.writing:has(.shots) textarea {
+    padding-bottom: 3.6rem;
+  }
+
+  .writing .shots {
+    display: flex;
+    gap: 0.5rem;
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--under, 0px) + 0.8rem);
+    translate: -50% 0;
+    pointer-events: none;
   }
 
   .writing .shot {
-    display: block;
-    position: absolute;
-    left: 50%;
-    margin: 0;
-    bottom: calc(var(--under, 0px) + 0.8rem);
-    width: 4.6rem;
-    height: 3.4rem;
-    translate: -50% 0;
-    pointer-events: none;
+    width: 3.6rem;
   }
 
   .writing .shot .trash {

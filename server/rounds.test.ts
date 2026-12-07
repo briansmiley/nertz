@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deal, type Rng } from '../shared/engine';
 import { rig } from '../shared/testkit';
-import type { Account, GameState, Page, Stats, Usage } from '../shared/types';
+import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import { openRounds, USAGE_DAYS, type RoundRecord } from './rounds';
@@ -150,7 +150,7 @@ describe('rounds kept', () => {
     expect(db.prepare('select count(*) as n from round').get()).toEqual({ n: 1 });
   });
 
-  it('says how much the game is played: all told, day by day where the asker is, and the latest sittings and who was at them', () => {
+  it('says how much the game is played: all told, day by day where the asker is, and the sittings of those days and who was at them', () => {
     const rounds = openRounds(db);
     const now = Date.parse('2026-11-22T15:00:00Z'); // (10am in New York, 300 minutes behind)
     // A sitting this morning: two rounds, Ada throughout, a guest and a bot in the first, Bob come for the second.
@@ -158,7 +158,7 @@ describe('rounds kept', () => {
     rounds.keep(round([hand(0, 'ada', 3), { ...hand(1, 'bob', 5), player: 4 }], undefined, 2), now - 30 * 60_000);
     // Last night in New York (but already the 22nd by UTC): Bob and a guest.
     rounds.keep({ ...round([hand(0, 'bob', 1), hand(1, null, 7)]), game: 'g2', code: 'NITE' }, Date.parse('2026-11-22T03:00:00Z'));
-    // A month ago: on the totals, but on none of the days.
+    // A month ago: on the totals, but on none of the days, nor among the sittings.
     rounds.keep({ ...round([hand(0, 'ada', 9)]), game: 'g3', code: 'OLDE' }, now - 30 * 24 * 60 * 60_000);
 
     const usage = rounds.usage(300, undefined, now);
@@ -172,15 +172,74 @@ describe('rounds kept', () => {
     expect(usage.days.slice(0, -2).every((d) => d.games === 0 && d.rounds === 0)).toBe(true);
     // By UTC's days, last night's is this morning's.
     expect(rounds.usage(0, undefined, now).days.at(-1)).toMatchObject({ day: '2026-11-22', games: 2, rounds: 3 });
+    expect(usage.earlier).toBe(true);
     expect(usage.games).toEqual([
-      { at: now - 30 * 60_000, code: 'TEST', rounds: 2, ms: 120_000, players: [{ name: 'ada', as: 'account' }, { name: 'Guest', as: 'guest' }, { name: 'Bot', as: 'bot' }, { name: 'bob', as: 'account' }] },
-      { at: Date.parse('2026-11-22T03:00:00Z'), code: 'NITE', rounds: 1, ms: 60_000, players: [{ name: 'bob', as: 'account' }, { name: 'Guest', as: 'guest' }] },
-      { at: now - 30 * 24 * 60 * 60_000, code: 'OLDE', rounds: 1, ms: 60_000, players: [{ name: 'ada', as: 'account' }] },
+      { game: 'g1', at: now - 30 * 60_000, code: 'TEST', rounds: 2, ms: 120_000, players: [{ name: 'ada', as: 'account' }, { name: 'Guest', as: 'guest' }, { name: 'Bot', as: 'bot' }, { name: 'bob', as: 'account' }] },
+      { game: 'g2', at: Date.parse('2026-11-22T03:00:00Z'), code: 'NITE', rounds: 1, ms: 60_000, players: [{ name: 'bob', as: 'account' }, { name: 'Guest', as: 'guest' }] },
     ] satisfies Usage['games']);
     // An account gone leaves its hands as a guest's, and no name to list.
     rounds.forget('bob');
     expect(rounds.usage(300, undefined, now).total).toEqual({ games: 3, rounds: 4, players: 1, guests: 4, bots: 1 });
     expect(rounds.usage(300, undefined, now).games[1]!.players).toEqual([{ name: 'Guest', as: 'guest' }]);
+  });
+
+  it('pages back a window of days at a time: its days, and the sittings whose last round was in it', () => {
+    const rounds = openRounds(db);
+    const now = Date.parse('2026-11-22T15:00:00Z');
+    const DAY = 24 * 60 * 60_000;
+    rounds.keep({ ...round([hand(0, 'ada', 4)]), game: 'new', code: 'NEWS' }, now - DAY);
+    // Begun on the window before's last day, ended on this one's first: in this window, whole.
+    rounds.keep({ ...round([hand(0, 'ada', 4)]), game: 'edge', code: 'EDGE' }, Date.parse('2026-11-08T23:00:00Z'));
+    rounds.keep({ ...round([hand(0, 'ada', 2)], undefined, 2), game: 'edge', code: 'EDGE' }, Date.parse('2026-11-09T01:00:00Z'));
+    rounds.keep({ ...round([hand(0, 'bob', 3)]), game: 'old', code: 'OLDE' }, now - 20 * DAY);
+
+    const latest = rounds.usage(0, undefined, now, 0);
+    expect([latest.days[0]!.day, latest.days.at(-1)!.day, latest.earlier]).toEqual(['2026-11-09', '2026-11-22', true]);
+    expect(latest.games.map((g) => [g.code, g.rounds])).toEqual([['NEWS', 1], ['EDGE', 2]]);
+    expect(latest.days[0]).toMatchObject({ games: 1, rounds: 1 });
+    const before = rounds.usage(0, undefined, now, 1);
+    expect([before.days[0]!.day, before.days.at(-1)!.day, before.earlier]).toEqual(['2026-10-26', '2026-11-08', false]);
+    expect(before.games.map((g) => g.code)).toEqual(['OLDE']);
+    expect(before.days.at(-1)).toMatchObject({ games: 1, rounds: 1 });
+    expect(before.total).toEqual(latest.total);
+    // Further back than anything played: nothing in it, and nothing before it.
+    expect(rounds.usage(0, undefined, now, 2)).toMatchObject({ games: [], earlier: false });
+  });
+
+  it("gives a sitting's score sheet round by round, as at its table: each line's running total, rounds and Nertz calls, and the snipes", () => {
+    const rounds = openRounds(db);
+    rounds.keep(round([hand(0, 'ada', 5), hand(1, null, -4), hand(2, null, 1, 'slow')], { by: 'nertz', seat: 0, out: [0] }, 1, [{ by: 0, of: 1, card: 'H3' }, { by: 0, of: 1, card: 'S7' }, { by: 2, of: 0, card: 'D2' }]), 1000);
+    // Round 2: the guest gone, Bob come in their seat.
+    rounds.keep(round([hand(0, 'ada', 3), { ...hand(1, 'bob', 6), player: 9 }, hand(2, null, 2, 'slow')], { by: 'jam' }, 2), 2000);
+    rounds.keep({ ...round([hand(0, 'cy', 1)]), game: 'g2' }, 3000);
+
+    expect(rounds.sitting('g1')).toEqual([
+      {
+        round: 1,
+        ms: 60_000,
+        end: { by: 'nertz', seat: 0, out: [0] },
+        scores: [
+          { seat: 0, id: 1, name: 'ada', played: 5, nertzLeft: 0, delta: 5, total: 5, rounds: 1, calls: 1 },
+          { seat: 1, id: 2, name: 'Guest', played: 0, nertzLeft: 2, delta: -4, total: -4, rounds: 1, calls: 0 },
+          { seat: 2, id: 3, name: 'Bot', played: 1, nertzLeft: 0, delta: 1, total: 1, rounds: 1, calls: 0 },
+        ],
+        snipes: [
+          { by: 0, of: 1, n: 2 },
+          { by: 2, of: 0, n: 1 },
+        ],
+      },
+      {
+        round: 2,
+        ms: 60_000,
+        end: { by: 'jam' },
+        scores: [
+          { seat: 0, id: 1, name: 'ada', played: 3, nertzLeft: 0, delta: 3, total: 8, rounds: 2, calls: 1 },
+          { seat: 1, id: 9, name: 'bob', played: 6, nertzLeft: 0, delta: 6, total: 6, rounds: 1, calls: 0 },
+          { seat: 2, id: 3, name: 'Bot', played: 2, nertzLeft: 0, delta: 2, total: 3, rounds: 2, calls: 0 },
+        ],
+      },
+    ] satisfies RoundResult[]);
+    expect(rounds.sitting('none')).toEqual([]);
   });
 
   it('one kind of game at a time, by who held hands in each round: no bots; two people or more and bots; one person or none and bots', () => {
@@ -210,7 +269,7 @@ describe('rounds kept', () => {
       ['PALS', 1, ['ada', 'Guest']],
       ['HOME', 1, ['ada', 'bob']],
     ]);
-    expect(mixed.games).toEqual([{ at: now - 50 * 60_000, code: 'HOME', rounds: 1, ms: 60_000, players: [{ name: 'ada', as: 'account' }, { name: 'bob', as: 'account' }, { name: 'Bot', as: 'bot' }] }] satisfies Usage['games']);
+    expect(mixed.games).toEqual([{ game: 'HOME', at: now - 50 * 60_000, code: 'HOME', rounds: 1, ms: 60_000, players: [{ name: 'ada', as: 'account' }, { name: 'bob', as: 'account' }, { name: 'Bot', as: 'bot' }] }] satisfies Usage['games']);
     expect(bots.games.map((g) => g.code)).toEqual(['BOTS', 'GEST', 'SOLO']);
   });
 
@@ -673,7 +732,20 @@ describe('over the wire', () => {
       expect(await (await bob.ask('/profile')).json()).not.toHaveProperty('admin');
       const usage = (await (await ada.ask('/usage?tz=300')).json()) as Usage;
       expect(usage.total).toEqual({ games: 0, rounds: 0, players: 0, guests: 0, bots: 0 });
-      expect([usage.days.length, usage.games]).toEqual([USAGE_DAYS, []]);
+      expect([usage.days.length, usage.games, usage.earlier]).toEqual([USAGE_DAYS, [], false]);
+      expect((await ada.ask('/usage?back=3')).status).toBe(200);
+      expect((await ada.ask('/usage?back=-1')).status).toBe(400);
+      // A sitting's score sheet: none kept by that id, so not there; to anyone but an admin, not there either.
+      expect((await ada.ask('/usage/g1')).status).toBe(404);
+      expect((await bob.ask('/usage/g1')).status).toBe(404);
+      expect((await guest.ask('/usage/g1')).status).toBe(401);
+      // One played offline is kept under its account's (`account/game`): its id, escaped, opens its sheet all the same.
+      const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+      const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [{ ...hand(0, me, 5), name: 'Ada' }, hand(1, null, 2, 'slow')], snipes: [] };
+      expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: me, at: Date.now() - 60_000, round: played })).status).toBe(200);
+      const [kept] = ((await (await ada.ask('/usage')).json()) as Usage).games;
+      expect(kept!.game).toBe(`${me}/sitting`);
+      expect(((await (await ada.ask(`/usage/${encodeURIComponent(kept!.game)}`)).json()) as RoundResult[]).map((r) => r.scores.map((s) => s.delta))).toEqual([[5, 2]]);
       expect((await ada.ask('/usage')).status).toBe(200);
       expect((await ada.ask('/usage?tz=300&among=mixed')).status).toBe(200);
       expect((await ada.ask('/usage?among=people')).status).toBe(400);
