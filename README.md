@@ -69,7 +69,7 @@ Controls:
 | Take the card on your waste while a group is being dealt onto it | call the draw off: the group goes back on the stock, and the card is in your hand |
 | **I'm stuck** | vote to reshuffle (see rules) |
 | **NERTZ!** (appears in your nertz pile's place once it is empty) | end the round |
-| The menu (☰) bottom left | **Mute**; during a round what can be done to the table: **Pause** (or P; then **Resume game**: anyone in the round, or whoever deals), **End round** (the vote, with its tally), **Stand up** (from Start, for now; before it, to watch: see table management), **Restart round** (whoever deals: the round is dealt over from the start, nothing of it scored) and **Leave table**, the last two asking again before they do it; **Settings** (volume, and under it your cards, other players' cards and voice chat each on their own; reduce motion); and **Feedback** (a bug or an idea: a few words and, if you like, a screenshot, picked with the picture beside Send or dropped or pasted onto the slip; Tab from the words goes to Send) |
+| The menu (☰) bottom left | **Mute**; during a round what can be done to the table: **Pause** (or P; then **Resume game**: anyone in the round, or whoever deals), **End round** (the vote, with its tally), **Stand up** (from Start, for now; before it, to watch: see table management), **Restart round** (whoever deals: the round is dealt over from the start, nothing of it scored) and **Leave table**, the last two asking again before they do it; **Settings** (volume, and under it your cards, other players' cards and voice chat each on their own; reduce motion); and **Feedback** (a bug or an idea: a few words and, if you like, up to four screenshots, picked with the picture beside Send (then under it, after those there are) or dropped or pasted onto the slip; Tab from the words goes to Send) |
 | Press M (or the key you set under Hotkeys in the settings) | mute or unmute. While the sound is off a small amber speaker sits at the end of the chat bar, top left: press it to turn the sound back on |
 
 There is no auto-play and no "throw it at the middle": a card lands only where it is released, and only if it fits there.
@@ -1090,8 +1090,8 @@ agent is given with that part left out: the browser and its version, but not whi
 
 A report is **kept** first, where there is a database (see [What is kept](#what-is-kept); `server/reports.ts`): a row of
 the `report` table, written before the sender is answered, with the report as it came and the account of whoever sent
-it if they were signed in. The screenshot is a file beside the database, `reports/<id>.jpg` under
-`DATA_DIR`: its name is made by the server from the report's id, never from anything sent, and
+it if they were signed in. Each screenshot is a file beside the database, `reports/<id>.jpg` (then `<id>-2.jpg` and on) under
+`DATA_DIR`: its name is made by the server from the report's id and its place, never from anything sent, and
 nothing serves these files (read them with `fly ssh sftp get`). The screenshots kept may come to 200 MB in all: past
 that a report is kept without its picture, which is still passed on (anyone at all can send one, and the accounts live
 on the same volume). Once it has been passed on, the row also says what it was titled, the address of the issue
@@ -1101,13 +1101,13 @@ filed for it and the id of its Discord post (`post`). So a report that reaches n
 From there it is passed on wherever the server was told, to both if both are set:
 
 - `FEEDBACK_WEBHOOK`: a Discord webhook URL (channel settings, Integrations, Webhooks: no bot needed). The report is
-  posted there with the screenshot attached, and Discord is asked for the message it made (`?wait=true`): its id is
+  posted there with the screenshots attached, and Discord is asked for the message it made (`?wait=true`): its id is
   kept, on the report's row and as a `**Discord:**` line at the foot of the issue (added once the post is made, since
   the post links the issue). On Fly: `fly secrets set FEEDBACK_WEBHOOK=...`.
 
 - `LINEAR_API_KEY` and `LINEAR_TEAM`: a Linear personal API key and the key of a team (the letters before an issue's
   number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `auto` (each
-  label made if the team has none of that name), with the screenshot in its description. `auto` hands it to the
+  label made if the team has none of that name), with the screenshots in its description. `auto` hands it to the
   [auto-fanout](#auto-fanout), which decides how many it takes on at once, of everyone's and of one sender's. A
   sender is their account if they were signed in, else the name they gave (in any case), else nobody, all of whom count
   as one; the issue says who, hashed, on a `**Sender:**` line.
