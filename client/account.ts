@@ -365,16 +365,17 @@ export function useFollowing(): Followed[] | null {
 /**
  * How much the game is played, for an admin (`GET /usage`), its days as dates here, the window of them `back`
  * windows before the latest, over the rounds `among` says: asked for each time something that shows it comes up, or
- * changes which. Undefined until it is known; null for no good answer.
+ * changes which (what was last heard staying up meanwhile, with the window it is of). Undefined until it is known;
+ * null for no good answer.
  */
-export function useUsage(among: Among, back: number): Usage | null | undefined {
-  const [usage, setUsage] = useState<Usage | null>();
+export function useUsage(among: Among, back: number): (Usage & { back: number }) | null | undefined {
+  const [usage, setUsage] = useState<(Usage & { back: number }) | null>();
   useEffect(() => {
     let stale = false;
     fetch(`/usage?tz=${new Date().getTimezoneOffset()}&among=${among}&back=${back}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => (res.ok ? ((await res.json()) as Usage) : null))
       .catch(() => null)
-      .then((u) => stale || setUsage(u && Array.isArray(u.days) && Array.isArray(u.games) && u.total ? u : null));
+      .then((u) => stale || setUsage(u && Array.isArray(u.days) && Array.isArray(u.games) && u.total ? { ...u, back } : null));
     return () => void (stale = true);
   }, [among, back]);
   return usage;

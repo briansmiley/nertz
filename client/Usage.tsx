@@ -43,7 +43,7 @@ export function UsageSlip({ back }: { back: () => void }) {
         <h3>Played</h3>
         <Which among={among} choose={choose} />
       </header>
-      {usage === null ? <p className="none">—</p> : usage && <Figures usage={usage} windows={windows} page={page} open={setOpen} />}
+      {usage === null ? <p className="none">—</p> : usage && <Figures usage={usage} page={page} open={setOpen} />}
     </section>
   );
 }
@@ -72,7 +72,9 @@ function Sitting({ game, back }: { game: Game; back: () => void }) {
   );
 }
 
-function Figures({ usage, windows, page, open }: { usage: Usage; windows: number; page: (windows: number) => void; open: (game: Game) => void }) {
+function Figures({ usage, page, open }: { usage: Usage & { back: number }; page: (windows: number) => void; open: (game: Game) => void }) {
+  /** How many windows before the latest these days are: a step goes from them, so pressing again before the next window has come is no further step. */
+  const windows = usage.back;
   const most = Math.max(1, ...usage.days.map((d) => d.games));
   const first = new Date(`${usage.days[0]!.day}T12:00`);
   const last = new Date(`${usage.days.at(-1)!.day}T12:00`);

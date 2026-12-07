@@ -122,16 +122,23 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const json = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     if (req.method !== 'GET') return json(405, null);
-    const asked = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const asked = url.searchParams;
     const tz = Number(asked.get('tz') ?? 0);
     const back = Number(asked.get('back') ?? 0);
     const among = AMONG.find((a) => a === (asked.get('among') ?? 'all'));
     const me = await accounts.who(req.headers);
     if (!me) return json(401, null);
     if (!me.admin) return json(404, null);
-    const game = new URL(req.url ?? '/', 'http://localhost').pathname.slice(USAGE_PATH.length + 1);
+    const game = url.pathname.slice(USAGE_PATH.length + 1);
     if (game) {
-      const sheet = /^[\w-]{1,64}$/.test(game) ? rounds.sitting(game) : [];
+      // (Its id as the browser escaped it: one played offline is under its account's, `account/game`, `offlineRound`.)
+      let sheet: ReturnType<Rounds['sitting']> = [];
+      try {
+        sheet = rounds.sitting(decodeURIComponent(game));
+      } catch {
+        // not an id escaped: no sitting's
+      }
       return sheet.length ? json(200, sheet) : json(404, null);
     }
     if (!Number.isInteger(tz) || Math.abs(tz) > 14 * 60 || !among || !whole(back, 0, MOST_ROUNDS)) return json(400, null);

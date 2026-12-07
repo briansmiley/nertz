@@ -739,6 +739,14 @@ describe('over the wire', () => {
       expect((await ada.ask('/usage/g1')).status).toBe(404);
       expect((await bob.ask('/usage/g1')).status).toBe(404);
       expect((await guest.ask('/usage/g1')).status).toBe(401);
+      // One played offline is kept under its account's (`account/game`): its id, escaped, opens its sheet all the same.
+      const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+      const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [{ ...hand(0, me, 5), name: 'Ada' }, hand(1, null, 2, 'slow')], snipes: [] };
+      expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: me, at: Date.now() - 60_000, round: played })).status).toBe(200);
+      const [kept] = ((await (await ada.ask('/usage')).json()) as Usage).games;
+      expect(kept!.game).toBe(`${me}/sitting`);
+      expect(((await (await ada.ask(`/usage/${encodeURIComponent(kept!.game)}`)).json()) as RoundResult[]).map((r) => r.scores.map((s) => s.delta))).toEqual([[5, 2]]);
+      expect((await ada.ask('/usage/%E0%A4%A')).status).toBe(404);
       expect((await ada.ask('/usage')).status).toBe(200);
       expect((await ada.ask('/usage?tz=300&among=mixed')).status).toBe(200);
       expect((await ada.ask('/usage?among=people')).status).toBe(400);
