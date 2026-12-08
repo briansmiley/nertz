@@ -527,7 +527,7 @@ describe('feedback', () => {
 
   /** Linear and Discord, each up or down as a test says, and what each was asked. */
   const services = () => {
-    const up = { linear: false, discord: false, noting: true };
+    const up = { linear: false, discord: false, noting: true, cleared: false };
     const calls: { url: string; query?: string; variables?: Record<string, unknown>; body?: unknown }[] = [];
     let description = '';
     const fetch = (async (url: unknown, init?: RequestInit) => {
@@ -543,7 +543,7 @@ describe('feedback', () => {
       calls.push({ url: u, query: q, variables });
       if (q.includes('issueUpdate') && !up.noting) return Response.json({ errors: [{ message: 'not now' }] });
       if (q.includes('issueCreate') || q.includes('issueUpdate')) description = variables.input!.description!;
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.jpg', headers: [] } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('{ issue(id') ? { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9', description } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.jpg', headers: [] } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('{ issue(id') ? { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9', description: up.cleared ? null : description } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return Response.json({ data });
     }) as typeof globalThis.fetch;
     const asked = (what: string) => calls.filter((c) => c.query?.includes(what));
@@ -593,6 +593,38 @@ describe('feedback', () => {
       await new Promise((r) => setTimeout(r, 30));
       expect(delivered).toBe(3);
     } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('an issue whose description was cleared in Linear: the post line is put on it, and the server does not fall over', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const { up, fetch: fake, asked } = services();
+    const start = async () => {
+      await server?.close();
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    try {
+      // Filed and posted, but the post not noted on the issue.
+      Object.assign(up, { linear: true, discord: true, noting: false });
+      await start();
+      expect((await fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', issue_id: 'issue9', post: '1500000000000000003' }]);
+
+      // Then someone clears the issue's description: Linear gives it back as null.
+      Object.assign(up, { noting: true, cleared: true });
+      await start();
+      await settled(2);
+      expect(asked('issueUpdate').at(-1)!.variables).toEqual({ id: 'issue9', input: { description: '  \n**Discord:** 1500000000000000003' } });
+      expect(kept()).toMatchObject([{ status: 'passed on' }]);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
       said.mockRestore();
     }
   });

@@ -353,8 +353,11 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     await gql('mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: issue.id, input: { description: `${issue.description}  \n**Discord:** ${post}` } });
   };
 
-  /** An issue filed for a report before, as Linear has it now. */
-  const reopen = async (issueId: string): Promise<Filed> => (await gql<{ issue: Filed }>('query($id: String!) { issue(id: $id) { id identifier url description } }', { id: issueId })).issue;
+  /** An issue filed for a report before, as Linear has it now. (Its description is null once someone clears it: then it is empty.) */
+  const reopen = async (issueId: string): Promise<Filed> => {
+    const { issue } = await gql<{ issue: Omit<Filed, 'description'> & { description: string | null } }>('query($id: String!) { issue(id: $id) { id identifier url description } }', { id: issueId });
+    return { ...issue, description: issue.description ?? '' };
+  };
 
   /** Posts the report to the webhook's channel, the first screenshot in its embed and any more beside it; answers with the post's id. (`wait`: Discord then answers with the message it made, not a bare 204.) */
   const toDiscord = async (id: string, r: Report, heading: Heading, issue?: Filed): Promise<string> => {
@@ -451,9 +454,11 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     }
   };
   /** What a server before this one kept and did not pass on is passed on now; and from then on, what could not be just now is tried again every while. */
-  const sweeper = reports ? setInterval(() => void passOn(), SWEEP_MS) : undefined;
+  /** Passing on, started and not waited for: whatever goes wrong in it is logged, never left to end the server. */
+  const startPassingOn = (): void => void passOn().catch(logged('waiting', 'passing on'));
+  const sweeper = reports ? setInterval(startPassingOn, SWEEP_MS) : undefined;
   sweeper?.unref();
-  void passOn();
+  startPassingOn();
 
   /** Reports being read just now. */
   let reading = 0;
@@ -498,7 +503,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     } finally {
       reading--;
     }
-    if (kept) return (answer(200), void passOn());
+    if (kept) return (answer(200), startPassingOn());
     if (!webhook && !linear) return answer(500, 'That report could not be kept. Try again in a moment.');
     // (Not kept, so passed on from here, now or never: counted against the hour as it starts.)
     if (spent()) return answer(503, 'Too many reports just now. Try again later.');
