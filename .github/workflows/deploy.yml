@@ -47,13 +47,22 @@ jobs:
         run: |
           # The shape this build keeps tables in, and the live server's. The same: deploy at once. Not, or not said (a
           # server from before /healthz said it): asked every 30 seconds for up to 90 minutes until no game is on (a table
-          # someone is at that has dealt; a lobby doesn't count).
+          # someone is at that has dealt; a lobby doesn't count). Not reachable, three times running: no game to protect.
+          health() {
+            for t in 1 2 3; do
+              if b=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz"); then printf '%s' "$b"; return 0; fi
+              sleep 5
+            done
+            return 1
+          }
           new=$(grep -oP '^export const KEPT = \K[0-9]+' server/room.ts)
-          live=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz" | jq -r '.kept // "none"' || echo unknown)
+          if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying at once."; exit 0; fi
+          live=$(jq -r '.kept // "none"' <<<"$body" || echo unknown)
           if [ -n "$new" ] && [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new): deploying at once."; exit 0; fi
           echo "KEPT goes from $live to $new: the open tables would not come back. Waiting for no game on."
           for i in $(seq 1 180); do
-            n=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz" | jq -r '.games // .connections' || echo unknown)
+            if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying."; exit 0; fi
+            n=$(jq -r '.games // .connections' <<<"$body" || echo unknown)
             if [ "$n" = "0" ]; then echo "No game on: deploying."; exit 0; fi
             echo "$n game(s) on; waiting."
             sleep 30

@@ -222,9 +222,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         // `games`: tables someone is at that have dealt (in a round or between rounds). `kept`: the shape this server keeps
         // its tables in (`KEPT`). A deploy to main whose `KEPT` is not this one waits for no game on
-        // (.github/workflows/deploy.yml).
+        // (.github/workflows/deploy.yml). `testing`: whether the aids for trying things out are on (never on production).
         const games = [...rooms.values()].filter((room) => room.connected > 0 && room.phase !== 'lobby').length;
-        res.end(JSON.stringify({ ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT }));
+        res.end(JSON.stringify({ ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT, testing: testing() }));
       } else if (path === '/tables') {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
