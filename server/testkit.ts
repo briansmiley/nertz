@@ -7,9 +7,9 @@ import { expect, vi } from 'vitest';
 import WebSocket from 'ws';
 import type { ChatLine } from '../shared/chat';
 import { yetToHear } from '../shared/engine';
-import { DEAL_MS, parseClientMsg, START_MS, type ServerMsg } from '../shared/protocol';
+import { DEAL_MS, parseClientMsg, START_MS, withRounds, type ServerMsg } from '../shared/protocol';
 import { seeded, wire } from '../shared/testkit';
-import type { GameState, RoomView } from '../shared/types';
+import type { GameState, RoomView, RoundResult } from '../shared/types';
 import { AUTH_PATH } from '../shared/paths';
 import { type AccountsOptions } from './accounts';
 import { Room, type Conn, type RoomOptions, type SignedAs } from './room';
@@ -43,6 +43,10 @@ export class FakeConn implements Conn {
   /** The room as the latest snapshot shows it. */
   get room(): RoomView {
     return this.last.room;
+  }
+  /** The sitting's rounds as a window has them: gathered from every snapshot this connection was sent (`withRounds`). */
+  get rounds(): RoundResult[] {
+    return this.states.reduce<RoundResult[]>((had, s) => withRounds(had, s.room.rounds), []);
   }
   /** Every chat line received, in order, history included. */
   get lines(): ChatLine[] {

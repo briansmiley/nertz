@@ -10,7 +10,7 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpBusy, setUpDeal, setUpFinished, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, type Backs, type ClientMsg, type DragAt, type Look, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
@@ -108,6 +108,8 @@ interface Player {
   ack: number;
   /** Owes this player a snapshot at the next flush. */
   dirty: boolean;
+  /** How many of the sitting's rounds the current connection has been sent: a snapshot has the rest (`RoomView.rounds`). */
+  told: number;
   /** How many rounds their score is the sum of: those they played (rule 3, `settle`). */
   rounds?: number;
   /** How many of those rounds they ended by calling Nertz. */
@@ -154,8 +156,6 @@ const gone = (p: Player): boolean => p.out === 'left' || p.out === 'kicked';
 const at = (p: Player): number => (taking(p) ? p.seat : -1);
 /** `p` as a line of the chat names them. */
 const named = (p: Player): Named => ({ who: p.id, name: p.name });
-/** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
-const withoutLooks = (r: RoundResult): RoundResult => ({ ...r, scores: r.scores.map(({ look: _, ...l }) => l) });
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
@@ -208,7 +208,7 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
 };
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
-interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'drags' | 'bot'> {
+interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'told' | 'drags' | 'bot'> {
   bot?: BotLevel;
 }
 
@@ -390,7 +390,7 @@ export class Room {
     const fresh = !player;
     if (!player) {
       if (!this.room()) return 'That room is full.';
-      player = { id: this.ids++, token, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: null, ack: -1, dirty: false };
+      player = { id: this.ids++, token, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: null, ack: -1, dirty: false, told: 0 };
       this.players.push(player);
     } else if (player.conn) {
       // A second socket as them (another tab or device, or a reconnect racing the old socket's close): newest wins.
@@ -411,7 +411,7 @@ export class Room {
     player.token = token; // this window is them now: its reconnects find them
     // (Come back signed in as someone already seated at the table, in another window, they are nobody here: one hand to an account.)
     const as = seated(player) && this.seatedAs(account, player) ? null : account;
-    Object.assign(player, { name, account: as, conn, ack: -1 });
+    Object.assign(player, { name, account: as, conn, ack: -1, told: 0 });
     this.conns.set(conn, player);
     this.social.joined(player, this.players);
     if (fresh && (sit || (!this.roundOn && this.seatFor(player) !== null))) player.queued = ++this.queue;
@@ -606,7 +606,7 @@ export class Room {
       aside: this.aside,
       startTold: this.startTold,
       social: this.social.kept(),
-      players: this.players.map(({ conn, ack, dirty, drags, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level } : {}) })),
+      players: this.players.map(({ conn, ack, dirty, told, drags, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level } : {}) })),
       host: this.host?.id ?? null,
       played: this.played === null ? null : this.playedMs(),
     };
@@ -651,7 +651,7 @@ export class Room {
     room.ids = kept.ids;
     room.state = kept.state;
     room.aside = kept.aside;
-    room.players = kept.players.map(({ bot, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, ...(bot ? { bot: { level: bot, memory: freshMemory(), timer: null, pending: null } } : {}) }));
+    room.players = kept.players.map(({ bot, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: { level: bot, memory: freshMemory(), timer: null, pending: null } } : {}) }));
     room.host = room.players.find((p) => p.id === kept.host) ?? null;
     room.startTold = kept.startTold;
     room.played = kept.played;
@@ -667,7 +667,11 @@ export class Room {
     for (const p of this.players) {
       if (!p.dirty) continue;
       p.dirty = false;
-      guard(`table ${this.code}`, () => p.conn?.send({ t: 'state', rev: this.rev, ack: p.ack, room: this.view(p) })); // (one snapshot that fails costs nobody else theirs)
+      // (One snapshot that fails costs nobody else theirs, and leaves its rounds still to send.)
+      guard(`table ${this.code}`, () => {
+        p.conn?.send({ t: 'state', rev: this.rev, ack: p.ack, room: this.view(p) });
+        p.told = this.rounds.length;
+      });
     }
   }
 
@@ -973,7 +977,7 @@ export class Room {
     const snipes = [...pairs.values()].sort((a, b) => b.n - a.n || a.by - b.by || a.of - b.of);
     this.stopClock();
     const ms = this.played ?? 0;
-    this.rounds = [...this.rounds.map(withoutLooks), { round: this.round, ms, end: status.end, scores, ...(snipes.length ? { snipes } : {}) }];
+    this.rounds = withRounds(this.rounds, [{ round: this.round, ms, end: status.end, scores, ...(snipes.length ? { snipes } : {}) }]);
     this.phase = 'results';
     this.pausedBy = null;
     this.stopBots();
@@ -1368,7 +1372,7 @@ export class Room {
     const name = as && free(as) ? as : (BOT_NAMES.find(free) ?? 'Bot');
     // The token contains a character no client token may: nobody can join into a bot's seat. A bot has a deck like anyone: the plain one.
     const id = this.ids++;
-    const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, bot: { level, memory: freshMemory(), timer: null, pending: null } };
+    const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, told: 0, bot: { level, memory: freshMemory(), timer: null, pending: null } };
     this.players.push(bot);
     if (backs) this.dress(bot, { ...bot.look, backs });
     this.sitDown(bot, seat);
@@ -1659,7 +1663,7 @@ export class Room {
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
-      rounds: this.phase === 'results' ? this.rounds : this.rounds.slice(-1),
+      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))), // (what this connection has not had, and always the latest)
       testing: this.testing(),
     };
   }

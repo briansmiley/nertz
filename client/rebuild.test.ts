@@ -154,6 +154,26 @@ describe('a table rebuilt from a snapshot', () => {
     room.close();
   });
 
+  it('a line lost in a later round: every round before it is on the table that comes back (SMI-464)', () => {
+    const t = table();
+    for (let seq = 0; seq < 2; seq++) {
+      startRound(t.room, t.ada);
+      t.room.handle(t.ada, { t: 'intent', seq, intent: { k: 'end', on: true } });
+      t.room.flush();
+    }
+    startRound(t.room, t.ada);
+    vi.advanceTimersByTime(5000);
+    const sent = t.view();
+    expect(sent.rounds.map((r) => r.round)).toEqual([2]); // (in play a snapshot has the latest alone: the window has kept the rest)
+    const was = { ...sent, rounds: t.ada.rounds };
+    t.room.close();
+    const { room, view } = back(was);
+    expect(view).toMatchObject({ phase: 'playing', round: 3 });
+    expect(view.rounds).toEqual(was.rounds);
+    expect(view.rounds.map((r) => r.round)).toEqual([1, 2]);
+    room.close();
+  });
+
   it('what a snapshot does not say is made up plainly: no chat, nobody signed in, no snipes, no hand put aside', () => {
     const t = table();
     startRound(t.room, t.ada);

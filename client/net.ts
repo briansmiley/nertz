@@ -21,7 +21,7 @@ import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, 
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
 import { perfMessage, perfOn, perfStatus } from './perf';
@@ -39,6 +39,7 @@ export interface Pending {
 export interface Sync {
   /** Highest snapshot rev seen on this connection. */
   rev: number;
+  /** The latest snapshot, with every round this connection has been sent (`RoomView.rounds`: a snapshot has only the new ones). */
   server: RoomView | null;
   /** Sent, not yet acknowledged; ascending seq. */
   pending: readonly Pending[];
@@ -59,7 +60,8 @@ export function onSnapshot(sync: Sync, msg: { rev: number; ack: number; room: Ro
   if (msg.rev < sync.rev) return sync;
   const lead = msg.room.clock?.running ? msg.room.clock.ms - heardAt : null;
   const had = sync.server?.round === msg.room.round ? sync.lead : null;
-  return { ...sync, rev: msg.rev, server: msg.room, pending: sync.pending.filter((p) => p.seq > msg.ack), lead: lead !== null && had !== null ? Math.max(lead, had) : lead };
+  const room = { ...msg.room, rounds: withRounds(sync.server?.rounds ?? [], msg.room.rounds) };
+  return { ...sync, rev: msg.rev, server: room, pending: sync.pending.filter((p) => p.seq > msg.ack), lead: lead !== null && had !== null ? Math.max(lead, had) : lead };
 }
 
 /** What the round's clock reads (`RoomView.clock`) as this window reckons it, `at` by its own clock. */

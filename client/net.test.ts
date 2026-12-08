@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { roomWith, send as told, startRound } from '../server/testkit';
+import { FakeConn, roomWith, send as told, startRound } from '../server/testkit';
 import { applyIntent, deal as dealRound, finishDeal, inGrace, isHidden, landsAt, refused, startCountdown } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { checkInvariants, card as c, felt, inPlay, lcg, move, roomOf, table, toPlay, upWork, withPile, work } from '../shared/testkit';
+import { checkInvariants, card as c, felt, inPlay, lcg, move, roomOf, table, toPlay, upWork, wire, withPile, work } from '../shared/testkit';
 import type { Card, GameState, Intent } from '../shared/types';
 import { dealOut, dealtBy, freshDealing, freshSync, glideMs, hearsCall, hello, onSend, onSnapshot, predict, roundNow, type Sync } from './net';
 
@@ -602,5 +602,50 @@ describe('against the real Room', () => {
     expect(predict(sync)).toBe(sync.server);
     expect(mine().waste.map((c) => c.id)).toEqual(predicted);
     expect(mine()).toMatchObject({ draw: { n: 3 }, stuck: true });
+  });
+
+  it("keeps the sitting's rounds as they come, a snapshot having only the new ones; and a new connection is sent them all again", () => {
+    const { room, conns } = roomWith(2);
+    const [me, them] = conns as [(typeof conns)[0], (typeof conns)[0]];
+    let sync = freshSync;
+    let heard = 0;
+    /** Every snapshot sent since the last look, taken in. */
+    const hear = (conn = me) => {
+      room.flush();
+      for (const msg of conn.states.slice(heard)) sync = onSnapshot(sync, msg);
+      heard = conn.states.length;
+    };
+    const played = (seq: number) => {
+      startRound(room, me);
+      for (const conn of [me, them]) told(room, conn, { t: 'intent', seq, intent: { k: 'draw' } });
+      hear();
+      expect(sync.server!.rounds).toHaveLength(room.rounds.length); // in play: all it has been sent, though the snapshot has the latest alone
+      for (const conn of [me, them]) told(room, conn, { t: 'intent', seq: seq + 1, intent: { k: 'end', on: true } });
+      hear();
+    };
+    hear();
+    for (let i = 0; i < 3; i++) played(2 * i);
+    told(room, me, { t: 'addBot', level: 'slow' }); // a change while the sheet is up
+    hear();
+    expect(me.last.room.rounds.map((r) => r.round)).toEqual([3]);
+    expect(sync.server!.rounds).toEqual(wire(room.rounds));
+    expect(predict(sync)!.rounds.map((r) => r.round)).toEqual([1, 2, 3]);
+    // The line drops and a round is played meanwhile: the next connection starts from nothing, and has them all.
+    room.disconnect(me);
+    startRound(room, them);
+    told(room, them, { t: 'intent', seq: 6, intent: { k: 'draw' } });
+    told(room, them, { t: 'intent', seq: 7, intent: { k: 'end', on: true } });
+    const back = new FakeConn();
+    room.join(back, 'P0', 'tok-0000');
+    sync = freshSync;
+    heard = 0;
+    hear(back);
+    expect(sync.server!.rounds).toEqual(wire(room.rounds));
+    expect(sync.server!.rounds.map((r) => r.round)).toEqual([1, 2, 3, 4]);
+    // Started over: none.
+    told(room, back, { t: 'reset' });
+    hear(back);
+    expect(sync.server!.rounds).toEqual([]);
+    room.close();
   });
 });

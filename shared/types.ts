@@ -322,9 +322,11 @@ export interface RoomView {
   /** The round is paused (`Pause`): every card is hidden, no move is taken and the bots wait. Null otherwise. */
   paused: Pause | null;
   /**
-   * The rounds played since the table last started over, the first first: the latest is the last. All of them while
-   * the score sheet is up (where they are stepped through); otherwise the latest alone, as a snapshot goes with every
-   * move. Each has the lines of who played it, so someone who sat down since has none in the rounds before.
+   * The rounds played since the table last started over, the first first: the latest is the last. Each has the lines
+   * of who played it, so someone who sat down since has none in the rounds before. A round never changes once it is
+   * scored, so each goes to a connection once: a snapshot has those it has not been sent (all of them in its first),
+   * and always the latest, which says where they go (shared/protocol.ts `withRounds`). A window keeps them: the room
+   * it draws (client/net.ts) has them all.
    */
   rounds: RoundResult[];
   /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */

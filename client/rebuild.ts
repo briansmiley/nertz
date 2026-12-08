@@ -4,8 +4,6 @@
 //   the faces of the cards that lie face-down. Every face in sight stays where it is; each deck's other faces are
 //     shuffled over its face-down cards (their ids, and where they lie, are in the snapshot).
 //   whose the hands put aside before Start were, and the round's snipes so far: none.
-//   the rounds before the latest, if the line went during a round (`RoomView.rounds` has them only while the score
-//     sheet is up): none.
 //   what was said in chat: nothing (a table of the window's own has no chat).
 //   who anyone is signed in as: nobody (offline you are a name).
 //   which sitting of the table it is, for the record: a new one, so its rounds from here on are kept apart (as a table

@@ -556,7 +556,7 @@ back to face, and nobody can read hidden cards off the wire.
 
 **Snapshots, seq and ack.** Every client message that plays a card carries a sequence number. Every server message is a
 complete snapshot `{ rev, ack, room }`: `rev` increases with every change, and `ack` is the highest sequence number from *you*
-that the server has processed, whether it accepted it or not. The state is tiny, so there are no diffs to get wrong. The
+that the server has processed, whether it accepted it or not. The state is tiny, so there are no diffs to get wrong (but for the rounds already scored: see "The rounds before it"). The
 server coalesces: however many messages it handles in one turn of the event loop, each player gets one snapshot.
 
 **Prediction is replay.** The rules engine (`shared/engine.ts`) is a pure function, `applyIntent(state, seat, intent)`, shared
@@ -639,8 +639,14 @@ pile to the tray is a single intent; it never used `hold`). The client's replay 
 predicted King nothing else is even sent; `client/clearFirst.tsx` only turns such a refusal into the shake and the words on the pile.
 
 **The final table.** During `results` the snapshot still holds the finished round (`game`: piles and their places, tray, hands) next to
-`lastRound` (how it ended, and per player the name, the cards played, the nertz cards left and the running total), so the
+the round as it was scored, the last of `rounds` (how it ended, and per player the name, the cards played, the nertz cards left and the running total), so the
 client can play the end-of-round sequence and draw the score sheet from it, even if a player has left since.
+
+**The rounds before it.** A round never changes once it is scored, so the sitting's rounds are the one thing a snapshot
+does not repeat: each goes to a connection once. Its first snapshot has them all (joining, coming to watch, back after
+a dropped line or a restart of the server), and every one after has only those scored since, and always the latest,
+which says where they go. The window keeps what it was sent (`withRounds` in `shared/protocol.ts`, as each snapshot
+comes: `onSnapshot`), so the score sheet steps back through all of them, and a table taken offline has them.
 
 **One intent per draw, one step, one snapshot.** `{ k: 'draw' }` puts the whole group (three cards, or what the stock has
 left) on the waste and records the group in flight: `PlayerState.draw` is `{ n, at }`, how many cards and when the draw
