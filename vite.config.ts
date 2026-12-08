@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
-import { BUILD_META } from './shared/build';
+import { BUILD_META, buildIn } from './shared/build';
 import { SERVER_PATHS, WS_PATH } from './shared/paths';
 
 /** A file's issue: a hash of its contents, put after its address (`?v=`) so that the same address is always the same file. */
@@ -40,7 +40,10 @@ function buildId(): Plugin {
       for (const f of files) hash.update(relative(out, f)).update(readFileSync(f));
       const build = hash.digest('hex').slice(0, 16);
       const page = join(out, 'index.html');
-      writeFileSync(page, readFileSync(page, 'utf8').replace('__BUILD__', build));
+      const html = readFileSync(page, 'utf8').replace('__BUILD__', build);
+      // The server reads the id back out of the page (shared/build.ts): a page it cannot read it from would never be renewed, so the build fails instead.
+      if (buildIn(html) !== build) throw new Error(`dist/index.html does not carry the build id ${build} where shared/build.ts reads it`);
+      writeFileSync(page, html);
       const addresses = files.map((f) => {
         const path = `/${relative(out, f).split(sep).join('/')}`;
         return path.startsWith('/assets/') ? path : `${path === '/index.html' ? '/' : path}?v=${issue(f)}`;

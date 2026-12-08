@@ -464,17 +464,18 @@ let serving: string | null = null;
  * of while the server was down (public/sw.js). So it is loaded again: at no table as soon as the server has said
  * (`peek`, or the session ending: `stop`), and at a table with the first snapshot of a connection, when the seat is
  * kept for the reload to sit back down at (`resume`). Once for each build of the server's, which sessionStorage says: a
- * page that comes back the same is not loaded over and over.
+ * page that comes back the same is not loaded over and over. Whether it is being loaded again.
  */
-function renew(): void {
-  if (!BUILD || !serving || serving === BUILD) return;
+function renew(): boolean {
+  if (!BUILD || !serving || serving === BUILD) return false;
   try {
-    if (sessionStorage.getItem(RENEWED_KEY) === serving) return;
+    if (sessionStorage.getItem(RENEWED_KEY) === serving) return false;
     sessionStorage.setItem(RENEWED_KEY, serving);
   } catch {
-    return; // (storage unavailable: nowhere to say it was done once)
+    return false; // (storage unavailable: nowhere to say it was done once)
   }
   location.reload();
+  return true;
 }
 /**
  * A window at no table holds no socket: it asks the server which build it serves, on its way in and whenever it is back in front or on the network. (Offline it asks nothing.)
@@ -487,7 +488,7 @@ function peek(screen = false): void {
     .then((health) => {
       serving = health.build;
       if (session) return; // (sat down meanwhile: its line says, and its first snapshot renews)
-      renew();
+      if (renew()) return; // (on its way out: no table opened for a page about to go)
       if (screen && health.testing) create('You');
     })
     .catch(() => {}); // no answer: next time
