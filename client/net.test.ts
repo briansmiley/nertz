@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { roomWith, send as told, startRound } from '../server/testkit';
-import { applyIntent, checkInvariants, deal as dealRound, finishDeal, inGrace, isHidden, landsAt, refused, startCountdown } from '../shared/engine';
+import { applyIntent, deal as dealRound, finishDeal, inGrace, isHidden, landsAt, refused, startCountdown } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { card as c, felt, inPlay, lcg, move, roomOf, table, toPlay, upWork, withPile, work } from '../shared/testkit';
+import { checkInvariants, card as c, felt, inPlay, lcg, move, roomOf, table, toPlay, upWork, withPile, work } from '../shared/testkit';
 import type { Card, GameState, Intent } from '../shared/types';
 import { dealOut, dealtBy, freshDealing, freshSync, glideMs, hearsCall, hello, onSend, onSnapshot, predict, roundNow, type Sync } from './net';
 

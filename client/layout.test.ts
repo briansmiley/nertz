@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyIntent, canDrop, checkInvariants, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
+import { applyIntent, canDrop, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, type Spot } from '../shared/table';
-import { inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
+import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, emptying, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';

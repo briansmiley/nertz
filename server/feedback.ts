@@ -101,9 +101,8 @@ export function parseReport(raw: string): Report | null {
   // lines, which the auto-fanout reads as the server's.
   const text = short(typeof v.text === 'string' ? v.text.replace(BREAKS, '\n') : v.text, FEEDBACK_MAX_TEXT);
   if (!text) return null; // (A `kind`, from a browser before Claude judged it, is not read: Claude's is the one.)
-  // A list of them; or, from a report kept by a browser before there could be more than one (client/outbox.ts), `image` alone.
   if (v.images !== undefined && !Array.isArray(v.images)) return null;
-  const sent: unknown[] = [...(v.image === undefined || v.image === null ? [] : [v.image]), ...((v.images as unknown[] | undefined) ?? [])];
+  const sent = (v.images as unknown[] | undefined) ?? [];
   if (sent.length > MAX_IMAGES) return null;
   const images: Buffer[] = [];
   for (const image of sent) {

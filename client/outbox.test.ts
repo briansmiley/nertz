@@ -193,14 +193,4 @@ describe('feedback on its way', () => {
     expect(sent).toEqual([report('big', 'x'.repeat(100), 'y'.repeat(100)), report('big'), report('next')]);
     expect(storage.has('nertz.outbox')).toBe(false);
   });
-
-  it('one kept before there could be more than one screenshot is sent as it was kept, and refused, once more without it', async () => {
-    const { images: _, ...old } = report('old');
-    storage.set('nertz.outbox', JSON.stringify([{ ...old, image: 'x'.repeat(100), id: 'a' }]));
-    answers = [413, 200];
-    const outbox = await load();
-    await outbox.flush();
-    expect(sent).toEqual([{ ...old, image: 'x'.repeat(100) }, report('old')]);
-    expect(storage.has('nertz.outbox')).toBe(false);
-  });
 });

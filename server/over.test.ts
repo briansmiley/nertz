@@ -2,7 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { checkInvariants, viewFor } from '../shared/engine';
+import { viewFor } from '../shared/engine';
+import { checkInvariants } from '../shared/testkit';
 import { CLOSE_OVER, type ServerMsg } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { startServer, type NertzServer } from './index';

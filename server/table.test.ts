@@ -2,10 +2,10 @@
 // same patch of felt, the relay of card positions while a card is being
 // dragged, and bots playing whole rounds.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkInvariants, deal, feltFree, viewFor, type Rng } from '../shared/engine';
+import { deal, feltFree, viewFor, type Rng } from '../shared/engine';
 import { DEAL_MS, DRAG_BURST, DRAG_HZ, DRAG_RATE, START_MS, type DragAt } from '../shared/protocol';
 import { cardSize, openPlace, TABLE, type Spot } from '../shared/table';
-import { felt, move, seeded, upWork } from '../shared/testkit';
+import { checkInvariants, felt, move, seeded, upWork } from '../shared/testkit';
 import type { Card, CentrePile, GameState, Intent, PileRef } from '../shared/types';
 import { chooseIntent, freshMemory } from './bot';
 import type { Room } from './room';

@@ -141,7 +141,7 @@ What you see around a round:
   flashes and there is a soft tap. From then on the pile says "Drag to tray"; left alone, it says so after four seconds.
   Your cards do not look grabbable meanwhile. NERTZ! is the one thing it does not hold up.
   The **tray** runs off the right edge of the window beside your hand: finished piles are pushed half
-  off-screen there, the near side of every King peeking out from under the next. While you carry a finished pile it
+  off-screen there, every Ace's back peeking out from under the next. While you carry a finished pile it
   lights up and slides well out over your hand, a card taller, the piles in it spreading over the room; let go
   anywhere from just short of it to the edge of the screen, and it slides back. A tap or a click on it during a round
   slides it out the same way, to see what is in it; the next tap, on it or anywhere, slides it back.
@@ -724,7 +724,7 @@ by ear), and not in Safari or Firefox or across real networks.
 shared/   rules engine and wire protocol. Pure TypeScript, no IO, RNG injected. Used by server and client.
   types.ts      Card, GameState, Intent, RoomView
   table.ts      the felt everyone shares: its shape, the size of a card, which piles clash and which lie on it, where a new pile may go
-  engine.ts     deal, finishDeal, startCountdown, openPlay, applyIntent, mustClear, refused, snipedBy, legalDrops, feltFree, expireGrace, isLive, hasOpened, isOver, calledBy, inGrace, yetToHear, resolveStuck, reshuffledSince, viewFor, scoreRound, checkInvariants
+  engine.ts     deal, finishDeal, startCountdown, openPlay, applyIntent, mustClear, refused, snipedBy, legalDrops, feltFree, expireGrace, isLive, hasOpened, isOver, calledBy, inGrace, yetToHear, resolveStuck, reshuffledSince, viewFor, scoreRound
   protocol.ts   message types (the `drag` report among them), limits, parsing and validation
   settings.ts   table settings (house rules): the object, its defaults, validation
   chat.ts       chat and voice messages, their limits and validation

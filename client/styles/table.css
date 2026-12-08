@@ -149,7 +149,7 @@
 
 /* The tray: finished piles pushed off the side of the table. It slides out and back with its piles, on their clock
    (layout.ts SLIDE: Table.tsx moves it, not a transition here). It runs off the right edge (half of it is beyond the
-   window), so only the near edge of each pile shows, every King peeking out from under the next.
+   window), so only the near edge of each pile shows, every Ace's back peeking out from under the next.
    A box let into the table (base.css: --walnut, --well, --rail, --brass). What
    it asks of you (wanted, open, hot, the nudge) is said by the brass and the light it throws in, not by a fill.
    The piles lie a few pixels of felt in from the rail (layout.ts trayPad, trayRail). */

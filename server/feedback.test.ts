@@ -40,19 +40,16 @@ describe('feedback', () => {
     expect(parseReport(JSON.stringify({ kind: 'idea', text: 'x' }))).toEqual({ text: 'x' });
     expect(parseReport(JSON.stringify({ kind: 'rant', text: 'x' }))).toEqual({ text: 'x' });
     expect(parseReport(JSON.stringify({ text: 'x', images: [JPEG, JPEG2] }))?.images?.map((b) => b.toString('base64'))).toEqual([JPEG.split(',')[1], JPEG2.split(',')[1]]);
-    // One kept by a browser before there could be more than one: its `image` is the first.
-    expect(parseReport(JSON.stringify({ text: 'x', image: JPEG }))?.images?.map((b) => b.toString('base64'))).toEqual([JPEG.split(',')[1]]);
-    expect(parseReport(JSON.stringify({ text: 'x', image: null, images: [] }))).toEqual({ text: 'x' });
+    expect(parseReport(JSON.stringify({ text: 'x', images: [] }))).toEqual({ text: 'x' });
     // No more than four, and each of them a JPEG.
     expect(parseReport(JSON.stringify({ text: 'x', images: [JPEG, JPEG, JPEG, JPEG] }))?.images).toHaveLength(4);
     expect(parseReport(JSON.stringify({ text: 'x', images: [JPEG, JPEG, JPEG, JPEG, JPEG] }))).toBeNull();
-    expect(parseReport(JSON.stringify({ text: 'x', image: JPEG, images: [JPEG, JPEG, JPEG, JPEG] }))).toBeNull();
     expect(parseReport(JSON.stringify({ text: 'x', images: [JPEG, 'data:image/png;base64,iVBORw0KGgo='] }))).toBeNull();
     expect(parseReport(JSON.stringify({ text: 'x', images: JPEG }))).toBeNull();
     // Only a JPEG: what the bug button makes of any picture.
-    expect(parseReport(JSON.stringify({ text: 'x', image: 'data:image/png;base64,iVBORw0KGgo=' }))).toBeNull();
+    expect(parseReport(JSON.stringify({ text: 'x', images: ['data:image/png;base64,iVBORw0KGgo='] }))).toBeNull();
     expect(parseReport(JSON.stringify({ text: '   ' }))).toBeNull();
-    expect(parseReport(JSON.stringify({ text: 'x', image: 'data:text/html;base64,AAAA' }))).toBeNull();
+    expect(parseReport(JSON.stringify({ text: 'x', images: ['data:text/html;base64,AAAA'] }))).toBeNull();
     expect(parseReport('nope')).toBeNull();
     // What is one line stays one, and the text's lines end in a newline alone: nothing sent can start a line of its own
     // in the issue, outside the quote, and pass for the server's.

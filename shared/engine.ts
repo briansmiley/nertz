@@ -13,8 +13,7 @@ export const SUITS: readonly Suit[] = ['S', 'H', 'D', 'C'];
 export const NERTZ_SIZE = 13;
 /** Cards in a group dealt off the stock by one `draw`. */
 export const DRAW_COUNT = 3;
-const DECK_SIZE = 52;
-const KING = 13;
+export const KING = 13;
 
 export type Rng = () => number;
 export type Result = { ok: true; state: GameState } | { ok: false; reason: string };
@@ -44,7 +43,7 @@ export const isOver = (state: GameState): boolean => state.status.at === 'over';
 /** The seat that called Nertz, while cards in hand may still land and once the round is over by that call; null if nobody has (yet, or at all). */
 export const calledBy = ({ status }: GameState): number | null => (status.at === 'grace' ? status.calledBy : status.at === 'over' && status.end.by === 'nertz' ? status.end.seat : null);
 /** The seats whose nertz piles are empty, in seat order. */
-const emptied = (state: GameState): number[] => state.players.filter((p) => p.nertz.length === 0).map((p) => p.seat);
+export const emptied = (state: GameState): number[] => state.players.filter((p) => p.nertz.length === 0).map((p) => p.seat);
 /**
  * The seats that got Nertz: once it is called, everyone whose nertz pile is empty (the caller, and anyone else who
  * emptied theirs, whether or not they called); once the round is over by the call, those it ended with (`RoundEnd.out`).
@@ -59,7 +58,7 @@ export const yetToHear = (state: GameState): number[] => (state.status.at === 'g
 const hears = (state: GameState, seat: number): GameState =>
   state.status.at === 'grace' ? { ...state, status: { ...state.status, unheard: state.status.unheard.filter((s) => s !== seat) } } : state;
 /** `seat` placed the King of a centre pile that is still on the table. */
-const finishedOn = (state: GameState, seat: number): boolean => state.slots.some((pile) => completedBy(pile) === seat);
+export const finishedOn = (state: GameState, seat: number): boolean => state.slots.some((pile) => completedBy(pile) === seat);
 /**
  * Clear-first: `seat` put a King on a centre pile and has not carried the pile to the tray yet. Until they do,
  * `applyIntent` refuses everything else from them but the Nertz call. (While the round is live: once it is called or over nothing can be cleared.)
@@ -221,7 +220,7 @@ export function setUpBusy(state: GameState, variant = 0): GameState {
 // ---------------------------------------------------------------- legality
 
 /** Can `card` go on a work pile whose top is `onto` (undefined = empty pile)? One rank down, opposite colour. */
-function stacksOn(card: Card, onto: AnyCard | undefined): boolean {
+export function stacksOn(card: Card, onto: AnyCard | undefined): boolean {
   if (!onto) return true;
   return !isHidden(onto) && card.rank === onto.rank - 1 && isRed(card.suit) !== isRed(onto.suit);
 }
@@ -906,92 +905,4 @@ export function scoreRound(state: GameState): RoundScore[] {
     const nertzLeft = p.nertz.length;
     return { seat: p.seat, played, nertzLeft, delta: played - 2 * nertzLeft };
   });
-}
-
-/**
- * Returns null if the state is well-formed, otherwise a description of the
- * first problem. Checks that every card of every deck is present exactly once,
- * that every pile has a legal shape, and that holds and grace are consistent.
- * Hidden cards (in a view) are counted but their faces are not checked.
- */
-export function checkInvariants(state: GameState): string | null {
-  const ids = new Set<string>();
-  const faces = new Set<string>();
-  const perOwner = new Map<number, number>();
-  const seats = new Set(state.players.map((p) => p.seat));
-  if (seats.size !== state.players.length) return 'duplicate seat';
-  const count = (c: AnyCard, where: string): string | null => {
-    if (ids.has(c.id)) return `card ${c.id} appears twice (${where})`;
-    ids.add(c.id);
-    if (!seats.has(c.owner)) return `card ${c.id} has unknown owner ${c.owner}`;
-    perOwner.set(c.owner, (perOwner.get(c.owner) ?? 0) + 1);
-    if (isHidden(c)) return null;
-    if (!SUITS.includes(c.suit) || !Number.isInteger(c.rank) || c.rank < 1 || c.rank > KING) return `card ${c.id} has a bad face`;
-    const face = `${c.owner}:${c.suit}${c.rank}`;
-    if (faces.has(face)) return `duplicate face ${face} (${where})`;
-    faces.add(face);
-    return null;
-  };
-  for (const p of state.players) {
-    const at = `seat ${p.seat}`;
-    if (p.work.length !== WORK_PILES) return `${at}: expected ${WORK_PILES} work piles`;
-    if (p.nertz.length > NERTZ_SIZE) return `${at}: nertz pile too big`;
-    const piles: [string, AnyCard[]][] = [['nertz', p.nertz], ['stock', p.stock], ['waste', p.waste]];
-    p.work.forEach((w, i) => piles.push([`work ${i}`, w.cards]));
-    for (const [name, pile] of piles) {
-      for (const c of pile) {
-        const bad = count(c, `${at} ${name}`);
-        if (bad) return bad;
-        if (c.owner !== p.seat) return `${at} ${name}: holds a card owned by seat ${c.owner}`;
-      }
-    }
-    for (const [i, { cards: w, down }] of p.work.entries()) {
-      if (!Number.isInteger(down) || down < 0 || down > Math.max(0, w.length - 1)) return `${at} work ${i}: no face-up card on top`;
-      // The face-up part must be a run. (A lone top card may be hidden in a predicted view: just turned over, face not yet sent.)
-      for (let j = down + 1; j < w.length; j++) {
-        const [below, above] = [w[j - 1]!, w[j]!];
-        if (isHidden(below) || isHidden(above)) return `${at} work ${i}: face-down card`;
-        if (!stacksOn(above, below)) return `${at} work ${i}: not a descending alternating run`;
-      }
-    }
-    if (p.draw && (!Number.isInteger(p.draw.n) || p.draw.n < 1 || p.draw.n > DRAW_COUNT || p.draw.n > p.waste.length || !Number.isFinite(p.draw.at))) return `${at}: bad group in flight`;
-    const held = p.holding === null ? null : grab(state, p.seat, p.holding);
-    if (p.holding !== null && !held) return `${at}: holding a card they cannot pick up`;
-    if (p.draw && held?.from.k === 'waste') return `${at}: holding the card a draw is covering`;
-  }
-  if (state.slots.length !== SLOTS_PER_PLAYER * state.players.length) return 'wrong number of centre slots';
-  for (const [i, pile] of state.slots.entries()) {
-    if (pile && !roomAt(pile.at, piled(state.slots.slice(0, i)), state.players.length)) return `slot ${i}: off the table or overlapping another pile`;
-  }
-  const middle: [string, Card[]][] = [...state.slots.map((s, i): [string, Card[]] => [`slot ${i}`, s?.cards ?? []]), ...state.tray.map((s, i): [string, Card[]] => [`tray ${i}`, s])];
-  for (const [name, pile] of middle) {
-    if (pile.length > KING) return `${name}: too many cards`;
-    for (const [j, c] of pile.entries()) {
-      const bad = count(c, name);
-      if (bad) return bad;
-      if (isHidden(c) || c.suit !== pile[0]!.suit || c.rank !== j + 1) return `${name}: not ace-up in suit`;
-    }
-  }
-  if (state.tray.some((pile) => !isComplete(pile))) return 'unfinished pile in the tray';
-  if (!Number.isInteger(state.reshuffles) || state.reshuffles < 0) return 'bad count of reshuffles';
-  for (const seat of seats) {
-    if (perOwner.get(seat) !== DECK_SIZE) return `seat ${seat}: has ${perOwner.get(seat) ?? 0} cards, expected ${DECK_SIZE}`;
-  }
-  const caller = calledBy(state);
-  if (caller !== null && state.players.find((p) => p.seat === caller)?.nertz.length !== 0) return 'nertz called by a seat with cards left';
-  if (caller !== null && wentOut(state).join() !== emptied(state).join()) return 'out is not every seat with an empty nertz pile';
-  if (!hasOpened(state) && (middle.some(([, pile]) => pile.length > 0) || state.players.some((p) => p.holding !== null || p.waste.length > 0))) {
-    return 'play began before the round was open';
-  }
-  if (state.players.some((p) => p.holding !== null && finishedOn(state, p.seat))) return 'holding a card with a finished pile still to clear';
-  if (state.status.at === 'grace') {
-    const { calledBy: by, unheard } = state.status;
-    if (new Set(unheard).size !== unheard.length || unheard.some((s) => s === by || !seats.has(s))) return 'the call waits to be heard where it cannot be';
-    if (inGrace(state).length === 0 && unheard.length === 0) return 'grace with nobody holding a card or yet to hear the call';
-    for (const p of state.players) {
-      if (p.holding !== null && legalDrops(state, p.seat, p.holding).length === 0) return `seat ${p.seat}: in grace without a playable held card`;
-    }
-  }
-  if (isOver(state) && state.players.some((p) => p.holding !== null)) return 'a frozen player is holding a card';
-  return null;
 }

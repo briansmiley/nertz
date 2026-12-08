@@ -3,9 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Room } from '../server/room';
 import { FakeConn, startRound } from '../server/testkit';
-import { alone, checkInvariants, isHidden, viewFor } from '../shared/engine';
+import { alone, isHidden, viewFor } from '../shared/engine';
 import { DEAL_MS } from '../shared/protocol';
-import { allCards, lcg, seeded, wire } from '../shared/testkit';
+import { checkInvariants, allCards, lcg, seeded, wire } from '../shared/testkit';
 import type { Card, GameState, RoomView } from '../shared/types';
 import { rebuild } from './rebuild';
 
