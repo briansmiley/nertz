@@ -2625,7 +2625,7 @@ describe('server over real sockets', () => {
     writeFileSync(join(dist, 'cards/classic/AS.svg'), '');
     const keep = 'public, max-age=31536000, immutable';
     expect((await get('/assets/index-abc123.js')).headers.get('cache-control')).toBe(keep);
-    expect((await get('/cards/backs/tartan.png?v=2')).headers.get('cache-control')).toBe(keep);
+    expect((await get('/cards/backs/tartan.png?v=0123456789ab')).headers.get('cache-control')).toBe(keep);
     expect((await get('/cards/classic/AS.svg')).headers.get('cache-control')).toBe('no-cache'); // faces carry no issue
     expect((await get('/')).headers.get('cache-control')).toBe('no-cache');
   });
