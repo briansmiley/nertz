@@ -3,6 +3,7 @@
 // (the server tells which). Where it cannot be sent just now it is kept and sent later (client/outbox.ts), and the slip says Saved.
 // On a phone, while its keyboard is up, the slip is laid across what of the screen the keyboard leaves: the words, and Send.
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type FormEvent } from 'react';
+import { dataUrlBytes, FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
 import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
 import { decksIn } from './address';
@@ -13,7 +14,6 @@ import { post, type Posted } from './outbox';
 import { calm, touchOnly } from './prefs';
 import { useAboveKeyboard } from './viewport';
 
-const MAX_TEXT = 2000;
 /** "Sending…" is said at least this long, however quick the server: a report that goes off at once reads as nothing done. */
 const SENDING_MS = 600;
 /** How long "Sent" stays, folded down and green, before it goes. */
@@ -61,12 +61,12 @@ async function foldAway(f: HTMLFormElement): Promise<void> {
   await run(f, [{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 6px' }], 400, { easing: 'ease-in' });
 }
 
-/** A screenshot is scaled down to fit this (the longer side) and sent as a JPEG: small enough for the server's cap, four of them. */
+/** A screenshot is scaled down to fit this (the longer side) and sent as a JPEG. */
 const MAX_SIDE = 1600;
-/** How many screenshots a report may carry (server/reports.ts `MAX_IMAGES`). */
-const MAX_SHOTS = 4;
+/** The JPEG's quality: the first that comes to no more than `FEEDBACK_MAX_IMAGE_BYTES`. */
+const QUALITIES = [0.82, 0.6, 0.4];
 
-/** The picture as a JPEG data URL, no larger than MAX_SIDE on its longer side. */
+/** The picture as a JPEG data URL, no larger than MAX_SIDE on its longer side nor than the server takes. */
 async function shrink(file: Blob): Promise<string> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -75,7 +75,11 @@ async function shrink(file: Blob): Promise<string> {
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  return canvas.toDataURL('image/jpeg', 0.82);
+  for (const quality of QUALITIES) {
+    const url = canvas.toDataURL('image/jpeg', quality);
+    if (dataUrlBytes(url) <= FEEDBACK_MAX_IMAGE_BYTES) return url;
+  }
+  throw new Error('too large a picture');
 }
 
 /** The slip, as the corner opens it (Settings.tsx `Corner`): from the menu (`back`: to it), or from its own button. `close`: put it away. */
@@ -103,11 +107,11 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
 
   /** Adds the pictures of `files`, as many as there is room for. */
   const attach = async (files: FileList | null | undefined) => {
-    const pictures = [...(files ?? [])].filter((f) => f.type.startsWith('image/')).slice(0, MAX_SHOTS - images.length);
+    const pictures = [...(files ?? [])].filter((f) => f.type.startsWith('image/')).slice(0, FEEDBACK_MAX_IMAGES - images.length);
     // (One that cannot be read does not cost the others.)
     const shrunk = await Promise.allSettled(pictures.map(shrink));
     const read = shrunk.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
-    setImages((had) => [...had, ...read].slice(0, MAX_SHOTS));
+    setImages((had) => [...had, ...read].slice(0, FEEDBACK_MAX_IMAGES));
     if (read.length < shrunk.length) setState({ k: 'error', message: 'That picture could not be read.' });
   };
   /** Pictures dragged from elsewhere and let go anywhere on the slip. */
@@ -158,7 +162,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
       <textarea
         autoFocus={!touchOnly()}
         rows={5}
-        maxLength={MAX_TEXT}
+        maxLength={FEEDBACK_MAX_TEXT}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onFocus={() => setFocused(true)}
@@ -188,7 +192,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
               </button>
             </div>
           ))}
-          {images.length < MAX_SHOTS && add}
+          {images.length < FEEDBACK_MAX_IMAGES && add}
         </div>
       ) : (
         add

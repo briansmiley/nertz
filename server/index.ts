@@ -275,7 +275,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
           res.end('null');
         });
       } else if (path === FEEDBACK_PATH) {
-        feedback(req, res).catch(() => {
+        feedback.handle(req, res).catch(() => {
           if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
           res.end('{"ok":false}');
         });
@@ -401,6 +401,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       clearInterval(heartbeat);
       clearInterval(sweeper);
       clearInterval(keeper);
+      feedback.close();
       for (const ws of wss.clients) ws.terminate();
       for (const room of rooms.values()) room.close();
       wss.close();

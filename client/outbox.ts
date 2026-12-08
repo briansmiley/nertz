@@ -3,18 +3,13 @@
 // it is kept by this browser, in localStorage, and sent later: when the page loads, when the network comes back, and a
 // minute after a try the server put off.
 //
-// What is kept is every window's of this browser, and goes once (client/queue.ts).
+// What is kept is every window's of this browser, and goes once (client/queue.ts). It is sent with its id, so that one
+// that got there unheard (the answer lost, or late) and is sent again is taken again, and kept by the server once.
 import { FEEDBACK_PATH } from '../shared/paths';
+import type { FeedbackReport } from '../shared/feedback';
 import { newId, queue, send as sent } from './queue';
 
-export interface Report {
-  text: string;
-  name?: string;
-  room?: string;
-  context: string;
-  /** Its screenshots, as JPEG data URLs: none to four. */
-  images: string[];
-}
+export type Report = Omit<FeedbackReport, 'id'>;
 /** A report as it is kept: with an id of its own, which is how it is taken out again. */
 type Kept = Report & { id: string };
 /** `kept` without its screenshots. */
@@ -28,9 +23,13 @@ const KEY = 'nertz.outbox';
 /** No more than this many are kept: the oldest go first. */
 const MOST = 20;
 const FAILED = 'That did not go through. Try again in a moment.';
-/** How long whoever is waiting at the slip is kept waiting for an answer; and what was kept, sent with nobody waiting. */
+/**
+ * How long whoever is waiting at the slip is kept waiting for an answer; and what was kept, sent with nobody waiting.
+ * Each with as long again as the report takes to go up at `UPLOAD_BYTES_PER_MS`: a phone's, with four screenshots, can take a while.
+ */
 const PATIENCE_MS = 5_000;
 const KEPT_PATIENCE_MS = 60_000;
+const UPLOAD_BYTES_PER_MS = 100;
 /** How long after the server put a report off (`Answer.again`) what is kept is tried again. */
 const AGAIN_MS = 60_000;
 
@@ -40,11 +39,11 @@ const AGAIN_MS = 60_000;
  * has had too many, or did not answer within `patience`); not so with no network to send on, which says when it is back.
  */
 type Answer = { k: 'taken' } | { k: 'refused'; message?: string } | { k: 'later'; message?: string; again: boolean };
-const send = ({ id: _, ...report }: Kept, patience: number): Promise<Answer> =>
+const send = (report: Kept, patience: number): Promise<Answer> =>
   sent<Answer>(
     FEEDBACK_PATH,
     report,
-    patience,
+    patience + JSON.stringify(report).length / UPLOAD_BYTES_PER_MS,
     async (res) => {
       const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (res.ok && body?.ok) return { k: 'taken' };
@@ -71,7 +70,7 @@ const { kept, write, settle, again, flush } = queue<Kept>(KEY, AGAIN_MS, (all) =
 });
 export { flush };
 
-/** Sends `report`; or, if it cannot be sent just now, keeps it for later (without its screenshots, if the browser has no room for them). */
+/** Sends `report`; or, if it cannot be sent just now, keeps it for later: all of it, or (with no room for it in the browser) none. */
 export async function post(report: Report): Promise<Posted> {
   const mine: Kept = { ...report, id: newId() };
   const answer = await send(mine, PATIENCE_MS);
@@ -79,7 +78,7 @@ export async function post(report: Report): Promise<Posted> {
   if (answer.k === 'later') {
     const before = kept().slice(-(MOST - 1));
     if (answer.again) again();
-    if (write([...before, mine]) || write([...before, bare(mine)])) return { k: 'kept' };
+    if (write([...before, mine])) return { k: 'kept' };
   }
   return { k: 'error', message: answer.message ?? FAILED };
 }

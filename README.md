@@ -732,6 +732,7 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
   protocol.ts   message types (the `drag` report among them), limits, parsing and validation
   settings.ts   table settings (house rules): the object, its defaults, validation
   chat.ts       chat and voice messages, their limits and validation
+  feedback.ts   a report from the bug button, as it is sent: its shape and its limits
   paths.ts      every HTTP path the server answers
   tops.ts       the middle's piles a moment ago (PICKUP_GRACE): what a card taken up was racing for, kept by the window and the server
 server/   Node http + ws
@@ -744,7 +745,7 @@ server/   Node http + ws
   profile.ts    /profile: one's own name to go by, and one's account deleted
   stats.ts      /stats: one's own record; /stats/<handle>: someone's page, their record and yours against them
   rounds.ts     every round played to its end, kept; one person's record of them, and how they have done against another
-  reports.ts    what players send with the bug button, kept
+  reports.ts    what players send with the bug button, kept until it has been passed on
   guard.ts      what every message, timer, snapshot and socket close runs inside: a throw is logged, and every other table carries on
 client/   Vite + React
   net.ts        the websocket store and prediction
@@ -1087,18 +1088,25 @@ A report is **kept** first, where there is a database (see [What is kept](#what-
 the `report` table, written before the sender is answered, with the report as it came and the account of whoever sent
 it if they were signed in. Each screenshot is a file beside the database, `reports/<id>.jpg` (then `<id>-2.jpg` and on) under
 `DATA_DIR`: its name is made by the server from the report's id and its place, never from anything sent, and
-nothing serves these files (read them with `fly ssh sftp get`). The screenshots kept may come to 200 MB in all: past
-that a report is kept without its picture, which is still passed on (anyone at all can send one, and the accounts live
-on the same volume). Once it has been passed on, the row also says what it was titled, the address of the issue
-filed for it and the id of its Discord post (`post`). So a report that reaches nowhere else is not lost. To read them:
-`select id, datetime(created_at / 1000, 'unixepoch'), kind, title, text, image_bytes, issue, post from report order by created_at desc;`
+nothing serves these files (read them with `fly ssh sftp get`). They are there until the report has been passed on.
+The screenshots of reports not yet passed on may come to 200 MB in all: past that a report is kept without its
+pictures (anyone at all can send one, and the accounts live on the same volume). The browser sends its own id for the
+report with it, and one sent twice (its answer lost) is kept once.
+
+A report's `status` is `kept` until every place it goes (below) has it, and then `passed on`. Each step on the way is
+noted on the row as it is taken: what it was titled and whether it is a bug or an idea (`kind`, null until then), the
+issue filed for it (`issue_id`, `issue`) and its Discord post (`post`). A report the server could not pass on just
+now (Linear or Discord down, the server stopped for a deploy, the hour's budget spent) is tried again when the server
+starts and every ten minutes after, from where it got to: an issue is never filed twice, nor a post made twice. At most
+30 reports are passed on in an hour; past that they wait, kept, for their turn. To read them:
+`select id, datetime(created_at / 1000, 'unixepoch'), status, kind, title, text, image_bytes, issue, post from report order by created_at desc;`
 
 From there it is passed on wherever the server was told, to both if both are set:
 
 - `FEEDBACK_WEBHOOK`: a Discord webhook URL (channel settings, Integrations, Webhooks: no bot needed). The report is
   posted there with the screenshots attached, and Discord is asked for the message it made (`?wait=true`): its id is
   kept, on the report's row and as a `**Discord:**` line at the foot of the issue (added once the post is made, since
-  the post links the issue). On Fly: `fly secrets set FEEDBACK_WEBHOOK=...`.
+  the post links the issue; or there from the start, if it was posted while Linear could not be reached). On Fly: `fly secrets set FEEDBACK_WEBHOOK=...`.
 
 - `LINEAR_API_KEY` and `LINEAR_TEAM`: a Linear personal API key and the key of a team (the letters before an issue's
   number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `auto` (each
@@ -1110,11 +1118,17 @@ From there it is passed on wherever the server was told, to both if both are set
 - `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, says whether
   it is a bug or an idea (the Bug or Feature label, Discord's 🐞 or 💡, the row's `kind`), and sets the issue's priority
   by how bad it sounds (High, Medium or Low, over `LINEAR_PRIORITY`; never Urgent, since a player could ask for it).
-  Without it, or if Claude does not answer within ten seconds, a report is a bug, titled by its first line.
+  Without it, or if Claude does not answer within ten seconds, a report is a bug, titled by its first line. The name,
+  table and `Where` a sender gave are escaped in the issue, so that none of it reads as Markdown (or as the server's lines).
 
 Nothing names a particular server or workspace in the code: `.env.example` lists every name, with what to put there.
 
-Ten reports per address per minute; a screenshot is scaled down in the browser first.
+What may be sent (`shared/feedback.ts`): 2000 characters, and up to four screenshots, each a JPEG of no more than
+1.5 MB (the browser scales a picture down, and then lowers its quality, until it is). The server takes only JSON
+(`content-type: application/json`, which a page of another site's cannot send without asking first), refuses a
+request that says it is over 9 MB before reading it, reads three at once at most (the next is answered 503, and the
+browser keeps it and tries again), and takes ten reports per address per minute, an IPv6 address by its /64. The
+browser waits for an answer for five seconds, and as long again as the report takes to go up at 100 kB a second.
 
 ### Auto-fanout
 
