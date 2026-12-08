@@ -33,7 +33,7 @@ export function canResume(room: RoomView): boolean {
  */
 export function standing(room: RoomView): boolean | null {
   const me = meOf(room);
-  return reach().others && room.phase === 'playing' && !!room.game && (isLive(room.game) || !hasOpened(room.game)) && !!me && plays(me) && !me.bot ? !!me.standing : null;
+  return reach().others && room.phase === 'playing' && !!room.game && (isLive(room.game) || !hasOpened(room.game)) && !!me && plays(me) && !me.bot ? me.up === 'now' : null;
 }
 
 /** Can you deal the round over? Whoever deals, at any point of a round. */

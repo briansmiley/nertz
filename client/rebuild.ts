@@ -65,8 +65,7 @@ export function rebuild(view: RoomView, token: string, rng: Rng = Math.random): 
       seat: p.seat,
       ...(p.sat === undefined ? {} : { sat: p.sat }),
       queued: p.queued ? ++queue : null, // (the list is in the order they will be seated)
-      ...(p.left ? { out: 'stood' as const } : {}), // (the only way you are up from your cards for good and still here)
-      ...(p.standing ? { standing: true as const } : {}),
+      ...(p.up === 'now' ? { standing: true as const } : p.up ? { out: p.up } : {}),
       score: p.score,
       rounds: p.rounds,
       calls: p.calls,

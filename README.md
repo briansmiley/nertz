@@ -297,9 +297,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   up gives the seat up to watch; sending away puts them out of the table altogether, and back by the same window they
   are someone new. Between rounds either happens at once, and so it does until play opens (their cards come off the
   table; in the "1, 2, 3", the count stops and the table waits for Start again, as for a bot taken off). In a round, it is the same for its cards whichever it is (and
-  the same as pressing Leave): their cards lie where they are, marked "left", and are scored as they lie (if they had played them); they play no
+  the same as pressing Leave): their cards lie where they are, the name over them marked "watching", "left" or "kicked" (or "away", for someone not here), and are scored as they lie (if they had played them); they play no
   more of it and no longer count in "I'm stuck", the vote to end the round, or whether the table is jammed, so those
-  who remain can carry on, unstick or end it without them. The seat is held for those cards until the round is over.
+  who remain can carry on, unstick or end it without them; with no person left at their cards (bots only), it ends there and then, as it lies. The seat is held for those cards until the round is over.
   Then whoever was stood up is watching (and can take a seat again), and whoever was sent away is off the list and off
   the score sheet; whoever left is off the list, their line staying.
 - **Who is who.** Everyone in a room has an `id`, which is theirs for as long as the table stands and never anyone

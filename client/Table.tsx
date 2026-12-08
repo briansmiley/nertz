@@ -9,7 +9,7 @@
 // reports until the snapshot that ends the hold lets it land or go home.
 import { animate, motion, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, reburiedSince, reshuffledSince, wentOut } from '../shared/engine';
+import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
@@ -26,15 +26,14 @@ import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { Dots } from './Dots';
-import { kick, onDrag, onSnipe, pause, playable, playOffline, portable, post, screenInUrl, sit, testing, useNet, useReach } from './net';
+import { onDrag, onSnipe, pause, playable, playOffline, portable, post, screenInUrl, testing, useNet, useReach } from './net';
 import { openCorner } from './Menu';
 import { Clock } from './Settings';
-import { Chair, Door, FastForward } from './icons';
-import { Asked } from './Menu';
+import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
-import { Name } from './Host';
+import { AskKick, AskStandUp, Name } from './Host';
 import { calm, lookOf, seenLook, usePrefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp } from '../shared/numbers';
@@ -533,7 +532,7 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 /**
  * For whoever deals, someone else's name at the table, in the middle of a round too: pressed, the eye and the × beside
  * it, as on the score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they
- * watch); the × sends them away.
+ * watch): not someone already up from them for good, for whom there is only the ×, which sends them away.
  */
 function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -549,16 +548,18 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
       </button>
       {open && (
         <>
-          <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
-            <Chair />
-          </button>
+          {plays(who) && (
+            <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
+              <Chair />
+            </button>
+          )}
           <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
             ×
           </button>
         </>
       )}
-      {asking === 'up' && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={() => (sit(false, who.id), shut())} no={() => setAsking(null)} />}
-      {asking === 'away' && <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (kick(who.id), shut())} no={() => setAsking(null)} />}
+      {asking === 'up' && <AskStandUp who={who} done={shut} no={() => setAsking(null)} />}
+      {asking === 'away' && <AskKick who={who} done={shut} no={() => setAsking(null)} />}
     </span>
   );
 }
@@ -1173,14 +1174,15 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       {L.opponents.map((o) => {
         const p = info(o.seat);
         const st = hands.find((g) => g.seat === o.seat);
+        const where = p && whereabouts(p);
         return (
           <div key={o.seat} className={st ? undefined : 'vacant'}>
             <div
-              className={`tag${p?.connected === false || p?.left || p?.standing ? ' away' : ''}`}
+              className={`tag${where ? ' away' : ''}`}
               style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
-              {dealer && p && !p.bot && !p.left && !results ? (
+              {dealer && p && !p.bot && where !== 'left' && where !== 'kicked' && !results ? (
                 <Hosting key={p.id} who={p}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
@@ -1193,7 +1195,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               )}
               <span className="pts">{points(total(o.seat))}</span>
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && <em className="bot">bot</em>}
-              {p?.left ? <em className="flag">{p.connected ? 'watching' : 'left'}</em> : p?.connected === false || p?.standing ? <em className="flag">away</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
+              {where ? <em className="flag">{where}</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
             </div>
             {[o.nertz, ...o.workAt, o.stockPad, o.waste].map((r, i) => (
               <div key={i} className="slot" style={box(r)} />

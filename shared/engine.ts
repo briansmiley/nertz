@@ -810,8 +810,8 @@ export function endVote(state: GameState, people: Iterable<number>): { voters: n
   return { voters: voters.length, voted: voters.filter((p) => p.ending).length };
 }
 
-/** Does `p` play at the table, as a room view lists them: has a seat, and is not up from the cards at it (`PlayerView.left`)? */
-export const plays = (p: PlayerView): boolean => p.seat !== null && !p.left;
+/** Does `p` play at the table, as a room view lists them: has a seat, and is not up from the cards at it for good (`PlayerView.up`)? */
+export const plays = (p: PlayerView): boolean => p.seat !== null && (!p.up || p.up === 'now');
 
 /**
  * Is whoever plays as `seat` in the round `state`: dealt into it, and not up from their cards? `seat` is the one they
@@ -820,8 +820,19 @@ export const plays = (p: PlayerView): boolean => p.seat !== null && !p.left;
  */
 export const inRound = (state: GameState, seat: number | null): boolean => seat !== null && state.players.some((p) => p.seat === seat);
 
-/** Has `p` a say in the round's votes: plays, and is here and not standing (a bot too: see `seatedPeople`). */
-export const hasSay = (p: PlayerView): boolean => plays(p) && p.connected && !p.standing;
+/** Has `p` a say in the round's votes: plays, and is here and not standing up for now (a bot too: see `seatedPeople`). */
+export const hasSay = (p: PlayerView): boolean => plays(p) && p.connected && !p.up;
+
+/**
+ * What is said of `p` beside their name, wherever it is listed (the hands' names, the seats, who is watching): gone
+ * ('left', 'kicked'); stood up for good and here ('watching'); not here, or up from their cards for now ('away'). Null
+ * for whoever is here and at their cards, or has none.
+ */
+export function whereabouts(p: PlayerView): 'left' | 'kicked' | 'watching' | 'away' | null {
+  if (p.up === 'left' || p.up === 'kicked') return p.up;
+  if (!p.connected || p.up === 'now') return 'away';
+  return p.up === 'stood' ? 'watching' : null;
+}
 
 /** The `people` of `endVote` as a room view lists them: those with a say who are not bots. */
 export const seatedPeople = (players: readonly PlayerView[]): number[] => players.flatMap((p) => (hasSay(p) && !p.bot ? [p.seat!] : []));

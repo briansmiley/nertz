@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
-import { useReach } from './net';
+import type { PlayerView } from '../shared/types';
+import { Chair, Door } from './icons';
+import { Asked } from './Menu';
+import { kick, sit, useReach } from './net';
 
 /**
  * A name, as a span with `className`; if `host`, the host's mark by it.
@@ -27,4 +30,14 @@ function HostMark() {
       </text>
     </svg>
   );
+}
+
+/** Whoever deals, asked once more before `who` is sent away: wherever their name is (at the table, on the sheets, among those watching). `no`: what Cancel does, if not `done`. */
+export function AskKick({ who, done, no = done }: { who: PlayerView; done: () => void; no?: () => void }) {
+  return <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (kick(who.id), done())} no={no} />;
+}
+
+/** Whoever deals, asked once more before `who` is stood up to watch. `no`: what Cancel does, if not `done`. */
+export function AskStandUp({ who, done, no = done }: { who: PlayerView; done: () => void; no?: () => void }) {
+  return <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={() => (sit(false, who.id), done())} no={no} />;
 }
