@@ -25,7 +25,7 @@ import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
 import type { Account } from '../shared/types';
 import { TOO_BIG } from './profile';
-import { newReportId, type Progress, type Reports } from './reports';
+import { GIVE_UP_MS, newReportId, type Progress, type Reports } from './reports';
 
 /**
  * Who sent a report, as the auto-fanout counts them: their account if they were signed in (whatever name they gave), else the
@@ -433,6 +433,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (!reports || passing) return;
     passing = true;
     try {
+      for (const id of attempt('waiting', 'giving up on old reports', () => reports.giveUp(Date.now() - GIVE_UP_MS)) ?? []) console.error(`feedback ${id}: given up on, not passed on after a day`);
       const tried = new Set<string>();
       while (!stopped && !spent()) {
         const id = attempt('waiting', 'looking for reports to pass on', () => reports.waiting().find((w) => !tried.has(w)));
@@ -453,9 +454,9 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       passing = false;
     }
   };
-  /** What a server before this one kept and did not pass on is passed on now; and from then on, what could not be just now is tried again every while. */
   /** Passing on, started and not waited for: whatever goes wrong in it is logged, never left to end the server. */
   const startPassingOn = (): void => void passOn().catch(logged('waiting', 'passing on'));
+  /** What a server before this one kept and did not pass on is passed on now; and from then on, what could not be just now is tried again every while. */
   const sweeper = reports ? setInterval(startPassingOn, SWEEP_MS) : undefined;
   sweeper?.unref();
   startPassingOn();

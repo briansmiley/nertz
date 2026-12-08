@@ -707,3 +707,24 @@ describe('feedback', () => {
     }
   });
 });
+
+describe('a report that cannot be passed on', () => {
+  it('is given up on after a day, its pictures let go; pictures of no waiting report are tidied away', async () => {
+    const { mkdtempSync, readdirSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { openDb } = await import('./db');
+    const { openReports, GIVE_UP_MS } = await import('./reports');
+    const dir = mkdtempSync(join(tmpdir(), 'reports-'));
+    const reports = openReports(openDb(':memory:'), { dir });
+    const now = Date.now();
+    await reports.add('0123456789ab', now - GIVE_UP_MS - 1, { text: 'old', images: [Buffer.from('a')] }, null);
+    await reports.add('ba9876543210', now, { text: 'new', images: [Buffer.from('b')] }, null);
+    writeFileSync(join(dir, 'ffffffffffff.jpg'), 'stray');
+    writeFileSync(join(dir, 'notes.txt'), 'not ours');
+    expect(reports.giveUp(now - GIVE_UP_MS)).toEqual(['0123456789ab']);
+    expect(reports.waiting()).toEqual(['ba9876543210']);
+    await reports.tidy();
+    expect(readdirSync(dir).sort()).toEqual(['ba9876543210.jpg', 'notes.txt']);
+  });
+});

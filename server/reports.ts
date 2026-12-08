@@ -3,7 +3,7 @@
 // directory beside the database, `<id>.jpg` and then `<id>-2.jpg` and on, named by the report's id and its place alone:
 // nothing a sender says goes into a path, and nothing serves these files. They are there until the report is passed on.
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FEEDBACK_MAX_IMAGES } from '../shared/feedback';
 import type { Db } from './db';
@@ -14,6 +14,9 @@ import type { Heading, Report } from './feedback';
  * pictures: what anyone at all can send must not be able to fill the volume the accounts live on.
  */
 export const MAX_WAITING_IMAGE_BYTES = 200 << 20;
+
+/** How long a report is tried before it is given up on (its Linear issue deleted by hand, say): said in the log, and its pictures let go. */
+export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
 
 /** A report's id, as the server makes it (and nothing else does): twelve hex digits. */
 export const REPORT_ID = /^[0-9a-f]{12}$/;
@@ -57,6 +60,10 @@ export interface Reports {
   passedOn(id: string): void;
   /** The reports not yet passed on, the oldest first. */
   waiting(): string[];
+  /** Gives up on those still waiting that were kept before `before`, and lets their pictures go: their ids. */
+  giveUp(before: number): string[];
+  /** Lets go of every picture in the directory that is not a waiting report's (those of reports passed on before pictures were let go). */
+  tidy(): Promise<void>;
   /** One of them, its pictures read back; null if it is not waiting. */
   load(id: string): Promise<Waiting | null>;
   /** Keeps `account`'s reports, but as nobody's, with no name to them. */
@@ -94,6 +101,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
   const posted = db.prepare('update report set post = ? where id = ?');
   const passedOn = db.prepare(`update report set status = 'passed on' where id = ? and status = 'kept' returning image_bytes`);
   const waiting = db.prepare(`select id from report where status = 'kept' order by created_at, id`);
+  const giveUp = db.prepare(`update report set status = 'given up' where status = 'kept' and created_at < ? returning id, image_bytes`);
   const row = db.prepare(`select * from report where id = ? and status = 'kept'`);
   const forget = db.prepare('update report set account = null, name = null where account = ?');
   const files = (id: string, n: number): string[] => (dir ? Array.from({ length: n }, (_, i) => imageFile(dir, id, i)) : []);
@@ -134,6 +142,17 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       if (was?.image_bytes) void drop(files(id, FEEDBACK_MAX_IMAGES));
     },
     waiting: () => (waiting.all() as { id: string }[]).map((r) => r.id),
+    giveUp(before) {
+      const gone = giveUp.all(before) as { id: string; image_bytes: number | null }[];
+      for (const r of gone) if (r.image_bytes) void drop(files(r.id, FEEDBACK_MAX_IMAGES));
+      return gone.map((r) => r.id);
+    },
+    async tidy() {
+      if (!dir) return;
+      const kept = new Set((waiting.all() as { id: string }[]).map((r) => r.id));
+      const names = await readdir(dir).catch(() => [] as string[]);
+      await drop(names.filter((name) => /^[0-9a-f]{12}(-\d)?\.jpg$/.test(name) && !kept.has(name.slice(0, 12))).map((name) => join(dir, name)));
+    },
     async load(id) {
       const r = row.get(id) as Row | undefined;
       if (!r) return null;

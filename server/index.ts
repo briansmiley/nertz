@@ -152,6 +152,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   /** Screenshots sent with reports are files here, beside the database (nowhere, for a database in memory). */
   const reportDir = options.data && options.data !== ':memory:' ? join(dirname(options.data), 'reports') : null;
   const reports = db && openReports(db, { dir: reportDir });
+  // (Pictures of reports passed on before they were let go, or given up on: let go at boot, out of the game's way.)
+  void reports?.tidy();
   /** Pictures people put up of themselves, likewise (server/pictures.ts). */
   const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });

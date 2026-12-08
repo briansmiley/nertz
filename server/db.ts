@@ -126,7 +126,8 @@ const MIGRATIONS: string[] = [
    create unique index round_offline on round (offline);`,
   // Rounds by when they were played, for how much the game is played a window of days at a time (server/rounds.ts `usage`).
   `create index round_created on round (created_at);`,
-  // A report on its way (server/reports.ts): `status` is 'kept' until every place it goes has it, then 'passed on';
+  // A report on its way (server/reports.ts): `status` is 'kept' until every place it goes has it, then 'passed on' (or,
+  // tried for a day and still not, 'given up');
   // each step is noted as it is taken, so that a server started anew carries it on from there and does none twice.
   // `kind` is null until it is judged (with its title and priority); `issue_id` is Linear's id for the issue filed for
   // it, noted the moment it is filed. `sent` is the browser's own id for it, so that one sent twice is kept once.
@@ -134,7 +135,7 @@ const MIGRATIONS: string[] = [
   `create table report_new (
      id text primary key,
      created_at integer not null,
-     status text not null check (status in ('kept', 'passed on')),
+     status text not null check (status in ('kept', 'passed on', 'given up')),
      sent text unique,
      kind text check (kind in ('bug', 'idea')),
      text text not null,
