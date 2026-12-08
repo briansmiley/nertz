@@ -10,11 +10,11 @@ import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol'
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
 import { backArt, backColour, CARD_H, CARD_W } from './cards/Face';
-import { drawnMini, LOW, onCanvas, overlap, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { drawnMini, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp } from '../shared/numbers';
 
 /** How long each step of the end-of-round sequence takes (ms). */
-export const TIMING = { flip: 1000, spread: 1500, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
+export const TIMING = { flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
 /**
  * On a phone the table is cleared between the wash and the sorting: the hands and the felt fade out, then the places
  * the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This long in all.
@@ -24,13 +24,13 @@ export const CLEAR_MS = 1300;
 /** While it clears, the wash is drawn in from where it lay on the felt to the middle of the ring of places: this long. */
 const GATHER_MS = 900;
 /**
- * The finale's own clock starts when the centre piles are spread out ('spread'). With finished piles in the tray,
- * those come out next and are spread out in their turn, `trayAt` ms in; with none there is only a short beat. Then the
- * sorting starts, `sortAt` ms in. (The table's stages run to these times; when the canvas is given a pile's cards is
- * the stage's to say, not this schedule's: see `frameAt`.)
+ * The finale's own clock starts when the centre piles are spread out ('spread'). With finished piles in the tray, the
+ * tray slides out once those lie in the wash, its piles come out next and are spread out in their turn, `trayAt` ms in;
+ * with none there is only a short beat. Then the sorting starts, `sortAt` ms in. (The table's stages run to these
+ * times; when the canvas is given a pile's cards is the stage's to say, not this schedule's: see `frameAt`.)
  */
-export const trayAt = TIMING.spread + TIMING.out;
-export const washedAt = (trayPiles: number): number => (trayPiles ? trayAt + TIMING.wash : TIMING.spread + 400);
+export const trayAt = TIMING.spread + TIMING.open + TIMING.out;
+export const washedAt = (trayPiles: number): number => (trayPiles ? trayAt + TIMING.wash : TIMING.spread + TIMING.open + 400);
 /** (`clear`: the table is cleared between the wash and the sorting, as a phone's is: `Plan.clears`.) */
 export const sortAt = (trayPiles: number, clear = false): number => washedAt(trayPiles) + (clear ? CLEAR_MS : 0);
 /** The piles are gathered one player at a time: this long for `n` players. */
@@ -38,15 +38,18 @@ export const sortMs = (n: number): number => n * TIMING.sortEach;
 /**
  * The end of a round as a schedule: each step after the first ('flip', when the round is scored), and how long after
  * that moment it comes. The one place the steps are timed. The canvas's own clock starts at 'spread', so what it goes
- * by (`washedAt`, `sortAt`) is counted from there. With nothing in the tray, nothing comes out of it: 'out' and 'wash'
- * are one moment. (`clear`: the table is cleared between the wash and the sorting, as a phone's is.)
+ * by (`washedAt`, `sortAt`) is counted from there. With nothing in the tray it does not slide out and nothing comes
+ * out of it: no 'open', and 'out' and 'wash' are one moment. (`clear`: the table is cleared between the wash and the
+ * sorting, as a phone's is.)
  */
 export function finaleSteps(trayPiles: number, players: number, clear: boolean): [Stage, number][] {
   const spread = TIMING.flip;
-  const out = spread + TIMING.spread;
+  const open = spread + TIMING.spread;
+  const out = open + TIMING.open;
   const won = spread + sortAt(trayPiles, clear) + sortMs(players);
   return [
     ['spread', spread],
+    ...(trayPiles ? [['open', open] satisfies [Stage, number]] : []),
     ['out', out],
     ['wash', out + (trayPiles ? TIMING.out : 0)],
     ['sort', spread + washedAt(trayPiles)],
@@ -54,7 +57,7 @@ export function finaleSteps(trayPiles: number, players: number, clear: boolean):
     ['sheet', won + TIMING.hold],
   ];
 }
-export const SPREAD_MS = 950; // a card's trip from its pile out into the wash: unhurried, so the mess is made, not thrown
+const SPREAD_MS = 950; // a card's trip from its pile out into the wash: unhurried, so the mess is made, not thrown (the tray slides out a beat after: `TIMING.spread`)
 export const LAND_MS = 620; // a card's trip from the wash onto its owner's pile
 
 /**
@@ -158,7 +161,7 @@ export function blockParts(p: SortedPile): Rect[] {
 export const STAMP = { size: 16, wide: 4.4 };
 
 /**
- * Where the NERTZ! stamp comes down again on a cleared table (`Layout.cleared`), the one across the caller's hand having
+ * Where the NERTZ! stamp comes down again on a cleared table (`clearedAt`), the one across the caller's hand having
  * gone with the hands: across the top edge of the caller's block, over the pile as far as the block allows; lower
  * down it where a block above (`others`) or the top of the window is in the way.
  */
@@ -250,12 +253,12 @@ export interface Plan {
    */
   gather?: { at: number | null; cx: number; cy: number; rx: number; ry: number };
   /**
-   * When the table is cleared (`Layout.cleared`) for the piles to be gathered round the window (`aroundEdges`): never
+   * When the table is cleared (`clearedAt`) for the piles to be gathered round the window (`aroundEdges`): never
    * (null: they are gathered on the felt); on a phone at 'sort', once the wash has lain on the felt among the hands;
    * and on any table where the wash on the felt has no room clear of every pile (`ROOM`), at 'spread', before a card
    * of it lands, so that none lies over a hand or a pile.
    */
-  clears: 'sort' | 'spread' | null;
+  clears: Extract<Stage, 'sort' | 'spread'> | null;
   /** A card in a sorted pile, as a share of that (smaller where the felt is low for its cards: a table for two). */
   scale: number;
   /** The label of a pile as it is laid out (LABEL, or LABEL_SHORT in fewer words), and how much smaller than that it is shown: `SortedPile.label` is the box it then fills. */
@@ -270,7 +273,8 @@ export interface Plan {
 }
 
 /**
- * Geometry of the whole sequence. Pure, so a resize mid-way just continues with new numbers.
+ * Geometry of the whole sequence, from the table as it is laid out for the sorting. Pure, and made once for a round's
+ * end (Table.tsx): a resize mid-way just continues with new numbers.
  *
  * The cards of the middle are washed, then each player's pile is gathered with its label beside it: on the table in
  * front of its player (`onTheFelt`), or on a phone, where the table is cleared for it, round the edges of the window
@@ -336,8 +340,11 @@ function groundOf(L: Layout, game: GameState): Ground {
   return { ...ring, cx, cy, rx, ry, gather: { cx, cy, rx, ry, at: null }, clears: 'spread' };
 }
 
-/** When the table is cleared for the end of `game` as laid out by `L` (`Plan.clears`). */
-export const clearsFrom = (L: Layout, game: GameState): Plan['clears'] => groundOf(L, game).clears;
+/**
+ * Whether the table is cleared at `stage` (the hands and the felt are not shown, and the gathered piles have the whole
+ * window): from the stage the round's plan clears it at (`Plan.clears`). The one place that says so.
+ */
+export const clearedAt = (plan: Plan | null, stage: Stage): boolean => !!plan?.clears && reached(stage, plan.clears);
 
 /**
  * The wash keeps to the felt: an oval well inside its edge, clear of the rounded corners. And no card of it, turned
@@ -361,6 +368,13 @@ function washOnFelt(L: Layout, n: number, w: number, h: number, piles: readonly 
   }
   return { cx, cy, rx, ry };
 }
+
+/**
+ * How many arrangements of the labels the search may try (`onTheFelt`): for the ring, and for each of the four second
+ * opinions of a U. It finds its best early or not at all (ten times as many tries changed nothing in any window from
+ * 1100 wide), and the end of a round waits for it.
+ */
+const TRIES = { ring: 20000, towards: 5000 };
 
 /** Where the piles are gathered and how far the wash spreads: all of a plan but the cards. */
 type Ground = Omit<Plan, 'movers' | 'sortAt'>;
@@ -417,7 +431,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   const clear = (set: typeof round): boolean => set.every((a, i) => set.every((b, j) => j <= i || apart(pileReach(a), pileReach(b))));
 
   /** The labels for the piles at `spots`, and how badly they sit (0: nothing overlaps and every label is where it likes). */
-  const label = (spots: typeof round, most = 200000) => {
+  const label = (spots: typeof round, most = TRIES.ring) => {
     // Labels. What a label must keep off: every hand with its name, your own hand down to the bottom edge, the tray,
     // the drawn-in wash, every pile, the labels placed before it, and the edges of the window.
     const hands: Rect[] = L.opponents.map((o) => ({ x: o.box.x, y: o.box.y - TAG_H, w: o.box.w, h: o.box.h + TAG_H }));
@@ -485,7 +499,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
     for (const w of [1, 0.75, 0.5, 0.25]) {
       const set = towardsHands(w);
       if (!clear(set)) continue;
-      const tried = label(set, 40000); // (a second opinion, four times over: on a smaller allowance, so the end of a round does not stall)
+      const tried = label(set, TRIES.towards);
       if (tried.least <= best.least) {
         best = tried;
         break;
@@ -501,7 +515,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
 
 /**
  * On a cleared table: a phone's, or any with no room on its felt for the wash (`groundOf`). On a phone the cards are
- * washed on the felt as on any table; then the table is cleared (`Layout.cleared`), the wash is drawn in to the middle
+ * washed on the felt as on any table; then the table is cleared (`clearedAt`), the wash is drawn in to the middle
  * of the window, and nothing is in the way: the piles stand in a ring round the window, evenly spaced
  * along one loop, in the order of the seats: yours at the bottom in the middle, then clockwise, so with an even number
  * playing whoever sits straight across is at the top in the middle. The drawn-in wash has the room inside the ring.
@@ -883,7 +897,10 @@ export function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<numb
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 interface Props {
-  L: Layout;
+  /** The round's end as planned (`planFinale`). */
+  plan: Plan;
+  /** The table is cleared (`clearedAt`). */
+  cleared: boolean;
   game: GameState;
   scores: readonly RoundScore[];
   name: (seat: number) => string;
@@ -900,19 +917,19 @@ const backFor = (looks: Props['looks'], seat: number): [back: Back | null, bare:
   return [back, back !== null && look.bare];
 };
 
-export function Finale({ L, game, scores, name, stage, looks }: Props) {
+export function Finale({ plan, cleared, game, scores, name, stage, looks }: Props) {
   const instant = stage === 'sheet';
   // (A back's picture that has not arrived yet: the cards are plain until it has, and then drawn again.)
   const [arrived, setArrived] = useState(0);
   const chosen = game.players.map((p) => backFor(looks, p.seat).join(' ')).join();
-  const plan = useMemo(() => planFinale(L, game), [L, game]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sorted = useRef<HTMLCanvasElement>(null);
   /**
    * What the two canvases show and at what resolution the wash is drawn, kept from one stage to the next (`of` says
-   * what it holds for: the canvases' size, the cards' size and their backs), and whether this machine was found slow.
+   * what it holds for: the canvases' size, the cards' size and their backs), each player's back at each resolution
+   * in use (`made`), and whether this machine was found slow.
    */
-  const kept = useRef<{ of: string; scale: number; loose: Shown | null; lying: Shown | null; slow: boolean } | null>(null);
+  const kept = useRef<{ of: string; scale: number; loose: Shown | null; lying: Shown | null; made: Map<number, Map<number, HTMLCanvasElement>>; slow: boolean } | null>(null);
   const began = useRef(0);
   /** When the table let go of the finished piles (ms on this clock): they spread out from then. */
   const trayFrom = useRef(Infinity);
@@ -926,7 +943,7 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
   const turn = useMemo(() => gatherOrder(plan.piles.map((p) => delta(p.seat))), [plan, scores]);
   const best = scoredMost(scores.filter((s) => plan.piles.some((p) => p.seat === s.seat))); // (a hand nobody touched has no line: it wins nothing)
   /** On a cleared table the NERTZ! stamps have gone with the hands: they come down again on the pile of everyone who went out. */
-  const out = L.cleared ? wentOut(game) : [];
+  const out = cleared ? wentOut(game) : [];
   const stamps = plan.piles.filter((p) => out.includes(p.seat)).map((p) => ({ seat: p.seat, at: stampAt(p, plan.label.k, plan.piles) }));
 
   // Before the browser paints: the commit that takes a pile's cards off the table is the one that draws them here.
@@ -936,8 +953,22 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
     if (!el || !under || !c || !u) return;
     // As sharp as the cards it takes over from: a phone's screen is 3x.
     const full = Math.min(3, window.devicePixelRatio || 1);
-    // Each player's back at each resolution in use: made when first wanted, and kept (going to 1x and back makes none anew).
-    const made = new Map<number, Map<number, HTMLCanvasElement>>();
+    const sized = (canvas: HTMLCanvasElement, k: number) => {
+      const [w, h] = [Math.round(plan.area.w * k), Math.round(plan.area.h * k)];
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+    };
+    // What each canvas shows (null: nothing to go by, draw it all): a frame draws only what has changed since, and so
+    // does a new stage, as long as the canvases and the cards' pictures are what they were.
+    const of = [plan.area.x, plan.area.y, plan.area.w, plan.area.h, plan.w, plan.h, plan.scale, full, arrived, chosen].join();
+    if (kept.current?.of !== of) {
+      kept.current = { of, scale: full, loose: null, lying: null, made: new Map(), slow: kept.current?.slow ?? false };
+      sized(el, full);
+      sized(under, full);
+    }
+    const show = kept.current;
+    // Each player's back at each resolution in use: made when first wanted, and kept (going to 1x and back, or on to the next stage, makes none anew).
+    const { made } = show;
     const sprites = (k: number) =>
       made.get(k) ??
       made
@@ -953,20 +984,6 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
           ),
         )
         .get(k)!;
-    const sized = (canvas: HTMLCanvasElement, k: number) => {
-      const [w, h] = [Math.round(plan.area.w * k), Math.round(plan.area.h * k)];
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
-    };
-    // What each canvas shows (null: nothing to go by, draw it all): a frame draws only what has changed since, and so
-    // does a new stage, as long as the canvases and the cards' pictures are what they were.
-    const of = [plan.area.x, plan.area.y, plan.area.w, plan.area.h, plan.w, plan.h, plan.scale, full, arrived, chosen].join();
-    if (kept.current?.of !== of) {
-      kept.current = { of, scale: full, loose: null, lying: null, slow: kept.current?.slow ?? false };
-      sized(el, full);
-      sized(under, full);
-    }
-    const show = kept.current;
     const setup = (k: number) => {
       show.scale = k;
       sized(el, k);
@@ -1028,7 +1045,7 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
           label and the gap between them (not their bounding box, which can reach a neighbour's). The blocks and the labels
           are under the canvas: the cards land on a block, and a card on its way to its pile passes over the words. */}
       {plan.piles.map((p, i) => (
-        <div key={`b${p.seat}`} className={`heap-block${L.cleared ? ' set' : ''}${done >= turn[i]! ? ' on' : ''}`}>
+        <div key={`b${p.seat}`} className={`heap-block${cleared ? ' set' : ''}${done >= turn[i]! ? ' on' : ''}`}>
           {blockParts(p).map((r, k) => (
             <i key={k} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />
           ))}
@@ -1048,7 +1065,7 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
         return (
           <div
             key={p.seat}
-            className={`heap ${set}${L.cleared ? ' set' : ''}${plan.label.short ? ' short' : ''}${plan.label.tile ? ' tile' : ''}${done >= turn[i]! ? ' on' : ''}${done > turn[i]! ? ' sorted' : ''}${done >= n ? ' all' : ''}${won ? ' best' : ''}`}
+            className={`heap ${set}${cleared ? ' set' : ''}${plan.label.short ? ' short' : ''}${plan.label.tile ? ' tile' : ''}${done >= turn[i]! ? ' on' : ''}${done > turn[i]! ? ' sorted' : ''}${done >= n ? ' all' : ''}${won ? ' best' : ''}`}
             style={{ left: p.label.x, top: p.label.y, width: plan.label.w, height: plan.label.h, scale: plan.label.k === 1 ? undefined : plan.label.k }}
           >
             <span className="who">

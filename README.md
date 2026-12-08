@@ -144,7 +144,8 @@ What you see around a round:
   off-screen there, every Ace's back peeking out from under the next. While you carry a finished pile it
   lights up and slides well out over your hand, a card taller, the piles in it spreading over the room; let go
   anywhere from just short of it to the edge of the screen, and it slides back. A tap or a click on it during a round
-  slides it out the same way, to see what is in it; the next tap, on it or anywhere, slides it back.
+  slides it out the same way, to see what is in it; the next press slides it back and goes on to do what it does,
+  wherever it is (a card under the piles is taken up).
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
 - **The grace window**: a small countdown ring in the top right, for everyone, while cards that were in hand at the call may
   still land, with "Put it down!" or the name of whoever is being waited for. Nobody is ever seated in that corner. If
@@ -483,8 +484,8 @@ If you and the bot are both truly stuck, see "A round nobody ends" under [Known 
 deck: 7 or 10 to the work piles, then the 13 of the nertz pile), a faint slide on pick-up, a thunk on a work pile, one
 soft flick for each card dealt off the stock (the group turning up makes no sound of its own), the same firm card sound
 for every card played to the middle whatever its rank, a two-note chime for a King, a slide for a pile going to the
-tray, a soft leathery rustle as the tray slides out and another as it slides back (yours only, and not as the end of a round
-shuts it), a dull tap when a card goes back (put down nowhere, or beaten to its pile, or tried while a finished pile of
+tray, a soft leathery rustle as the tray slides out and another as it slides back (yours only, and never at the end of a
+round), a dull tap when a card goes back (put down nowhere, or beaten to its pile, or tried while a finished pile of
 yours is waiting for the tray), a knock for each of "1, 2, 3" and a bright light hit on the opening "NERTZ!", one loud
 hit when Nertz is called at the end, a tick each second of the grace window for whoever still holds a card, a quick
 riffle when a table that was stuck has its stocks turned over (the one sound for it, in place of a slide for each waste

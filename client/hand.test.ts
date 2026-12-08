@@ -682,20 +682,38 @@ describe('looking in the tray', () => {
   /** As `game`, with two piles in the tray. */
   const played = (): GameState => table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, {}], { tray: [pile('S13', 1), pile('H13', 1)] });
 
-  it('a tap on the tray slides it out, the piles in it spread over it; a tap on it again slides it back, and takes up nothing it hides', () => {
+  it('a tap on the tray slides it out, the piles in it spread over it; a tap on it again slides it back, and it stays back', () => {
     const t = seatAt(played(), phone);
     const rest = t.L.cards.filter((c) => c.pile === 'tray').map((c) => c.y);
     const looks = () => t.did.filter((e) => e.k === 'look');
     t.tap(onTray(t));
     expect(looks()).toEqual([out]);
     expect(t.L.cards.filter((c) => c.pile === 'tray').map((c) => c.y)).not.toEqual(rest);
-    // Upright, your last work pile is under it as it lies slid out.
-    const hidden = t.L.cards.find((c) => c.mine && c.face === 'up' && inside(t.L.trayOpen, t.at(c.card.id).x, t.at(c.card.id).y))!.card.id;
-    t.tap(t.at(hidden));
+    t.tap(onTray(t));
     expect(looks()).toEqual([out, back]);
     expect(t.hand).toBeNull();
     expect(t.sent).toEqual([]);
     expect(t.L.cards.filter((c) => c.pile === 'tray').map((c) => c.y)).toEqual(rest);
+    t.tap(onTray(t));
+    expect(looks()).toEqual([out, back, out]);
+  });
+
+  it('the next press is never swallowed: on a card the slid-out tray lies over, it slides the tray back and takes the card up', () => {
+    const t = seatAt(played(), phone);
+    t.tap(onTray(t));
+    // Upright, your last work pile is under it as it lies slid out.
+    const hidden = t.L.cards.find((c) => c.mine && c.face === 'up' && inside(t.L.trayOpen, t.at(c.card.id).x, t.at(c.card.id).y))!.card.id;
+    t.tap(t.at(hidden));
+    expect(t.did.filter((e) => e.k === 'look')).toEqual([out, back]);
+    expect(t.hand).toMatchObject({ phase: 'tapped', lead: hidden });
+    expect(t.sent).toEqual([hold(hidden)]);
+  });
+
+  it('only on the tray itself: a tap just short of it does nothing', () => {
+    const t = seatAt(played());
+    t.tap({ x: t.L.tray.x - 4, y: t.L.tray.y + t.L.tray.h / 2 });
+    expect(t.did).toEqual([]);
+    expect(t.hand).toBeNull();
   });
 
   it('a click does it too; a press anywhere else slides it back and goes on to do what it does', () => {

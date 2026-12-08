@@ -3,7 +3,7 @@
 // keyed by its id, so a card moving between piles - yours or anyone's - is
 // just the same element animating to new coordinates.
 import { OPP } from '../shared/flight';
-import { canDrop, DEAL_MS, hasOpened, isHidden, WORK_PILES } from '../shared/engine';
+import { canDrop, completedBy, DEAL_MS, hasOpened, isHidden, WORK_PILES } from '../shared/engine';
 import { cardSize, feltHw, offFelt, pileGap, TABLE, type Pt } from '../shared/table';
 import type { AnyCard, GameState, PlayerState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
@@ -21,27 +21,37 @@ export type PileKind = 'nertz' | 'work' | 'stock' | 'waste' | 'slot' | 'tray';
 /**
  * Where the table is in its life. 'live' is a round in play. The others are the end-of-round sequence: the centre piles
  * turn face-down where they lie ('flip'); they are spread out over the felt ('spread': from here on they are drawn on the
- * finale's canvas); the finished piles come out of the tray onto the spread cards, as loose, tilted stacks ('out');
- * those are spread out too ('wash'); everything is sorted into a pile per player ('sort'), until every pile is gathered
- * and the winner is marked ('won'); the scores ('sheet').
+ * finale's canvas); the tray slides out with its finished piles ('open': not with none in it); they come out of it onto
+ * the spread cards, as loose, tilted stacks ('out'); those are spread out too ('wash'); everything is sorted into a pile
+ * per player ('sort'), until every pile is gathered and the winner is marked ('won'); the scores ('sheet').
  */
-export type Stage = 'live' | 'flip' | 'spread' | 'out' | 'wash' | 'sort' | 'won' | 'sheet';
-const STAGES: readonly Stage[] = ['live', 'flip', 'spread', 'out', 'wash', 'sort', 'won', 'sheet'];
-/** The wash lies spread out and the piles are about to be gathered ('sort'), or have been ('won', 'sheet'). On a phone that is when the table is cleared. */
-export const sorting = (stage: Stage): boolean => STAGES.indexOf(stage) >= STAGES.indexOf('sort');
+export type Stage = 'live' | 'flip' | 'spread' | 'open' | 'out' | 'wash' | 'sort' | 'won' | 'sheet';
+const STAGES: readonly Stage[] = ['live', 'flip', 'spread', 'open', 'out', 'wash', 'sort', 'won', 'sheet'];
+/** The table has come to `first`, or is past it. */
+export const reached = (stage: Stage, first: Stage): boolean => STAGES.indexOf(stage) >= STAGES.indexOf(first);
 /** The end of a round is playing out. */
 export const ending = (stage: Stage): boolean => stage !== 'live' && stage !== 'sheet';
 /** Every player's score for the round is out, and who won it. */
-export const revealed = (stage: Stage): boolean => STAGES.indexOf(stage) >= STAGES.indexOf('won');
+export const revealed = (stage: Stage): boolean => reached(stage, 'won');
 
 /**
  * Whether the middle's cards are the finale's canvas's to draw at `stage`, and no longer this layer's: the centre
  * piles from when they are spread out, the finished piles of the tray a step later, when they are. Both layers ask
  * here and nowhere else (not a clock of their own), so at every stage a card is drawn by exactly one of the two.
  */
-export const onCanvas = (stage: Stage, pile: 'slot' | 'tray'): boolean => STAGES.indexOf(stage) >= STAGES.indexOf(pile === 'slot' ? 'spread' : 'wash');
-/** The round is over and its finished piles are still to come out of the tray: it slides out (`trayOut`), and they come out from there. */
-export const emptying = (stage: Stage, game: GameState): boolean => ending(stage) && !onCanvas(stage, 'tray') && game.tray.length > 0;
+export const onCanvas = (stage: Stage, pile: 'slot' | 'tray'): boolean => reached(stage, pile === 'slot' ? 'spread' : 'wash');
+
+/**
+ * Where the tray is. `rest`: beside your hand, half of it off the window, its piles cascading down it. `open`: slid out
+ * over your hand, its piles scattered across it. `out`: slid out still, its piles out on the table (the round's end).
+ */
+export type Tray = 'rest' | 'open' | 'out';
+/**
+ * The one place that says where the tray is. In play it is open while it is `wanted`: a finished pile is in hand or
+ * landing in it, or it was tapped to be looked at. At the round's end the schedule says (Finale.tsx `finaleSteps`): it
+ * slides out with its piles ('open'), they come out of it ('out'), and it is put away when the wash has them.
+ */
+export const trayOf = (stage: Stage, wanted: boolean): Tray => (stage === 'live' ? (wanted ? 'open' : 'rest') : stage === 'open' ? 'open' : stage === 'out' ? 'out' : 'rest');
 
 /**
  * Which side of a card shows. Where it lies says face-up or face-down; a card that lies face-up but whose face this
@@ -148,8 +158,10 @@ export interface Layout {
   slotHit: (Rect | null)[];
   /** The side area for completed piles, beside your hand. It runs off the right edge of the window: half of it is beyond the edge. */
   tray: Rect;
-  /** The tray slid out (to meet a finished pile in hand, or to be looked at): two cards further in over your hand and a card taller, over whatever is there. */
+  /** The tray slid out (to meet a finished pile in hand, to be looked at, or for its piles to come out at the round's end): two cards further in over your hand and a card taller, over whatever is there. */
   trayOpen: Rect;
+  /** Where the tray stands now (`Tray`): at rest, or slid out. */
+  trayNow: Rect;
   /** Where a finished pile may be let go to land in the tray: the slid-out tray and a little short of it, and all the way past the edge. */
   trayHit: Rect;
   /** How far in from the tray's edge its piles lie, at rest or slid out: its rail, then TRAY_GAP of clear felt. */
@@ -169,18 +181,12 @@ export interface Layout {
    * own way: a bar across the top for the buttons (`bar` high), everyone else in rows under it, the felt, and your own
    * hand in two rows at the bottom. `low`: a phone on its side (see LOW): everyone else in a column at each side, the
    * felt as high as the room above your hand. Either is a phone (not `wide`): at the end of a round its table is
-   * cleared for the sorted piles (`cleared`).
+   * cleared for the sorted piles (Finale.tsx `clearedAt`).
    */
   shape: Shape;
   bar: number;
   /** Those at the sides stand in columns of upright hands, not each where their chair is round the table: a phone on its side, or a U (see `seating`). */
   cols: boolean;
-  /**
-   * The end of a round on a phone, once the middle's cards have been washed on the felt: the table is cleared. The
-   * hands and the felt are not shown, and the sorted piles have the whole window (Finale.tsx). (Any table whose felt
-   * has no room for the wash is cleared too, and earlier, as the cards go out into it: Table.tsx, `Plan.clears`.)
-   */
-  cleared: boolean;
   /** What the screen keeps for itself at its sides (a notch). */
   keep: Insets;
   /** The buttons in the corners (`corners`). */
@@ -447,7 +453,10 @@ interface Open {
   nertz: boolean;
 }
 
-function placeHand(p: PlayerState, h: HandSpec, out: Placed[]): Seat {
+/** A hand as it is drawn. While the round is dealt, the top `deck` cards of its stock are the deck still to be dealt (`undealt`). */
+export type DrawnHand = PlayerState & { deck?: number };
+
+function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   const s = h.w / CARD_W;
   const ch = h.w * RATIO;
   // Everything is worked out left to right; a hand seen from across the table is then mirrored within its own width.
@@ -1009,7 +1018,7 @@ const OPP_SIZE = [0, 0.062, 0.056, 0.046, 0.04, 0.035];
  * left and right edges for your neighbours. The felt is as large as fits
  * between all the hands.
  */
-export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: PlayerState[] = game.players, trayOut = false): Layout {
+export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: DrawnHand[] = game.players, trayIs: Tray = trayOf(stage, false)): Layout {
   const H = fullH - keep.b; // the strip at the bottom that the screen keeps is simply not used
   const cards: Placed[] = [];
   const n = game.players.length; // (the felt and its cards are sized for those in the round)
@@ -1020,7 +1029,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // anyone may at the score sheet) has a place once the next deal puts them in it. (A newcomer who is you watches until
   // then, as anyone does who has no place.)
   const empty = stage === 'live' ? sitting.filter((seat) => !hands.some((p) => p.seat === seat)) : [];
-  const ring: PlayerState[] = empty.length
+  const ring: DrawnHand[] = empty.length
     ? [...hands, ...empty.map((seat): PlayerState => ({ seat, nertz: [], work: Array.from({ length: WORK_PILES }, () => ({ cards: [], down: 0 })), stock: [], waste: [], draw: null, stuck: false, holding: null }))].sort((a, b) => a.seat - b.seat)
     : hands;
   const mine = ring.find((p) => p.seat === you);
@@ -1173,16 +1182,16 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
   const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : at.feedback ? at.feedback.y - 8 : H - 10) - trayTop };
-  // Slid out (`trayOut`: a finished pile is in hand, the tray was tapped to look at it, or the round is over and its
-  // piles are to come out) the tray comes out over your hand and up a card, and the piles already in it spread over
-  // the room it gains; then it slides back.
+  // Slid out (`Tray`) the tray comes out over your hand and up a card, and the piles already in it spread over the
+  // room it gains; then it slides back.
   const outIn = Math.min(trayIn + tw * TRAY_OUT.in, W * 0.45);
   const outTop = Math.max(4, tray.y - th * TRAY_OUT.up);
   const trayOpen: Rect = { x: W - outIn, y: outTop, w: outIn + trayIn, h: tray.y + tray.h - outTop };
   // Dropping a finished pile is not a precision job: anywhere from a little short of the slid-out tray to past the edge of
   // the screen. (Upright, not below it: the stock and the waste are there.)
   const trayHit: Rect = { x: trayOpen.x - fw * 0.4, y: trayOpen.y - fh * 0.3, w: fw * 0.4 + trayOpen.w + W, h: trayOpen.h + fh * 0.3 + (tall && mine ? 0 : H) };
-  const inTray = trayOut ? trayOpen : tray;
+  const slid = trayIs !== 'rest';
+  const trayNow = slid ? trayOpen : tray;
   const trays = game.tray.length;
   // Slid out, the piles lie scattered across the room instead, tilted. Every corner of a tilted pile stays `pad` in
   // from the rail (top, left and foot) and from the window's right edge, so all of each shows: where room is short the
@@ -1191,9 +1200,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     const a = (Math.abs(rot) * Math.PI) / 180;
     return { x: (tw * Math.cos(a) + th * Math.sin(a) - tw) / 2, y: (tw * Math.sin(a) + th * Math.cos(a) - th) / 2 };
   };
-  const reach = trayOut ? Math.max(0, ...game.tray.map((_, k) => tilt(TRAY_SCATTER[k % TRAY_SCATTER.length]!.rot).y)) : 0;
-  const trayTopY = inTray.y + pad + reach;
-  const trayStep = trays > 1 ? Math.max(0, Math.min(th * (trayOut ? 0.6 : 0.36), (inTray.h - 2 * (pad + reach) - th) / (trays - 1))) : 0;
+  const reach = slid ? Math.max(0, ...game.tray.map((_, k) => tilt(TRAY_SCATTER[k % TRAY_SCATTER.length]!.rot).y)) : 0;
+  const trayTopY = trayNow.y + pad + reach;
+  const trayStep = trays > 1 ? Math.max(0, Math.min(th * (slid ? 0.6 : 0.36), (trayNow.h - 2 * (pad + reach) - th) / (trays - 1))) : 0;
   // End of round: the tray piles walk out to a row across the middle of the table.
   const outStep = trays > 1 ? Math.min(fw * 1.15, (middle.w * 0.8 - fw) / (trays - 1)) : 0;
   const out = game.tray.map((_, k): Rect => ({ x: W / 2 - (outStep * (trays - 1) + fw) / 2 + k * outStep, y: middle.y + (middle.h - fh) / 2, w: fw, h: fh }));
@@ -1299,16 +1308,17 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const me = mine ? placeHand(mine, { ...own, rooms: by?.rooms, countUp: by?.countUp }, cards) : null;
 
   // The middle's cards. In play only the top two of a pile are drawn: the one underneath stays visible while the next
-  // flies in. When the round ends and the piles turn over, every card is drawn, each a little off the last
-  // (`stackOffset`), so each pile is a stack you can see the size of. Once the wash starts they are drawn on the
-  // finale's canvas instead.
+  // flies in. (Under a finished pile its Ace too: it goes to the tray with the King, and is what shows there.) When the
+  // round ends and the piles turn over, every card is drawn, each a little off the last (`stackOffset`), so each pile
+  // is a stack you can see the size of. Once the wash starts they are drawn on the finale's canvas instead.
   // The centre piles are drawn here until they are spread out; the tray's until they are, a step later.
   if (!onCanvas(stage, 'slot')) {
     game.slots.forEach((pile, i) => {
       const r = slots[i];
       if (!pile || !r) return;
       if (stage === 'live') {
-        pile.cards.slice(-2).forEach((card, k) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: 5000 + i * 4 + k, face: 'up', pile: 'slot', mine: false, at: i, rot: r.rot }));
+        const shown = [...(completedBy(pile) === null ? [] : [pile.cards[0]]), ...pile.cards.slice(-2)];
+        shown.forEach((card, k) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: 5000 + i * 4 + k, face: 'up', pile: 'slot', mine: false, at: i, rot: r.rot }));
         return;
       }
       pile.cards.forEach((card, j) => {
@@ -1320,26 +1330,26 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   if (!onCanvas(stage, 'tray')) {
     game.tray.forEach((pile, k) => {
       const sc = TRAY_SCATTER[k % TRAY_SCATTER.length]!;
-      const left = inTray.x + pad + tilt(sc.rot).x;
-      const home: Rect = trayOut
+      const left = trayNow.x + pad + tilt(sc.rot).x;
+      const home: Rect = slid
         ? { x: left + sc.across * Math.max(0, W - pad - tilt(sc.rot).x - tw - left), y: trayTopY + k * trayStep - Math.min(sc.up * th, k * trayStep), w: tw, h: th }
-        : { x: inTray.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: trayTopY + k * trayStep, w: tw, h: th };
+        : { x: trayNow.x + pad + TRAY_JOG[k % TRAY_JOG.length]! * tw, y: trayTopY + k * trayStep, w: tw, h: th };
       // A finished pile is turned over as it is put aside (`turnedOver`), the Ace's back on top: it is out of the game,
-      // and solid like any other card.
-      // Every card of a finished pile is drawn (squared up in the tray), so that when the pile comes out on the table
-      // at the end of the round it is a stack you can see the size of: each card a little off the last.
-      const r = stage === 'out' ? out[k]! : home;
-      turnedOver(pile).forEach((card, j) => {
-        const o = stage === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: trayOut ? sc.rot : 0 };
+      // and solid like any other card. It lies squared up in the tray, so in play only two of its cards are drawn: the
+      // Ace, whose back is all that shows, and the King, which was seen flying in. From the round's end every card is,
+      // so that when the pile comes out on the table it is a stack you can see the size of: each card a little off the last.
+      const r = trayIs === 'out' ? out[k]! : home;
+      turnedOver(pile).forEach((card, j, all) => {
+        if (stage === 'live' && j > 0 && j < all.length - 1) return;
+        const o = trayIs === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: slid ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (stage === 'out' ? 20100 : trayOut ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (trayIs === 'out' ? 20100 : slid ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
     });
   }
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
-  const cleared = shape !== 'wide' && sorting(stage);
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayHit, trayPad: pad, trayRail: rail, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, cleared, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
 }
 
 /** Is any point of `r` on the felt as drawn (its corners are round)? */
@@ -1511,7 +1521,7 @@ export function dealWait(i: number, dealMs: number, work = 10): number | null {
  * A hand as it is drawn while the round is dealt, `dealMs` of the deal left: the cards yet to leave its deck (`dealWait`)
  * lie on its stock as more of it, the next to leave on top, and are not yet in the piles they are dealt to.
  */
-export function undealt(p: PlayerState, dealMs: number): PlayerState {
+export function undealt(p: PlayerState, dealMs: number): DrawnHand {
   const work = p.work.reduce((n, w) => n + w.cards.length, 0);
   const out = [...p.work.flatMap((w) => w.cards), ...p.nertz];
   const gone = out.findIndex((_, i) => dealWait(i, dealMs, work) !== null);

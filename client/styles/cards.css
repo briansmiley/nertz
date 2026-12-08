@@ -109,6 +109,42 @@
   pointer-events: none;
 }
 
+/* A finished pile put aside in the tray is nobody's to take up: slid out over your hand, it is not in the pointer's way
+   to the cards under it. */
+.card.aside {
+  pointer-events: none;
+}
+
+/* The King of a finished pile in the tray, while only it and the Ace are drawn: it is the eleven cards between them
+   too, so the pile is as dark at its edge as the thirteen are, and as solid in the air. */
+.card.heap {
+  --edge: 0 0 0 0.6px rgba(20, 30, 40, 0.5), 0 1.5px 2.5px rgba(0, 0, 0, 0.32);
+  opacity: 1;
+}
+
+.card.heap .front,
+.card.heap .back {
+  box-shadow:
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge),
+    var(--edge);
+}
+
+/* The Ace under a finished pile in the middle, waiting to be turned over with it: no card of the pile as it is drawn,
+   not even through the translucent cards over it while the pile is carried. */
+.card.under {
+  visibility: hidden;
+}
+
 /* With reduced motion the deal is not played: the cards are simply there, after a short fade. */
 .card.dealt {
   animation: dealt 0.3s ease-out;

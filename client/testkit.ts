@@ -14,7 +14,7 @@ import type { GameState, Intent, RoomView } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { waitingPile } from './clearFirst';
 import { decide, EMPTY, reporter, sight, type Effect, type Gesture, type Grasp, type Hand, type Scene, type Sight } from './hand';
-import { computeLayout, inside, type Layout, type Placed, type Rect } from './layout';
+import { computeLayout, inside, trayOf, type Layout, type Placed, type Rect } from './layout';
 
 /** `seatAt`: a player at their window. */
 export interface Seated {
@@ -66,7 +66,7 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
   let L = computeLayout(W, H, view, you);
   /** The middle's piles over the last moment, as Table.tsx keeps them. */
   const past = pastTops(view);
-  const lay = () => (L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, looking));
+  const lay = () => (L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, trayOf('live', looking)));
   const telling = reporter((at) => seat.reports.push(at));
   const look = (): Scene => ({
     game: view,
@@ -90,7 +90,8 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
     lay();
   };
   const under = (p: Pt): Extract<Gesture, { k: 'down' }>['on'] => {
-    const top = L.cards.filter((c) => inside({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H }, p.x, p.y)).sort((a, b) => b.z - a.z)[0];
+    // (A pile in the tray is not in the pointer's way: cards.css `.card.aside`.)
+    const top = L.cards.filter((c) => c.pile !== 'tray' && inside({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H }, p.x, p.y)).sort((a, b) => b.z - a.z)[0];
     return top ? { card: top.card.id } : L.me && inside(L.me.stockPad, p.x, p.y) ? 'stock' : null;
   };
   /** As Table.tsx's `aim`: after the hand has moved, and when the table changes under it. */
