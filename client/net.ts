@@ -11,6 +11,7 @@
 // A draw comes as one step, its group on the waste and the time it was made.
 // What is on screen deals it out card by card on this window's own clock
 // (`dealOut`, `dealtBy`): no snapshot sets the pace.
+import { roomInUrl, setRoom } from './address';
 import { calm, getPrefs, lookOf, setPrefs, watchPrefs } from './prefs';
 import { wire, type Line } from './line';
 import { local, type Carried } from './local';
@@ -21,7 +22,7 @@ import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, 
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
 import { perfMessage, perfOn, perfStatus } from './perf';
@@ -362,12 +363,6 @@ export function post(msg: ClientMsg): boolean {
   return true;
 }
 
-/** The table named in the address, if any: the link someone was sent, or the table this window is at. */
-export function roomInUrl(): string {
-  const code = (new URLSearchParams(location.search).get('room') ?? '').trim().toUpperCase();
-  return isRoomCode(code) ? code : '';
-}
-
 /**
  * Whether this window has the aids for trying things out: wherever the server says it has its own on (`RoomView.testing`:
  * locally, on previews and on staging). Start then asks for the set-up the address names; `?screen=` opens a table into a
@@ -400,8 +395,8 @@ export function screenInUrl(): ScreenAsked | undefined {
 
 /**
  * What survives a reload: from the window's first snapshot of a table until its session ends, sessionStorage says
- * where it sits and as whom, and the address names the table (a link to share). Written and cleared here alone. Only
- * `room` is the session's: anything else in the address (a set-up deal) stays as it was.
+ * where it sits and as whom, and the address names the table (a link to share: client/address.ts `setRoom`). Kept and
+ * cleared here alone.
  * Not for a table of this window's own (`session.local`): it is gone with the page, and nobody else can come to it.
  */
 function keep(seat: { room: string; name: string } | null): void {
@@ -411,11 +406,7 @@ function keep(seat: { room: string; name: string } | null): void {
   } catch {
     // storage unavailable: a reload just lands at home
   }
-  if (typeof history === 'undefined') return;
-  const query = new URLSearchParams(location.search);
-  if (seat) query.set('room', seat.room);
-  else query.delete('room');
-  history.replaceState(null, '', query.size ? `/?${query}` : '/');
+  setRoom(seat?.room ?? null);
 }
 
 /** On page load: if this window was at the table in the address, it sits back down. */

@@ -1,10 +1,13 @@
-// The address, as the one thing that says whose page is up: `/u/<handle>` is someone's (yours or anyone's, on the home
-// page's pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
-// `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), anything else is no
-// one's. Nothing here keeps a copy: it is read from `location` whenever it is wanted, and whoever
-// wants it is told when it changes, by going to a page or back, or by the browser's own back.
+// The address, and the one place it is written. `/u/<handle>` is someone's page (yours or anyone's, on the home page's
+// pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
+// `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), and anything else is no
+// one's: home, with `?room=` the table this window is at, or was sent a link to. What is up is worked out from it in
+// client/view.ts, and the service worker keeps the page at every address made here (public/sw.js). The address itself is
+// never copied: it is read from `location` whenever it is wanted, and whoever wants it is told when it changes, by going
+// to a page or back, or by the browser's own back. All that is kept is the table this window is at, which client/net.ts
+// reports through `setRoom`, so that the browser's back or forward at a table can put the table's address back.
 import { useSyncExternalStore } from 'react';
-import { handleOf } from '../shared/protocol';
+import { handleOf, isRoomCode } from '../shared/protocol';
 
 /** Where the address is: whose page, and whether on it who they follow. */
 export interface Addressed {
@@ -21,36 +24,56 @@ export function addressIn(path: string): Addressed | null {
 
 const pathOf = ({ handle, following }: Addressed): string => `/u/${handle}${following ? '/following' : ''}`;
 
+/** Whether `path` is the decks page (`/decks`, in any case): your deck style. */
+export const decksIn = (path: string): boolean => /^\/decks\/?$/i.test(path);
+
+/** The table named in the address, if any: the link someone was sent, or the table this window is at. */
+export function roomInUrl(): string {
+  const code = (new URLSearchParams(location.search).get('room') ?? '').trim().toUpperCase();
+  return isRoomCode(code) ? code : '';
+}
+
+/** The link to table `code`, to send someone. */
+export const linkTo = (code: string): string => `${location.origin}/?room=${code}`;
+
+/** This very address, for somewhere else to come back to. */
+export const here = (): string => location.pathname + location.search;
+
+/** Off the site, to `url`. */
+export const leaveFor = (url: string): void => location.assign(url);
+
 const listeners = new Set<() => void>();
 const changed = (): void => listeners.forEach((l) => l());
-if (typeof window !== 'undefined') window.addEventListener('popstate', changed);
 
 const subscribe = (l: () => void): (() => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
 
-const usePath = (): string => useSyncExternalStore(subscribe, () => location.pathname);
-
-/** Where the address is, if it is a page. */
-export function useAddressed(): Addressed | null {
-  return addressIn(usePath());
-}
-
-/** Whether `path` is the decks page (`/decks`, in any case): your deck style. */
-export const decksIn = (path: string): boolean => /^\/decks\/?$/i.test(path);
-
-/** Whether the address is the decks page. */
-export function useDecks(): boolean {
-  return decksIn(usePath());
-}
-
 /** Marks an address gone to from here, so that coming back from it is the browser's own back. */
 const FROM_HERE = 'nertz.from-here';
+/**
+ * Marks the way in (the home page's pad turned to signing in), gone to from here like a page: it has no address of its
+ * own, so Google comes back to the one it was turned to at (an invite link stays one).
+ */
+const WAY_IN = 'nertz.way-in';
+const fromHere = (): boolean => history.state === FROM_HERE || history.state === WAY_IN;
+
+/** What the address says: its path, and whether it is the way in. */
+export interface Address {
+  path: string;
+  wayIn: boolean;
+}
+
+export function useAddress(): Address {
+  const path = useSyncExternalStore(subscribe, () => location.pathname);
+  const wayIn = useSyncExternalStore(subscribe, () => history.state === WAY_IN);
+  return { path, wayIn };
+}
 
 /** Goes to `path`, from here: the browser's back comes back. */
-function go(path: string): void {
-  history.pushState(FROM_HERE, '', path);
+function go(path: string, mark = FROM_HERE): void {
+  history.pushState(mark, '', path);
   changed();
 }
 
@@ -68,11 +91,23 @@ export function showDecks(): void {
   if (!decksIn(location.pathname)) go('/decks');
 }
 
+/** Turns to the way in, from here (unless already at it): the browser's back comes back. */
+export function showWayIn(): void {
+  if (history.state !== WAY_IN) go(here(), WAY_IN);
+}
+
+/** Signed in as `handle`, at the way in: their page in its place, so that back from it is still back from here. */
+export function cameIn(handle: string): void {
+  if (typeof history === 'undefined' || history.state !== WAY_IN) return;
+  history.replaceState(FROM_HERE, '', pathOf({ handle, following: false }));
+  changed();
+}
+
 /** Your page's address, once you have moved it from `was` to `now`: followed where it is up, as if it had been there all along. */
 export function moved(was: string, now: string): void {
-  const here = addressIn(location.pathname);
-  if (here?.handle !== was) return;
-  history.replaceState(history.state, '', pathOf({ ...here, handle: now }));
+  const at = addressIn(location.pathname);
+  if (at?.handle !== was) return;
+  history.replaceState(history.state, '', pathOf({ ...at, handle: now }));
   changed();
 }
 
@@ -81,7 +116,38 @@ export function moved(was: string, now: string): void {
  * place, the home page for none (a page opened in a tab of its own, or by a link, has nothing here to go back to).
  */
 export function goBack(to: string | null = null): void {
-  if (history.state === FROM_HERE) return history.back();
+  if (fromHere()) return history.back();
   history.replaceState(null, '', to ? pathOf({ handle: to, following: false }) : '/');
   changed();
 }
+
+/** Off `handle`'s page, if it is up. */
+export function leavePage(handle: string): void {
+  if (addressIn(location.pathname)?.handle === handle) goBack();
+}
+
+/** The table this window is at, if it is one to come back to (client/net.ts `keep`). */
+let table: string | null = null;
+
+/**
+ * The table this window is at is `code` (a link to share, and where a reload sits back down), or with null none any
+ * more. Only `room` is the table's: anything else in the address's query (a set-up deal) stays as it was. While it is at
+ * one, the address is that table's: no page's, and wherever the browser's back or forward lands, put back (`landed`).
+ */
+export function setRoom(code: string | null): void {
+  table = code;
+  if (typeof history === 'undefined') return;
+  const query = new URLSearchParams(location.search);
+  if (code) query.set('room', code);
+  else query.delete('room');
+  history.replaceState(null, '', query.size ? `/?${query}` : '/');
+  changed();
+}
+
+/**
+ * The browser's back or forward has landed on another address. At a table that address is put back as the table's:
+ * left as it landed, it would name a page with the table still up, and a reload would go there instead of sitting
+ * back down.
+ */
+const landed = (): void => (table ? setRoom(table) : changed());
+if (typeof window !== 'undefined') window.addEventListener('popstate', landed);

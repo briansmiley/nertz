@@ -3,7 +3,7 @@
 // nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // (`/profile/following`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { addressIn, goBack, moved } from './address';
+import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
 import { AUTH_PATH, FOLLOWING_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
@@ -25,7 +25,9 @@ let signed: Signed = 'unknown';
 const listeners = new Set<() => void>();
 const set = (next: Signed): void => {
   signed = next;
-  heard(signedIn(next) ?? (waysIn(next) ? null : undefined)); // (rounds played offline go to whoever this is: client/record.ts)
+  const you = signedIn(next);
+  heard(you ?? (waysIn(next) ? null : undefined)); // (rounds played offline go to whoever this is: client/record.ts)
+  if (you) cameIn(you.handle); // (signed in from the way in: it is your page)
   for (const l of listeners) l();
 };
 
@@ -100,11 +102,11 @@ const post = (path: string, body: object): Promise<Response> => fetch(`${AUTH_PA
 
 /** Off to Google, and back to this very page (an invite link stays one) whether they went through with it there or not. */
 export async function signIn(): Promise<void> {
-  const here = location.pathname + location.search;
-  const url = await post('/sign-in/social', { provider: 'google', callbackURL: here, errorCallbackURL: here })
+  const back = here();
+  const url = await post('/sign-in/social', { provider: 'google', callbackURL: back, errorCallbackURL: back })
     .then(async (res) => ((await res.json()) as { url?: unknown }).url)
     .catch(() => null);
-  if (typeof url === 'string') location.assign(url);
+  if (typeof url === 'string') leaveFor(url);
   else await ask(); // no way to Google: see whether there is still any signing in, so the way in is not left there doing nothing
 }
 
@@ -138,7 +140,7 @@ export async function enterCode(email: string, otp: string): Promise<Entered> {
 /** Off your own page, if it is up: signed out, it is nobody's you can see. */
 function leaveYourPage(): void {
   const you = signedIn(signed);
-  if (you && addressIn(location.pathname)?.handle === you.handle) goBack();
+  if (you) leavePage(you.handle);
 }
 
 export async function signOut(): Promise<void> {
