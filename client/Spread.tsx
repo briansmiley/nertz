@@ -2,7 +2,7 @@
 // top. A back pressed is turned over, and lands as another back of its colour, drawn by chance (never the one it was).
 // The ace pressed twice turns them all, one after another from the red, like a spread of cards flipped down the table; a
 // finger swiped (or the mouse dragged) across the fan left to right sets off the same wave.
-import { useAnimate } from 'motion/react';
+import { animate } from 'motion/react';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { anotherBack, type Back } from '../shared/protocol';
 import { backArt, backColour, backOf, Face } from './cards/Face';
@@ -39,17 +39,13 @@ function loaded(back: Back): Promise<unknown> {
  *  nothing is painted mid-turn, which a phone would stall on, a frame or more. Once down, the other is given the next back,
  *  edge-on. */
 function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObject<(() => void)[]> }) {
-  const [sides, setSides] = useState<[Back, Back]>(['plain', 'plain']);
-  const [scope, animate] = useAnimate<HTMLSpanElement>();
+  const [sides, setSides] = useState<[Back, Back]>(() => ['plain', anotherBack('plain')]);
+  const scope = useRef<HTMLSpanElement>(null); // (not useAnimate's: put away under the decks page, a turn would be stopped mid-way, and never land)
   const turning = useRef(false);
   const up = useRef(0); // which of the two is showing
   const latestSides = useRef(sides);
   latestSides.current = sides;
-  useEffect(() => {
-    const next = anotherBack('plain');
-    void loaded(next);
-    setSides(['plain', next]);
-  }, []);
+  useEffect(() => void loaded(latestSides.current[1 - up.current]!), []);
 
   const turn = async () => {
     if (turning.current || !scope.current) return;
@@ -58,16 +54,12 @@ function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObj
     const next = latestSides.current[1 - from]!;
     const [away, toward] = [scope.current.children[from]!, scope.current.children[1 - from]!];
     const still = calm(); // reduced motion: the new back, without the turn
-    try {
-      await loaded(next);
-      deal(still ? 0 : HALF - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
-      await Promise.all([
-        animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : HALF, ease: 'linear' }),
-        animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : HALF, delay: still ? 0 : HALF, ease: 'linear' }),
-      ]);
-    } catch {
-      // (a turn cut short, e.g. the page left mid-turn: the card still lands as its new back)
-    }
+    await loaded(next);
+    deal(still ? 0 : HALF - SNAP); // on the audio clock, so the flick lands just as the card comes edge-on
+    await Promise.all([
+      animate(away, { rotateY: [0, 90] }, { duration: still ? 0 : HALF, ease: 'linear' }),
+      animate(toward, { rotateY: [-90, 0] }, { duration: still ? 0 : HALF, delay: still ? 0 : HALF, ease: 'linear' }),
+    ]);
     up.current = 1 - from;
     const ahead = anotherBack(next);
     void loaded(ahead);
@@ -78,9 +70,11 @@ function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObj
   const latest = useRef(turn);
   latest.current = turn;
   turns.current[seat] = turn; // (the fan's pointer, which is the spread's, turns it)
+  /** The last wave that reached this card: the effect runs again as the fan is shown again (put away under the decks page, client/App.tsx). */
+  const reached = useRef(0);
   useEffect(() => {
-    if (!wave) return;
-    const t = setTimeout(() => latest.current(), calm() ? 0 : seat * STAGGER); // reduced motion: all at once, no wave
+    if (wave === reached.current) return;
+    const t = setTimeout(() => ((reached.current = wave), latest.current()), calm() ? 0 : seat * STAGGER); // reduced motion: all at once, no wave
     return () => clearTimeout(t);
   }, [wave, seat]);
 
@@ -100,6 +94,8 @@ function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObj
 export function Spread() {
   const { deck, night } = usePrefs(); // a card shown for its own sake is one of yours
   const [wave, setWave] = useState(0);
+  /** The fan's deal is over (the ace, the last card, is down): shown again, it is not dealt again (home.css). */
+  const [dealt, setDealt] = useState(false);
   const pressed = useRef(-Infinity);
   const waved = useRef(-Infinity);
   // A wave asked for while one runs is let go, as a press on a turning card is: a second wave on top of the first would
@@ -164,8 +160,9 @@ export function Spread() {
 
   return (
     <div
-      className="spread"
+      className={`spread${dealt ? ' dealt' : ''}`}
       aria-hidden="true"
+      onAnimationEnd={(e) => e.target === e.currentTarget.lastElementChild && setDealt(true)}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
