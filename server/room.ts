@@ -1123,9 +1123,17 @@ export class Room {
    */
   private dealtTo(): Player[] {
     const staying = this.table.filter(playing);
+    // One seat to an account, as `seatQueue` has it: against those seated, and among those waiting (the first of its windows).
+    const accounts = new Set(staying.flatMap((p) => (p.account ? [p.account.id] : [])));
     const waiting = this.players
-      .filter((p) => p.queued !== null && p.conn && !staying.some((q) => p.account && q.account?.id === p.account.id))
-      .sort((a, b) => a.queued! - b.queued!);
+      .filter((p) => p.queued !== null && p.conn)
+      .sort((a, b) => a.queued! - b.queued!)
+      .filter((p) => {
+        if (!p.account) return true;
+        if (accounts.has(p.account.id)) return false;
+        accounts.add(p.account.id);
+        return true;
+      });
     return [...staying.filter((p) => p.conn), ...waiting.slice(0, Math.max(0, this.capacity - staying.length))];
   }
 
@@ -1314,7 +1322,7 @@ export class Room {
    * never holds more than `MAX_PLAYERS + MAX_WATCHERS`.)
    */
   private watch(p: Player): void {
-    this.room();
+    if (seated(p)) this.room(); // (someone only queued is among the unseated already: no room to make, and never themself to remove)
     p.seat = p.queued = null;
     this.social.unseated(p, this.players);
   }

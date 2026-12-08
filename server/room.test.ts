@@ -1352,6 +1352,21 @@ describe('Room', () => {
     expect(seatless).not.toContain('W5');
   });
 
+  it('someone only waiting for a seat, stood up to watch, makes no room among those watching: nobody long gone is put out, nor are they', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const q = new FakeConn();
+    expect(room.join(q, 'Q', 'tok-qqqq', true)).toBeNull(); // (in the queue: the table is full)
+    const watchers = Array.from({ length: MAX_WATCHERS - 1 }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-w${String(i).padStart(3, '0')}`)).toBeNull());
+    room.disconnect(watchers[5]!);
+    room.disconnect(q);
+    standUp(room, conns[0]!, MAX_PLAYERS); // whoever deals stands Q up, away and waiting
+    const seatless = whereAll(room, conns[0]! as FakeConn).filter((w) => !w.includes('@'));
+    expect(seatless).toHaveLength(MAX_WATCHERS);
+    expect(seatless).toContain('Q:w');
+    expect(seatless).toContain('W5:w');
+  });
+
   it('someone stood up with their cards still lying is watching for the chat too', () => {
     const { room, conns } = roomWith(3);
     const [a, , c] = conns as [FakeConn, FakeConn, FakeConn];
