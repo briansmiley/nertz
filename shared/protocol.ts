@@ -2,7 +2,7 @@
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
 import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
-import type { BotLevel, Intent, PileRef, PlayerView, RoomView, Seats } from './types';
+import type { BotLevel, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
 import type { Kept } from '../server/room'; // (only its shape: the table as the server hands it over, `carried`)
 
@@ -307,6 +307,17 @@ export type ServerMsg =
   /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
   | { t: 'carried'; kept: Kept }
   | SocialServerMsg;
+
+/** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
+const withoutLooks = (r: RoundResult): RoundResult => (r.scores.some((l) => l.look) ? { ...r, scores: r.scores.map(({ look: _, ...l }) => l) } : r);
+
+/**
+ * A sitting's rounds, `had` so far, once `sent` are added: the latest of them, and whichever others before it are new
+ * (`RoomView.rounds`). The one way a round joins the rest, for the table as it is scored (server/room.ts) and for a
+ * window as each snapshot comes (client/net.ts). None sent: the table has started over, and has none.
+ */
+export const withRounds = (had: readonly RoundResult[], sent: readonly RoundResult[]): RoundResult[] =>
+  sent.length ? [...had.filter((r) => r.round < sent[0]!.round).map(withoutLooks), ...sent] : [];
 
 /**
  * A window that has heard nothing from the server for this long asks whether it is still there. A line can die without the window being told (the

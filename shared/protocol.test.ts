@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { anotherBack, CARD_BACKS, cleanName, DRAG_HZ, DRAG_RATE, isBack, isRoomCode, MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, MAX_PLAYERS, parseClientMsg, parseIntent, PLAIN_LOOK, randomRoomCode } from './protocol';
+import { anotherBack, CARD_BACKS, cleanName, DRAG_HZ, DRAG_RATE, isBack, isRoomCode, MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, MAX_PLAYERS, parseClientMsg, parseIntent, PLAIN_LOOK, randomRoomCode, withRounds } from './protocol';
+import type { RoundResult } from './types';
 import { TABLE } from './table';
 
 const TOKEN = 'abcDEF123_-xyz';
@@ -166,5 +167,39 @@ describe('small helpers', () => {
     expect(reached.size).toBe(all.length - 1); // every other back can come up
     expect(anotherBack('plain', ['plain'], 0.5)).toBe('plain'); // a lot of one: that one
     expect(anotherBack('plain', ['plain', all[1]!], 0)).toBe(all[1]); // never the one it had while there is another
+  });
+});
+
+describe("a sitting's rounds, as they are sent (withRounds)", () => {
+  /** Round `n`, played for `ms`, its one line with its look or without. */
+  const round = (n: number, look = false, ms = n * 1000): RoundResult => ({
+    round: n,
+    ms,
+    end: { by: 'vote', voters: 1 },
+    scores: [{ seat: 0, played: n, nertzLeft: 0, delta: n, id: 0, name: 'Ada', total: n, rounds: n, calls: 0, ...(look && { look: PLAIN_LOOK }) }],
+  });
+
+  it('a round joins those before it, which lose their looks: the latest alone has them', () => {
+    const one = withRounds([], [round(1, true)]);
+    expect(one).toEqual([round(1, true)]);
+    const two = withRounds(one, [round(2, true)]);
+    expect(two).toEqual([round(1), round(2, true)]);
+    expect(withRounds(two, [round(3, true)])).toEqual([round(1), round(2), round(3, true)]);
+  });
+
+  it('the latest sent again changes nothing, and a round already without its looks is kept as it is', () => {
+    const had = withRounds(withRounds([], [round(1, true)]), [round(2, true)]);
+    const again = withRounds(had, [round(2, true)]);
+    expect(again).toEqual(had);
+    expect(again[0]).toBe(had[0]);
+  });
+
+  it('whatever is sent is where the rounds end: all of them at once, several new ones, or one of a table started over', () => {
+    const all = [round(1), round(2), round(3, true)];
+    expect(withRounds([], all)).toEqual(all);
+    expect(withRounds([round(1, true)], [round(2), round(3, true)])).toEqual(all);
+    expect(withRounds(all, [])).toEqual([]); // started over: none played
+    const anew = round(1, true, 77);
+    expect(withRounds(all, [anew])).toEqual([anew]); // and its first round since is not the old one
   });
 });

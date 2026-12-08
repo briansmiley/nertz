@@ -7,7 +7,7 @@ import { calledBy, deal, endVote, finishDeal, inGrace, isHidden, mustClear, seat
 import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
 import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, toPlay, untilReached, upWork, wire, workTop } from '../shared/testkit';
-import type { Card, GameState, Intent } from '../shared/types';
+import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, testing, type Conn, type Kept } from './room';
@@ -1836,7 +1836,7 @@ describe('Room', () => {
     expect(calls()).toEqual([['P0', 0]]);
   });
 
-  it("keeps the sitting's rounds, each with its number, time and lines as they were: all sent while the score sheet is up, the latest alone in play; starting over clears them", () => {
+  it("keeps the sitting's rounds, each with its number, time and lines as they were; starting over clears them", () => {
     vi.useFakeTimers();
     const records: RoundRecord[] = [];
     const { room, conns } = roomWith(2, { record: (r) => records.push(r) });
@@ -1855,29 +1855,110 @@ describe('Room', () => {
     const c = new FakeConn();
     expect(room.join(c, 'P2', 'tok-0002', true)).toBeNull(); // sits down after two rounds
     startRound(room, a);
-    room.flush();
-    expect(c.last.room.rounds.map((r) => r.round)).toEqual([2]); // in play, only the latest: a snapshot goes with every move
     played([a, b, c], 4, 3000);
     room.flush();
-    const sheet = (conn: FakeConn) => conn.last.room.rounds.map((r) => [r.round, r.ms, r.scores.map((l) => `${l.name}:${l.rounds}`)]);
+    const sheet = (rounds: RoundResult[]) => rounds.map((r) => [r.round, r.ms, r.scores.map((l) => `${l.name}:${l.rounds}`)]);
     // The latest last, and the late one's line only in the round they played: the rounds before are as they were.
-    expect(sheet(c)).toEqual([
+    expect(sheet(c.rounds)).toEqual([
       [1, 1000, ['P0:1', 'P1:1']],
       [2, 2000, ['P0:2', 'P1:2']],
       [3, 3000, ['P0:3', 'P1:3', 'P2:1']],
     ]);
-    expect(sheet(a)).toEqual(sheet(c));
+    expect(a.rounds).toEqual(c.rounds);
+    expect(a.rounds).toEqual(wire(room.rounds));
     expect(records.map((r) => r.ms)).toEqual([1000, 2000, 3000]); // (the record's time is the sheet's)
     // Only the latest round's lines carry their looks: the finished table is drawn with them, and only it.
-    expect(a.last.room.rounds.map((r) => r.scores.every((l) => !!l.look))).toEqual([false, false, true]);
+    expect(a.rounds.map((r) => r.scores.every((l) => !!l.look))).toEqual([false, false, true]);
     const scored = structuredClone(room.rounds);
     room.handle(a, { t: 'kick', id: 1 }); // sent away on the sheet: no round's lines change
     room.flush();
-    expect(a.last.room.rounds).toEqual(scored);
+    expect(room.rounds).toEqual(scored);
+    expect(a.rounds).toEqual(scored);
     room.handle(a, { t: 'reset' });
     room.flush();
     expect(room.rounds).toEqual([]);
-    expect(a.last.room.rounds).toEqual([]);
+    expect(a.room.rounds).toEqual([]);
+    expect(a.rounds).toEqual([]);
+    room.close();
+  });
+
+  it('sends each connection the rounds once: all of them in its first snapshot, then only what is new, and always the latest (SMI-464)', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    const sent = (conn: FakeConn) => conn.room.rounds.map((r) => r.round);
+    const seqs = new Map<FakeConn, number>();
+    /** A round played and ended by `players`. */
+    const played = (...players: FakeConn[]) => {
+      startRound(room, a);
+      for (const k of ['draw', 'end'] as const) {
+        for (const p of players) {
+          const seq = seqs.get(p) ?? 0;
+          seqs.set(p, seq + 1);
+          sendIntent(room, p, seq, k === 'draw' ? { k } : { k, on: true });
+        }
+      }
+      expect(room.phase).toBe('results');
+    };
+    room.flush();
+    expect(sent(a)).toEqual([]);
+    for (let i = 0; i < 3; i++) {
+      played(a, b);
+      room.flush();
+    }
+    expect(a.states.slice(-3).map((s) => s.room.rounds.map((r) => r.round))).toEqual([[1], [2], [3]]); // each as it is scored
+    // While the sheet is up, whatever else changes at the table carries the latest alone.
+    room.handle(a, { t: 'addBot', level: 'slow' });
+    room.flush();
+    expect([sent(a), sent(b)]).toEqual([[3], [3]]);
+    // Someone who sits down late is sent them all, once.
+    const late = new FakeConn();
+    expect(room.join(late, 'Late', 'tok-late')).toBeNull();
+    room.flush();
+    expect([sent(late), sent(a)]).toEqual([[1, 2, 3], [3]]);
+    room.handle(a, { t: 'addBot', level: 'slow' });
+    room.flush();
+    expect(sent(late)).toEqual([3]);
+    // A window that was away while a round was played is a new connection: it is sent them all again.
+    room.disconnect(b);
+    played(a, late);
+    room.flush();
+    expect(sent(a)).toEqual([4]);
+    const b2 = new FakeConn();
+    expect(room.join(b2, 'P1', 'tok-0001')).toBeNull();
+    room.flush();
+    expect(sent(b2)).toEqual([1, 2, 3, 4]);
+    // In play too: the latest alone with every move. And so to someone who comes to watch then.
+    startRound(room, a);
+    room.flush();
+    const watching = new FakeConn();
+    expect(room.join(watching, 'Watching', 'tok-watching')).toBeNull();
+    room.flush();
+    expect([sent(a), sent(late), sent(b2), sent(watching)]).toEqual([[4], [4], [4], [1, 2, 3, 4]]);
+    sendIntent(room, a, seqs.get(a)!, { k: 'draw' });
+    room.flush();
+    expect(sent(watching)).toEqual([4]);
+    for (const conn of [a, late, b2, watching]) expect(conn.rounds).toEqual(wire(room.rounds));
+    // A table kept over a restart comes back with them, and everyone is new to it.
+    const back = Room.restored(wire(room.kept()), { schedule: () => {} })!;
+    room.close();
+    const a2 = new FakeConn();
+    expect(back.join(a2, 'P0', 'tok-0000')).toBeNull();
+    back.flush();
+    expect(sent(a2)).toEqual([1, 2, 3, 4]);
+    back.close();
+  });
+
+  it('sends rounds scored between two snapshots together: none is passed over (a screen opened after its rounds)', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { testing: () => true });
+    room.flush();
+    expect(send(room, conns[0]!, { t: 'screen', screen: 'later', seated: 3 })).toBe(true);
+    room.flush();
+    expect(conns[0]!.room.rounds.map((r) => r.round)).toEqual([1, 2, 3]);
+    room.handle(conns[0]!, { t: 'addBot', level: 'slow' });
+    room.flush();
+    expect(conns[0]!.room.rounds.map((r) => r.round)).toEqual([3]);
     room.close();
   });
 
