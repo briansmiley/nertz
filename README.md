@@ -807,18 +807,20 @@ is a few kilobytes and a busy table is a few messages a second.
 
 - Every pull request into `staging` from a branch of this repo (not a fork: those get no secrets) gets its own app,
   `nertz-pr-<number>`, at **https://nertz-pr-&lt;number&gt;.fly.dev**. `.github/workflows/preview.yml` runs the checks and
-  deploys the merge of the PR into staging on each push, and keeps one comment on the PR with the address.
+  deploys the merge of the PR into staging on each push (and when a PR is retargeted onto staging, as a stacked one is
+  when its parent merges), and keeps one comment on the PR with the address.
 - Set up like the real apps (the same `fly.toml`, with `--app`): one machine, suspended when idle,
   and a 1 GB `nertz_data` volume at `/data`, so accounts, pictures and anything else kept outlive pushes to the PR. The
   workflow makes the volume once, before the first deploy, since a mount added to a machine with no volume destroys it.
 - If a deploy fails because the preview's Fly host has no room ("insufficient memory available … on the current host"),
   the workflow starts the preview over: it destroys the machine and volume, makes a new volume seeded from staging as
   for a new preview, deploys once more, and says so on the PR comment. Anything made on the preview before is gone.
-- A new preview starts from a copy of **staging's database**, taken when its volume is made and never again: read-only
+- A new preview starts from a copy of **staging's database**, taken once, after its volume is made: read-only
   from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
   put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over; the files beside the
-  database (report screenshots, `pictures/`) do not, so those are missing there. If staging cannot be reached, the
-  preview starts empty, with a warning on the run.
+  database (report screenshots, `pictures/`) do not, so those are missing there. Until the copy is in place the app has
+  an `UNSEEDED` secret, so a run cancelled by the next push leaves the copy to that run. If staging cannot be reached,
+  the preview starts empty, with a warning on the run, and the next push tries again (over anything made on it since).
 - Closing the PR destroys the app, and with it its volume ("When you destroy an app, you delete its volumes and volume
   snapshots": [Fly, Delete an app](https://fly.io/docs/apps/delete/)). `.github/workflows/preview-sweep.yml` destroys,
   daily, any `nertz-pr-<number>` whose PR is closed, in case a teardown failed. (Scheduled runs start once it is on
@@ -827,7 +829,7 @@ is a few kilobytes and a busy table is a few messages a second.
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`), and
   **feedback**, which is sent nowhere: a preview has no `FEEDBACK_WEBHOOK`, `LINEAR_*` or `ANTHROPIC_API_KEY`.
 - What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?deal=`, Shift+D,
-  Shift+N). The workflow sets `TESTING=1` with the app's other secrets; staging gets it in `deploy.yml`; production never has it.
+  Shift+N). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
 - Setup, once:
   1. `fly tokens create org -o personal -n "nertz previews"`: a token for the whole org, since app tokens cannot make
      apps. (It can also deploy or destroy `nertz` and `nertz-staging`; the workflow only ever names `nertz-pr-<number>`.)
