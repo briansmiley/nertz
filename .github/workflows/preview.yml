@@ -129,8 +129,6 @@ jobs:
           # Its data goes with it: a preview's is a copy of staging's anyway, and the steps below copy it in again.
           # Only ever a preview, never nertz or nertz-staging (moving those is SMI-275).
           [[ $APP =~ ^nertz-pr-[0-9]+$ ]] || { echo "::error::$APP is not a preview: not starting it over."; exit 1; }
-          # Marked first, as for a new preview (above).
-          flyctl secrets set --app "$APP" --stage UNSEEDED=1
           # The machine before the volume (a volume still attached to one cannot be destroyed), each listed on its own
           # line, so that a list that fails stops the step.
           machines=$(flyctl machines list --app "$APP" --json)
@@ -139,15 +137,17 @@ jobs:
           for id in $(jq -r '.[]? | select(.name == "nertz_data" and (.state | test("destroy") | not)) | .id' <<< "$volumes"); do
             flyctl volumes destroy "$id" --app "$APP" --yes
           done
+          # Marked just before the new volume, as for a new preview (above): a run cancelled before this point leaves
+          # no volume, which the next run's "Its volume" marks and makes.
+          flyctl secrets set --app "$APP" --stage UNSEEDED=1
           # And the new volume before the deploy that mounts it, as for a new preview (above). Fly places it afresh.
           flyctl volumes create nertz_data --app "$APP" --region sjc --size 1 --yes
       - name: Deploy again, once
         if: steps.over.outcome == 'success'
         run: flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1
-      # A new volume starts from staging's database, scrubbed: a new preview's, or one started over above, until the
-      # copy is in place (UNSEEDED, above), so a run cancelled before then leaves it to the next. Never once it is
-      # (the volume has its own by then), never from nertz itself, and never failing the preview: without it, the
-      # preview starts empty, and the next push tries again.
+      # A new volume starts from staging's database, scrubbed. Whether it is still to be copied is the UNSEEDED secret
+      # (above), so a cancelled run leaves the copy to the next. Never from nertz itself, never failing the preview:
+      # without it the preview starts empty and the next push tries again.
       - uses: actions/setup-node@v4
         if: steps.secrets.outputs.unseeded == 'true' || steps.over.outcome == 'success'
         with:
