@@ -410,11 +410,11 @@ describe('Room with bots', () => {
       expect(round.scores.every((s) => s.played > 0)).toBe(true); // everybody, bots included, got cards into the middle
       room.flush();
       expect(host.last.room).toMatchObject({ phase: 'results', players: [{ score: round.scores[0]!.total }, { bot: 'fast', score: round.scores[1]!.total }, { bot: 'slow', score: round.scores[2]!.total }] });
-      // A bot sent away between rounds is off the score sheet too: its line is kept only for the cards it left on the table.
+      // A bot sent away between rounds keeps its line of the round: the round is as it was scored.
       room.handle(host, { t: 'removeBot', seat: 2 });
       room.flush();
       expect(host.last.room.players.map((p) => p.seat)).toEqual([0, 1]);
-      expect(host.last.room.rounds.at(-1)!.scores.map((l) => [l.seat, !!l.gone])).toEqual([[0, false], [1, false], [2, true]]); // prettier-ignore
+      expect(host.last.room.rounds.at(-1)).toEqual(round);
       room.close();
     });
   }, FUZZ_MS);

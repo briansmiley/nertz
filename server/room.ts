@@ -37,7 +37,7 @@ export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private'>;
 const kept = ({ id, handle, picture, private: hidden }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden });
 
 /** A random id. (A window that plays offline has no `randomUUID` where its page is not a secure one: plain http, on anything but localhost.) */
-function uuid(): string {
+export function uuid(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const b = crypto.getRandomValues(new Uint8Array(16));
   b[6] = (b[6]! & 0x0f) | 0x40;
@@ -91,8 +91,8 @@ interface Player {
    * else; what follows from it is rule 4 (`who is where`). With cards of theirs in a round not over it is all one for
    * the round: the cards lie where they are and are scored as they lie (if they played them: rule 3); they play no more
    * of it and have no say in its votes; and they hold the seat only for those cards. What becomes of them once none
-   * lie there (`sendOff`: at once, with none) is what this says: whoever stood up is watching, whoever left is off the
-   * list, and whoever was sent away is off the score sheet too. Only someone who stood up is still here meanwhile: the
+   * lie there (`sendOff`: at once, with none) is what this says: whoever stood up is watching, and whoever left or was
+   * sent away is off the list (their lines on the score sheet stay). Only someone who stood up is still here meanwhile: the
    * other two are gone now (`gone`), and back by their token they are someone new.
    */
   out?: Exclude<Up, 'now'>;
@@ -154,6 +154,8 @@ const gone = (p: Player): boolean => p.out === 'left' || p.out === 'kicked';
 const at = (p: Player): number => (taking(p) ? p.seat : -1);
 /** `p` as a line of the chat names them. */
 const named = (p: Player): Named => ({ who: p.id, name: p.name });
+/** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
+const withoutLooks = (r: RoundResult): RoundResult => ({ ...r, scores: r.scores.map(({ look: _, ...l }) => l) });
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
@@ -969,17 +971,18 @@ export class Room {
       pairs.set(`${s.by}>${s.of}`, pair);
     }
     const snipes = [...pairs.values()].sort((a, b) => b.n - a.n || a.by - b.by || a.of - b.of);
-    this.rounds = [...this.rounds, { round: this.round, ms: this.playedMs(), end: status.end, scores, ...(snipes.length ? { snipes } : {}) }];
-    this.phase = 'results';
     this.stopClock();
+    const ms = this.played ?? 0;
+    this.rounds = [...this.rounds.map(withoutLooks), { round: this.round, ms, end: status.end, scores, ...(snipes.length ? { snipes } : {}) }];
+    this.phase = 'results';
     this.pausedBy = null;
     this.stopBots();
     // (With none played, the round is told all the same, and kept nowhere: see `RoundRecord.hands`.)
     const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }));
-    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms: this.played ?? 0, hands, snipes: sniped });
+    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
-    this.social.tell(this.players, roundOver(this.round, this.lastRound!)); // (as `sendOff` has left it: without whoever was sent away)
+    this.social.tell(this.players, roundOver(this.round, this.lastRound!));
   }
 
   /**
@@ -1307,7 +1310,7 @@ export class Room {
       if (p.out === 'stood') {
         delete p.out;
         this.watch(p);
-      } else this.remove(p, p.out === 'kicked');
+      } else this.remove(p);
     }
     if (this.phase === 'playing' && this.state) return; // (standing is for the round: until it is scored, or dealt over)
     for (const p of this.players.filter((q) => q.standing)) {
@@ -1328,14 +1331,12 @@ export class Room {
   }
 
   /**
-   * The one place where anyone is taken off the list. Their line of the last round stays on the score sheet as
-   * theirs (it goes by who, not by seat), unless `offSheet`: a bot, or a person, that whoever deals sent away. The
-   * table falls to its heir if they hosted it.
+   * The one place where anyone is taken off the list. Their lines of the rounds played stay on the score sheet as
+   * theirs (they go by who, not by seat). The table falls to its heir if they hosted it.
    */
-  private remove(p: Player, offSheet = false): void {
+  private remove(p: Player): void {
     if (p.bot?.timer) clearTimeout(p.bot.timer);
     this.players = this.players.filter((q) => q !== p);
-    if (offSheet && this.lastRound) this.rounds = [...this.rounds.slice(0, -1), { ...this.lastRound, scores: this.lastRound.scores.map((l) => (l.id === p.id ? { ...l, gone: true } : l)) }];
     if (this.host === p) this.host = this.heir();
     this.social.left(p, this.players);
   }
@@ -1419,7 +1420,7 @@ export class Room {
   private removeBot(by: Player, seat: number): void {
     const player = this.players.find((p) => p.seat === seat);
     if (by !== this.dealer || (this.phase === 'playing' && !!this.state && hasOpened(this.state)) || !player?.bot) return;
-    this.up(player, 'kicked'); // (its line of the last round stays for the cards it left on the table, but off the score sheet: a bot sent away is gone)
+    this.up(player, 'kicked');
   }
 
   /**

@@ -8,10 +8,11 @@
 //     sheet is up): none.
 //   what was said in chat: nothing (a table of the window's own has no chat).
 //   who anyone is signed in as: nobody (offline you are a name).
-//   which sitting of the table it is, for the record: it is on no record from here on.
+//   which sitting of the table it is, for the record: a new one, so its rounds from here on are kept apart (as a table
+//     opened offline's are).
 // What is on a timer (the deal, "1, 2, 3", the grace after a call) is not kept at all: `Room.restored` brings a table
 // back with those over, as after an update.
-import { KEPT, type Kept } from '../server/room';
+import { KEPT, uuid, type Kept } from '../server/room';
 import { isHidden, SUITS, type Rng } from '../shared/engine';
 import type { AnyCard, Card, GameState, RoomView } from '../shared/types';
 
@@ -51,7 +52,7 @@ export function rebuild(view: RoomView, token: string, rng: Rng = Math.random): 
     capacity: view.seats.of,
     social: { text: false, voice: false, watchText: true, watchVoice: true, lines: [], nextId: 1 },
     snipes: [],
-    sitting: '',
+    sitting: uuid(),
     queue: view.players.filter((p) => p.queued).length,
     sittings: Math.max(-1, ...view.players.map((p) => p.sat ?? -1)) + 1,
     ids: Math.max(-1, ...view.players.map((p) => p.id)) + 1,

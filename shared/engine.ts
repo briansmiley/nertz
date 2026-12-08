@@ -917,3 +917,10 @@ export function scoreRound(state: GameState): RoundScore[] {
     return { seat: p.seat, played, nertzLeft, delta: played - 2 * nertzLeft };
   });
 }
+
+/** Whoever scored most in a round, of `lines`: one, or all tied for it. */
+export function scoredMost<T extends RoundScore>(lines: readonly T[]): T[] {
+  const most = Math.max(...lines.map((l) => l.delta));
+  return lines.filter((l) => l.delta === most);
+}
+
