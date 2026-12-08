@@ -40,6 +40,49 @@ export function Chair() {
   return <img className="art" src="/icons/stand.png" alt="" aria-hidden="true" />;
 }
 
+/** A robot's head. */
+export function Robot() {
+  return (
+    <svg viewBox="0 2 15.5 17.5" aria-hidden="true">
+      <rect x="2" y="8" width="11.5" height="10" rx="2.5" />
+      <path d="M7.75 8V5" />
+      <circle cx="7.75" cy="4.2" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="5.7" cy="12.6" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="9.8" cy="12.6" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/**
+ * Add a bot: a robot's head, big (marigold antenna tips, a club and a spade for eyes, a red ear), and a plus beside it.
+ * Drawn bare (no round button around it), so it is its own button (`Pop`'s `bare`).
+ */
+export function RobotPlus() {
+  return (
+    <svg className="robotplus" viewBox="0 0 24 24" aria-hidden="true">
+      {/* (The head and the plus level with each other and with the centre of the round buttons beside it, the antennae in the room above; tipped, as a card is.) */}
+      <g transform="translate(0 -1) rotate(-10 10 14.25)">
+        <path d="M7 8.5V5.6M13 8.5V5.6" />
+        <circle className="bulb" cx="7" cy="4.3" r="1.3" />
+        <circle className="bulb" cx="13" cy="4.3" r="1.3" />
+        <rect className="ear" x="1.3" y="11.6" width="2" height="4.4" rx="1" />
+        <rect className="blank" x="3.3" y="8.5" width="13.4" height="11.5" rx="2.4" />
+        <g className="eyes">
+          <g transform="translate(7.5 12.9) scale(1.75)">
+            <circle cy="-0.75" r="0.6" />
+            <circle cx="-0.68" cy="0.28" r="0.6" />
+            <circle cx="0.68" cy="0.28" r="0.6" />
+            <path d="M-0.4 1.45 0 0.2 0.4 1.45Z" />
+          </g>
+          <path transform="translate(12.5 12.9) scale(1.75)" d="M0-1.35C.8-.45 1.3 0 1.3.58A.65.65 0 0 1 .18.95L.4 1.45H-.4L-.18.95A.65.65 0 0 1-1.3.58C-1.3 0-.8-.45 0-1.35Z" />
+        </g>
+        <path d="M8 17h4" />
+      </g>
+      <path className="plus" d="M21.1 10.8v5M18.6 13.3h5" />
+    </svg>
+  );
+}
+
 /** The connection lost: the robot cracked, a spade and an X for eyes, a zigzag mouth, snapped antenna, bulb red. */
 export function RobotBroken() {
   return (

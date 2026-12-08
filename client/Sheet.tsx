@@ -1,0 +1,293 @@
+// The score sheet: of the rounds at the table (`Results`), and of a sitting kept (`Sheet`, client/Usage.tsx).
+import { useState, type ReactNode } from 'react';
+import { hasSeat } from '../shared/protocol';
+import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/types';
+import { backColour } from './cards/Face';
+import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
+import { signed } from './Chat';
+import { Follow, written } from './Profile';
+import { Name } from './Host';
+import { start } from './net';
+import { clockText } from './Clock';
+import { Pad } from './Pad';
+import { Act, AddBot, BotName, enoughToDeal, Named, Short, StandUp, Unseat, Watching } from './Seats';
+
+/** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
+export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round' : 'Away');
+
+/** The round's snipes, kept small: one line for the top sniper, and behind a button who did it to whom, the most first. */
+function Snipes({ snipes, top, who }: { snipes: NonNullable<RoundResult['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section className="snipes" aria-label="Snipes">
+      {/* The whole line is the button: a chevron right after it says there is more underneath. */}
+      <button type="button" className="top" aria-expanded={all} data-tip={all ? 'Hide the snipes' : 'Show every snipe'} onClick={() => setAll(!all)}>
+        <small>Top sniper</small>
+        <i className="chip" style={{ background: backColour(top.by) }} />
+        <b>{who(top.by)}</b>
+        <span className="n">×{top.n}</span>
+        <svg className="chev" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 5.5l6.5 6.5L9 18.5" />
+        </svg>
+      </button>
+      {all && (
+        <ul>
+          {snipes.map((s) => (
+            <li key={`${s.by}>${s.of}`} data-tip={`${who(s.by)} sniped ${who(s.of)}${s.n > 1 ? ` ${s.n} times` : ''}`}>
+              <i className="chip" style={{ background: backColour(s.by) }} />
+              {who(s.by)}
+              <span className="to" aria-label="sniped">
+                →
+              </span>
+              <i className="chip" style={{ background: backColour(s.of) }} />
+              {who(s.of)}
+              {s.n > 1 && <span className="n">×{s.n}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Points per round kept; none for a line with no rounds yet, which goes after every other. */
+const average = (l: { total: number; rounds: number }) => (l.rounds > 0 ? l.total / l.rounds : -Infinity);
+
+/** How each column puts its lines in order, the best first: the most points, the fewest cards left in the nertz pile (so whoever got Nertz), the names from A. */
+const BEST_FIRST: Record<Column, (a: RoundLine, b: RoundLine) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  played: (a, b) => b.played - a.played,
+  nertz: (a, b) => a.nertzLeft - b.nertzLeft,
+  round: (a, b) => b.delta - a.delta,
+  calls: (a, b) => b.calls - a.calls,
+  total: (a, b) => b.total - a.total,
+  average: (a, b) => (average(a) === average(b) ? 0 : average(b) - average(a)),
+};
+
+/** The sheet's lines in that order. A tie goes by the round's points, then the total. */
+export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort): RoundLine[] =>
+  [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
+
+export function Results({ room }: { room: RoomView }) {
+  const me = room.players.find((p) => p.id === room.me);
+  const host = room.players.find((p) => p.isHost);
+  /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
+  const of = (s: { id: number }) => room.players.find((p) => p.id === s.id);
+  return (
+    <main className="solo over">
+      <Pad wide className="results">
+        <Sheet
+          rounds={room.rounds}
+          on={room.round}
+          me={room.me}
+          line={(s, earlier) => {
+            const p = of(s);
+            /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
+            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            return {
+              up,
+              who: (
+                <>
+                  {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
+                  <Name host={p?.isHost} className="nm">
+                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up ?? undefined}>
+                      {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
+                    </span>
+                  </Name>
+                  {p?.handle && <Follow handle={p.handle} name={p.name} small />}
+                  {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
+                </>
+              ),
+            };
+          }}
+          // Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in.
+          more={(rows, total) =>
+            room.players
+              .filter(hasSeat)
+              .filter((p) => !rows.some((s) => s.id === p.id))
+              .map((p) => (
+                <tr key={`new${p.id}`} className={`joining${p.id === room.me ? ' you' : ''}`}>
+                  <th scope="row">
+                    <span className="who">
+                    {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
+                    <Name host={p.isHost} className="nm">
+                      <span style={{ color: backColour(p.seat) }}>
+                        <Named who={p}>{p.name}</Named>
+                      </span>
+                    </Name>
+                    {p.handle && <Follow handle={p.handle} name={p.name} small />}
+                    {me?.isHost && p.id !== room.me && <Unseat who={p} />}
+                    </span>
+                  </th>
+                  <td colSpan={3} className="note">
+                    {comingIn(p)}
+                  </td>
+                  {total(p.score, p.rounds, p.calls)}
+                </tr>
+              ))
+          }
+          under={<Watching room={room} />}
+        />
+        {me?.isHost ? (
+          <button className="go" disabled={!enoughToDeal(room)} onClick={start} aria-label={enoughToDeal(room) ? 'Next round' : undefined}>
+            {enoughToDeal(room) ? <><span className="full">Next round</span><span className="brief">Next</span></> : <Short />}
+          </button>
+        ) : (
+          <p className="wait">Waiting for {host?.name ?? 'the host'} to deal the next round.</p>
+        )}
+        <div className="tools">
+          {me?.isHost && <AddBot room={room} />}
+          <Act id="reset" room={room} />
+        </div>
+      </Pad>
+    </main>
+  );
+}
+
+/**
+ * A sitting's score sheet, a round at a time, stepped back and forth through its rounds: at the table (`Results`, of
+ * the room's rounds so far, `on` the round it is on), and of a sitting kept (client/Usage.tsx). `me` is whose line is
+ * the viewer's own; `line` what stands in a line's name cell, and why its player is no longer at the table (`up`), if
+ * they are not (each line's name in its seat's colour, unless it says); `more`, under the latest round only, lines
+ * after the round's own; `under`, what comes after the sheet, before the snipes.
+ */
+export function Sheet({ rounds, on, opens, me, line, more, under }: {
+  rounds: RoundResult[];
+  on?: number;
+  /** The round it opens on, its place in `rounds`: the latest if not said (at the table); a sitting kept opens on its first. */
+  opens?: number;
+  me?: number;
+  line?: (s: RoundLine, earlier: boolean) => { up: string | null; who: ReactNode };
+  more?: (rows: RoundLine[], total: (score: number, rounds: number, calls: number) => ReactNode) => ReactNode;
+  under?: ReactNode;
+}) {
+  /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to where it opens. */
+  const [back, setBack] = useState<{ to: number; of: number } | null>(null);
+  const latest = rounds.length - 1;
+  const at = back?.of === rounds.length ? back.to : (opens ?? latest);
+  const step = (to: number) => setBack({ to, of: rounds.length });
+  const round = rounds[at];
+  /** Its number: how many rounds the table had played by its end. */
+  const nth = round?.round ?? on ?? 0;
+  /** An earlier round: the sheet as it was then, without anyone who has sat down since. */
+  const earlier = at < latest;
+  /** What this viewer has the sheet sorted by: the round's points, the best first, until they press another heading (or the same one again, which turns it over). Kept in their preferences, so each round's sheet comes up so. */
+  const { sheetSort: sort } = usePrefs();
+  // The sheet goes by the round's own lines (name and total included), so it stays right when someone has left since.
+  const rows = sheetOrder(round?.scores ?? [], sort);
+  /** A column's heading, which sorts the sheet by it. (Where it is drawn, or cut short, `tip` is the word for it.) */
+  const heading = (by: Column, label: ReactNode, span?: { rowSpan: number }, tip?: string) => {
+    // The names go up (A first); every other column's best is its largest figure (or, of cards left, its smallest), so down.
+    const up = (by === 'name') !== sort.reversed;
+    return (
+      <th scope="col" {...span} aria-sort={sort.by === by ? (up ? 'ascending' : 'descending') : undefined}>
+        <button type="button" className="sort" aria-label={tip} data-tip={tip} onClick={() => setPrefs({ sheetSort: { by, reversed: sort.by === by && !sort.reversed } })}>
+          {label}
+        </button>
+      </th>
+    );
+  };
+  const end = round?.end;
+  /** The seats that got Nertz: each has the stamp in their line. */
+  const out = end?.by === 'nertz' ? end.out : [];
+  // Snipes: whoever beat others to a pile most often, and every pair of who did it to whom.
+  const who = (seat: number) => {
+    const l = round?.scores.find((s) => s.seat === seat);
+    return l?.id === me ? 'You' : (l?.name ?? `Seat ${seat + 1}`);
+  };
+  const tally = new Map<number, number>();
+  for (const s of round?.snipes ?? []) tally.set(s.by, (tally.get(s.by) ?? 0) + s.n);
+  const top = [...tally].map(([by, n]) => ({ by, n })).sort((a, b) => b.n - a.n)[0];
+  /** The totals, with, after the average, how many rounds they are the sum of: said only where that is fewer than the table has played (someone who came later, or was away). */
+  const total = (score: number, rounds: number, calls: number) => (
+    <>
+    {/* Before it, the other thing kept across rounds: how many of them they ended by calling Nertz. */}
+    <td className="total calls">{calls}</td>
+    <td className="total">{score < 0 ? `−${-score}` : score}</td>
+    <td className="total">
+      {rounds > 0 ? written(score / rounds, 1) : '–'}
+      {rounds > 0 && rounds < nth && <small data-tip={`over ${rounds} of the table's ${nth} rounds`}>({rounds})</small>}
+    </td>
+    </>
+  );
+
+  return (
+    <>
+        <h2>
+          {/* Back and forward through the sitting's rounds: each inert at its end. */}
+          <button type="button" className="step" aria-label="Round before" data-tip={at > 0 ? 'Round before' : undefined} disabled={at <= 0} onClick={() => step(at - 1)}>
+            ‹
+          </button>
+          Round {nth}
+          {round && <span className="took"> · {clockText(round.ms)}</span>}
+          <button type="button" className="step" aria-label="Round after" data-tip={earlier ? 'Round after' : undefined} disabled={!earlier} onClick={() => step(at + 1)}>
+            ›
+          </button>
+        </h2>
+        {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. */}
+        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'The table jammed: nobody could move. Scored as it stands.' : end?.by === 'vote' ? (end.voters > 1 ? 'Everyone agreed to end the round. Scored as it stands.' : 'Scored as it stands.') : 'Round over.'}</p>}
+        <table className="scores">
+          <thead>
+            <tr>
+              {heading('name', 'Player', { rowSpan: 2 })}
+              {heading(
+                'played',
+                // (Two cards, one played over the other.)
+                <svg className="played" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4.5" width="11" height="15" rx="1.8" transform="rotate(-14 8.5 12)" />
+                  <rect x="10" y="4" width="11" height="15" rx="1.8" transform="rotate(9 15.5 11.5)" />
+                  <path className="pip" d="M15.5 8.6 17.6 11.5 15.5 14.4 13.4 11.5Z" transform="rotate(9 15.5 11.5)" />
+                </svg>,
+                { rowSpan: 2 },
+                'Played',
+              )}
+              {/* The nertz pile's: an N, written as the stamp is. */}
+              {heading('nertz', <span className="called">N</span>, { rowSpan: 2 }, 'Nertz')}
+              {heading('round', 'Rnd', { rowSpan: 2 }, 'Round')}
+              <th scope="colgroup" colSpan={3} className="over">Total</th>
+            </tr>
+            <tr>
+              {heading('calls', <span className="called">N</span>, undefined, 'Nertz')}
+              {heading('total', 'Pts', undefined, 'Points')}
+              {heading('average', 'Avg')}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => {
+              const { up, who } = line?.(s, earlier) ?? {
+                up: null,
+                who: (
+                  <Name host={false} className="nm">
+                    <span style={{ color: backColour(s.seat) }}>{s.name}</span>
+                  </Name>
+                ),
+              };
+              return (
+              <tr key={s.seat} className={`${s.id === me ? 'you' : ''}${up ? ' up' : ''}`}>
+                <th scope="row">
+                  <span className="who">{who}</span>
+                </th>
+                <td>{signed(s.played)}</td>
+                {/* Whoever got Nertz has no cards left in that pile: their 0, written as the stamp that lay across their hand. */}
+                <td>
+                  {out.includes(s.seat) ? (
+                    <span className="called" data-tip={`${s.id === me ? 'You' : s.name} got Nertz`}>
+                      0
+                    </span>
+                  ) : (
+                    signed(-2 * s.nertzLeft)
+                  )}
+                </td>
+                <td className="round">{signed(s.delta)}</td>
+                {total(s.total, s.rounds, s.calls)}
+              </tr>
+              );
+            })}
+            {!earlier && more?.(rows, total)}
+          </tbody>
+        </table>
+        {under}
+        {round?.snipes && top && <Snipes snipes={round.snipes} top={top} who={who} />}
+    </>
+  );
+}

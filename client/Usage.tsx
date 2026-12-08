@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import type { Among, Played, Usage } from '../shared/types';
 import { useSitting, useUsage } from './account';
-import { Sheet } from './App';
+import { Sheet } from './Sheet';
 import { Back } from './Menu';
 import { Which } from './Profile';
 

@@ -27,7 +27,7 @@ import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { onDrag, onSnipe, pause, playable, post, screenInUrl, testing, useNet, useReach } from './net';
 import { openCorner } from './Menu';
-import { Clock } from './Settings';
+import { Clock } from './Clock';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
@@ -1354,7 +1354,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <div className="paper-card" role="dialog" aria-label="Paused">
         <h2>Paused</h2>
         {pausedBy.by === 'update' ? (
-          // (Paused by the server stopping for an update; `done` once a server is back with the table, and play can go on. What the line is doing meanwhile is not this card's to say: App.tsx `Line`.)
+          // (Paused by the server stopping for an update; `done` once a server is back with the table, and play can go on. What the line is doing meanwhile is not this card's to say: LineCard.tsx `Line`.)
           <>
             <p>Game paused while the server updates.</p>
             {pausedBy.done && <p className="done">Update complete. Ready to resume.</p>}

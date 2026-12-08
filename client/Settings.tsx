@@ -9,7 +9,6 @@
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and house rules on the lobby sheet, for everyone to read.
-// Also the small icon buttons the sheets share (`Pop`, `Robot`, `RobotPlus`; the rest are in icons.tsx).
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
@@ -24,11 +23,10 @@ import { UsageSlip } from './Usage';
 import { signedIn, useAccount } from './account';
 import { useRemembered } from './record';
 import { useCorners } from './fittings';
-import type { ClockAt } from './layout';
 import { SaidWord, useHotkey } from './hotkey';
 import { BACKS } from './cards/Face';
-import { calm, CHANNELS, FACES, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Mic, type Prefs } from './prefs';
-import { micInput, micShown, setMicLevel, useVoice } from './voice';
+import { calm, CHANNELS, FACES, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
+import { MicLevels, percent } from './MicLevels';
 import { setSocial, useSocial } from './social';
 
 /** Each hotkey as the settings list it. */
@@ -95,71 +93,6 @@ function lift(info: HTMLElement) {
   }
 }
 
-/** A robot's head. */
-export function Robot() {
-  return (
-    <svg viewBox="0 2 15.5 17.5" aria-hidden="true">
-      <rect x="2" y="8" width="11.5" height="10" rx="2.5" />
-      <path d="M7.75 8V5" />
-      <circle cx="7.75" cy="4.2" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="5.7" cy="12.6" r="1.2" fill="currentColor" stroke="none" />
-      <circle cx="9.8" cy="12.6" r="1.2" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-/**
- * Add a bot: a robot's head, big (marigold antenna tips, a club and a spade for eyes, a red ear), and a plus beside it.
- * Drawn bare (no round button around it), so it is its own button (`Pop`'s `bare`).
- */
-export function RobotPlus() {
-  return (
-    <svg className="robotplus" viewBox="0 0 24 24" aria-hidden="true">
-      {/* (The head and the plus level with each other and with the centre of the round buttons beside it, the antennae in the room above; tipped, as a card is.) */}
-      <g transform="translate(0 -1) rotate(-10 10 14.25)">
-        <path d="M7 8.5V5.6M13 8.5V5.6" />
-        <circle className="bulb" cx="7" cy="4.3" r="1.3" />
-        <circle className="bulb" cx="13" cy="4.3" r="1.3" />
-        <rect className="ear" x="1.3" y="11.6" width="2" height="4.4" rx="1" />
-        <rect className="blank" x="3.3" y="8.5" width="13.4" height="11.5" rx="2.4" />
-        <g className="eyes">
-          <g transform="translate(7.5 12.9) scale(1.75)">
-            <circle cy="-0.75" r="0.6" />
-            <circle cx="-0.68" cy="0.28" r="0.6" />
-            <circle cx="0.68" cy="0.28" r="0.6" />
-            <path d="M-0.4 1.45 0 0.2 0.4 1.45Z" />
-          </g>
-          <path transform="translate(12.5 12.9) scale(1.75)" d="M0-1.35C.8-.45 1.3 0 1.3.58A.65.65 0 0 1 .18.95L.4 1.45H-.4L-.18.95A.65.65 0 0 1-1.3.58C-1.3 0-.8-.45 0-1.35Z" />
-        </g>
-        <path d="M8 17h4" />
-      </g>
-      <path className="plus" d="M21.1 10.8v5M18.6 13.3h5" />
-    </svg>
-  );
-}
-
-/**
- * A round icon button that opens a small slip above it. A press anywhere else or Escape puts it away. (`bare`: the icon
- * is the button itself, with no circle around it, in a plain square that is its hitbox.)
- */
-export function Pop({ icon, label, bare, children }: { icon: ReactNode; label: string; bare?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
-  useDismiss(root, open, () => setOpen(false));
-  return (
-    <span className="pop-at" ref={root}>
-      <button type="button" className={`icon${bare ? ' bare' : ''}${open ? ' on' : ''}`} aria-expanded={open} aria-label={label} data-tip={label} onClick={() => setOpen(!open)}>
-        {icon}
-      </button>
-      {open && (
-        <div className="pop" role="dialog" aria-label={label}>
-          {children}
-        </div>
-      )}
-    </span>
-  );
-}
-
 /** A pair of glasses: those who are only watching. */
 function Glasses() {
   return (
@@ -179,8 +112,6 @@ function Specs({ on, disabled, what, onChange }: { on: boolean; disabled: boolea
     </button>
   );
 }
-
-const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 /** Each level as the row under Sound names it, and in full: Volume (everything), then each channel. */
 const LEVEL_NAMES: Record<keyof Levels, [short: string, full: string]> = { master: ['Volume', 'Volume'], mine: ['Yours', 'Your cards'], others: ['Others', "Other players' cards"], voice: ['Voice', 'Voice chat'] };
@@ -206,72 +137,6 @@ function Volume({ prefs, voice }: { prefs: Prefs; voice: boolean }) {
       </div>
       <input id="mix-level" ref={slider} type="range" min="0" max="1" step="0.05" aria-label={LEVEL_NAMES[at][1]} value={levels[at]} disabled={quiet(at)} onChange={(e) => setLevel(at, Number(e.target.value))} />
     </div>
-  );
-}
-
-/** The two of your microphone, as the row under the channels names them, and in full. */
-const MIC_NAMES: Record<keyof Mic, [short: string, full: string]> = { level: ['Mic', 'Your microphone'], gate: ['Gate', 'Microphone threshold'] };
-
-/**
- * Your microphone as voice chat sends it: its level and its gate, in a row like the channels', of which the one pressed
- * opens its slider. Under Volume, and in the voice slip (Chat.tsx).
- */
-export function MicLevels({ prefs }: { prefs: Prefs }) {
-  const [open, setOpen] = useState<keyof Mic | null>(null);
-  const slider = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (open) slider.current?.focus();
-  }, [open]);
-  const { mic } = prefs;
-  const { muted } = useVoice();
-  const shown: Mic = { ...mic, level: micShown(mic.level, muted) };
-  return (
-    <div className="mic-levels">
-      <div className="mix">
-        {(['level', 'gate'] as const).map((k) => (
-          <button key={k} type="button" className={open === k ? 'on' : ''} aria-expanded={open === k} data-tip={MIC_NAMES[k][1]} onClick={() => setOpen(open === k ? null : k)}>
-            {MIC_NAMES[k][0]}
-            <output>{k === 'gate' && !mic.gate ? 'off' : k === 'level' && muted ? 'Muted' : percent(shown[k])}</output>
-          </button>
-        ))}
-      </div>
-      {open && (
-        <div className="mic-slider">
-          <input
-            ref={slider}
-            type="range"
-            min="0"
-            max={open === 'level' ? 2 : 1}
-            step={open === 'level' ? 0.05 : 0.01}
-            aria-label={MIC_NAMES[open][1]}
-            value={shown[open]}
-            onChange={(e) => (open === 'level' ? setMicLevel(Number(e.target.value)) : setPrefs({ mic: { ...getPrefs().mic, gate: Number(e.target.value) } }))}
-          />
-          {open === 'gate' && <Heard gate={mic.gate} />}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Under the gate's slider while you are in voice: how loud you are now, on the slider's scale, green where it is sent. */
-function Heard({ gate }: { gate: number }) {
-  const on = useVoice().status === 'on';
-  const [loud, setLoud] = useState<number | null>(null);
-  useEffect(() => {
-    if (!on) return setLoud(null);
-    // (Falling back slowly, as a level meter does: the gate itself holds open a moment after a word.)
-    const timer = setInterval(() => {
-      const now = micInput();
-      setLoud((was) => (now === null ? null : Math.max(now, (was ?? 0) * 0.85)));
-    }, 50);
-    return () => clearInterval(timer);
-  }, [on]);
-  if (loud === null) return null;
-  return (
-    <span className={`heard${loud >= gate ? ' over' : ''}`} role="meter" aria-label="Your microphone now" aria-valuemin={0} aria-valuemax={1} aria-valuenow={loud}>
-      <i style={{ width: `${loud * 100}%` }} />
-    </span>
   );
 }
 
@@ -364,30 +229,6 @@ function WholeScreen() {
           );
         })}
     </div>
-  );
-}
-
-/** A round's time as m:ss. */
-export function clockText(ms: number) {
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
-/** The round's clock, m:ss: counted on locally from what the last snapshot said while it runs (not while paused, nor once the round is over). It stands where the table has room for it (layout.ts, `Layout.clock`). */
-export function Clock({ clock, at }: { clock: NonNullable<RoomView['clock']>; at: ClockAt }) {
-  const [ms, setMs] = useState(clock.ms);
-  useEffect(() => {
-    setMs(clock.ms);
-    if (!clock.running) return;
-    const since = performance.now(); // `clock.ms` was the time when the snapshot was sent
-    const timer = setInterval(() => setMs(clock.ms + performance.now() - since), 250);
-    return () => clearInterval(timer);
-  }, [clock]);
-  const text = clockText(ms);
-  return (
-    <time className={`clock${at.small ? ' small' : ''}${clock.running ? '' : ' stopped'}`} style={{ left: at.x, top: at.y }} role="timer" aria-label={`Round time ${text}`}>
-      {text}
-    </time>
   );
 }
 
