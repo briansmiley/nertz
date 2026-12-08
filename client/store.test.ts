@@ -989,14 +989,16 @@ describe('a table taken offline', () => {
   });
 
   it('Offline switched on in the settings takes such a table along; one that others are at stays the server\'s, as does one the server will not hand over', async () => {
+    vi.useFakeTimers();
     const { net, prefs } = await alone();
     prefs.setPrefs({ offline: true });
     expect(last().sent.at(-1)).toEqual({ t: 'carry' });
     expect(net.current()).toMatchObject({ status: 'online', offline: false, room: { code: 'ABCD' } });
-    // (Someone came meanwhile: the server says nothing, and the table goes on as it was.)
+    // (Someone came meanwhile: the server says nothing, and the table goes on as it was, its line and all.)
     last().deliver(at('ABCD', 1));
-    await told();
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(net.current()).toMatchObject({ status: 'online', offline: false, room: { code: 'ABCD' } });
+    expect(last().shut).toBe(false);
     expect(net.portable(net.current().room)).toBe(false);
     const said = last().sent.length;
     net.takeOffline();
@@ -1004,6 +1006,46 @@ describe('a table taken offline', () => {
     prefs.setPrefs({ offline: true });
     expect(last().sent).toHaveLength(said);
     expect(last().shut).toBe(false);
+  });
+
+  it('the line the server was asked on goes before its answer: the table is put back together here, not looked for on a server that may have forgotten it', async () => {
+    vi.useFakeTimers();
+    const { net, prefs } = await alone();
+    const wire = last();
+    net.playOffline();
+    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
+    const had = sockets();
+    wire.closed();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0 } });
+    expect(prefs.getPrefs().offline).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sockets()).toBe(had); // (no reconnect, so no join to be told the table is not found)
+    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
+    net.leave();
+  });
+
+  it('a line that has died without a word: with no answer soon, the table is put back together here, and an answer that comes after all is not heard', async () => {
+    vi.useFakeTimers();
+    const { net, prefs, was, token } = await alone();
+    const { rebuild } = await import('./rebuild');
+    const wire = last();
+    net.playOffline();
+    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
+    net.playOffline(); // (pressed again while asking: still the one ask)
+    expect(wire.sent.filter((m) => m.t === 'carry')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(net.current()).toMatchObject({ status: 'online', offline: false });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0 } });
+    expect(prefs.getPrefs().offline).toBe(true);
+    expect(wire.shut).toBe(true);
+    const had = sockets();
+    const now = net.current();
+    wire.deliver({ t: 'carried', kept: rebuild(was, token, lcg(2)) });
+    expect(net.current()).toBe(now);
+    expect(sockets()).toBe(had);
+    net.leave();
   });
 
   it('with the line lost, the table is put back together from the last snapshot: what was in sight is where it was, what was sent and not answered is not in it, and the window stops trying the server', async () => {
