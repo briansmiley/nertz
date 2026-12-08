@@ -5,6 +5,7 @@ import { SignIn } from './SignIn';
 import { Follow, FollowingList, Profile, Theirs } from './Profile';
 import { useAnimate } from 'motion/react';
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { plays, whereabouts } from '../shared/engine';
 import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isRoomCode, MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE_LENGTH, shownBack, type Look } from '../shared/protocol';
 import type { BotLevel, OpenTables, PlayerView, RoomView, RoundLine, RoundResult, TableSummary } from '../shared/types';
 import { backColour, backOf, BACKS, Face } from './cards/Face';
@@ -16,12 +17,12 @@ import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { Dots } from './Dots';
 import { Dropdown } from './Dropdown';
-import { Name } from './Host';
-import { Asked, Back, ICONS, Sure } from './Menu';
+import { AskKick, AskStandUp, Name } from './Host';
+import { Back, ICONS, Sure } from './Menu';
 import { openAction, press, type ActionId } from './actions';
-import { addBot, botBack, create, join, kick, nameBot, passHost, removeBot, roomInUrl, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
+import { addBot, botBack, create, join, nameBot, passHost, removeBot, roomInUrl, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
 import { clockText, Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
-import { Chair, Check, Door, GlobeOff, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
+import { Chair, Check, GlobeOff, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
 import { useSounds } from './sound';
 import { Spread } from './Spread';
 import { Table } from './Table';
@@ -181,7 +182,7 @@ export function App() {
   const ahead = room.players.filter((p) => p.queued && p.connected).findIndex((p) => p.id === room.me);
   const spectating = !me
     ? null
-    : me.left
+    : hasSeat(me) && !plays(me)
       ? 'You are Spectating'
       : hasSeat(me)
       ? room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
@@ -380,7 +381,7 @@ function Unseat({ who }: { who: PlayerView }) {
       <button type="button" className="unseat" aria-label={who.bot ? `Remove ${who.name}` : `Kick ${who.name}`} data-tip={who.bot ? `Remove ${who.name}` : `Kick ${who.name}`} onClick={() => (who.bot ? who.seat !== null && removeBot(who.seat) : setAsking(true))}>
         ×
       </button>
-      {asking && <Asked question={`Kick ${who.name}?`} label="Kick" icon={<Door />} yes={() => (setAsking(false), kick(who.id))} no={() => setAsking(false)} />}
+      {asking && <AskKick who={who} done={() => setAsking(false)} />}
     </>
   );
 }
@@ -457,7 +458,7 @@ function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
       <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (heirs.length ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
         <Chair />
       </button>
-      {asking && <Asked question={`Stand ${who.name} up?`} label="Stand up" icon={<Chair />} yes={up} no={() => setAsking(false)} />}
+      {asking && <AskStandUp who={who} done={() => setAsking(false)} />}
       {step && (
         <div className="pop handon" role="dialog" aria-label="Transfer host role">
           {step === 'ask' ? (
@@ -926,7 +927,7 @@ function Sitters({ room }: { room: RoomView }) {
         </Name>
       </span>
       <span className="note">
-        {[p.id === room.me && 'you', p.left ? 'left' : !p.connected && 'away'].filter(Boolean).join(', ')}
+        {[p.id === room.me && 'you', whereabouts(p)].filter(Boolean).join(', ')}
         {/* A bot: the robot, and how quick it is. */}
         {p.bot && (
           <span className="botnote" data-tip={`${p.bot} bot`} aria-label={`${p.bot} bot`}>

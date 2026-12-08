@@ -2,14 +2,16 @@
 // voice, and the relay for WebRTC signalling. Like the room it does no IO, and
 // none of it is part of the game: nothing here ever goes into a snapshot.
 import { CHAT_HISTORY, CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatLine, type IceServer, type Scored, type SocialClientMsg, type SocialServerMsg } from '../shared/chat';
-import { MAX_PLAYERS, MAX_WATCHERS } from '../shared/protocol';
-import type { RoundLine, RoundResult } from '../shared/types';
+import { MAX_PLAYERS, MAX_WATCHERS, taking } from '../shared/protocol';
+import type { RoundLine, RoundResult, Up } from '../shared/types';
 import type { Conn } from './room';
 
-/** As much of someone in the room as chat needs. One without a connection (away, or a bot) is simply never sent anything; one without a seat is watching. */
+/** As much of someone in the room as chat needs. One without a connection (away, or a bot) is simply never sent anything; one who takes no seat (`taking`) is watching. */
 export interface Member {
   id: number;
   seat: number | null;
+  /** Up from their cards for good: they hold their seat only for those, and are watching (or gone). */
+  out?: Exclude<Up, 'now'>;
   name: string;
   conn: Conn | null;
   /** The first line of the chat they are shown: the one said next when they first came to the table (`Social.joined`). Nothing said before it is theirs to read. */
@@ -151,7 +153,7 @@ export class Social {
   }
 
   private say(member: Member, members: readonly Member[], text: string): void {
-    if (!this.text || (!this.watchText && member.seat === null)) return; // switched off (or off for those watching): refused, and the history stays as it is
+    if (!this.text || (!this.watchText && !taking(member))) return; // switched off (or off for those watching): refused, and the history stays as it is
     const now = Date.now();
     const recent = (this.recent.get(member) ?? []).filter((at) => now - at < CHAT_RATE_MS);
     this.recent.set(member, recent);
@@ -177,7 +179,7 @@ export class Social {
 
   /** Whether the host's switches let `member` into voice. */
   private mayVoice(member: Member): boolean {
-    return this.voice && (this.watchVoice || member.seat !== null);
+    return this.voice && (this.watchVoice || taking(member));
   }
 
   /** Put out of voice (or kept out of it) by the host's switches, and told so: a client that only saw the list without it would take that for a reconnect and ask again. */

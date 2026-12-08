@@ -3,17 +3,18 @@
 // small slip for voice: who is there, and Join; once in, mute yourself and Leave.
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
+import { whereabouts } from '../shared/engine';
 import type { PlayerView, RoomView } from '../shared/types';
 import { backColour, nameColour } from './cards/Face';
 import { useDismiss } from './dismiss';
 import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
-import { Door, RobotBroken, Sit, Speaker } from './icons';
-import { Asked } from './Menu';
+import { RobotBroken, Sit, Speaker } from './icons';
+import { AskKick } from './Host';
 import { MicLevels } from './Settings';
 import { useCorners } from './fittings';
 import { chatLines } from './layout';
-import { kick, sit } from './net';
+import { sit } from './net';
 import { PASSING_MS, readPassing, say, setOpen, useSocial, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
@@ -229,7 +230,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
               <li key={p.id} className={p.id === room.me ? 'you' : ''}>
                 {p.name}
                 {p.queued && <small>wants a seat</small>}
-                {!p.connected && <small>away</small>}
+                {whereabouts(p) && <small>{whereabouts(p)}</small>}
                 {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
                 {!p.queued && (p.id === room.me || hosting) && (
                   <button type="button" className="seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
@@ -249,7 +250,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
               </li>
             ))}
           </ul>
-          {sending && <Asked question={`Kick ${sending.name}?`} label="Kick" icon={<Door />} yes={() => (kick(sending.id), setSending(null))} no={() => setSending(null)} />}
+          {sending && <AskKick who={sending} done={() => setSending(null)} />}
         </section>
       )}
 

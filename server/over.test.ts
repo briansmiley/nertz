@@ -188,7 +188,7 @@ describe('a table taken offline', () => {
     ann.send({ t: 'go' });
     await vi.waitFor(() => expect(ann.last().game?.status.at).toBe('play'), 5000);
     cy.send({ t: 'leave' });
-    await vi.waitFor(() => expect(ann.last().players.find((p) => p.name === 'Cy')?.left).toBe(true));
+    await vi.waitFor(() => expect(ann.last().players.find((p) => p.name === 'Cy')?.up).toBe('left'));
     await refused();
     // The round over, they are off the list: the table is hers alone, and goes with her.
     ann.send({ t: 'intent', seq: 0, intent: { k: 'end', on: true } });

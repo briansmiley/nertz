@@ -221,6 +221,15 @@ export type Phase = 'lobby' | 'playing' | 'results';
 export type BotLevel = 'slow' | 'medium' | 'fast';
 
 /**
+ * Up from one's cards in the round being played: for now ('now': as good as away until they sit back down, by saying
+ * so or by playing; watching from the next round if they have not by its end), or for good, playing no more of it:
+ * stood up to watch ('stood': their own word, that of whoever deals, or away as play opened), left ('left'), or sent
+ * away by whoever deals ('kicked'). Once it is over whoever stood up is watching; whoever left or was sent away is
+ * gone, and back by the same token is someone new.
+ */
+export type Up = 'now' | 'stood' | 'left' | 'kicked';
+
+/**
  * Someone in the room. Who they are is `id`; where they are is one of three things: at the table (`seat`), waiting
  * for a seat (`queued`), or neither: just watching. Whether they are here or away (`connected`) is apart from that.
  */
@@ -240,10 +249,8 @@ export interface PlayerView {
    */
   handle?: string;
   connected: boolean;
-  /** Up from their cards in the round being played: they stood up (or whoever deals stood them up), left, or were sent away. Their cards lie there until it is over, and they play no more of it nor have a say in its votes. Then whoever stood up is watching; whoever left or was sent away is gone, and back by the same token is someone new. */
-  left?: true;
-  /** Standing up from their cards in the round being played, for now: as good as away (no say in its votes) until they sit back down; watching from the next round if they have not by its end. */
-  standing?: true;
+  /** Up from their cards in the round being played (`Up`). Their cards lie there meanwhile, and they have no say in its votes. */
+  up?: Up;
   /** Total across finished rounds. */
   score: number;
   /** How many rounds that is the total of: the ones they played a card of (fewer than the table has played, for someone who came later, was away, or never touched their hand). */
@@ -287,7 +294,7 @@ export interface RoomView {
   round: number;
   /** Who you are: your `PlayerView.id`. */
   me: number;
-  /** The seat whose cards are yours to play: null if you have none (watching), or are up from yours (`PlayerView.left`), when your line of `players` still has it. */
+  /** The seat whose cards are yours to play: null if you have none (watching), or are up from yours for good (`PlayerView.up`), when your line of `players` still has it. */
   seat: number | null;
   /** Those at the table by seat; then those waiting for a seat, first to be seated first; then those just watching. */
   players: PlayerView[];

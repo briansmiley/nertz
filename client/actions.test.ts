@@ -38,7 +38,7 @@ describe("the table's actions", () => {
     const ready = roomOf(finishDeal(dealt), 1);
     const watcher: PlayerView = { ...ready.players[1]!, id: 9, seat: null, name: 'w', isHost: false };
     expect(ids({ ...ready, me: 9, seat: null, players: [...ready.players, watcher] })).toEqual(['leave']);
-    expect(ids(withPlayer(ready, 1, { standing: true }))).not.toContain('pause');
+    expect(ids(withPlayer(ready, 1, { up: 'now' }))).not.toContain('pause');
   });
 
   it('someone watching can only leave', () => {
@@ -60,7 +60,7 @@ describe("the table's actions", () => {
     const watching = (isHost: boolean): RoomView => {
       const base = paused(1);
       const me: PlayerView = { ...base.players[1]!, id: 9, seat: null, name: 'w', isHost, queued: true };
-      return { ...withPlayer(base, 1, { connected: false, left: true }), me: 9, seat: null, players: [...base.players, me] };
+      return { ...withPlayer(base, 1, { connected: false, up: 'left' }), me: 9, seat: null, players: [...base.players, me] };
     };
     expect(canResume(watching(false))).toBe(false);
     expect(canResume(watching(true))).toBe(true);
@@ -109,13 +109,13 @@ describe('standing up from your cards for now', () => {
       expect(tableActions(roomOf(game, 1)).find((a) => a.id === 'stand')).toMatchObject({ label: 'Stand up' });
     }
     expect(standing(roomOf(live, 1))).toBe(false);
-    const up = withPlayer(roomOf(live, 1), 1, { standing: true });
+    const up = withPlayer(roomOf(live, 1), 1, { up: 'now' });
     expect(standing(up)).toBe(true);
     expect(tableActions(up).find((a) => a.id === 'stand')).toEqual({ id: 'stand', label: 'Sit back down', on: true });
   });
 
   it('standing, you have no say in the votes: the others decide without you', () => {
-    const up = withPlayer(roomOf(voting(live, 0), 1), 1, { standing: true });
+    const up = withPlayer(roomOf(voting(live, 0), 1), 1, { up: 'now' });
     expect(ballot(up)).toBeNull();
     expect(ballot(roomOf(voting(live, 0), 0, { players: up.players }))).toMatchObject({ voters: 2, voted: 1 });
   });
@@ -143,7 +143,7 @@ describe('the vote to end the round, as the menu and the table show it', () => {
 
   it('someone who left their cards, or is away, or is a bot, is not counted: the same people the server ends the round by', () => {
     const one = voting(live, 1);
-    for (const patch of [{ left: true }, { connected: false }, { bot: 'medium' }] as Partial<PlayerView>[]) {
+    for (const patch of [{ up: 'stood' }, { connected: false }, { bot: 'medium' }] as Partial<PlayerView>[]) {
       const room = withPlayer(roomOf(one, 1), 2, patch);
       const { voters, voted } = ballot(room)!;
       expect([voted, voters]).toEqual([1, 2]);
@@ -153,7 +153,7 @@ describe('the vote to end the round, as the menu and the table show it', () => {
   });
 
   it('is not yours once you are up from your cards', () => {
-    expect(ballot(withPlayer(roomOf(live, 1), 1, { left: true }))).toBeNull();
-    expect(ids(withPlayer(roomOf(live, 1), 1, { left: true }))).not.toContain('vote');
+    expect(ballot(withPlayer(roomOf(live, 1), 1, { up: 'stood' }))).toBeNull();
+    expect(ids(withPlayer(roomOf(live, 1), 1, { up: 'stood' }))).not.toContain('vote');
   });
 });

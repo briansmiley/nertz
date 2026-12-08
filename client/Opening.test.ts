@@ -56,7 +56,7 @@ describe('the tally under the names', () => {
   });
 
   it('leaves out someone away, as Start does: it is full exactly when nobody is waited on', () => {
-    const away = waiting.map((p) => (p.seat === 3 ? { ...p, connected: false } : p.seat === 1 ? { ...p, standing: true as const } : { ...p, ready: true }));
+    const away = waiting.map((p) => (p.seat === 3 ? { ...p, connected: false } : p.seat === 1 ? { ...p, up: 'now' as const } : { ...p, ready: true }));
     expect(readyCount(away)).toEqual({ ready: 1, of: 1 });
     expect(readyCount(waiting.map((p) => ({ ...p, connected: false, ready: true })))).toEqual({ ready: 0, of: 0 });
   });

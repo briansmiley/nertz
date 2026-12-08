@@ -10,8 +10,8 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, setUpBusy, setUpDeal, setUpFinished, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, type Backs, type ClientMsg, type DragAt, type Look, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
-import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary } from '../shared/types';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, type Backs, type ClientMsg, type DragAt, type Look, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
+import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
@@ -95,10 +95,10 @@ interface Player {
    * list, and whoever was sent away is off the score sheet too. Only someone who stood up is still here meanwhile: the
    * other two are gone now (`gone`), and back by their token they are someone new.
    */
-  out?: 'stood' | 'left' | 'kicked';
+  out?: Exclude<Up, 'now'>;
   /**
    * Chose to watch, for now, from their cards in the round being played: a fact, their own word (`sit` off), which they
-   * may take back until the round is over (`sit` on, or any move of theirs). Meanwhile they are as good as away: their
+   * may take back until the round is over (`sit` on, or any move of theirs: `sitBack`). Meanwhile they are as good as away: their
    * cards lie as they are and they have no say in its votes (`playing`). When it is over (`sendOff`) they are watching.
    */
   standing?: true;
@@ -146,8 +146,6 @@ function rechosen(was: Backs, to: Backs): Backs {
 
 type Seated = Player & { seat: number };
 const seated = (p: Player): p is Seated => p.seat !== null;
-/** Takes one of the table's seats: at it, and not up from their cards (`out`: whoever is holds their seat only for those). */
-const taking = (p: Player): p is Seated => seated(p) && !p.out;
 /** Plays the cards at their seat: takes it, and is not standing up from them for now (`standing`). Who a round's votes and jams go by, and who a deal over gives cards to. */
 const playing = (p: Player): p is Seated => taking(p) && !p.standing;
 /** Gone from the room, but for cards of theirs that lie there: they left, or were sent away (see `out`). */
@@ -460,9 +458,9 @@ export class Room {
         // Someone getting up from their own cards in a round being played stands, and may sit back down until it is over.
         // (Before play opens, or by the word of whoever deals, it is for good: `up`, below.)
         if (who === player && this.holds(who) && hasOpened(this.state!)) {
-          if (msg.on === !who.standing) return;
-          if (msg.on) delete who.standing;
-          else who.standing = true;
+          if (msg.on) return this.sitBack(who);
+          if (who.standing) return;
+          who.standing = true;
           this.settle(); // (without their say, everyone else may now all be stuck, or all have voted)
           return this.changed();
         }
@@ -505,13 +503,7 @@ export class Room {
         return this.reset(player);
       case 'redeal':
         // Whoever deals may deal the round over, at any point of it: nothing of it is scored, and everyone who is here now is in it.
-        if (player !== this.dealer || this.phase !== 'playing' || !this.state) return;
-        {
-          // Enough to deal to? Those at the table who are here, and those waiting for whom it has a seat. (Counted before anyone is moved: a deal refused changes nothing.)
-          const open = freeSeats(this.seats);
-          const waiting = this.players.filter((p) => p.queued !== null && p.conn).length;
-          if (this.present + Math.min(open, waiting) < MIN_PLAYERS) return;
-        }
+        if (player !== this.dealer || this.phase !== 'playing' || !this.state || this.dealtTo().length < MIN_PLAYERS) return;
         this.stopBots();
         for (const p of this.players) if (p.bot) p.bot.pending = null; // what a bot was about to do was about cards that are gone
         return this.dealOut();
@@ -730,7 +722,7 @@ export class Room {
 
   private start(player: Player, setUp?: SetUp, rng: Rng = this.rng): void {
     // Only people who are here get cards. Someone away keeps their seat and score and sits the round out.
-    if (player !== this.dealer || this.phase === 'playing' || this.present < MIN_PLAYERS) return;
+    if (player !== this.dealer || this.phase === 'playing' || this.dealtTo().length < MIN_PLAYERS) return;
     this.round++;
     this.dealOut(setUp, rng);
   }
@@ -748,7 +740,7 @@ export class Room {
     this.sendOff();
     this.aside = [];
     this.seatQueue();
-    const dealt = this.table.filter((p) => p.conn);
+    const dealt = this.dealtTo().filter(seated); // (all of them, now that the queue has sat down)
     this.snipes = [];
     this.past = null;
     this.took.clear();
@@ -884,12 +876,12 @@ export class Room {
     if (seq <= player.ack) return false; // duplicate or out of order: already answered
     player.ack = seq;
     if (this.phase !== 'playing' || !this.state || (this.pausedBy && sent.k !== 'end')) return this.changed(player), false; // while paused, only the vote to end the round
-    if (sent.k !== 'heard') delete player.standing; // playing is sitting back down (hearing a call is not)
     // Who a call has yet to reach is the room's to say, whoever sent it.
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
     if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
+    if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
     if (!result.ok && intent.k === 'move' && intent.to.k === 'slot') this.sniped(player, intent.cardId, [], intent.to.i); // (a race lost on the way here)
     // A refused drop still empties the hand (see `refused`), which everyone sees and which can end the grace window.
@@ -939,8 +931,11 @@ export class Room {
     // Who has a say in its votes: whoever plays it and is here (not anyone away, standing, or up from their cards). A
     // bot goes along with ending it. And the table is jammed when no hand that is played (here or away) can get
     // anywhere: cards lying where someone got up from them will never be moved, nor will a standing player's be unless
-    // they sit back down, which a jam no longer waits for. (With nobody left playing it at all, that is at once.)
-    const played = this.table.filter(playing);
+    // they sit back down, which a jam no longer waits for. (With nobody left playing it at all, that is at once; and so
+    // it is once every person dealt into it is up from their cards for good: the bots would play it out against hands
+    // nobody holds.)
+    const people = this.table.filter((p) => !p.bot && this.holds(p));
+    const played = people.length > 0 && !people.some(taking) ? [] : this.table.filter(playing);
     const here = played.filter((p) => p.conn);
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
@@ -1120,9 +1115,26 @@ export class Room {
     return { of: this.capacity, taken: this.players.filter(taking).length };
   }
 
-  /** Those at the table who are here: who a deal would give cards to. (Not anyone up from their cards, for good or for now: they are not dealt in again.) */
-  private get present(): number {
-    return this.table.filter((p) => playing(p) && p.conn).length;
+  /**
+   * Who a deal now would give cards to (`dealOut`): whoever plays at the table and is here (rule 1: not anyone up from
+   * their cards, for good or for now, who give their seats up as the round goes, rule 4); and as many of those waiting
+   * for a seat who are here as the seats left then hold, first come first (`seatQueue`). Asked before anyone is moved,
+   * so that a deal refused changes nothing (Start, a deal over), and by the deal itself once they are.
+   */
+  private dealtTo(): Player[] {
+    const staying = this.table.filter(playing);
+    // One seat to an account, as `seatQueue` has it: against those seated, and among those waiting (the first of its windows).
+    const accounts = new Set(staying.flatMap((p) => (p.account ? [p.account.id] : [])));
+    const waiting = this.players
+      .filter((p) => p.queued !== null && p.conn)
+      .sort((a, b) => a.queued! - b.queued!)
+      .filter((p) => {
+        if (!p.account) return true;
+        if (accounts.has(p.account.id)) return false;
+        accounts.add(p.account.id);
+        return true;
+      });
+    return [...staying.filter((p) => p.conn), ...waiting.slice(0, Math.max(0, this.capacity - staying.length))];
   }
 
   /** Are cards of `p`'s in a round that is not over, dealt into the one now on the table? (Played by them, or lying there: see `out`.) What `sendOff` waits for. */
@@ -1256,11 +1268,19 @@ export class Room {
     p.out = how;
     delete p.standing; // (for good, now)
     if (gone(p)) this.social.left(p, this.players);
+    else this.social.unseated(p, this.players); // (watching, as far as the chat goes, from now: their seat is held only for their cards)
     this.dealIn();
     if (!this.holds(p)) delete p.ready; // (ready for the hand they had, not whichever they sit down to)
     this.sendOff();
     this.fill(); // (whoever waits for a seat has the one this frees, once no round is being played)
     if (cards) this.settle();
+    this.changed();
+  }
+
+  /** The one place where `p`, standing up from their cards for now, sits back down at them: their word (`sit`), or a move of theirs the engine took (`intent`). */
+  private sitBack(p: Player): void {
+    if (!p.standing) return;
+    delete p.standing;
     this.changed();
   }
 
@@ -1286,16 +1306,25 @@ export class Room {
     for (const p of this.players.filter((q) => q.out && !this.holds(q))) {
       if (p.out === 'stood') {
         delete p.out;
-        p.seat = p.queued = null;
-        this.social.unseated(p, this.players);
+        this.watch(p);
       } else this.remove(p, p.out === 'kicked');
     }
     if (this.phase === 'playing' && this.state) return; // (standing is for the round: until it is scored, or dealt over)
     for (const p of this.players.filter((q) => q.standing)) {
       delete p.standing;
-      p.seat = null;
-      this.social.unseated(p, this.players);
+      this.watch(p);
     }
+  }
+
+  /**
+   * `p` gives up their seat to watch. Room is made among those watching if it can be (`room`), but they watch whether
+   * or not: nobody up from a seat is refused a place to be. (Over `MAX_WATCHERS` only by seats given up, so the room
+   * never holds more than `MAX_PLAYERS + MAX_WATCHERS`.)
+   */
+  private watch(p: Player): void {
+    if (seated(p)) this.room(); // (someone only queued is among the unseated already: no room to make, and never themself to remove)
+    p.seat = p.queued = null;
+    this.social.unseated(p, this.players);
   }
 
   /**
@@ -1612,8 +1641,7 @@ export class Room {
         ...(p.account?.picture ? { picture: p.account.picture } : {}),
         ...(you.account && p.account && !p.account.private && p !== you ? { handle: p.account.handle } : {}),
         connected: p.conn !== null,
-        ...(p.out ? { left: true as const } : {}),
-        ...(p.standing ? { standing: true as const } : {}),
+        ...(p.out ? { up: p.out } : p.standing ? { up: 'now' as const } : {}),
         score: p.score,
         rounds: p.rounds ?? 0,
         calls: p.calls ?? 0,

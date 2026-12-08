@@ -373,6 +373,12 @@ export const MAX_WATCHERS = 20;
 /** Someone with a seat at the table (not: waiting for one, or just watching). */
 export type SeatedView = PlayerView & { seat: number };
 export const hasSeat = (p: PlayerView): p is SeatedView => p.seat !== null;
+/**
+ * Takes one of the table's seats, as the server keeps someone: has one, and is not up from the cards at it for good
+ * (`out`: they hold it only for those). Everyone else in the room is watching, for the chat and voice too: a window's
+ * `RoomView.seat` is null for them.
+ */
+export const taking = <P extends { seat: number | null; out?: unknown }>(p: P): p is P & { seat: number } => p.seat !== null && !p.out;
 export const MAX_PLAYERS = 10; // (more than six is new: the table was drawn for six, and is laid out more tightly beyond)
 /** How many seats are still to be had: none when as many are taken as the table has (or more, if it was lowered while they were). */
 export const freeSeats = (s: Seats): number => Math.max(0, s.of - s.taken);
