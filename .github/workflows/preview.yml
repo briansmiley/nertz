@@ -1,19 +1,20 @@
-# A pull request into staging -> its own app, https://nertz-pr-<number>.fly.dev (see README "Previews"). Each push runs
-# the checks and deploys the merge of the PR into staging; closing the PR destroys the app. PRs from forks get none:
-# they are not given the secrets.
+# A pull request into staging -> its own app, https://nertz-pr-<number>.fly.dev (see README "Previews"). Each push, and
+# retargeting a PR onto staging, runs the checks and deploys the merge of the PR into staging; closing the PR destroys
+# the app. PRs from forks get none: they are not given the secrets.
 name: Preview
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, edited, closed]
     branches: [staging]
 
 permissions:
   contents: read
 
-# A newer push to the PR replaces an older run; closing it replaces a deploy still going.
+# A newer push to the PR replaces an older run; closing it replaces a deploy still going. An edit of only the title or
+# body runs alone, so that it replaces nothing.
 concurrency:
-  group: preview-${{ github.event.pull_request.number }}
+  group: ${{ github.event.action == 'edited' && !github.event.changes.base && format('preview-edit-{0}', github.run_id) || format('preview-{0}', github.event.pull_request.number) }}
   cancel-in-progress: true
 
 env:
@@ -24,7 +25,10 @@ env:
 
 jobs:
   test:
-    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    # An edit deploys only when it is the PR's base that changed (onto staging: the trigger is judged by the new base).
+    if: >-
+      github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base) &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -65,7 +69,6 @@ jobs:
             flyctl apps create "$APP" --org "$FLY_ORG"
           fi
       - name: Its volume, before any deploy mounts it
-        id: volume
         run: |
           # fly.toml mounts nertz_data at /data: accounts and pictures outlive pushes. It has to
           # be made before the first deploy, since a mount added to a machine that has no volume destroys the machine.
@@ -74,10 +77,13 @@ jobs:
           if jq -e 'any(.[]?; .name == "nertz_data" and (.state | test("destroy") | not))' <<< "$volumes" > /dev/null; then
             echo "$APP has its volume."
           else
+            # UNSEEDED (a secret, so it outlives a run cancelled from here on): staging's database is still to be
+            # copied in, below. Marked before the volume is made, and taken off only once the copy is in place.
+            flyctl secrets set --app "$APP" --stage UNSEEDED=1
             flyctl volumes create nertz_data --app "$APP" --region sjc --size 1 --yes
-            echo "made=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Its secrets
+        id: secrets
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
@@ -85,12 +91,15 @@ jobs:
         run: |
           # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Nothing for
           # feedback: a preview's reports go nowhere. AUTH_SECRET is made once per app, so later pushes keep sessions.
-          # TESTING=1: the aids for trying things out (`?deal=`, Shift+N; README "Run the two-window demo"), which
-          # staging has too and production never has.
-          set -- PUBLIC_URL="https://$APP.fly.dev" TESTING=1
+          set -- PUBLIC_URL="https://$APP.fly.dev"
           secrets=$(flyctl secrets list --app "$APP" --json)
           if ! jq -e 'any(.[]?; .name == "AUTH_SECRET")' <<< "$secrets" > /dev/null; then
             set -- "$@" AUTH_SECRET="$(openssl rand -hex 32)"
+          fi
+          if jq -e 'any(.[]?; .name == "UNSEEDED")' <<< "$secrets" > /dev/null; then echo "unseeded=true" >> "$GITHUB_OUTPUT"; fi
+          # TESTING comes with the deploy (below), as on staging; an older preview has it as a secret, taken off once.
+          if jq -e 'any(.[]?; .name == "TESTING")' <<< "$secrets" > /dev/null; then
+            flyctl secrets unset --app "$APP" --stage TESTING
           fi
           if [ -n "$RESEND_API_KEY" ]; then set -- "$@" RESEND_API_KEY="$RESEND_API_KEY"; fi
           if [ -n "$EMAIL_FROM" ]; then set -- "$@" EMAIL_FROM="$EMAIL_FROM"; fi
@@ -104,8 +113,10 @@ jobs:
           # The volume ties the machine to one host. When that host has no room ("could not reserve resource for
           # machine: insufficient memory available to fulfill request on the current host"), no retry can move it,
           # so the preview starts over on a new volume instead (the next step). Any other failure fails the run.
+          # TESTING=1: the aids for trying things out (`?deal=`, Shift+N; README "Run the two-window demo"), which
+          # staging has too and production never has.
           set -o pipefail
-          if flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
+          if flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
             exit 0
           fi
           grep -qiE 'insufficient (memory|resources)|could not reserve resource' "$RUNNER_TEMP/deploy.log" || exit 1
@@ -118,6 +129,8 @@ jobs:
           # Its data goes with it: a preview's is a copy of staging's anyway, and the steps below copy it in again.
           # Only ever a preview, never nertz or nertz-staging (moving those is SMI-275).
           [[ $APP =~ ^nertz-pr-[0-9]+$ ]] || { echo "::error::$APP is not a preview: not starting it over."; exit 1; }
+          # Marked first, as for a new preview (above).
+          flyctl secrets set --app "$APP" --stage UNSEEDED=1
           # The machine before the volume (a volume still attached to one cannot be destroyed), each listed on its own
           # line, so that a list that fails stops the step.
           machines=$(flyctl machines list --app "$APP" --json)
@@ -128,20 +141,20 @@ jobs:
           done
           # And the new volume before the deploy that mounts it, as for a new preview (above). Fly places it afresh.
           flyctl volumes create nertz_data --app "$APP" --region sjc --size 1 --yes
-          echo "made=true" >> "$GITHUB_OUTPUT"
       - name: Deploy again, once
         if: steps.over.outcome == 'success'
-        run: flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false
-      # A new volume starts from staging's database, scrubbed: a new preview's, or one started over above. Never on a
-      # later push (the volume has its own by then), never from nertz itself, and never failing the preview: without
-      # it, the preview starts empty.
+        run: flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1
+      # A new volume starts from staging's database, scrubbed: a new preview's, or one started over above, until the
+      # copy is in place (UNSEEDED, above), so a run cancelled before then leaves it to the next. Never once it is
+      # (the volume has its own by then), never from nertz itself, and never failing the preview: without it, the
+      # preview starts empty, and the next push tries again.
       - uses: actions/setup-node@v4
-        if: steps.volume.outputs.made == 'true' || steps.over.outputs.made == 'true'
+        if: steps.secrets.outputs.unseeded == 'true' || steps.over.outcome == 'success'
         with:
           node-version: 24
       - name: A copy of staging's database, scrubbed
         id: seed
-        if: steps.volume.outputs.made == 'true' || steps.over.outputs.made == 'true'
+        if: steps.secrets.outputs.unseeded == 'true' || steps.over.outcome == 'success'
         continue-on-error: true
         env:
           FROM: nertz-staging
@@ -179,10 +192,11 @@ jobs:
           curl -fsS --max-time 30 "https://$APP.fly.dev/healthz" > /dev/null
           flyctl ssh sftp put --app "$APP" seed.db /data/seed.db
           flyctl ssh console --app "$APP" -C 'sh -c "chown node:node /data/seed.db && mv -f /data/seed.db /data/nertz.db && rm -f /data/nertz.db-wal /data/nertz.db-shm"'
+          flyctl secrets unset --app "$APP" --stage UNSEEDED
           flyctl apps restart "$APP"
       - name: Empty, if not
         if: steps.seed.outcome == 'failure' || steps.place.outcome == 'failure'
-        run: echo "::warning::$APP starts with an empty database; staging's could not be copied in (see the steps above)."
+        run: echo "::warning::$APP starts with an empty database; staging's could not be copied in (see the steps above). The next push tries again, over anything made on it by then."
       - name: Say where, on the PR
         env:
           SHA: ${{ github.event.pull_request.head.sha }}
