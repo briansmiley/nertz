@@ -2,9 +2,10 @@
 // pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
 // `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), and anything else is no
 // one's: home, with `?room=` the table this window is at, or was sent a link to. What is up is worked out from it in
-// client/view.ts, and the service worker keeps the page at every address made here (public/sw.js). Nothing here keeps a
-// copy of it: it is read from `location` whenever it is wanted, and whoever wants it is told when it changes, by going
-// to a page or back, or by the browser's own back.
+// client/view.ts, and the service worker keeps the page at every address made here (public/sw.js). The address itself is
+// never copied: it is read from `location` whenever it is wanted, and whoever wants it is told when it changes, by going
+// to a page or back, or by the browser's own back. All that is kept is the table this window is at, which client/net.ts
+// reports through `setRoom`, so that the browser's back or forward at a table can put the table's address back.
 import { useSyncExternalStore } from 'react';
 import { handleOf, isRoomCode } from '../shared/protocol';
 
