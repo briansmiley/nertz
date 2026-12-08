@@ -253,6 +253,8 @@ let socket: Line | null = null;
 let sync: Sync = freshSync;
 /** The last snapshot of the session's table, whichever line brought it: what is left of the table when the line is lost (`takeOffline`). */
 let last: RoomView | null = null;
+/** The line the server was asked on for the table (`takeOffline`), until it is answered or that line is done with. */
+let carrying: Line | null = null;
 let dealing: Dealing = freshDealing;
 let step: ReturnType<typeof setTimeout> | undefined;
 let attempts = 0;
@@ -433,6 +435,7 @@ function end(): void {
   clearTimeout(retry);
   updateAt = null;
   clearInterval(watch);
+  carrying = null;
   if (!session?.local) keep(null);
   session = null;
   const old = socket;
@@ -589,6 +592,7 @@ function dropped(update = false): void {
   const old = socket;
   socket = null;
   old?.close();
+  if (carrying && carrying === old && unanswered()) return;
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window has dealt them (one that is down here stays down), and no further.
   sync = { ...sync, pending: [] };
@@ -643,12 +647,28 @@ export const portable = (room: RoomView | null, r: Reach = reach()): boolean => 
  * line is up the server is asked for it (`carry`), and hands it over exactly as it is (`carried`), or, someone having
  * come meanwhile, does not. With the line down (reconnecting, or the server stopped for an update) the table is put
  * back together from the last snapshot this window had (client/rebuild.ts): what it had sent and not heard back about
- * is not in it.
+ * is not in it. So it is too if the line the server was asked on goes, or has no answer within `PROBE_MS` (a line can
+ * die without a word, and the server forgets a table as soon as it has handed it over): `unanswered`.
  */
 export function takeOffline(): void {
-  if (!session || session.local || !last || !alone(last)) return;
-  if (state.status === 'online' && post({ t: 'carry' })) return;
+  if (!session || session.local || !last || !alone(last) || carrying) return;
+  if (state.status === 'online' && post({ t: 'carry' })) {
+    const line = (carrying = socket);
+    setTimeout(() => carrying === line && unanswered(), PROBE_MS);
+    return;
+  }
   carry(rebuild(last, token()));
+}
+
+/**
+ * The table was asked for (`carrying`) and is not coming. Unless someone has come meanwhile (the server's no), it is put
+ * back together from the last snapshot, and true. An answer that comes after all is never heard: its line is done with.
+ */
+function unanswered(): boolean {
+  carrying = null;
+  if (!last || !alone(last)) return false;
+  carry(rebuild(last, token()));
+  return true;
 }
 
 /**
@@ -659,6 +679,7 @@ export function takeOffline(): void {
 function carry(kept: Kept): void {
   if (!session || session.local) return;
   const paused = last?.paused?.by === 'player';
+  carrying = null;
   clearTimeout(retry);
   updateAt = null;
   socket?.close();
