@@ -115,8 +115,8 @@ export function Spread() {
   };
 
   // One pointer on the fan at a time, held by the spread (a finger is held by the card it pressed, so the others would never
-  // hear of it): which card it pressed (0 to CARDS - 1 a back, CARDS the ace), which it is over now, and whether it has moved
-  // off the one it pressed. A press let go where it was is a tap: a back turns, the ace counts a press. A sweep, once it moves
+  // hear of it): which card it pressed (0 to CARDS - 1 a back, CARDS the ace), which it is over now, and whether it has been
+  // on any other. A press let go having been on no other card is a tap: a back turns, the ace counts a press. A sweep, once it moves
   // onto a card to the right of the one it pressed, sets off the wave, once however far it goes; one to the left does nothing.
   const turns = useRef<(() => void)[]>([]);
   const pointer = useRef<{ id: number; pressed: number | null; over: number | null; swept: boolean; waved: boolean } | null>(null);
@@ -129,7 +129,8 @@ export function Spread() {
     if (seat !== null && seat < CARDS) turns.current[seat]?.();
   };
   const down = (e: PointerEvent<HTMLDivElement>) => {
-    if (pointer.current || e.button !== 0) return;
+    // (One whose capture went without an up or a cancel is no longer held: this press takes its place.)
+    if (e.button !== 0 || (pointer.current && e.currentTarget.hasPointerCapture(pointer.current.id))) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const seat = under(e);
     pointer.current = { id: e.pointerId, pressed: seat, over: seat, swept: false, waved: false };
@@ -140,7 +141,7 @@ export function Spread() {
     const seat = under(e);
     if (seat === p.over) return;
     p.over = seat;
-    if (seat === null || p.pressed === null) return;
+    if (seat === null || p.pressed === null || seat === p.pressed) return;
     p.swept = true; // (no longer a tap, whichever way it went)
     if (p.waved || seat < p.pressed) return;
     p.waved = true;
@@ -167,6 +168,7 @@ export function Spread() {
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
     >
       {Array.from({ length: CARDS }, (_, seat) => (
         <Card key={seat} seat={seat} wave={wave} turns={turns} />

@@ -12,9 +12,8 @@ import { createReadStream, mkdirSync, rmSync, statSync, writeFileSync } from 'no
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import sharp from 'sharp';
+import { PICTURES_PATH } from '../shared/paths';
 
-/** Where a picture is served from: `${PICTURES_PATH}/<id>.webp`. */
-export const PICTURES_PATH = '/pictures';
 /** The side of every picture kept, px: twice the largest it is shown, for screens that draw two pixels to one. */
 export const PICTURE_SIDE = 128;
 /** The most a picture sent may be: the client sends one about PICTURE_SIDE square, far under this. */

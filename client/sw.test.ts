@@ -3,6 +3,8 @@
 // for what is the server's alone.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { SERVER_PATHS, WS_PATH } from '../shared/paths';
+import { addressIn, decksIn } from './address';
 
 const ORIGIN = 'https://nertz.example';
 const FILES = ['/?v=page1', '/assets/index-Old1.js', '/cards/backs/plain.png?v=plain1'];
@@ -80,6 +82,20 @@ describe('the page', () => {
   it('is the copy kept here with no network at all, at home, at a table named in the address, on someone\'s page, or on the decks page', async () => {
     const w = worker(down);
     for (const path of ['/', '/?room=ABCD', '/u/0123456789abcdef', '/decks', '/Decks/']) expect(await w.get(path, 'navigate')).toEqual(answer('kept /?v=page1'));
+  });
+
+  it('is the copy kept here at every page the address knows (client/address.ts), and not at what is the server\'s (shared/paths.ts)', async () => {
+    const w = worker(down);
+    const pages = ['/u/0123456789abcdef', '/u/0123456789ABCDEF/', '/u/ada', '/u/0123456789abcdef/following', '/decks', '/DECKS/'];
+    for (const path of pages) {
+      expect(addressIn(path) !== null || decksIn(path)).toBe(true);
+      expect(await w.get(path, 'navigate')).toEqual(answer('kept /'));
+    }
+    for (const path of ['/decksx', '/deck', '/x/decks']) {
+      expect(decksIn(path)).toBe(false);
+      expect(await w.get(path, 'navigate')).toBeUndefined();
+    }
+    for (const path of [...SERVER_PATHS, WS_PATH]) expect(await w.get(path, 'navigate')).toBeUndefined();
   });
 
   it('is the copy kept here when the server has no answer of its own (a proxy with nothing behind it); what the server does say is what the window gets', async () => {

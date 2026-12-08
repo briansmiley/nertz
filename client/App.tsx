@@ -7,6 +7,7 @@ import { useAnimate } from 'motion/react';
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { plays, whereabouts } from '../shared/engine';
 import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isRoomCode, MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE_LENGTH, shownBack, type Look } from '../shared/protocol';
+import { TABLES_PATH } from '../shared/paths';
 import type { BotLevel, OpenTables, PlayerView, RoomView, RoundLine, RoundResult, TableSummary } from '../shared/types';
 import { backColour, backOf, BACKS, Face } from './cards/Face';
 import { BackPicker, YourBackPicker, YourBacks } from './BackPicker';
@@ -552,7 +553,7 @@ function Tables({ onPick }: { onPick: (code: string) => void }) {
     let live = true;
     const load = async () => {
       try {
-        const res = await fetch('/tables', { cache: 'no-store' });
+        const res = await fetch(TABLES_PATH, { cache: 'no-store' });
         if (!res.ok) return;
         const body = (await res.json()) as OpenTables;
         if (live) setKnown(body);

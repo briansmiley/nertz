@@ -8,6 +8,7 @@
 // As for feedback (client/outbox.ts), what is kept is every window's of this browser, and goes once (client/queue.ts);
 // the server keeps a round sent twice once besides.
 import type { RoundRecord } from '../server/rounds';
+import { STATS_PATH } from '../shared/paths';
 import type { Account } from '../shared/types';
 import { useSyncExternalStore } from 'react';
 import { newId, queue, send as sent } from './queue';
@@ -127,7 +128,7 @@ export function keep(round: RoundRecord, at = Date.now()): void {
 type Answer = 'taken' | 'refused' | 'theirs' | { again: boolean };
 const send = (round: Waiting): Promise<Answer> =>
   sent<Answer>(
-    '/stats',
+    STATS_PATH,
     round,
     PATIENCE_MS,
     async (res) => {

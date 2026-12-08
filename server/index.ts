@@ -7,19 +7,19 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
+import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, randomRoomCode, type ServerMsg } from '../shared/protocol';
 import type { OpenTables } from '../shared/types';
 import type { Account } from '../shared/types';
-import { accountsFromEnv, AUTH_PATH, openAccounts, type AccountsOptions } from './accounts';
-import { FOLLOWING_PATH, PICTURE_PATH, PROFILE_PATH, profileHandler } from './profile';
-import { openPictures, PICTURES_PATH } from './pictures';
+import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
+import { profileHandler } from './profile';
+import { openPictures } from './pictures';
 import { dataFromEnv, openDb, transaction } from './db';
 import { openReports } from './reports';
 import { openRounds } from './rounds';
-import { STATS_PATH, statsHandler, USAGE_PATH, usageHandler } from './stats';
+import { statsHandler, usageHandler } from './stats';
 import { feedbackHandler, type FeedbackOptions } from './feedback';
 import { perfLogHandler } from './perflog';
-import { PERF_LOGS_PATH } from '../shared/perf';
 import { guard } from './guard';
 import { KEPT, Room, testing, type Conn, type Kept, type RoomOptions } from './room';
 import { seatAt, type Tables } from './seat';
@@ -218,14 +218,14 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const http = createServer((req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
-      if (path === '/healthz') {
+      if (path === HEALTHZ_PATH) {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         // `games`: tables someone is at that have dealt (in a round or between rounds). `kept`: the shape this server keeps
         // its tables in (`KEPT`). A deploy to main whose `KEPT` is not this one waits for no game on
         // (.github/workflows/deploy.yml). `testing`: whether the aids for trying things out are on (never on production).
         const games = [...rooms.values()].filter((room) => room.connected > 0 && room.phase !== 'lobby').length;
         res.end(JSON.stringify({ ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT, testing: testing() }));
-      } else if (path === '/tables') {
+      } else if (path === TABLES_PATH) {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
           return void res.end('Method not allowed');
@@ -274,7 +274,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
           if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
           res.end('null');
         });
-      } else if (path === '/feedback') {
+      } else if (path === FEEDBACK_PATH) {
         feedback(req, res).catch(() => {
           if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
           res.end('{"ok":false}');
@@ -311,7 +311,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   let updating = false;
 
   http.on('upgrade', (req, socket, head) => {
-    if (updating || req.url?.split('?')[0] !== '/ws') return socket.destroy();
+    if (updating || req.url?.split('?')[0] !== WS_PATH) return socket.destroy();
     const open = (account: Account | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, account));
     // Who a socket is signed in as is what its cookie says as it opens, and stays so for as long as it is open (`signed`).
     if (!accounts || !req.headers.cookie || req.headers.origin !== home) return open(null);

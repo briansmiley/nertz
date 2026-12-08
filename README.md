@@ -720,14 +720,19 @@ by ear), and not in Safari or Firefox or across real networks.
 
 ## Project layout
 
+The files to start from; the rest are named where they come up, and each opens with what it is for.
+
 ```
-shared/   rules engine and wire protocol. Pure TypeScript, no IO, RNG injected. Used by server and client.
+shared/   used by both halves: pure TypeScript, no IO, RNG injected
+  engine.ts     the rules: the deal, every move, the end of a round, scoring, what each player may see
+  protocol.ts   the messages between client and server, their limits and validation
   types.ts      Card, GameState, Intent, RoomView
   table.ts      the felt everyone shares: its shape, the size of a card, which piles clash and which lie on it, where a new pile may go
   engine.ts     deal, finishDeal, startCountdown, openPlay, applyIntent, mustClear, refused, snipedBy, legalDrops, feltFree, expireGrace, isLive, hasOpened, isOver, calledBy, inGrace, yetToHear, resolveStuck, reshuffledSince, viewFor, scoreRound
   protocol.ts   message types (the `drag` report among them), limits, parsing and validation
   settings.ts   table settings (house rules): the object, its defaults, validation
   chat.ts       chat and voice messages, their limits and validation
+  paths.ts      every HTTP path the server answers
   tops.ts       the middle's piles a moment ago (PICKUP_GRACE): what a card taken up was racing for, kept by the window and the server
 server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
@@ -742,33 +747,18 @@ server/   Node http + ws
   reports.ts    what players send with the bug button, kept
   guard.ts      what every message, timer, snapshot and socket close runs inside: a throw is logged, and every other table carries on
 client/   Vite + React
-  net.ts        websocket store and prediction
-  layout.ts     pure geometry: where the felt, every hand, card, pile, tray pile, drop area and the countdown goes for a given window size; where another player's held card is drawn; the deal's schedule
-  Table.tsx     the table: the deal, the card in your hand (it listens to the pointer and carries out what hand.ts decides), other players' cards in the air, the Nertz call, the grace countdown, the steps of the end-of-round sequence
-  level.ts      pure: a card's stacking level, from the level the layout gives it, what it is doing (in its pile, travelling, turning over, in the deck, in a hand) and whose it is (yours, someone else's, the table's)
-  hand.ts       pure: the card or finished pile in your hand (pressed, carried or tapped), and what a press, a move, a release or a tap does
-  Opening.tsx   the dealer's Start button, "Waiting for ...", and "1, 2, 3, NERTZ!" in the middle of the table
-  clearFirst.tsx  what your finished pile does while it waits for the tray: a nod, a shake when you try something else, and then its words
-  Finale.tsx    the end of a round: the wash on the felt and each player's pile gathered in front of their seat (a canvas), and where the labels go
+  net.ts        the websocket store and prediction
+  layout.ts     pure geometry: where everything on the felt goes for a window size
+  Table.tsx     the table during a round
+  hand.ts       pure: what a press, a move, a release or a tap does to the card in your hand
   App.tsx       home, lobby and score sheet
-  address.ts    whose page the address is (`/u/<handle>`): going to one and back again, and the browser's own back
-  Settings.tsx  the corner (the menu button, and your settings it leads to, the host's table settings at their foot), the table rules on the lobby sheet, and the small icon buttons the sheets share
-  actions.ts    what can be done to the table during a round (pause, the vote to end it, deal again, leave): the one rule for each of whether it is open to you
-  Menu.tsx      the menu: mute, those actions, and the way to settings and feedback
-  prefs.ts      your settings: sound levels, reduced motion; localStorage
-  tip.ts        the game's own tooltip, in place of the browser's `title`: one for the page, beside any element with a `data-tip`, on mouse hover or keyboard focus (never on touch), kept on screen and out of the way of clicks
-  sound.ts      Web Audio: one function per cue, and the hook that plays them
-  soundEvents.ts  pure: which cues a change of the rendered table calls for
-  sounds/       15 short recordings (CC0, see sounds/CREDITS.md)
-  Chat.tsx      the chat panel: text, voice controls, host switches
-  social.ts     chat lines, switches and voice presence as the server reports them
-  voice.ts      microphone, WebRTC mesh, speaking meter
-  cards/        card faces drawn as SVG in code (original art, see cards/CREDITS.md)
-  styles/       the stylesheet, one file per screen or part (index.css imports them in cascade order)
+  prefs.ts      your settings, reduced motion (`calm`) among them
+  styles/       the stylesheet, one file per screen or part
 ```
 
-Dependencies at runtime: `ws`, `react`, `react-dom`, `motion` (card animation) and `tsx` (runs the TypeScript server
-directly, so there is no server build step).
+Dependencies at runtime: `ws`, `react`, `react-dom`, `motion` (card animation), `better-auth` (accounts), `sharp`
+(pictures people put up of themselves), `@anthropic-ai/sdk` (Claude reads each report sent) and `tsx` (runs the
+TypeScript server directly, so there is no server build step).
 
 ## Hosting
 

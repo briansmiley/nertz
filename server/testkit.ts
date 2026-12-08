@@ -10,7 +10,8 @@ import { yetToHear } from '../shared/engine';
 import { DEAL_MS, parseClientMsg, START_MS, type ServerMsg } from '../shared/protocol';
 import { seeded, wire } from '../shared/testkit';
 import type { GameState, RoomView } from '../shared/types';
-import { AUTH_PATH, type AccountsOptions } from './accounts';
+import { AUTH_PATH } from '../shared/paths';
+import { type AccountsOptions } from './accounts';
 import { Room, type Conn, type RoomOptions, type SignedAs } from './room';
 
 export type Of<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>;

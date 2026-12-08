@@ -5,7 +5,8 @@
 // from the server and what handling it took, the round's status, how many cards are on the table, long tasks, and the
 // page going out of sight. The top of the screen shows the frame rate now, the average, and the lowest in any one
 // second. A tap on it sends the log so far to the server (server/perflog.ts) and starts a new one.
-import { PERF_LOGS_PATH, type PerfEvent, type PerfLog } from '../shared/perf';
+import { PERF_LOGS_PATH } from '../shared/paths';
+import type { PerfEvent, PerfLog } from '../shared/perf';
 
 const KEY = 'nertz-fps';
 /** At most this many frames in one log (about eleven minutes at 60 a second): past it, frames are no longer noted. */

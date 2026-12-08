@@ -10,7 +10,7 @@ import { thisDevice } from './device';
 import { rememberedName } from './name';
 import { useReach } from './net';
 import { post, type Posted } from './outbox';
-import { touchOnly } from './prefs';
+import { calm, touchOnly } from './prefs';
 import { useAboveKeyboard } from './viewport';
 
 const MAX_TEXT = 2000;
@@ -28,7 +28,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function foldAway(f: HTMLFormElement): Promise<void> {
   const go = f.querySelector<HTMLElement>('.go');
   if (!go) return;
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = calm();
   const run = (el: Element, frames: Keyframe[], ms: number, more: KeyframeAnimationOptions = {}) =>
     el.animate(frames, { duration: still ? 0 : ms, easing: 'cubic-bezier(.5, 0, .2, 1)', fill: 'forwards', ...more }).finished;
   const [w, h] = [f.offsetWidth, f.offsetHeight];

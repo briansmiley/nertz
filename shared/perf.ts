@@ -2,8 +2,6 @@
 // readout was on (`?fps`, client/perf.ts). Sent to the server, which keeps the last few (server/perflog.ts), for
 // whoever is measuring a build on a real device to read back.
 
-/** Where logs are posted, listed and read: `POST`, `GET`, and `GET <path>/<id>`. */
-export const PERF_LOGS_PATH = '/perf-logs';
 /** At most this much in one log (about ten minutes of frames, and the 30-odd messages a second that go with them at a busy table). */
 export const PERF_LOG_MAX_BYTES = 3 << 20;
 

@@ -950,9 +950,7 @@
   transform: translateX(0.6rem);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .profile .private .lever,
-  .profile .private .lever::after {
-    transition: none;
-  }
+.calm .profile .private .lever,
+.calm .profile .private .lever::after {
+  transition: none;
 }

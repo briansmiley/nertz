@@ -12,14 +12,12 @@
 // (`RoundResult[]`), to an admin alone: not there for one `?among=` does not pick.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NERTZ_SIZE } from '../shared/engine';
+import { STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
 import { AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
 import { readBytes, TOO_BIG } from './profile';
 import { isZone, type RoundRecord, type Rounds } from './rounds';
-
-export const STATS_PATH = '/stats';
-export const USAGE_PATH = '/usage';
 
 /** A round played offline, as its browser sends it: plenty for ten hands and every snipe there could be in a round. */
 const MAX_OFFLINE_BYTES = 64 * 1024;
@@ -28,6 +26,8 @@ const MOST_PLAYED = 52;
 const MOST_SNIPES = 52 * MAX_PLAYERS;
 const MOST_MS = 24 * 60 * 60 * 1000;
 const MOST_ROUNDS = 100_000;
+/** The furthest back usage is asked for, in windows of USAGE_DAYS: about five years. */
+const MOST_BACK = 130;
 
 const whole = (n: unknown, least: number, most: number): n is number => Number.isInteger(n) && (n as number) >= least && (n as number) <= most;
 const text = (v: unknown, most: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= most;
@@ -123,22 +123,27 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const json = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     if (req.method !== 'GET') return json(405, null);
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    const asked = url.searchParams;
-    const zone = asked.get('zone') ?? 'UTC';
-    const back = Number(asked.get('back') ?? 0);
-    const among = AMONG.find((a) => a === (asked.get('among') ?? 'all'));
     const me = await accounts.who(req.headers);
     if (!me) return json(401, null);
     if (!me.admin) return json(404, null);
-    const game = url.pathname.slice(USAGE_PATH.length + 1);
-    if (game) {
-      // (Its id as the browser escaped it: one played offline is under its account's, `account/game`, `offlineRound`.)
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const asked = url.searchParams;
+    const among = AMONG.find((a) => a === (asked.get('among') ?? 'all'));
+    if (url.pathname !== USAGE_PATH) {
+      // A sitting's score sheet, by its id as the browser escaped it (one played offline is under its account's, `account/game`, `offlineRound`).
+      let game = '';
+      try {
+        game = decodeURIComponent(url.pathname.slice(USAGE_PATH.length + 1));
+      } catch {
+        // (no id at all: no sitting's)
+      }
       if (!among) return json(400, null);
-      const sheet = rounds.sitting(decodeURIComponent(game), among);
+      const sheet = game ? rounds.sitting(game, among) : [];
       return sheet.length ? json(200, sheet) : json(404, null);
     }
-    if (!isZone(zone) || !among || !whole(back, 0, MOST_ROUNDS)) return json(400, null);
+    const zone = asked.get('zone') ?? 'UTC';
+    const back = Number(asked.get('back') ?? 0);
+    if (!isZone(zone) || !among || !whole(back, 0, MOST_BACK)) return json(400, null);
     json(200, { ...rounds.usage(zone, among, Date.now(), back), ...(asked.has('total') ? { total: rounds.total(among) } : {}) });
   };
 }
