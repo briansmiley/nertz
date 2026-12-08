@@ -227,8 +227,8 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     });
     const deal = dealing.current;
     let runs: Animation[];
-    if (deal && deal.fanned.join() === fanOf(shown).join()) {
-      // Dealt out, and its fan as it was: the deal itself, backwards, from wherever it has got to. (Not started yet,
+    if (deal && deal.fanned.join() === fanOf(shown).join() && deal.runs.some((run) => run.playState !== 'finished')) {
+      // Being dealt out, and its fan as it was: the deal itself, backwards, from wherever it has got to. (Not started yet,
       // the cards are all still where they lie in the fan, and there is nothing to go back.)
       deal.stop();
       const started = deal.runs.some((run) => Number(run.currentTime) > 0);
@@ -239,8 +239,9 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
         run.playbackRate = -STOW_SPEED / DEAL_SPEED;
       }
     } else {
-      // Not dealt out (the spread the shelf first shows), or (should a pile's fan ever change while it is open) not from it:
-      // each card's way worked out afresh, and gone backwards. (Where the fan's cards lie once the pile is put back:
+      // Not dealt out (the spread the shelf first shows); all down (the page may have been laid out afresh since, and
+      // the deal's ways with it gone stale); or (should a pile's fan ever change while it is open) not from it: each
+      // card's way worked out afresh, and gone backwards. (Where the fan's cards lie once the pile is put back:
       // measured with it put back for a moment, unseen, nothing moving.)
       for (const lay of lays) if (lay.dataset.back) lay.getAnimations({ subtree: true }).forEach((run) => run.cancel()); // (the card's, and its name's and the rest)
       pile.classList.remove('open');

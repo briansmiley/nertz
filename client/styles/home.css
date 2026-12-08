@@ -412,6 +412,11 @@
   animation: none;
 }
 
+/* Dealt once: shown again (put away under the decks page, then back), the fan is not dealt again. */
+.spread.dealt .mini {
+  animation: none;
+}
+
 @media (max-width: 480px) {
   .hero h1 {
     font-size: 4rem;
