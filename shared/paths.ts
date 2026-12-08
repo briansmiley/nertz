@@ -13,7 +13,7 @@ export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
 export const FOLLOWING_PATH = `${PROFILE_PATH}/following`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
-/** Frame-rate logs (shared/perf.ts): `POST`, `GET`, and `GET <path>/<id>`. */
+/** Frame-rate logs (server/perflog.ts): `POST`, `GET`, and `GET <path>/<id>`. */
 export const PERF_LOGS_PATH = '/perf-logs';
 /** Feedback (server/feedback.ts). */
 export const FEEDBACK_PATH = '/feedback';

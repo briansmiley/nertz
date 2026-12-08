@@ -114,10 +114,11 @@ export function Spread() {
     startWave(e.timeStamp);
   };
 
-  // One pointer on the fan at a time, held by the spread (a finger is held by the card it pressed, so the others would never
-  // hear of it): which card it pressed (0 to CARDS - 1 a back, CARDS the ace), which it is over now, and whether it has been
-  // on any other. A press let go having been on no other card is a tap: a back turns, the ace counts a press. A sweep, once it moves
-  // onto a card to the right of the one it pressed, sets off the wave, once however far it goes; one to the left does nothing.
+  // One pointer on the fan at a time, held by the spread (a finger is held by the card it pressed, so the others would
+  // never hear of it): which card it pressed (0 to CARDS - 1 a back, CARDS the ace), which it is over now, and whether
+  // it has been on any other. A press let go having been on no other card is a tap: a back turns, the ace counts a
+  // press. A sweep, once it moves onto a card to the right of the one it pressed, sets off the wave, once however far
+  // it goes; one to the left does nothing.
   const turns = useRef<(() => void)[]>([]);
   const pointer = useRef<{ id: number; pressed: number | null; over: number | null; swept: boolean; waved: boolean } | null>(null);
   const under = (e: PointerEvent<HTMLDivElement>) => {
