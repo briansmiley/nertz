@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
 import type { Account } from '../shared/types';
-import { readBytes, TOO_BIG } from './profile';
+import { TOO_BIG } from './profile';
 import { newReportId, type Progress, type Reports } from './reports';
 
 /**
@@ -76,6 +76,7 @@ const IMAGE_RE = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/;
 const JPEG_START = Buffer.from([0xff, 0xd8, 0xff]);
 /** The browser's id for a report (client/queue.ts `newId`). */
 const SENT_ID = /^[0-9a-f]{24}$/;
+const TOO_LARGE = 'The screenshots are too large.';
 
 export interface Report {
   /** The browser's own id for it: one sent twice is kept once. (None from a browser before there was one.) */
@@ -98,6 +99,25 @@ const attempt = <T>(id: string, what: string, does: () => T): T | undefined => {
     return undefined;
   }
 };
+
+/**
+ * What a request carries, read as far as `max` bytes: past that, `TOO_BIG`, the rest let go as it comes and not kept.
+ * (A body may come with no size said: over HTTP/2, or chunked, as Fly's proxy passes such a one on. Read to its end, not
+ * cut off, so that the sender hears the answer.)
+ */
+const readUpTo = (req: IncomingMessage, max: number): Promise<Buffer | typeof TOO_BIG> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= max) chunks.push(chunk);
+      else chunks.length = 0;
+    });
+    req.once('end', () => resolve(size > max ? TOO_BIG : Buffer.concat(chunks)));
+    req.once('error', reject);
+    req.once('close', () => reject(new Error('the sender went away')));
+  });
 
 /** What a promise's failure is made into: null, with why in the log. */
 const logged =
@@ -372,28 +392,29 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
    * True once every place it goes has it. Never fails: what goes wrong is logged.
    */
   const deliver = async (id: string, report: Report, account: string | null, done: Progress, noted: (step: Partial<Progress>) => void): Promise<boolean> => {
-    const failed = (e: unknown): null => (console.error('feedback', id, e), null);
     const note = (step: Partial<Progress>): void => void attempt(id, 'noting how far it got', () => noted(step));
     // Named while Linear is readied; Linear before Discord, so that the post can point at the issue. If Linear fails, Discord still gets the report.
     const heading = done.heading ? Promise.resolve(done.heading) : head(id, report).then((h) => (note({ heading: h }), h));
     let issue: Filed | null = null;
     if (linear && done.issue) {
-      issue = await reopen(done.issue.id).catch(failed);
+      issue = await reopen(done.issue.id).catch(logged(id, 'reading the issue back'));
       if (!issue) return (await heading, false); // (Discord waits for Linear to be back, to link the issue)
     } else if (linear) {
-      issue = await toLinear(id, report, heading, account, done.post).catch(failed);
+      issue = await toLinear(id, report, heading, account, done.post).catch(logged(id, 'filing the issue'));
       if (issue) note({ issue: { id: issue.id, url: issue.url } });
     }
     const named = await heading;
-    const posted = webhook ? (done.post ?? (await toDiscord(id, report, named, issue ?? undefined).catch(failed))) : null;
-    if (posted && posted !== done.post) {
-      note({ post: posted });
-      if (issue) await notePost(issue, posted).catch(failed);
+    const posted = webhook ? (done.post ?? (await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
+    if (posted && posted !== done.post) note({ post: posted });
+    // The issue says where the post is, however it got here: filed with the line, noted just now, or (the server stopped, or
+    // Linear failed, between the post and the note) not yet, and noted now. Not passed on until it does.
+    if (issue && posted && !issue.description.includes(`**Discord:** ${posted}`)) {
+      if (!(await notePost(issue, posted).then(() => true, logged(id, 'noting the post on the issue')))) return false;
     }
     return (!linear || !!issue) && (!webhook || !!posted);
   };
 
-  /** Reports passed on in the last hour, as they were. */
+  /** Reports whose passing on started in the last hour, as they did. */
   const passings: number[] = [];
   const spent = (now = Date.now()): boolean => {
     while (passings.length && now - passings[0]! >= HOUR_MS) passings.shift();
@@ -415,8 +436,13 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
         if (!id) return;
         tried.add(id);
         const waiting = await reports.load(id).catch(logged(id, 'reading it back'));
-        if (waiting && !stopped && (await deliver(id, waiting.report, waiting.account, waiting.progress, (step) => reports.note(id, step)))) {
-          if (!stopped && attempt(id, 'noting it passed on', () => (reports.passedOn(id), true))) passings.push(Date.now());
+        if (waiting && !stopped) {
+          // Counted against the hour as its first try starts (nothing of it done yet), whether or not it gets anywhere: tries again are free.
+          const { heading, issue, post } = waiting.progress;
+          if (!heading && !issue && !post) passings.push(Date.now());
+          if (await deliver(id, waiting.report, waiting.account, waiting.progress, (step) => reports.note(id, step))) {
+            if (!stopped) attempt(id, 'noting it passed on', () => reports.passedOn(id));
+          }
         }
         options.onDelivered?.(id);
       }
@@ -442,15 +468,17 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (!reports && !webhook && !linear) return refuse(503, 'Feedback is not set up on this server.');
     // (JSON alone: a page of another site's cannot send that without asking first, and it is not told yes.)
     if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) return refuse(415, 'That report could not be read.');
-    if (!(Number(req.headers['content-length']) <= MAX_BODY_BYTES)) return refuse(413, 'The screenshots are too large.');
+    // (One with no size said is read, and refused once it has said too much: `readUpTo`.)
+    if (Number(req.headers['content-length']) > MAX_BODY_BYTES) return refuse(413, TOO_LARGE);
 
     const from = addressKey(String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress ?? ''));
     const now = Date.now();
     const times = (recent.get(from) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
     if (times.length >= RATE_MAX) return refuse(429, 'That is a lot of reports. Try again in a minute.');
+    // (Put off before it counts toward the sender's rate: it was not taken.)
+    if (reading >= MAX_READING) return refuse(503, 'Too many reports at once. Try again in a moment.');
     recent.set(from, [...times, now]);
     if (recent.size > 5000) for (const [k, v] of recent) if (v.every((t) => now - t >= RATE_WINDOW_MS)) recent.delete(k);
-    if (reading >= MAX_READING) return refuse(503, 'Too many reports at once. Try again in a moment.');
 
     // Kept first, then the sender is answered: received is all they hear. Naming it and passing it on are this server's
     // business after that, and a failure is logged. (One that could not be kept is still passed on, if there is anywhere.)
@@ -461,8 +489,9 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     let kept: boolean | 'again' | null = false;
     reading++;
     try {
-      const bytes = await readBytes(req, MAX_BODY_BYTES);
-      report = bytes === TOO_BIG ? null : parseReport(bytes.toString('utf8'));
+      const bytes = await readUpTo(req, MAX_BODY_BYTES);
+      if (bytes === TOO_BIG) return answer(413, TOO_LARGE, true);
+      report = parseReport(bytes.toString('utf8'));
       if (!report) return answer(400, 'That report could not be read.');
       account = (await who?.(req.headers))?.id ?? null;
       if (reports) kept = await reports.add(id, now, report, account).then((added) => added || 'again', logged(id, 'keeping it'));

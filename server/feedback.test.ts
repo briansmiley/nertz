@@ -453,6 +453,21 @@ describe('feedback', () => {
     await settled(1);
   });
 
+  it('a body of no stated size (chunked, as Fly may pass one on) is read: taken if it is small, refused once it is too big, and the browser hears so', async () => {
+    server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
+    const port = server.port;
+    const chunked = (parts: string[]) =>
+      new Promise<number>((resolve, reject) => {
+        const r = request({ port, path: '/feedback', method: 'POST', headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' } }, (res) => (res.resume(), resolve(res.statusCode!)));
+        r.on('error', reject);
+        for (const p of parts) r.write(p);
+        r.end();
+      });
+    expect(await chunked(['{"text":', '"it broke"}'])).toBe(200);
+    await settled(1);
+    expect(await chunked(['{"text":"x","images":["data:image/jpeg;base64,', ...Array<string>(10).fill('A'.repeat(1 << 20)), '"]}'])).toBe(413);
+  });
+
   it('no more than three reports are read at once: the next is put off, for the browser to send again', async () => {
     server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
     const port = server.port;
@@ -512,7 +527,7 @@ describe('feedback', () => {
 
   /** Linear and Discord, each up or down as a test says, and what each was asked. */
   const services = () => {
-    const up = { linear: false, discord: false };
+    const up = { linear: false, discord: false, noting: true };
     const calls: { url: string; query?: string; variables?: Record<string, unknown>; body?: unknown }[] = [];
     let description = '';
     const fetch = (async (url: unknown, init?: RequestInit) => {
@@ -526,7 +541,8 @@ describe('feedback', () => {
       if (u !== 'https://api.linear.app/graphql') return calls.push({ url: u }), new Response(null, { status: 200 }); // a screenshot going up
       const { query: q, variables } = JSON.parse(String(init!.body)) as { query: string; variables: { input?: { description?: string } } };
       calls.push({ url: u, query: q, variables });
-      if (q.includes('issueCreate')) description = variables.input!.description!;
+      if (q.includes('issueUpdate') && !up.noting) return Response.json({ errors: [{ message: 'not now' }] });
+      if (q.includes('issueCreate') || q.includes('issueUpdate')) description = variables.input!.description!;
       const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.jpg', headers: [] } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('{ issue(id') ? { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9', description } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return Response.json({ data });
     }) as typeof globalThis.fetch;
@@ -576,6 +592,59 @@ describe('feedback', () => {
       await start();
       await new Promise((r) => setTimeout(r, 30));
       expect(delivered).toBe(3);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('posted, but the issue not told where: not passed on until it is, and told once', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: fake, asked } = services();
+    const start = async () => {
+      await server?.close();
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    try {
+      Object.assign(up, { linear: true, discord: true, noting: false });
+      await start();
+      expect((await fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', issue_id: 'issue9', post: '1500000000000000003' }]);
+
+      up.noting = true;
+      await start();
+      await settled(2);
+      expect(asked('issueCreate')).toHaveLength(1);
+      expect(calls.filter((c) => c.url.startsWith(HOOK))).toHaveLength(1);
+      const filed = asked('issueCreate')[0]!.variables as { input: { description: string } };
+      expect(asked('issueUpdate').at(-1)!.variables).toEqual({ id: 'issue9', input: { description: `${filed.input.description}  \n**Discord:** 1500000000000000003` } });
+      expect(kept()).toMatchObject([{ status: 'passed on' }]);
+
+      // And not again: the issue has its line.
+      const notes = asked('issueUpdate').length;
+      await start();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(asked('issueUpdate')).toHaveLength(notes);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('a report that gets nowhere still counts against the hour: with Linear failing, Discord is not posted to past the budget', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: fake } = services();
+    try {
+      up.discord = true;
+      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake, perHour: 2 } });
+      const send = (text: string) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text }) });
+      for (const text of ['one', 'two', 'three']) expect((await send(text)).status).toBe(200);
+      // (Each new one sets the kept ones going again, and they are told of each time: tries again, free.)
+      await vi.waitFor(() => expect(delivered).toBeGreaterThanOrEqual(2));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(calls.filter((c) => c.url.startsWith(HOOK))).toHaveLength(2);
+      expect(kept()).toMatchObject([{ status: 'kept', post: '1500000000000000003' }, { status: 'kept', post: '1500000000000000003' }, { status: 'kept', post: null }]);
     } finally {
       said.mockRestore();
     }
