@@ -9,7 +9,7 @@ import { rig } from '../shared/testkit';
 import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
-import { openRounds, USAGE_DAYS, type RoundRecord } from './rounds';
+import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
 
 /** A hand of a round, said shortly: who (an account, a bot, or with neither a guest), and what they scored. */
@@ -161,8 +161,8 @@ describe('rounds kept', () => {
     // A month ago: on the totals, but on none of the days, nor among the sittings.
     rounds.keep({ ...round([hand(0, 'ada', 9)]), game: 'g3', code: 'OLDE' }, now - 30 * 24 * 60 * 60_000);
 
-    const usage = rounds.usage(300, undefined, now);
-    expect(usage.total).toEqual({ games: 3, rounds: 4, players: 2, guests: 2, bots: 1 });
+    const usage = rounds.usage('America/New_York', undefined, now);
+    expect(rounds.total()).toEqual({ games: 3, rounds: 4, players: 2, guests: 2, bots: 1 });
     expect(usage.days).toHaveLength(USAGE_DAYS);
     expect(usage.days[0]!.day).toBe('2026-11-09');
     expect(usage.days.slice(-2)).toEqual([
@@ -171,7 +171,7 @@ describe('rounds kept', () => {
     ]);
     expect(usage.days.slice(0, -2).every((d) => d.games === 0 && d.rounds === 0)).toBe(true);
     // By UTC's days, last night's is this morning's.
-    expect(rounds.usage(0, undefined, now).days.at(-1)).toMatchObject({ day: '2026-11-22', games: 2, rounds: 3 });
+    expect(rounds.usage('UTC', undefined, now).days.at(-1)).toMatchObject({ day: '2026-11-22', games: 2, rounds: 3 });
     expect(usage.earlier).toBe(true);
     expect(usage.games).toEqual([
       { game: 'g1', at: now - 30 * 60_000, code: 'TEST', rounds: 2, ms: 120_000, players: [{ name: 'ada', as: 'account' }, { name: 'Guest', as: 'guest' }, { name: 'Bot', as: 'bot' }, { name: 'bob', as: 'account' }] },
@@ -179,8 +179,8 @@ describe('rounds kept', () => {
     ] satisfies Usage['games']);
     // An account gone leaves its hands as a guest's, and no name to list.
     rounds.forget('bob');
-    expect(rounds.usage(300, undefined, now).total).toEqual({ games: 3, rounds: 4, players: 1, guests: 4, bots: 1 });
-    expect(rounds.usage(300, undefined, now).games[1]!.players).toEqual([{ name: 'Guest', as: 'guest' }]);
+    expect(rounds.total()).toEqual({ games: 3, rounds: 4, players: 1, guests: 4, bots: 1 });
+    expect(rounds.usage('America/New_York', undefined, now).games[1]!.players).toEqual([{ name: 'Guest', as: 'guest' }]);
   });
 
   it('pages back a window of days at a time: its days, and the sittings whose last round was in it', () => {
@@ -193,17 +193,53 @@ describe('rounds kept', () => {
     rounds.keep({ ...round([hand(0, 'ada', 2)], undefined, 2), game: 'edge', code: 'EDGE' }, Date.parse('2026-11-09T01:00:00Z'));
     rounds.keep({ ...round([hand(0, 'bob', 3)]), game: 'old', code: 'OLDE' }, now - 20 * DAY);
 
-    const latest = rounds.usage(0, undefined, now, 0);
+    const latest = rounds.usage('UTC', undefined, now, 0);
     expect([latest.days[0]!.day, latest.days.at(-1)!.day, latest.earlier]).toEqual(['2026-11-09', '2026-11-22', true]);
     expect(latest.games.map((g) => [g.code, g.rounds])).toEqual([['NEWS', 1], ['EDGE', 2]]);
-    expect(latest.days[0]).toMatchObject({ games: 1, rounds: 1 });
-    const before = rounds.usage(0, undefined, now, 1);
+    expect(latest.days[0]).toMatchObject({ games: 1, rounds: 2 });
+    const before = rounds.usage('UTC', undefined, now, 1);
     expect([before.days[0]!.day, before.days.at(-1)!.day, before.earlier]).toEqual(['2026-10-26', '2026-11-08', false]);
     expect(before.games.map((g) => g.code)).toEqual(['OLDE']);
-    expect(before.days.at(-1)).toMatchObject({ games: 1, rounds: 1 });
-    expect(before.total).toEqual(latest.total);
+    expect(before.days.at(-1)).toMatchObject({ games: 0, rounds: 0 });
+    expect(before.days.find((d) => d.games)).toMatchObject({ day: '2026-11-02', games: 1, rounds: 1 });
     // Further back than anything played: nothing in it, and nothing before it.
-    expect(rounds.usage(0, undefined, now, 2)).toMatchObject({ games: [], earlier: false });
+    expect(rounds.usage('UTC', undefined, now, 2)).toMatchObject({ games: [], earlier: false });
+  });
+
+  it('puts a sitting on one day, its last round\'s, whole: in its bar as in the list, however late it went on', () => {
+    const rounds = openRounds(db);
+    const now = Date.parse('2026-11-22T15:00:00Z');
+    // Begun at 11pm in New York on the 20th, over at half past midnight: the 21st's, with all three rounds.
+    rounds.keep({ ...round([hand(0, 'ada', 4), hand(1, null, 2)]), game: 'late', code: 'LATE' }, Date.parse('2026-11-21T04:00:00Z'));
+    rounds.keep({ ...round([hand(0, 'ada', 4), hand(1, null, 2)], undefined, 2), game: 'late', code: 'LATE' }, Date.parse('2026-11-21T04:45:00Z'));
+    rounds.keep({ ...round([hand(0, 'ada', 4), { ...hand(1, 'bob', 2), player: 5 }], undefined, 3), game: 'late', code: 'LATE' }, Date.parse('2026-11-21T05:30:00Z'));
+    rounds.keep({ ...round([hand(0, 'cy', 1)]), game: 'noon', code: 'NOON' }, Date.parse('2026-11-21T17:00:00Z'));
+
+    const usage = rounds.usage('America/New_York', undefined, now);
+    expect(usage.days.filter((d) => d.games)).toEqual([{ day: '2026-11-21', games: 2, rounds: 4, players: 3, guests: 2, bots: 0 }]);
+    expect(usage.games.map((g) => [g.code, g.rounds, g.ms])).toEqual([['NOON', 1, 60_000], ['LATE', 3, 180_000]]);
+  });
+
+  it('takes the days where the asker is, the clocks changing in them: each midnight is that day\'s own', () => {
+    const rounds = openRounds(db);
+    const now = Date.parse('2026-11-10T15:00:00Z'); // (New York's clocks went back on 1 November: 4 hours behind before, 5 after)
+    rounds.keep({ ...round([hand(0, 'ada', 1)]), game: 'a', code: 'AAAA' }, Date.parse('2026-10-31T04:30:00Z')); // 12:30am on the 31st
+    rounds.keep({ ...round([hand(0, 'ada', 1)]), game: 'b', code: 'BBBB' }, Date.parse('2026-10-28T04:30:00Z')); // 12:30am on the 28th, the window's first
+    rounds.keep({ ...round([hand(0, 'ada', 1)]), game: 'c', code: 'CCCC' }, Date.parse('2026-10-28T03:30:00Z')); // 11:30pm the day before
+    const usage = rounds.usage('America/New_York', undefined, now);
+    expect(usage.days[0]!.day).toBe('2026-10-28');
+    expect(usage.days.filter((d) => d.games).map((d) => d.day)).toEqual(['2026-10-28', '2026-10-31']);
+    expect([usage.games.map((g) => g.code), usage.earlier]).toEqual([['AAAA', 'BBBB'], true]);
+  });
+
+  it('lists the latest sittings, so many and no more: the days still count every one', () => {
+    const rounds = openRounds(db);
+    const now = Date.parse('2026-11-22T15:00:00Z');
+    for (let i = 0; i < USAGE_LISTED + 5; i++) rounds.keep({ ...round([hand(0, 'ada', 1)]), game: `g${i}`, code: 'MANY' }, now - (i + 1) * 60_000);
+    const usage = rounds.usage('UTC', undefined, now);
+    expect(usage.games).toHaveLength(USAGE_LISTED);
+    expect(usage.games[0]!.game).toBe('g0');
+    expect(usage.days.at(-1)).toMatchObject({ games: USAGE_LISTED + 5, rounds: USAGE_LISTED + 5 });
   });
 
   it("gives a sitting's score sheet round by round, as at its table: each line's running total, rounds and Nertz calls, and the snipes", () => {
@@ -253,24 +289,28 @@ describe('rounds kept', () => {
     at('BOTS', [hand(0, null, 4, 'slow'), hand(1, null, 2, 'slow')], 20); // nobody: bots
     at('PALS', [hand(0, 'ada', 4), hand(1, null, 2)], 10); // a guest and Ada: humans
 
-    expect(rounds.usage(0, undefined, now).total).toEqual({ games: 5, rounds: 6, players: 2, guests: 2, bots: 6 });
-    // Each round counts whole, for its kind: the bots and all.
-    const humans = rounds.usage(0, 'humans', now);
-    const mixed = rounds.usage(0, 'mixed', now);
-    const bots = rounds.usage(0, 'bots', now);
-    expect([humans.total, mixed.total, bots.total]).toEqual([
-      { games: 2, rounds: 2, players: 2, guests: 1, bots: 0 },
-      { games: 1, rounds: 1, players: 2, guests: 0, bots: 1 },
+    expect(rounds.total()).toEqual({ games: 5, rounds: 6, players: 2, guests: 2, bots: 6 });
+    // A sitting is of a kind if any of its rounds is, and counts whole: every round of it, the bots and all.
+    const humans = rounds.usage('UTC', 'humans', now);
+    const mixed = rounds.usage('UTC', 'mixed', now);
+    const bots = rounds.usage('UTC', 'bots', now);
+    expect([rounds.total('humans'), rounds.total('mixed'), rounds.total('bots')]).toEqual([
+      { games: 2, rounds: 3, players: 2, guests: 1, bots: 1 },
+      { games: 1, rounds: 2, players: 2, guests: 0, bots: 1 },
       { games: 3, rounds: 3, players: 1, guests: 1, bots: 5 },
     ]);
-    expect(mixed.days.at(-1)).toEqual({ day: '2026-11-22', ...mixed.total });
-    // A sitting that changed kind is under each, with its rounds of that kind and whoever played them.
+    expect(mixed.days.at(-1)).toEqual({ day: '2026-11-22', ...rounds.total('mixed') });
+    expect(humans.days.at(-1)).toEqual({ day: '2026-11-22', ...rounds.total('humans') });
+    // A sitting that changed kind is under each, whole, as its score sheet is.
     expect(humans.games.map((g) => [g.code, g.rounds, g.players.map((p) => p.name)])).toEqual([
       ['PALS', 1, ['ada', 'Guest']],
-      ['HOME', 1, ['ada', 'bob']],
+      ['HOME', 2, ['ada', 'bob', 'Bot']],
     ]);
-    expect(mixed.games).toEqual([{ game: 'HOME', at: now - 50 * 60_000, code: 'HOME', rounds: 1, ms: 60_000, players: [{ name: 'ada', as: 'account' }, { name: 'bob', as: 'account' }, { name: 'Bot', as: 'bot' }] }] satisfies Usage['games']);
+    expect(mixed.games).toEqual([{ game: 'HOME', at: now - 50 * 60_000, code: 'HOME', rounds: 2, ms: 120_000, players: [{ name: 'ada', as: 'account' }, { name: 'bob', as: 'account' }, { name: 'Bot', as: 'bot' }] }] satisfies Usage['games']);
     expect(bots.games.map((g) => g.code)).toEqual(['BOTS', 'GEST', 'SOLO']);
+    expect([rounds.sitting('HOME', 'humans').length, rounds.sitting('HOME', 'mixed').length, rounds.sitting('HOME').length]).toEqual([2, 2, 2]);
+    expect([rounds.sitting('HOME', 'bots'), rounds.sitting('SOLO', 'humans')]).toEqual([[], []]);
+    expect(rounds.sitting('SOLO', 'bots')).toHaveLength(1);
   });
 
   it('the tables are made once: a database opened again has what it had', () => {
@@ -730,8 +770,9 @@ describe('over the wire', () => {
       await bob.signIn(BOB);
       expect(await (await ada.ask('/profile')).json()).toMatchObject({ admin: true });
       expect(await (await bob.ask('/profile')).json()).not.toHaveProperty('admin');
-      const usage = (await (await ada.ask('/usage?tz=300')).json()) as Usage;
+      const usage = (await (await ada.ask('/usage?zone=America%2FNew_York&total')).json()) as Usage;
       expect(usage.total).toEqual({ games: 0, rounds: 0, players: 0, guests: 0, bots: 0 });
+      expect(await (await ada.ask('/usage')).json()).not.toHaveProperty('total'); // (asked for only with another kind of game)
       expect([usage.days.length, usage.games, usage.earlier]).toEqual([USAGE_DAYS, [], false]);
       expect((await ada.ask('/usage?back=3')).status).toBe(200);
       expect((await ada.ask('/usage?back=-1')).status).toBe(400);
@@ -746,10 +787,14 @@ describe('over the wire', () => {
       const [kept] = ((await (await ada.ask('/usage')).json()) as Usage).games;
       expect(kept!.game).toBe(`${me}/sitting`);
       expect(((await (await ada.ask(`/usage/${encodeURIComponent(kept!.game)}`)).json()) as RoundResult[]).map((r) => r.scores.map((s) => s.delta))).toEqual([[5, 2]]);
+      // Its sheet is there under the kind of game that lists it, and not under another.
+      expect((await ada.ask(`/usage/${encodeURIComponent(kept!.game)}?among=bots`)).status).toBe(200);
+      expect((await ada.ask(`/usage/${encodeURIComponent(kept!.game)}?among=humans`)).status).toBe(404);
+      expect((await ada.ask(`/usage/${encodeURIComponent(kept!.game)}?among=people`)).status).toBe(400);
       expect((await ada.ask('/usage')).status).toBe(200);
-      expect((await ada.ask('/usage?tz=300&among=mixed')).status).toBe(200);
+      expect((await ada.ask('/usage?zone=Asia%2FKolkata&among=mixed')).status).toBe(200);
       expect((await ada.ask('/usage?among=people')).status).toBe(400);
-      expect((await ada.ask('/usage?tz=later')).status).toBe(400);
+      expect((await ada.ask('/usage?zone=Mars%2FOlympus')).status).toBe(400);
       expect((await bob.ask('/usage')).status).toBe(404);
       expect((await guest.ask('/usage')).status).toBe(401);
       // Nobody is an admin unless the server is told who.

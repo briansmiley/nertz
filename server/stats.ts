@@ -6,16 +6,17 @@
 // in, once that browser is back, by the account it was played signed in as. It is taken only as a round of one person
 // and bots, and the person is whoever the cookie says; a round sent twice (by the id its browser gave it) is kept once.
 // `GET /usage` is how much the game is played (`Usage`), for an admin alone (server/accounts.ts): to anyone else signed
-// in it is not there. `?tz=` is the asker's offset from UTC, in minutes behind it, as their browser says (0 unless said);
-// `?among=` counts only the rounds it says, as for a record; `?back=` is how many windows of days before the latest
-// one (0 unless said). `GET /usage/<game>` is the score sheet of a sitting it listed (`RoundResult[]`), to an admin alone.
+// in it is not there. `?zone=` is the asker's time zone, as their browser names it (UTC unless said); `?among=` picks
+// the sittings of one kind, as for a record; `?back=` is how many windows of days before the latest one (0 unless said);
+// `?total` asks for the figures all told too. `GET /usage/<game>` is the score sheet of a sitting it listed
+// (`RoundResult[]`), to an admin alone: not there for one `?among=` does not pick.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NERTZ_SIZE } from '../shared/engine';
 import { BOT_LEVELS, cleanName, handleOf, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
 import { AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
 import { readBytes, TOO_BIG } from './profile';
-import type { RoundRecord, Rounds } from './rounds';
+import { isZone, type RoundRecord, type Rounds } from './rounds';
 
 export const STATS_PATH = '/stats';
 export const USAGE_PATH = '/usage';
@@ -124,7 +125,7 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
     if (req.method !== 'GET') return json(405, null);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const asked = url.searchParams;
-    const tz = Number(asked.get('tz') ?? 0);
+    const zone = asked.get('zone') ?? 'UTC';
     const back = Number(asked.get('back') ?? 0);
     const among = AMONG.find((a) => a === (asked.get('among') ?? 'all'));
     const me = await accounts.who(req.headers);
@@ -133,10 +134,11 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
     const game = url.pathname.slice(USAGE_PATH.length + 1);
     if (game) {
       // (Its id as the browser escaped it: one played offline is under its account's, `account/game`, `offlineRound`.)
-      const sheet = rounds.sitting(decodeURIComponent(game));
+      if (!among) return json(400, null);
+      const sheet = rounds.sitting(decodeURIComponent(game), among);
       return sheet.length ? json(200, sheet) : json(404, null);
     }
-    if (!Number.isInteger(tz) || Math.abs(tz) > 14 * 60 || !among || !whole(back, 0, MOST_ROUNDS)) return json(400, null);
-    json(200, rounds.usage(tz, among, Date.now(), back));
+    if (!isZone(zone) || !among || !whole(back, 0, MOST_ROUNDS)) return json(400, null);
+    json(200, { ...rounds.usage(zone, among, Date.now(), back), ...(asked.has('total') ? { total: rounds.total(among) } : {}) });
   };
 }

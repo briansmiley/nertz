@@ -194,6 +194,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Past the most it lists, how many more ended in those days (each in its bar). */
+.usage .games .more {
+  padding-top: 0.5rem;
+  color: var(--ink-soft);
+}
+
 .usage .games .who {
   display: block; /* (lobby.css's `.top .who` is a grid, and on a phone held upright the corner is `.top` too) */
   flex-basis: 100%;

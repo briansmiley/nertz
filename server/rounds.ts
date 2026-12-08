@@ -25,7 +25,41 @@ export interface RoundRecord {
 
 /** How many days `usage` counts day by day: a window of them, the latest ending today. */
 export const USAGE_DAYS = 14;
+/** The most sittings `usage` lists, the latest: its days count every one. */
+export const USAGE_LISTED = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A date (`2026-11-22`) as UTC has it at `t`. */
+const date = (t: number): string => new Date(t).toISOString().slice(0, 10);
+
+/** The clocks of `zone` (an IANA name): the date they say at `t`, and the time a date's midnight is by them. */
+function clocks(zone: string): { date: (t: number) => string; midnight: (day: string) => number } {
+  const format = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  /** What they say at `t`, as if it were UTC's. */
+  const wall = (t: number): number => {
+    const p = Object.fromEntries(format.formatToParts(t).map((part) => [part.type, Number(part.value)]));
+    return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!);
+  };
+  return {
+    date: (t) => date(wall(t)),
+    // (Their offset from UTC at midnight, which across a change of the clocks is not the one at UTC's midnight.)
+    midnight: (day) => {
+      const utc = Date.parse(day);
+      const near = utc - (wall(utc) - utc);
+      return utc - (wall(near) - near);
+    },
+  };
+}
+
+/** Whether `zone` is a time zone's IANA name (`America/New_York`). */
+export function isZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface Rounds {
   /** Keeps `round`, played at `at`; one played offline with the id its browser gave it (`offline`), unless one of that id is kept already. */
@@ -37,14 +71,16 @@ export interface Rounds {
   /** How `account` has done against `other`, over the rounds both played (of those `among` says), snipes between the two of them too: all noughts for none. */
   versus(account: string, other: string, among?: Among): Versus;
   /**
-   * How much the game is played: all told; each of USAGE_DAYS days, the window `back` windows before the one ending
-   * the day of `now`; and the sittings whose last round was in that window. A day is a date where the asker is,
-   * `offset` minutes behind UTC (as a browser's `getTimezoneOffset`). Only the rounds `among` says count, whole,
-   * everywhere: a sitting is there if any of its rounds is, with those rounds and whoever played in them.
+   * How much the game is played: each of USAGE_DAYS days, the window `back` windows before the one ending the day of
+   * `now`, and the latest USAGE_LISTED sittings ended in it. A day is a date in the asker's `zone` (an IANA name, as
+   * their browser says); a sitting is on one day, its last round's, in its bar as in the list. `among` picks sittings: one
+   * is there if any of its rounds is of that kind, and counts whole, with every round of it and whoever played them.
    */
-  usage(offset?: number, among?: Among, now?: number, back?: number): Usage;
-  /** The score sheet of the sitting `game`, round by round as at its table, from what was kept of them: none for a sitting not kept. */
-  sitting(game: string): RoundResult[];
+  usage(zone?: string, among?: Among, now?: number, back?: number): Omit<Usage, 'total'>;
+  /** How much the game has been played all told: every sitting `among` picks, whole, as for `usage`. */
+  total(among?: Among): Played;
+  /** The score sheet of the sitting `game`, round by round as at its table, from what was kept of them: none for a sitting not kept, or not among those `among` picks. */
+  sitting(game: string, among?: Among): RoundResult[];
   /** Leaves `account`'s hands as they were played, but nobody's and with no name: the rounds stay whole for everyone else who played them. */
   forget(account: string): void;
 }
@@ -108,27 +144,41 @@ export function openRounds(db: Db): Rounds {
       where m.account = $account and o.account = $other
         and ${counted('m.round')}`,
   );
-  // A hand nobody's and no bot's is a guest's (or that of an account since gone: it is nobody's now).
-  const played = `count(distinct r.game) as games, count(distinct r.id) as rounds, count(distinct h.account) as players,
-                  coalesce(sum(h.account is null and h.bot is null), 0) as guests, coalesce(sum(h.bot is not null), 0) as bots
-             from round r left join hand h on h.round = r.id
-            where ${counted('r.id')}`;
-  const total = db.prepare(`select ${played}`);
-  const daily = db.prepare(`select date(r.created_at / 1000 - $offset * 60, 'unixepoch') as day, ${played} and r.created_at >= $since and r.created_at < $until group by day`);
-  const earlier = db.prepare(`select exists (select 1 from round r where r.created_at < $since and ${counted('r.id')}) as earlier`);
-  // (Each sitting's code and time are its last round's, and it is in the window its last round was.)
-  const latest = db.prepare(
-    `select game, code, max(created_at) as at, count(*) as rounds, sum(ms) as ms from round r where ${counted('r.id')}
-      group by game having at >= $since and at < $until order by at desc`,
+  // The sittings `$among` picks (a sitting is one kind of game if any of its rounds is) whose last round was from
+  // `$since` until `$until`, each with that round's code and time. Found by the rounds in that window, not by every one.
+  const ended = `with ended as (
+       select r.game, r.code, max(r.created_at) as at from round r
+        where r.created_at >= $since and r.created_at < $until
+        group by r.game
+       having not exists (select 1 from round l where l.game = r.game and l.created_at >= $until)
+          and ($among = 'all' or exists (select 1 from round k where k.game = r.game and ${counted('k.id')})))`;
+  // Each, whole: its rounds, how long they were played, and its hands played as a guest (or by an account since gone) or by a bot.
+  const sittings = db.prepare(
+    `${ended}
+     select e.game, e.code, e.at, count(*) as rounds, sum(r.ms) as ms,
+            sum((select count(*) from hand h where h.round = r.id and h.account is null and h.bot is null)) as guests,
+            sum((select count(*) from hand h where h.round = r.id and h.bot is not null)) as bots
+       from ended e join round r on r.game = e.game
+      group by e.game order by e.at desc`,
   );
-  // Who played in a sitting, in the order they came to it, each under the name of their last hand in it. (An account
-  // gone leaves its hands with no name: it is not listed.)
+  // Who played in each, in the order they came to it, each under the name and account of their last hand in it. (An
+  // account gone leaves its hands with no name: it is not listed.)
   const players = db.prepare(
-    `select h.name, h.account is not null as signed, h.bot is not null as bot, max(r.number)
-       from hand h join round r on r.id = h.round
-      where r.game = $game and h.name <> '' and ${counted('r.id')}
-      group by h.player order by h.player`,
+    `${ended}
+     select r.game, h.name, h.account, h.bot is not null as bot, max(r.number)
+       from ended e join round r on r.game = e.game join hand h on h.round = r.id
+      where h.name <> ''
+      group by r.game, h.player order by r.game, h.player`,
   );
+  const earlier = db.prepare(`select exists (select 1 from round r where r.created_at < $since and ${counted('r.id')}) as earlier`);
+  const total = db.prepare(
+    `select count(distinct r.game) as games, count(distinct r.id) as rounds, count(distinct h.account) as players,
+            coalesce(sum(h.account is null and h.bot is null), 0) as guests, coalesce(sum(h.bot is not null), 0) as bots
+       from round r left join hand h on h.round = r.id
+      where $among = 'all' or r.game in (select k.game from round k where ${counted('k.id')})`,
+  );
+  /** Whether the sitting `game` is among those `$among` picks. */
+  const picked = db.prepare(`select $among = 'all' or exists (select 1 from round k where k.game = $game and ${counted('k.id')}) as picked`);
   const count = (p: Played): Played => ({ games: p.games, rounds: p.rounds, players: p.players, guests: p.guests, bots: p.bots });
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
   const sat = db.prepare('select 1 from round r join hand h on h.round = r.id where r.game = ? and h.account = ? limit 1');
@@ -155,31 +205,43 @@ export function openRounds(db: Db): Rounds {
       const v = versus.get({ $account: account, $other: other, $among: among }) as unknown as Versus;
       return { rounds: v.rounds, ahead: v.ahead, behind: v.behind, edge: v.edge, points: v.points, theirs: v.theirs, snipes: v.snipes, sniped: v.sniped };
     },
-    usage: (offset = 0, among = 'all', now = Date.now(), back = 0) => {
-      const date = (t: number): string => new Date(t).toISOString().slice(0, 10);
-      /** Midnight on the window's last day where the asker is, as if it were UTC's. */
-      const last = Date.parse(date(now - offset * 60_000)) - back * USAGE_DAYS * DAY_MS;
+    usage: (zone = 'UTC', among = 'all', now = Date.now(), back = 0) => {
+      const there = clocks(zone);
+      /** Midnight (as if it were UTC's) on the window's last day there. */
+      const last = Date.parse(there.date(now)) - back * USAGE_DAYS * DAY_MS;
       const dates = Array.from({ length: USAGE_DAYS }, (_, i) => date(last - (USAGE_DAYS - 1 - i) * DAY_MS));
-      const since = Date.parse(dates[0]!) + offset * 60_000;
-      const window = { $since: since, $until: since + USAGE_DAYS * DAY_MS, $among: among };
-      const had = new Map((daily.all({ $offset: offset, ...window }) as unknown as (Played & { day: string })[]).map((d) => [d.day, d]));
-      const none: Played = { games: 0, rounds: 0, players: 0, guests: 0, bots: 0 };
-      const games = (latest.all(window) as { game: string; code: string; at: number; rounds: number; ms: number }[]).map((g) => ({
-        game: g.game,
-        at: g.at,
-        code: g.code,
-        rounds: g.rounds,
-        ms: g.ms,
-        players: (players.all({ $game: g.game, $among: among }) as { name: string; signed: number; bot: number }[]).map((p) => ({ name: p.name, as: p.bot ? ('bot' as const) : p.signed ? ('account' as const) : ('guest' as const) })),
-      }));
+      const window = { $since: there.midnight(dates[0]!), $until: there.midnight(date(last + DAY_MS)), $among: among };
+      const who = new Map<string, { name: string; account: string | null; bot: number }[]>();
+      for (const p of players.all(window) as { game: string; name: string; account: string | null; bot: number }[]) {
+        if (!who.get(p.game)?.push(p)) who.set(p.game, [p]);
+      }
+      const days = new Map(dates.map((day) => [day, { day, games: 0, rounds: 0, players: new Set<string>(), guests: 0, bots: 0 }]));
+      // (Where the clocks skip a midnight, the window can begin before its first day there: what ended then is not in it.)
+      const games = (sittings.all(window) as { game: string; code: string; at: number; rounds: number; ms: number; guests: number; bots: number }[]).filter((g) => days.has(there.date(g.at)));
+      for (const g of games) {
+        const d = days.get(there.date(g.at))!;
+        d.games++;
+        d.rounds += g.rounds;
+        d.guests += g.guests;
+        d.bots += g.bots;
+        for (const p of who.get(g.game) ?? []) if (p.account) d.players.add(p.account);
+      }
       return {
-        total: count(total.get({ $among: among }) as unknown as Played),
-        days: dates.map((day) => ({ day, ...count(had.get(day) ?? none) })),
-        earlier: (earlier.get({ $since: since, $among: among }) as { earlier: number }).earlier === 1,
-        games,
+        days: [...days.values()].map((d) => ({ ...d, players: d.players.size })),
+        earlier: (earlier.get({ $since: window.$since, $among: among }) as { earlier: number }).earlier === 1,
+        games: games.slice(0, USAGE_LISTED).map((g) => ({
+          game: g.game,
+          at: g.at,
+          code: g.code,
+          rounds: g.rounds,
+          ms: g.ms,
+          players: (who.get(g.game) ?? []).map((p) => ({ name: p.name, as: p.bot ? ('bot' as const) : p.account ? ('account' as const) : ('guest' as const) })),
+        })),
       };
     },
-    sitting: (game) => {
+    total: (among = 'all') => count(total.get({ $among: among }) as unknown as Played),
+    sitting: (game, among = 'all') => {
+      if (!(picked.get({ $game: game, $among: among }) as { picked: number }).picked) return [];
       /** Each player's running total, rounds and Nertz calls so far in the sitting. */
       const so = new Map<number, { total: number; rounds: number; calls: number }>();
       return (sitting.all(game) as { id: number; number: number; ending: RoundEnd['by']; ms: number }[]).map((r): RoundResult => {
