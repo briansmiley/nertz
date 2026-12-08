@@ -121,7 +121,7 @@ button {
   text-align: center;
 }
 
-/* The line to the server, down or just back (App.tsx `Line`): not the ink pill but a card lying on the felt (the face's
+/* The line to the server, down or just back (LineCard.tsx `Line`): not the ink pill but a card lying on the felt (the face's
    colour, corners and shadow, cards.css; its edge firmer, so it holds on the lobby's pad too), its mark climbing out
    over its top edge. On a phone it lies over the chat bar and the menu: its × (`shut`) puts it away.
    It lies tipped while the line is lost and swings itself straight when it is back, with a little overshoot (and tips
@@ -215,7 +215,7 @@ button {
   }
 }
 
-/* What the connection card offers while the line is down (App.tsx `Line`): the menu's globe and words, small and
+/* What the connection card offers while the line is down (LineCard.tsx `Line`): the menu's globe and words, small and
    bare (menu.css `.worded`), so it reads as a way out rather than the card's main act. */
 .banner.net .offer {
   flex: none;

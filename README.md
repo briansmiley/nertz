@@ -765,7 +765,10 @@ client/   Vite + React
   layout.ts     pure geometry: where everything on the felt goes for a window size
   Table.tsx     the table during a round
   hand.ts       pure: what a press, a move, a release or a tap does to the card in your hand
-  App.tsx       home, lobby and score sheet
+  App.tsx       the shell: the home page or the table, and the line's card over either
+  Home.tsx      the home page
+  Lobby.tsx     the table's sheet before a round
+  Sheet.tsx     the score sheet
   prefs.ts      your settings, reduced motion (`calm`) among them
   styles/       the stylesheet, one file per screen or part
 ```

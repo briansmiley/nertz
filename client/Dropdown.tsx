@@ -77,3 +77,25 @@ export function Dropdown<T extends string>({
     </div>
   );
 }
+
+/**
+ * A round icon button that opens a small slip above it. A press anywhere else or Escape puts it away. (`bare`: the icon
+ * is the button itself, with no circle around it, in a plain square that is its hitbox.)
+ */
+export function Pop({ icon, label, bare, children }: { icon: ReactNode; label: string; bare?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useDismiss(root, open, () => setOpen(false));
+  return (
+    <span className="pop-at" ref={root}>
+      <button type="button" className={`icon${bare ? ' bare' : ''}${open ? ' on' : ''}`} aria-expanded={open} aria-label={label} data-tip={label} onClick={() => setOpen(!open)}>
+        {icon}
+      </button>
+      {open && (
+        <div className="pop" role="dialog" aria-label={label}>
+          {children}
+        </div>
+      )}
+    </span>
+  );
+}

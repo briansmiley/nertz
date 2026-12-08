@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAIN_LOOK } from '../shared/protocol';
 import type { PlayerView, RoundLine } from '../shared/types';
-import { comingIn, sheetOrder } from './App';
+import { comingIn, sheetOrder } from './Sheet';
 
 /** A line of the sheet: whose, what they played and had left in the nertz pile, and what they have kept across rounds. */
 const line = (name: string, played: number, nertzLeft: number, total: number, calls = 0): RoundLine => ({ seat: 0, id: 0, name, played, nertzLeft, delta: played - 2 * nertzLeft, total, rounds: 2, calls });

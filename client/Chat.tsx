@@ -11,7 +11,7 @@ import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
 import { RobotBroken, Sit, Speaker } from './icons';
 import { AskKick } from './Host';
-import { MicLevels } from './Settings';
+import { MicLevels } from './MicLevels';
 import { useCorners } from './fittings';
 import { chatLines } from './layout';
 import { sit } from './net';

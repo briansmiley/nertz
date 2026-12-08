@@ -260,7 +260,7 @@ img.art {
   stroke-width: 1.5;
 }
 
-/* The robots before the connection banner's words (App.tsx), drawn art: broken while the line is lost, mended once it
+/* The robots before the connection banner's words (LineCard.tsx), drawn art: broken while the line is lost, mended once it
    is back. Their heads stand out over the card's top edge, without the card growing for them (the margins). */
 .robot-net {
   flex: none;
@@ -275,7 +275,7 @@ img.art {
   height: 100%;
 }
 
-/* The game updating (App.tsx): four little cards, fanned where the robots stand, only their suits in the corner (where
+/* The game updating (LineCard.tsx): four little cards, fanned where the robots stand, only their suits in the corner (where
    a fanned hand shows them); and riffled: the front card lifts out and tucks in at the back while the rest move up one.
    Each card goes through the four places in turn, a quarter apart; with reduced motion the fan holds still. */
 .riffle {
