@@ -9,7 +9,8 @@ import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, ST
 import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, toPlay, untilReached, upWork, wire, workTop } from '../shared/testkit';
 import type { Card, GameState, Intent } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
-import { KEPT, KEPT_SHAPES, Room, testing, type Conn, type Kept } from './room';
+import { PICKUP_GRACE } from '../shared/tops';
+import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, testing, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
@@ -150,7 +151,8 @@ describe('Room', () => {
     sendIntent(room, a, 0, move(aceA, felt(0, 0)));
     sendIntent(room, b, 1, move(aceB, felt(0, 0))); // an Ace beaten to a place is no snipe: it has others
     sendIntent(room, a, 1, move(twoA, slot(0)));
-    sendIntent(room, b, 2, move(twoB, slot(0))); // too late: a's two is on it
+    sendIntent(room, b, 2, hold(twoB));
+    sendIntent(room, b, 3, move(twoB, slot(0))); // too late: a's two is on it
     room.handle(b, { t: 'tried', card: twoB, seen: [aceA] }); // and their window had refused it too: counted once
     room.handle(a, { t: 'tried', card: twoA, seen: [aceA] }); // (theirs is on the pile)
     expect(send(room, b, { t: 'sniped', slot: 0 })).toBe(true); // a window from before: taken, and nothing comes of it
@@ -186,13 +188,36 @@ describe('Room', () => {
     const [aceA, twoA, twoB, aceHB] = [workTop(room.game!, 0, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1), workTop(room.game!, 1, 2)];
     sendIntent(room, a, 0, move(aceA, felt(0, 0)));
     sendIntent(room, a, 1, move(twoA, slot(0)));
+    sendIntent(room, b, 0, hold(twoB));
     room.handle(b, { t: 'tried', card: twoB, seen: [twoA] }); // a's two lay there already when b took theirs up
-    room.handle(b, { t: 'tried', card: aceHB, seen: [aceA] }); // a card that never went there
     room.handle(b, { t: 'tried', card: twoB, seen: ['no such card'] });
     room.handle(b, { t: 'tried', card: twoB, seen: [twoA, null, null] }); // (nor on any other pile: there is none)
+    sendIntent(room, b, 1, hold(aceHB));
+    room.handle(b, { t: 'tried', card: aceHB, seen: [aceA] }); // a card that never went there
+    sendIntent(room, b, 2, { k: 'release' });
     expect([...a.of('snipe'), ...b.of('snipe')]).toEqual([]);
     sendIntent(room, a, 2, { k: 'nertz' });
     expect(room.lastRound!.snipes).toBeUndefined();
+  });
+
+  it('a snipe goes back to a moment before the card was taken up and no further, whatever the window says it saw then', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3, { deal: rigged([0]) });
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    startRound(room, a);
+    const [aceA, twoA, twoB, twoC] = [workTop(room.game!, 0, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1), workTop(room.game!, 2, 1)];
+    sendIntent(room, a, 0, move(aceA, felt(0, 0)));
+    vi.advanceTimersByTime(10_000);
+    sendIntent(room, a, 1, move(twoA, slot(0)));
+    vi.advanceTimersByTime(PICKUP_GRACE - 50);
+    sendIntent(room, b, 0, hold(twoB)); // only just after a's two: a race lost all the same
+    sendIntent(room, b, 1, move(twoB, slot(0)));
+    vi.advanceTimersByTime(HOLD_LAG_MS + 100);
+    sendIntent(room, c, 0, hold(twoC)); // well after: never a race
+    room.handle(c, { t: 'tried', card: twoC, seen: [null] });
+    room.handle(c, { t: 'tried', card: twoC, seen: [aceA] });
+    sendIntent(room, c, 1, move(twoC, slot(0)));
+    expect(a.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1, slot: 0 }]);
   });
 
   it('with text chat switched off a snipe still flashes for everyone, and there is no line of it where the chat is', () => {
@@ -203,7 +228,8 @@ describe('Room', () => {
     const [aceA, twoA, twoB] = [workTop(room.game!, 0, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1)];
     sendIntent(room, a, 0, move(aceA, felt(0, 0)));
     sendIntent(room, a, 1, move(twoA, slot(0)));
-    sendIntent(room, b, 0, move(twoB, slot(0))); // too late
+    sendIntent(room, b, 0, hold(twoB));
+    sendIntent(room, b, 1, move(twoB, slot(0))); // too late
     for (const conn of [a, b]) {
       expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1, slot: 0 }]);
       expect(conn.lines.filter((l) => l.k === 'sniped')).toEqual([]);

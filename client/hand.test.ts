@@ -7,7 +7,8 @@ import { cardSize, offFelt, pileGap, type Pt } from '../shared/table';
 import { hold, move, pile, slot, table, work } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { PICKUP_GRACE, reporter } from './hand';
+import { PICKUP_GRACE } from '../shared/tops';
+import { reporter } from './hand';
 import { drawnMini, inside, toScreen, toTable, type Rect } from './layout';
 import { seatAt, type Seated } from './testkit';
 

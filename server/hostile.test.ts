@@ -8,10 +8,11 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calledBy, deal, hasOpened, inGrace, isHidden, viewFor } from '../shared/engine';
 import { CLOSE_OVER, DEAL_MS, DRAG_BURST, START_MS, type ServerMsg } from '../shared/protocol';
-import { checkInvariants, felt, FUZZ_MS, nertzOf, run, MIXES, move, randomIntent, rig, seeded, slot, untilReached, wire, workTop } from '../shared/testkit';
+import { checkInvariants, felt, FUZZ_MS, hold, nertzOf, run, MIXES, move, randomIntent, rig, seeded, slot, untilReached, wire, workTop } from '../shared/testkit';
 import type { AnyCard, GameState, PileRef } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
-import { Room, type Conn } from './room';
+import { PICKUP_GRACE } from '../shared/tops';
+import { HOLD_LAG_MS, Room, type Conn } from './room';
 import { Client, startOver, type StateMsg } from './testkit';
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -188,6 +189,38 @@ describe('a hostile client over real sockets', () => {
     const back = await open(a.code, 'P0', a.token);
     expect(back.seat).toBe(a.seat);
     await converged(room, [back, b, c]);
+  });
+
+  it('a snipe is only for a card in hand, beaten by one played since it was taken up, whatever the window says it saw', async () => {
+    const { room, players } = await playing(3);
+    const [a, b, c] = players as [Client, Client, Client];
+    const [twoA, twoB, twoC] = [a, b, c].map((p) => workTop(room.game!, p.seat, 1)) as [string, string, string];
+    const ace = workTop(room.game!, a.seat, 0);
+    await a.did(move(ace, felt(0, 0)));
+    const at = room.game!.slots.findIndex((s) => s !== null);
+    const seen = (top: string | null) => room.game!.slots.map((_, i) => (i === at ? top : null));
+    const snipes = () => a.raw.filter((r) => (JSON.parse(r) as ServerMsg).t === 'snipe').length;
+    // As it should be: b takes their two up, c's gets there first, and b's window puts b's back and says so.
+    await b.did(hold(twoB));
+    await c.did(move(twoC, slot(at)));
+    b.send({ t: 'tried', card: twoB, seen: seen(ace) });
+    await b.did({ k: 'release' });
+    await vi.waitFor(() => expect(snipes()).toBe(1));
+    // a's two lies untouched where it was dealt: not in hand, so neither a put-back nor a move refused on arrival is one.
+    a.send({ t: 'tried', card: twoA, seen: seen(null) });
+    a.send({ t: 'tried', card: twoA, seen: [] });
+    await a.did(move(twoA, slot(at)));
+    // Taken up well after c's two was played: no race, whatever the window says lay there.
+    await sleep(PICKUP_GRACE + HOLD_LAG_MS + 100);
+    await a.did(hold(twoA));
+    a.send({ t: 'tried', card: twoA, seen: seen(null) });
+    a.send({ t: 'tried', card: twoA, seen: seen(ace) });
+    await a.did(move(twoA, slot(at)));
+    await a.synced();
+    await b.synced();
+    expect(snipes()).toBe(1);
+    expect(room.game!.slots[at]!.cards.map((card) => card.id)).toEqual([ace, twoC]);
+    await converged(room, players);
   });
 
   it('the stock gives one group per draw whatever the messages say, and everyone is sent it whole, never card by card', async () => {
