@@ -262,7 +262,10 @@ let retry: ReturnType<typeof setTimeout> | undefined;
 /** When this window's socket last heard anything from the server (or was opened): see `SILENT_MS`. */
 let heard = 0;
 let watch: ReturnType<typeof setInterval> | undefined;
-/** How long a window that has just come back (online again, or to the front) gives the server to answer before it reconnects. */
+/**
+ * How long a window that has just come back (online again, or to the front) gives the server to answer before it reconnects;
+ * and how long the server has to hand over a table asked for (`takeOffline`) before it is put back together here.
+ */
 const PROBE_MS = 3_000;
 /**
  * How long a window whose line the server closed for an update (`CLOSE_UPDATE`) says it is updating while it cannot get
