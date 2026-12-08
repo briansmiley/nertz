@@ -2,9 +2,9 @@
 // takes from the network as it is installed, and which answer a window gets for the page, for a file of the build, and
 // for what is the server's alone.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SERVER_PATHS, WS_PATH } from '../shared/paths';
-import { addressIn, decksIn } from './address';
+import { addressIn, cameIn, decksIn, goBack, moved, setRoom, showDecks, showPage, showWayIn } from './address';
 
 const ORIGIN = 'https://nertz.example';
 const FILES = ['/?v=page1', '/assets/index-Old1.js', '/cards/backs/plain.png?v=plain1'];
@@ -96,6 +96,32 @@ describe('the page', () => {
       expect(await w.get(path, 'navigate')).toBeUndefined();
     }
     for (const path of [...SERVER_PATHS, WS_PATH]) expect(await w.get(path, 'navigate')).toBeUndefined();
+  });
+
+  it('is the copy kept here at every address the address is ever made (client/address.ts, the one place it is written)', async () => {
+    const w = worker(down);
+    let entry: { url: string; state: unknown } = { url: '/?deal=aces', state: null };
+    const written: string[] = [];
+    const write = (state: unknown, _title: string, url: string) => void ((entry = { url, state }), written.push(url));
+    vi.stubGlobal('location', { get pathname() { return new URL(entry.url, ORIGIN).pathname; }, get search() { return new URL(entry.url, ORIGIN).search; } });
+    vi.stubGlobal('history', { get state() { return entry.state; }, pushState: write, replaceState: write, back: () => {} });
+    try {
+      showPage('ada');
+      showPage('ada', true);
+      moved('ada', 'ada-lovelace');
+      showDecks();
+      entry.state = null; // (as if opened by a link: back is an address written)
+      goBack('ada');
+      goBack();
+      showWayIn();
+      cameIn('ada');
+      setRoom('ABCD');
+      setRoom(null);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(written).toEqual(['/u/ada', '/u/ada/following', '/u/ada-lovelace/following', '/decks', '/u/ada', '/', '/', '/u/ada', '/?room=ABCD', '/']);
+    for (const url of written) expect(await w.get(url, 'navigate')).toEqual(answer('kept /?v=page1'));
   });
 
   it('is the copy kept here when the server has no answer of its own (a proxy with nothing behind it); what the server does say is what the window gets', async () => {

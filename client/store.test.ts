@@ -449,7 +449,7 @@ describe("this window's session", () => {
     page.search = '?room=ZZZZ';
     let net = await reload();
     expect(sockets()).toBe(0); // an invite is not a seat: it is for the form on the home page
-    expect(net.roomInUrl()).toBe('ZZZZ');
+    expect(address()).toBe('?room=ZZZZ');
     net.join('ZZZZ', 'Ada');
     last().open();
     last().closed(CLOSE_OVER, 'Table ZZZZ not found.');

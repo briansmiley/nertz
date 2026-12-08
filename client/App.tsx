@@ -1,10 +1,10 @@
 // Screens around the table: home, lobby, round results.
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, showPage, useAddressed, useDecks, type Addressed } from './address';
+import { goBack, linkTo, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { Follow, FollowingList, Profile, Theirs } from './Profile';
 import { useAnimate } from 'motion/react';
-import { Activity, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Activity, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { plays, whereabouts } from '../shared/engine';
 import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isRoomCode, MAX_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS, ROOM_CODE_LENGTH, shownBack, type Look } from '../shared/protocol';
 import { TABLES_PATH } from '../shared/paths';
@@ -21,7 +21,7 @@ import { Dropdown } from './Dropdown';
 import { AskKick, AskStandUp, Name } from './Host';
 import { Back, ICONS, Sure } from './Menu';
 import { openAction, press, type ActionId } from './actions';
-import { addBot, botBack, create, join, nameBot, passHost, removeBot, roomInUrl, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
+import { addBot, botBack, create, join, nameBot, passHost, removeBot, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
 import { clockText, Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
 import { Chair, Check, GlobeOff, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
 import { useSounds } from './sound';
@@ -29,6 +29,7 @@ import { Spread } from './Spread';
 import { Table } from './Table';
 import { lastName, rememberedName, rememberName, satDownAs } from './name';
 import { forget, useRemembered } from './record';
+import { useView, type HomeView, type Side } from './view';
 
 /**
  * Sit down at table `room`, or with null ask the server to open a new one (it picks the code). A guest's name is
@@ -146,31 +147,26 @@ function useTucked(status: Status): [boolean, (on: boolean) => void] {
   return [tucked, setTucked];
 }
 
+/** The home page as it is put away under the decks page (your own deck style, a page of its own, kept here, so it needs no server): its form. */
+const FORM: HomeView = { k: 'home', side: 'form' };
+
 export function App() {
   const net = useNet();
   const room = net.room;
-  const account = useAccount();
   const reach = reachOf(net);
-  /** Whose page the address is, the home page's pad turned over to it, yours or anyone else's. With no server to ask, no one's. */
-  const addressed = useAddressed();
-  const page = reach.server ? addressed : null;
-  /** The decks page: your own deck style, a page of its own (and kept here, so it needs no server). */
-  const decks = useDecks();
+  const up = useView();
   useSounds(room, net.status === 'online');
   const back = useBack(net.status);
   const [tucked, setTucked] = useTucked(net.status);
-  // (A reload at a table sits straight back down: nothing of the home page meanwhile, unless it cannot.)
-  if (!room && net.status === 'rejoining') return null;
-  // (Whose it is, yours or not, is not known until the server says who is signed in.)
-  if (!room && page && account === 'unknown') return null;
+  if (up.k === 'wait') return null;
   if (!room) {
     return (
       <>
         {/* (Put away, not gone, under the decks page: what was written in its form is still there on coming back.) */}
-        <Activity mode={decks ? 'hidden' : 'visible'}>
-          <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} page={page} reach={reach} />
+        <Activity mode={up.k === 'decks' ? 'hidden' : 'visible'}>
+          <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} at={up.k === 'home' ? up : FORM} reach={reach} />
         </Activity>
-        {decks && <YourBackPicker colour={BACKS[0]} />}
+        {up.k === 'decks' && <YourBackPicker colour={BACKS[0]} />}
         <Corner />
       </>
     );
@@ -273,12 +269,11 @@ const hold = (pad: HTMLElement, width?: number, height?: number): void => {
  * showing what it had until it is edge-on and the new side from there, away from the side it was first shown on and
  * back the other way. As it comes down, it eases from the size of the side it turned away from to the new side's.
  * Reduced motion (`calm`): the new side, without the turn.
+ * `up`: the side up now, whoever gave `side` keeping it: behind `side` while the pad turns away from it, and asked to be `side` (`onUp`) once it is edge-on.
  */
-function Pad({ children, wide, side, onUp, className }: { children: ReactNode; wide?: boolean; side?: string; onUp?: (side: string | undefined) => void; className?: string }) {
+function Pad({ children, wide, side, up = side, onUp, className }: { children: ReactNode; wide?: boolean; side?: Side; up?: Side; onUp?: (side: Side) => void; className?: string }) {
   const [scope, animate] = useAnimate<HTMLElement>();
-  /** The side up now: behind `side` while the pad turns away from it. Told to `onUp` as it changes, before it is seen. */
-  const [up, setUp] = useState(side);
-  useLayoutEffect(() => onUp?.(up), [up]);
+  const turn = (): void => void (side && onUp?.(side));
   const first = useRef(side);
   /** What the side up showed last, kept on it while it turns away. */
   const shown = useRef(children);
@@ -310,7 +305,7 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
         resize?.stop();
       };
     }
-    if (calm()) return setUp(side);
+    if (calm()) return turn();
     turned.current = true;
     const way = side === first.current ? -90 : 90;
     let off = false;
@@ -319,7 +314,7 @@ function Pad({ children, wide, side, onUp, className }: { children: ReactNode; w
       // Edge-on: held at the size of the side going, for the new side to ease from.
       hold(pad, pad.offsetWidth, pad.offsetHeight);
       void animate(pad, { rotateY: -way }, { duration: 0 });
-      setUp(side);
+      turn();
     });
     return () => {
       off = true;
@@ -614,11 +609,11 @@ function Avatar({ image, name }: { image: string | null; name: string | null }) 
 }
 
 /**
- * The home page; at a `page` (the address: `useAddressed`), with the pad turned over to it: your page, or on it who you
- * follow; or someone else's, for you signed in, and otherwise the way in, which comes back to it.
+ * The home page, its pad turned over to the side that is up (`at`: client/view.ts): the form; your page, or on it who
+ * you follow; someone else's; or the way in.
  */
 /** `cut`: the server cannot be reached for the table asked for (client/net.ts `unreachable`), which `error` says. */
-function Home({ error, busy, cut, page, reach }: { error: string | null; busy: boolean; cut: boolean; page: Addressed | null; reach: Reach }) {
+function Home({ error, busy, cut, at, reach }: { error: string | null; busy: boolean; cut: boolean; at: HomeView; reach: Reach }) {
   const invited = reach.others ? roomInUrl() : '';
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
   const [name, setName] = useState(reach.server ? rememberedName : lastName);
@@ -639,20 +634,15 @@ function Home({ error, busy, cut, page, reach }: { error: string | null; busy: b
     if (signedIn && sits === 'name') void rename(sitAs);
     enter(room, sitAs, !signedIn && reach.server);
   };
-  /**
-   * The pad turned over to the way in. Signing in from it turns it to your page (at someone's page, it stays there);
-   * signing out of your page turns it back to the form (client/account.ts), never through the way in.
-   */
-  const [wayIn, setWayIn] = useState(false);
-  useEffect(() => {
-    if (signedIn && wayIn) (setWayIn(false), page || showPage(signedIn.handle));
-  }, [signedIn, wayIn]);
-  /** The side of the pad up: the form, your page, who you follow, someone else's page, or the way in. */
-  const side = page && signedIn ? (page.handle !== signedIn.handle ? 'theirs' : page.following ? 'following' : 'page') : (page || wayIn) && ways ? 'in' : 'form';
+  const side = at.side;
   /** The side the pad shows, which is `side` once it has turned over to it: on a page (yours, who you follow, or someone else's), the page is laid out for it. */
-  const [up, setUp] = useState<string | undefined>(side);
-  /** Sign in: the ways in, on the pad; or straight to Google, where it is the only way. */
-  const signInNow = () => (ways?.length === 1 && ways[0] === 'google' ? void signIn() : setWayIn(true));
+  const [up, setUp] = useState<Side>(side);
+  /**
+   * Sign in: the ways in, on the pad; or straight to Google, where it is the only way. Signing in from the pad turns it
+   * to your page (at someone's page, it stays there: client/address.ts `cameIn`); signing out of your page turns it back
+   * to the form (client/account.ts), never through the way in.
+   */
+  const signInNow = () => (ways?.length === 1 && ways[0] === 'google' ? void signIn() : showWayIn());
   const [code, setCode] = useState(invited);
   const nameField = useRef<HTMLInputElement>(null);
   const typed = code.trim().toUpperCase();
@@ -692,15 +682,15 @@ function Home({ error, busy, cut, page, reach }: { error: string | null; busy: b
         <h1>Nertz!</h1>
       </div>
 
-      <Pad side={side} onUp={setUp}>
+      <Pad side={side} up={up} onUp={setUp}>
         {side === 'following' && signedIn ? (
           <FollowingList head={<Back onClick={() => goBack(signedIn.handle)} />} />
         ) : side === 'page' && signedIn ? (
           <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
-        ) : side === 'theirs' && page ? (
-          <Theirs handle={page.handle} head={<Back onClick={() => goBack()} />} />
+        ) : at.side === 'theirs' ? (
+          <Theirs handle={at.handle} head={<Back onClick={() => goBack()} />} />
         ) : side === 'in' && ways ? (
-          <SignIn ways={ways} head={<Back onClick={() => (page ? goBack() : setWayIn(false))} />} />
+          <SignIn ways={ways} head={<Back onClick={() => goBack()} />} />
         ) : (
           <form onSubmit={submit}>
             <h2>Pull up a chair</h2>
@@ -872,7 +862,7 @@ function useCopy(text: string): [copied: boolean, copy: () => Promise<void>] {
 function TableHead({ room }: { room: RoomView }) {
   const me = room.players.find((p) => p.id === room.me);
   const [codeCopied, copyCode] = useCopy(room.code);
-  const [copied, copy] = useCopy(`${location.origin}/?room=${room.code}`);
+  const [copied, copy] = useCopy(linkTo(room.code));
   const { others } = useReach();
 
   return (

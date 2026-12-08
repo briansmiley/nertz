@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { claimedBy, read, readFollowing, readPage, readStats, signedIn, sitter, waysIn } from './account';
-import { addressIn, decksIn } from './address';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or there is no good answer', () => {
@@ -129,38 +128,6 @@ describe('who sits down, on the first page', () => {
     expect(sitter('off', true)).toBe('name');
     expect(sitter('unknown', true)).toBe('guest');
     expect(sitter('unknown', false)).toBe('wait');
-  });
-});
-
-describe('whose page the address is', () => {
-  const pageIn = (path: string): string | null => addressIn(path)?.handle ?? null;
-  it('is the handle in /u/<handle>, in any case, and nobody\'s for anything else', () => {
-    expect(pageIn('/u/0123456789abcdef')).toBe('0123456789abcdef');
-    expect(pageIn('/u/k3f9x2')).toBe('k3f9x2');
-    expect(pageIn('/u/Ada-Lovelace')).toBe('ada-lovelace');
-    expect(pageIn('/u/0123456789abcdef/')).toBe('0123456789abcdef');
-    expect(pageIn('/')).toBeNull();
-    expect(pageIn('/u/')).toBeNull();
-    expect(pageIn('/u/0123456789ABCDEF')).toBe('0123456789abcdef');
-    expect(pageIn('/u/ab')).toBeNull();
-    expect(pageIn('/u/-ada')).toBeNull();
-    expect(pageIn('/u/a--b')).toBeNull();
-    expect(pageIn('/u/0123456789abcdef/more')).toBeNull();
-    expect(pageIn('/x/0123456789abcdef')).toBeNull();
-  });
-
-  it('is on it who they follow at /u/<handle>/following, and nothing else after the handle', () => {
-    expect(addressIn('/u/Ada/following')).toEqual({ handle: 'ada', following: true });
-    expect(addressIn('/u/ada/following/')).toEqual({ handle: 'ada', following: true });
-    expect(addressIn('/u/ada')).toEqual({ handle: 'ada', following: false });
-    expect(addressIn('/u/ada/followers')).toBeNull();
-    expect(addressIn('/u/ab/following')).toBeNull();
-  });
-
-  it('is the decks page at /decks, in any case, and nobody\'s page', () => {
-    for (const path of ['/decks', '/decks/', '/Decks']) expect(decksIn(path)).toBe(true);
-    for (const path of ['/', '/decks/more', '/cards', '/u/decks']) expect(decksIn(path)).toBe(false);
-    expect(addressIn('/decks')).toBeNull();
   });
 });
 

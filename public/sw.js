@@ -85,7 +85,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(request.url);
   if (FONT_HOSTS.includes(url.hostname)) return e.respondWith(font(request));
   if (url.origin !== self.location.origin) return;
-  // The app's own pages: home (with or without a table's code), someone's page and the decks page. Not a file, nor anything the server answers itself (signing in comes back through `/api/auth`).
+  // The app's own pages: home (with or without a table's code), someone's page and the decks page: every address client/address.ts makes (client/sw.test.ts holds this to it). Not a file, nor anything the server answers itself (signing in comes back through `/api/auth`).
   if (request.mode === 'navigate' && (url.pathname === '/' || /^\/decks\/?$/i.test(url.pathname) || url.pathname.startsWith('/u/'))) return e.respondWith(page(request));
   if (url.pathname !== '/' && PATHS.includes(url.pathname)) return e.respondWith(kept(url.pathname).then((had) => had ?? fetch(request)));
 });

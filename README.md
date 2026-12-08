@@ -757,6 +757,8 @@ server/   Node http + ws
   guard.ts      what every message, timer, snapshot and socket close runs inside: a throw is logged, and every other table carries on
 client/   Vite + React
   net.ts        the websocket store and prediction
+  address.ts    the address: what each path is, and the one place it is written
+  view.ts       what is up (a table, the decks page, the home page and its pad's side), from the address, the table and who is signed in
   layout.ts     pure geometry: where everything on the felt goes for a window size
   Table.tsx     the table during a round
   hand.ts       pure: what a press, a move, a release or a tap does to the card in your hand
@@ -968,7 +970,10 @@ signed in, deleting their account at the foot on the left and signing out on the
 to their page or the way in and back again (with reduced motion, the other side simply comes up). Turned to their page,
 the address is their page's (`/u/<handle>`, and it follows a handle changed there): the browser's back turns it over again, and that address, opened by them
 signed in, is the home page with the pad turned to it. The address is the only thing that says the pad is turned to
-their page (`client/address.ts`); signing out of it, or deleting the account, goes back to `/`.
+their page (`client/address.ts`); signing out of it, or deleting the account, goes back to `/`. Turned to the way in, the
+address stays as it is (so Google comes back to it), and the browser's back turns the pad back to the form. At a table the
+address is the table's (`/?room=<code>`): wherever the browser's back or forward lands, it is put back, so a reload sits
+back down. Only `client/address.ts` writes the address, and `client/view.ts` alone says what is up from it.
 
 Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and the picture they put up (never Google's; their initial without one), their record, and under it the
 record of whoever is looking against them. Only someone signed in can see it (anyone else is shown the way in, on the pad, which

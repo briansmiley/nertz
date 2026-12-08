@@ -6,12 +6,12 @@ import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, t
 import { dataUrlBytes, FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
 import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
-import { decksIn } from './address';
 import { thisDevice } from './device';
 import { rememberedName } from './name';
 import { useReach } from './net';
 import { post, type Posted } from './outbox';
 import { calm, touchOnly } from './prefs';
+import { useView } from './view';
 import { useAboveKeyboard } from './viewport';
 
 /** "Sending…" is said at least this long, however quick the server: a report that goes off at once reads as nothing done. */
@@ -92,6 +92,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   const done = state.k === 'sent' || state.k === 'kept';
   /** At a table of this window's own, or at none with nobody to ask: said in the report. */
   const offline = !useReach().server;
+  const up = useView();
   const form = useRef<HTMLFormElement>(null);
   // Done: the slip folds away to Send, saying so, and then puts itself away. (Closed before then, it is simply gone.)
   useEffect(() => {
@@ -139,7 +140,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     if (!text.trim() || state.k === 'sending') return;
     setState({ k: 'sending' });
     const me = room?.players.find((p) => p.id === room.me);
-    const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : decksIn(location.pathname) ? 'decks page' : 'first page';
+    const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : up.k === 'decks' ? 'decks page' : 'first page';
     try {
       const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
       // (An offline table's code is nobody's to look up.)
