@@ -14,14 +14,11 @@ export interface Report {
   /** Its screenshots, as JPEG data URLs: none to four. */
   images: string[];
 }
-/**
- * A report as it is kept: with an id of its own, which is how it is taken out again. (One kept before there could be
- * more than one screenshot has `image` in place of `images`: it is sent as it is, and the server reads either.)
- */
-type Kept = (Report | (Omit<Report, 'images'> & { image: string | null })) & { id: string };
-/** `kept` without its screenshots, in the shape of now. */
-const bare = ({ image: _, ...kept }: Kept & { image?: unknown }): Kept => ({ ...kept, images: [] });
-const pictured = (kept: Kept): boolean => ('images' in kept ? kept.images.length > 0 : !!kept.image);
+/** A report as it is kept: with an id of its own, which is how it is taken out again. */
+type Kept = Report & { id: string };
+/** `kept` without its screenshots. */
+const bare = (kept: Kept): Kept => ({ ...kept, images: [] });
+const pictured = (kept: Kept): boolean => kept.images.length > 0;
 
 /** What came of a report: sent; kept to send later; or not taken, and why. */
 export type Posted = { k: 'sent' } | { k: 'kept' } | { k: 'error'; message: string };

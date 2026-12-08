@@ -19,16 +19,11 @@ export interface Rect {
 export type PileKind = 'nertz' | 'work' | 'stock' | 'waste' | 'slot' | 'tray';
 
 /**
- * Where the table is in its life. 'live' is a round in play. The others are
- * the end-of-round sequence: centre piles turn face-down ('flip'), tray piles
- * turn over and come out ('out'), then the middle's cards leave this layer
- * altogether and are washed and sorted on a canvas ('wash'), and finally the
- * score sheet lies on top ('sheet').
- *
- * In full: the centre piles turn face-down where they lie ('flip'); they are spread out over the felt ('spread': from
- * here on they are drawn on the finale's canvas); the finished piles come out of the tray onto the spread cards, as
- * loose, tilted stacks ('out'); those are spread out too ('wash'); everything is sorted into a pile per player ('sort'),
- * until every pile is gathered and the winner is marked ('won'); the scores ('sheet').
+ * Where the table is in its life. 'live' is a round in play. The others are the end-of-round sequence: the centre piles
+ * turn face-down where they lie ('flip'); they are spread out over the felt ('spread': from here on they are drawn on the
+ * finale's canvas); the finished piles come out of the tray onto the spread cards, as loose, tilted stacks ('out');
+ * those are spread out too ('wash'); everything is sorted into a pile per player ('sort'), until every pile is gathered
+ * and the winner is marked ('won'); the scores ('sheet').
  */
 export type Stage = 'live' | 'flip' | 'spread' | 'out' | 'wash' | 'sort' | 'won' | 'sheet';
 const STAGES: readonly Stage[] = ['live', 'flip', 'spread', 'out', 'wash', 'sort', 'won', 'sheet'];
@@ -615,7 +610,7 @@ const OWN_UNITS = 7 + 4 * OWN.gap + 2 * OWN.wide + 2 * OWN.fan;
 const OPP_UNITS = 7 + 4 * OPP.gap + 2 * OPP.wide;
 /**
  * The tray runs off the right edge of the table beside your hand, half of it
- * beyond the edge. A pile in it shows TRAY_SHOW of its width (the King's index
+ * beyond the edge. A pile in it shows TRAY_SHOW of its width (the Ace's back
  * and then some), inside the tray's padding (its rail, then TRAY_GAP).
  */
 const TRAY_SHOW = 0.62;

@@ -1,10 +1,10 @@
 // Table settings end to end: the wire message (no options today), the seats,
 // and what the small-table rule does to the deal.
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, deal } from '../shared/engine';
+import { deal } from '../shared/engine';
 import { MAX_PLAYERS, MIN_PLAYERS, parseClientMsg } from '../shared/protocol';
 import { DEFAULT_SETTINGS, parseSettings } from '../shared/settings';
-import { downs, lcg, seats } from '../shared/testkit';
+import { checkInvariants, downs, lcg, seats } from '../shared/testkit';
 import type { Room } from './room';
 import { FakeConn, roomWith, startRound } from './testkit';
 

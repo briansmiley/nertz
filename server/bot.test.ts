@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { applyIntent, calledBy, checkInvariants, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed, resolveStuck, SUITS, viewFor, type Rng } from '../shared/engine';
+import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed, resolveStuck, SUITS, viewFor, type Rng } from '../shared/engine';
 import { DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
-import { card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
+import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent, Suit } from '../shared/types';
 import { BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';

@@ -13,12 +13,6 @@ import { gatherIn, layOut } from './sound';
 const LIE = [-3, 2, -1.5, 3, -2.5, 1, -1, 2.5];
 /** How many cards a kind is shown by: the first three fanned out in full, two more fading away behind them (there are more where those came from). */
 const FAN = 5;
-/**
- * How many cards of a kind are dealt one at a time: past that, the rest leave the pile together, as one stack going down
- * at one speed, and each stops at its own place (the upper rows first) while the rest go on. (Infinity: every card one at
- * a time.)
- */
-const SINGLY = Infinity;
 /** How long a spread shown without a pile being picked up (the shelf as it first shows) takes to fade in. */
 const SHOW_MS = 280;
 
@@ -32,13 +26,12 @@ const LIFT: Curve = [0.45, 0, 0.2, 1];
 const SLIDE: Curve = [0.42, 0, 0.58, 1];
 /**
  * How a pile's cards go, in ms: how far apart they leave; how long each takes to its place; how long the fan takes to
- * move them up a place (no longer than `gap`: each is in the top card's place as the one before it has left); and how
- * long the one going furthest of the rest (past SINGLY) takes.
+ * move them up a place (no longer than `gap`: each is in the top card's place as the one before it has left).
  */
-type Pace = { gap: number; fly: number; shift: number; spread: number };
+type Pace = { gap: number; fly: number; shift: number };
 /** The pace everything is set by: each way of going is this, so many times as fast. */
-const PACE: Pace = { gap: 80, fly: 700, shift: 70, spread: 820 };
-const faster = (by: number): Pace => ({ gap: PACE.gap / by, fly: PACE.fly / by, shift: PACE.shift / by, spread: PACE.spread / by });
+const PACE: Pace = { gap: 80, fly: 700, shift: 70 };
+const faster = (by: number): Pace => ({ gap: PACE.gap / by, fly: PACE.fly / by, shift: PACE.shift / by });
 /** Dealt out; put back (the same ways, backwards, and quicker). */
 const DEAL_SPEED = 1.5;
 const STOW_SPEED = 3;
@@ -55,21 +48,18 @@ type Step = { t: number; at: number | 'down'; by?: Curve };
 /**
  * The way the `j`th card to leave a pile goes as the pile is dealt out. It lies at its place in the fan (or past the
  * fan's end, unseen, if it is not in it); moves up a place as each card before it leaves, so that every card leaves from
- * the top card's place; and goes from there to its own place. Past SINGLY, the rest go into the top card's place
- * together as the last of the first few leaves, and leave from it together (`far`: how far this one goes, as a share of
- * the furthest of them, which takes the longest).
+ * the top card's place; and goes from there to its own place.
  */
-function way(j: number, pace: Pace, far: number): Step[] {
+function way(j: number, pace: Pace): Step[] {
   const steps: Step[] = [{ t: 0, at: j }];
   const up = (m: number, to: number) => {
     const shift = Math.min(pace.shift, pace.gap);
     const t = (m + 1) * pace.gap - shift; // (there as the next one leaves)
     steps.push({ t, at: steps.at(-1)!.at }, { t: t + shift, at: to, by: SLIDE });
   };
-  for (let m = 0; m < Math.min(j, SINGLY - 1); m++) up(m, j - m - 1);
-  if (j >= SINGLY) up(SINGLY - 1, 0);
-  const leave = Math.min(j, SINGLY) * pace.gap;
-  steps.push({ t: leave, at: 0 }, { t: leave + (j < SINGLY ? pace.fly : Math.max(pace.fly / 2, pace.spread * far)), at: 'down', by: LIFT });
+  for (let m = 0; m < j; m++) up(m, j - m - 1);
+  const leave = j * pace.gap;
+  steps.push({ t: leave, at: 0 }, { t: leave + pace.fly, at: 'down', by: LIFT });
   return steps.filter((step, i) => i === 0 || step.t > steps[i - 1]!.t);
 }
 
@@ -125,9 +115,7 @@ function fanned(pile: HTMLElement, top: readonly Back[]): Fanned[] {
  */
 function ways(order: HTMLElement[], fan: Pose[], corner: DOMRect, pace: Pace, stow: boolean) {
   const downs = order.map((lay) => lying(cardOf(lay), corner));
-  const reach = downs.map((d) => Math.hypot(fan[0]!.x - d.x, fan[0]!.y - d.y));
-  const furthest = Math.max(1, ...reach.slice(SINGLY));
-  const steps = order.map((_, j) => way(j, pace, reach[j]! / furthest));
+  const steps = order.map((_, j) => way(j, pace));
   const end = Math.max(...steps.map((s) => s.at(-1)!.t));
   const parts = order.flatMap((lay, j) => {
     const card = cardOf(lay);
@@ -264,8 +252,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
   }
   /** The fan of the pile just picked up, as it lay (measured before it closes up), for its cards to go from there. */
   const fan = useRef<{ pile: HTMLElement; cards: Fanned[] } | null>(null);
-  // Dealt out from its pile: every card of the kind goes from the pile to its place in the spread, one after another (a big
-  // kind: its first few, then the rest together), in
+  // Dealt out from its pile: every card of the kind goes from the pile to its place in the spread, one after another, in
   // the order they lie (measured, since where the pile and each place are depends on the width and how the row wraps).
   // Every card leaves from the top card's place, the fan moving up a place as each goes (see `way`). Only the cards move: each
   // one's name and small rendition wait, hidden, until it is down (on the same clock as the cards: see `ways`).
@@ -293,9 +280,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     let hush = () => {};
     const deal = () => {
       [...runs, ...lots].forEach((run) => run.play());
-      const taps = layOut(Math.min(order.length, SINGLY), DEAL.gap / 1000, DEAL.fly / 2000);
-      const rest = order.length > SINGLY ? layOut(4, 0.07, (SINGLY * DEAL.gap + DEAL.spread / 2) / 1000) : () => {}; // (the rest, landing about together)
-      hush = () => (taps(), rest());
+      hush = layOut(order.length, DEAL.gap / 1000, DEAL.fly / 2000);
     };
     const unstart = twoFramesOn(deal);
     dealing.current = { fanned: fanBacks, runs, stop: () => (unstart(), hush()) };
