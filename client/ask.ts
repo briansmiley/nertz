@@ -1,0 +1,55 @@
+// Asking the game server for something to show, written once: what it answered (`askJson`), and asking again as what is
+// wanted changes, with an answer that came too late never heard (`asking`, `useAnswer`). What an answer comes to is its
+// reader's to say, field by field (client/account.ts, client/tables.ts): nothing the server sends is taken on trust.
+import { useEffect } from 'react';
+
+/** What the server answered: its status, and what it said as JSON (null for none that reads). Status 0 for no answer at all. */
+export interface Answer {
+  status: number;
+  body: unknown;
+}
+
+/** What an answer comes to. */
+export type Read<T> = (status: number, body: unknown) => T;
+
+export const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n);
+
+/** Every one of a list as `read` has it: null for what is no list, or has in it something that does not read. */
+export function each<T>(list: unknown, read: (v: unknown) => T | null): T[] | null {
+  if (!Array.isArray(list)) return null;
+  const all = list.map(read);
+  return all.every((v) => v !== null) ? all : null;
+}
+
+/** Asks the server `url`, as whoever is signed in here, and never of the browser's own copy. */
+export async function askJson(url: string, method = 'GET'): Promise<Answer> {
+  try {
+    const res = await fetch(url, { method, credentials: 'same-origin', cache: 'no-store' });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  } catch {
+    return { status: 0, body: null };
+  }
+}
+
+/**
+ * Asks `url` now, and every `every` ms after if that is said: `heard` is told what `read` makes of each answer. Returns
+ * the way to stop, after which nothing more is asked, and an answer still on its way is not heard.
+ */
+export function asking<T>(url: string, read: Read<T>, heard: (value: T) => void, every?: number): () => void {
+  let stale = false;
+  const ask = (): void => void askJson(url).then(({ status, body }) => stale || heard(read(status, body)));
+  ask();
+  const again = every ? setInterval(ask, every) : undefined;
+  return () => {
+    stale = true;
+    clearInterval(again);
+  };
+}
+
+/**
+ * `asking`, for as long as what shows it is up: afresh each time `url` or `again` changes (and every `every` ms), what
+ * was asked before then never heard. Nothing is asked for a null `url`.
+ */
+export function useAnswer<T>(url: string | null, read: Read<T>, heard: (value: T) => void, { again, every }: { again?: unknown; every?: number } = {}): void {
+  useEffect(() => (url === null ? undefined : asking(url, read, heard, every)), [url, again, every]);
+}

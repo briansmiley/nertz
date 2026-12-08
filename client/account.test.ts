@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { claimedBy, read, readFollowing, readPage, readStats, signedIn, sitter, waysIn } from './account';
+import { openDb } from '../server/db';
+import { openRounds, type RoundRecord } from '../server/rounds';
+import { claimedBy, read, readFollowing, readPage, readSitting, readStats, readUsage, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or there is no good answer', () => {
@@ -109,6 +111,96 @@ describe('who you follow, as the server says it', () => {
     expect(readFollowing(200, [{ name: 7, handle: 'bob', picture: null, versus: null }])).toBeNull();
     expect(readFollowing(200, [{ name: 'Bob' }])).toBeNull();
     expect(readFollowing(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: { rounds: 'many' } }])).toBeNull();
+  });
+});
+
+describe('how much the game is played, as the server says it', () => {
+  const none = { games: 0, rounds: 0, players: 0, guests: 0, bots: 0 };
+  const day = { day: '2026-11-22', games: 1, rounds: 2, players: 2, guests: 1, bots: 1 };
+  const game = { game: 'g1', at: 1_795_000_000_000, code: 'TEST', rounds: 2, ms: 120_000, players: [{ name: 'Ada', as: 'account' }, { name: 'Guest', as: 'guest' }, { name: 'Bot Bix', as: 'bot' }] };
+  const usage = { days: [day], earlier: true, games: [game] };
+
+  it('is its days, its sittings and whether there were any before; all told too, when that was asked for', () => {
+    expect(readUsage(200, usage)).toEqual(usage);
+    expect(readUsage(200, { ...usage, total: none, extra: 'x' })).toEqual({ ...usage, total: none });
+    expect(readUsage(200, { days: [{ ...day, extra: 1 }], earlier: false, games: [] })).toEqual({ days: [day], earlier: false, games: [] });
+  });
+
+  it('is none to show for anyone but an admin, or an answer that is not that', () => {
+    expect(readUsage(401, null)).toBeNull();
+    expect(readUsage(404, null)).toBeNull();
+    expect(readUsage(0, null)).toBeNull(); // (no answer at all)
+    expect(readUsage(200, null)).toBeNull();
+    expect(readUsage(200, {})).toBeNull();
+    expect(readUsage(200, { ...usage, days: 'many' })).toBeNull();
+    expect(readUsage(200, { ...usage, days: [{ ...day, day: 22 }] })).toBeNull();
+    expect(readUsage(200, { ...usage, days: [{ ...day, games: '1' }] })).toBeNull();
+    expect(readUsage(200, { ...usage, earlier: 1 })).toBeNull();
+    expect(readUsage(200, { ...usage, games: [{ ...game, at: 'then' }] })).toBeNull();
+    expect(readUsage(200, { ...usage, games: [{ ...game, players: [{ name: 'Ada', as: 'admin' }] }] })).toBeNull();
+    expect(readUsage(200, { ...usage, games: [null] })).toBeNull();
+    expect(readUsage(200, { ...usage, total: { ...none, bots: null } })).toBeNull();
+  });
+});
+
+describe("a sitting's score sheet, as the server says it", () => {
+  const line = { seat: 0, id: 1, name: 'Ada', played: 5, nertzLeft: 0, delta: 5, total: 5, rounds: 1, calls: 1 };
+  const round = { round: 1, ms: 60_000, end: { by: 'nertz', seat: 0, out: [0] }, scores: [line, { ...line, seat: 1, id: 2, name: 'Bot Bix', played: 0, nertzLeft: 2, delta: -4, total: -4, calls: 0 }] };
+
+  it('is its rounds, each with how it ended, its lines and its snipes if there were any', () => {
+    expect(readSitting(200, [round])).toEqual([round]);
+    expect(readSitting(200, [{ ...round, end: { by: 'jam' } }, { ...round, round: 2, end: { by: 'vote', voters: 1 }, snipes: [{ by: 0, of: 1, n: 2 }] }])).toEqual([
+      { ...round, end: { by: 'jam' } },
+      { ...round, round: 2, end: { by: 'vote', voters: 1 }, snipes: [{ by: 0, of: 1, n: 2 }] },
+    ]);
+    expect(readSitting(200, [{ ...round, extra: 'x', scores: [{ ...line, account: 'u1' }] }])).toEqual([{ ...round, scores: [line] }]);
+  });
+
+  it('is none to show for no such sitting, or an answer that is not rounds', () => {
+    expect(readSitting(404, null)).toBeNull();
+    expect(readSitting(0, null)).toBeNull(); // (no answer at all)
+    expect(readSitting(200, [])).toBeNull();
+    expect(readSitting(200, { rounds: [round] })).toBeNull();
+    expect(readSitting(200, [{}])).toBeNull();
+    expect(readSitting(200, [{ ...round, ms: '60000' }])).toBeNull();
+    expect(readSitting(200, [{ ...round, end: { by: 'nertz', seat: 0 } }])).toBeNull();
+    expect(readSitting(200, [{ ...round, end: { by: 'vote' } }])).toBeNull();
+    expect(readSitting(200, [{ ...round, end: { by: 'luck' } }])).toBeNull();
+    expect(readSitting(200, [{ ...round, scores: [{ ...line, total: null }] }])).toBeNull();
+    expect(readSitting(200, [{ ...round, scores: [{ ...line, name: undefined }] }])).toBeNull();
+    expect(readSitting(200, [{ ...round, snipes: [{ by: 0, of: 1 }] }])).toBeNull();
+    expect(readSitting(200, [round, null])).toBeNull();
+  });
+});
+
+describe('what the server really answers (server/rounds.ts), as it comes over the wire', () => {
+  const hand = (seat: number, account: string | null, delta: number, bot: 'slow' | null = null): RoundRecord['hands'][number] => ({ seat, player: seat + 1, name: account ?? (bot ? 'Bot' : 'Guest'), account, bot, out: null, played: Math.max(delta, 0), nertzLeft: Math.max(-delta, 0) / 2, delta });
+  const wire = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
+
+  it('reads whole: how much the game is played, with and without the figures all told, and a score sheet however its rounds ended', () => {
+    const db = openDb(':memory:');
+    try {
+      const rounds = openRounds(db);
+      const now = Date.parse('2026-11-22T15:00:00Z');
+      rounds.keep({ game: 'g1', code: 'TEST', number: 1, end: { by: 'nertz', seat: 0, out: [0, 2] }, ms: 60_000, hands: [hand(0, 'ada', 5), hand(1, null, -4), hand(2, null, 1, 'slow')], snipes: [{ by: 0, of: 1, card: 'H3' }] }, now - 3000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 2, end: { by: 'jam' }, ms: 61_500, hands: [hand(0, 'ada', 3), hand(2, null, 2, 'slow')], snipes: [] }, now - 2000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 3, end: { by: 'vote', voters: 2 }, ms: 62_000, hands: [hand(0, 'ada', -2), hand(2, null, 6, 'slow')], snipes: [] }, now - 1000);
+      rounds.forget('ada'); // (an account gone leaves its hands with no name)
+      rounds.keep({ game: 'g2', code: 'NEXT', number: 1, end: { by: 'jam' }, ms: 1000, hands: [hand(0, 'bob', 1)], snipes: [] }, now);
+
+      const usage = rounds.usage('UTC', 'all', now);
+      expect(usage.games).toHaveLength(2);
+      expect(readUsage(200, wire(usage))).toEqual(usage);
+      const all = { ...usage, total: rounds.total('all') };
+      expect(readUsage(200, wire(all))).toEqual(all);
+      expect(readUsage(200, wire(rounds.usage('UTC', 'humans', now, 3)))).toMatchObject({ games: [], earlier: false });
+
+      const sheet = rounds.sitting('g1');
+      expect(sheet.map((r) => r.end.by)).toEqual(['nertz', 'jam', 'vote']);
+      expect(readSitting(200, wire(sheet))).toEqual(sheet);
+    } finally {
+      db.close();
+    }
   });
 });
 

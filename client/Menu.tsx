@@ -4,29 +4,21 @@
 // not, and what each does, is actions.ts); and under them sound on or off, for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
 // the way to it, likewise, and at the far end leaving the table.
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { RoomView } from '../shared/types';
 import { answer, press, useAsked, type ActionId, type TableAction } from './actions';
+import { useEscape } from './dismiss';
+import { store } from './store';
 import { Again, Bug, Chair, Chart, Door, Flag, Globe, GlobeOff, PauseIcon, Play, Redeal, Speaker } from './icons';
 
 /** What the corner has open: the menu (your settings in it), or feedback or how much the game is played, which it leads to. */
 export type Panel = 'menu' | 'feedback' | 'usage';
 
 /** The one slip the corner has open, or none: the ☰ opens the menu, and so does the score sheet's gear. */
-let panel: Panel | null = null;
-const listeners = new Set<() => void>();
-export function openCorner(to: Panel | null): void {
-  if (to === panel) return;
-  panel = to;
-  for (const l of listeners) l();
-}
-export function useCorner(): Panel | null {
-  return useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => panel,
-  );
-}
+const corner = store<Panel | null>(null);
+export const openCorner = corner.set;
+export const useCorner = corner.use;
 
 /** Each action's icon, before its name. */
 /** The ones whose name is on the button, beside the icon: where you play is not a thing a picture says. */
@@ -117,21 +109,17 @@ export function Sure({ room }: { room: RoomView }) {
 }
 
 /**
- * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says: Esc or a tap
- * beside it is no. Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
+ * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says (in red for
+ * `danger`, and waiting while `busy`: the yes is on its way): Esc or a tap beside it is no. Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
  * press or a key on it reaches nothing under it (Space there is not a draw, nor Esc the slip's).
  */
-export function Asked({ question, label, icon, yes, no }: { question?: string; label: string; icon: ReactNode; yes: () => void; no: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && no();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [no]);
+export function Asked({ question, label, icon, danger, busy, yes, no }: { question?: string; label: string; icon?: ReactNode; danger?: boolean; busy?: boolean; yes: () => void; no: () => void }) {
+  useEscape(no);
   return createPortal(
     <div className="asked" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && no())} onClick={(e) => (e.stopPropagation(), e.target === e.currentTarget && no())}>
       <div className="paper-card" role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
         <h2>{question ?? 'Are you sure?'}</h2>
-        <button type="button" className="go" onClick={yes}>
+        <button type="button" className={`go${danger ? ' danger' : ''}`} disabled={busy} onClick={yes}>
           {icon}
           {label}
         </button>

@@ -2,8 +2,9 @@
 // a list in localStorage, every window's of this browser. Each thing kept has an id, a window sends them one at a time
 // under a lock the windows share (`navigator.locks`), and takes out exactly the one it sent. So each goes once, however
 // many windows are open when it can.
+import { randomHex } from '../shared/ids';
 
-export const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+export const newId = (): string => randomHex(12);
 
 /**
  * POSTs `body` to `path` as JSON, and what came back is what `read` makes of it; or, where nothing did, what `lost`

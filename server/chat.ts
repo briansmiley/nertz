@@ -5,6 +5,7 @@ import { CHAT_HISTORY, CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatL
 import { scoredMost } from '../shared/engine';
 import { MAX_PLAYERS, MAX_WATCHERS, taking } from '../shared/protocol';
 import type { RoundLine, RoundResult, Up } from '../shared/types';
+import { bucket, windowed, type Bucket } from './limit';
 import type { Conn } from './room';
 
 /** As much of someone in the room as chat needs. One without a connection (away, or a bot) is simply never sent anything; one who takes no seat (`taking`) is watching. */
@@ -54,7 +55,8 @@ export function roundOver(round: number, result: Pick<RoundResult, 'end' | 'scor
  * as it is relayed, escaped as JSON, since that is what lands in the receiver's buffer.
  */
 export const SIGNAL_BURST_BYTES = (MAX_PLAYERS + MAX_WATCHERS - 1) * 12_000;
-const SIGNAL_REFILL_PER_MS = SIGNAL_BURST_BYTES / 5000;
+/** How long an empty budget takes to fill, in seconds. */
+const SIGNAL_REFILL_S = 5;
 
 /** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, and what was said. Not who is in voice: that goes with a connection. */
 export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'> & { lines: ChatLine[]; nextId: number };
@@ -70,9 +72,9 @@ export class Social {
   private lines: ChatLine[] = [];
   private nextId = 1;
   /** When each player's recent messages were sent, for the rate limit. Keyed by player, so a reconnect does not reset it. */
-  private recent = new WeakMap<Member, number[]>();
-  /** How many bytes of signals each player may still send, and as of when. Keyed by player, so a reconnect does not reset it. */
-  private signalBudget = new WeakMap<Member, { bytes: number; at: number }>();
+  private recent = windowed<Member>(CHAT_RATE_COUNT, CHAT_RATE_MS);
+  /** How many bytes of signals each player may still send. Keyed by player, so a reconnect does not reset it. */
+  private signalBudget = new WeakMap<Member, Bucket>();
   /** Who is in voice, and whether their microphone is muted. Belongs to a connection: a new socket starts outside. */
   private inVoice = new Map<Member, boolean>();
 
@@ -137,24 +139,14 @@ export class Social {
 
   /** Whether `member` may relay `data` now; if so, it is taken from their budget. */
   private spendSignal(member: Member, data: string): boolean {
-    const now = Date.now();
-    const b = this.signalBudget.get(member) ?? { bytes: SIGNAL_BURST_BYTES, at: now };
-    b.bytes = Math.min(SIGNAL_BURST_BYTES, b.bytes + (now - b.at) * SIGNAL_REFILL_PER_MS);
-    b.at = now;
-    this.signalBudget.set(member, b);
-    const size = new TextEncoder().encode(JSON.stringify(data)).length; // as relayed: a control character is sent as six bytes
-    if (size > b.bytes) return false;
-    b.bytes -= size;
-    return true;
+    const budget = this.signalBudget.get(member) ?? bucket(SIGNAL_BURST_BYTES, SIGNAL_BURST_BYTES / SIGNAL_REFILL_S);
+    this.signalBudget.set(member, budget);
+    return budget.take(new TextEncoder().encode(JSON.stringify(data)).length); // as relayed: a control character is sent as six bytes
   }
 
   private say(member: Member, members: readonly Member[], text: string): void {
     if (!this.text || (!this.watchText && !taking(member))) return; // switched off (or off for those watching): refused, and the history stays as it is
-    const now = Date.now();
-    const recent = (this.recent.get(member) ?? []).filter((at) => now - at < CHAT_RATE_MS);
-    this.recent.set(member, recent);
-    if (recent.length >= CHAT_RATE_COUNT) return;
-    recent.push(now);
+    if (!this.recent.take(member)) return;
     this.post(members, { k: 'said', by: { who: member.id, name: member.name }, text });
   }
 

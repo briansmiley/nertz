@@ -2,19 +2,15 @@
 // yours alone, who you follow, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useRef, useState } from 'react';
+import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Stats, type Versus } from '../shared/types';
 import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, useFollowing, usePage, useStats, type Crop } from './account';
 import { showPage } from './address';
 import { Dropdown } from './Dropdown';
+import { Asked } from './Menu';
 import { PictureCrop } from './PictureCrop';
 import { usePicture } from './picture';
-
-/** A figure as it is written: a true minus sign, and no "-0.0". */
-export const written = (n: number, places = 0): string => {
-  const text = Math.abs(n).toFixed(places);
-  return n < 0 && Number(text) !== 0 ? `−${text}` : text;
-};
 
 /** Which rounds are counted (every one, or one kind), drawn (people, bots, or both), and said. */
 const AMONG_DRAWN: Record<Among, { title: string; draw: React.JSX.Element }> = {
@@ -487,32 +483,10 @@ function Private({ account }: { account: Account }) {
   );
 }
 
-/** Asked once more, over everything: Esc or a tap beside it is no. */
-function SureDelete({ onNo }: { onNo: () => void }) {
-  const [going, setGoing] = useState(false);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onNo();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onNo]);
-  return (
-    <div className="asked" onClick={(e) => e.target === e.currentTarget && onNo()}>
-      <div className="paper-card" role="alertdialog" aria-label="Delete account: are you sure?">
-        <h2>Are you sure?</h2>
-        <button type="button" className="go danger" disabled={going} onClick={() => (setGoing(true), void deleteAccount().then((gone) => gone || (setGoing(false), onNo())))}>
-          Delete account
-        </button>
-        <button type="button" className="quiet" autoFocus onClick={onNo}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /** Everything about you, laid out the same wherever it is shown. */
 export function Profile({ account, head }: { account: Account; head?: React.ReactNode }) {
-  const [deleting, setDeleting] = useState(false);
+  /** Deleting the account: asked once more (`Asked`), then going, the button waiting on it; one that did not go puts the question away. */
+  const [deleting, setDeleting] = useState<'asked' | 'going' | null>(null);
   const [among, choose] = useAmong();
   return (
     <div className="profile">
@@ -528,14 +502,14 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
       <Record among={among} choose={choose} />
       <FollowingCount handle={account.handle} />
       <div className="outs">
-        <button type="button" className="gone" onClick={() => setDeleting(true)}>
+        <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account
         </button>
         <button type="button" onClick={() => void signOut()}>
           Sign out
         </button>
       </div>
-      {deleting && <SureDelete onNo={() => setDeleting(false)} />}
+      {deleting && <Asked label="Delete account" danger busy={deleting === 'going'} yes={() => (setDeleting('going'), void deleteAccount().then((gone) => gone || setDeleting(null)))} no={() => setDeleting(null)} />}
     </div>
   );
 }

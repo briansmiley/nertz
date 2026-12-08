@@ -151,7 +151,7 @@
   font: 400 1.15rem/1.2 var(--display);
   color: var(--ink);
   background: var(--marigold);
-  box-shadow: 0 4px 0 #b47f0c;
+  box-shadow: 0 4px 0 var(--marigold-edge);
 }
 
 .feedback .error {

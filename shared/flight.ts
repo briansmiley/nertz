@@ -5,7 +5,7 @@
 // person's window would use. Pure: room.ts sends the frames on a timer.
 import type { DragAt } from './protocol';
 import type { GameState, Intent, PileRef } from './types';
-import { round3 } from './numbers';
+import { round3, smoothstep } from './numbers';
 
 /**
  * Gaps in an opponent's hand, in card widths: between work piles (`gap`), and
@@ -48,8 +48,6 @@ function target(state: GameState, to: PileRef): { x: number; y: number } | null 
   return null;
 }
 
-const ease = (t: number) => t * t * (3 - 2 * t);
-
 /**
  * The reports for a bot moving a card, one per FLIGHT_STEP_MS, the last over
  * the place it lands. Empty when there is nothing to show (not a move, or a
@@ -69,7 +67,7 @@ export function flightFrames(state: GameState, seat: number, intent: Intent): Dr
   const n = Math.max(2, Math.round(ms / FLIGHT_STEP_MS));
   const frames: DragAt[] = [];
   for (let k = 1; k <= n; k++) {
-    const e = ease(k / n);
+    const e = smoothstep(k / n);
     if (there) {
       frames.push({ id: intent.cardId, w: round3(e < OUT ? e / OUT : 1 + (e - OUT) / (1 - OUT)), h: [0, round3(0.5 * e)], p: [round3(there.x), round3(there.y)] });
     } else {

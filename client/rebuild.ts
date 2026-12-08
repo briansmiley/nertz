@@ -10,7 +10,8 @@
 //     opened offline's are).
 // What is on a timer (the deal, "1, 2, 3", the grace after a call) is not kept at all: `Room.restored` brings a table
 // back with those over, as after an update.
-import { KEPT, uuid, type Kept } from '../server/room';
+import { KEPT, type Kept } from '../server/room';
+import { uuid } from '../shared/ids';
 import { isHidden, SUITS, type Rng } from '../shared/engine';
 import type { AnyCard, Card, GameState, RoomView } from '../shared/types';
 

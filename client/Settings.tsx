@@ -9,7 +9,8 @@
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and house rules on the lobby sheet, for everyone to read.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { percent } from '../shared/numbers';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
@@ -26,8 +27,9 @@ import { useCorners } from './fittings';
 import { SaidWord, useHotkey } from './hotkey';
 import { BACKS } from './cards/Face';
 import { calm, CHANNELS, FACES, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
-import { MicLevels, percent } from './MicLevels';
+import { MicLevels } from './MicLevels';
 import { setSocial, useSocial } from './social';
+import { store } from './store';
 
 /** Each hotkey as the settings list it. */
 const HOTKEY_LABELS: Record<Hotkey, string> = { soundKey: 'Mute sound', voiceKey: 'Mute mic', pauseKey: 'Pause' };
@@ -142,18 +144,13 @@ function Volume({ prefs, voice }: { prefs: Prefs; voice: boolean }) {
 
 /** Which way the screen is held (`screen.orientation.lock`), if it is. Kept out here: the menu comes and goes while it is held. */
 type Way = 'portrait' | 'landscape';
-let held: Way | null = null;
-const holders = new Set<() => void>();
-function hold(way: Way | null): void {
-  held = way;
-  for (const l of holders) l();
-}
+const held = store<Way | null>(null);
 
 /** The browser lets go of the screen once the game leaves full screen, installed or not. */
 function letGo(): void {
   if (document.fullscreenElement) return;
   document.removeEventListener('fullscreenchange', letGo);
-  hold(null);
+  held.set(null);
 }
 
 /**
@@ -163,16 +160,16 @@ function letGo(): void {
  */
 async function lockTo(way: Way): Promise<void> {
   document.removeEventListener('fullscreenchange', letGo);
-  if (held === way) {
+  if (held.get() === way) {
     screen.orientation.unlock();
-    return hold(null);
+    return held.set(null);
   }
   if (!document.fullscreenElement && !window.matchMedia('(display-mode: fullscreen)').matches) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
   document.addEventListener('fullscreenchange', letGo);
-  const was = held;
-  hold(way);
+  const was = held.get();
+  held.set(way);
   await screen.orientation.lock(way).catch((e: unknown) => {
-    if (held === way) hold(was);
+    if (held.get() === way) held.set(was);
     throw e;
   });
 }
@@ -188,7 +185,7 @@ async function lockTo(way: Way): Promise<void> {
  */
 function WholeScreen() {
   const [full, setFull] = useState(() => !!document.fullscreenElement);
-  const way = useSyncExternalStore((l) => (holders.add(l), () => void holders.delete(l)), () => held);
+  const way = held.use();
   useEffect(() => {
     const on = () => setFull(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', on);

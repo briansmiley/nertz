@@ -20,6 +20,8 @@ import { statsHandler, usageHandler } from './stats';
 import { feedbackHandler, type FeedbackOptions } from './feedback';
 import { perfLogHandler } from './perflog';
 import { guard } from './guard';
+import { failed, json, route } from './http';
+import { bucket } from './limit';
 import { KEPT, Room, testing, type Conn, type Kept, type RoomOptions } from './room';
 import { seatAt, type Tables } from './seat';
 
@@ -222,10 +224,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     try {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (path === HEALTHZ_PATH) {
-        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         const games = [...rooms.values()].filter((room) => room.connected > 0 && room.phase !== 'lobby').length;
         const health: Health = { ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT, testing: testing(), build };
-        res.end(JSON.stringify(health));
+        json(res, 200, health);
       } else if (path === TABLES_PATH) {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
@@ -245,54 +246,28 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
       } else if (path === STATS_PATH || path.startsWith(`${STATS_PATH}/`)) {
-        if (!stats) return void res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
-        stats(req, res).catch((err: unknown) => {
-          console.error('stats', err); // (the database gone wrong, or closed under us: an answer, not a crash)
-          if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
-          res.end('null');
-        });
+        route(res, 'stats', stats ? () => stats(req, res) : null);
       } else if (path === USAGE_PATH || path.startsWith(`${USAGE_PATH}/`)) {
-        if (!usage) return void res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
-        usage(req, res).catch((err: unknown) => {
-          console.error('usage', err);
-          if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
-          res.end('null');
-        });
+        route(res, 'usage', usage ? () => usage(req, res) : null);
       } else if (path.startsWith(`${PICTURES_PATH}/`)) {
         if (!pictures) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         pictures.serve(path, req, res);
       } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === FOLLOWING_PATH || path.startsWith(`${FOLLOWING_PATH}/`)) {
-        if (!profile) return void res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
-        profile(req, res, path).catch((err: unknown) => {
-          console.error('profile', err);
-          if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
-          res.end('null');
-        });
+        route(res, 'profile', profile ? () => profile(req, res, path) : null);
       } else if (path === PERF_LOGS_PATH || path.startsWith(`${PERF_LOGS_PATH}/`)) {
-        if (!perfLogs) return void res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
-        perfLogs(req, res, path).catch((err: unknown) => {
-          console.error('perf-logs', err);
-          if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
-          res.end('null');
-        });
+        route(res, 'perf-logs', perfLogs ? () => perfLogs(req, res, path) : null);
       } else if (path === FEEDBACK_PATH) {
-        feedback.handle(req, res).catch(() => {
-          if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
-          res.end('{"ok":false}');
-        });
+        feedback.handle(req, res).catch(() => failed(res, { ok: false }));
       } else if (path.startsWith(`${AUTH_PATH}/`)) {
         // With no accounts set up there is nothing here: the client takes the 404 to mean nobody can sign in.
-        if (!accounts) return void res.writeHead(404, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
+        if (!accounts) return json(res, 404, null);
         // What is said here is a few hundred bytes. Better Auth would read a body of any size: one too big, or of no stated size, is not read at all.
         const stated = req.headers['content-length'];
         const body = req.method !== 'GET' && req.method !== 'HEAD';
         if (body && (stated === undefined ? req.headers['transfer-encoding'] !== undefined : !(Number(stated) <= MAX_AUTH_BODY_BYTES))) {
           return void res.writeHead(413, { 'content-type': 'application/json', connection: 'close' }).end('null');
         }
-        accounts.handle(req, res).catch(() => {
-          if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
-          res.end('null');
-        });
+        accounts.handle(req, res).catch(() => failed(res));
       } else {
         serveStatic(dist, path, req, res);
       }
@@ -336,9 +311,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   wss.on('connection', (ws: WebSocket, account: Account | null) => {
     alive.add(ws);
     if (account) signed.set(ws, account);
-    // Token bucket: a few seconds of burst, then `rate` messages per second.
-    let allowance = rate * RATE_BURST_SECONDS;
-    let refilled = Date.now();
+    // A few seconds of burst, then `rate` messages per second. One that floods is closed, and nothing more it says is heard.
+    const allowance = bucket(rate * RATE_BURST_SECONDS, rate);
+    let flooded = false;
 
     const send = (msg: ServerMsg): void => {
       if (ws.readyState !== WebSocket.OPEN) return;
@@ -360,10 +335,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     ws.on('error', () => {}); // e.g. an oversized frame; 'close' follows and does the cleanup
     ws.on('close', () => (signed.delete(ws), guard("a socket's close", seat.detach)));
     ws.on('message', (data, isBinary) => {
-      const now = Date.now();
-      allowance = Math.min(rate * RATE_BURST_SECONDS, allowance + ((now - refilled) / 1000) * rate) - 1;
-      refilled = now;
-      if (allowance < 0) return ws.close(CLOSE_FLOOD, 'Too many messages'); // the client reconnects and resumes its seat
+      if ((flooded ||= !allowance.take())) return ws.close(CLOSE_FLOOD, 'Too many messages'); // the client reconnects and resumes its seat
       alive.add(ws); // (anything it sends says it is there, as a pong does)
       guard('a message', () => {
         if (updating) return; // (the tables are kept as they stood: nothing said after that moves them)

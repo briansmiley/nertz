@@ -35,7 +35,7 @@ import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
 import { calm, lookOf, seenLook, usePrefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
-import { clamp } from '../shared/numbers';
+import { clamp, smoothstep } from '../shared/numbers';
 import { pastTops } from '../shared/tops';
 
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
@@ -734,7 +734,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       const after = f.ace ? REAL_AFTER.ace : REAL_AFTER.card;
       f.over = onFelt ? Math.min(f.over + dt, after + REAL_AFTER.fade) : Math.max(0, f.over - 3 * dt);
       const t = clamp((f.over - after) / REAL_AFTER.fade, 0, 1);
-      const linger = calm() ? 1 : t * t * (3 - 2 * t);
+      const linger = calm() ? 1 : smoothstep(t);
       const a = aloftAt(L, game, { seat: p.seat, ids: f.ids, home, at, linger });
       f.x += (a.x - (a.s * CARD_W) / 2 - f.x) * k;
       f.y += (a.y - (a.s * CARD_H) / 2 - f.y) * k;

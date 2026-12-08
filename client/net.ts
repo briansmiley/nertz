@@ -17,10 +17,11 @@ import { wire, type Line } from './line';
 import { local, type Carried } from './local';
 import { rebuild } from './rebuild';
 import { MOTION } from './layout';
-import { useSyncExternalStore } from 'react';
+import { signal, store } from './store';
 import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
+import { randomHex } from '../shared/ids';
 import { HEALTHZ_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
@@ -287,8 +288,7 @@ let session: { room: string | null; name: string; local: boolean; company?: read
 type Bot = Pick<Extract<ClientMsg, { t: 'addBot' }>, 'level' | 'name' | 'backs'>;
 /** `NetState.offline` as it is now: the session's way, and with none the settings'. */
 const offline = (): boolean => session?.local ?? getPrefs().offline;
-let state: NetState = { status: 'idle', down: null, room: null, error: null, offline: offline() };
-const listeners = new Set<() => void>();
+const state = store<NetState>({ status: 'idle', down: null, room: null, error: null, offline: offline() });
 let socket: Line | null = null;
 let sync: Sync = freshSync;
 /** The line the server was asked on for the table (`takeOffline`), until it is answered or that line is done with. */
@@ -311,8 +311,7 @@ let memoryToken: string | undefined;
 type Next = Partial<Pick<NetState, 'room' | 'error'>> & ({ status?: Exclude<Status, 'reconnecting'> } | { status: 'reconnecting'; down: Down });
 
 function set(next: Next = {}): void {
-  state = { ...state, ...next, ...(next.status && next.status !== 'reconnecting' && { down: null }), offline: offline() };
-  for (const l of listeners) l();
+  state.set({ ...state.get(), ...next, ...(next.status && next.status !== 'reconnecting' && { down: null }), offline: offline() });
 }
 
 /**
@@ -332,7 +331,7 @@ function show(next: Next = {}): void {
  * browser are two players, while a reload keeps its seat.
  */
 function token(): string {
-  const make = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const make = () => randomHex(16);
   try {
     let t = sessionStorage.getItem(TOKEN_KEY);
     if (!t) sessionStorage.setItem(TOKEN_KEY, (t = make()));
@@ -343,24 +342,16 @@ function token(): string {
 }
 
 /** Somebody sniped somebody (the server says so, to everyone): told to the table (client/Table.tsx). Returns the way to stop listening. */
-type SnipeMsg = Extract<ServerMsg, { t: 'snipe' }>;
-const snipeListeners = new Set<(msg: SnipeMsg) => void>();
-export const onSnipe = (fn: (msg: SnipeMsg) => void): (() => void) => {
-  snipeListeners.add(fn);
-  return () => void snipeListeners.delete(fn);
-};
+const snipes = signal<Extract<ServerMsg, { t: 'snipe' }>>();
+export const onSnipe = snipes.on;
 
 /** Chat and voice messages go to whoever asked for them (client/social.ts); this store only knows the game. */
-const socialListeners = new Set<(msg: SocialServerMsg) => void>();
-export const onSocial = (fn: (msg: SocialServerMsg) => void): void => void socialListeners.add(fn);
+const social = signal<SocialServerMsg>();
+export const onSocial = social.on;
 
 /** Reports of where another player's held card is go to the table (client/Table.tsx). Returns the way to stop listening. */
-type DragMsg = Extract<ServerMsg, { t: 'drag' }>;
-const dragListeners = new Set<(msg: DragMsg) => void>();
-export function onDrag(fn: (msg: DragMsg) => void): () => void {
-  dragListeners.add(fn);
-  return () => void dragListeners.delete(fn);
-}
+const drags = signal<Extract<ServerMsg, { t: 'drag' }>>();
+export const onDrag = drags.on;
 
 // A change of deck in the settings is passed on to the table.
 let toldDeck: string | null = null;
@@ -377,8 +368,8 @@ watchPrefs(tell);
 // At a table, Offline switched on (in another window: here it is `playOffline`) takes the table along if it can be
 // (`takeOffline`); otherwise it is what it is until it is left.
 watchPrefs(() => {
-  if (getPrefs().offline === state.offline) return;
-  if (state.room) return void (getPrefs().offline && takeOffline());
+  if (getPrefs().offline === state.get().offline) return;
+  if (state.get().room) return void (getPrefs().offline && takeOffline());
   if (session) return stop(null);
   set();
   peek(); // (back online: the server may have been put up anew meanwhile)
@@ -518,7 +509,7 @@ function peek(screen = false): void {
  * comes while it is gone: a round not yet live then (its cards being dealt, "1, 2, 3") is paused as soon as it is.
  */
 function rest(): void {
-  const room = state.room;
+  const room = state.get().room;
   if (!session?.local || typeof document === 'undefined' || document.visibilityState !== 'hidden') return;
   if (room?.game && isLive(room.game) && !room.paused) pause(true);
 }
@@ -528,10 +519,6 @@ if (typeof document !== 'undefined')
     if (document.visibilityState === 'visible') (probe(), peek());
     else rest();
   });
-
-const social = (msg: SocialServerMsg): void => {
-  for (const fn of socialListeners) fn(msg);
-};
 
 /** What each message from the server does, by its type: one that is in `ServerMsg` and not here does not compile. */
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
@@ -551,23 +538,19 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     show({ status: 'online', error: null });
     // Nertz has been called, and this window has it now: the table is told at once, for the round waits to hear it
     // (a card taken up before this went is in hand at the call; one after it, too late).
-    if (hearsCall(state.room)) send({ k: 'heard' });
+    if (hearsCall(state.get().room)) send({ k: 'heard' });
     rest();
     if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
   },
   welcome: (msg) => void (serving = msg.build),
   carried: (msg) => carry(msg.kept),
   error: (msg) => set({ error: msg.message }),
-  snipe: (msg) => {
-    for (const fn of snipeListeners) fn(msg);
-  },
-  drag: (msg) => {
-    for (const fn of dragListeners) fn(msg);
-  },
-  chat: social,
-  social,
-  signal: social,
-  outOfVoice: social,
+  snipe: snipes.tell,
+  drag: drags.tell,
+  chat: social.tell,
+  social: social.tell,
+  signal: social.tell,
+  outOfVoice: social.tell,
   pong: (msg) => {
     if (msg.at !== undefined) heardBack(msg.at);
   },
@@ -625,7 +608,7 @@ function dropped(update = false): void {
   sync = { ...sync, pending: [] };
   timed(null);
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
-  show({ status: 'reconnecting', down: { since: state.down?.since ?? Date.now(), why: update ? 'update' : (state.down?.why ?? 'lost') }, error: null });
+  show({ status: 'reconnecting', down: { since: state.get().down?.since ?? Date.now(), why: update ? 'update' : (state.get().down?.why ?? 'lost') }, error: null });
   clearTimeout(step);
   clearTimeout(retry);
   retry = setTimeout(() => connect(), Math.min(5000, 250 * 2 ** attempts++));
@@ -637,7 +620,7 @@ function dropped(update = false): void {
  * table the window was on its way to (the `watchPrefs` above).
  */
 export function playOffline(): void {
-  if (state.room) takeOffline();
+  if (state.get().room) takeOffline();
   else setPrefs({ offline: true });
 }
 
@@ -651,7 +634,7 @@ export const returnable = (room: RoomView | null, r: Reach = reach()): boolean =
  * has dealt.
  */
 export function playOnline(): void {
-  const room = state.room;
+  const room = state.get().room;
   if (!room) return setPrefs({ offline: false });
   if (!session || !returnable(room)) return;
   const company = room.players.flatMap((p) => (p.bot && hasSeat(p) ? [{ level: p.bot, name: p.name, backs: p.look.backs }] : []));
@@ -674,7 +657,7 @@ export const portable = (room: RoomView | null, r: Reach = reach()): boolean => 
 export function takeOffline(): void {
   const table = sync.server;
   if (!session || session.local || !table || !alone(table) || carrying) return;
-  if (state.status === 'online' && post({ t: 'carry' })) {
+  if (state.get().status === 'online' && post({ t: 'carry' })) {
     const line = (carrying = socket);
     setTimeout(() => carrying === line && unanswered(), PROBE_MS);
     return;
@@ -755,7 +738,7 @@ function open(room: string | null, name: string, status: 'connecting' | 'rejoini
   if (session) end();
   session = { room, name, local, ...(company && { company }) };
   attempts = 0;
-  if (!state.room) set({ status, error: null });
+  if (!state.get().room) set({ status, error: null });
   connect();
   watch = setInterval(check, PING_MS);
 }
@@ -773,7 +756,7 @@ export function leave(): void {
 }
 
 export function start(): void {
-  const setUp = testing(state.room) ? setUpInUrl() : undefined;
+  const setUp = testing(state.get().room) ? setUpInUrl() : undefined;
   post(setUp ? { t: 'start', deal: setUp } : { t: 'start' });
 }
 
@@ -816,7 +799,7 @@ export const setUnlisted = (on: boolean): void => void post({ t: 'unlisted', on 
  * and there is nothing to predict over).
  */
 export function playable(intent: Intent): boolean {
-  const room = state.room;
+  const room = state.get().room;
   if (!socket?.open || !sync.synced || !room?.game || room.phase !== 'playing') return false;
   return room.seat !== null && applyIntent(room.game, room.seat, intent).ok;
 }
@@ -827,7 +810,7 @@ export function playable(intent: Intent): boolean {
  * `playable`.
  */
 export function send(taken: Intent): boolean {
-  const intent = named(state.room, taken);
+  const intent = named(state.get().room, taken);
   if (!playable(intent)) return false;
   sync = onSend(sync, intent);
   post({ t: 'intent', seq: sync.seq, intent });
@@ -835,15 +818,12 @@ export function send(taken: Intent): boolean {
   return true;
 }
 
-export const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
+export const subscribe = state.subscribe;
 
 /** The store as it is right now (what `useNet` renders). */
-export const current = (): NetState => state;
+export const current = state.get;
 
-export const useNet = (): NetState => useSyncExternalStore(subscribe, current);
+export const useNet = state.use;
 /**
  * What this window can reach, which is what there is to show for it. The two things offline is the lack of:
  * `others`: anyone else can come to its table (so the table has a code and a link, can be come to by one, is listed or
@@ -858,7 +838,7 @@ export interface Reach {
 const ONLINE: Reach = { others: true, server: true };
 const OFFLINE: Reach = { others: false, server: false };
 export const reachOf = (net: Pick<NetState, 'offline'>): Reach => (net.offline ? OFFLINE : ONLINE);
-export const reach = (): Reach => reachOf(state);
+export const reach = (): Reach => reachOf(state.get());
 export const useReach = (): Reach => reachOf(useNet());
 
 // ---------------------------------------------------------------- the network
@@ -871,21 +851,11 @@ export const useReach = (): Reach => reachOf(useNet());
  * what it is offered is Play offline, which is always open.
  */
 const network = (): boolean => typeof navigator === 'undefined' || navigator.onLine !== false;
-let linked = network();
-const linkListeners = new Set<() => void>();
-function relink(): void {
-  const now = network();
-  if (now === linked) return;
-  linked = now;
-  for (const l of linkListeners) l();
-}
+const linked = store(network());
+const relink = (): void => linked.set(network());
 if (typeof window !== 'undefined') window.addEventListener('offline', relink); // (and `online`, with what else it does: above)
-export const connected = (): boolean => linked;
-export const useConnected = (): boolean =>
-  useSyncExternalStore(
-    (l) => (linkListeners.add(l), () => linkListeners.delete(l)),
-    connected,
-  );
+export const connected = linked.get;
+export const useConnected = linked.use;
 
 // ---------------------------------------------------------------- round trip
 
@@ -894,14 +864,8 @@ export const useConnected = (): boolean =>
  * carries this window's clock as it went (`at`), and the pong hands it back: a pong times its own ping, whichever that
  * was. Pings go every `PING_MS` while the time is shown (`Prefs.ping`), and otherwise only to a quiet line.
  */
-let rtt: number | null = null;
-const rttListeners = new Set<() => void>();
-
-function timed(next: number | null): void {
-  if (next === rtt) return;
-  rtt = next;
-  for (const l of rttListeners) l();
-}
+const rtt = store<number | null>(null);
+const timed = rtt.set;
 
 function ping(): void {
   post({ t: 'ping', at: performance.now() });
@@ -921,10 +885,6 @@ watchPrefs(() => {
   pingShown = now;
 });
 
-const watchRtt = (l: () => void) => {
-  rttListeners.add(l);
-  return () => void rttListeners.delete(l);
-};
 /** The round trip as it is right now (what `useRtt` renders). */
-export const rttNow = (): number | null => rtt;
-export const useRtt = (): number | null => useSyncExternalStore(watchRtt, rttNow);
+export const rttNow = rtt.get;
+export const useRtt = rtt.use;

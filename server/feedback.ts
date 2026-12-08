@@ -24,7 +24,8 @@ import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
 import type { Account } from '../shared/types';
-import { TOO_BIG } from './profile';
+import { clientIp, json, readUpTo, TOO_BIG } from './http';
+import { windowed } from './limit';
 import { GIVE_UP_MS, newReportId, type Progress, type Reports } from './reports';
 
 /**
@@ -99,25 +100,6 @@ const attempt = <T>(id: string, what: string, does: () => T): T | undefined => {
     return undefined;
   }
 };
-
-/**
- * What a request carries, read as far as `max` bytes: past that, `TOO_BIG`, the rest let go as it comes and not kept.
- * (A body may come with no size said: over HTTP/2, or chunked, as Fly's proxy passes such a one on. Read to its end, not
- * cut off, so that the sender hears the answer.)
- */
-const readUpTo = (req: IncomingMessage, max: number): Promise<Buffer | typeof TOO_BIG> =>
-  new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= max) chunks.push(chunk);
-      else chunks.length = 0;
-    });
-    req.once('end', () => resolve(size > max ? TOO_BIG : Buffer.concat(chunks)));
-    req.once('error', reject);
-    req.once('close', () => reject(new Error('the sender went away')));
-  });
 
 /** What a promise's failure is made into: null, with why in the log. */
 const logged =
@@ -233,7 +215,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   const post: typeof fetch = (input, init) => outward(input, { ...init, signal: AbortSignal.timeout(PATIENCE_MS) });
   const anthropicKey = options.anthropic ?? process.env.ANTHROPIC_API_KEY;
   const claude = anthropicKey ? new Anthropic({ apiKey: anthropicKey, fetch: outward, timeout: PATIENCE_MS, maxRetries: 0 }) : null;
-  const recent = new Map<string, number[]>();
+  const recent = windowed<string>(RATE_MAX, RATE_WINDOW_MS);
   const env = process.env;
   const linear =
     options.linear ??
@@ -417,12 +399,9 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     return (!linear || !!issue) && (!webhook || !!posted);
   };
 
-  /** Reports whose passing on started in the last hour, as they did. */
-  const passings: number[] = [];
-  const spent = (now = Date.now()): boolean => {
-    while (passings.length && now - passings[0]! >= HOUR_MS) passings.shift();
-    return passings.length >= (options.perHour ?? PASS_ON_PER_HOUR);
-  };
+  /** Reports whose passing on started in the last hour, from everyone. */
+  const passings = windowed<'all'>(options.perHour ?? PASS_ON_PER_HOUR, HOUR_MS);
+  const spent = (): boolean => passings.full('all');
   let passing = false;
   let stopped = false;
   /**
@@ -443,7 +422,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
         if (waiting && !stopped) {
           // Counted against the hour as its first try starts (nothing of it done yet), whether or not it gets anywhere: tries again are free.
           const { heading, issue, post } = waiting.progress;
-          if (!heading && !issue && !post) passings.push(Date.now());
+          if (!heading && !issue && !post) passings.count('all');
           if (await deliver(id, waiting.report, waiting.account, waiting.progress, (step) => reports.note(id, step))) {
             if (!stopped) attempt(id, 'noting it passed on', () => reports.passedOn(id));
           }
@@ -464,10 +443,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   /** Reports being read just now. */
   let reading = 0;
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const answer = (status: number, message?: string, close = false): void => {
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(close ? { connection: 'close' } : {}) });
-      res.end(JSON.stringify(message ? { ok: false, message } : { ok: true }));
-    };
+    const answer = (status: number, message?: string, close = false): void => json(res, status, message ? { ok: false, message } : { ok: true }, close ? { connection: 'close' } : {});
     /** Refused unread: answered once what was sent has come and been let go (answered while a browser is still sending, it would see the connection cut, not the answer), and the connection closed. */
     const refuse = (status: number, message: string): void => void req.once('end', () => answer(status, message, true)).resume();
     if (req.method !== 'POST') return refuse(405, 'Method not allowed');
@@ -477,14 +453,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     // (One with no size said is read, and refused once it has said too much: `readUpTo`.)
     if (Number(req.headers['content-length']) > MAX_BODY_BYTES) return refuse(413, TOO_LARGE);
 
-    const from = addressKey(String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress ?? ''));
+    const from = addressKey(clientIp(req));
     const now = Date.now();
-    const times = (recent.get(from) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-    if (times.length >= RATE_MAX) return refuse(429, 'That is a lot of reports. Try again in a minute.');
+    if (recent.full(from, now)) return refuse(429, 'That is a lot of reports. Try again in a minute.');
     // (Put off before it counts toward the sender's rate: it was not taken.)
     if (reading >= MAX_READING) return refuse(503, 'Too many reports at once. Try again in a moment.');
-    recent.set(from, [...times, now]);
-    if (recent.size > 5000) for (const [k, v] of recent) if (v.every((t) => now - t >= RATE_WINDOW_MS)) recent.delete(k);
+    recent.count(from, now);
 
     // Kept first, then the sender is answered: received is all they hear. Naming it and passing it on are this server's
     // business after that, and a failure is logged. (One that could not be kept is still passed on, if there is anywhere.)
@@ -508,7 +482,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (!webhook && !linear) return answer(500, 'That report could not be kept. Try again in a moment.');
     // (Not kept, so passed on from here, now or never: counted against the hour as it starts.)
     if (spent()) return answer(503, 'Too many reports just now. Try again later.');
-    passings.push(now);
+    passings.count('all', now);
     answer(200);
     void deliver(id, report, account, { heading: null, issue: null, post: null }, () => {})
       .then((passed) => {

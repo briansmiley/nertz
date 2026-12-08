@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { PERF_LOGS_PATH } from '../shared/paths';
 import { PERF_LOG_MAX_BYTES, type PerfLog } from '../shared/perf';
-import { readBytes, TOO_BIG } from './profile';
+import { clientIp, json, readJson, TOO_BIG } from './http';
+import { windowed } from './limit';
 
 /** This many are kept: a new one beyond it puts out the oldest (at most about 90 MB). */
 const KEPT = 30;
@@ -37,13 +38,10 @@ export function isPerfLog(v: unknown): v is PerfLog {
   );
 }
 
-const json = (res: ServerResponse, status: number, body: unknown): void =>
-  void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
-
 /** The handler for `/perf-logs` and below, keeping logs in `dir` (made if it is not there). */
 export function perfLogHandler(dir: string, image: string | null): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<void> {
   mkdirSync(dir, { recursive: true });
-  const sent = new Map<string, number[]>();
+  const sent = windowed<string>(RATE_MAX, RATE_WINDOW_MS);
   const ids = (): string[] =>
     readdirSync(dir)
       .filter((f) => f.endsWith('.json') && ID.test(f.slice(0, -5)))
@@ -53,21 +51,13 @@ export function perfLogHandler(dir: string, image: string | null): (req: Incomin
 
   return async (req, res, path) => {
     if (path === PERF_LOGS_PATH && req.method === 'POST') {
-      const from = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress ?? '');
+      const from = clientIp(req);
       const now = Date.now();
-      const recent = (sent.get(from) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-      if (recent.length >= RATE_MAX) return json(res, 429, { ok: false });
-      const bytes = await readBytes(req, PERF_LOG_MAX_BYTES);
-      if (bytes === TOO_BIG) return json(res, 413, { ok: false });
-      let log: unknown;
-      try {
-        log = JSON.parse(bytes.toString('utf8'));
-      } catch {
-        return json(res, 400, { ok: false });
-      }
+      if (sent.full(from, now)) return json(res, 429, { ok: false });
+      const log = await readJson(req, PERF_LOG_MAX_BYTES);
+      if (log === TOO_BIG) return json(res, 413, { ok: false });
       if (!isPerfLog(log)) return json(res, 400, { ok: false });
-      sent.set(from, [...recent, now]);
-      if (sent.size > 5000) for (const [k, v] of sent) if (v.every((t) => now - t >= RATE_WINDOW_MS)) sent.delete(k);
+      sent.count(from, now); // (only a log that is one counts toward the sender's rate)
       const id = `${now}-${randomBytes(4).toString('hex')}`;
       writeFileSync(join(dir, `${id}.json`), JSON.stringify({ ...log, received: now, image }));
       // What the list shows, beside it, so listing them never reads every log through.

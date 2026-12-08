@@ -4,10 +4,10 @@
 // lobby of an offline table, for one like it on the server). Each has one rule here for whether it is open to you now; the menu
 // (Menu.tsx), the pause key, the card over a paused table and the "End round" button at the table all ask it here. One that
 // cannot be undone is asked first (`press`), wherever it was pressed: the menu or the score sheet.
-import { useSyncExternalStore } from 'react';
 import { dragsOn, endVote, hasOpened, inRound, isLive, plays, seatedPeople } from '../shared/engine';
 import type { RoomView } from '../shared/types';
 import { send } from './clearFirst';
+import { store } from './store';
 import { connected, leave, pause, playOffline, playOnline, portable, reach, redeal, resetTable, returnable, sit, type Reach } from './net';
 
 const meOf = (room: RoomView) => room.players.find((p) => p.id === room.me);
@@ -163,34 +163,25 @@ export function perform(id: ActionId, room: RoomView | null): void {
 }
 
 /** The action waiting on its question (`press`), if one is. */
-let asked: ActionId | null = null;
-const askers = new Set<() => void>();
-function ask(id: ActionId | null): void {
-  if (id === asked) return;
-  asked = id;
-  for (const l of askers) l();
-}
+const asked = store<ActionId | null>(null);
 
 /** Pressed: done at once, or asked first if it cannot be undone. Not open to you now (coming, or not there): nothing. */
 export function press(id: ActionId, room: RoomView | null): void {
   const a = openAction(room, id);
   if (!a) return;
-  if (a.sure) ask(id);
+  if (a.sure) asked.set(id);
   else perform(id, room);
 }
 
 /** The answer to the question: yes does it (if it is still open to you), either way the question goes. */
 export function answer(yes: boolean, room: RoomView): void {
-  const id = asked;
-  ask(null);
+  const id = asked.get();
+  asked.set(null);
   if (yes && id && openAction(room, id)) perform(id, room);
 }
 
 /** The action being asked about, while it is still open to you (once the table has moved on from it, the question goes too). */
 export function useAsked(room: RoomView): TableAction | null {
-  const id = useSyncExternalStore(
-    (l) => (askers.add(l), () => askers.delete(l)),
-    () => asked,
-  );
+  const id = asked.use();
   return (id && openAction(room, id)) || null;
 }

@@ -10,8 +10,8 @@ import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol'
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
 import { backArt, backColour, CARD_H, CARD_W } from './cards/Face';
-import { drawnMini, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
-import { clamp } from '../shared/numbers';
+import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { clamp, signed } from '../shared/numbers';
 
 /** How long each step of the end-of-round sequence takes (ms). */
 export const TIMING = { flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
@@ -175,7 +175,6 @@ export function stampAt(p: SortedPile, k: number, others: readonly SortedPile[])
   const above = others.filter((o) => o.seat !== p.seat).flatMap(blockParts).filter((r) => r.x < x + w && x < r.x + r.w && r.y < top);
   return { x, y: Math.max(EDGE / 2, top - h / 2, ...above.map((r) => r.y + r.h + 1)), w, h };
 }
-const grow = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m });
 
 /**
  * What a sorted pile covers once it is drawn, however many cards it gets: more than its own rectangle, up and to the
@@ -893,8 +892,6 @@ export function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<numb
   for (const i of plot.onTop) stamp(cards[i]!);
   return { shown, drew: plot.clear.length + plot.onTop.length > 0 };
 }
-
-const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 interface Props {
   /** The round's end as planned (`planFinale`). */
