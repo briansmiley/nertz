@@ -2,7 +2,7 @@
 //
 // It keeps a copy of the whole built app (`FILES`: the page, its scripts and styles, the cards, the sounds, the icons),
 // taken when it is installed, and of the fonts the page asks Google for. The build writes `BUILD` and `FILES` in
-// (vite.config.ts); this file is not run from the dev server.
+// (vite.config.ts), each file by an address with its issue in it; this file is not run from the dev server.
 //
 // - The page itself is the network's, always, so a window online has the newest however slow its line: the copy kept
 //   here only when the network gives no answer at all, or the server none of its own (a 5xx: it is down, or a proxy
@@ -10,9 +10,11 @@
 // - A file of the app is the copy kept here (those of one build never change), else the network's.
 // - Anything else of the server's (who is signed in, records, pictures, the tables, feedback, the game's socket) is
 //   never touched: it is the network's to answer or not.
-// A new build is a new worker with a cache of its own, which takes over at once and drops the old one's.
+// A new build is a new worker with a cache of its own, which takes over at once and drops the old one's. Into it go the
+// old one's copies of the files at the same address (the same contents), and only the rest from the network.
 const BUILD = '__BUILD__';
 const FILES = __FILES__;
+const PATHS = FILES.map((f) => f.split('?')[0]);
 const CACHE = `nertz-${BUILD}`;
 const FONTS = 'nertz-fonts';
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -33,9 +35,11 @@ self.addEventListener('install', (e) =>
   e.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      // (Past the browser's own cache, but for what Vite names by its contents: a card back keeps its name when it is drawn anew.)
-      await cache.addAll(FILES.map((f) => new Request(f, { cache: f.startsWith('/assets/') ? 'default' : 'reload' })));
-      await keepFonts(await cache.match('/')).catch(() => {});
+      await Promise.all(FILES.map(async (f) => {
+        const had = await caches.match(f);
+        await (had ? cache.put(f, had) : cache.add(f));
+      }));
+      await keepFonts(await kept('/')).catch(() => {});
       await self.skipWaiting();
     })(),
   ),
@@ -82,5 +86,5 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   // The app's own pages: home (with or without a table's code), someone's page and the decks page. Not a file, nor anything the server answers itself (signing in comes back through `/api/auth`).
   if (request.mode === 'navigate' && (url.pathname === '/' || /^\/decks\/?$/i.test(url.pathname) || url.pathname.startsWith('/u/'))) return e.respondWith(page(request));
-  if (url.pathname !== '/' && FILES.includes(url.pathname)) return e.respondWith(kept(url.pathname).then((had) => had ?? fetch(request)));
+  if (url.pathname !== '/' && PATHS.includes(url.pathname)) return e.respondWith(kept(url.pathname).then((had) => had ?? fetch(request)));
 });

@@ -165,15 +165,20 @@ function left(run: Animation): number {
 
 /** Every back's pictures, decoded ahead and kept (so they stay decoded): a kind dealt out has them ready, rather than two dozen being decoded in the frames its cards fly in. */
 const decoded = new Map<string, HTMLImageElement>();
-function decodeAhead(srcs: string[]) {
-  for (const src of srcs) {
-    if (decoded.has(src)) continue;
+/** Backs' pictures (each as it is dealt out, and its small rendition), decoded ahead: done when they are. */
+function decodeAhead(backs: readonly Back[], bare: boolean): Promise<unknown> {
+  const decoding: Promise<void>[] = [];
+  for (const src of backs.flatMap((b) => [backArt(b, bare)?.src, backArt(b, bare, true)?.src])) {
+    if (!src || decoded.has(src)) continue;
     const img = new Image();
     img.src = src;
     decoded.set(src, img);
-    img.decode().catch(() => {});
+    decoding.push(img.decode().catch(() => {}));
   }
+  return Promise.all(decoding);
 }
+/** `go` when the page is next idle (where it can say: else a moment on). */
+const whenIdle = (go: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(go) : setTimeout(go, 50));
 
 /** Where a card of a pile's fan lay as the pile was picked up: its middle (from the pile's corner), its width and turn, and how far it had faded. */
 type Fanned = { back: Back; x: number; y: number; width: number; turn: number; opacity: number };
@@ -319,10 +324,18 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     if (fold) run.finished.then(() => setFold(null), () => {});
     return () => run.cancel();
   }, [shown?.name, fold]);
-  // (Every back's pictures decoded ahead, once the shelf itself is drawn.)
+  // (The pictures of the kind dealt out decoded ahead at once; the other kinds', a back at a time, whenever the page is idle.)
   useEffect(() => {
-    const t = setTimeout(() => decodeAhead(groups.flatMap((g) => g.backs.flatMap((b) => [backArt(b, bare)?.src, backArt(b, bare, true)?.src])).filter((src): src is string => !!src)), 300);
-    return () => clearTimeout(t);
+    void decodeAhead(shown?.backs ?? [], bare);
+    const rest = groups.filter((g) => g !== shown).flatMap((g) => g.backs);
+    let off = false;
+    const next = () =>
+      whenIdle(() => {
+        const back = rest.shift();
+        if (!off && back) void decodeAhead([back], bare).then(next);
+      });
+    next();
+    return () => void (off = true);
   }, [bare]);
   return (
     <>

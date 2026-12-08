@@ -1,36 +1,66 @@
-// The service worker (public/sw.js), run here with a network and a cache of the test's own: which answer a window gets
-// for the page, for a file of the build, and for what is the server's alone.
+// The service worker (public/sw.js), run here with a network and caches of the test's own: what a new build's worker
+// takes from the network as it is installed, and which answer a window gets for the page, for a file of the build, and
+// for what is the server's alone.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const FILES = ['/', '/assets/index-Old1.js', '/cards/backs/plain.png'];
+const ORIGIN = 'https://nertz.example';
+const FILES = ['/?v=page1', '/assets/index-Old1.js', '/cards/backs/plain.png?v=plain1'];
 type Answer = { status: number; body: string; type?: string };
 const answer = (body: string, status = 200): Answer => ({ status, body });
+/** An address as the caches here keep it: its path and query. */
+const address = (url: string): string => {
+  const u = new URL(url, ORIGIN);
+  return u.pathname + u.search;
+};
 
-/** The worker, installed: `network` answers what it fetches (or throws: no network), and `cache` is what it keeps. */
-function worker(network: (url: string) => Answer | Promise<Answer>) {
-  const cache = new Map<string, Answer>(FILES.map((f) => [f, answer(`kept ${f}`)]));
+/**
+ * The worker of build `test`, keeping `files`: `network` answers what it fetches (or throws: no network), and `had` is
+ * what is in the caches as it starts, each address kept as `kept <address>` (to begin with, its own, installed).
+ */
+function worker(network: (url: string) => Answer | Promise<Answer>, files = FILES, had: Record<string, string[]> = { 'nertz-test': files }) {
+  const stores = new Map(Object.entries(had).map(([name, kept]) => [name, new Map(kept.map((f) => [f, answer(`kept ${f}`)]))]));
+  const store = (name: string) => stores.get(name) ?? stores.set(name, new Map()).get(name)!;
   const handlers: Record<string, (e: never) => void> = {};
-  const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8').replace("'__BUILD__'", "'test'").replace('__FILES__', JSON.stringify(FILES));
-  const self = { location: { origin: 'https://nertz.example' }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
-  const caches = {
-    open: async () => ({ match: async (path: string) => cache.get(new URL(path, self.location.origin).pathname) }),
-    keys: async () => [],
-    delete: async () => true,
-  };
+  const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8').replace("'__BUILD__'", "'test'").replace('__FILES__', JSON.stringify(files));
+  const self = { location: { origin: ORIGIN }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
   const asked: string[] = [];
   const fetch = async (request: { url: string }): Promise<Answer> => {
-    asked.push(new URL(request.url).pathname);
+    asked.push(address(request.url));
     return network(request.url);
   };
+  const caches = {
+    open: async (name: string) => {
+      const kept = store(name);
+      return {
+        match: async (url: string, { ignoreSearch = false } = {}) => (ignoreSearch ? [...kept].find(([f]) => f.split('?')[0] === address(url).split('?')[0])?.[1] : kept.get(address(url))),
+        put: async (url: string, a: Answer) => void kept.set(address(url), a),
+        add: async (url: string) => {
+          const got = await fetch({ url: new URL(url, ORIGIN).href });
+          if (got.status !== 200) throw new TypeError('Cache.add: not ok');
+          kept.set(address(url), got);
+        },
+      };
+    },
+    match: async (url: string) => [...stores.values()].map((kept) => kept.get(address(url))).find(Boolean),
+    keys: async () => [...stores.keys()],
+    delete: async (name: string) => stores.delete(name),
+  };
   new Function('self', 'caches', 'fetch', 'Response', source)(self, caches, fetch, { error: () => answer('', 0) });
+  const run = async (type: 'install' | 'activate') => {
+    let done: Promise<unknown> = Promise.resolve();
+    handlers[type]!({ waitUntil: (p: Promise<unknown>) => void (done = p) } as never);
+    await done;
+  };
   /** What a window gets for `path`: the worker's answer, or `undefined` where it leaves the request to the network. */
   const get = async (path: string, mode = 'cors', method = 'GET'): Promise<Answer | undefined> => {
     let answered: Promise<Answer> | undefined;
-    handlers.fetch!({ request: { url: new URL(path, self.location.origin).href, mode, method }, respondWith: (a: Promise<Answer>) => void (answered = Promise.resolve(a)) } as never);
+    handlers.fetch!({ request: { url: new URL(path, ORIGIN).href, mode, method }, respondWith: (a: Promise<Answer>) => void (answered = Promise.resolve(a)) } as never);
     return answered;
   };
-  return { get, asked };
+  /** What each cache holds: every address, and what it holds there. */
+  const held = () => Object.fromEntries([...stores].map(([name, kept]) => [name, Object.fromEntries([...kept].map(([f, a]) => [f, a.body]))]));
+  return { get, asked, run, held };
 }
 const down = (): never => {
   throw new TypeError('Failed to fetch');
@@ -49,12 +79,12 @@ describe('the page', () => {
 
   it('is the copy kept here with no network at all, at home, at a table named in the address, on someone\'s page, or on the decks page', async () => {
     const w = worker(down);
-    for (const path of ['/', '/?room=ABCD', '/u/0123456789abcdef', '/decks', '/Decks/']) expect(await w.get(path, 'navigate')).toEqual(answer('kept /'));
+    for (const path of ['/', '/?room=ABCD', '/u/0123456789abcdef', '/decks', '/Decks/']) expect(await w.get(path, 'navigate')).toEqual(answer('kept /?v=page1'));
   });
 
   it('is the copy kept here when the server has no answer of its own (a proxy with nothing behind it); what the server does say is what the window gets', async () => {
-    expect(await worker(() => answer('Bad gateway', 502)).get('/', 'navigate')).toEqual(answer('kept /'));
-    expect(await worker(() => answer('Unavailable', 503)).get('/', 'navigate')).toEqual(answer('kept /'));
+    expect(await worker(() => answer('Bad gateway', 502)).get('/', 'navigate')).toEqual(answer('kept /?v=page1'));
+    expect(await worker(() => answer('Unavailable', 503)).get('/', 'navigate')).toEqual(answer('kept /?v=page1'));
     expect(await worker(() => answer('Not found', 404)).get('/', 'navigate')).toEqual(answer('Not found', 404));
   });
 });
@@ -63,7 +93,7 @@ describe('everything else', () => {
   it("a file of the build is the copy kept here, never asked of the network; one not of this build is the network's", async () => {
     const w = worker(() => answer('from the network'));
     expect(await w.get('/assets/index-Old1.js')).toEqual(answer('kept /assets/index-Old1.js'));
-    expect(await w.get('/cards/backs/plain.png?v=3')).toEqual(answer('kept /cards/backs/plain.png'));
+    expect(await w.get('/cards/backs/plain.png?v=3')).toEqual(answer('kept /cards/backs/plain.png?v=plain1'));
     expect(w.asked).toEqual([]);
     expect(await w.get('/assets/index-New2.js')).toBeUndefined();
   });
@@ -74,5 +104,37 @@ describe('everything else', () => {
     expect(await w.get('/', 'cors')).toBeUndefined(); // (client/net.ts `renew`: the network's page, or none)
     expect(await w.get('/api/auth/callback/google', 'navigate')).toBeUndefined();
     expect(await w.get('/feedback', 'cors', 'POST')).toBeUndefined();
+  });
+});
+
+describe('a new build', () => {
+  const old = ['/?v=page1', '/assets/index-Old1.js', '/cards/backs/plain.png?v=plain1', '/cards/backs/fox.png?v=fox1'];
+  const files = ['/?v=page2', '/assets/index-New2.js', '/cards/backs/plain.png?v=plain1', '/cards/backs/fox.png?v=fox2'];
+
+  it("is installed with the last build's copy of every file that has not changed, and fetches only those that have", async () => {
+    const w = worker(() => answer('from the network'), files, { 'nertz-old': old, 'nertz-fonts': ['https://fonts.gstatic.com/a.woff2'] });
+    await w.run('install');
+    expect(w.asked.sort()).toEqual(['/?v=page2', '/assets/index-New2.js', '/cards/backs/fox.png?v=fox2']);
+    expect(w.held()['nertz-test']).toEqual({
+      '/?v=page2': 'from the network',
+      '/assets/index-New2.js': 'from the network',
+      '/cards/backs/plain.png?v=plain1': 'kept /cards/backs/plain.png?v=plain1',
+      '/cards/backs/fox.png?v=fox2': 'from the network',
+    });
+    expect(await w.get('/cards/backs/plain.png?v=plain1')).toEqual(answer('kept /cards/backs/plain.png?v=plain1'));
+
+    await w.run('activate');
+    expect(Object.keys(w.held()).sort()).toEqual(['nertz-fonts', 'nertz-test']); // (the last build's dropped; the fonts kept)
+  });
+
+  it('with nothing kept from before, fetches every file', async () => {
+    const w = worker(() => answer('from the network'), files, {});
+    await w.run('install');
+    expect(w.asked.sort()).toEqual([...files].sort());
+  });
+
+  it('is not installed while a file it has to fetch cannot be had: the last build stays', async () => {
+    const w = worker((url) => (url.includes('fox') ? answer('Not found', 404) : answer('from the network')), files, { 'nertz-old': old });
+    await expect(w.run('install')).rejects.toThrow();
   });
 });

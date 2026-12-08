@@ -26,10 +26,10 @@ export const backColour = (seat: number): string => BACKS[((seat % BACKS.length)
 export const nameColour = (seat: number): string => atLeastLight(backColour(seat), 0.5);
 
 /**
- * Which issue of the picture files this is: put after their addresses, so that a browser that has an older picture
- * of the same name fetches the new one. Count it up whenever a file in public/cards/backs is changed.
+ * Each picture file's issue (a hash of it, from vite.config.ts): put after its address, so that a browser that has an
+ * older picture of the same name fetches the new one.
  */
-const ART = 2;
+declare const __BACK_ISSUES__: Record<string, string>;
 /**
  * The picture a back is made of (none for the plain one, nor for a back by lot not drawn yet: null), printed in the
  * player's colour: how many times larger than the card it is shown (`zoom`: more than 1 on a small card), and whether
@@ -39,7 +39,7 @@ export function backArt(back: Back | null, bare: boolean, small = false): { src:
   if (back === null || back === 'plain') return null;
   const art = BACK_ART[back];
   if (art.k === 'drawn') return { src: drawnBack(back, art, small, bare), zoom: 1, edge: false };
-  return { src: `/cards/backs/${back}.png?v=${ART}`, zoom: small ? art.small : 1, edge: !bare };
+  return { src: `/cards/backs/${back}.png?v=${__BACK_ISSUES__[back]}`, zoom: small ? art.small : 1, edge: !bare };
 }
 
 /** What to put on a card's back element: its class and style, for the seat whose card it is and the back they chose (null: by lot, not drawn yet). */
