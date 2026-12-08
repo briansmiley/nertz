@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE_OVER, CLOSE_UPDATE } from '../shared/protocol';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
-import type { GameState, RoomView } from '../shared/types';
+import type { GameState, Health, RoomView } from '../shared/types';
 
 /** Just enough of a browser WebSocket: the test plays the server. */
 class FakeSocket {
@@ -55,12 +55,19 @@ async function reload(): Promise<typeof import('./net')> {
 const sockets = () => FakeSocket.all.length;
 const last = () => FakeSocket.all.at(-1)!;
 const address = () => page.search;
+/** What the page has asked the server at no table (`peek`: its `/healthz`), each for the test to answer. */
+let asked: { url: string; answer(health: Partial<Health>): Promise<void> }[];
+const settled = async (): Promise<void> => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
 
 beforeEach(() => {
   storage = new Map();
   page = { origin: 'http://localhost:5173', search: '', reload: vi.fn() };
   FakeSocket.all = [];
+  asked = [];
   vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('fetch', (url: string) => new Promise((ok) => asked.push({ url, answer: (health) => (ok({ json: async () => health }), settled()) })));
   vi.stubGlobal('location', page);
   vi.stubGlobal('history', { replaceState: (_s: unknown, _t: string, url: string) => void (page.search = new URL(url, page.origin).search) });
   vi.stubGlobal('sessionStorage', {
@@ -74,14 +81,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The start of the server a page was served by (see 'a page put up anew'). */
-const BOOT = 'registry.fly.io/nertz:deployment-old';
-
 /** A window that opened a table and was taken in: the server's first snapshot has come. */
 async function seated(): Promise<typeof import('./net')> {
-  const before = sockets();
   const net = await reload();
-  if (sockets() > before) FakeSocket.all.pop()!.deliver({ t: 'welcome', boot: BOOT }); // (a page at home listens once for the server's boot)
   net.create('Ada');
   last().open();
   expect(last().sent[0]).toMatchObject({ t: 'create', name: 'Ada' });
@@ -118,7 +120,7 @@ describe('the connection', () => {
     net.onSocial((m) => heard.push(m.t));
     const before = net.current();
     const msgs = [
-      { t: 'snipe', by: 1, of: 0, slot: 2 },
+      { t: 'snipe', by: 1, of: 0 },
       { t: 'drag', seat: 1, id: 'S1', w: 0.5, h: [1, 1], p: [0.1, 0.2] },
       { t: 'chat', lines: [], history: true },
       { t: 'social', inVoice: [], text: true, voice: true },
@@ -250,17 +252,17 @@ describe('the connection', () => {
   });
 
   it('a page loaded with a screen in the address (`?screen=`) opens a new table into it where testing is on, and asks it once: not again on a reload', async () => {
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, addEventListener: () => {} });
+    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
     const testingAt = (code: string) => ({ ...at(code), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code, testing: true }) });
     const screens = () => last().sent.filter((m) => m.t === 'screen');
     page.search = '?screen=nertz&seated=5&busy';
     await reload();
-    last().deliver({ t: 'welcome', boot: BOOT });
-    expect(sockets()).toBe(1); // testing off: it stays at home
+    await asked.at(-1)!.answer({ build: null, testing: false });
+    expect(sockets()).toBe(0); // testing off: it stays at home
 
     await reload();
-    last().deliver({ t: 'welcome', boot: BOOT, testing: true });
-    expect(sockets()).toBe(3);
+    await asked.at(-1)!.answer({ build: null, testing: true });
+    expect(sockets()).toBe(1);
     last().open();
     expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
     last().deliver(testingAt('ABCD'));
@@ -511,12 +513,13 @@ describe('a window that plays offline', () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
   };
 
-  it('a page loaded with the settings saying offline asks the server nothing, not even its boot', async () => {
+  it('a page loaded with the settings saying offline asks the server nothing, not even its build', async () => {
     vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ offline: true }), setItem: () => {} });
     const net = await reload();
     expect(net.current().offline).toBe(true);
     expect(sockets()).toBe(0);
+    expect(asked).toEqual([]);
   });
 
   it('is offline as its settings say while it is at no table', async () => {
@@ -692,14 +695,15 @@ describe('a window that plays offline', () => {
     net.create('Ada');
     await vi.advanceTimersByTimeAsync(0);
     const code = net.current().room!.code;
-    const before = sockets(); // (the page asked the server's boot as it loaded, before the settings said offline)
+    const before = asked.length; // (the page asked the server's build as it loaded, before the settings said offline)
     vi.setSystemTime(Date.now() + 60 * 60_000); // (frozen: the clock went on, and no timer ran)
     await vi.advanceTimersByTimeAsync(60_000);
     listeners.get('online')!();
     listeners.get('visibilitychange')!();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(net.current()).toMatchObject({ status: 'online', error: null, room: { code } });
-    expect(sockets()).toBe(before);
+    expect(sockets()).toBe(0);
+    expect(asked.length).toBe(before);
     net.leave();
   });
 
@@ -929,9 +933,7 @@ describe('a table taken offline', () => {
   };
   /** A window at a table of the server's where nobody else is but bots. */
   async function alone(extra: Partial<RoomView> = {}) {
-    const before = sockets();
     const net = await reload();
-    if (sockets() > before) FakeSocket.all.pop()!.deliver({ t: 'welcome', boot: BOOT });
     const prefs = await import('./prefs');
     net.create('Ada');
     last().open();
@@ -1097,6 +1099,21 @@ describe('a table taken offline', () => {
     net.leave();
   });
 
+  it("taken offline on its way back to a server of another build, it is not lost to the page being loaded again: that waits until the table is left", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => ({ content: '0123456789abcdef' }), addEventListener: () => {} });
+    const { net } = await alone();
+    last().closed(CLOSE_UPDATE);
+    await vi.advanceTimersByTimeAsync(300);
+    last().deliver({ t: 'welcome', build: 'fedcba9876543210' });
+    net.takeOffline(); // (before the server has taken it back in)
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
+    expect(page.reload).not.toHaveBeenCalled();
+    net.leave();
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
   it('a round you had paused yourself is still paused by you; and a table with anyone else at it is not taken, line or no line', async () => {
     vi.useFakeTimers();
     const { net } = await alone();
@@ -1124,111 +1141,187 @@ describe('a table taken offline', () => {
   });
 });
 
-describe('a page put up anew while the window was open', () => {
-  /** Two starts of the server: the one this page was served by, and one put up since (an icon alone may have changed). */
-  const OLD = BOOT;
-  const NEW = 'registry.fly.io/nertz:deployment-new';
-  /** The server tells this socket which start of it it reached, as it tells every socket first. */
-  const welcome = (ws: FakeSocket, boot: string) => ws.deliver({ t: 'welcome', boot });
+describe("a page that is not the server's build", () => {
+  /** Two builds: the one this page is, and one the server has been put up with since (an icon alone may have changed). */
+  const OLD = '0123456789abcdef';
+  const NEW = 'fedcba9876543210';
+  /** The build this window's page is, as the page itself says: what a reload gets it. */
+  let built: string | null;
+  /** The server tells this socket which build it serves, as it tells every socket first. */
+  const welcome = (ws: FakeSocket, build: string | null) => ws.deliver({ t: 'welcome', build });
   /** The window comes back to the front. */
   let front: () => void;
   beforeEach(() => {
+    built = OLD;
     const listeners: (() => void)[] = [];
     vi.stubGlobal('document', {
       visibilityState: 'visible',
       documentElement: { classList: { toggle: () => {} } }, // (client/prefs.ts)
+      querySelector: () => built && { content: built },
       addEventListener: (_: string, fn: () => void) => void listeners.push(fn),
     });
     front = () => listeners.at(-1)!();
   });
-  /** A page just loaded at home: the socket it opened to hear the server's boot has heard `boot`. */
-  async function home(boot = OLD): Promise<typeof import('./net')> {
+  /** A page just loaded at home: it has asked the server its build, and been told `build`. With no socket: it only asked. */
+  async function home(build: string | null = OLD): Promise<typeof import('./net')> {
+    const before = { asked: asked.length, sockets: sockets() };
     const net = await reload();
-    expect(sockets()).toBe(1);
-    welcome(last(), boot);
-    expect(last()).toMatchObject({ shut: true, sent: [] }); // it only listened
+    expect(asked.slice(before.asked).map((a) => a.url)).toEqual(['/healthz']);
+    await asked.at(-1)!.answer({ build });
+    expect(sockets()).toBe(before.sockets);
+    return net;
+  }
+  /** A page just loaded that opens a table at once: the server says `build`, and takes it in. */
+  async function table(build: string | null): Promise<typeof import('./net')> {
+    const net = await reload();
+    net.create('Ada');
+    welcome(last(), build);
+    last().open();
+    last().deliver(at('ABCD'));
     return net;
   }
 
-  it.each([
-    ['leaving it', (net: typeof import('./net')) => net.leave()],
-    ['sent away from it', () => last().closed(CLOSE_OVER, 'You were removed from the table by whoever deals.')],
-  ])('is loaded once the window is at no table: not while it plays, and on %s', async (_, out) => {
-    const net = await seated();
-    welcome(last(), NEW);
-    front();
-    expect(page.reload).not.toHaveBeenCalled(); // at a table: it plays on with the page it has
-    expect(sockets()).toBe(1); // (and does not listen apart: it has its line)
-    out(net);
+  it('at home is loaded as soon as the server says so: on its way in (the copy the service worker kept through a deploy), or when the window comes back to the front', async () => {
+    await home(NEW);
     expect(page.reload).toHaveBeenCalledTimes(1);
-  });
 
-  it('is loaded when the window comes back to the front at home, though only something beside the script changed', async () => {
+    storage.clear(); // (another window)
     await home();
+    expect(page.reload).toHaveBeenCalledTimes(1);
     front();
-    expect(sockets()).toBe(2);
+    await asked.at(-1)!.answer({ build: NEW });
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the server stopped for an update', CLOSE_UPDATE],
+    ['the line died while the window was asleep through one', undefined],
+  ])('at a table is loaded with the first snapshot of the line it comes back on, and the reload sits back down: %s', async (_, code) => {
+    vi.useFakeTimers();
+    const net = await table(OLD);
+    last().closed(code);
+    await vi.advanceTimersByTimeAsync(300);
     welcome(last(), NEW);
-    expect(last().shut).toBe(true);
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'Ada' });
+    expect(page.reload).not.toHaveBeenCalled(); // (not before it is back at its table: the reload has that to come back to)
+    last().deliver(at('ABCD'));
+    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    last().deliver(at('ABCD', 1));
+    expect(page.reload).toHaveBeenCalledTimes(1);
+
+    built = NEW;
+    await reload();
+    welcome(last(), NEW);
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'Ada' });
+    last().deliver(at('ABCD'));
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 
-  it('is not loaded when the server is the same start: a line that dropped, or a window back at home', async () => {
+  it('a page given the old build that sits down before it has heard is loaded with its first snapshot: a table it opens, or one it comes to', async () => {
+    await table(NEW);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(storage.get('nertz.seat')!)).toEqual({ room: 'ABCD', name: 'Ada' }); // (for the reload to sit back down at)
+
+    storage.clear();
+    const net = await home();
+    front();
+    net.join('WXYZ', 'Ada');
+    await asked.at(-1)!.answer({ build: NEW }); // (the answer to what it asked at home does not cut short its way to the table)
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(net.current().status).toBe('connecting');
+    welcome(last(), NEW);
+    last().open();
+    last().deliver(at('WXYZ'));
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('is loaded once for each build of the server: a page that comes back the same is not loaded again, at home or at a table, until the server is another build yet', async () => {
+    vi.useFakeTimers();
+    await home(NEW);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    const net = await home(NEW); // (the reload got the same page)
+    front();
+    await asked.at(-1)!.answer({ build: NEW });
+    net.create('Ada');
+    welcome(last(), NEW);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(page.reload).toHaveBeenCalledTimes(1);
+
+    last().closed(CLOSE_UPDATE);
+    await vi.advanceTimersByTimeAsync(300);
+    welcome(last(), 'aaaaaaaaaaaaaaaa');
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('is loaded at home when its table is gone with the server it was at', async () => {
+    vi.useFakeTimers();
+    await table(OLD);
+    last().closed();
+    await vi.advanceTimersByTimeAsync(300);
+    welcome(last(), NEW);
+    last().open();
+    last().closed(CLOSE_OVER, 'Table ABCD not found.');
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(address()).toBe('');
+  });
+
+  it('is not loaded when the server is the same build: a line that dropped, the server started again, or a window back at home', async () => {
     vi.useFakeTimers();
     const net = await home();
     net.create('Ada');
     welcome(last(), OLD);
     last().open();
     last().deliver(at('ABCD'));
-    last().closed();
-    await vi.advanceTimersByTimeAsync(300);
-    welcome(last(), OLD);
-    last().open();
-    last().deliver(at('ABCD'));
-    expect(net.current().status).toBe('online');
+    for (const code of [undefined, CLOSE_UPDATE]) {
+      last().closed(code);
+      await vi.advanceTimersByTimeAsync(300);
+      welcome(last(), OLD);
+      last().open();
+      last().deliver(at('ABCD'));
+      expect(net.current().status).toBe('online');
+    }
     net.leave();
     front();
-    welcome(last(), OLD);
+    await asked.at(-1)!.answer({ build: OLD });
     expect(page.reload).not.toHaveBeenCalled();
-  });
-
-  it('does not cut short a table the window sat down at while it was listening for the server', async () => {
-    const net = await home();
-    front();
-    const listening = last();
-    net.join('ABCD', 'Ada');
-    welcome(listening, NEW);
-    expect(page.reload).not.toHaveBeenCalled();
-    expect(net.current().status).toBe('connecting');
   });
 
   it.each([
-    ['put up anew', NEW, 1],
-    ['the same build started again', OLD, 0],
-  ])('at a table it waits until the window is back there from an update the server stopped for: %s, it is loaded that many times', async (_, next, times) => {
-    vi.useFakeTimers();
-    const net = await seated();
-    welcome(last(), OLD);
-    last().closed(CLOSE_UPDATE);
-    expect(net.current()).toMatchObject({ status: 'updating', room: { code: 'ABCD' }, error: null });
-    await vi.advanceTimersByTimeAsync(300);
-    last().closed(); // (the next server is not up yet)
-    expect(net.current().status).toBe('updating');
-    await vi.advanceTimersByTimeAsync(600);
-    expect(sockets()).toBe(3);
-    welcome(last(), next);
+    ['a page that was not built (the dev server) is no build to be another than', null, NEW],
+    ['a server with no client built has none to say', OLD, null],
+  ])('is never loaded for want of a build: %s', async (_, mine, theirs) => {
+    built = mine;
+    const net = await home(theirs);
+    net.create('Ada');
+    welcome(last(), theirs);
     last().open();
-    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'Ada' });
-    expect(page.reload).not.toHaveBeenCalled();
     last().deliver(at('ABCD'));
-    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
-    expect(page.reload).toHaveBeenCalledTimes(times);
+    net.leave();
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it('is not loaded where sessionStorage cannot say it was done once', async () => {
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+    });
+    await home(NEW);
+    await table(NEW);
+    expect(page.reload).not.toHaveBeenCalled();
   });
 
   it('says it is updating for two minutes at most when the server does not come back, and is loaded anew if it comes back later', async () => {
     vi.useFakeTimers();
-    const net = await seated();
-    welcome(last(), OLD);
+    const net = await table(OLD);
     last().closed(CLOSE_UPDATE);
+    expect(net.current()).toMatchObject({ status: 'updating', room: { code: 'ABCD' }, error: null });
     const fail = async (ms: number) => {
       for (let t = 0; t < ms; t += 5_000) {
         await vi.advanceTimersByTimeAsync(5_000); // (a reconnect at least this often)

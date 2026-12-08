@@ -1,16 +1,15 @@
 // The whole backend: one Node process, every room in memory. HTTP serves the
 // built client (when dist/ exists), /healthz, the home page's list of /tables, signing in (/api/auth: server/accounts.ts), one's own profile and who one follows (/profile: server/profile.ts), records (/stats: server/stats.ts), and for an admin how much the game is played (/usage, the same);
 // websockets on /ws carry the game. What outlives the process is in one database (server/db.ts), if there is one: the game runs without.
-import { randomUUID } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
+import { buildIn } from '../shared/build';
 import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, randomRoomCode, type ServerMsg } from '../shared/protocol';
-import type { OpenTables } from '../shared/types';
-import type { Account } from '../shared/types';
+import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
 import { openPictures } from './pictures';
@@ -106,6 +105,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const rate = options.rate ?? RATE_PER_SECOND;
   const hearMs = options.hearMs ?? HEAR_MS;
   const listAfterMs = options.listAfterMs ?? LIST_AFTER_MS;
+  /** The build of the client this server serves (shared/build.ts), as its page says: none with no client built. */
+  const build = pageBuild(dist);
   const rooms = new Map<string, Room>();
   const idleSince = new Map<Room, number>();
   const forget = (room: Room): void => {
@@ -222,11 +223,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (path === HEALTHZ_PATH) {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        // `games`: tables someone is at that have dealt (in a round or between rounds). `kept`: the shape this server keeps
-        // its tables in (`KEPT`). A deploy to main whose `KEPT` is not this one waits for no game on
-        // (.github/workflows/deploy.yml). `testing`: whether the aids for trying things out are on (never on production).
         const games = [...rooms.values()].filter((room) => room.connected > 0 && room.phase !== 'lobby').length;
-        res.end(JSON.stringify({ ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT, testing: testing() }));
+        const health: Health = { ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT, testing: testing(), build };
+        res.end(JSON.stringify(health));
       } else if (path === TABLES_PATH) {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
@@ -307,8 +306,6 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   const alive = new WeakSet<WebSocket>();
-  /** Which start of the server this is, told to every socket first (`welcome`): on Fly, the image it runs, so a restart of the same build is the same. */
-  const boot = process.env.FLY_IMAGE_REF || process.env.FLY_MACHINE_VERSION || randomUUID();
   /** Stopping for an update (`update`): no socket is taken any more, so a window that tries again at once waits for the server that starts next. */
   let updating = false;
 
@@ -355,7 +352,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       ws.close(CLOSE_OVER, fit);
     };
     const conn: Conn = { send, close: over };
-    send({ t: 'welcome', boot, ...(testing() && { testing: true as const }) });
+    send({ t: 'welcome', build });
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
     const seat = seatAt(conn, tables, () => signed.get(ws) ?? null);
 
@@ -441,6 +438,15 @@ function fromEnv(): Pick<ServerOptions, 'data' | 'accounts'> {
   // Some of it set and some not: somebody meant to. (None of it: nobody did, and there is nothing to say.)
   if (accounts.asked) console.warn(`accounts are off: ${accounts.missing.join(', ')} not set`);
   return { data, accounts: null };
+}
+
+/** The build whose page is in `dist` (as the server starts: a build is not changed under one that runs), or null with no page there. */
+function pageBuild(dist: string): string | null {
+  try {
+    return buildIn(readFileSync(join(dist, 'index.html'), 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 /** Serves the built client, falling back to index.html for app routes (anything without a file extension). */

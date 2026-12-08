@@ -734,6 +734,7 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
   chat.ts       chat and voice messages, their limits and validation
   feedback.ts   a report from the bug button, as it is sent: its shape and its limits
   paths.ts      every HTTP path the server answers
+  build.ts      the build's id, in its page: which build a page is, and which the server serves
   tops.ts       the middle's piles a moment ago (PICKUP_GRACE): what a card taken up was racing for, kept by the window and the server
 server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
@@ -786,6 +787,9 @@ is a few kilobytes and a busy table is a few messages a second.
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
   then that the server cannot be reached) and keep trying; the next server brings the tables back with everyone away,
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
+  window whose page is not the build the server serves (the build's id is in its page, `shared/build.ts`; the server
+  says its own to every socket, and on `/healthz`) loads the page again, once for that build: at no table as soon as it
+  is told, at a table as it sits back down. A
   table with a round on is also written every 30 seconds if it has changed, so a crash costs at most that much of the
   round. A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last

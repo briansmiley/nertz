@@ -487,3 +487,18 @@ export interface OpenTables {
   open: number;
   tables: TableSummary[];
 }
+
+/** What `GET /healthz` answers. */
+export interface Health {
+  ok: true;
+  rooms: number;
+  connections: number;
+  /** Tables someone is at that have dealt (in a round or between rounds). */
+  games: number;
+  /** The shape this server keeps its tables in (server/room.ts `KEPT`). A deploy to main whose `KEPT` is not this one waits for no game on (.github/workflows/deploy.yml). */
+  kept: number;
+  /** Whether the aids for trying things out are on (never on production). */
+  testing: boolean;
+  /** The build of the client this server serves (shared/build.ts), or null with none built: a page of another build is loaded again (client/net.ts `renew`). */
+  build: string | null;
+}
