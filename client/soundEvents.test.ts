@@ -519,7 +519,7 @@ describe('the tray sliding out and back', () => {
   });
 
   it('stays out without a sound while a pile let go into it lands, and rustles shut once, when it has landed', () => {
-    // Table.tsx's switch, `carrying || landing`: on let-go the pile is no longer carried but landing, in the same render.
+    // Table.tsx's `tray`, open while a pile is carried or landing: on let-go the pile is no longer carried but landing, in the same render.
     const renders: [carrying: boolean, landing: boolean][] = [[false, false], [true, false], [true, false], [false, true], [false, true], [false, false]];
     const cues = renders.map(([carrying, landing]) => [carrying || landing, true] as [boolean, boolean]);
     expect(heard(cues)).toEqual([open, shut]);
@@ -530,5 +530,10 @@ describe('the tray sliding out and back', () => {
     // Nertz is called with the tray out: the round stops being played, then the tray goes back.
     expect(heard([[false, true], [true, true], [true, false], [false, false]])).toEqual([open]);
     expect(trayCue(true, false, false)).toBeNull();
+  });
+
+  it("is silent at the round's end, when it slides out for its piles to come out and is put away", () => {
+    expect(heard([[false, true], [false, false], [true, false], [true, false], [false, false]])).toEqual([]);
+    expect(trayCue(false, true, false)).toBeNull();
   });
 });

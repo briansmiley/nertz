@@ -357,13 +357,12 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       // back and does nothing more, exactly as letting go of it there would: it does not deal from the stock, nor
       // take up another card.
       if (d?.phase === 'tapped' && g.main) return { hand: null, spent: true, effects: put(d, { pointer: g, card: null }, scene) };
-      // The tray slid out to be looked at: the next press slides it back. One on the tray, which lies over your hand
-      // and hides it, does nothing more; anywhere else the press goes on to do what it does.
+      // The tray slid out to be looked at: the next press slides it back, and goes on to do what it does, wherever it
+      // is. (One on the tray itself that takes nothing up is the tap that shuts it: lifting the finger does not slide
+      // it out again.)
       if (scene.looking && g.main && !d) {
-        const back: Effect = { k: 'look', out: false };
-        if (inside(scene.L.trayOpen, g.x, g.y)) return { hand: null, spent: true, effects: [back] };
         const then = decide(was, g, { ...scene, looking: false });
-        return { ...then, effects: [back, ...then.effects] };
+        return { ...then, spent: then.spent || (!then.hand && inside(scene.L.tray, g.x, g.y)), effects: [{ k: 'look', out: false }, ...then.effects] };
       }
       if (scene.frozen || d || !g.main || !g.on) return stay;
       const placed = g.on === 'stock' ? undefined : scene.byId.get(g.on.card);
@@ -385,9 +384,8 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       const taken = d?.phase === 'pressed' && g.pointer === d.pointer && scene.live && scene.tapToMove && !was.spent ? take(d, 'tapped', g, scene) : null;
       if (taken) return { spent: false, ...taken };
       const fan: Effect[] = g.touch && (!d || d.phase === 'pressed') && scene.live && !scene.frozen && !was.spent ? [{ k: 'fan', x: g.x, y: g.y }] : [];
-      // A tap or a click on the tray (or a finger's slip short of it) where it took nothing up slides it out, to see what is in it.
-      const { tray } = scene.L;
-      const look: Effect[] = !d && scene.live && !scene.frozen && !scene.looking && !was.spent && inside({ ...tray, x: tray.x - TAP_SLOP, w: tray.w + TAP_SLOP }, g.x, g.y) ? [{ k: 'look', out: true }] : [];
+      // A tap or a click on the tray where it took nothing up slides it out, to see what is in it.
+      const look: Effect[] = !d && scene.live && !scene.frozen && !scene.looking && !was.spent && inside(scene.L.tray, g.x, g.y) ? [{ k: 'look', out: true }] : [];
       if (!d || d.phase === 'tapped' || g.pointer !== d.pointer) return { hand: d, spent: false, effects: [...fan, ...look] };
       if (d.phase === 'pressed') return { hand: null, spent: false, effects: fan };
       return { hand: null, spent: false, effects: put(d, { pointer: g, card: cardOf(d) }, scene) };

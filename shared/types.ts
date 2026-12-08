@@ -48,8 +48,6 @@ export interface PlayerState {
    * covering, still partly in sight, can yet be taken.
    */
   draw: { n: number; at: number; off?: number; down?: true } | null;
-  /** Only ever on screen, while the round is dealt: how many cards on top of the stock are the deck still to be dealt (client/layout.ts `undealt`). */
-  deck?: number;
   /**
    * The latest draw once its group is down (`landed`): when it was made, how many cards, and the top one. Till it is
    * called off or another draw is made. A take its window made with the group still in flight (`callsOff`) can call

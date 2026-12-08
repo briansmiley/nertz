@@ -4,8 +4,8 @@ import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
-import { blockParts, boxOf, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, emptying, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -58,6 +58,9 @@ const DESKTOPS: [number, number][] = [
   [1440, 900],
   [1920, 1080],
 ];
+
+/** When the finished piles come out of the tray, ms on the finale's clock: the middle's cards lie spread, and the tray has slid out. */
+const outAt = TIMING.spread + TIMING.open;
 
 /** Moves every player's whole spade suit into the tray and three hearts into slot 1, as if they had been played. */
 function played(game: GameState): GameState {
@@ -562,7 +565,7 @@ describe('table layout', () => {
         expect(inside(L.trayHit, W + 200, mid)).toBe(true); // a captured pointer can be outside the window
         for (const r of slotsOf(L)) expect(overlap(L.trayHit, r)).toBe(false);
         // Slid out for a finished pile in hand: further in and taller, the piles spread over it, every one still showing; the drop area takes all of it.
-        const out = computeLayout(W, H, full, 0, 'live', null, undefined, [], undefined, full.players, true);
+        const out = computeLayout(W, H, full, 0, 'live', null, undefined, [], undefined, full.players, 'open');
         expect(out.tray).toEqual(L.tray);
         expect(out.trayHit).toEqual(L.trayHit);
         expect(out.trayOpen.x).toBeLessThan(L.tray.x - slotsOf(L)[0]!.w);
@@ -592,7 +595,7 @@ describe('table layout', () => {
     const full = played(inPlay(seats(6), lcg(6)));
     for (const [W, H] of [[1280, 800], [852, 393], [393, 852], [734, 337]] as [number, number][]) {
       for (const piles of [1, 3, 6]) {
-        const L = computeLayout(W, H, { ...full, tray: full.tray.slice(0, piles) }, 0, 'live', null, undefined, [], undefined, full.players, true);
+        const L = computeLayout(W, H, { ...full, tray: full.tray.slice(0, piles) }, 0, 'live', null, undefined, [], undefined, full.players, 'open');
         const at = `${W}x${H}, ${piles} piles`;
         expect(L.trayPad - L.trayRail, at).toBeGreaterThanOrEqual(6 - 1e-9);
         const kings = L.cards.filter((c) => c.pile === 'tray' && 'rank' in c.card && c.card.rank === 13);
@@ -684,23 +687,45 @@ describe('table layout', () => {
     expect(spread.cards.filter((c) => c.pile === 'tray').every((c) => inside(spread.tray, c.x + 1, c.y + 1))).toBe(true);
     const out = computeLayout(1280, 800, game, 0, 'out');
     expect(out.cards.filter((c) => c.pile === 'tray').every((c) => c.face !== 'up' && !inside(out.tray, c.x + 1, c.y + 1))).toBe(true);
-    // The round's end slides the tray out (`emptying`, one of Table.tsx's `trayOut`): its piles lie spread over it while the middle turns and spreads, then come out from there to the same places as ever.
-    expect((['live', 'flip', 'spread', 'out', 'wash'] as const).map((stage) => emptying(stage, game))).toEqual([false, true, true, true, false]);
-    expect(emptying('flip', { ...game, tray: [] })).toBe(false);
-    const opened = (stage: Stage) => computeLayout(1280, 800, game, 0, stage, null, undefined, [], undefined, game.players, emptying(stage, game));
-    for (const stage of ['flip', 'spread'] as const) {
-      const at = opened(stage);
-      const piles = at.cards.filter((c) => c.pile === 'tray');
-      expect(piles).toHaveLength(game.tray.flat().length);
-      for (const c of piles) expect(inside(at.trayOpen, c.x + 1, c.y + 1)).toBe(true);
-      expect(piles.some((c) => !inside(at.tray, c.x + 1, c.y + 1))).toBe(true);
-    }
+    // The tray is in one state, said in one place (`trayOf`). In play it is slid out while it is wanted, whatever
+    // wants it. The round's end goes by its schedule: at rest while the middle turns and spreads, slid out with its
+    // piles spread over it ('open'), its piles out of it ('out'), and put away once the wash has them.
+    expect((['live', 'flip', 'spread', 'open', 'out', 'wash', 'sort', 'won', 'sheet'] as const).map((stage) => [trayOf(stage, false), trayOf(stage, true)])).toEqual([
+      ['rest', 'open'],
+      ['rest', 'rest'],
+      ['rest', 'rest'],
+      ['open', 'open'],
+      ['out', 'out'],
+      ['rest', 'rest'],
+      ['rest', 'rest'],
+      ['rest', 'rest'],
+      ['rest', 'rest'],
+    ]);
+    const at = (stage: Stage, wanted = false) => computeLayout(1280, 800, game, 0, stage, null, undefined, [], undefined, game.players, trayOf(stage, wanted));
     const from = (L: Layout) => L.cards.filter((c) => c.pile === 'tray').map(({ card, x, y, z, rot }) => ({ id: card.id, x, y, z, rot }));
-    expect(from(opened('out'))).toEqual(from(out));
-    // Each pile lies turned over, as a real stack would: the King at the bottom and the Ace's back on top, in the tray (at
-    // rest or slid out, its piles scattered) and out of it at the end of the round.
-    const slid = computeLayout(1280, 800, game, 0, 'live', null, undefined, [], undefined, game.players, true);
-    for (const L of [live, slid, out]) {
+    // From the round's end every card of every pile is drawn: where its Ace and King lay in play, so nothing is seen to change.
+    const [turned, opened] = [at('flip'), at('open')];
+    expect(turned.trayNow).toEqual(live.tray);
+    expect(opened.trayNow).toEqual(live.trayOpen);
+    for (const L of [turned, at('spread'), opened]) expect(L.cards.filter((c) => c.pile === 'tray')).toHaveLength(game.tray.flat().length);
+    expect(from(turned).filter((c) => from(live).some((l) => l.id === c.id))).toEqual(from(live));
+    for (const c of opened.cards.filter((c) => c.pile === 'tray')) expect(inside(opened.trayOpen, c.x + 1, c.y + 1)).toBe(true);
+    expect(opened.cards.some((c) => c.pile === 'tray' && !inside(opened.tray, c.x + 1, c.y + 1))).toBe(true);
+    expect(from(at('out'))).toEqual(from(out));
+    expect(at('out').trayNow).toEqual(live.trayOpen);
+    // In play only two cards of a pile are: its King, seen as it flies in, and its Ace, whose back is what shows. Slid out
+    // to meet a pile in hand or at rest, they lie where every card of the pile does once the round is over.
+    const slid = at('live', true);
+    expect(from(slid).map(({ id, x, y, z, rot }) => ({ id, x, y, z, rot }))).toEqual(from(opened).filter((c) => from(slid).some((l) => l.id === c.id)));
+    for (const L of [live, slid]) {
+      game.tray.forEach((pile, k) => {
+        const drawn = L.cards.filter((c) => c.pile === 'tray' && c.at === k).sort((a, b) => a.z - b.z);
+        expect(drawn.map((c) => c.card.id)).toEqual([pile.at(-1)!.id, pile[0]!.id]);
+      });
+    }
+    // Each pile lies turned over, as a real stack would: the King at the bottom and the Ace's back on top, in the tray and
+    // out of it at the end of the round.
+    for (const L of [turned, opened, out]) {
       game.tray.forEach((pile, k) => {
         const drawn = L.cards.filter((c) => c.pile === 'tray' && c.at === k).sort((a, b) => a.z - b.z);
         expect(drawn.map((c) => c.card.id)).toEqual([...pile].reverse().map((c) => c.id));
@@ -708,6 +733,30 @@ describe('table layout', () => {
     }
     // From the wash on, the middle's cards are the canvas's business.
     expect(computeLayout(1280, 800, game, 0, 'wash').cards.some((c) => c.pile === 'slot' || c.pile === 'tray')).toBe(false);
+  });
+
+  it('draws of a pile in the middle its top two cards, and of a finished one its Ace under them: carried to the tray, its King and its Ace are the two that lie there', () => {
+    const game = table([{ nertz: 'C3', work: ['C5', 'H4', 'DA', 'CK'] }, {}], { slots: [pile('S13', 0), pile('H7', 1)] });
+    const drawn = (L: Layout, pile: string, at: number) => L.cards.filter((c) => c.pile === pile && c.at === at).sort((a, b) => a.z - b.z);
+    const L = computeLayout(1280, 800, game, 0);
+    expect(drawn(L, 'slot', 0).map((c) => c.card.id)).toEqual(['0:SA', '0:SQ', '0:SK']);
+    expect(drawn(L, 'slot', 1).map((c) => c.card.id)).toEqual(['1:H6', '1:H7']);
+    // Squared up and face-up, so the Ace is not seen till the pile is turned over.
+    const [ace, , king] = drawn(L, 'slot', 0);
+    expect([ace!.x, ace!.y, ace!.rot, ace!.face]).toEqual([king!.x, king!.y, king!.rot, 'up']);
+    const cleared = applyIntent(game, 0, { k: 'clear', slot: 0 });
+    if (!cleared.ok) throw new Error(cleared.reason);
+    const after = computeLayout(1280, 800, cleared.state, 0);
+    expect(drawn(after, 'tray', 0).map((c) => [c.card.id, c.face])).toEqual([['0:SK', 'down'], ['0:SA', 'down']]);
+    expect(after.cards.some((c) => c.card.id === '0:SQ')).toBe(false);
+  });
+
+  it("plans the round's end once: laid out for the sorting, the plan is the one every stage of the end would make for itself", () => {
+    for (const [W, H, n] of [[1280, 800, 4], [1440, 900, 10], [393, 852, 6], [852, 393, 5], [800, 600, 9]] as const) {
+      const game = played(inPlay(seats(n), lcg(n)));
+      const plan = planFinale(computeLayout(W, H, game, 0, 'sort'), game);
+      for (const stage of ['spread', 'open', 'out', 'wash', 'won'] as const) expect(planFinale(computeLayout(W, H, game, 0, stage), game), `${n} players at ${W}x${H}, ${stage}`).toEqual(plan);
+    }
   });
 
   it('plans the wash: every card in the middle, sorted into one pile per player', () => {
@@ -736,7 +785,7 @@ describe('table layout', () => {
       };
       // The canvas's clock starts when it is first drawn and is read once a frame, so it runs a little behind the
       // table's stages or ahead of them: a card is on one layer or the other all the same, never on neither or both.
-      const STAGES: Stage[] = ['flip', 'spread', 'out', 'wash', 'sort', 'won', 'sheet'];
+      const STAGES: Stage[] = ['flip', 'spread', 'open', 'out', 'wash', 'sort', 'won', 'sheet'];
       for (const stage of STAGES) {
         for (const t of [-30, 0, TIMING.spread, trayAt - 30, trayAt, trayAt + 30, 60000]) {
           const { table, canvas } = drawn(stage, t);
@@ -761,7 +810,8 @@ describe('table layout', () => {
       };
       expect(taken('flip', 'spread', 0)).toBe(13 + 3);
       expect(taken('flip', 'spread', -12)).toBe(13 + 3); // (a frame stamped before the clock started)
-      expect(taken('spread', 'out', TIMING.spread)).toBe(0);
+      expect(taken('spread', 'open', TIMING.spread)).toBe(0);
+      expect(taken('open', 'out', outAt)).toBe(0);
       expect(taken('out', 'wash', trayAt)).toBe(13 * n);
       expect(taken('out', 'wash', trayAt - 12)).toBe(13 * n);
     }
@@ -775,7 +825,7 @@ describe('table layout', () => {
     const at = (stage: Stage, t: number) => frameAt(plan(stage), stage, t, trayAt).cards;
     const movesAt = (stage: Stage, t: number) => moved(at(stage, t), at(stage, t + 16));
     expect(movesAt('spread', 700)).toBe(true);
-    expect(movesAt('out', TIMING.spread + 100)).toBe(false);
+    expect(movesAt('out', outAt + 100)).toBe(false);
     expect(movesAt('out', trayAt - 30)).toBe(false);
     expect(movesAt('wash', trayAt + 700)).toBe(true);
     expect(movesAt('sheet', 60000)).toBe(false);
@@ -788,7 +838,7 @@ describe('table layout', () => {
     const k = 2;
     const meet = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     const end = washedAt(game.tray.length) + sortMs(6);
-    const stages: [Stage, number, number][] = [['spread', 0, TIMING.spread], ['out', TIMING.spread, trayAt], ['wash', trayAt, washedAt(game.tray.length)], ['sort', washedAt(game.tray.length), end + 100]];
+    const stages: [Stage, number, number][] = [['spread', 0, TIMING.spread], ['open', TIMING.spread, outAt], ['out', outAt, trayAt], ['wash', trayAt, washedAt(game.tray.length)], ['sort', washedAt(game.tray.length), end + 100]];
     const drawn = { sorted: 0, loose: 0, whole: 0, stillOut: 0 };
     for (const [stage, from, to] of stages) {
       const plan = planFinale(computeLayout(1280, 800, game, 0, stage), game);
@@ -914,11 +964,11 @@ describe('table layout', () => {
         for (const you of [0, n - 1]) {
           const where = `${n} players at ${W}x${H}, seat ${you}`;
           const keep = { l: notch, r: notch, b: 0 };
-          expect(computeLayout(W, H, game, you, 'flip', null, keep).cleared, where).toBe(false);
-          expect(computeLayout(W, H, game, you, 'wash', null, keep).cleared, where).toBe(false); // the wash is on the felt, among the hands
           const L = computeLayout(W, H, game, you, 'sort', null, keep);
-          expect(L.cleared, where).toBe(true);
           const plan = planFinale(L, game);
+          expect(clearedAt(plan, 'flip'), where).toBe(false);
+          expect(clearedAt(plan, 'wash'), where).toBe(plan.clears === 'spread'); // the wash is on the felt, among the hands, where it has room there
+          expect(clearedAt(plan, 'sort'), where).toBe(true);
           expect(plan.piles.map((p) => p.seat), where).toEqual(game.players.map((p) => p.seat));
           expect(plan.label.k, where).toBeGreaterThan(n > 8 ? 0.5 : 0.7);
           // What a pile and its label cover: the block drawn behind the two.

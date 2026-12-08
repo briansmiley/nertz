@@ -165,13 +165,13 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
 }
 
 /**
- * The tray slid out or back (Table.tsx `trayOut`, whatever slid it: a finished pile in hand, or a tap to look), going
- * from `was` to `out`: one cue for each change, and none for no change. Shut because the round stopped being played
- * (`live` no longer), it goes back without a sound: the round's end has its own.
+ * The tray slid out or back (Table.tsx `tray`, whatever slid it: a finished pile in hand, or a tap to look), going
+ * from `was` to `out`: one cue for each change, and none for no change. Only while the round is played (`live`): shut
+ * because it stopped being, or slid out for its piles to come out at the round's end, it goes without a sound. The
+ * round's end has its own.
  */
 export function trayCue(was: boolean, out: boolean, live: boolean): Cue | null {
-  if (was === out) return null;
-  return out || live ? { k: 'tray', out } : null;
+  return was !== out && live ? { k: 'tray', out } : null;
 }
 
 /** The grace countdown ticks only for someone who still has a card to put down. */

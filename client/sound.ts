@@ -562,7 +562,7 @@ function play(cue: Cue): void {
   }
 }
 
-/** The tray's rustle as it slides out or back (`trayCue`): `out` is Table.tsx's one switch for it. */
+/** The tray's rustle as it slides out or back (`trayCue`): `out` is whether it is anywhere but at rest (Table.tsx `tray`). */
 export function useTraySound(out: boolean, live: boolean): void {
   const was = useRef(out);
   useEffect(() => {
