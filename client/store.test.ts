@@ -99,7 +99,7 @@ describe('the connection', () => {
     net.create('Ada');
     expect(sockets()).toBe(1);
     expect(last().url).toBe('wss://nertz.example/ws');
-    expect(net.current()).toEqual({ status: 'connecting', room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     expect(last().sent).toEqual([]); // nothing goes before it is open
 
     last().open();
@@ -159,12 +159,67 @@ describe('the connection', () => {
     expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'Ada', token });
   });
 
+  it('says since when the line is down and why, once, however many reconnects fail: lost, or for an update once the server has said so; and nothing of it once it is back', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    expect(net.current().down).toBeNull();
+    const since = Date.now();
+    last().closed();
+    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { since, why: 'lost' } });
+    expect(net.updating(net.current().down)).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    last().closed(); // (no server yet)
+    expect(net.current().down).toEqual({ since, why: 'lost' });
+    await vi.advanceTimersByTimeAsync(600);
+    last().open();
+    last().closed(CLOSE_UPDATE); // (let in just as the server stops)
+    expect(net.current().down).toEqual({ since, why: 'update' });
+    expect(net.updating(net.current().down)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    last().closed(); // (a server that is not up yet does not say why: it is still the update)
+    expect(net.current().down).toEqual({ since, why: 'update' });
+    await vi.advanceTimersByTimeAsync(2100);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(net.current()).toMatchObject({ status: 'online', down: null });
+
+    const again = Date.now();
+    last().closed();
+    expect(net.current().down).toEqual({ since: again, why: 'lost' }); // (another time, and nothing of the last)
+    net.leave();
+    expect(net.current()).toMatchObject({ status: 'idle', down: null });
+  });
+
+  it('the table is the session\'s, whichever line brought it: a line that drops before its first snapshot takes nothing of it along, rounds and all', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    const round = (n: number) => ({ round: n, scores: [] });
+    last().deliver({ ...at('ABCD', 1), room: { ...at().room, rounds: [round(1), round(2)] } });
+    last().deliver({ ...at('ABCD', 2), room: { ...at().room, rounds: [round(2)] } }); // (only what is new)
+    expect(net.current().room!.rounds.map((r) => r.round)).toEqual([1, 2]);
+    last().closed();
+    const shown = net.current().room!;
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(5000);
+      last().open();
+      last().closed(); // (let in, and gone before it has said anything)
+      expect(net.current()).toMatchObject({ status: 'reconnecting', room: { code: 'ABCD' } });
+      expect(net.current().room!.rounds).toBe(shown.rounds);
+      expect(net.send({ k: 'draw' })).toBe(false);
+    }
+    await vi.advanceTimersByTimeAsync(5000);
+    last().open();
+    last().deliver({ ...at('ABCD', 0), room: { ...at().room, rounds: [round(1), round(2), round(3)] } }); // (a new line is sent them all again)
+    expect(net.current().room!.rounds.map((r) => r.round)).toEqual([1, 2, 3]);
+    expect(net.send({ k: 'draw' })).toBe(true);
+  });
+
   it('retries a server it cannot reach ever more slowly, up to every five seconds, and from the start again once it is back', async () => {
     vi.useFakeTimers();
     const net = await reload();
     net.join('ABCD', 'Ada');
     last().closed(); // never opened
-    expect(net.current()).toEqual({ status: 'reconnecting', room: null, error: 'Cannot reach the game server. Still trying…', offline: false });
+    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, error: null, offline: false });
     const waits: number[] = [];
     for (let i = 0; i < 7; i++) {
       const n = sockets();
@@ -423,7 +478,7 @@ describe("this window's session", () => {
     vi.useFakeTimers();
     const net = await seated();
     last().closed(CLOSE_OVER, reason);
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: reason, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: reason, offline: false });
     expect(address()).toBe('');
     const before = sockets();
     vi.advanceTimersByTime(10_000);
@@ -436,7 +491,7 @@ describe("this window's session", () => {
     const net = await seated();
     last().closed(CLOSE_OVER, 'You were removed from the table by whoever deals.');
     net.join('ABCD', 'Ada');
-    expect(net.current()).toEqual({ status: 'connecting', room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     last().open();
     expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'Ada' });
     last().deliver(at('ABCD'));
@@ -466,7 +521,7 @@ describe("this window's session", () => {
     net.leave();
     expect(last().sent.at(-1)).toEqual({ t: 'leave' });
     expect(last().shut).toBe(true);
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
     expect(address()).toBe('');
     const before = sockets();
     await reload();
@@ -479,7 +534,7 @@ describe("this window's session", () => {
     last().closed();
     expect(net.current().status).toBe('reconnecting');
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
     net.join('WXYZ', 'Ada');
     vi.advanceTimersByTime(10_000);
     expect(sockets()).toBe(2);
@@ -558,7 +613,7 @@ describe('a window that plays offline', () => {
     prefs.setPrefs({ offline: false });
     expect(net.current()).toMatchObject({ status: 'online', offline: true });
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
     expect(sockets()).toBe(0);
 
     net.create('Ada');
@@ -577,10 +632,10 @@ describe('a window that plays offline', () => {
     net.create('Ada');
     last().closed(); // no server to be had
     await vi.advanceTimersByTimeAsync(3000);
-    expect(net.current()).toMatchObject({ status: 'reconnecting', room: null, error: 'Cannot reach the game server. Still trying…', offline: false });
+    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'lost' }, room: null, error: null, offline: false });
     const tried = sockets();
     prefs.setPrefs({ offline: true });
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets()).toBe(tried); // (and it has stopped trying)
     net.create('Ada');
@@ -639,7 +694,7 @@ describe('a window that plays offline', () => {
     expect(net.current()).toMatchObject({ status: 'reconnecting', room: null, offline: false });
     const tried = sockets();
     prefs.setPrefs({ offline: true }); // (what the settings said already: the window did not have it so)
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
     expect(address()).toBe('');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets()).toBe(tried);
@@ -838,12 +893,11 @@ describe('Play offline and Play online, in the menu', () => {
     vi.useFakeTimers();
     const net = await reload();
     net.create('Ada');
-    expect(net.unreachable(net.current())).toBe(false); // (still asking)
+    expect(net.current().down).toBeNull(); // (still asking)
     last().closed();
-    expect(net.unreachable(net.current())).toBe(true);
+    expect(net.current()).toMatchObject({ room: null, down: { why: 'lost' } });
     net.playOffline();
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: true });
-    expect(net.unreachable(net.current())).toBe(false);
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
   });
 
   it('Play online in the lobby of an offline table: that table is left, and the server asked for one with the same bots; once it has dealt there is neither', async () => {
@@ -915,10 +969,9 @@ describe('Play offline and Play online, in the menu', () => {
     net.playOnline();
     expect(net.current()).toBe(was);
     last().closed();
-    expect(net.current()).toEqual({ status: 'reconnecting', room: null, error: 'Cannot reach the game server. Still trying…', offline: false });
-    expect(net.unreachable(net.current())).toBe(true);
+    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, error: null, offline: false });
     net.playOffline();
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
   });
 });
 
@@ -986,7 +1039,7 @@ describe('a table taken offline', () => {
     await told();
     expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
     expect(sockets()).toBe(had);
   });
 
@@ -1082,7 +1135,20 @@ describe('a table taken offline', () => {
     expect(sockets()).toBe(tried);
     expect(net.current()).toMatchObject({ status: 'online', offline: true });
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
+  });
+
+  it("the round's clock is the table's own from then on: put back together a minute after the line went, a draw is timed by what it reads here, not a minute on", async () => {
+    vi.useFakeTimers();
+    const { net } = await alone();
+    last().closed();
+    await vi.advanceTimersByTimeAsync(60_000);
+    net.takeOffline();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { clock: { running: true } } });
+    expect(net.send({ k: 'draw' })).toBe(true);
+    expect(game(net).players[0]!.draw!.at).toBeLessThan(net.current().room!.clock!.ms + 1000);
+    net.leave();
   });
 
   it('with the server stopped for an update, likewise: the round it stopped goes on here, and the page is not loaded anew for it', async () => {
@@ -1090,7 +1156,7 @@ describe('a table taken offline', () => {
     const { net } = await alone();
     last().deliver(withBots(1, { paused: { by: 'update', done: false }, clock: { ms: 5000, running: false } }));
     last().closed(CLOSE_UPDATE);
-    expect(net.current()).toMatchObject({ status: 'updating', room: { paused: { by: 'update', done: false } } });
+    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'update' }, room: { paused: { by: 'update', done: false } } });
     expect(net.portable(net.current().room)).toBe(true);
     net.takeOffline();
     await vi.advanceTimersByTimeAsync(0);
@@ -1317,11 +1383,12 @@ describe("a page that is not the server's build", () => {
     expect(page.reload).not.toHaveBeenCalled();
   });
 
-  it('says it is updating for two minutes at most when the server does not come back, and is loaded anew if it comes back later', async () => {
+  it('is down for an update for two minutes at most when the server does not come back, and is loaded anew if it comes back later', async () => {
     vi.useFakeTimers();
     const net = await table(OLD);
+    const since = Date.now();
     last().closed(CLOSE_UPDATE);
-    expect(net.current()).toMatchObject({ status: 'updating', room: { code: 'ABCD' }, error: null });
+    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { since, why: 'update' }, room: { code: 'ABCD' }, error: null });
     const fail = async (ms: number) => {
       for (let t = 0; t < ms; t += 5_000) {
         await vi.advanceTimersByTimeAsync(5_000); // (a reconnect at least this often)
@@ -1329,16 +1396,16 @@ describe("a page that is not the server's build", () => {
       }
     };
     await fail(115_000);
-    expect(net.current().status).toBe('updating');
+    expect(net.updating(net.current().down)).toBe(true);
     await fail(5_000);
-    expect(net.current()).toMatchObject({ status: 'reconnecting', room: { code: 'ABCD' }, error: null });
+    expect(net.updating(net.current().down)).toBe(false);
+    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { since, why: 'update' }, room: { code: 'ABCD' }, error: null }); // (what is known of it is no other)
     await fail(60_000);
-    expect(net.current().status).toBe('reconnecting');
     await vi.advanceTimersByTimeAsync(5_000);
     welcome(last(), NEW);
     last().open();
     last().deliver(at('ABCD'));
-    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
+    expect(net.current()).toMatchObject({ status: 'online', down: null, room: { code: 'ABCD' } });
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 });

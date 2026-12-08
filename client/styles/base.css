@@ -121,9 +121,11 @@ button {
   text-align: center;
 }
 
-/* The line to the server, lost or back: not the ink pill but a card lying on the felt (the face's colour, corners and
-   shadow, cards.css; its edge firmer, so it holds on the lobby's pad too), the robot climbing out over its top edge.
-   On a phone it lies over the chat bar and the menu: its × (`shut`) puts it away. */
+/* The line to the server, down or just back (App.tsx `Line`): not the ink pill but a card lying on the felt (the face's
+   colour, corners and shadow, cards.css; its edge firmer, so it holds on the lobby's pad too), its mark climbing out
+   over its top edge. On a phone it lies over the chat bar and the menu: its × (`shut`) puts it away.
+   It lies tipped while the line is lost and swings itself straight when it is back, with a little overshoot (and tips
+   over so when an update turns out to be a lost line); straight at once with reduced motion. */
 .banner.net {
   top: 24px;
   display: flex;
@@ -138,43 +140,37 @@ button {
     0 0 0 1.5px var(--ink-soft),
     0 1.5px 2.5px rgba(0, 0, 0, 0.32),
     0 8px 18px rgba(0, 0, 0, 0.28);
-}
-
-/* The line lost, and then back (App.tsx `Line`): the card lies tipped while it is down and swings itself straight when
-   it is back, with a little overshoot; straight at once with reduced motion. */
-.banner.line {
-  rotate: -2.5deg;
   transition: rotate 0.5s cubic-bezier(0.3, 1.7, 0.5, 1);
 }
 
-.banner.line.mended {
-  rotate: 0deg;
+.banner.net.lost {
+  rotate: -2.5deg;
 }
 
-.calm .banner.line {
+.calm .banner.net {
   transition: none;
 }
 
-/* Both robots in one place and both words in another, the one for now shown: the card is the size of the larger. */
-.banner.line .stack {
+/* Both marks in one place and both words in another, the one for now shown: the card is the size of the larger. */
+.banner.net .stack {
   display: grid;
 }
 
-.banner.line .stack > * {
+.banner.net .stack > * {
   grid-area: 1 / 1;
 }
 
-.banner.line .robots {
+.banner.net .stack:first-child {
   flex: none;
   align-self: flex-start;
 }
 
-.banner.line .stack > :nth-child(2),
-.banner.line.mended .stack > :first-child {
+.banner.net .stack > :nth-child(2),
+.banner.net.mended .stack > :first-child {
   visibility: hidden;
 }
 
-.banner.line.mended .stack > :nth-child(2) {
+.banner.net.mended .stack > :nth-child(2) {
   visibility: visible;
 }
 
@@ -219,7 +215,7 @@ button {
   }
 }
 
-/* What the connection card offers while the line is down (App.tsx `PlayOffline`): the menu's globe and words, small and
+/* What the connection card offers while the line is down (App.tsx `Line`): the menu's globe and words, small and
    bare (menu.css `.worded`), so it reads as a way out rather than the card's main act. */
 .banner.net .offer {
   flex: none;

@@ -21,7 +21,7 @@ import { Dropdown } from './Dropdown';
 import { AskKick, AskStandUp, Name } from './Host';
 import { Back, ICONS, Sure } from './Menu';
 import { openAction, press, type ActionId } from './actions';
-import { addBot, botBack, create, join, nameBot, passHost, removeBot, pickSeat, playOffline, portable, reachOf, sit, start, unreachable, useNet, useReach, useRtt, type Reach, type Status } from './net';
+import { addBot, botBack, create, join, nameBot, passHost, removeBot, pickSeat, reachOf, sit, start, updating, UPDATE_MS, useNet, useReach, useRtt, type NetState, type Reach } from './net';
 import { clockText, Corner, Pop, Robot, RobotPlus, TableRules } from './Settings';
 import { Chair, Check, GlobeOff, LinkIcon, Riffle, RobotBroken, RobotFixed, SignInDoor, Sit } from './icons';
 import { useSounds } from './sound';
@@ -55,65 +55,45 @@ function Ping() {
   );
 }
 
-/** How long the banner says the line is back. */
+/** How long the card says the line is back. */
 const BACK_MS = 3000;
 
+/** What the card over the page says of the line: down for an update, lost, or just back. */
+type Says = 'updating' | 'lost' | 'back';
+
+/** What a line that is down is doing, in words; an ellipsis follows (`Dots`, on the card). With no table on screen there was no connection to lose: the one asked for cannot be reached. */
+const downWords = (says: Exclude<Says, 'back'>, atTable: boolean): string =>
+  says === 'updating' ? 'Updating the game' : atTable ? 'Connection lost. Reconnecting' : 'Cannot reach the game server. Still trying';
+
 /**
- * Whether the line has just come back: true for `BACK_MS` from when the window is online again after `reconnecting`.
- * Not at the first connect, nor after `updating` (that one reloads the page).
+ * What there is to say of the line, from the one thing the store knows of it (client/net.ts `down`): `says` while it
+ * is down, and for `BACK_MS` once a lost one is back (not at the first connect, nor after an update: that comes back
+ * to the paused table's own card, or to the page loaded again). `shut`: its card is put away, until it has something
+ * else to say.
  */
-function useBack(status: Status): boolean {
-  const [was, setWas] = useState(status);
+function useLine({ down, status }: NetState): { says: Says | null; shut: boolean; setShut: (on: boolean) => void } {
+  const now = down ? (updating(down) ? 'updating' : 'lost') : null;
+  const [was, setWas] = useState(now);
   const [back, setBack] = useState(false);
-  if (status !== was) {
-    setWas(status);
-    setBack(was === 'reconnecting' && status === 'online');
+  const [shut, setShut] = useState(false);
+  const [, look] = useState(0);
+  if (now !== was) {
+    setWas(now);
+    setBack(was === 'lost' && status === 'online');
+    setShut(false);
   }
+  // An update that takes too long is a lost line (`updating`): looked at again when it would be.
+  useEffect(() => {
+    if (now !== 'updating' || !down) return;
+    const t = setTimeout(() => look((n) => n + 1), down.since + UPDATE_MS - Date.now());
+    return () => clearTimeout(t);
+  }, [now, down]);
   useEffect(() => {
     if (!back) return;
     const t = setTimeout(() => setBack(false), BACK_MS);
     return () => clearTimeout(t);
   }, [back]);
-  return back;
-}
-
-/**
- * A card at the top of the window saying what the line is doing (`say`). Over the chat bar and the menu on a phone, so
- * its × puts it away: until it has something else to say; or, given `onShut`, as that says.
- */
-function Toast({ say, className, onShut, children }: { say: string; className: string; onShut?: () => void; children: ReactNode }) {
-  const [shut, setShut] = useState<string | null>(null);
-  if (shut === say) return null;
-  return (
-    <p className={`banner net ${className}`} role="status">
-      {children}
-      <button type="button" className="shut" aria-label="Dismiss" onClick={() => (onShut ? onShut() : setShut(say))}>
-        ×
-      </button>
-    </p>
-  );
-}
-
-/**
- * The line to the table, lost and then back: one card, tipped while the line is down, that sets itself straight with the
- * mended robot when it is back. Both robots and both words are in it at once, one of each shown, so it keeps its size.
- * Put away while the line is down, it leaves the broken robot in the chat bar (`onTuck`), which brings it back.
- * `offer`: what there is to do about it meanwhile (`PlayOffline`).
- */
-function Line({ back, onTuck, offer }: { back: boolean; onTuck: () => void; offer: ReactNode }) {
-  return (
-    <Toast say={back ? 'back' : 'lost'} className={back ? 'line mended' : 'line'} onShut={back ? undefined : onTuck}>
-      <span className="stack robots">
-        <RobotBroken />
-        <RobotFixed />
-      </span>
-      <span className="stack says">
-        <span>Connection lost. Reconnecting…</span>
-        <span>Reconnected!</span>
-      </span>
-      {offer}
-    </Toast>
-  );
+  return { says: now ?? (back ? 'back' : null), shut, setShut };
 }
 
 // The globe is shown only once the line is down, when fetching it is slowest: load and decode it now, so it comes up
@@ -125,26 +105,40 @@ if (globe) {
   void globe.decode().catch(() => {});
 }
 
-/** With the line down at a table nobody else is at but bots: play it on here, with no line (client/net.ts `playOffline`). Nothing, at any other table. */
-function PlayOffline({ room }: { room: RoomView }) {
-  if (!portable(room, useReach())) return null;
+/**
+ * The line to the server, down or just back: one card at the top of the window, wherever the window is. Tipped while
+ * the line is lost, it sets itself straight with the mended robot when it is back: both marks and both words are in it
+ * at once, one of each shown, so it keeps its size. Over the chat bar and the menu on a phone, so its × puts it away
+ * (`onShut`): at a table that leaves the broken robot in the chat bar, which brings it back.
+ * The one place a line that is down offers Play offline, where that is open (client/actions.ts: at no table; or at one
+ * nobody else is at but bots, which comes along).
+ */
+function Line({ says, room, onShut }: { says: Says; room: RoomView | null; onShut: () => void }) {
+  const down = says === 'back' ? 'lost' : says;
   return (
-    <button type="button" className="offer" onClick={playOffline}>
-      <GlobeOff />
-      Play offline
-    </button>
+    <p className={`banner net ${says === 'back' ? 'mended' : says}`} role="status">
+      <span className="stack">
+        {down === 'updating' ? <Riffle /> : <RobotBroken />}
+        <RobotFixed />
+      </span>
+      <span className="stack">
+        <span>
+          {downWords(down, !!room)}
+          <Dots />
+        </span>
+        <span>Reconnected!</span>
+      </span>
+      {says !== 'back' && openAction(room, 'offline') && (
+        <button type="button" className="offer" onClick={() => press('offline', room)}>
+          <GlobeOff />
+          Play offline
+        </button>
+      )}
+      <button type="button" className="shut" aria-label="Dismiss" onClick={onShut}>
+        ×
+      </button>
+    </p>
   );
-}
-
-/** The card saying the line is lost is put away, its robot in the chat bar: for as long as the line stays lost. */
-function useTucked(status: Status): [boolean, (on: boolean) => void] {
-  const [was, setWas] = useState(status);
-  const [tucked, setTucked] = useState(false);
-  if (status !== was) {
-    setWas(status);
-    if (status !== 'reconnecting') setTucked(false);
-  }
-  return [tucked, setTucked];
 }
 
 /** The home page as it is put away under the decks page (your own deck style, a page of its own, kept here, so it needs no server): its form. */
@@ -156,18 +150,19 @@ export function App() {
   const reach = reachOf(net);
   const up = useView();
   useSounds(room, net.status === 'online');
-  const back = useBack(net.status);
-  const [tucked, setTucked] = useTucked(net.status);
+  const line = useLine(net);
+  const card = line.says && !line.shut && <Line says={line.says} room={room} onShut={() => line.setShut(true)} />;
   if (up.k === 'wait') return null;
   if (!room) {
     return (
       <>
         {/* (Put away, not gone, under the decks page: what was written in its form is still there on coming back.) */}
         <Activity mode={up.k === 'decks' ? 'hidden' : 'visible'}>
-          <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} cut={unreachable(net)} at={up.k === 'home' ? up : FORM} reach={reach} />
+          <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} at={up.k === 'home' ? up : FORM} reach={reach} />
         </Activity>
         {up.k === 'decks' && <YourBackPicker colour={BACKS[0]} />}
         <Corner />
+        {card}
       </>
     );
   }
@@ -197,22 +192,10 @@ export function App() {
       <Corner room={room} />
       {room.game && room.phase !== 'lobby' && <Table room={room} sheet={<Results room={room} />} seats={(close) => <TableSheet room={room} onClose={close} />} />}
       {room.phase === 'lobby' && <Lobby room={room} />}
-      <Chat room={room} lost={tucked ? () => setTucked(false) : undefined} />
+      <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
       {reach.others && <Ping />}
-      {net.status === 'updating' && !(room.phase !== 'lobby' && room.paused?.by === 'update') ? (
-        // (Mid-round the card over the paused table says it: the update paused the round.)
-        <Toast say="updating" className="updating">
-          <Riffle />
-          <span>
-            Updating the game
-            <Dots />
-          </span>
-          <PlayOffline room={room} />
-        </Toast>
-      ) : (net.status === 'reconnecting' && !tucked) || back ? (
-        <Line back={back} onTuck={() => setTucked(true)} offer={!back && <PlayOffline room={room} />} />
-      ) : (
+      {card || (
         spectating && (
           <p className="banner low">
             {spectating}
@@ -612,8 +595,7 @@ function Avatar({ image, name }: { image: string | null; name: string | null }) 
  * The home page, its pad turned over to the side that is up (`at`: client/view.ts): the form; your page, or on it who
  * you follow; someone else's; or the way in.
  */
-/** `cut`: the server cannot be reached for the table asked for (client/net.ts `unreachable`), which `error` says. */
-function Home({ error, busy, cut, at, reach }: { error: string | null; busy: boolean; cut: boolean; at: HomeView; reach: Reach }) {
+function Home({ error, busy, at, reach }: { error: string | null; busy: boolean; at: HomeView; reach: Reach }) {
   const invited = reach.others ? roomInUrl() : '';
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
   const [name, setName] = useState(reach.server ? rememberedName : lastName);
@@ -752,12 +734,6 @@ function Home({ error, busy, cut, at, reach }: { error: string | null; busy: boo
             {error && (
               <p className="error" role="alert">
                 {error}
-                {/* The server cannot be reached for the table asked for: one of your own can be had now. */}
-                {cut && (
-                  <button type="button" className="quiet" onClick={playOffline}>
-                    Play offline
-                  </button>
-                )}
               </p>
             )}
             <div className="ways">

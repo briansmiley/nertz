@@ -99,8 +99,8 @@ function Passing({ lines, colour, most }: { lines: SocialState['passing']; colou
   );
 }
 
-/** `lost`: the line is down and its card put away (App.tsx): the broken robot is in the bar, and brings the card back. */
-export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
+/** `lost`: the line is down and its card put away (App.tsx): the broken robot is in the bar, says what the card did (`words`), and brings it back (`show`). */
+export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; show: () => void } }) {
   const social = useSocial();
   const prefs = usePrefs();
   const voice = useVoice();
@@ -206,7 +206,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: () => void }) {
           </button>
         )}
         {lost && (
-          <button type="button" className="lost" aria-label="Connection lost. Show" data-tip="Connection lost. Reconnecting…" onClick={lost}>
+          <button type="button" className="lost" aria-label={`${lost.words} Show`} data-tip={lost.words} onClick={lost.show}>
             <RobotBroken />
           </button>
         )}

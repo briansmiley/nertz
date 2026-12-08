@@ -2,7 +2,7 @@
 //
 // The server is the only authority. We keep its last snapshot (`server`) and
 // the intents we have sent that it has not yet acknowledged (`pending`). What
-// is rendered is `predict(server, pending)`: the pending intents replayed over
+// is rendered is `predict(sync)`: the pending intents replayed over
 // the snapshot with the same reducer the server runs. An intent that no longer
 // applies (someone beat us to a pile or a slot) is skipped, so the card simply
 // animates back - there is no rollback code anywhere. Picking a card up and
@@ -36,16 +36,30 @@ export interface Pending {
   at: number;
 }
 
-/** Everything that belongs to ONE connection (a `Line`). A new one starts from `freshSync`. */
-export interface Sync {
+/** What belongs to ONE connection (a `Line`). A new one starts from `freshLink`. */
+export interface Link {
   /** Highest snapshot rev seen on this connection. */
   rev: number;
-  /** The latest snapshot, with every round this connection has been sent (`RoomView.rounds`: a snapshot has only the new ones). */
-  server: RoomView | null;
   /** Sent, not yet acknowledged; ascending seq. */
   pending: readonly Pending[];
   /** Last seq handed out. */
   seq: number;
+  /** It has brought a snapshot: `server` is the table as this connection has it, and can be played on. */
+  synced: boolean;
+}
+
+export const freshLink: Link = { rev: -1, pending: [], seq: 0, synced: false };
+
+/**
+ * What a session has of its table: the table itself and its clock, whichever connection brought them (a line that
+ * drops takes neither with it), and the connection it is on now (`Link`). A new session starts from `freshSync`.
+ */
+export interface Sync extends Link {
+  /**
+   * The latest snapshot, with every round the session has been sent (`RoomView.rounds`: a snapshot has only the new
+   * ones, and a new connection is sent them all again). Null until the first.
+   */
+  server: RoomView | null;
   /**
    * While the round's clock runs: how far ahead of this window's own (`performance.now`) it reads, going by the
    * snapshot of this round that got here quickest. So it is reckoned steadily whatever the network does to the
@@ -54,7 +68,7 @@ export interface Sync {
   lead: number | null;
 }
 
-export const freshSync: Sync = { rev: -1, server: null, pending: [], seq: 0, lead: null };
+export const freshSync: Sync = { ...freshLink, server: null, lead: null };
 
 /** A snapshot arrived (at `heardAt` by this window's clock): adopt it unless it is older than what we have, and drop the intents it answers. */
 export function onSnapshot(sync: Sync, msg: { rev: number; ack: number; room: RoomView }, heardAt = performance.now()): Sync {
@@ -62,7 +76,7 @@ export function onSnapshot(sync: Sync, msg: { rev: number; ack: number; room: Ro
   const lead = msg.room.clock?.running ? msg.room.clock.ms - heardAt : null;
   const had = sync.server?.round === msg.room.round ? sync.lead : null;
   const room = { ...msg.room, rounds: withRounds(sync.server?.rounds ?? [], msg.room.rounds) };
-  return { ...sync, rev: msg.rev, server: room, pending: sync.pending.filter((p) => p.seq > msg.ack), lead: lead !== null && had !== null ? Math.max(lead, had) : lead };
+  return { ...sync, rev: msg.rev, synced: true, server: room, pending: sync.pending.filter((p) => p.seq > msg.ack), lead: lead !== null && had !== null ? Math.max(lead, had) : lead };
 }
 
 /** What the round's clock reads (`RoomView.clock`) as this window reckons it, `at` by its own clock. */
@@ -200,7 +214,7 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
   });
   const wait = live && sync.lead !== null && due > now && due < Infinity ? due - now : null;
   return {
-    dealing: { flights, led, looking: sync.server !== null, at: now },
+    dealing: { flights, led, looking: sync.synced, at: now },
     room: players.every((p, i) => p === game.players[i]) ? room : { ...room, game: { ...game, players } },
     wait,
   };
@@ -218,13 +232,34 @@ export function hello(room: string | null, name: string, token: string): ClientM
 
 /**
  * `rejoining`: connecting, to sit back down at the table it was at, after a reload (`resume`), until it is seated or
- * gives up. `updating`: reconnecting, and the line went down because the server stopped to be put up anew (it said so:
- * `CLOSE_UPDATE`), for as long as that plausibly takes (`UPDATE_MS`); after that, plain `reconnecting`.
+ * gives up. `reconnecting`: the line is down (`NetState.down`), and the window is trying to get back.
  */
-export type Status = 'idle' | 'connecting' | 'rejoining' | 'online' | 'reconnecting' | 'updating';
+export type Status = 'idle' | 'connecting' | 'rejoining' | 'online' | 'reconnecting';
+
+/**
+ * The session's line is down: `since` when (`Date.now()`, as it first went: however many reconnects have failed
+ * since), and `why`: the server stopped to be put up anew, and said so as it closed the line (`CLOSE_UPDATE`); or it
+ * is lost (the network, a server that is not there, a table not yet reached at all).
+ */
+export interface Down {
+  since: number;
+  why: 'update' | 'lost';
+}
+
+/**
+ * How long a line the server closed for an update is taken to be down for that: a deploy's machine swap takes about
+ * 20s (the server stops within `kill_timeout`, 15s, the new one is checked after 5s), so a server not back in 2
+ * minutes is not coming back soon (a preview torn down, a deploy that failed).
+ */
+export const UPDATE_MS = 120_000;
+
+/** Is the line down for an update still (`now`)? Past `UPDATE_MS` it is as good as lost. */
+export const updating = (down: Down | null, now = Date.now()): boolean => down?.why === 'update' && now - down.since < UPDATE_MS;
 
 export interface NetState {
   status: Status;
+  /** While `reconnecting`, and only then: since when the line is down, and why. */
+  down: Down | null;
   /** Predicted room, or null when not in one. */
   room: RoomView | null;
   error: string | null;
@@ -252,12 +287,10 @@ let session: { room: string | null; name: string; local: boolean; company?: read
 type Bot = Pick<Extract<ClientMsg, { t: 'addBot' }>, 'level' | 'name' | 'backs'>;
 /** `NetState.offline` as it is now: the session's way, and with none the settings'. */
 const offline = (): boolean => session?.local ?? getPrefs().offline;
-let state: NetState = { status: 'idle', room: null, error: null, offline: offline() };
+let state: NetState = { status: 'idle', down: null, room: null, error: null, offline: offline() };
 const listeners = new Set<() => void>();
 let socket: Line | null = null;
 let sync: Sync = freshSync;
-/** The last snapshot of the session's table, whichever line brought it: what is left of the table when the line is lost (`takeOffline`). */
-let last: RoomView | null = null;
 /** The line the server was asked on for the table (`takeOffline`), until it is answered or that line is done with. */
 let carrying: Line | null = null;
 let dealing: Dealing = freshDealing;
@@ -272,18 +305,13 @@ let watch: ReturnType<typeof setInterval> | undefined;
  * and how long the server has to hand over a table asked for (`takeOffline`) before it is put back together here.
  */
 const PROBE_MS = 3_000;
-/**
- * How long a window whose line the server closed for an update (`CLOSE_UPDATE`) says it is updating while it cannot get
- * back: a deploy's machine swap takes about 20s (the server stops within `kill_timeout`, 15s, the new one is checked
- * after 5s), so a server not back in 2 minutes is not coming back soon (a preview torn down, a deploy that failed).
- */
-const UPDATE_MS = 120_000;
-/** When the server closed this session's line for an update, until the session is back at its table or ends: `UPDATE_MS`. */
-let updateAt: number | null = null;
 let memoryToken: string | undefined;
 
-function set(next: Partial<Omit<NetState, 'offline'>> = {}): void {
-  state = { ...state, ...next, offline: offline() };
+/** What the state is next: `reconnecting` comes with its `down`, and any other status leaves none. */
+type Next = Partial<Pick<NetState, 'room' | 'error'>> & ({ status?: Exclude<Status, 'reconnecting'> } | { status: 'reconnecting'; down: Down });
+
+function set(next: Next = {}): void {
+  state = { ...state, ...next, ...(next.status && next.status !== 'reconnecting' && { down: null }), offline: offline() };
   for (const l of listeners) l();
 }
 
@@ -291,7 +319,7 @@ function set(next: Partial<Omit<NetState, 'offline'>> = {}): void {
  * Puts the room on screen as it is now, each group in flight dealt out as far as this window has it (`dealOut`). And
  * again when its next card is due, or it lands: the pace is this window's own, whenever the snapshots come.
  */
-function show(next: Partial<Omit<NetState, 'offline'>> = {}): void {
+function show(next: Next = {}): void {
   clearTimeout(step);
   const out = dealOut(dealing, sync);
   dealing = out.dealing;
@@ -432,7 +460,6 @@ function stop(error: string | null): void {
 /** The session is over, its line and all it had of the table with it. What is on screen is left to whoever ends it: `stop` goes home, `open` keeps it until its own table is there. */
 function end(): void {
   clearTimeout(retry);
-  updateAt = null;
   clearInterval(watch);
   carrying = null;
   if (!session?.local) keep(null);
@@ -441,7 +468,6 @@ function end(): void {
   socket = null;
   old?.close();
   sync = freshSync;
-  last = null;
   dealing = freshDealing;
   timed(null);
 }
@@ -511,9 +537,8 @@ const social = (msg: SocialServerMsg): void => {
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
   state: (msg) => {
     attempts = 0;
-    updateAt = null;
-    const first = !sync.server; // (of this connection)
-    if (session && !last) {
+    const first = !sync.synced; // (of this connection)
+    if (session && !sync.server) {
       const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
       session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
       if (!session.local) keep({ room: session.room, name: session.name });
@@ -522,7 +547,6 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
       if (asked) post({ t: 'screen', ...asked });
     }
     sync = onSnapshot(sync, msg);
-    last = sync.server;
     perfStatus(msg.room.game?.status.at ?? 'lobby');
     show({ status: 'online', error: null });
     // Nertz has been called, and this window has it now: the table is told at once, for the round waits to hear it
@@ -581,15 +605,15 @@ function connect(carried?: Carried): void {
   });
   socket = line;
   heard = Date.now();
-  sync = freshSync; // seq, pending and rev all belong to the connection
+  sync = { ...sync, ...freshLink }; // (the table and its clock are the session's: they stay)
   dealing = { ...dealing, looking: false };
 }
 
 /**
  * The line is down: the socket said it closed, or it has gone silent (`SILENT_MS`), which is all a window is told of a
  * line that died while it was off the network. Either way the socket is done with, and the window reconnects; its seat
- * is waiting for it. `update`: the server closed it to be put up anew, which the window says until it is back, or for
- * `UPDATE_MS` (each failed reconnect drops here again, so it stops saying it then, give or take a retry).
+ * is waiting for it. The one place the state is `reconnecting`, and `down` said: since the first drop (each failed
+ * reconnect drops here again), and for an update once the server has said so (`update`).
  */
 function dropped(update = false): void {
   const old = socket;
@@ -597,22 +621,19 @@ function dropped(update = false): void {
   old?.close();
   if (carrying && carrying === old && unanswered()) return;
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
-  // as far as this window has dealt them (one that is down here stays down), and no further.
+  // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
   sync = { ...sync, pending: [] };
   timed(null);
-  if (update) updateAt ??= Date.now();
-  const status = updateAt !== null && Date.now() - updateAt < UPDATE_MS ? 'updating' : 'reconnecting';
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
-  if (sync.server || !last) show({ status, error: last ? null : 'Cannot reach the game server. Still trying…' });
-  else set({ status, error: null });
+  show({ status: 'reconnecting', down: { since: state.down?.since ?? Date.now(), why: update ? 'update' : (state.down?.why ?? 'lost') }, error: null });
   clearTimeout(step);
   clearTimeout(retry);
   retry = setTimeout(() => connect(), Math.min(5000, 250 * 2 ** attempts++));
 }
 
 /**
- * Play offline, wherever it is pressed (actions.ts, and each card that says the server cannot be reached). At a table:
- * the table goes offline with you, if it can (`takeOffline`). At none: the settings say Offline, which also gives up a
+ * Play offline (actions.ts, which says when it is open). At a table: the table goes offline with you, if it can
+ * (`takeOffline`). At none: the settings say Offline, which also gives up a
  * table the window was on its way to (the `watchPrefs` above).
  */
 export function playOffline(): void {
@@ -639,9 +660,6 @@ export function playOnline(): void {
   open(null, name, 'connecting', false, company);
 }
 
-/** At no table, and the server cannot be reached for the one asked for (a new one, or one come to by its code). */
-export const unreachable = (net: Pick<NetState, 'room' | 'status'>): boolean => !net.room && (net.status === 'reconnecting' || net.status === 'updating');
-
 /** Can the table `room` be taken offline (`takeOffline`)? One others could come to (`Reach`), with nobody in the room but you and bots. */
 export const portable = (room: RoomView | null, r: Reach = reach()): boolean => r.others && !!room && alone(room);
 
@@ -654,13 +672,14 @@ export const portable = (room: RoomView | null, r: Reach = reach()): boolean => 
  * die without a word, and the server forgets a table as soon as it has handed it over): `unanswered`.
  */
 export function takeOffline(): void {
-  if (!session || session.local || !last || !alone(last) || carrying) return;
+  const table = sync.server;
+  if (!session || session.local || !table || !alone(table) || carrying) return;
   if (state.status === 'online' && post({ t: 'carry' })) {
     const line = (carrying = socket);
     setTimeout(() => carrying === line && unanswered(), PROBE_MS);
     return;
   }
-  carry(rebuild(last, token()));
+  carry(rebuild(table, token()));
 }
 
 /**
@@ -669,8 +688,8 @@ export function takeOffline(): void {
  */
 function unanswered(): boolean {
   carrying = null;
-  if (!last || !alone(last)) return false;
-  carry(rebuild(last, token()));
+  if (!sync.server || !alone(sync.server)) return false;
+  carry(rebuild(sync.server, token()));
   return true;
 }
 
@@ -681,10 +700,10 @@ function unanswered(): boolean {
  */
 function carry(kept: Kept): void {
   if (!session || session.local) return;
-  const paused = last?.paused?.by === 'player';
+  const paused = sync.server?.paused?.by === 'player';
   carrying = null;
   clearTimeout(retry);
-  updateAt = null;
+  sync = { ...sync, lead: null }; // (the round's clock is the new table's to say: put back together, it reads what the last snapshot did)
   socket?.close();
   socket = null;
   timed(null);
@@ -798,7 +817,7 @@ export const setUnlisted = (on: boolean): void => void post({ t: 'unlisted', on 
  */
 export function playable(intent: Intent): boolean {
   const room = state.room;
-  if (!socket?.open || !sync.server || !room?.game || room.phase !== 'playing') return false;
+  if (!socket?.open || !sync.synced || !room?.game || room.phase !== 'playing') return false;
   return room.seat !== null && applyIntent(room.game, room.seat, intent).ok;
 }
 

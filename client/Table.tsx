@@ -25,8 +25,7 @@ import { Opening } from './Opening';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
-import { Dots } from './Dots';
-import { onDrag, onSnipe, pause, playable, playOffline, portable, post, screenInUrl, testing, useNet, useReach } from './net';
+import { onDrag, onSnipe, pause, playable, post, screenInUrl, testing, useNet, useReach } from './net';
 import { openCorner } from './Menu';
 import { Clock } from './Settings';
 import { Chair, FastForward } from './icons';
@@ -808,8 +807,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** The line to the table is up: until it is, the card over a paused table offers nothing (an update: the table is on its way back). */
   const { status } = useNet();
   const online = status === 'online';
-  const reach = useReach();
-  const { others } = reach;
+  const { others } = useReach();
   /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace.) */
   const frozen = replaying || !isLive(game) || paused;
   // The tray rustles as it slides out and back, whatever slid it; not at the end of the round.
@@ -1356,14 +1354,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <div className="paper-card" role="dialog" aria-label="Paused">
         <h2>Paused</h2>
         {pausedBy.by === 'update' ? (
-          // (Paused by the server going down for an update: while it is away, that it will be back; once it is, that play can go on.
-          // Away past the time an update takes (`updating` no more), it says nothing of one: the line over the table says the connection is lost.)
-          (pausedBy.done || status === 'updating') && (
-            <>
-              <p>Game paused while the server updates.</p>
-              {pausedBy.done ? <p className="done">Update complete. Ready to resume.</p> : <p>It’ll be back in a moment<Dots /></p>}
-            </>
-          )
+          // (Paused by the server stopping for an update; `done` once a server is back with the table, and play can go on. What the line is doing meanwhile is not this card's to say: App.tsx `Line`.)
+          <>
+            <p>Game paused while the server updates.</p>
+            {pausedBy.done && <p className="done">Update complete. Ready to resume.</p>}
+          </>
         ) : (
           // (Where nobody else can come, who paused it is no news: only you could have, or the window did when you left it.)
           others && <p>{pausedBy.id === room.me ? 'You paused the round.' : `${room.players.find((p) => p.id === pausedBy.id)?.name ?? 'Someone'} paused the round.`}</p>
@@ -1371,12 +1366,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         {canResume(room) && online && (
           <button type="button" className="go" autoFocus onClick={() => pause(false)}>
             Resume game
-          </button>
-        )}
-        {/* The table is on its way back; alone at it with bots, it need not be waited for. (This card says the update mid-round, where the banner would: so it offers what the banner does.) */}
-        {status === 'updating' && portable(room, reach) && (
-          <button type="button" className="quiet" onClick={playOffline}>
-            Play offline
           </button>
         )}
       </div>

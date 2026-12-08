@@ -4,7 +4,7 @@ import { applyIntent, deal as dealRound, finishDeal, inGrace, isHidden, landsAt,
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card as c, felt, inPlay, lcg, move, roomOf, table, toPlay, upWork, wire, withPile, work } from '../shared/testkit';
 import type { Card, GameState, Intent } from '../shared/types';
-import { dealOut, dealtBy, freshDealing, freshSync, glideMs, hearsCall, hello, onSend, onSnapshot, predict, roundNow, type Sync } from './net';
+import { dealOut, dealtBy, freshDealing, freshLink, freshSync, glideMs, hearsCall, hello, onSend, onSnapshot, predict, roundNow, type Sync } from './net';
 
 /** How long a group that is down takes on screen to glide onto the waste (net.ts `glideMs`). */
 const GLIDE = glideMs();
@@ -531,13 +531,19 @@ describe('prediction', () => {
     expect(hello('ABCD', 'Ada', 'tokentoken')).toEqual({ t: 'join', room: 'ABCD', name: 'Ada', token: 'tokentoken' });
   });
 
-  it('a fresh connection starts seq and rev again', () => {
-    let sync = send(send(freshSync, { k: 'draw' }), { k: 'draw' });
-    expect(sync.seq).toBe(2);
-    sync = freshSync;
+  it('a fresh connection starts seq and rev again, with nothing to play on until its first snapshot; the table and its clock are the session\'s, and stay', () => {
     const s = server(inPlay([0, 1], lcg(5)), 0);
-    sync = onSnapshot(sync, { ...s.snapshot(), rev: 0 }); // e.g. the server restarted: rev is low again
-    expect(sync.server).not.toBeNull();
+    const snap = (rev: number, ms: number) => ({ ...s.snapshot(), rev, room: { ...s.snapshot().room, clock: { ms, running: true } } });
+    let sync = send(send(onSnapshot(freshSync, snap(7, 1000), 5000), { k: 'draw' }), { k: 'draw' });
+    expect(sync).toMatchObject({ seq: 2, rev: 7, synced: true });
+    const had = sync;
+    sync = { ...sync, ...freshLink };
+    expect(sync).toEqual({ rev: -1, pending: [], seq: 0, synced: false, server: had.server, lead: had.lead });
+    expect(predict(sync)).toBe(had.server); // (what was sent and not answered died with the line)
+    expect(roundNow(sync, 5100)).toBe(1100);
+    sync = onSnapshot(sync, snap(0, 3000), 7050); // e.g. the server restarted: rev is low again. (And 50 ms slower on the way: the clock is not put back.)
+    expect(sync).toMatchObject({ rev: 0, synced: true });
+    expect(roundNow(sync, 7050)).toBe(3050);
     expect(send(sync, { k: 'draw' }).pending[0]!.seq).toBe(1);
   });
 });
@@ -630,14 +636,14 @@ describe('against the real Room', () => {
     expect(me.last.room.rounds.map((r) => r.round)).toEqual([3]);
     expect(sync.server!.rounds).toEqual(wire(room.rounds));
     expect(predict(sync)!.rounds.map((r) => r.round)).toEqual([1, 2, 3]);
-    // The line drops and a round is played meanwhile: the next connection starts from nothing, and has them all.
+    // The line drops and a round is played meanwhile: the next connection is sent them all, and what the window kept gives way to them.
     room.disconnect(me);
     startRound(room, them);
     told(room, them, { t: 'intent', seq: 6, intent: { k: 'draw' } });
     told(room, them, { t: 'intent', seq: 7, intent: { k: 'end', on: true } });
     const back = new FakeConn();
     room.join(back, 'P0', 'tok-0000');
-    sync = freshSync;
+    sync = { ...sync, ...freshLink };
     heard = 0;
     hear(back);
     expect(sync.server!.rounds).toEqual(wire(room.rounds));
