@@ -6,7 +6,8 @@
 //
 // - The page itself is the network's, always, so a window online has the newest however slow its line: the copy kept
 //   here only when the network gives no answer at all, or the server none of its own (a 5xx: it is down, or a proxy
-//   stands there with nothing behind it). Never for being slow: after a deploy the copy kept is the old build.
+//   stands there with nothing behind it). Never for being slow: after a deploy the copy kept is the old build (a
+//   window given that finds out from the server, and loads the page again: client/net.ts `renew`).
 // - A file of the app is the copy kept here (those of one build never change), else the network's.
 // - Anything else of the server's (who is signed in, records, pictures, the tables, feedback, the game's socket) is
 //   never touched: it is the network's to answer or not.

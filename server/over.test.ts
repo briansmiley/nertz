@@ -1,11 +1,15 @@
 // A connection the server is done with for good is closed with CLOSE_OVER and the reason for the player; nothing else says so.
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { viewFor } from '../shared/engine';
+import { BUILD_META } from '../shared/build';
 import { checkInvariants } from '../shared/testkit';
 import { CLOSE_OVER, type ServerMsg } from '../shared/protocol';
-import type { RoomView } from '../shared/types';
+import type { Health, RoomView } from '../shared/types';
 import { startServer, type NertzServer } from './index';
 
 let server: NertzServer;
@@ -39,7 +43,7 @@ describe('the end of a connection', () => {
     const lost = await hello('ZZZZ', 'Lost');
     await vi.waitFor(() => expect(lost.end.code).toBe(CLOSE_OVER));
     expect(lost.end.reason).toMatch(/Table ZZZZ not found/);
-    expect(lost.got.map((m) => m.t)).toEqual(['welcome']); // (all it was told: which start of the server it reached)
+    expect(lost.got.map((m) => m.t)).toEqual(['welcome']); // (all it was told: which build the server serves)
   });
 
   it('a hello that does not parse is a refusal too; a bad message from someone at a table is only a complaint', async () => {
@@ -102,7 +106,7 @@ describe('the end of a connection', () => {
     ws.on('message', (data) => got.push(JSON.parse(data.toString())));
     await new Promise((ok, fail) => ws.once('open', ok).once('error', fail));
     ws.send(JSON.stringify({ t: 'ping' }));
-    await vi.waitFor(() => expect(got).toEqual([{ t: 'welcome', boot: expect.any(String), testing: true }, { t: 'pong' }]));
+    await vi.waitFor(() => expect(got).toEqual([{ t: 'welcome', build: null }, { t: 'pong' }]));
     expect(ws.readyState).toBe(WebSocket.OPEN);
   });
 
@@ -212,28 +216,28 @@ describe('a table taken offline', () => {
   });
 });
 
-describe("the server's boot", () => {
-  it('every socket is told it first: the same for every socket to one start of the server, and on Fly the image it runs', async () => {
-    const boots = async (s: NertzServer) => {
+describe("the server's build", () => {
+  it("is its page's, told to every socket first and to whoever asks /healthz; with no client built there is none to tell", async () => {
+    const told = async (s: NertzServer) => {
       const first = await Promise.all([1, 2].map(async () => {
         const ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws`);
         sockets.push(ws);
         return new Promise<ServerMsg>((ok) => ws.once('message', (data) => ok(JSON.parse(data.toString()) as ServerMsg)));
       }));
-      return first.map((m) => (m.t === 'welcome' ? m.boot : null));
+      const health = (await (await fetch(`http://127.0.0.1:${s.port}/healthz`)).json()) as Health;
+      return [...first.map((m) => (m.t === 'welcome' ? m.build : undefined)), health.build];
     };
-    const [a, b] = await boots(server);
-    expect(a).toEqual(expect.any(String));
-    expect(b).toBe(a);
+    expect(await told(server)).toEqual([null, null, null]);
 
-    vi.stubEnv('FLY_IMAGE_REF', 'registry.fly.io/nertz:deployment-01');
-    const fly = await startServer({ port: 0, dist: '/nonexistent' });
+    const dist = mkdtempSync(join(tmpdir(), 'nertz-dist-'));
+    writeFileSync(join(dist, 'index.html'), `<!doctype html><head><meta name="${BUILD_META}" content="0123456789abcdef"><title>Nertz</title></head>`);
+    const built = await startServer({ port: 0, dist });
     try {
-      expect(await boots(fly)).toEqual(['registry.fly.io/nertz:deployment-01', 'registry.fly.io/nertz:deployment-01']);
+      expect(await told(built)).toEqual(['0123456789abcdef', '0123456789abcdef', '0123456789abcdef']);
     } finally {
-      vi.unstubAllEnvs();
       for (const ws of sockets.splice(0)) ws.terminate();
-      await fly.close();
+      await built.close();
+      rmSync(dist, { recursive: true, force: true });
     }
   });
 });

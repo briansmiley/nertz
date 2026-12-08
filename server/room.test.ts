@@ -176,7 +176,7 @@ describe('Room', () => {
     room.handle(b, { t: 'tried', card: twoB, seen: [aceA] });
     room.handle(b, { t: 'tried', card: twoB, seen: [aceA] }); // said again: still one
     for (const conn of [a, b, c]) {
-      expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1, slot: 0 }]);
+      expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
       expect(conn.lines.filter((l) => l.k === 'sniped')).toMatchObject([{ k: 'sniped', by: { who: 0, name: 'P0' }, of: { who: 1, name: 'P1' } }]);
     }
   });
@@ -217,7 +217,7 @@ describe('Room', () => {
     room.handle(c, { t: 'tried', card: twoC, seen: [null] });
     room.handle(c, { t: 'tried', card: twoC, seen: [aceA] });
     sendIntent(room, c, 1, move(twoC, slot(0)));
-    expect(a.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1, slot: 0 }]);
+    expect(a.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
   });
 
   it('with text chat switched off a snipe still flashes for everyone, and there is no line of it where the chat is', () => {
@@ -231,7 +231,7 @@ describe('Room', () => {
     sendIntent(room, b, 0, hold(twoB));
     sendIntent(room, b, 1, move(twoB, slot(0))); // too late
     for (const conn of [a, b]) {
-      expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1, slot: 0 }]);
+      expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
       expect(conn.lines.filter((l) => l.k === 'sniped')).toEqual([]);
     }
   });

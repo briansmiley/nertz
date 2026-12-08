@@ -292,17 +292,14 @@ export type ClientMsg =
   | SocialClientMsg;
 
 export type ServerMsg =
-  /**
-   * The first thing every socket is told: which start of the server it reached. Another one since means a deploy (client/net.ts `boot`).
-   * `testing`: the aids for trying things out are on (server/room.ts `testing`), as a table's `RoomView.testing` says.
-   */
-  | { t: 'welcome'; boot: string; testing?: true }
+  /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built. A page of another build is loaded again (client/net.ts `renew`). */
+  | { t: 'welcome'; build: string | null }
   /** Full snapshot. `rev` rises on every room change; `ack` is the highest intent seq processed from this client. */
   | { t: 'state'; rev: number; ack: number; room: RoomView }
   /** A complaint about something this connection sent. It changes nothing: the connection goes on. */
   | { t: 'error'; message: string }
-  /** To everyone in the room: seat `by` has just beaten seat `of` to the pile at `slot` with the very card `of` was about to put there. */
-  | { t: 'snipe'; by: number; of: number; slot: number }
+  /** To everyone in the room: seat `by` has just beaten seat `of` to a pile with the very card `of` was about to put there. */
+  | { t: 'snipe'; by: number; of: number }
   /** The card in `seat`'s hand is here now. Not a move: the card lands only with a snapshot. */
   | ({ t: 'drag'; seat: number } & DragAt)
   /** The answer to `ping`, with its `at`. */

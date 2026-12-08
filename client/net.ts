@@ -19,9 +19,10 @@ import { MOTION } from './layout';
 import { useSyncExternalStore } from 'react';
 import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
-import { WS_PATH } from '../shared/paths';
+import { BUILD_META } from '../shared/build';
+import { HEALTHZ_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
-import type { AnyCard, BotLevel, GameState, Intent, PlayerState, RoomView } from '../shared/types';
+import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
 import { perfMessage, perfOn, perfStatus } from './perf';
 
@@ -274,7 +275,7 @@ const PROBE_MS = 3_000;
  * after 5s), so a server not back in 2 minutes is not coming back soon (a preview torn down, a deploy that failed).
  */
 const UPDATE_MS = 120_000;
-/** When the server closed this session's line for an update, until the session is back at its table or ends: `UPDATE_MS`, and the reload on the way back (`renew`). */
+/** When the server closed this session's line for an update, until the session is back at its table or ends: `UPDATE_MS`. */
 let updateAt: number | null = null;
 let memoryToken: string | undefined;
 
@@ -425,14 +426,14 @@ export function resume(): void {
   }
   const room = roomInUrl();
   if (room && seat?.room === room && typeof seat.name === 'string') open(room, seat.name, 'rejoining');
-  else peek(!room && !!screenInUrl()); // (the boot this page was served by, to know a later one by)
+  else peek(!room && !!screenInUrl());
 }
 
 /** The one way out of a session but another taking its place (`open`): leaving, sent away, refused. Home at once. */
 function stop(error: string | null): void {
   end();
   show({ status: 'idle', error });
-  renew(); // (the table may be gone because the server was put up anew: then so is this page)
+  renew(); // (the table may be gone because the server was put up anew: then this page is not its build)
 }
 
 /** The session is over, its line and all it had of the table with it. What is on screen is left to whoever ends it: `stop` goes home, `open` keeps it until its own table is there. */
@@ -452,40 +453,44 @@ function end(): void {
   timed(null);
 }
 
+/** The build this page is (shared/build.ts), or null: not built (the dev server's), and never taken for another's. */
+const BUILD = (typeof document !== 'undefined' && document.querySelector<HTMLMetaElement>(`meta[name="${BUILD_META}"]`)?.content) || null;
+const RENEWED_KEY = 'nertz.renewed';
+/** The build the server serves, as it last said (`welcome` to every socket, `peek` at no table); null until it has, or with none to say. */
+let serving: string | null = null;
 /**
- * A window left open over a deploy still runs the page it loaded, against a server that has moved on: it draws and
- * plays by the old one. Every socket is first told which start of the server it reached (`welcome`: `boot`), and the
- * first this page hears is the one it belongs to. Another one since means the server was put up anew, so the page is
- * loaded again whenever this window is at no table. At a table it is only once it is `back` there from an update the
- * server stopped for: the reload sits back down (`resume`). The same one again was only the line dropping.
+ * A page that is not the server's build draws and plays by another's rules, and says what the server may no longer
+ * take: a window left open over a deploy, a phone asleep through one, or a page the service worker gave its kept copy
+ * of while the server was down (public/sw.js). So it is loaded again: at no table as soon as the server has said
+ * (`peek`, or the session ending: `stop`), and at a table with the first snapshot of a connection, when the seat is
+ * kept for the reload to sit back down at (`resume`). Once for each build of the server's, which sessionStorage says: a
+ * page that comes back the same is not loaded over and over.
  */
-let boot: string | null = null;
-let stale = false;
-function renew(back = false): void {
-  if (stale && (back || (!state.room && !session))) location.reload();
-}
-function booted(id: string): void {
-  boot ??= id;
-  stale ||= id !== boot;
-  renew();
+function renew(): void {
+  if (!BUILD || !serving || serving === BUILD) return;
+  try {
+    if (sessionStorage.getItem(RENEWED_KEY) === serving) return;
+    sessionStorage.setItem(RENEWED_KEY, serving);
+  } catch {
+    return; // (storage unavailable: nowhere to say it was done once)
+  }
+  location.reload();
 }
 /**
- * A window at no table holds no socket: it opens one only to hear the server's boot, and closes it on the answer. (Offline it asks nothing.)
+ * A window at no table holds no socket: it asks the server which build it serves, on its way in and whenever it is back in front or on the network. (Offline it asks nothing.)
  * `screen`: the page was loaded with a screen in the address (`?screen=`) and no table, and where `testing` is on a new table is opened into it at once.
  */
 function peek(screen = false): void {
   if (session || typeof document === 'undefined' || !reach().server) return;
-  const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${WS_PATH}`);
-  ws.onmessage = (e) => {
-    ws.close();
-    try {
-      const msg = JSON.parse(String(e.data)) as ServerMsg;
-      if (msg.t === 'welcome') booted(msg.boot);
-      if (msg.t === 'welcome' && screen && msg.testing) create('You');
-    } catch {
-      // not the server's: next time
-    }
-  };
+  fetch(HEALTHZ_PATH, { cache: 'no-store' })
+    .then((res) => res.json() as Promise<Health>)
+    .then((health) => {
+      serving = health.build;
+      if (session) return; // (sat down meanwhile: its line says, and its first snapshot renews)
+      renew();
+      if (screen && health.testing) create('You');
+    })
+    .catch(() => {}); // no answer: next time
 }
 /**
  * Gone from in front (another tab, the screen off), the round at a table of this window's own is paused: there is
@@ -497,7 +502,7 @@ function rest(): void {
   if (!session?.local || typeof document === 'undefined' || document.visibilityState !== 'hidden') return;
   if (room?.game && isLive(room.game) && !room.paused) pause(true);
 }
-// Back in front: at a table, is the line still up (`probe`)? At none, is this still the server this page was served by?
+// Back in front: at a table, is the line still up (`probe`)? At none, is this page still the server's build (`peek`)?
 if (typeof document !== 'undefined')
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') (probe(), peek());
@@ -512,9 +517,8 @@ const social = (msg: SocialServerMsg): void => {
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
   state: (msg) => {
     attempts = 0;
-    // (Back from an update, however long it took: past `UPDATE_MS` it is no longer said, but the page is still renewed.)
-    const updated = updateAt !== null;
     updateAt = null;
+    const first = !sync.server; // (of this connection)
     if (session && !last) {
       const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
       session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
@@ -531,9 +535,9 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     // (a card taken up before this went is in hand at the call; one after it, too late).
     if (hearsCall(state.room)) send({ k: 'heard' });
     rest();
-    if (updated) renew(true);
+    if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
   },
-  welcome: (msg) => booted(msg.boot),
+  welcome: (msg) => void (serving = msg.build),
   carried: (msg) => carry(msg.kept),
   error: (msg) => set({ error: msg.message }),
   snipe: (msg) => {
