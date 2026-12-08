@@ -1090,10 +1090,10 @@ function Results({ room }: { room: RoomView }) {
           rounds={room.rounds}
           on={room.round}
           me={room.me}
-          line={(s) => {
+          line={(s, earlier) => {
             const p = of(s);
-            /** No longer at the table: they stood up since (watching, or waiting for a seat again), or left. Their line is the round's, faint, and their name not in the colour they played in: it is not theirs any more; the name says why. */
-            const up = !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
+            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
             return {
               up,
               who: (
@@ -1167,7 +1167,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
   /** The round it opens on, its place in `rounds`: the latest if not said (at the table); a sitting kept opens on its first. */
   opens?: number;
   me?: number;
-  line?: (s: RoundLine) => { up: string | null; who: ReactNode };
+  line?: (s: RoundLine, earlier: boolean) => { up: string | null; who: ReactNode };
   more?: (rows: RoundLine[], total: (score: number, rounds: number, calls: number) => ReactNode) => ReactNode;
   under?: ReactNode;
 }) {
@@ -1264,7 +1264,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
           </thead>
           <tbody>
             {rows.map((s) => {
-              const { up, who } = line?.(s) ?? {
+              const { up, who } = line?.(s, earlier) ?? {
                 up: null,
                 who: (
                   <Name host={false} className="nm">
