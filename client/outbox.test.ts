@@ -4,7 +4,7 @@ import type { Report } from './outbox';
 
 let storage: Map<string, string>;
 /** What the server was sent, and what it answers each with (the last of them, again and again): a status; no network to send on; or nothing, for as long as it is waited for. */
-let sent: Report[];
+let sent: (Report & { id?: string })[];
 let answers: (number | 'down' | 'silent')[];
 let online: (() => void) | undefined;
 /** Run once, as the next report is on its way to the server. */
@@ -97,12 +97,39 @@ describe('feedback on its way', () => {
     expect(keptNow()).toEqual([report('one')]);
   });
 
-  it('screenshots the browser has no room for are left off, and the words kept', async () => {
+  it('one the browser has no room to keep is not said to be kept: none of it is, and it is not taken', async () => {
     const outbox = await load();
     answers = ['down'];
-    expect(await outbox.post(report('big', 'x'.repeat(3000), 'x'.repeat(3000)))).toEqual({ k: 'kept' });
-    expect(keptNow()).toEqual([report('big')]);
+    expect(await outbox.post(report('big', 'x'.repeat(3000), 'x'.repeat(3000)))).toEqual({ k: 'error', message: 'That did not go through. Try again in a moment.' });
     expect(await outbox.post(report('y'.repeat(6000)))).toMatchObject({ k: 'error' });
+    expect(storage.has('nertz.outbox')).toBe(false);
+    expect(await outbox.post(report('small'))).toEqual({ k: 'kept' });
+  });
+
+  it('goes with an id of its own, the same each time it is tried: the server keeps one that got there unheard once', async () => {
+    vi.useFakeTimers();
+    const outbox = await load();
+    answers = [503, 200];
+    const posted = outbox.post(report('one'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await posted).toEqual({ k: 'kept' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.text)).toEqual(['one', 'one']);
+    expect(sent[0]!.id).toMatch(/^[0-9a-f]{24}$/);
+    expect(sent[1]!.id).toBe(sent[0]!.id);
+  });
+
+  it('is waited for as long again as it takes to go up: four screenshots from a phone are not given up on in five seconds', async () => {
+    vi.useFakeTimers();
+    const outbox = await load();
+    answers = ['silent'];
+    let posted: unknown;
+    // Four screenshots of 400 kB each, as they go: 1.6 MB, about 16 seconds at 100 kB a second.
+    void outbox.post(report('one', ...Array.from({ length: 4 }, () => `data:image/jpeg;base64,${'A'.repeat(400_000)}`))).then((p) => (posted = p));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(posted).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(posted).toMatchObject({ k: 'error' }); // (gone unheard, and too big for this browser to keep)
   });
 
   it('what was kept goes as the page loads, the oldest first; with no network it waits, and goes when that is back', async () => {
@@ -190,7 +217,7 @@ describe('feedback on its way', () => {
     answers = [413, 200];
     const outbox = await load();
     await outbox.flush();
-    expect(sent).toEqual([report('big', 'x'.repeat(100), 'y'.repeat(100)), report('big'), report('next')]);
+    expect(sent).toEqual([{ ...report('big', 'x'.repeat(100), 'y'.repeat(100)), id: 'a' }, { ...report('big'), id: 'a' }, { ...report('next'), id: 'b' }]);
     expect(storage.has('nertz.outbox')).toBe(false);
   });
 });

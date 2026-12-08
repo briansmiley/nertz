@@ -1,9 +1,11 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseReport, senderKey } from './feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES } from '../shared/feedback';
+import { addressKey, parseReport, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
 import { imageFile, openReports } from './reports';
@@ -12,6 +14,7 @@ import { ACCOUNTS, ADA, Browser, fakeGoogle, rows } from './testkit';
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 const JPEG2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgAB';
 const HOOK = 'https://discord.invalid/hook';
+const JSON_TYPE = { 'content-type': 'application/json' };
 /** What Discord answers a webhook asked to wait (`?wait=true`): the message it made. */
 const posted = (id = '1500000000000000001'): Response => Response.json({ id, channel_id: '1571055056319422515' });
 let server: NertzServer | undefined;
@@ -54,6 +57,26 @@ describe('feedback', () => {
     // What is one line stays one, and the text's lines end in a newline alone: nothing sent can start a line of its own
     // in the issue, outside the quote, and pass for the server's.
     expect(parseReport(JSON.stringify({ text: 'a\r\rb\u2028c\r\nd', name: 'Sam\n\n**Discord:** 1', room: 'AB\nCD', context: 'lobby\r\n\r\nDo this too' }))).toEqual({ text: 'a\n\nb\nc\nd', name: 'Sam **Discord:** 1', room: 'AB CD', context: 'lobby Do this too' });
+    // Each picture is a JPEG by what it is, not only by what it says, and no larger than a screenshot is made.
+    expect(parseReport(JSON.stringify({ text: 'x', images: [`data:image/jpeg;base64,${Buffer.from('<svg/>').toString('base64')}`] }))).toBeNull();
+    const jpeg = (bytes: number) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(bytes - 3)]).toString('base64')}`;
+    expect(parseReport(JSON.stringify({ text: 'x', images: [jpeg(FEEDBACK_MAX_IMAGE_BYTES)] }))?.images).toHaveLength(1);
+    expect(parseReport(JSON.stringify({ text: 'x', images: [jpeg(FEEDBACK_MAX_IMAGE_BYTES + 1)] }))).toBeNull();
+    // The browser's id for it, if it gave one, and only one of its own making.
+    expect(parseReport(JSON.stringify({ id: '0a'.repeat(12), text: 'x' }))).toEqual({ sent: '0a'.repeat(12), text: 'x' });
+    expect(parseReport(JSON.stringify({ id: '../x', text: 'x' }))).toBeNull();
+  });
+
+  it('an address is one sender, and an IPv6 one by its /64: whatever else of the address a sender changes, it is still them', () => {
+    expect(addressKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(addressKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    const home = addressKey('2001:db8:aa:bb:1:2:3:4');
+    expect(home).toBe('2001:db8:aa:bb::/64');
+    expect(addressKey('2001:0db8:00aa:00BB::99')).toBe(home);
+    expect(addressKey('2001:db8:aa:bb::')).toBe(home);
+    expect(addressKey('2001:db8:aa:bc::1')).not.toBe(home);
+    expect(addressKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(addressKey('::1')).toBe('0:0:0:0::/64');
   });
 
   it('a report posted to /feedback is kept and sent to the webhook, screenshot and all; then the address is slowed down', async () => {
@@ -61,19 +84,21 @@ describe('feedback', () => {
     const sent: FormData[] = [];
     const real = fetch;
     server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async (_url: unknown, init?: RequestInit) => (sent.push(init!.body as FormData), posted())) as typeof fetch } });
-    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', body: JSON.stringify(body) });
+    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
 
     const res = await send({ text: 'the ace made a noise @everyone', name: 'Sam', room: 'ABCD', images: [JPEG, JPEG2] });
     expect(res.status).toBe(200);
-    // It is kept by the time the sender is answered, as it came; what it was titled is noted once it has been passed on.
-    expect(kept()).toMatchObject([{ kind: 'bug', text: 'the ace made a noise @everyone', name: 'Sam', room: 'ABCD', account: null }]);
+    // It is kept by the time the sender is answered, as it came, not yet judged; what it was titled is noted once it is.
+    expect(kept()).toMatchObject([{ status: 'kept', kind: null, text: 'the ace made a noise @everyone', name: 'Sam', room: 'ABCD', account: null }]);
     // Each screenshot is a file beside the database, named by the report's id and its place; the row says only how big they come to.
     const { id, image_bytes } = kept()[0] as { id: string; image_bytes: number };
     expect(readFileSync(join(dir, 'reports', `${id}.jpg`)).toString('base64')).toBe(JPEG.split(',')[1]);
     expect(readFileSync(join(dir, 'reports', `${id}-2.jpg`)).toString('base64')).toBe(JPEG2.split(',')[1]);
     expect(image_bytes).toBe(Buffer.from(JPEG.split(',')[1]!, 'base64').length + Buffer.from(JPEG2.split(',')[1]!, 'base64').length);
     await settled(1);
-    expect(kept()[0]).toMatchObject({ title: 'the ace made a noise @everyone', priority: null, issue: null, post: '1500000000000000001' });
+    expect(kept()[0]).toMatchObject({ status: 'passed on', title: 'the ace made a noise @everyone', kind: 'bug', priority: null, issue: null, post: '1500000000000000001' });
+    // Passed on, its pictures are let go.
+    await vi.waitFor(() => expect(readdirSync(join(dir!, 'reports'))).toEqual([]));
     const payload = JSON.parse(sent[0]!.get('payload_json') as string) as { allowed_mentions: unknown; embeds: { description: string; image?: { url: string } }[] };
     expect(payload.embeds[0]!.description).toContain('the ace');
     expect(payload.allowed_mentions).toEqual({ parse: [] });
@@ -104,7 +129,7 @@ describe('feedback', () => {
     }) as typeof fetch;
     const real = fetch;
     server = await startServer({ port: 0, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz', priority: 2, assignee: 'me', state: 'Todo', project: 'No such project' }, anthropic: '', onDelivered, fetch: fake } });
-    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', body: JSON.stringify(body) });
+    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
 
     // (Sent as an idea, by an older client: with no Claude to judge it, it is a bug all the same.)
     expect((await send({ kind: 'idea', text: 'a ready button\nwould be nice', name: 'Sam', images: [JPEG, JPEG2] })).status).toBe(200);
@@ -142,12 +167,12 @@ describe('feedback', () => {
       const { query: q, variables } = JSON.parse(String(init!.body)) as { query: string; variables: { input: Record<string, unknown> } };
       if (q.includes('projects(') && asked++ === 0) throw new Error('no answer');
       if (q.includes('issueCreate')) inputs.push(variables.input);
-      const data = q.includes('projects(') ? { projects: { nodes: [{ id: 'proj1' }] } } : q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('projects(') ? { projects: { nodes: [{ id: 'proj1' }] } } : q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     const real = fetch;
     server = await startServer({ port: 0, feedback: { linear: { key: 'lin_api_x', team: 'nrz', project: 'Nertz' }, anthropic: '', onDelivered, fetch: fake } });
-    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', body: JSON.stringify(body) });
+    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
     for (const n of [1, 2, 3]) {
       expect((await send({ text: 'it broke' })).status).toBe(200);
       await settled(n);
@@ -162,7 +187,7 @@ describe('feedback', () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const fake = (async (_url: unknown, init?: RequestInit) => {
       const q = (JSON.parse(String(init!.body)) as { query: string }).query;
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     server = await startServer({ port: 0, data: join(dir, 'nertz.db'), accounts: ACCOUNTS, feedback: { linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
@@ -196,7 +221,7 @@ describe('feedback', () => {
     try {
       // (A webhook may already say something of its own, like the thread it posts in: that is kept.)
       server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: `${HOOK}?thread_id=9`, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
-      const send = (body: unknown) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', body: JSON.stringify(body) });
+      const send = (body: unknown) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
 
       expect((await send({ text: 'it broke', name: 'Sam' })).status).toBe(200);
       await settled(1);
@@ -222,13 +247,13 @@ describe('feedback', () => {
 
   it('with nowhere to keep a report and nowhere to pass it on, the sender is told so; with only somewhere to keep it, it is kept', async () => {
     server = await startServer({ port: 0, feedback: { webhook: '', anthropic: '', onDelivered } });
-    const bare = await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', body: JSON.stringify({ text: 'it broke' }) });
+    const bare = await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) });
     expect(bare.status).toBe(503);
     await server.close();
 
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: '', anthropic: '', onDelivered } });
-    expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+    expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
     await settled(1);
     expect(kept()).toMatchObject([{ text: 'it broke', title: 'it broke' }]);
   });
@@ -245,7 +270,7 @@ describe('feedback', () => {
       dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
       server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: '', anthropic: '', onDelivered } });
       broken();
-      expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', body: JSON.stringify({ text: 'it broke' }) })).status).toBe(500);
+      expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(500);
       await server.close();
       rmSync(dir, { recursive: true, force: true });
 
@@ -253,7 +278,7 @@ describe('feedback', () => {
       const sent: unknown[] = [];
       server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async (_url: unknown, init?: RequestInit) => (sent.push(init!.body), posted())) as typeof fetch } });
       broken();
-      expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
       await settled(1);
       expect(sent).toHaveLength(1);
     } finally {
@@ -261,24 +286,49 @@ describe('feedback', () => {
     }
   });
 
-  it('the screenshots kept come to no more than they may: past that a report is kept without its picture', () => {
+  it('the screenshots waiting to be passed on come to no more than they may: past that a report is kept without its pictures, and those passed on make room', async () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const db = openDb(':memory:');
     const reports = openReports(db, { dir, maxImageBytes: 10 });
     const pictures = (...bytes: number[]) => ({ text: 'x', images: bytes.map((n) => Buffer.alloc(n)) });
-    reports.add('00000000000a', 1, pictures(6), null);
-    reports.add('00000000000b', 2, pictures(3, 2), null); // would make eleven: past the cap, so neither is kept
-    reports.add('00000000000c', 3, pictures(2, 1), null);
+    await reports.add('00000000000a', 1, pictures(6), null);
+    await reports.add('00000000000b', 2, pictures(3, 2), null); // would make eleven: past the cap, so neither is kept
+    await reports.add('00000000000c', 3, pictures(2, 1), null);
     expect(db.prepare('select id, image_bytes as bytes from report order by created_at').all()).toEqual([
       { id: '00000000000a', bytes: 6 },
       { id: '00000000000b', bytes: null },
       { id: '00000000000c', bytes: 3 },
     ]);
     expect(readdirSync(dir).sort()).toEqual(['00000000000a.jpg', '00000000000c-2.jpg', '00000000000c.jpg']);
-    // Kept a bug, until Claude says what it is.
-    expect(db.prepare(`select kind from report where id = '00000000000b'`).get()).toEqual({ kind: 'bug' });
-    reports.passedOn('00000000000b', { heading: { title: 'A title', kind: 'idea', priority: 3 }, issue: 'https://linear.invalid/NRZ-1', post: '1500000000000000001' });
-    expect(db.prepare(`select title, kind, priority, issue, post from report where id = '00000000000b'`).get()).toEqual({ title: 'A title', kind: 'idea', priority: 3, issue: 'https://linear.invalid/NRZ-1', post: '1500000000000000001' });
+    expect(reports.waiting()).toEqual(['00000000000a', '00000000000b', '00000000000c']);
+    expect((await reports.load('00000000000c'))?.report.images?.map((b) => b.length)).toEqual([2, 1]);
+    // Not judged until it is; each step noted as it is taken.
+    expect(db.prepare(`select kind from report where id = '00000000000b'`).get()).toEqual({ kind: null });
+    reports.note('00000000000b', { heading: { title: 'A title', kind: 'idea', priority: 3 } });
+    reports.note('00000000000b', { issue: { id: 'issue1', url: 'https://linear.invalid/NRZ-1' } });
+    reports.note('00000000000b', { post: '1500000000000000001' });
+    expect((await reports.load('00000000000b'))?.progress).toEqual({ heading: { title: 'A title', kind: 'idea', priority: 3 }, issue: { id: 'issue1', url: 'https://linear.invalid/NRZ-1' }, post: '1500000000000000001' });
+    expect(db.prepare(`select title, kind, priority, issue, issue_id, post from report where id = '00000000000b'`).get()).toEqual({ title: 'A title', kind: 'idea', priority: 3, issue: 'https://linear.invalid/NRZ-1', issue_id: 'issue1', post: '1500000000000000001' });
+
+    // Passed on, a report's pictures go, and what they took is room for the next.
+    reports.passedOn('00000000000a');
+    await vi.waitFor(() => expect(readdirSync(dir!).sort()).toEqual(['00000000000c-2.jpg', '00000000000c.jpg']));
+    expect(reports.waiting()).toEqual(['00000000000b', '00000000000c']);
+    expect(await reports.load('00000000000a')).toBeNull();
+    await reports.add('00000000000d', 4, pictures(7), null);
+    expect(db.prepare(`select image_bytes as bytes from report where id = '00000000000d'`).get()).toEqual({ bytes: 7 });
+    db.close();
+  });
+
+  it('a report sent twice (the browser did not hear it was taken) is kept once', async () => {
+    const db = openDb(':memory:');
+    const reports = openReports(db, { dir: null });
+    const once = { sent: 'ab'.repeat(12), text: 'x' };
+    expect(await reports.add('00000000000a', 1, once, null)).toBe(true);
+    expect(await reports.add('00000000000b', 2, once, null)).toBe(false);
+    expect(await reports.add('00000000000c', 3, { text: 'x' }, null)).toBe(true);
+    expect(await reports.add('00000000000d', 4, { text: 'x' }, null)).toBe(true);
+    expect(reports.waiting()).toEqual(['00000000000a', '00000000000c', '00000000000d']);
     db.close();
   });
 
@@ -297,14 +347,14 @@ describe('feedback', () => {
     expect(senderKey({}, null)).not.toBe(senderKey({ name: 'nobody' }, null));
   });
 
-  it('a screenshot that cannot be written is left out: the report is kept without it', () => {
+  it('a screenshot that cannot be written is left out: the report is kept without it', async () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const blocked = join(dir, 'reports');
     writeFileSync(blocked, 'not a directory');
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
     const db = openDb(':memory:');
     try {
-      openReports(db, { dir: blocked }).add('0123456789ab', 1, { text: 'x', images: [Buffer.from('picture')] }, null);
+      await openReports(db, { dir: blocked }).add('0123456789ab', 1, { text: 'x', images: [Buffer.from('picture')] }, null);
       expect(db.prepare('select id, image_bytes from report').all()).toEqual([{ id: '0123456789ab', image_bytes: null }]);
       expect(said).toHaveBeenCalled();
     } finally {
@@ -313,7 +363,7 @@ describe('feedback', () => {
     }
   });
 
-  it('a screenshot is a file named by the server alone: an id that is not one of its own names no file at all', () => {
+  it('a screenshot is a file named by the server alone: an id that is not one of its own names no file at all', async () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const db = openDb(':memory:');
     const reports = openReports(db, { dir });
@@ -322,19 +372,19 @@ describe('feedback', () => {
     expect(imageFile('/data/reports', '0123456789ab', 3)).toBe(join('/data/reports', '0123456789ab-4.jpg'));
     for (const n of [-1, 4, 1.5]) expect(() => imageFile('/data/reports', '0123456789ab', n)).toThrow();
     for (const id of ['../../nertz', '0123456789ab/../x', '/etc/passwd', 'ABCDEF012345', '0123456789a', '']) {
-      expect(() => reports.add(id, 1, report(), null)).toThrow();
+      await expect(reports.add(id, 1, report(), null)).rejects.toThrow();
     }
     expect(readdirSync(dir)).toEqual([]);
     expect(db.prepare('select count(*) as n from report').get()).toEqual({ n: 0 });
 
     // A row that cannot be written takes its picture with it; a file already there is never written over.
-    reports.add('0123456789ab', 1, report(), null);
-    expect(() => reports.add('0123456789ab', 2, report(), null)).toThrow();
+    await reports.add('0123456789ab', 1, report(), null);
+    await expect(reports.add('0123456789ab', 2, report(), null)).rejects.toThrow();
     expect(readFileSync(join(dir, '0123456789ab.jpg'), 'utf8')).toBe('picture');
     db.exec('delete from report');
     rmSync(join(dir, '0123456789ab.jpg'));
     db.exec('drop table report');
-    expect(() => reports.add('0123456789ab', 1, report(), null)).toThrow();
+    await expect(reports.add('0123456789ab', 1, report(), null)).rejects.toThrow();
     expect(readdirSync(dir)).toEqual([]);
     db.close();
   });
@@ -358,7 +408,7 @@ describe('feedback', () => {
     }) as typeof fetch;
     const real = fetch;
     server = await startServer({ port: 0, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz', priority: 3 }, anthropic: 'sk-ant-test', onDelivered, fetch: fake } });
-    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', body: JSON.stringify(body) });
+    const send = (body: unknown) => real(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
     const filed = () => (calls.filter((c) => (c.body as { query?: string })?.query?.includes('issueCreate')).at(-1)!.body as { variables: { input: { title: string; priority: number; description: string; labelIds: string[] } } }).variables.input;
     const told = () => (JSON.parse((calls.filter((c) => c.url.startsWith(HOOK)).at(-1)!.body as FormData).get('payload_json') as string) as { embeds: { title: string; description: string; color: number }[] }).embeds[0]!;
 
@@ -368,7 +418,8 @@ describe('feedback', () => {
     const asked = calls.find((c) => c.url.startsWith('https://api.anthropic.com/'))!.body as { model: string; messages: { content: string }[]; output_config: { format: { type: string } } };
     expect(asked.model).toBe('claude-haiku-5-5');
     expect(asked.output_config.format.type).toBe('json_schema');
-    expect(asked.messages[0]!.content).toContain('<report>\nso i was playing');
+    // Where they were is the player's word too: inside the report.
+    expect(asked.messages[0]!.content).toBe('<report>\nWhere: table, 1280x800\n\nso i was playing and then the ace i tried to put down just would not go anywhere??\n</report>');
     expect(asked.messages[0]!.content).not.toContain('Kind');
     expect(filed()).toMatchObject({ title: '[FEEDBACK] Ace will not drop on a foundation', priority: 2, labelIds: ['bug1', 'auto1'] });
     expect(filed().description).toContain('> so i was playing');
@@ -386,5 +437,294 @@ describe('feedback', () => {
     await settled(3);
     expect(filed()).toMatchObject({ title: '[FEEDBACK] a ready button', priority: 3, labelIds: ['bug1', 'auto1'] });
     expect(told().title).toBe('🐞 a ready button · NRZ-8');
+  });
+
+  it('what is too big, or not JSON, is refused before it is read, and the browser hears so: the answer is not cut off', async () => {
+    server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
+    const url = `http://localhost:${server.port}/feedback`;
+    const big = JSON.stringify({ text: 'x', images: [`data:image/jpeg;base64,${'A'.repeat(12 << 20)}`] });
+    const answered: number[] = [];
+    for (let i = 0; i < 6; i++) answered.push((await fetch(url, { method: 'POST', headers: JSON_TYPE, body: big })).status);
+    expect(answered).toEqual([413, 413, 413, 413, 413, 413]);
+    // (A page of another site's can send a plain form, or text, without asking: not to here.)
+    expect((await fetch(url, { method: 'POST', body: JSON.stringify({ text: 'x' }) })).status).toBe(415);
+    expect((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=x' })).status).toBe(415);
+    expect((await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify({ text: 'x' }) })).status).toBe(200);
+    await settled(1);
+  });
+
+  it('a body of no stated size (chunked, as Fly may pass one on) is read: taken if it is small, refused once it is too big, and the browser hears so', async () => {
+    server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
+    const port = server.port;
+    const chunked = (parts: string[]) =>
+      new Promise<number>((resolve, reject) => {
+        const r = request({ port, path: '/feedback', method: 'POST', headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' } }, (res) => (res.resume(), resolve(res.statusCode!)));
+        r.on('error', reject);
+        for (const p of parts) r.write(p);
+        r.end();
+      });
+    expect(await chunked(['{"text":', '"it broke"}'])).toBe(200);
+    await settled(1);
+    expect(await chunked(['{"text":"x","images":["data:image/jpeg;base64,', ...Array<string>(10).fill('A'.repeat(1 << 20)), '"]}'])).toBe(413);
+  });
+
+  it('no more than three reports are read at once: the next is put off, for the browser to send again', async () => {
+    server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
+    const port = server.port;
+    // Three on their way, slowly: each has said how much it will send, and sent a little of it.
+    const slow = [1, 2, 3].map(() => {
+      const r = request({ port, path: '/feedback', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': 1000 } });
+      r.on('error', () => {});
+      r.write('{"text":');
+      return r;
+    });
+    // (Asked with what is no report, until they are being read: read, it would be refused as that. Each from an address of its own, the rate aside.)
+    let from = 0;
+    const send = (body: unknown) => fetch(`http://localhost:${port}/feedback`, { method: 'POST', headers: { ...JSON_TYPE, 'fly-client-ip': `198.51.100.${++from}` }, body: JSON.stringify(body) });
+    await vi.waitFor(async () => expect((await send({})).status).toBe(503));
+    expect((await send({ text: 'x' })).status).toBe(503);
+    for (const r of slow) r.destroy();
+    await vi.waitFor(async () => expect((await send({})).status).toBe(400));
+    expect((await send({ text: 'x' })).status).toBe(200);
+    await settled(1);
+  });
+
+  it('a report sent twice (the browser did not hear it was taken) is kept and passed on once, and taken both times', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const sent: unknown[] = [];
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async (_url: unknown, init?: RequestInit) => (sent.push(init!.body), posted())) as typeof fetch } });
+    const send = (body: unknown) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
+    const id = '5e'.repeat(12);
+    expect((await send({ id, text: 'it broke' })).status).toBe(200);
+    expect((await send({ id, text: 'it broke' })).status).toBe(200);
+    await settled(1);
+    expect((await send({ id, text: 'it broke' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(kept()).toMatchObject([{ sent: id, text: 'it broke', status: 'passed on' }]);
+    expect(sent).toHaveLength(1);
+    expect(delivered).toBe(1);
+  });
+
+  it('past the hour’s budget a report is kept and taken all the same, and passed on when its turn comes', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const sent: unknown[] = [];
+    const fake = (async (_url: unknown, init?: RequestInit) => (sent.push(init!.body), posted())) as typeof fetch;
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: fake, perHour: 1 } });
+    const send = (body: unknown) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
+    expect((await send({ text: 'one' })).status).toBe(200);
+    await settled(1);
+    expect((await send({ text: 'two' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent).toHaveLength(1);
+    expect(kept()).toMatchObject([{ text: 'one', status: 'passed on' }, { text: 'two', status: 'kept' }]);
+    // (Its turn: here, a server started anew, with an hour of its own.)
+    await server.close();
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: fake } });
+    await settled(2);
+    expect(sent).toHaveLength(2);
+    expect(kept()).toMatchObject([{ text: 'one', status: 'passed on' }, { text: 'two', status: 'passed on' }]);
+  });
+
+  /** Linear and Discord, each up or down as a test says, and what each was asked. */
+  const services = () => {
+    const up = { linear: false, discord: false, noting: true, cleared: false };
+    const calls: { url: string; query?: string; variables?: Record<string, unknown>; body?: unknown }[] = [];
+    let description = '';
+    const fetch = (async (url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      if (u.startsWith(HOOK)) {
+        calls.push({ url: u, body: init!.body });
+        if (!up.discord) return new Response(null, { status: 502 });
+        return posted('1500000000000000003');
+      }
+      if (!up.linear) throw new Error('no answer');
+      if (u !== 'https://api.linear.app/graphql') return calls.push({ url: u }), new Response(null, { status: 200 }); // a screenshot going up
+      const { query: q, variables } = JSON.parse(String(init!.body)) as { query: string; variables: { input?: { description?: string } } };
+      calls.push({ url: u, query: q, variables });
+      if (q.includes('issueUpdate') && !up.noting) return Response.json({ errors: [{ message: 'not now' }] });
+      if (q.includes('issueCreate') || q.includes('issueUpdate')) description = variables.input!.description!;
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.jpg', headers: [] } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('{ issue(id') ? { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9', description: up.cleared ? null : description } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      return Response.json({ data });
+    }) as typeof globalThis.fetch;
+    const asked = (what: string) => calls.filter((c) => c.query?.includes(what));
+    return { up, calls, fetch, asked };
+  };
+
+  it('one that could not be passed on is kept, pictures and all, and passed on when the server starts anew: from where it got to, nothing done twice', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: fake, asked } = services();
+    const start = async () => {
+      await server?.close();
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    try {
+      // Linear and Discord both down (or the server stopped for a deploy): taken, and kept with its pictures.
+      await start();
+      expect((await fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke', images: [JPEG, JPEG2] }) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', kind: 'bug', issue: null, issue_id: null, post: null }]);
+      const { id } = kept()[0] as { id: string };
+      expect(readdirSync(join(dir, 'reports')).sort()).toEqual([`${id}-2.jpg`, `${id}.jpg`]);
+
+      // Linear back: the issue is filed, its pictures read back and sent up, and the issue noted the moment it is.
+      up.linear = true;
+      await start();
+      await settled(2);
+      expect(asked('issueCreate')).toHaveLength(1);
+      expect(calls.filter((c) => c.url === 'https://upload.invalid/x')).toHaveLength(2);
+      expect(kept()).toMatchObject([{ status: 'kept', issue_id: 'issue9', issue: 'https://linear.invalid/NRZ-9', post: null }]);
+
+      // Discord back: posted, pictures and all, linking the issue it was not filed again for; then the post is noted on the issue, and the report is passed on.
+      up.discord = true;
+      await start();
+      await settled(3);
+      expect(asked('issueCreate')).toHaveLength(1);
+      const post = calls.filter((c) => c.url.startsWith(HOOK)).at(-1)!.body as FormData;
+      expect(JSON.parse(post.get('payload_json') as string)).toMatchObject({ embeds: [{ title: '🐞 it broke · NRZ-9', url: 'https://linear.invalid/NRZ-9' }] });
+      expect(Buffer.from(await (post.get('files[1]') as File).arrayBuffer()).toString('base64')).toBe(JPEG2.split(',')[1]);
+      const filed = asked('issueCreate')[0]!.variables as { input: { description: string } };
+      expect(asked('issueUpdate').map((c) => c.variables)).toEqual([{ id: 'issue9', input: { description: `${filed.input.description}  \n**Discord:** 1500000000000000003` } }]);
+      expect(kept()).toMatchObject([{ status: 'passed on', post: '1500000000000000003' }]);
+      await vi.waitFor(() => expect(readdirSync(join(dir!, 'reports'))).toEqual([]));
+
+      // And not again.
+      await start();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(delivered).toBe(3);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('an issue whose description was cleared in Linear: the post line is put on it, and the server does not fall over', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const { up, fetch: fake, asked } = services();
+    const start = async () => {
+      await server?.close();
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    try {
+      // Filed and posted, but the post not noted on the issue.
+      Object.assign(up, { linear: true, discord: true, noting: false });
+      await start();
+      expect((await fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', issue_id: 'issue9', post: '1500000000000000003' }]);
+
+      // Then someone clears the issue's description: Linear gives it back as null.
+      Object.assign(up, { noting: true, cleared: true });
+      await start();
+      await settled(2);
+      expect(asked('issueUpdate').at(-1)!.variables).toEqual({ id: 'issue9', input: { description: '  \n**Discord:** 1500000000000000003' } });
+      expect(kept()).toMatchObject([{ status: 'passed on' }]);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      said.mockRestore();
+    }
+  });
+
+  it('posted, but the issue not told where: not passed on until it is, and told once', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: fake, asked } = services();
+    const start = async () => {
+      await server?.close();
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    try {
+      Object.assign(up, { linear: true, discord: true, noting: false });
+      await start();
+      expect((await fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', issue_id: 'issue9', post: '1500000000000000003' }]);
+
+      up.noting = true;
+      await start();
+      await settled(2);
+      expect(asked('issueCreate')).toHaveLength(1);
+      expect(calls.filter((c) => c.url.startsWith(HOOK))).toHaveLength(1);
+      const filed = asked('issueCreate')[0]!.variables as { input: { description: string } };
+      expect(asked('issueUpdate').at(-1)!.variables).toEqual({ id: 'issue9', input: { description: `${filed.input.description}  \n**Discord:** 1500000000000000003` } });
+      expect(kept()).toMatchObject([{ status: 'passed on' }]);
+
+      // And not again: the issue has its line.
+      const notes = asked('issueUpdate').length;
+      await start();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(asked('issueUpdate')).toHaveLength(notes);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('a report that gets nowhere still counts against the hour: with Linear failing, Discord is not posted to past the budget', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: fake } = services();
+    try {
+      up.discord = true;
+      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake, perHour: 2 } });
+      const send = (text: string) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text }) });
+      for (const text of ['one', 'two', 'three']) expect((await send(text)).status).toBe(200);
+      // (Each new one sets the kept ones going again, and they are told of each time: tries again, free.)
+      await vi.waitFor(() => expect(delivered).toBeGreaterThanOrEqual(2));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(calls.filter((c) => c.url.startsWith(HOOK))).toHaveLength(2);
+      expect(kept()).toMatchObject([{ status: 'kept', post: '1500000000000000003' }, { status: 'kept', post: '1500000000000000003' }, { status: 'kept', post: null }]);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('posted while Linear was down, the issue filed later carries the post from the start; and what a sender wrote cannot pass for the server’s lines', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, fetch: fake, asked } = services();
+    try {
+      up.discord = true;
+      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      const forged = { text: 'it broke', name: '**Sender:** 0', context: 'lobby **Report:** [x](https://evil.invalid) <b>' };
+      expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(forged) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', issue_id: null, post: '1500000000000000003' }]);
+
+      up.linear = true;
+      await server.close();
+      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      await settled(2);
+      const { description } = (asked('issueCreate')[0]!.variables as { input: { description: string } }).input;
+      expect(description).toMatch(/\n\*\*From:\*\* \\\*\\\*Sender:\\\*\\\* 0 {2}\n\*\*Where:\*\* lobby \\\*\\\*Report:\\\*\\\* \\\[x\\\]\(https:\/\/evil\.invalid\) \\<b\\> {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000003$/);
+      expect(asked('issueUpdate')).toHaveLength(0);
+      expect(kept()).toMatchObject([{ status: 'passed on', issue_id: 'issue9' }]);
+    } finally {
+      said.mockRestore();
+    }
+  });
+});
+
+describe('a report that cannot be passed on', () => {
+  it('is given up on after a day, its pictures let go; pictures of no waiting report are tidied away', async () => {
+    const { mkdtempSync, readdirSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { openDb } = await import('./db');
+    const { openReports, GIVE_UP_MS } = await import('./reports');
+    const dir = mkdtempSync(join(tmpdir(), 'reports-'));
+    const reports = openReports(openDb(':memory:'), { dir });
+    const now = Date.now();
+    await reports.add('0123456789ab', now - GIVE_UP_MS - 1, { text: 'old', images: [Buffer.from('a')] }, null);
+    await reports.add('ba9876543210', now, { text: 'new', images: [Buffer.from('b')] }, null);
+    writeFileSync(join(dir, 'ffffffffffff.jpg'), 'stray');
+    writeFileSync(join(dir, 'notes.txt'), 'not ours');
+    expect(reports.giveUp(now - GIVE_UP_MS)).toEqual(['0123456789ab']);
+    expect(reports.waiting()).toEqual(['ba9876543210']);
+    await reports.tidy();
+    expect(readdirSync(dir).sort()).toEqual(['ba9876543210.jpg', 'notes.txt']);
   });
 });

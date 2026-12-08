@@ -255,7 +255,7 @@ describe('profile', () => {
       [1, b!],
     ] as const)
       write('insert into hand (round, seat, player, name, account, played, nertz_left, delta, nertz) values (1, ?, ?, ?, ?, 0, 0, 5, 0)', seat, seat, seat ? 'Bob' : 'Ada', account);
-    write("insert into report (id, created_at, kind, text, name, account) values ('r1', 0, 'bug', 'hi', 'Ada', ?)", a!);
+    write("insert into report (id, created_at, status, kind, text, name, account) values ('r1', 0, 'passed on', 'bug', 'hi', 'Ada', ?)", a!);
 
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);

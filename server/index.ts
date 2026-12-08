@@ -152,6 +152,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   /** Screenshots sent with reports are files here, beside the database (nowhere, for a database in memory). */
   const reportDir = options.data && options.data !== ':memory:' ? join(dirname(options.data), 'reports') : null;
   const reports = db && openReports(db, { dir: reportDir });
+  // (Pictures of reports passed on before they were let go, or given up on: let go at boot, out of the game's way.)
+  void reports?.tidy();
   /** Pictures people put up of themselves, likewise (server/pictures.ts). */
   const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });
@@ -275,7 +277,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
           res.end('null');
         });
       } else if (path === FEEDBACK_PATH) {
-        feedback(req, res).catch(() => {
+        feedback.handle(req, res).catch(() => {
           if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
           res.end('{"ok":false}');
         });
@@ -401,6 +403,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       clearInterval(heartbeat);
       clearInterval(sweeper);
       clearInterval(keeper);
+      feedback.close();
       for (const ws of wss.clients) ws.terminate();
       for (const room of rooms.values()) room.close();
       wss.close();

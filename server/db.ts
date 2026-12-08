@@ -126,6 +126,35 @@ const MIGRATIONS: string[] = [
    create unique index round_offline on round (offline);`,
   // Rounds by when they were played, for how much the game is played a window of days at a time (server/rounds.ts `usage`).
   `create index round_created on round (created_at);`,
+  // A report on its way (server/reports.ts): `status` is 'kept' until every place it goes has it, then 'passed on' (or,
+  // tried for a day and still not, 'given up');
+  // each step is noted as it is taken, so that a server started anew carries it on from there and does none twice.
+  // `kind` is null until it is judged (with its title and priority); `issue_id` is Linear's id for the issue filed for
+  // it, noted the moment it is filed. `sent` is the browser's own id for it, so that one sent twice is kept once.
+  // A report from before this that was never titled was never passed on: it is kept, to be.
+  `create table report_new (
+     id text primary key,
+     created_at integer not null,
+     status text not null check (status in ('kept', 'passed on', 'given up')),
+     sent text unique,
+     kind text check (kind in ('bug', 'idea')),
+     text text not null,
+     name text,
+     room text,
+     context text,
+     account text,
+     image_bytes integer,
+     title text,
+     priority integer check (priority between 0 and 4),
+     issue text,
+     issue_id text,
+     post text
+   ) strict;
+   insert into report_new (id, created_at, status, kind, text, name, room, context, account, image_bytes, title, priority, issue, post)
+     select id, created_at, iif(title is null, 'kept', 'passed on'), iif(title is null, null, kind), text, name, room, context, account, image_bytes, title, priority, issue, post from report;
+   drop table report;
+   alter table report_new rename to report;
+   create index report_kept on report (created_at) where status = 'kept';`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
