@@ -139,10 +139,10 @@
     var(--edge);
 }
 
-/* The Ace under a finished pile in the middle, waiting to be turned over with it: no card of the pile as it is drawn. */
-.card.under .front,
-.card.under .back {
-  box-shadow: none;
+/* The Ace under a finished pile in the middle, waiting to be turned over with it: no card of the pile as it is drawn,
+   not even through the translucent cards over it while the pile is carried. */
+.card.under {
+  visibility: hidden;
 }
 
 /* With reduced motion the deal is not played: the cards are simply there, after a short fade. */

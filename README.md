@@ -144,8 +144,8 @@ What you see around a round:
   off-screen there, every Ace's back peeking out from under the next. While you carry a finished pile it
   lights up and slides well out over your hand, a card taller, the piles in it spreading over the room; let go
   anywhere from just short of it to the edge of the screen, and it slides back. A tap or a click on it during a round
-  slides it out the same way, to see what is in it; the next press slides it back, and anywhere but on the tray goes
-  on to do what it does (a card under the piles is taken up).
+  slides it out the same way, to see what is in it; the next press slides it back and goes on to do what it does,
+  wherever it is (a card under the piles is taken up).
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
 - **The grace window**: a small countdown ring in the top right, for everyone, while cards that were in hand at the call may
   still land, with "Put it down!" or the name of whoever is being waited for. Nobody is ever seated in that corner. If
