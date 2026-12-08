@@ -16,6 +16,7 @@ import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
 import type { Named } from '../shared/chat';
+import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
 import type { RoundRecord } from './rounds';
@@ -265,6 +266,11 @@ export interface RoomOptions {
 const RETHINK_MS = 500;
 /** How long a bot takes to react where there is nothing to decide (its finished pile to the tray; calling Nertz): the same for every level. */
 export const BOT_REACT_MS = 300;
+/**
+ * How much further back than PICKUP_GRACE (ms) the server looks, from a hold's arrival, for what the card was racing
+ * for: the hold's time on the wire, and the window's being behind the table. No card played before then beats it.
+ */
+export const HOLD_LAG_MS = 1000;
 
 export class Room {
   phase: Phase = 'lobby';
@@ -295,6 +301,10 @@ export class Room {
   readonly social = new Social();
   /** This round's snipes (see `sniped`): who, whom, and with which card. */
   private snipes: { by: number; of: number; card: string }[] = [];
+  /** The middle's piles over the last moment, from the deal on, each game as `changed` sees it (shared/tops.ts). */
+  private past: ReturnType<typeof pastTops> | null = null;
+  /** For each seat, the middle's tops from before it took up the card it last did (`past`): how far back its snipes go. */
+  private took = new Map<number, Tops>();
   /** This sitting at the table (see `RoundRecord.game`): made when the table opens, and again when it starts over. */
   private sitting: string = uuid();
   /** The last number given out to someone who began to wait for a seat (`Player.queued`), and the last `Player.id`. */
@@ -740,6 +750,8 @@ export class Room {
     this.seatQueue();
     const dealt = this.table.filter((p) => p.conn);
     this.snipes = [];
+    this.past = null;
+    this.took.clear();
     for (const p of this.players) {
       delete p.ready;
       delete p.acted; // (whatever they did was with cards that are gone)
@@ -802,13 +814,23 @@ export class Room {
   /**
    * Was `victim` sniped with `card` in hand? The one judge of it (`snipedBy`), asked of the pile at `slot` for a move
    * refused on arrival there, and of every pile for a card its window put back, wherever it was let go (`seen`: each
-   * pile's top a moment before the card was taken up, client/hand.ts `PICKUP_GRACE`). Counted once for each card that
+   * pile's top a moment before the card was taken up, shared/tops.ts `PICKUP_GRACE`). Only while the card is in their
+   * hand, and never of a card played before `took` says, whatever the window says. Counted once for each card that
    * did it, shown with the round's scores, and told to everyone in the room at once, and where the chat is.
    */
   private sniped(victim: Player, card: string, seen: (string | null)[], at?: number): void {
     if (this.phase !== 'playing' || !this.state || !taking(victim)) return;
     const { state } = this;
-    const judge = (i: number) => snipedBy(state, victim.seat, card, i, seen[i] ?? null);
+    const took = this.took.get(victim.seat);
+    if (!took || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
+    // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
+    const since = (i: number): string | null => {
+      const cards = state.slots[i]?.cards ?? [];
+      const told = seen[i] ?? null;
+      const known = took[i] ?? null;
+      return cards.findIndex((c) => c.id === known) > cards.findIndex((c) => c.id === told) ? known : told;
+    };
+    const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i));
     const slot = at ?? state.slots.findIndex((_, i) => judge(i));
     const snipe = slot < 0 ? null : judge(slot);
     if (!snipe || this.snipes.some((s) => s.of === victim.seat && s.card === snipe.card)) return;
@@ -817,6 +839,10 @@ export class Room {
     for (const p of this.players) p.conn?.send(msg);
     const by = this.players.find((p) => p.seat === snipe.by);
     if (by) this.social.tell(this.players, { k: 'sniped', by: named(by), of: named(victim) });
+  }
+
+  private pastOf(game: GameState): ReturnType<typeof pastTops> {
+    return (this.past ??= pastTops(game, PICKUP_GRACE + HOLD_LAG_MS));
   }
 
   /** Every timer the room sets: `fn` runs in `ms`, guarded (see server/guard.ts), and the timer never holds the process open. */
@@ -863,6 +889,7 @@ export class Room {
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
+    if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
     if (!result.ok && intent.k === 'move' && intent.to.k === 'slot') this.sniped(player, intent.cardId, [], intent.to.i); // (a race lost on the way here)
     // A refused drop still empties the hand (see `refused`), which everyone sees and which can end the grace window.
@@ -1557,6 +1584,7 @@ export class Room {
 
   /** Records a change: bumps rev, marks who is owed a snapshot (default everyone) and schedules one flush. */
   private changed(only?: Player): void {
+    if (this.state) this.pastOf(this.state).saw(this.state);
     this.rev++;
     this.changedAt = Date.now();
     for (const p of only ? [only] : this.players) p.dirty = true;

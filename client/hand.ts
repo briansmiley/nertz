@@ -14,6 +14,7 @@ import type { GameState, Intent, PileRef } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dropTarget, inside, landingAt, middle, toScreen, toTable, type Layout, type Placed, type Rect } from './layout';
 import { clamp, round3 } from '../shared/numbers';
+import type { Tops } from '../shared/tops';
 
 const DRAG_SLOP = 6; // px of travel before a press becomes a carry
 /** A finger may wander this far (px) and still tap: a tap that slips a little takes the card up (Tap to play) or fans its work pile out, not the card off. */
@@ -419,40 +420,6 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       return gone ? { ...was, hand: null, effects: [] } : stay;
     }
   }
-}
-
-// ---------------------------------------------------------------- the piles a moment ago
-
-/**
- * How long (ms) before a card is taken up a card played on a pile still counts as beating it there: whoever reaches for
- * a card the moment it could go somewhere is sniped all the same if someone else's same card got there just before.
- */
-export const PICKUP_GRACE = 333;
-
-/** The card on top of every pile in the middle (its id; none for an empty place). */
-type Tops = (string | undefined)[];
-
-/**
- * The tops of the middle's piles over the last moment: `saw` each game as it comes, `then` for the tops as they were
- * `PICKUP_GRACE` ago (the first ones seen, if that is all there is).
- */
-export function pastTops(game: GameState): { saw(game: GameState): void; then(): Tops } {
-  const topsOf = (game: GameState): Tops => game.slots.map((pile) => pile?.cards.at(-1)?.id);
-  let kept = [{ at: performance.now(), tops: topsOf(game) }];
-  return {
-    saw(game) {
-      const tops = topsOf(game);
-      const last = kept.at(-1)!.tops;
-      if (tops.length === last.length && tops.every((id, i) => id === last[i])) return;
-      const now = performance.now();
-      // Of those from before the window, only the last can still be asked for.
-      kept = [...kept.slice(Math.max(0, kept.findLastIndex((k) => k.at <= now - PICKUP_GRACE))), { at: now, tops }];
-    },
-    then() {
-      const by = performance.now() - PICKUP_GRACE;
-      return (kept.findLast((k) => k.at <= by) ?? kept[0]!).tops;
-    },
-  };
 }
 
 // ---------------------------------------------------------------- telling the others

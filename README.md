@@ -728,6 +728,7 @@ shared/   rules engine and wire protocol. Pure TypeScript, no IO, RNG injected. 
   protocol.ts   message types (the `drag` report among them), limits, parsing and validation
   settings.ts   table settings (house rules): the object, its defaults, validation
   chat.ts       chat and voice messages, their limits and validation
+  tops.ts       the middle's piles a moment ago (PICKUP_GRACE): what a card taken up was racing for, kept by the window and the server
 server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
   bot.ts        the bot's whole brain: chooseIntent, a pure function from its redacted view to one intent

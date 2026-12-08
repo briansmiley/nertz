@@ -9,10 +9,11 @@ import { applyIntent, isLive, viewFor } from '../shared/engine';
 import type { DragAt } from '../shared/protocol';
 import type { Pt } from '../shared/table';
 import { roomOf } from '../shared/testkit';
+import { pastTops } from '../shared/tops';
 import type { GameState, Intent, RoomView } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { waitingPile } from './clearFirst';
-import { decide, EMPTY, pastTops, reporter, sight, type Effect, type Gesture, type Grasp, type Hand, type Scene, type Sight } from './hand';
+import { decide, EMPTY, reporter, sight, type Effect, type Gesture, type Grasp, type Hand, type Scene, type Sight } from './hand';
 import { computeLayout, inside, type Layout, type Placed, type Rect } from './layout';
 
 /** `seatAt`: a player at their window. */

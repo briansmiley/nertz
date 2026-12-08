@@ -19,7 +19,7 @@ import { aloftAt, computeLayout, countBox, inside, COUNTDOWN, countdownTop, DEAL
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
-import { decide, drawnAt, EMPTY, pastTops, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
+import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening } from './Opening';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
@@ -38,6 +38,7 @@ import { Name } from './Host';
 import { calm, lookOf, seenLook, usePrefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp } from '../shared/numbers';
+import { pastTops } from '../shared/tops';
 
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
 const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as const;
@@ -674,9 +675,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   if (drawnAs.current.game !== game) drawnAs.current = { game, byId, before: { game: drawnAs.current.game, byId: drawnAs.current.byId } };
   else drawnAs.current.byId = byId;
   const before = drawnAs.current.before;
-  /** The middle's piles over the last moment, for what a card taken up now was racing for (hand.ts `PICKUP_GRACE`). */
+  /** The middle's piles over the last moment, for what a card taken up now was racing for (shared/tops.ts `PICKUP_GRACE`). */
   const past = useState(() => pastTops(game))[0];
-  past.saw(game);
+  useLayoutEffect(() => past.saw(game), [past, game]);
   const reburied = useMemo(() => (before ? reburiedSince(before.game, game) : new Map<string, number>()), [game]);
   /** Where the cards reburied since lay, each going from there as a `Ghost`. (Not in the deal: a card still in the deck went from nowhere anyone sees.) */
   const [ghosts, setGhosts] = useState<{ key: string; c: Placed; off: Pt }[]>([]);
