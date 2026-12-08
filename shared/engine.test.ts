@@ -2410,7 +2410,6 @@ describe('client prediction on a redacted view agrees with the server', () => {
   });
 });
 
-
 describe('who scored most in a round', () => {
   const line = (seat: number, delta: number) => ({ seat, played: delta, nertzLeft: 0, delta });
 
