@@ -5,7 +5,7 @@
 // canvas from pre-rendered back sprites instead of being 300 animated
 // elements; the labels beside the piles are ordinary DOM.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { wentOut } from '../shared/engine';
+import { scoredMost, wentOut } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol';
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
@@ -924,7 +924,7 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
   // The round's lowest score is gathered first and its best last.
   const delta = (seat: number) => scores.find((s) => s.seat === seat)?.delta ?? 0;
   const turn = useMemo(() => gatherOrder(plan.piles.map((p) => delta(p.seat))), [plan, scores]);
-  const best = Math.max(...scores.filter((s) => plan.piles.some((p) => p.seat === s.seat)).map((s) => s.delta)); // (a hand nobody touched has no line: it wins nothing)
+  const best = scoredMost(scores.filter((s) => plan.piles.some((p) => p.seat === s.seat))); // (a hand nobody touched has no line: it wins nothing)
   /** On a cleared table the NERTZ! stamps have gone with the hands: they come down again on the pile of everyone who went out. */
   const out = L.cleared ? wentOut(game) : [];
   const stamps = plan.piles.filter((p) => out.includes(p.seat)).map((p) => ({ seat: p.seat, at: stampAt(p, plan.label.k, plan.piles) }));
@@ -1041,7 +1041,7 @@ export function Finale({ L, game, scores, name, stage, looks }: Props) {
         const line = scores.find((s) => s.seat === p.seat);
         if (!line) return null; // a hand nobody touched is not scored: no label on its (empty) pile
         const left = line.nertzLeft;
-        const won = done >= n && delta(p.seat) === best;
+        const won = done >= n && best.some((s) => s.seat === p.seat);
         // Which end of its box the pile is at: the text is set against that end.
         const off = p.label.x + p.label.w / 2 - (p.x + p.w / 2);
         const set = p.side === 'right' || off > 2 ? 'start' : p.side === 'left' || off < -2 ? 'end' : 'mid';

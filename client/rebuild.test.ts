@@ -2,6 +2,8 @@
 // room can be brought back from, with every card there once, and nothing in sight moved.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Room } from '../server/room';
+import type { RoundRecord } from '../server/rounds';
+import { offlineRound } from '../server/stats';
 import { FakeConn, startRound } from '../server/testkit';
 import { alone, isHidden, viewFor } from '../shared/engine';
 import { DEAL_MS } from '../shared/protocol';
@@ -159,5 +161,25 @@ describe('a table rebuilt from a snapshot', () => {
     expect(kept).toMatchObject({ social: { text: false, voice: false, lines: [] }, snipes: [], aside: [], host: 0, ids: 4, sittings: 4, queue: 0 });
     expect(kept.players.map((p) => [p.token, p.account, p.bot])).toEqual([[TOKEN, null, undefined], ['bot:1', null, 'slow'], ['bot:2', null, 'medium'], ['bot:3', null, 'fast']]);
     t.room.close();
+  });
+
+  it('is a sitting of its own: the rounds played on it are recorded as of it, and the server takes them (SMI-453)', () => {
+    const t = table();
+    const was = t.view();
+    t.room.close();
+    const kept = rebuild(was, TOKEN);
+    expect(kept.sitting).not.toBe('');
+    expect(rebuild(was, TOKEN).sitting).not.toBe(kept.sitting);
+    const records: RoundRecord[] = [];
+    const room = Room.restored(wire(kept), { rng: seeded(9), schedule: () => {}, record: (r) => records.push(r) })!;
+    const ada = new FakeConn();
+    room.join(ada, 'Ada', TOKEN);
+    startRound(room, ada);
+    room.handle(ada, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    vi.advanceTimersByTime(5000);
+    room.handle(ada, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    expect(records.map((r) => r.game)).toEqual([kept.sitting]);
+    expect(offlineRound(wire(records[0]), 'acct', () => false)).toMatchObject({ game: `acct/${kept.sitting}` });
+    room.close();
   });
 });

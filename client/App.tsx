@@ -1090,10 +1090,10 @@ function Results({ room }: { room: RoomView }) {
           rounds={room.rounds}
           on={room.round}
           me={room.me}
-          line={(s) => {
+          line={(s, earlier) => {
             const p = of(s);
-            /** No longer at the table: they stood up since (watching, or waiting for a seat again), or left. Their line is the round's, faint, and their name not in the colour they played in: it is not theirs any more; the name says why. */
-            const up = !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
+            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
             return {
               up,
               who: (
@@ -1167,7 +1167,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
   /** The round it opens on, its place in `rounds`: the latest if not said (at the table); a sitting kept opens on its first. */
   opens?: number;
   me?: number;
-  line?: (s: RoundLine) => { up: string | null; who: ReactNode };
+  line?: (s: RoundLine, earlier: boolean) => { up: string | null; who: ReactNode };
   more?: (rows: RoundLine[], total: (score: number, rounds: number, calls: number) => ReactNode) => ReactNode;
   under?: ReactNode;
 }) {
@@ -1184,7 +1184,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
   /** What this viewer has the sheet sorted by: the round's points, the best first, until they press another heading (or the same one again, which turns it over). Kept in their preferences, so each round's sheet comes up so. */
   const { sheetSort: sort } = usePrefs();
   // The sheet goes by the round's own lines (name and total included), so it stays right when someone has left since.
-  const rows = sheetOrder((round?.scores ?? []).filter((s) => !s.gone), sort);
+  const rows = sheetOrder(round?.scores ?? [], sort);
   /** A column's heading, which sorts the sheet by it. (Where it is drawn, or cut short, `tip` is the word for it.) */
   const heading = (by: Column, label: ReactNode, span?: { rowSpan: number }, tip?: string) => {
     // The names go up (A first); every other column's best is its largest figure (or, of cards left, its smallest), so down.
@@ -1234,7 +1234,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
             ›
           </button>
         </h2>
-        {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. (Not if all who got it were sent away since: a bot that called, then removed.) */}
+        {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. */}
         {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'The table jammed: nobody could move. Scored as it stands.' : end?.by === 'vote' ? (end.voters > 1 ? 'Everyone agreed to end the round. Scored as it stands.' : 'Scored as it stands.') : 'Round over.'}</p>}
         <table className="scores">
           <thead>
@@ -1264,7 +1264,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
           </thead>
           <tbody>
             {rows.map((s) => {
-              const { up, who } = line?.(s) ?? {
+              const { up, who } = line?.(s, earlier) ?? {
                 up: null,
                 who: (
                   <Name host={false} className="nm">

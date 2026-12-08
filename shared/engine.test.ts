@@ -30,6 +30,7 @@ import {
   resolveEndVote,
   resolveStuck,
   scoreRound,
+  scoredMost,
   seatedPeople,
   setUpDeal,
   snipedBy,
@@ -2409,3 +2410,13 @@ describe('client prediction on a redacted view agrees with the server', () => {
   });
 });
 
+describe('who scored most in a round', () => {
+  const line = (seat: number, delta: number) => ({ seat, played: delta, nertzLeft: 0, delta });
+
+  it('is whoever has the most points, everyone tied for it, and nobody of no lines', () => {
+    expect(scoredMost([line(0, 4), line(1, 9), line(2, -6)]).map((l) => l.seat)).toEqual([1]);
+    expect(scoredMost([line(0, 9), line(1, 5), line(2, 9)]).map((l) => l.seat)).toEqual([0, 2]);
+    expect(scoredMost([line(0, -4), line(1, -6)]).map((l) => l.seat)).toEqual([0]);
+    expect(scoredMost([])).toEqual([]);
+  });
+});

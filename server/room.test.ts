@@ -404,7 +404,7 @@ describe('Room', () => {
     expect(conns[2]!.of('outOfVoice')).toHaveLength(1);
   });
 
-  it('someone sent away is gone at once, also from the score sheet; someone who stands up watches until they ask for a seat again', () => {
+  it('someone sent away is gone at once, their line of the round as it was scored; someone who stands up watches until they ask for a seat again', () => {
     const { room, conns } = roomWith(3, { deal: rigged([0]) });
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     standUp(room, c);
@@ -422,9 +422,10 @@ describe('Room', () => {
     expect(whereAll(room, a)).toEqual(['P0@0', 'P2@2', 'P1:w']);
     sitDown(room, a, 1); // and seats them again: in the seat they had
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2']);
+    const scored = structuredClone(room.rounds);
     room.handle(a, { t: 'kick', id: 1 }); // on the score sheet: gone, not "away, in next round"
     expect(whereAll(room, a)).toEqual(['P0@0', 'P2@2']);
-    expect(a.last.room.rounds.at(-1)!.scores.map((l) => [l.id, !!l.gone])).toEqual([[0, false], [1, true]]); // prettier-ignore
+    expect(room.rounds).toEqual(scored);
     expect(b.closed).toBe(true);
     room.handle(a, { t: 'kick', id: 0 }); // (not oneself)
     expect(whereAll(room, a)).toEqual(['P0@0', 'P2@2']);
@@ -932,7 +933,6 @@ describe('Room', () => {
     room.flush();
     expect(w.last.room).toMatchObject({ me: MAX_PLAYERS, seat: 3 });
     expect(w.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 3)).toMatchObject({ id: 3, name: 'P3' }); // still on the sheet, as P3's
-    expect(w.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 3)).not.toHaveProperty('gone');
     expect(w.last.room.rounds.at(-1)!.scores.some((s) => s.id === MAX_PLAYERS)).toBe(false);
     // (Up and straight down again: into the same seat.)
     standUp(room, conns[5]!);
@@ -952,7 +952,7 @@ describe('Room', () => {
     expect(w.last.room.players.find((p) => p.name === 'P3')).toMatchObject({ seat: 8 });
   });
 
-  it('someone sent away while their cards are in a round is gone when it ends: off the sheet, not back by their token, the table handed on', () => {
+  it('someone sent away while their cards are in a round is gone when it ends: their line staying, not back by their token, the table handed on', () => {
     const { room, conns } = roomWith(3, { deal: rigged([1]) });
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     startRound(room, a);
@@ -969,7 +969,7 @@ describe('Room', () => {
     room.flush();
     expect(room.phase).toBe('results');
     expect(c.last.room.players.map((p) => p.name)).toEqual(['P1', 'P2']);
-    expect(c.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 0)).toMatchObject({ gone: true });
+    expect(c.last.room.rounds.at(-1)!.scores.find((s) => s.seat === 0)).toMatchObject({ id: 0, name: 'P0' });
     expect(c.last.room.players.find((p) => p.isHost)).toMatchObject({ name: 'P1' });
     room.disconnect(b); // and the table is P1's for good: C deals only while they are away
     room.flush();
@@ -1050,7 +1050,6 @@ describe('Room', () => {
     // Scored as they lie, as theirs; and watching now, free to sit down again.
     const line = room.lastRound!.scores.find((s) => s.seat === 2)!;
     expect(line).toMatchObject({ id: 2, name: 'P2', delta: -26, total: -26, rounds: 1 });
-    expect(line).not.toHaveProperty('gone');
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2:w']);
     sitDown(room, c2);
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1', 'P2@2']);
@@ -1070,7 +1069,7 @@ describe('Room', () => {
     expect(c.closed).toBe(true);
     expect(room.phase).toBe('results');
     expect(room.lastRound).toMatchObject({ end: { by: 'vote' } });
-    expect(room.lastRound!.scores.find((s) => s.seat === 2)).toMatchObject({ id: 2, gone: true }); // scored as they lie, and off the sheet
+    expect(room.lastRound!.scores.find((s) => s.seat === 2)).toMatchObject({ id: 2, name: 'P2' }); // scored as they lie, as theirs
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1']);
     // Someone stood up from their cards may still be sent away before the round is over: then it is as if they had been at once.
     const d = new FakeConn();
@@ -1084,7 +1083,7 @@ describe('Room', () => {
     sendIntent(room, a, 1, { k: 'end', on: true });
     sendIntent(room, b, 1, { k: 'end', on: true });
     expect(room.phase).toBe('results');
-    expect(room.lastRound!.scores.find((s) => s.id === 3)).toMatchObject({ gone: true });
+    expect(room.lastRound!.scores.find((s) => s.id === 3)).toMatchObject({ name: 'D' });
     expect(whereAll(room, a)).toEqual(['P0@0', 'P1@1']);
   });
 
@@ -1672,7 +1671,7 @@ describe('Room', () => {
     expect(room.lastRound).toMatchObject({ end: { by: 'vote', voters: 2 } });
   });
 
-  it('a round ended by vote says how many had a say: one person among bots is one, and stays one when a bot is taken off the score sheet', () => {
+  it('a round ended by vote says how many had a say: one person among bots is one, and stays one when a bot is taken off', () => {
     const { room, conns } = roomWith(1);
     const [a] = conns as [FakeConn];
     room.handle(a, { t: 'addBot', level: 'slow' });
@@ -1839,7 +1838,8 @@ describe('Room', () => {
 
   it("keeps the sitting's rounds, each with its number, time and lines as they were: all sent while the score sheet is up, the latest alone in play; starting over clears them", () => {
     vi.useFakeTimers();
-    const { room, conns } = roomWith(2);
+    const records: RoundRecord[] = [];
+    const { room, conns } = roomWith(2, { record: (r) => records.push(r) });
     const [a, b] = conns as [FakeConn, FakeConn];
     /** A round played for `ms` by `players`: each draws, then all of them end it. */
     const played = (players: FakeConn[], seq: number, ms: number) => {
@@ -1867,9 +1867,13 @@ describe('Room', () => {
       [3, 3000, ['P0:3', 'P1:3', 'P2:1']],
     ]);
     expect(sheet(a)).toEqual(sheet(c));
-    room.handle(a, { t: 'kick', id: 1 }); // sent away on the sheet: off this round's lines, not off those before
+    expect(records.map((r) => r.ms)).toEqual([1000, 2000, 3000]); // (the record's time is the sheet's)
+    // Only the latest round's lines carry their looks: the finished table is drawn with them, and only it.
+    expect(a.last.room.rounds.map((r) => r.scores.every((l) => !!l.look))).toEqual([false, false, true]);
+    const scored = structuredClone(room.rounds);
+    room.handle(a, { t: 'kick', id: 1 }); // sent away on the sheet: no round's lines change
     room.flush();
-    expect(a.last.room.rounds.map((r) => r.scores.filter((l) => !l.gone).map((l) => l.name))).toEqual([['P0', 'P1'], ['P0', 'P1'], ['P0', 'P2']]);
+    expect(a.last.room.rounds).toEqual(scored);
     room.handle(a, { t: 'reset' });
     room.flush();
     expect(room.rounds).toEqual([]);

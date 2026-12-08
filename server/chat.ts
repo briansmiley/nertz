@@ -2,6 +2,7 @@
 // voice, and the relay for WebRTC signalling. Like the room it does no IO, and
 // none of it is part of the game: nothing here ever goes into a snapshot.
 import { CHAT_HISTORY, CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatLine, type IceServer, type Scored, type SocialClientMsg, type SocialServerMsg } from '../shared/chat';
+import { scoredMost } from '../shared/engine';
 import { MAX_PLAYERS, MAX_WATCHERS, taking } from '../shared/protocol';
 import type { RoundLine, RoundResult, Up } from '../shared/types';
 import type { Conn } from './room';
@@ -34,18 +35,13 @@ function iceFromEnv(): IceServer[] | undefined {
 }
 const ICE = iceFromEnv();
 
-/**
- * The notice that round `round` is over, from its score sheet and with its numbers. Whoever scored most is picked
- * among the lines the sheet shows (not one sent away since, `gone`); whoever got Nertz is named whatever became of them.
- */
+/** The notice that round `round` is over, from its score sheet and with its numbers: whoever got Nertz, or scored most, named whatever became of them since. */
 export function roundOver(round: number, result: Pick<RoundResult, 'end' | 'scores'>): Extract<ChatEvent, { k: 'over' }> {
   const scored = (l: RoundLine): Scored => ({ who: l.id, name: l.name, points: l.delta });
-  const shown = result.scores.filter((l) => !l.gone);
-  const most = Math.max(...shown.map((l) => l.delta));
   const { end } = result;
   // (Only among those with a line: a hand nobody touched is not scored, whatever lies on its nertz pile.)
   const out = end.by === 'nertz' ? end.out.flatMap((seat) => result.scores.filter((l) => l.seat === seat).map(scored)) : end.by;
-  return { k: 'over', round, end: out, best: shown.filter((l) => l.delta === most).map(scored) };
+  return { k: 'over', round, end: out, best: scoredMost(result.scores).map(scored) };
 }
 
 /**

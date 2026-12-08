@@ -300,8 +300,8 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   the same as pressing Leave): their cards lie where they are, the name over them marked "watching", "left" or "kicked" (or "away", for someone not here), and are scored as they lie (if they had played them); they play no
   more of it and no longer count in "I'm stuck", the vote to end the round, or whether the table is jammed, so those
   who remain can carry on, unstick or end it without them; with no person left at their cards (bots only), it ends there and then, as it lies. The seat is held for those cards until the round is over.
-  Then whoever was stood up is watching (and can take a seat again), and whoever was sent away is off the list and off
-  the score sheet; whoever left is off the list, their line staying.
+  Then whoever was stood up is watching (and can take a seat again), and whoever left or was sent away is off the list,
+  their line staying: a round is never changed once it is scored.
 - **Who is who.** Everyone in a room has an `id`, which is theirs for as long as the table stands and never anyone
   else's: everything about a person goes by it (who you are, who said what, who is in voice, whose line of the score
   sheet). What is about cards goes by seat. Where someone is, is exactly one of three things: at the table (a seat), in

@@ -197,12 +197,11 @@ export interface RoundLine extends RoundScore {
   rounds: number;
   /** How many of those rounds they got Nertz in (`RoundEnd.out`), this one included if they did. */
   calls: number;
-  /** A bot, or a person, that whoever deals has sent away since: their line is no longer shown on the score sheet. */
-  gone?: boolean;
-  /** Their faces and backs when the round ended. */
+  /** Their faces and backs when the round ended: on the latest round's lines only (the finished table draws them), and dropped once another is played. */
   look?: Look;
 }
 
+/** A round as it was scored. Never changed after, whoever leaves or is sent away since: but for its lines' looks (`RoundLine.look`). */
 export interface RoundResult {
   /** Which round of the sitting it was (`RoomView.round` while it was played). */
   round: number;
