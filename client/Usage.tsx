@@ -1,7 +1,7 @@
 // How much the game is played, for an admin (server/stats.ts `GET /usage`), from the corner's menu: all told; a window
 // of days, the latest unless stepped back from it, a bar of games each (what else was played that day its tooltip)
-// over a notch and its date; and the sittings that ended in it, who was at them, each opening its score sheet. Over
-// every round, or those of one kind (`Among`), chosen as for a record.
+// over a notch and its date; and the latest sittings that ended in it, who was at them, each opening its score sheet.
+// Over every sitting, or those of one kind (`Among`), chosen as for a record.
 import { useState } from 'react';
 import type { Among, Played, Usage } from '../shared/types';
 import { useSitting, useUsage } from './account';
@@ -35,7 +35,7 @@ export function UsageSlip({ back }: { back: () => void }) {
   /** The sitting whose score sheet is open, over the list. */
   const [open, setOpen] = useState<Game | null>(null);
   const usage = useUsage(among, windows);
-  if (open) return <Sitting game={open} back={() => setOpen(null)} />;
+  if (open) return <Sitting game={open} among={among} back={() => setOpen(null)} />;
   return (
     <section className="slip usage" aria-label="Played">
       <header className="slip-head">
@@ -49,8 +49,8 @@ export function UsageSlip({ back }: { back: () => void }) {
 }
 
 /** A sitting's score sheet, round by round, as its table had it. */
-function Sitting({ game, back }: { game: Game; back: () => void }) {
-  const rounds = useSitting(game.game);
+function Sitting({ game, among, back }: { game: Game; among: Among; back: () => void }) {
+  const rounds = useSitting(game.game, among);
   return (
     <section className="slip usage" aria-label={`Game at ${game.code}`}>
       <header className="slip-head">
@@ -72,10 +72,12 @@ function Sitting({ game, back }: { game: Game; back: () => void }) {
   );
 }
 
-function Figures({ usage, page, open }: { usage: Usage & { back: number }; page: (windows: number) => void; open: (game: Game) => void }) {
+function Figures({ usage, page, open }: { usage: Usage & { total: Played; back: number }; page: (windows: number) => void; open: (game: Game) => void }) {
   /** How many windows before the latest these days are: a step goes from them, so pressing again before the next window has come is no further step. */
   const windows = usage.back;
   const most = Math.max(1, ...usage.days.map((d) => d.games));
+  /** The sittings of these days the list leaves out, the earliest. */
+  const more = usage.days.reduce((n, d) => n + d.games, 0) - usage.games.length;
   const first = new Date(`${usage.days[0]!.day}T12:00`);
   const last = new Date(`${usage.days.at(-1)!.day}T12:00`);
   /** A day of the window as it is written: `23 Nov`, and with its year where that is not this one. */
@@ -140,6 +142,7 @@ function Figures({ usage, page, open }: { usage: Usage & { back: number }; page:
             </button>
           </li>
         ))}
+        {more > 0 && <li className="more">{said(more, { one: 'more game', many: 'more games' })}</li>}
       </ul>
     </>
   );

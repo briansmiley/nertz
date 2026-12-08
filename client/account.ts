@@ -2,12 +2,12 @@
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
 // nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // (`/profile/following`), and for an admin how much the game is played (`/usage`).
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { addressIn, goBack, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
 import { handleOf } from '../shared/protocol';
-import type { Account, Among, Followed, Page, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
+import type { Account, Among, Followed, Page, Played, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
@@ -364,33 +364,41 @@ export function useFollowing(): Followed[] | null {
 
 /**
  * How much the game is played, for an admin (`GET /usage`), its days as dates here, the window of them `back`
- * windows before the latest, over the rounds `among` says: asked for each time something that shows it comes up, or
- * changes which (what was last heard staying up meanwhile, with the window it is of). Undefined until it is known;
- * null for no good answer.
+ * windows before the latest, over the sittings `among` picks: asked for each time something that shows it comes up, or
+ * changes which (what was last heard staying up meanwhile, with the window it is of). The figures all told are asked
+ * for only with another `among`: stepping through the days does not change them. Undefined until it is known; null for
+ * no good answer.
  */
-export function useUsage(among: Among, back: number): (Usage & { back: number }) | null | undefined {
-  const [usage, setUsage] = useState<(Usage & { back: number }) | null>();
+export function useUsage(among: Among, back: number): (Usage & { total: Played; back: number }) | null | undefined {
+  const [usage, setUsage] = useState<(Usage & { total: Played; back: number }) | null>();
+  const totals = useRef<{ among: Among; total: Played }>(undefined);
   useEffect(() => {
     let stale = false;
-    fetch(`/usage?tz=${new Date().getTimezoneOffset()}&among=${among}&back=${back}`, { credentials: 'same-origin', cache: 'no-store' })
+    const had = totals.current?.among === among ? totals.current.total : undefined;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    fetch(`/usage?zone=${encodeURIComponent(zone)}&among=${among}&back=${back}${had ? '' : '&total'}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => (res.ok ? ((await res.json()) as Usage) : null))
       .catch(() => null)
-      .then((u) => stale || setUsage(u && Array.isArray(u.days) && Array.isArray(u.games) && u.total ? { ...u, back } : null));
+      .then((u) => {
+        const total = u?.total ?? had;
+        if (u?.total) totals.current = { among, total: u.total };
+        if (!stale) setUsage(u && Array.isArray(u.days) && Array.isArray(u.games) && total ? { ...u, total, back } : null);
+      });
     return () => void (stale = true);
   }, [among, back]);
   return usage;
 }
 
-/** The score sheet of a sitting `useUsage` listed (`GET /usage/<game>`), for an admin: undefined until it is known; null for no good answer. */
-export function useSitting(game: string): RoundResult[] | null | undefined {
+/** The score sheet of a sitting `useUsage` listed among those `among` picks (`GET /usage/<game>`), for an admin: undefined until it is known; null for no good answer. */
+export function useSitting(game: string, among: Among): RoundResult[] | null | undefined {
   const [sheet, setSheet] = useState<{ of: string; rounds: RoundResult[] | null }>();
   useEffect(() => {
     let stale = false;
-    fetch(`/usage/${encodeURIComponent(game)}`, { credentials: 'same-origin', cache: 'no-store' })
+    fetch(`/usage/${encodeURIComponent(game)}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => (res.ok ? ((await res.json()) as RoundResult[]) : null))
       .catch(() => null)
       .then((rounds) => stale || setSheet({ of: game, rounds: Array.isArray(rounds) && rounds.length ? rounds : null }));
     return () => void (stale = true);
-  }, [game]);
+  }, [game, among]);
   return sheet?.of === game ? sheet.rounds : undefined;
 }

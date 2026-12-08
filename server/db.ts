@@ -124,6 +124,8 @@ const MIGRATIONS: string[] = [
   // gave it, so that one sent twice is kept once. Null for a round played here.
   `alter table round add column offline text;
    create unique index round_offline on round (offline);`,
+  // Rounds by when they were played, for how much the game is played a window of days at a time (server/rounds.ts `usage`).
+  `create index round_created on round (created_at);`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

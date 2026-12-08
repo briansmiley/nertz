@@ -437,12 +437,12 @@ export interface Played {
 }
 
 /**
- * How much the game is played (`GET /usage`, for an admin alone): all told; each day of a window of them, oldest
- * first, by the date it was where the asker is; whether any round was played before it; and the sittings that ended
- * in it, latest first.
+ * How much the game is played (`GET /usage`, for an admin alone): all told, when asked for; each day of a window of
+ * them, oldest first, by the date it was where the asker is; whether any round was played before it; and the latest
+ * sittings that ended in it, latest first. A sitting is on one day, its last round's, and counts whole.
  */
 export interface Usage {
-  total: Played;
+  total?: Played;
   days: (Played & { day: string })[];
   earlier: boolean;
   games: {
