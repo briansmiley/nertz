@@ -89,7 +89,7 @@ describe('the page', () => {
     const pages = ['/u/0123456789abcdef', '/u/0123456789ABCDEF/', '/u/ada', '/u/0123456789abcdef/following', '/decks', '/DECKS/'];
     for (const path of pages) {
       expect(addressIn(path) !== null || decksIn(path)).toBe(true);
-      expect(await w.get(path, 'navigate')).toEqual(answer('kept /'));
+      expect(await w.get(path, 'navigate')).toEqual(answer('kept /?v=page1'));
     }
     for (const path of ['/decksx', '/deck', '/x/decks']) {
       expect(decksIn(path)).toBe(false);
