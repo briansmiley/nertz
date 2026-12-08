@@ -1,0 +1,76 @@
+// What every answer over HTTP has in common, written once: JSON out, a body in (no more of it than is wanted), whose
+// request it is, and a handler that may not be set up on this server, or may throw.
+import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+
+/** Answers `status` with `body` as JSON, which no browser is to keep (and whatever else `headers` says). */
+export const json = (res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}): void =>
+  void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }).end(JSON.stringify(body));
+
+export const TOO_BIG = Symbol('too big');
+
+/**
+ * What a request carries: `TOO_BIG` for more than `max` bytes, said or sent. (A body may come with no size said: over
+ * HTTP/2, or chunked, as Fly's proxy passes such a one on. It is read as far as `max`, like any other.)
+ */
+export async function readBytes(req: IncomingMessage, max: number): Promise<Buffer | typeof TOO_BIG> {
+  if (Number(req.headers['content-length']) > max) return TOO_BIG;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > max) return TOO_BIG;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** The JSON a request carries (`readBytes`): null for none that reads, `TOO_BIG` for more than `max` bytes. */
+export async function readJson(req: IncomingMessage, max: number): Promise<unknown> {
+  const bytes = await readBytes(req, max);
+  if (bytes === TOO_BIG) return TOO_BIG;
+  try {
+    return JSON.parse(bytes.toString('utf8')) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a request carries, read as far as `max` bytes: past that, `TOO_BIG`, the rest let go as it comes and not kept.
+ * (A body may come with no size said: over HTTP/2, or chunked, as Fly's proxy passes such a one on. Read to its end, not
+ * cut off as `readBytes` cuts it, so that the sender hears the answer.)
+ */
+export const readUpTo = (req: IncomingMessage, max: number): Promise<Buffer | typeof TOO_BIG> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= max) chunks.push(chunk);
+      else chunks.length = 0;
+    });
+    req.once('end', () => resolve(size > max ? TOO_BIG : Buffer.concat(chunks)));
+    req.once('error', reject);
+    req.once('close', () => reject(new Error('the sender went away')));
+  });
+
+/** Whose request it is, as far as a rate goes: Fly's word for it, which a client cannot forge; with none (not behind Fly), where the socket comes from. */
+export const clientIp = (req: IncomingMessage): string => String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress ?? '');
+
+/** A handler threw: an answer (500, `body` as JSON), not a crash. One it had already begun is ended with that. */
+export function failed(res: ServerResponse, body: unknown = null): void {
+  if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+/**
+ * What `handler` answers. Not set up on this server (null): 404. If it throws (the database gone wrong, or closed
+ * under us), `failed`, with `name` and why in the log.
+ */
+export function route(res: ServerResponse, name: string, handler: (() => Promise<void>) | null): void {
+  if (!handler) return json(res, 404, null);
+  handler().catch((err: unknown) => {
+    console.error(name, err);
+    failed(res);
+  });
+}

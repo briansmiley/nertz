@@ -10,13 +10,14 @@ import { completedBy, mustClear } from '../shared/engine';
 import type { Intent, RoomView } from '../shared/types';
 import { current, send as netSend } from './net';
 import { home } from './sound';
+import { signal } from './store';
 
 /** How long a finished pile waits before it says what to do with it, if nothing else was tried first. */
 export const TELL_MS = 4000;
 /** Attempts closer together than this make one sound (a held Space bar, a double click). */
 const QUIET_MS = 250;
 
-const listeners = new Set<() => void>();
+const nagged = signal();
 let sounded = 0;
 
 /** The player tried something other than clearing their finished pile: tell whoever is showing the table. */
@@ -24,7 +25,7 @@ export function nag(): void {
   const now = Date.now();
   if (now - sounded > QUIET_MS) home();
   sounded = now;
-  for (const l of listeners) l();
+  nagged.tell();
 }
 
 /**
@@ -72,10 +73,9 @@ export function useClearFirst(room: RoomView): ClearFirst {
     setWaited(false);
     if (!waiting) return;
     const timer = setTimeout(() => setWaited(true), TELL_MS);
-    const on = () => setTries((n) => n + 1);
-    listeners.add(on);
+    const off = nagged.on(() => setTries((n) => n + 1));
     return () => {
-      listeners.delete(on);
+      off();
       clearTimeout(timer);
     };
   }, [waiting]);

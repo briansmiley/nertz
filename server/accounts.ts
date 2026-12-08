@@ -26,6 +26,7 @@ import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH } from '../shared/protocol';
 import type { Account, Way } from '../shared/types';
 import { transaction, type Db } from './db';
+import { windowed, type Windowed } from './limit';
 import { pictureUrl } from './pictures';
 
 export interface Accounts {
@@ -90,27 +91,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SEND_PATH = '/email-otp/send-verification-otp';
 
 /** How many codes each address has been sent over the last day: `take` one if it may have another, `give` back one that never went. */
-export function codeAllowance(limit = CODES_A_DAY, windowMs = DAY_MS, now: () => number = Date.now) {
-  const sent = new Map<string, number[]>();
-  return {
-    take(address: string): boolean {
-      const t = now();
-      for (const [a, times] of sent) {
-        const live = times.filter((at) => t - at < windowMs);
-        if (live.length) sent.set(a, live);
-        else sent.delete(a);
-      }
-      const times = sent.get(address) ?? [];
-      if (times.length >= limit) return false;
-      sent.set(address, [...times, t]);
-      return true;
-    },
-    give(address: string): void {
-      const times = sent.get(address);
-      if (times?.length) sent.set(address, times.slice(0, -1));
-    },
-  };
-}
+export const codeAllowance = (limit = CODES_A_DAY, windowMs = DAY_MS, now: () => number = Date.now): Windowed<string> => windowed(limit, windowMs, now);
 
 /** Whether the code this request asked for went: Better Auth swallows a failed send and answers 200 regardless. */
 const sending = new AsyncLocalStorage<{ failed: boolean }>();

@@ -3,10 +3,9 @@ import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount,
 import { goBack, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { FollowingList, Profile, Theirs } from './Profile';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { cleanName, isRoomCode, MAX_NAME_LENGTH, ROOM_CODE_LENGTH } from '../shared/protocol';
-import { TABLES_PATH } from '../shared/paths';
-import type { OpenTables, TableSummary } from '../shared/types';
+import type { TableSummary } from '../shared/types';
 import { BACKS } from './cards/Face';
 import { YourBacks } from './BackPicker';
 import { usePicture } from './picture';
@@ -15,6 +14,7 @@ import { create, join, type Reach } from './net';
 import { SignInDoor } from './icons';
 import { Pad } from './Pad';
 import { Spread } from './Spread';
+import { useTables } from './tables';
 import { lastName, rememberedName, rememberName, satDownAs } from './name';
 import { forget, useRemembered } from './record';
 import type { HomeView, Side } from './view';
@@ -31,35 +31,13 @@ function enter(room: string | null, name: string, remember: boolean): void {
   else create(name);
 }
 
-/** How often the tables are asked for again while the home page is up, ms. */
-const TABLES_MS = 5000;
-
 /** What a table is doing, as its line of the list says it. */
 const roundOf = (t: TableSummary): string => (t.playing ? `round ${t.round}` : t.round > 0 ? `after round ${t.round}` : 'not started');
 
 /** The tables someone is at just now (server/index.ts `/tables`), how many beside the word; pressed, the list; a line of it, that table. */
 function Tables({ onPick }: { onPick: (code: string) => void }) {
   const [open, setOpen] = useState(false);
-  const [known, setKnown] = useState<OpenTables | null>(null);
-  useEffect(() => {
-    let live = true;
-    const load = async () => {
-      try {
-        const res = await fetch(TABLES_PATH, { cache: 'no-store' });
-        if (!res.ok) return;
-        const body = (await res.json()) as OpenTables;
-        if (live) setKnown(body);
-      } catch {
-        // the server is out of reach: what is shown stays as it was, and is asked for again
-      }
-    };
-    void load();
-    const again = setInterval(load, TABLES_MS);
-    return () => {
-      live = false;
-      clearInterval(again);
-    };
-  }, [open]); // (asked for at once when the list is opened, too)
+  const known = useTables(open);
   return (
     <div className="tables">
       <button type="button" className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>

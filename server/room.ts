@@ -14,11 +14,13 @@ import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, fre
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
+import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
 import type { Named } from '../shared/chat';
 import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
+import { bucket, type Bucket } from './limit';
 import type { RoundRecord } from './rounds';
 
 /**
@@ -35,16 +37,6 @@ export const testing = (env: NodeJS.ProcessEnv = process.env): boolean => env.TE
 export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private'>;
 /** Only what a room keeps, of whatever it is handed. */
 const kept = ({ id, handle, picture, private: hidden }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden });
-
-/** A random id. (A window that plays offline has no `randomUUID` where its page is not a secure one: plain http, on anything but localhost.) */
-export function uuid(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6]! & 0x0f) | 0x40;
-  b[8] = (b[8]! & 0x3f) | 0x80;
-  const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 /** A live client connection, as far as a room cares. */
 export interface Conn {
@@ -118,8 +110,8 @@ interface Player {
   look: Look;
   /** Where the chat begins for them: see `Member.chatFrom` (server/chat.ts). Set as they first join, and kept with them. */
   chatFrom?: number;
-  /** What is left of this player's allowance of card-position reports (`drag`), and when it was last topped up. */
-  drags?: { left: number; at: number };
+  /** This player's allowance of card-position reports (`drag`). */
+  drags?: Bucket;
   /** Said they are ready for Start, for the round now dealt. */
   ready?: boolean;
   /**
@@ -918,12 +910,7 @@ export class Room {
    */
   private dragged(player: Player, where: { t: 'drag' } & DragAt): void {
     if (this.phase !== 'playing' || this.pausedBy || !taking(player) || this.state?.players.find((p) => p.seat === player.seat)?.holding !== where.id) return;
-    const now = Date.now();
-    const drags = (player.drags ??= { left: DRAG_BURST, at: now });
-    drags.left = Math.min(DRAG_BURST, drags.left + ((now - drags.at) / 1000) * DRAG_RATE);
-    drags.at = now;
-    if (drags.left < 1) return;
-    drags.left--;
+    if (!(player.drags ??= bucket(DRAG_BURST, DRAG_RATE)).take()) return;
     const msg: ServerMsg = { t: 'drag', seat: player.seat, id: where.id, w: where.w, h: where.h, p: where.p };
     for (const p of this.players) if (p !== player) p.conn?.send(msg);
   }

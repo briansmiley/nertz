@@ -4,13 +4,13 @@
 // screen from a card: the one beside your name in a table's lobby, the one beside a bot's there (whoever deals: that
 // bot's), or the card that stands for your backs (`YourBacks`) in your settings at a table. Away from a table, your own
 // are a page of their own instead, the decks page (`/decks`), which that card goes to: on the first page and in your settings.
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { createPortal } from 'react-dom';
 import { CARD_BACKS, type Back } from '../shared/protocol';
 import { BackShelf } from './BackShelf';
 import { BACKS, backOf } from './cards/Face';
-import { useDismiss } from './dismiss';
+import { useDismiss, useEscape } from './dismiss';
 import { FaceShelf, Night } from './FaceShelf';
 import { goBack, showDecks } from './address';
 import { Back as MenuBack, openCorner } from './Menu';
@@ -30,12 +30,7 @@ export function BackPicker({ title, whose, colour, bare, back, random, onPick, o
   const [panel, setPanel] = useState<Panel>('backs');
   /** The one shown first and large; the other after it, small, to be pressed. */
   const order: Panel[] = !faces ? ['backs'] : panel === 'backs' ? ['backs', 'faces'] : ['faces', 'backs'];
-  useEffect(() => {
-    if (page) return;
-    const key = (e: KeyboardEvent): void => void (e.key === 'Escape' && onClose());
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  }, [onClose, page]);
+  useEscape(onClose, !page);
   const showroom = (
     <div className="showroom">
       <header>

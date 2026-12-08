@@ -3,7 +3,7 @@
 // chat is shown. They belong to this browser, not to the table, and are
 // remembered in localStorage when there is one (without it they last as long
 // as the page).
-import { useSyncExternalStore } from 'react';
+import { store } from './store';
 import { isBack, isDeck, isLot, type Back, type Deck, type Look } from '../shared/protocol';
 
 export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
@@ -225,53 +225,42 @@ function load(): Prefs {
   }
 }
 
-let prefs = load();
-const listeners = new Set<() => void>();
+const prefs = store(load());
 const system = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 /** Reduced motion as it applies right now: the player's choice if they made one, else the system's. */
-export const calm = (): boolean => prefs.calm ?? system?.matches ?? false;
+export const calm = (): boolean => prefs.get().calm ?? system?.matches ?? false;
 
 /** The stylesheet goes by a class on the root element, so that the choice here can overrule the system either way. */
 function apply(): void {
   if (typeof document !== 'undefined') document.documentElement.classList.toggle('calm', calm());
 }
 
-export const getPrefs = (): Prefs => prefs;
+export const getPrefs = prefs.get;
 
 export function setPrefs(patch: Partial<Prefs>): void {
-  prefs = cleanPrefs({ ...prefs, ...patch });
+  const next = cleanPrefs({ ...prefs.get(), ...patch });
   try {
-    localStorage.setItem(KEY, JSON.stringify(prefs));
+    localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
     // no storage: the choice lasts until the page is closed
   }
-  apply();
-  for (const l of listeners) l();
+  prefs.set(next);
 }
 
-export const setLevel = (which: keyof Levels, to: number): void => setPrefs({ levels: { ...prefs.levels, [which]: to } });
+export const setLevel = (which: keyof Levels, to: number): void => setPrefs({ levels: { ...prefs.get().levels, [which]: to } });
 
 /** Calls `l` after every change. Returns the way to stop. */
-export const watchPrefs = (l: () => void): (() => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
+export const watchPrefs = prefs.subscribe;
 
-export const usePrefs = (): Prefs => useSyncExternalStore(watchPrefs, getPrefs);
+export const usePrefs = prefs.use;
 
 apply();
+prefs.subscribe(apply); // (the first to be told of any change: before anyone who goes by it)
 // Another window of this browser changed them (the page of cards, opened from the settings in a round): this one takes
 // them over, so that it shows them, tells its table, and does not write its old ones back over them.
 if (typeof window !== 'undefined')
   window.addEventListener('storage', (e) => {
-    if (e.key !== KEY) return;
-    prefs = load();
-    apply();
-    for (const l of listeners) l();
+    if (e.key === KEY) prefs.set(load());
   });
-system?.addEventListener?.('change', () => {
-  prefs = { ...prefs }; // what `calm()` answers may have changed
-  apply();
-  for (const l of listeners) l();
-});
+system?.addEventListener?.('change', () => prefs.set({ ...prefs.get() })); // what `calm()` answers may have changed

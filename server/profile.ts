@@ -8,6 +8,7 @@ import { FOLLOWING_PATH, PICTURE_PATH } from '../shared/paths';
 import { cleanName, handleOf } from '../shared/protocol';
 import type { Account, Followed } from '../shared/types';
 import type { Accounts } from './accounts';
+import { json, readBytes, readJson, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, type Pictures } from './pictures';
 import { transaction, type Db } from './db';
 import type { Reports } from './reports';
@@ -33,17 +34,16 @@ export interface ProfileKeeping {
 
 export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed }: ProfileKeeping) {
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
-    const json = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
     const method = req.method ?? 'GET';
-    if (path === PICTURE_PATH) return picture(req, res, json);
-    if (path === FOLLOWING_PATH || path.startsWith(`${FOLLOWING_PATH}/`)) return following(req, res, path, json);
+    if (path === PICTURE_PATH) return picture(req, res);
+    if (path === FOLLOWING_PATH || path.startsWith(`${FOLLOWING_PATH}/`)) return following(req, res, path);
     if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'GET, PUT, DELETE' }).end();
-    if (method !== 'GET' && req.headers.origin !== home) return json(403, null);
-    const said = method === 'PUT' ? await read(req) : null;
+    if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
+    const said = method === 'PUT' ? await readJson(req, MAX_BODY_BYTES) : null;
     if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
     const me = await accounts.who(req.headers);
-    if (!me) return json(401, { ways: accounts.ways }); // (nobody: and the ways in there are)
-    if (method === 'GET') return json(200, me);
+    if (!me) return json(res, 401, { ways: accounts.ways }); // (nobody: and the ways in there are)
+    if (method === 'GET') return json(res, 200, me);
     if (method === 'PUT') {
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
       // whether the page is private, yes or no. A handle that is someone else's, or the site's, is 409, and then
@@ -51,14 +51,14 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       const { name: raw, handle: asked, private: hidden } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown };
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
-      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || (name === undefined && handle === undefined && hidden === undefined)) return json(400, null);
+      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || (name === undefined && handle === undefined && hidden === undefined)) return json(res, 400, null);
       // (A name taken first can move the page too: to the name's, where the handle was only the one made for it.)
-      if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(409, null);
+      if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(res, 409, null);
       const now: Account = { ...me, ...(handle !== undefined && { handle }) };
       if (name !== undefined) Object.assign(now, { name, handle: accounts.rename(me.id, name) });
       if (hidden !== undefined) (accounts.setPrivate(me.id, hidden), (now.private = hidden));
       changed(now);
-      return json(200, now);
+      return json(res, 200, now);
     }
     // All of it at once, or none; then the tables, and the cookies that forget them in this browser. (With the profile
     // gone their cookie is nobody's already: signing out only tidies it away.)
@@ -80,71 +80,42 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
    * you follow as it now is. Only someone whose page you can see is anyone to follow: a handle that is nobody's, or a
    * private page's, is 404, as at `/stats/<handle>`; your own, 400. Unfollowing is answered alike whoever the handle is.
    */
-  async function following(req: IncomingMessage, res: ServerResponse, path: string, json: (status: number, body: unknown) => void): Promise<void> {
+  async function following(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const method = req.method ?? 'GET';
     const at = path === FOLLOWING_PATH ? null : path.slice(FOLLOWING_PATH.length + 1);
     if (at === null ? method !== 'GET' : method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: at === null ? 'GET' : 'PUT, DELETE' }).end();
-    if (method !== 'GET' && req.headers.origin !== home) return json(403, null);
+    if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
     const me = await accounts.who(req.headers);
-    if (!me) return json(401, { ways: accounts.ways });
+    if (!me) return json(res, 401, { ways: accounts.ways });
     const handle = at === null ? null : handleOf(at);
     const them = handle === null ? null : accounts.whose(handle);
     if (method === 'PUT') {
-      if (!them || (them.private && them.id !== me.id)) return json(404, null);
-      if (them.id === me.id) return json(400, null);
+      if (!them || (them.private && them.id !== me.id)) return json(res, 404, null);
+      if (them.id === me.id) return json(res, 400, null);
       accounts.follow(me.id, them.id, true);
     }
     if (method === 'DELETE' && them) accounts.follow(me.id, them.id, false);
     const followed: Followed[] = accounts.following(me.id).map(({ id, name, handle, picture }) => ({ name, handle, picture, versus: handle && rounds ? rounds.versus(me.id, id) : null }));
-    json(200, followed);
+    json(res, 200, followed);
   }
 
   /** PUT a picture of yourself, or DELETE yours: answered with your profile as it now is. */
-  async function picture(req: IncomingMessage, res: ServerResponse, json: (status: number, body: unknown) => void): Promise<void> {
+  async function picture(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
     if (method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'PUT, DELETE' }).end();
-    if (req.headers.origin !== home) return json(403, null);
-    if (!pictures) return json(404, null);
+    if (req.headers.origin !== home) return json(res, 403, null);
+    if (!pictures) return json(res, 404, null);
     const sent = method === 'PUT' ? await readBytes(req, MAX_SENT_BYTES) : null;
     if (sent === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
     const me = await accounts.who(req.headers);
-    if (!me) return json(401, { ways: accounts.ways });
+    if (!me) return json(res, 401, { ways: accounts.ways });
     const id = sent ? await pictures.put(sent) : null;
-    if (method === 'PUT' && !id) return json(400, null);
+    if (method === 'PUT' && !id) return json(res, 400, null);
     // (Asked again: the account may have gone while the picture was drawn. Then it is not kept.)
-    if (!(await accounts.who(req.headers))) return (pictures.remove(id), json(401, { ways: accounts.ways }));
+    if (!(await accounts.who(req.headers))) return (pictures.remove(id), json(res, 401, { ways: accounts.ways }));
     pictures.remove(accounts.repicture(me.id, id));
     const now = await accounts.who(req.headers);
     if (now) changed(now);
-    json(200, now);
-  }
-}
-
-export const TOO_BIG = Symbol('too big');
-
-/**
- * What a request carries: `TOO_BIG` for more than `max` bytes, said or sent. (A body may come with no size said: over
- * HTTP/2, or chunked, as Fly's proxy passes such a one on. It is read as far as `max`, like any other.)
- */
-export async function readBytes(req: IncomingMessage, max: number): Promise<Buffer | typeof TOO_BIG> {
-  if (Number(req.headers['content-length']) > max) return TOO_BIG;
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > max) return TOO_BIG;
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
-/** The JSON a request carries: null for none that reads, `TOO_BIG` for more than a profile is. */
-async function read(req: IncomingMessage): Promise<unknown> {
-  const bytes = await readBytes(req, MAX_BODY_BYTES);
-  if (bytes === TOO_BIG) return TOO_BIG;
-  try {
-    return JSON.parse(bytes.toString('utf8')) as unknown;
-  } catch {
-    return null;
+    json(res, 200, now);
   }
 }

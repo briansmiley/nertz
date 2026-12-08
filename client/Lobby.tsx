@@ -1,5 +1,5 @@
 // The table's sheet before the round: the lobby, and the same sheet over the felt between the deal and Start.
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { whereabouts } from '../shared/engine';
 import { freeSeats, hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
@@ -8,7 +8,7 @@ import { backColour, backOf, BACKS, Face } from './cards/Face';
 import { BackPicker, YourBackPicker } from './BackPicker';
 import { lookOf, usePrefs } from './prefs';
 import { Follow } from './Profile';
-import { useDismiss } from './dismiss';
+import { useDismiss, useEscape } from './dismiss';
 import { Name } from './Host';
 import { botBack, pickSeat, sit, start, useReach } from './net';
 import { TableRules } from './Settings';
@@ -86,11 +86,7 @@ export function Lobby({ room }: { room: RoomView }) {
  * change to them in a round). Done, a press beside the sheet, or Escape puts it away.
  */
 export function TableSheet({ room, onClose }: { room: RoomView; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
   return (
     <main className="solo over lobby" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <Pad className="lobby">

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { percent } from '../shared/numbers';
 import { getPrefs, setPrefs, type Mic, type Prefs } from './prefs';
 import { micInput, micShown, setMicLevel, useVoice } from './voice';
-
-export const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 /** The two of your microphone, as the row under the channels names them, and in full. */
 const MIC_NAMES: Record<keyof Mic, [short: string, full: string]> = { level: ['Mic', 'Your microphone'], gate: ['Gate', 'Microphone threshold'] };

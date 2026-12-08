@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import type { Crop } from './account';
+import { useEscape } from './dismiss';
 
 /** The window the picture is moved about in: a square, with the circle that will show inside it. */
 const VIEW = 260;
@@ -38,11 +39,7 @@ export function PictureCrop({ file, onSave, onCancel }: { file: Blob; onSave: (c
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const view = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
+  useEscape(onCancel);
 
   const loaded = (img: HTMLImageElement) => {
     const w = img.naturalWidth;

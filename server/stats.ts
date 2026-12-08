@@ -16,7 +16,7 @@ import { STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
 import { AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
-import { readBytes, TOO_BIG } from './profile';
+import { json, readJson, TOO_BIG } from './http';
 import { isZone, type RoundRecord, type Rounds } from './rounds';
 
 /** A round played offline, as its browser sends it: plenty for ten hands and every snipe there could be in a round. */
@@ -74,22 +74,21 @@ export function offlineRound(v: unknown, account: string, sat: (game: string) =>
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const json = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
-    if (req.method === 'POST' && new URL(req.url ?? '/', 'http://localhost').pathname === STATS_PATH) return offline(req, json);
-    if (req.method !== 'GET') return json(405, null);
+    if (req.method === 'POST' && new URL(req.url ?? '/', 'http://localhost').pathname === STATS_PATH) return offline(req, res);
+    if (req.method !== 'GET') return json(res, 405, null);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const among = AMONG.find((a) => a === (url.searchParams.get('among') ?? 'all'));
-    if (!among) return json(400, null);
+    if (!among) return json(res, 400, null);
     /** Whose page is asked for (in any case): none, for one's own record. */
     const handle = url.pathname === STATS_PATH ? null : handleOf(url.pathname.slice(STATS_PATH.length + 1));
-    if (handle === null && url.pathname !== STATS_PATH) return json(404, null);
+    if (handle === null && url.pathname !== STATS_PATH) return json(res, 404, null);
     const me = await accounts.who(req.headers);
-    if (!me) return json(401, null);
-    if (handle === null) return json(200, rounds.stats(me.id, among));
+    if (!me) return json(res, 401, null);
+    if (handle === null) return json(res, 200, rounds.stats(me.id, among));
     const them = accounts.whose(handle);
-    if (!them || (them.private && them.id !== me.id)) return json(404, null);
+    if (!them || (them.private && them.id !== me.id)) return json(res, 404, null);
     const page: Page = { name: them.name, picture: them.picture, stats: rounds.stats(them.id, among), versus: them.id === me.id ? null : rounds.versus(me.id, them.id, among) };
-    json(200, page);
+    json(res, 200, page);
   };
 
   /**
@@ -97,35 +96,29 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
    * nobody signed in, and 409 for someone signed in who is not `account`, whose it is (the browser keeps it for them);
    * 400 for anything that is no such round (the browser drops it). It counts as played at `at`, or now if that is later.
    */
-  async function offline(req: IncomingMessage, json: (status: number, body: unknown) => void): Promise<void> {
-    if (!home || req.headers.origin !== home) return json(403, null);
-    const bytes = await readBytes(req, MAX_OFFLINE_BYTES);
-    if (bytes === TOO_BIG) return json(413, null);
+  async function offline(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!home || req.headers.origin !== home) return json(res, 403, null);
+    const sent = await readJson(req, MAX_OFFLINE_BYTES);
+    if (sent === TOO_BIG) return json(res, 413, null);
     const me = await accounts.who(req.headers);
-    if (!me) return json(401, null);
-    let said: { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
-    try {
-      said = JSON.parse(bytes.toString('utf8')) as typeof said;
-    } catch {
-      return json(400, null);
-    }
-    if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(400, null);
-    if (said.account !== me.id) return json(409, null);
+    if (!me) return json(res, 401, null);
+    const said = sent as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
+    if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(res, 400, null);
+    if (said.account !== me.id) return json(res, 409, null);
     const round = offlineRound(said.round, me.id, (game) => rounds.sat(me.id, game));
     const { id, at } = said;
-    if (!round || typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(400, null);
+    if (!round || typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
     rounds.keep(round, Math.min(at, Date.now()), id);
-    json(200, { ok: true });
+    json(res, 200, { ok: true });
   }
 }
 
 export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds: Rounds }) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const json = (status: number, body: unknown): void => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
-    if (req.method !== 'GET') return json(405, null);
+    if (req.method !== 'GET') return json(res, 405, null);
     const me = await accounts.who(req.headers);
-    if (!me) return json(401, null);
-    if (!me.admin) return json(404, null);
+    if (!me) return json(res, 401, null);
+    if (!me.admin) return json(res, 404, null);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const asked = url.searchParams;
     const among = AMONG.find((a) => a === (asked.get('among') ?? 'all'));
@@ -137,13 +130,13 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
       } catch {
         // (no id at all: no sitting's)
       }
-      if (!among) return json(400, null);
+      if (!among) return json(res, 400, null);
       const sheet = game ? rounds.sitting(game, among) : [];
-      return sheet.length ? json(200, sheet) : json(404, null);
+      return sheet.length ? json(res, 200, sheet) : json(res, 404, null);
     }
     const zone = asked.get('zone') ?? 'UTC';
     const back = Number(asked.get('back') ?? 0);
-    if (!isZone(zone) || !among || !whole(back, 0, MOST_BACK)) return json(400, null);
-    json(200, { ...rounds.usage(zone, among, Date.now(), back), ...(asked.has('total') ? { total: rounds.total(among) } : {}) });
+    if (!isZone(zone) || !among || !whole(back, 0, MOST_BACK)) return json(res, 400, null);
+    json(res, 200, { ...rounds.usage(zone, among, Date.now(), back), ...(asked.has('total') ? { total: rounds.total(among) } : {}) });
   };
 }

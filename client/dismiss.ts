@@ -7,6 +7,16 @@ import { useEffect, useRef, type RefObject } from 'react';
  */
 const OVER = '.picker, .asked';
 
+/** While `on`, Escape calls `fn`: for what is drawn over everything, and put away so. */
+export function useEscape(fn: () => void, on = true): void {
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && fn();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fn, on]);
+}
+
 /** An open slip: where it is, and how it is put away. */
 type Slip = { root: RefObject<Element | null>; close: RefObject<() => void> };
 

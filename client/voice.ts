@@ -6,10 +6,10 @@
 //
 // Of two players the one with the lower id always makes the offer, so two
 // offers can never cross.
-import { useSyncExternalStore } from 'react';
 import type { VoiceMember } from '../shared/chat';
 import { current, post } from './net';
 import { GATE_MAX, gateLevel, getPrefs, loudness, micGain, setPrefs, watchPrefs } from './prefs';
+import { store } from './store';
 
 /**
  * STUN only: enough when at least one side of a pair can be reached directly,
@@ -49,12 +49,11 @@ interface Peer {
 
 type Signal = { sdp: RTCSessionDescriptionInit } | { ice: RTCIceCandidateInit };
 
-let state: VoiceState = { status: 'off', muted: false, error: null, speaking: [], links: {} };
+const state = store<VoiceState>({ status: 'off', muted: false, error: null, speaking: [], links: {} });
 const link = (id: number, to: Link | null): void => {
-  const { [id]: was, ...rest } = state.links;
+  const { [id]: was, ...rest } = state.get().links;
   if (was !== (to ?? undefined)) set({ links: to ? { ...rest, [id]: to } : rest });
 };
-const listeners = new Set<() => void>();
 let mic: MediaStream | null = null;
 let ctx: AudioContext | null = null;
 /**
@@ -77,20 +76,17 @@ const meters = new Map<number, { node: AnalyserNode; source: MediaStreamAudioSou
 /** Counts presses of Join, so an answer to an earlier microphone request is recognised as stale. */
 let asks = 0;
 
-function set(next: Partial<VoiceState>): void {
-  state = { ...state, ...next };
-  for (const l of listeners) l();
-}
+const set = (next: Partial<VoiceState>): void => state.set({ ...state.get(), ...next });
 
 /** Read afresh: it changes while a function is waiting. */
-const status = (): VoiceState['status'] => state.status;
+const status = (): VoiceState['status'] => state.get().status;
 const myId = (): number | undefined => current().room?.me;
 
 // ---------------------------------------------------------------- the microphone
 
 /** Asks for the microphone (only now) and joins the table's voice chat. Call from a click. */
 export async function joinVoice(): Promise<void> {
-  if (state.status !== 'off') return;
+  if (state.get().status !== 'off') return;
   set({ status: 'asking', error: null });
   const ask = ++asks;
   // Made inside the click, so the browser lets it (and the audio elements later) play. It tells who is speaking and carries your microphone's level and gate (`Send`): voice goes on without one.
@@ -121,18 +117,18 @@ export async function joinVoice(): Promise<void> {
   ctx = made;
   send = wired;
   tune();
-  for (const t of mic.getAudioTracks()) t.enabled = !state.muted;
+  for (const t of mic.getAudioTracks()) t.enabled = !state.get().muted;
   const id = myId();
   // Your own ring goes by what is sent: after the level and the gate, silent while muted.
   if (id !== undefined) meter(id, sent()!);
   meterTimer = setInterval(measure, METER_MS);
   set({ status: 'on' });
-  post({ t: 'voice', on: true, muted: state.muted });
+  post({ t: 'voice', on: true, muted: state.get().muted });
 }
 
 /** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
 export function leaveVoice(tell = true): void {
-  if (state.status === 'off') return;
+  if (state.get().status === 'off') return;
   hangUp();
   for (const t of [...(mic?.getTracks() ?? []), ...(send?.stream.getTracks() ?? [])]) t.stop();
   mic = null;
@@ -143,13 +139,13 @@ export function leaveVoice(tell = true): void {
   void ctx?.close();
   ctx = null;
   set({ status: 'off', speaking: [] });
-  if (tell) post({ t: 'voice', on: false, muted: state.muted });
+  if (tell) post({ t: 'voice', on: false, muted: state.get().muted });
 }
 
 export function setMuted(muted: boolean): void {
   for (const t of mic?.getAudioTracks() ?? []) t.enabled = !muted;
   set({ muted });
-  if (state.status === 'on') post({ t: 'voice', on: true, muted });
+  if (state.get().status === 'on') post({ t: 'voice', on: true, muted });
 }
 
 /** Your microphone's level as its slider shows it: 0 while you are muted (the saved level is kept, to come back to). */
@@ -159,13 +155,13 @@ export const micShown = (level: number, muted: boolean): number => (muted ? 0 : 
 export function setMicLevel(level: number): void {
   if (level <= 0) return setMuted(true);
   setPrefs({ mic: { ...getPrefs().mic, level } });
-  if (state.muted) setMuted(false);
+  if (state.get().muted) setMuted(false);
 }
 
 /** Mute yourself if you are not, unmute if you are, from the store as it is now (not as last rendered); answers whether you are now muted. */
 export function toggleMuted(): boolean {
-  setMuted(!state.muted);
-  return state.muted;
+  setMuted(!state.get().muted);
+  return state.get().muted;
 }
 
 /**
@@ -257,11 +253,11 @@ export function hangUp(): void {
 /** The server said who is in voice: connect to whoever is new, drop whoever has gone. */
 export function sync(members: readonly VoiceMember[]): void {
   const me = myId();
-  if (state.status !== 'on' || me === undefined) return;
+  if (state.get().status !== 'on' || me === undefined) return;
   if (!members.some((m) => m.id === me)) {
     // The server does not have us (a new socket after a reconnect, or our join is still on its way): say so. Were we kept out, it says that instead ({ t: 'outOfVoice' }).
     hangUp();
-    post({ t: 'voice', on: true, muted: state.muted });
+    post({ t: 'voice', on: true, muted: state.get().muted });
     return;
   }
   for (const id of [...peers.keys()]) if (!members.some((m) => m.id === id)) closePeer(id);
@@ -330,7 +326,7 @@ function signal(to: number, what: Signal): void {
 
 /** Signalling from id `from` (the server vouches for the id). */
 export async function onSignal(from: number, data: string): Promise<void> {
-  if (state.status !== 'on') return;
+  if (state.get().status !== 'on') return;
   try {
     const what = JSON.parse(data) as Partial<{ sdp: RTCSessionDescriptionInit; ice: RTCIceCandidateInit }>;
     const peer = peers.get(from) ?? open(from);
@@ -376,12 +372,7 @@ function measure(): void {
   const speaking: number[] = [];
   for (const [id, { node }] of meters) if (rms(node) > SPEAKING_LEVEL) speaking.push(id);
   speaking.sort((a, b) => a - b);
-  if (speaking.join() !== state.speaking.join()) set({ speaking });
+  if (speaking.join() !== state.get().speaking.join()) set({ speaking });
 }
 
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
-
-export const useVoice = (): VoiceState => useSyncExternalStore(subscribe, () => state);
+export const useVoice = state.use;

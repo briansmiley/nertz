@@ -12,6 +12,7 @@ import { STATS_PATH } from '../shared/paths';
 import type { Account } from '../shared/types';
 import { useSyncExternalStore } from 'react';
 import { newId, queue, send as sent } from './queue';
+import { signal } from './store';
 
 /** A round as it is kept: an id of its own, whose it is, and when it was played. */
 export interface Waiting {
@@ -61,10 +62,9 @@ function rememberedFrom(kept: string | null): Remembered | null {
   }
 }
 
-const rememberers = new Set<() => void>();
+const reheard = signal();
 /** Who is remembered here, as it changes. */
-export const useRemembered = (): Remembered | null =>
-  useSyncExternalStore((l) => (rememberers.add(l), () => void rememberers.delete(l)), remembered);
+export const useRemembered = (): Remembered | null => useSyncExternalStore(reheard.on, remembered);
 
 /** Signed out offline: nobody is remembered, and the server is owed a sign-out. */
 export function forget(): void {
@@ -110,7 +110,7 @@ export function heard(account: Remembered | null | undefined): void {
   } catch {
     // no storage: nothing is kept for anyone
   }
-  for (const l of rememberers) l();
+  reheard.tell();
   if (account) void flush();
 }
 

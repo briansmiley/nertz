@@ -8,6 +8,7 @@
 // reports through `setRoom`, so that the browser's back or forward at a table can put the table's address back.
 import { useSyncExternalStore } from 'react';
 import { handleOf, isRoomCode } from '../shared/protocol';
+import { signal } from './store';
 
 /** Where the address is: whose page, and whether on it who they follow. */
 export interface Addressed {
@@ -42,13 +43,7 @@ export const here = (): string => location.pathname + location.search;
 /** Off the site, to `url`. */
 export const leaveFor = (url: string): void => location.assign(url);
 
-const listeners = new Set<() => void>();
-const changed = (): void => listeners.forEach((l) => l());
-
-const subscribe = (l: () => void): (() => void) => {
-  listeners.add(l);
-  return () => void listeners.delete(l);
-};
+const { tell: changed, on: subscribe } = signal();
 
 /** Marks an address gone to from here, so that coming back from it is the browser's own back. */
 const FROM_HERE = 'nertz.from-here';

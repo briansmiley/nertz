@@ -11,6 +11,8 @@
   --ink: #1b2733;
   --ink-soft: #55616c;
   --marigold: #f2b320;
+  /* The edge a marigold button stands on. */
+  --marigold-edge: #b47f0c;
   --red: #cf2233;
   --card: #fffdf7;
   /* You against them, wherever it is counted: yours green, theirs red (written on paper). */

@@ -3,6 +3,7 @@
 // small slip for voice: who is there, and Join; once in, mute yourself and Leave.
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
+import { signed } from '../shared/numbers';
 import { whereabouts } from '../shared/engine';
 import type { PlayerView, RoomView } from '../shared/types';
 import { backColour, nameColour } from './cards/Face';
@@ -24,9 +25,6 @@ const SHOWN = 8;
 
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
-
-/** Points as the score sheet writes them: with their sign, and a true minus. */
-export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 /** One line: a name in its colour and what was said; or a notice from the table (a snipe, a round started or over, the table started over). */
 function Line({ line, colour }: { line: ChatLine; colour: Colour }) {

@@ -3,12 +3,14 @@
 // nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // (`/profile/following`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { askJson, each, useAnswer, whole } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
+import { store } from './store';
 import { AUTH_PATH, FOLLOWING_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf } from '../shared/protocol';
-import type { Account, Among, Followed, Page, Played, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
+import type { Account, Among, Followed, Page, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
@@ -21,14 +23,12 @@ export const signedIn = (s: Signed): Account | null => (typeof s === 'object' &&
 /** The ways in, for nobody signed in; null for someone signed in, or no signing in at all. */
 export const waysIn = (s: Signed): Way[] | null => (typeof s === 'object' && 'ways' in s ? s.ways : null);
 
-let signed: Signed = 'unknown';
-const listeners = new Set<() => void>();
+const signed = store<Signed>('unknown');
 const set = (next: Signed): void => {
-  signed = next;
   const you = signedIn(next);
   heard(you ?? (waysIn(next) ? null : undefined)); // (rounds played offline go to whoever this is: client/record.ts)
   if (you) cameIn(you.handle); // (signed in from the way in: it is your page)
-  for (const l of listeners) l();
+  signed.set(next);
 };
 
 /**
@@ -64,24 +64,19 @@ export const ownPicture = (v: unknown): string | null => (typeof v === 'string' 
 async function ask(): Promise<void> {
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
-  try {
-    const res = await fetch(PROFILE_PATH, { credentials: 'same-origin', cache: 'no-store' });
-    const said = read(res.status, await res.json().catch(() => null));
-    if (reach().server) set(said);
-  } catch {
-    if (reach().server) set('off'); // no answer at all: nothing to offer
-  }
+  const { status, body } = await askJson(PROFILE_PATH);
+  if (reach().server) set(read(status, body)); // (no answer at all: nothing to offer)
 }
 
 let asked = false;
 /** The first to want to know sets the asking off. */
 const subscribe = (l: () => void): (() => void) => {
-  listeners.add(l);
+  const off = signed.subscribe(l);
   if (!asked) {
     asked = true;
     void ask();
   }
-  return () => void listeners.delete(l);
+  return off;
 };
 
 // Offline, or back from it: who is signed in is asked again (and until the server has said, is not known).
@@ -95,7 +90,7 @@ onNet(() => {
 });
 
 export function useAccount(): Signed {
-  return useSyncExternalStore(subscribe, () => signed);
+  return useSyncExternalStore(subscribe, signed.get);
 }
 
 const post = (path: string, body: object): Promise<Response> => fetch(`${AUTH_PATH}${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -139,7 +134,7 @@ export async function enterCode(email: string, otp: string): Promise<Entered> {
 
 /** Off your own page, if it is up: signed out, it is nobody's you can see. */
 function leaveYourPage(): void {
-  const you = signedIn(signed);
+  const you = signedIn(signed.get());
   if (you) leavePage(you.handle);
 }
 
@@ -153,7 +148,7 @@ export async function signOut(): Promise<void> {
 async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
   const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
   if (!res?.ok) return res?.status ?? 0;
-  const was = signedIn(signed)?.handle;
+  const was = signedIn(signed.get())?.handle;
   const next = read(res.status, await res.json().catch(() => null));
   if (typeof next !== 'object') return 0;
   set(next);
@@ -215,8 +210,6 @@ export async function deleteAccount(): Promise<boolean> {
   return !!res?.ok;
 }
 
-const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n);
-
 /** What an answer to "what is my record?" comes to: null for none to show (nobody signed in, nothing kept, no good answer). */
 export function readStats(status: number, body: unknown): Stats | null {
   const v = body as Partial<Record<keyof Stats, unknown>> | null;
@@ -253,9 +246,7 @@ export function readPage(status: number, body: unknown): Page | 'nobody' | 'none
 }
 
 /** The record last heard, and whose it is: shown at once when it is wanted again, while it is asked for afresh. */
-let record: { of: string; stats: Stats | null } | null = null;
-const recordListeners = new Set<() => void>();
-const subscribeRecord = (l: () => void): (() => void) => (recordListeners.add(l), () => void recordListeners.delete(l));
+const record = store<{ of: string; stats: Stats | null } | null>(null);
 
 /**
  * The record of whoever is signed in, over the rounds `among` says, asked for afresh each time something that shows it
@@ -263,20 +254,8 @@ const subscribeRecord = (l: () => void): (() => void) => (recordListeners.add(l)
  */
 export function useStats(among: Among = 'all'): Stats | null {
   const who = signedIn(useAccount())?.id ?? null;
-  const known = useSyncExternalStore(subscribeRecord, () => record);
-  useEffect(() => {
-    if (!who) return;
-    let stale = false;
-    fetch(`${STATS_PATH}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
-      .then(async (res) => readStats(res.status, await res.json().catch(() => null)))
-      .catch(() => null)
-      .then((stats) => {
-        if (stale) return;
-        record = { of: who, stats };
-        for (const l of recordListeners) l();
-      });
-    return () => void (stale = true);
-  }, [who, among]);
+  const known = record.use();
+  useAnswer(who && `${STATS_PATH}?among=${among}`, readStats, (stats) => who && record.set({ of: who, stats }), { again: who });
   return known?.of === who ? known.stats : null;
 }
 
@@ -287,14 +266,7 @@ export function useStats(among: Among = 'all'): Stats | null {
 export function usePage(handle: string, among: Among): Page | 'nobody' | 'none' | undefined {
   const who = signedIn(useAccount())?.id ?? null;
   const [page, setPage] = useState<{ of: string; page: Page | 'nobody' | 'none' }>();
-  useEffect(() => {
-    let stale = false;
-    fetch(`${STATS_PATH}/${handle}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
-      .then(async (res) => readPage(res.status, await res.json().catch(() => null)))
-      .catch(() => 'none' as const)
-      .then((page) => stale || setPage({ of: handle, page }));
-    return () => void (stale = true);
-  }, [handle, among, who]);
+  useAnswer(`${STATS_PATH}/${handle}?among=${among}`, readPage, (page) => setPage({ of: handle, page }), { again: who });
   return page?.of === handle ? page.page : undefined;
 }
 
@@ -303,7 +275,7 @@ export function usePage(handle: string, among: Among): Page | 'nobody' | 'none' 
  * is theirs alone, nothing but their name is heard.
  */
 export function readFollowing(status: number, body: unknown): Followed[] | null {
-  if (status !== 200 || !Array.isArray(body)) return null;
+  if (status !== 200) return null;
   const read = (f: unknown): Followed | null => {
     const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown } | null;
     if (!v || (v.name !== null && typeof v.name !== 'string')) return null;
@@ -313,14 +285,11 @@ export function readFollowing(status: number, body: unknown): Followed[] | null 
     const versus = v.versus === null ? null : readVersus(v.versus);
     return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus };
   };
-  const list = body.map(read);
-  return list.every((f) => f !== null) ? list : null;
+  return each(body, read);
 }
 
 /** Who you follow as last heard, and who you are. */
-let following: { of: string; list: Followed[] } | null = null;
-const followingListeners = new Set<() => void>();
-const subscribeFollowing = (l: () => void): (() => void) => (followingListeners.add(l), () => void followingListeners.delete(l));
+const following = store<{ of: string; list: Followed[] } | null>(null);
 /** How often who you follow has been asked about: only the last answer is heard (a follow answered after a later unfollow must not undo it). */
 let followingAsks = 0;
 /** Whose following is being asked for just now: everything that shows it, come up together, asks once. */
@@ -329,19 +298,16 @@ let askingFollowing: string | null = null;
 /** Asks who `who` follows, or (`handle`, `on`) follows or unfollows someone: whether the server took it. */
 async function askFollowing(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
   const n = ++followingAsks;
-  const res = await fetch(change ? `${FOLLOWING_PATH}/${change.handle}` : FOLLOWING_PATH, { method: change ? (change.on ? 'PUT' : 'DELETE') : 'GET', credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
-  const list = res && readFollowing(res.status, await res.json().catch(() => null));
+  const { status, body } = await askJson(change ? `${FOLLOWING_PATH}/${change.handle}` : FOLLOWING_PATH, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
+  const list = readFollowing(status, body);
   if (!list) return false;
-  if (n === followingAsks && signedIn(signed)?.id === who) {
-    following = { of: who, list };
-    for (const l of followingListeners) l();
-  }
+  if (n === followingAsks && signedIn(signed.get())?.id === who) following.set({ of: who, list });
   return true;
 }
 
 /** Whoever's page `handle` is, followed or unfollowed: whether it was taken. */
 export async function follow(handle: string, on: boolean): Promise<boolean> {
-  const who = signedIn(signed)?.id;
+  const who = signedIn(signed.get())?.id;
   return !!who && (await askFollowing(who, { handle, on }));
 }
 
@@ -351,7 +317,7 @@ export async function follow(handle: string, on: boolean): Promise<boolean> {
  */
 export function useFollowing(): Followed[] | null {
   const who = signedIn(useAccount())?.id ?? null;
-  const known = useSyncExternalStore(subscribeFollowing, () => following);
+  const known = following.use();
   useEffect(() => {
     if (!who || askingFollowing === who) return;
     askingFollowing = who;
@@ -360,6 +326,72 @@ export function useFollowing(): Followed[] | null {
     });
   }, [who]);
   return known?.of === who ? known.list : null;
+}
+
+const text = (v: unknown): v is string => typeof v === 'string';
+
+/** How much was played, as the server says it: null for an answer that is not that. */
+function readPlayed(body: unknown): Played | null {
+  const v = body as Partial<Record<keyof Played, unknown>> | null;
+  if (!v) return null;
+  const { games, rounds, players, guests, bots } = v;
+  return whole(games) && whole(rounds) && whole(players) && whole(guests) && whole(bots) ? { games, rounds, players, guests, bots } : null;
+}
+
+/** What an answer to "how much is the game played?" comes to: null for none to show (not an admin, nothing kept, no good answer). */
+export function readUsage(status: number, body: unknown): Usage | null {
+  const v = body as Partial<Record<keyof Usage, unknown>> | null;
+  if (status !== 200 || !v) return null;
+  const total = v.total === undefined ? undefined : readPlayed(v.total);
+  const days = each(v.days, (d) => {
+    const played = readPlayed(d);
+    const day = (d as { day?: unknown } | null)?.day;
+    return played && text(day) ? { ...played, day } : null;
+  });
+  const games = each(v.games, (g): Usage['games'][number] | null => {
+    const { game, at, code, rounds, ms, players } = (g ?? {}) as Partial<Record<keyof Usage['games'][number], unknown>>;
+    const who = each(players, (p): Usage['games'][number]['players'][number] | null => {
+      const { name, as } = (p ?? {}) as { name?: unknown; as?: unknown };
+      return text(name) && (as === 'account' || as === 'guest' || as === 'bot') ? { name, as } : null;
+    });
+    return text(game) && whole(at) && text(code) && whole(rounds) && whole(ms) && who ? { game, at, code, rounds, ms, players: who } : null;
+  });
+  if (total === null || !days || typeof v.earlier !== 'boolean' || !games) return null;
+  return { ...(total && { total }), days, earlier: v.earlier, games };
+}
+
+/** How a round ended, as the server says it: null for an answer that is not that. */
+function readEnd(body: unknown): RoundEnd | null {
+  const v = (body ?? {}) as { by?: unknown; seat?: unknown; out?: unknown; voters?: unknown };
+  if (v.by === 'jam') return { by: 'jam' };
+  if (v.by === 'vote') return whole(v.voters) ? { by: 'vote', voters: v.voters } : null;
+  const out = each(v.out, (seat) => (whole(seat) ? seat : null));
+  return v.by === 'nertz' && whole(v.seat) && out ? { by: 'nertz', seat: v.seat, out } : null;
+}
+
+/** A round as it was scored, as the server says it (its lines without their cards' looks, which a sheet of rounds long over has none of): null for an answer that is not that. */
+function readRound(body: unknown): RoundResult | null {
+  const v = (body ?? {}) as Partial<Record<keyof RoundResult, unknown>>;
+  const end = readEnd(v.end);
+  const scores = each(v.scores, (line): RoundLine | null => {
+    const { seat, id, name, played, nertzLeft, delta, total, rounds, calls } = (line ?? {}) as Partial<Record<keyof RoundLine, unknown>>;
+    return whole(seat) && whole(id) && text(name) && whole(played) && whole(nertzLeft) && whole(delta) && whole(total) && whole(rounds) && whole(calls) ? { seat, id, name, played, nertzLeft, delta, total, rounds, calls } : null;
+  });
+  const snipes =
+    v.snipes === undefined
+      ? undefined
+      : each(v.snipes, (snipe) => {
+          const { by, of, n } = (snipe ?? {}) as { by?: unknown; of?: unknown; n?: unknown };
+          return whole(by) && whole(of) && whole(n) ? { by, of, n } : null;
+        });
+  if (!whole(v.round) || !whole(v.ms) || !end || !scores || snipes === null) return null;
+  return { round: v.round, ms: v.ms, end, scores, ...(snipes && { snipes }) };
+}
+
+/** What an answer to "what was that sitting's score sheet?" comes to: its rounds; null for none to show (no such sitting, no good answer). */
+export function readSitting(status: number, body: unknown): RoundResult[] | null {
+  const rounds = status === 200 ? each(body, readRound) : null;
+  return rounds?.length ? rounds : null;
 }
 
 /**
@@ -376,14 +408,12 @@ export function useUsage(among: Among, back: number): (Usage & { total: Played; 
     let stale = false;
     const had = totals.current?.among === among ? totals.current.total : undefined;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    fetch(`${USAGE_PATH}?zone=${encodeURIComponent(zone)}&among=${among}&back=${back}${had ? '' : '&total'}`, { credentials: 'same-origin', cache: 'no-store' })
-      .then(async (res) => (res.ok ? ((await res.json()) as Usage) : null))
-      .catch(() => null)
-      .then((u) => {
-        const total = u?.total ?? had;
-        if (u?.total) totals.current = { among, total: u.total };
-        if (!stale) setUsage(u && Array.isArray(u.days) && Array.isArray(u.games) && total ? { ...u, total, back } : null);
-      });
+    void askJson(`${USAGE_PATH}?zone=${encodeURIComponent(zone)}&among=${among}&back=${back}${had ? '' : '&total'}`).then(({ status, body }) => {
+      const u = readUsage(status, body);
+      const total = u?.total ?? had;
+      if (u?.total) totals.current = { among, total: u.total };
+      if (!stale) setUsage(u && total ? { ...u, total, back } : null);
+    });
     return () => void (stale = true);
   }, [among, back]);
   return usage;
@@ -392,13 +422,6 @@ export function useUsage(among: Among, back: number): (Usage & { total: Played; 
 /** The score sheet of a sitting `useUsage` listed among those `among` picks (`GET /usage/<game>`), for an admin: undefined until it is known; null for no good answer. */
 export function useSitting(game: string, among: Among): RoundResult[] | null | undefined {
   const [sheet, setSheet] = useState<{ of: string; rounds: RoundResult[] | null }>();
-  useEffect(() => {
-    let stale = false;
-    fetch(`${USAGE_PATH}/${encodeURIComponent(game)}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
-      .then(async (res) => (res.ok ? ((await res.json()) as RoundResult[]) : null))
-      .catch(() => null)
-      .then((rounds) => stale || setSheet({ of: game, rounds: Array.isArray(rounds) && rounds.length ? rounds : null }));
-    return () => void (stale = true);
-  }, [game, among]);
+  useAnswer(`${USAGE_PATH}/${encodeURIComponent(game)}?among=${among}`, readSitting, (rounds) => setSheet({ of: game, rounds }));
   return sheet?.of === game ? sheet.rounds : undefined;
 }
