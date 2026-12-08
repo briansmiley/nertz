@@ -678,8 +678,11 @@ error and creates nothing. A connection that goes to another table from a lobby 
 never holds more than one table that has not started.
 
 **Reconnects.** Identity is a random token in `sessionStorage`, sent only to the server. A new socket with a known token gets
-its seat back and a fresh snapshot; sequence numbers and pending intents belong to a connection and start over. Until that
+its seat back and a fresh snapshot; sequence numbers and pending intents belong to a connection and start over, while the
+table and its clock belong to the window's session and stay (`Link` and `Sync` in `client/net.ts`). Until that
 first snapshot arrives the client sends and predicts nothing: the table stays on screen as it was, and input is ignored.
+While the line is down the store says since when and why (`down`: the server stopped for an update, or the line is lost),
+and one card at the top of the window says it, the one place a line that is down offers **Play offline**.
 
 **Hardening.** Every inbound message is parsed into a clean copy or dropped. Frames are capped at 2 KB, names at 20
 characters, connections at 40 messages a second sustained with a burst of 120 (a draw is one message). A slow client that falls 1 MB behind is disconnected. A table
@@ -794,7 +797,7 @@ is a few kilobytes and a busy table is a few messages a second.
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
   table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, settings, chat; no card in
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
-  then that the server cannot be reached) and keep trying; the next server brings the tables back with everyone away,
+  then that the connection is lost) and keep trying; the next server brings the tables back with everyone away,
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
   window whose page is not the build the server serves (the build's id is in its page, `shared/build.ts`; the server
   says its own to every socket, and on `/healthz`) loads the page again, once for that build: at no table as soon as it
