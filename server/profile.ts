@@ -4,6 +4,7 @@
 // one follows, or at FOLLOWING_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { FOLLOWING_PATH, PICTURE_PATH } from '../shared/paths';
 import { cleanName, handleOf } from '../shared/protocol';
 import type { Account, Followed } from '../shared/types';
 import type { Accounts } from './accounts';
@@ -12,9 +13,6 @@ import { transaction, type Db } from './db';
 import type { Reports } from './reports';
 import type { Rounds } from './rounds';
 
-export const PROFILE_PATH = '/profile';
-export const PICTURE_PATH = '/profile/picture';
-export const FOLLOWING_PATH = '/profile/following';
 /** A name, and room to spare. */
 const MAX_BODY_BYTES = 1024;
 

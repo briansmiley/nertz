@@ -4,6 +4,7 @@
 // minute after a try the server put off.
 //
 // What is kept is every window's of this browser, and goes once (client/queue.ts).
+import { FEEDBACK_PATH } from '../shared/paths';
 import { newId, queue, send as sent } from './queue';
 
 export interface Report {
@@ -41,7 +42,7 @@ const AGAIN_MS = 60_000;
 type Answer = { k: 'taken' } | { k: 'refused'; message?: string } | { k: 'later'; message?: string; again: boolean };
 const send = ({ id: _, ...report }: Kept, patience: number): Promise<Answer> =>
   sent<Answer>(
-    '/feedback',
+    FEEDBACK_PATH,
     report,
     patience,
     async (res) => {

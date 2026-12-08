@@ -22,13 +22,11 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { emailOTP } from 'better-auth/plugins/email-otp';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
+import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH } from '../shared/protocol';
 import type { Account, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { pictureUrl } from './pictures';
-
-/** Every route of Better Auth's is under this path. Google is told to come back to `${url}${AUTH_PATH}/callback/google`. */
-export const AUTH_PATH = '/api/auth';
 
 export interface Accounts {
   /** The ways in there are, in the order they are offered. */

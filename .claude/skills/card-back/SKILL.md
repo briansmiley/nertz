@@ -33,4 +33,4 @@ candidates side by side before adding one. Masks from other tools are fine too, 
 3. `client/cards/backArt.ts`: `<name>: file(z)` in `BACK_ART`. `z` is how much it is enlarged on a small card: 1 if the
    whole card reads, about 1.2 to 1.5 to fill the card with the motif.
 4. `client/cards/CREDITS.md`: where it is from and its licence (or "made by the owner").
-5. Check it in the gallery (`/?decks`), on your own piles and on a small opponent's pile, on a phone and a desktop.
+5. Check it in the gallery (`/decks`), on your own piles and on a small opponent's pile, on a phone and a desktop.

@@ -555,10 +555,8 @@ img.art {
   outline-offset: -3px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dropdown svg.caret {
-    transition: none;
-  }
+.calm .dropdown svg.caret {
+  transition: none;
 }
 
 /* Under way (`Dots`): an ellipsis whose dots light one after another. */

@@ -9,7 +9,8 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { PERF_LOGS_PATH, PERF_LOG_MAX_BYTES, type PerfLog } from '../shared/perf';
+import { PERF_LOGS_PATH } from '../shared/paths';
+import { PERF_LOG_MAX_BYTES, type PerfLog } from '../shared/perf';
 import { readBytes, TOO_BIG } from './profile';
 
 /** This many are kept: a new one beyond it puts out the oldest (at most about 90 MB). */
@@ -66,6 +67,7 @@ export function perfLogHandler(dir: string, image: string | null): (req: Incomin
       }
       if (!isPerfLog(log)) return json(res, 400, { ok: false });
       sent.set(from, [...recent, now]);
+      if (sent.size > 5000) for (const [k, v] of sent) if (v.every((t) => now - t >= RATE_WINDOW_MS)) sent.delete(k);
       const id = `${now}-${randomBytes(4).toString('hex')}`;
       writeFileSync(join(dir, `${id}.json`), JSON.stringify({ ...log, received: now, image }));
       // What the list shows, beside it, so listing them never reads every log through.

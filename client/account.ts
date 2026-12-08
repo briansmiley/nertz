@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { addressIn, goBack, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
+import { AUTH_PATH, FOLLOWING_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf } from '../shared/protocol';
 import type { Account, Among, Followed, Page, Played, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
@@ -20,7 +21,6 @@ export const signedIn = (s: Signed): Account | null => (typeof s === 'object' &&
 /** The ways in, for nobody signed in; null for someone signed in, or no signing in at all. */
 export const waysIn = (s: Signed): Way[] | null => (typeof s === 'object' && 'ways' in s ? s.ways : null);
 
-const AUTH = '/api/auth';
 let signed: Signed = 'unknown';
 const listeners = new Set<() => void>();
 const set = (next: Signed): void => {
@@ -55,16 +55,15 @@ export function read(status: number, body: unknown): Signed {
   return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, image: typeof v.image === 'string' ? v.image : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }) };
 }
 
-const PROFILE = '/profile';
-
+const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
 /** A picture's address, if it is one of ours (server/pictures.ts): nothing else is shown as anyone's picture. */
-export const ownPicture = (v: unknown): string | null => (typeof v === 'string' && /^\/pictures\/[0-9a-f]{16}\.webp$/.test(v) ? v : null);
+export const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
 
 async function ask(): Promise<void> {
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
   try {
-    const res = await fetch(PROFILE, { credentials: 'same-origin', cache: 'no-store' });
+    const res = await fetch(PROFILE_PATH, { credentials: 'same-origin', cache: 'no-store' });
     const said = read(res.status, await res.json().catch(() => null));
     if (reach().server) set(said);
   } catch {
@@ -97,7 +96,7 @@ export function useAccount(): Signed {
   return useSyncExternalStore(subscribe, () => signed);
 }
 
-const post = (path: string, body: object): Promise<Response> => fetch(`${AUTH}${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = (path: string, body: object): Promise<Response> => fetch(`${AUTH_PATH}${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 /** Off to Google, and back to this very page (an invite link stays one) whether they went through with it there or not. */
 export async function signIn(): Promise<void> {
@@ -150,7 +149,7 @@ export async function signOut(): Promise<void> {
 
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
 async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
-  const res = await fetch(PROFILE, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+  const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
   if (!res?.ok) return res?.status ?? 0;
   const was = signedIn(signed)?.handle;
   const next = read(res.status, await res.json().catch(() => null));
@@ -199,7 +198,7 @@ async function square(file: Blob, crop?: Crop): Promise<Blob> {
 export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean> {
   const body = file && (await square(file, crop).catch(() => null));
   if (file && !body) return false;
-  const res = await fetch(`${PROFILE}/picture`, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
+  const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
   if (!res?.ok) return false;
   const next = read(res.status, await res.json().catch(() => null));
   if (typeof next === 'object') set(next);
@@ -208,7 +207,7 @@ export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean
 
 /** The account gone for good, and with it the signing in: whether it went. */
 export async function deleteAccount(): Promise<boolean> {
-  const res = await fetch(PROFILE, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
+  const res = await fetch(PROFILE_PATH, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
   if (res?.ok) leaveYourPage();
   await ask();
   return !!res?.ok;
@@ -266,7 +265,7 @@ export function useStats(among: Among = 'all'): Stats | null {
   useEffect(() => {
     if (!who) return;
     let stale = false;
-    fetch(`/stats?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
+    fetch(`${STATS_PATH}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => readStats(res.status, await res.json().catch(() => null)))
       .catch(() => null)
       .then((stats) => {
@@ -288,7 +287,7 @@ export function usePage(handle: string, among: Among): Page | 'nobody' | 'none' 
   const [page, setPage] = useState<{ of: string; page: Page | 'nobody' | 'none' }>();
   useEffect(() => {
     let stale = false;
-    fetch(`/stats/${handle}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
+    fetch(`${STATS_PATH}/${handle}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => readPage(res.status, await res.json().catch(() => null)))
       .catch(() => 'none' as const)
       .then((page) => stale || setPage({ of: handle, page }));
@@ -316,7 +315,6 @@ export function readFollowing(status: number, body: unknown): Followed[] | null 
   return list.every((f) => f !== null) ? list : null;
 }
 
-const FOLLOWING = `${PROFILE}/following`;
 /** Who you follow as last heard, and who you are. */
 let following: { of: string; list: Followed[] } | null = null;
 const followingListeners = new Set<() => void>();
@@ -329,7 +327,7 @@ let askingFollowing: string | null = null;
 /** Asks who `who` follows, or (`handle`, `on`) follows or unfollows someone: whether the server took it. */
 async function askFollowing(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
   const n = ++followingAsks;
-  const res = await fetch(change ? `${FOLLOWING}/${change.handle}` : FOLLOWING, { method: change ? (change.on ? 'PUT' : 'DELETE') : 'GET', credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
+  const res = await fetch(change ? `${FOLLOWING_PATH}/${change.handle}` : FOLLOWING_PATH, { method: change ? (change.on ? 'PUT' : 'DELETE') : 'GET', credentials: 'same-origin', cache: 'no-store' }).catch(() => null);
   const list = res && readFollowing(res.status, await res.json().catch(() => null));
   if (!list) return false;
   if (n === followingAsks && signedIn(signed)?.id === who) {
@@ -376,7 +374,7 @@ export function useUsage(among: Among, back: number): (Usage & { total: Played; 
     let stale = false;
     const had = totals.current?.among === among ? totals.current.total : undefined;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    fetch(`/usage?zone=${encodeURIComponent(zone)}&among=${among}&back=${back}${had ? '' : '&total'}`, { credentials: 'same-origin', cache: 'no-store' })
+    fetch(`${USAGE_PATH}?zone=${encodeURIComponent(zone)}&among=${among}&back=${back}${had ? '' : '&total'}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => (res.ok ? ((await res.json()) as Usage) : null))
       .catch(() => null)
       .then((u) => {
@@ -394,7 +392,7 @@ export function useSitting(game: string, among: Among): RoundResult[] | null | u
   const [sheet, setSheet] = useState<{ of: string; rounds: RoundResult[] | null }>();
   useEffect(() => {
     let stale = false;
-    fetch(`/usage/${encodeURIComponent(game)}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
+    fetch(`${USAGE_PATH}/${encodeURIComponent(game)}?among=${among}`, { credentials: 'same-origin', cache: 'no-store' })
       .then(async (res) => (res.ok ? ((await res.json()) as RoundResult[]) : null))
       .catch(() => null)
       .then((rounds) => stale || setSheet({ of: game, rounds: Array.isArray(rounds) && rounds.length ? rounds : null }));

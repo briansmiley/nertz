@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { SERVER_PATHS, WS_PATH } from './shared/paths';
 
 /** A file's issue: a hash of its contents, put after its address (`?v=`) so that the same address is always the same file. */
 const issue = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 12);
@@ -45,8 +46,10 @@ function serviceWorker(): Plugin {
 }
 
 // The game server (server/index.ts) listens on 8787; in dev Vite serves the
-// client on 5173 and proxies the websocket through so the client can always
-// connect to `/ws` on its own origin.
+// client on 5173 and passes through to the server whatever is the server's
+// (shared/paths.ts), so the client can always ask its own origin.
+const game = `localhost:${Number(process.env.PORT) || 8787}`;
+
 export default defineConfig({
   plugins: [react(), serviceWorker()],
   define: { __BACK_ISSUES__: JSON.stringify(backIssues) },
@@ -54,14 +57,8 @@ export default defineConfig({
     port: Number(process.env.VITE_PORT) || 5173, // (VITE_PORT and PORT: a second checkout can run beside the first)
     strictPort: true,
     proxy: {
-      '/api/auth': `http://localhost:${Number(process.env.PORT) || 8787}`,
-      '/stats': `http://localhost:${Number(process.env.PORT) || 8787}`,
-      '/profile': `http://localhost:${Number(process.env.PORT) || 8787}`,
-      '/pictures': `http://localhost:${Number(process.env.PORT) || 8787}`,
-      '/feedback': `http://localhost:${Number(process.env.PORT) || 8787}`,
-      '/usage': `http://localhost:${Number(process.env.PORT) || 8787}`,
-      '/tables': `http://localhost:${Number(process.env.PORT) || 8787}`,
-      '/ws': { target: `ws://localhost:${Number(process.env.PORT) || 8787}`, ws: true },
+      ...Object.fromEntries(SERVER_PATHS.map((path) => [path, `http://${game}`])),
+      [WS_PATH]: { target: `ws://${game}`, ws: true },
     },
   },
   build: { outDir: 'dist', emptyOutDir: true },

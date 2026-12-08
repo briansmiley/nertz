@@ -19,6 +19,7 @@ import { MOTION } from './layout';
 import { useSyncExternalStore } from 'react';
 import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
+import { WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, isRoomCode, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
@@ -366,7 +367,8 @@ export function roomInUrl(): string {
 
 /**
  * Whether this window has the aids for trying things out: wherever the server says it has its own on (`RoomView.testing`:
- * locally and on previews). Start then asks for the set-up the address names; Shift+D and Shift+N work.
+ * locally, on previews and on staging). Start then asks for the set-up the address names; `?screen=` opens a table into a
+ * screen; Shift+D and Shift+N work.
  */
 export const testing = (room: RoomView | null): boolean => !!room?.testing;
 
@@ -473,7 +475,7 @@ function booted(id: string): void {
  */
 function peek(screen = false): void {
   if (session || typeof document === 'undefined' || !reach().server) return;
-  const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws`);
+  const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}${WS_PATH}`);
   ws.onmessage = (e) => {
     ws.close();
     try {
