@@ -22,16 +22,11 @@
   pointer-events: none;
   border-radius: var(--corner);
   background: radial-gradient(ellipse at 50% 45%, rgba(46, 116, 124, 0.5) 0%, rgba(31, 90, 99, 0.42) 60%, rgba(23, 70, 79, 0.5) 100%);
-  box-shadow:
-    0 0 0 1.5px rgba(241, 234, 216, 0.16),
-    0 0 0 9px rgba(8, 28, 33, 0.28),
-    0 14px 30px rgba(0, 0, 0, 0.28),
-    inset 0 2px 18px rgba(0, 0, 0, 0.22);
 }
 
-/* Wider than a phone held upright, the felt is a card table's: a walnut rim round it (base.css: --walnut, --rail,
-   --brass), outside the felt, which keeps its size, --rim wide (set by Table.tsx, from layout.ts RIM). */
-.table:not(.tall) > .felt {
+/* The felt is a card table's: a walnut rim round it (base.css: --walnut, --rail, --brass), outside the felt, which
+   keeps its size, --rim wide (set by Table.tsx, from layout.ts RIM). */
+.table > .felt {
   box-shadow:
     0 0 0 calc(var(--rim) + 1px) rgba(0, 0, 0, 0.5),
     0 6px 16px var(--rim) rgba(0, 0, 0, 0.35),
@@ -41,7 +36,7 @@
 }
 
 /* (A ring of wood: the felt shows through, so the walnut is masked out of what it lies round.) */
-.table:not(.tall) > .felt::before {
+.table > .felt::before {
   content: '';
   position: absolute;
   inset: calc(-1 * var(--rim));

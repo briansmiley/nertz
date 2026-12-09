@@ -652,10 +652,12 @@ const CORNER = COUNTDOWN.w + COUNTDOWN.right + 8;
 /** Clear cloth kept between the felt and every hand. */
 const CLEAR = 14;
 /**
- * Wider than a phone held upright, the felt has a walnut rim round it, like a card table's, in the cloth kept clear
- * round it: `wide` wide, and on a phone on its side, where the felt comes to 6 of the top of the window, `low`.
+ * The felt has a walnut rim round it, like a card table's, in the cloth kept clear round it: `full` wide on a felt
+ * drawn `from` px wide or more, half that on a smaller one, where there is less of that room (a phone's, upright or on
+ * its side, is ~6px from the window's edge). By the felt's own width, whatever the window: players seated at its
+ * sides can leave a wide window a smaller felt than a narrow one.
  */
-const RIM = { wide: 8, low: 5 } as const;
+const RIM = { full: 8, from: 670 } as const;
 /**
  * A phone held upright. Narrower than TALL.below and clearly taller than wide, the table is laid out its own way:
  * - a bar `bar` high across the top is kept for the buttons (chat, sound, settings);
@@ -1171,7 +1173,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const fh = fw * RATIO;
   const fs = fw / CARD_W;
   const middle: Rect = { x: felt.cx - hw * u, y: cy - u, w: 2 * hw * u, h: 2 * u };
-  const rim = tall ? 0 : low ? RIM.low : RIM.wide;
+  const rim = middle.w >= RIM.from ? RIM.full : RIM.full / 2;
   const slots = game.slots.map((pile): SlotRect | null => {
     if (!pile) return null;
     const c = toScreen(felt, pile.at);

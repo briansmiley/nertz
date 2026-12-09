@@ -33,7 +33,7 @@ export interface Spot extends Pt {
  * The felt: half its width at its widest (half its height is always 1) and the radius of its corners. How wide it is
  * depends on how many are playing (`feltHw`): `hw` is the widest it ever is, and what a message may name.
  */
-export const TABLE = { hw: 2.8, corner: 0.62 } as const;
+export const TABLE = { hw: 2.8, corner: 0.25 } as const;
 /** Height over width of a playing card (client/cards/Face.tsx draws 90 x 126). */
 export const CARD_RATIO = 1.4;
 /** The clear felt kept between two piles, as a share of a card's width. */
@@ -131,6 +131,23 @@ export function openPlace(placed: readonly Pt[], n: number): Pt | null {
   return scan(n).find((p) => roomAt(p, placed, n)) ?? null;
 }
 
+/**
+ * The nearest place to `p` where a pile lies on the table (`onTable`), or null if `p` is one already. Where a card's
+ * middle may be is the felt drawn in by half a card each way: a rounded rectangle with the felt's corners, so the
+ * nearest point of it is `p` brought in to its straight sides and then out by the corner's radius. (A thousandth in
+ * from the edge, so that rounding to thousandths keeps it on.)
+ */
+export function ontoTable(p: Pt, n: number): Pt | null {
+  if (onTable(p, n)) return null;
+  const { w, h } = cardSize(n);
+  const [ix, iy] = [feltHw(n) - TABLE.corner - w / 2, 1 - TABLE.corner - h / 2];
+  const c = { x: Math.max(-ix, Math.min(ix, p.x)), y: Math.max(-iy, Math.min(iy, p.y)) };
+  const d = { x: p.x - c.x, y: p.y - c.y };
+  const len = Math.hypot(d.x, d.y);
+  const r = TABLE.corner - 0.002;
+  return len === 0 ? null : { x: round3(c.x + (d.x / len) * r), y: round3(c.y + (d.y / len) * r) };
+}
+
 /** Points of a disc of radius 1 on a fine grid, its middle first and then outwards: where `roomNear` looks. */
 const NEAR: readonly Pt[] = (() => {
   const k = 20; // a tenth of a card apart, out to the two cards an Ace looks for room within (client/hand.ts)
@@ -145,6 +162,10 @@ const NEAR: readonly Pt[] = (() => {
  * back towards `p` until it is up against whatever is in the way. Deterministic.
  */
 export function roomNear(p: Pt, placed: readonly Pt[], n: number, reach: number): Pt | null {
+  // Off the table and clear of every pile: the nearest place on the table, exactly, so that it follows `p` smoothly
+  // round a corner (the grid below has directions nearly as near as each other there, and would flick between them).
+  const edge = ontoTable(p, n);
+  if (edge && Math.hypot(edge.x - p.x, edge.y - p.y) <= reach && roomAt(edge, placed, n)) return edge;
   const out = (d: Pt, t: number): Pt => ({ x: round3(p.x + d.x * reach * t), y: round3(p.y + d.y * reach * t) });
   const d = NEAR.find((d) => roomAt(out(d, 1), placed, n));
   if (!d) return null;
