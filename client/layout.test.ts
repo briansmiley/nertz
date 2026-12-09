@@ -1192,7 +1192,7 @@ describe('table layout', () => {
       expect(L.tray).toEqual(short.tray);
       const first = L.cards.find((c) => c.card.id === game.players[0]!.work[1]!.cards[0]!.id)!;
       expect(first.y).toBeLessThan(L.me!.nertz.y); // it starts above the row...
-      expect(first.y).toBeGreaterThan(L.middle.y + L.middle.h); // ...and stops short of the felt,
+      expect(first.y).toBeGreaterThan(L.middle.y + L.middle.h + L.rim); // ...and stops short of the felt and its rim,
       for (const hit of L.slotHit) expect(overlap(hit!, L.me!.workHit[1]!)).toBe(false); // as do the drop areas
       expect(L.me!.work[1]!.y + cardH).toBeLessThanOrEqual(H); // the top card is whole
       expect(inside(L.me!.workHit[1]!, first.x + 5, first.y + 5)).toBe(true); // the whole column takes a drop

@@ -30,9 +30,8 @@
 }
 
 /* Wider than a phone held upright, the felt is a card table's: a walnut rim round it (base.css: --walnut, --rail,
-   --brass), outside the felt, which keeps its size, in the room the layout leaves round it (layout.ts CLEAR). */
+   --brass), outside the felt, which keeps its size, --rim wide (set by Table.tsx, from layout.ts RIM). */
 .table:not(.tall) > .felt {
-  --rim: 8px;
   box-shadow:
     0 0 0 calc(var(--rim) + 1px) rgba(0, 0, 0, 0.5),
     0 6px 16px var(--rim) rgba(0, 0, 0, 0.35),
@@ -41,12 +40,7 @@
     inset 0 3px 16px rgba(0, 0, 0, 0.36);
 }
 
-/* (On a phone on its side the felt comes to 6px of the top of the window: a narrower rim, all of it on screen.) */
-.table.short > .felt {
-  --rim: 5px;
-}
-
-/* (A ring of wood:the felt shows through, so the walnut is masked out of what it lies round.) */
+/* (A ring of wood: the felt shows through, so the walnut is masked out of what it lies round.) */
 .table:not(.tall) > .felt::before {
   content: '';
   position: absolute;
