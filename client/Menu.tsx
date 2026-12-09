@@ -26,12 +26,12 @@ const SAID: ReadonlySet<ActionId> = new Set(['offline', 'online']);
 
 export const ICONS: Record<ActionId, () => React.JSX.Element> = { pause: PauseIcon, resume: Play, vote: Flag, redeal: Redeal, reset: Again, stand: Chair, offline: GlobeOff, online: Globe, leave: Door };
 
-/** Back to the menu, at the head of a slip it led to. */
+/** Back to the menu, at the head of a slip it led to. (No tip: the chevron says it, and a tip would box it.) */
 export function Back({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="back" aria-label="Back" data-tip="Back" onClick={onClick}>
+    <button type="button" className="back" aria-label="Back" onClick={onClick}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M14.5 5.5 8 12l6.5 6.5" />
+        <path d="M15 5C12.9 7.4 10.5 9.8 8 12c2.5 2.2 5 4.6 7.3 7.2" />
       </svg>
     </button>
   );
