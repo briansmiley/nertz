@@ -10,7 +10,8 @@
 //   name), the screenshots in its description. One sent by someone signed in as an admin (ADMIN_EMAILS, as the session
 //   says: never as the report says) is labelled `auto` too, and the auto-fanout (kept outside this repo) takes it on at
 //   once. Any other is not: it is implemented only once the owner has read it and said "go" on its Discord post, which
-//   gives it `auto`. The fanout decides how many it takes on at once (of everyone's, and of one sender's, by the issue's `**Sender:**` line).
+//   gives it `auto`. The fanout decides how many it takes on at once (of everyone's, and of one sender's, by the
+//   issue's `**Sender:**` line).
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
 //   email address, or `me` for whoever the key belongs to), LINEAR_STATE (a status of the team by name, like Todo)
 //   and LINEAR_PROJECT (a project by name).
