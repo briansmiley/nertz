@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SLOTS_PER_PLAYER } from './protocol';
-import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, roomNear, TABLE, tiltAt, type Pt } from './table';
+import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, roomNear, TABLE, tiltAt, type Pt, ontoTable } from './table';
 import { lcg } from './testkit';
 
 const COUNTS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -245,4 +245,20 @@ describe('where piles may go', () => {
     // Tilted as far as it ever is, a card still keeps clear of its neighbours and on the felt.
     for (const n of COUNTS) expect(Math.sin((2.5 * Math.PI) / 180) * (cardSize(n).h / 2)).toBeLessThan(pileGap(n) / 2);
   });
+
+  it('brings a place off the table to the nearest one on it, smoothly round a corner, so an Ace there does not flick between two', () => {
+    for (const n of [2, 4, 7, 10]) {
+      let was: { x: number; y: number } | null = null;
+      for (let a = 0; a <= 90; a += 0.5) {
+        const t = (a * Math.PI) / 180;
+        const p = { x: 3 * Math.cos(t), y: 1.4 * Math.sin(t) };
+        const q = ontoTable(p, n)!;
+        expect(onTable(q, n)).toBe(true);
+        if (was) expect(Math.hypot(q.x - was.x, q.y - was.y)).toBeLessThan(0.1);
+        was = q;
+        expect(roomNear(p, [], n, 10 * cardSize(n).w)).toEqual(q);
+      }
+    }
+  });
 });
+

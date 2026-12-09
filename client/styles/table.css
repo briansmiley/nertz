@@ -16,16 +16,40 @@
 }
 
 /* The middle of the table: the felt everyone plays onto, the same shape and the same way up on every screen
-   (its corner radius is set by Table.tsx, from shared/table.ts). */
+   (its corner radius, --corner, is set by Table.tsx, from shared/table.ts). */
 .felt {
   position: absolute;
   pointer-events: none;
+  border-radius: var(--corner);
   background: radial-gradient(ellipse at 50% 45%, rgba(46, 116, 124, 0.5) 0%, rgba(31, 90, 99, 0.42) 60%, rgba(23, 70, 79, 0.5) 100%);
+}
+
+/* The felt is a card table's: a walnut rim round it (base.css: --walnut, --rail, --brass), outside the felt, which
+   keeps its size, --rim wide (set by Table.tsx, from layout.ts RIM). */
+.table > .felt {
   box-shadow:
-    0 0 0 1.5px rgba(241, 234, 216, 0.16),
-    0 0 0 9px rgba(8, 28, 33, 0.28),
-    0 14px 30px rgba(0, 0, 0, 0.28),
-    inset 0 2px 18px rgba(0, 0, 0, 0.22);
+    0 0 0 calc(var(--rim) + 1px) rgba(0, 0, 0, 0.5),
+    0 6px 16px var(--rim) rgba(0, 0, 0, 0.35),
+    0 14px 30px var(--rim) rgba(0, 0, 0, 0.28),
+    var(--brass),
+    inset 0 3px 16px rgba(0, 0, 0, 0.36);
+}
+
+/* (A ring of wood: the felt shows through, so the walnut is masked out of what it lies round.) */
+.table > .felt::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--rim));
+  border: var(--rim) solid transparent;
+  border-radius: calc(var(--corner) + var(--rim));
+  background: var(--walnut) border-box;
+  -webkit-mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0);
 }
 
 /* While an Ace is in hand that may start a pile anywhere: the edge it has to stay within, drawn up. */

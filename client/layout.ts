@@ -174,6 +174,8 @@ export interface Layout {
   out: Rect[];
   /** The box around the felt. */
   middle: Rect;
+  /** The width of the walnut rim round the felt, outside `middle` (table.css draws it this wide); 0: none (`RIM`). */
+  rim: number;
   /** The window this was laid out for. */
   window: { w: number; h: number };
   /** Scale of cards in the middle. */
@@ -649,6 +651,13 @@ const TRAY_OUT_Z = 8000;
 const CORNER = COUNTDOWN.w + COUNTDOWN.right + 8;
 /** Clear cloth kept between the felt and every hand. */
 const CLEAR = 14;
+/**
+ * The felt has a walnut rim round it, like a card table's, in the cloth kept clear round it: `full` wide on a felt
+ * drawn `from` px wide or more, half that on a smaller one, where there is less of that room (a phone's, upright or on
+ * its side, is ~6px from the window's edge). By the felt's own width, whatever the window: players seated at its
+ * sides can leave a wide window a smaller felt than a narrow one.
+ */
+const RIM = { full: 8, from: 670 } as const;
 /**
  * A phone held upright. Narrower than TALL.below and clearly taller than wide, the table is laid out its own way:
  * - a bar `bar` high across the top is kept for the buttons (chat, sound, settings);
@@ -1164,6 +1173,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const fh = fw * RATIO;
   const fs = fw / CARD_W;
   const middle: Rect = { x: felt.cx - hw * u, y: cy - u, w: 2 * hw * u, h: 2 * u };
+  const rim = middle.w >= RIM.from ? RIM.full : RIM.full / 2;
   const slots = game.slots.map((pile): SlotRect | null => {
     if (!pile) return null;
     const c = toScreen(felt, pile.at);
@@ -1353,7 +1363,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   }
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
 }
 
 /** Is any point of `r` on the felt as drawn (its corners are round)? */
