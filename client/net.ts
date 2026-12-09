@@ -12,6 +12,7 @@
 // What is on screen deals it out card by card on this window's own clock
 // (`dealOut`, `dealtBy`): no snapshot sets the pace.
 import { roomInUrl, setRoom } from './address';
+import { screenInUrl, setUpInUrl, testing } from './aids';
 import { calm, getPrefs, lookOf, setPrefs, watchPrefs } from './prefs';
 import { wire, type Line } from './line';
 import { local, type Carried } from './local';
@@ -23,7 +24,7 @@ import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SCREENS, SET_UPS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ScreenAsked, type ServerMsg, type SetUp } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
 import { perfMessage, perfOn, perfStatus } from './perf';
@@ -380,36 +381,6 @@ export function post(msg: ClientMsg): boolean {
   if (!socket?.open) return false;
   socket.send(JSON.stringify(msg));
   return true;
-}
-
-/**
- * Whether this window has the aids for trying things out: wherever the server says it has its own on (`RoomView.testing`:
- * locally, on previews and on staging). Start then asks for the set-up the address names; `?screen=` opens a table into a
- * screen; Shift+D and Shift+N work.
- */
-export const testing = (room: RoomView | null): boolean => !!room?.testing;
-
-/** The set-up deal the address names (`?deal=aces`), which Start asks for where `testing` is on. */
-function setUpInUrl(): SetUp | undefined {
-  if (typeof location === 'undefined') return undefined;
-  const name = new URLSearchParams(location.search).get('deal');
-  return SET_UPS.find((s) => s === name);
-}
-
-/**
- * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`,
- * `&busy` for a round in play), which this window asks of the table it has just opened, where `testing` is on. The
- * server builds it (server/room.ts `screen`); the seats sheet and the corner's slips the window opens itself
- * (client/Table.tsx).
- */
-export function screenInUrl(): ScreenAsked | undefined {
-  if (typeof location === 'undefined') return undefined;
-  const q = new URLSearchParams(location.search);
-  const screen = SCREENS.find((s) => s === q.get('screen'));
-  const count = (k: string): { n: number } | null => (Number.isInteger(Number(q.get(k) ?? '-')) ? { n: Number(q.get(k)) } : null);
-  const seated = count('seated');
-  const tray = count('tray');
-  return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }) };
 }
 
 /**

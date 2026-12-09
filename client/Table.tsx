@@ -25,7 +25,8 @@ import { Opening } from './Opening';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
-import { onDrag, onSnipe, pause, playable, post, screenInUrl, testing, useNet, useReach } from './net';
+import { useAids } from './aids';
+import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
 import { openCorner } from './Menu';
 import { Clock } from './Clock';
 import { Chair, FastForward } from './icons';
@@ -539,12 +540,9 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
  */
 export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode; seats: (close: () => void) => ReactNode }) {
   const game = room.game!;
-  // A table opened into a screen (`?screen=`, where `testing` is on): the seats sheet, or a slip of the corner's, open as it comes.
-  const [seating, setSeating] = useState(() => testing(room) && screenInUrl()?.screen === 'seats');
-  useEffect(() => {
-    const screen = testing(room) ? screenInUrl()?.screen : undefined;
-    if (screen === 'feedback' || screen === 'settings') openCorner(screen === 'feedback' ? 'feedback' : 'menu');
-  }, []);
+  // The aids for trying things out: a table opened into a screen has its seats sheet open as it comes; Shift+D replays the deal.
+  const { seats: screened, replay, replaying } = useAids(room, post, openCorner);
+  const [seating, setSeating] = useState(screened);
   const unseat = useCallback(() => setSeating(false), []);
   const unplayed = beforeStart(game);
   const dealer = room.players.find((p) => p.id === room.me)?.isHost === true;
@@ -790,28 +788,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const ended = end && end.by !== 'nertz' && !(end.by === 'vote' && end.voters <= 1) ? end.by : null;
   /** Those who got Nertz: the caller, and anyone else whose nertz pile is empty. */
   const out = wentOut(game);
-  // Aid for trying things out (`testing`): Shift+D replays the deal animation in this window only (nothing is sent; the cards are not re-dealt).
-  const [replay, setReplay] = useState(0);
-  const [replaying, setReplaying] = useState(false);
-  const aids = testing(room);
-  useEffect(() => {
-    if (!aids) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || !e.shiftKey || (e.target as Element).closest?.('input,textarea')) return;
-      // Shift+N: a bot goes out now (to see and hear it without playing a round through; the server refuses it where `testing` is off).
-      if (e.code === 'KeyN') return void post({ t: 'debugBotOut' });
-      if (e.code !== 'KeyD') return;
-      setReplay((n) => n + 1);
-      setReplaying(true);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [aids]);
-  useEffect(() => {
-    if (!replaying) return;
-    const t = setTimeout(() => setReplaying(false), DEAL_MS);
-    return () => clearTimeout(t);
-  }, [replay, replaying]);
   const dealing = game.status.at === 'dealing' || replaying;
   /** The round is paused (the card over the table says by whom), and the table is not on its score sheet. */
   const paused = !!room.paused && !results;

@@ -213,7 +213,7 @@ export const SET_UPS = ['aces', 'two-piles', 'out', 'run'] as const;
 export type SetUp = (typeof SET_UPS)[number];
 /**
  * For trying things out (never in production): the screens a new table can be opened straight into (`?screen=sheet`),
- * each built by the room (server/room.ts `screen`) with `seated` at the table (you and bots), the bots' names long if
+ * each built by the server's aids (server/aids.ts `screen`) with `seated` at the table (you and bots), the bots' names long if
  * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `nertz`: a bot goes out a moment after play
  * opens, so the banner and the end of the round play out; `paused`; `finished`: your King just put on a pile of your
  * spades, with `tray` finished piles in the tray; `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with

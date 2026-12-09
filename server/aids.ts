@@ -1,0 +1,139 @@
+// The aids for trying things out (README, "Trying things out"; never in production): a set-up deal (`?deal=`), a table
+// opened straight into a screen (`?screen=`) and a bot going out on demand (Shift+N). All of them are here, so that the
+// room (server/room.ts) holds only the game: it hands an aid its own steps, as whoever asked takes them (`Aided`), and
+// each aid is a recipe over those. Nothing of Node's own but `testing`'s default: a window that plays offline runs
+// these with its room (client/local.ts).
+import { isLive, type Rng } from '../shared/engine';
+import { MIN_PLAYERS, type ScreenAsked, type SetUp } from '../shared/protocol';
+import { setUpBusy, setUpDeal, setUpFinished } from '../shared/setups';
+import type { GameState, Phase } from '../shared/types';
+
+/**
+ * Whether the aids for trying things out are on: set-up deals (`?deal=`), tables built into a screen (`?screen=`) and a
+ * bot going out on demand (Shift+N). On in local development (any NODE_ENV but production) and wherever `TESTING=1` is
+ * set (previews and staging); off on production. Read each time, so that a test can set it. Every window is told, in `RoomView.testing`.
+ */
+export const testing = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
+
+/**
+ * A room, as an aid is handed it for whoever asked (server/room.ts `aided`): what it reads of the table, the room's own
+ * steps as they would take them (each refused as the room refuses it of anyone), and last the few things no step of
+ * the room's does, which only the aids here do.
+ */
+export interface Aided {
+  /** The aids are on (`testing`), and whoever asked deals. */
+  allowed(): boolean;
+  phase(): Phase;
+  round(): number;
+  game(): GameState | null;
+  paused(): boolean;
+  /** How many sit at the table, how many seats it has, and whether one more may sit down. */
+  seated(): number;
+  capacity(): number;
+  free(): boolean;
+  /** The seat whose cards whoever asked plays. */
+  seat(): number;
+  /** The seats of the bots dealt into the round, in the order they came to the table. */
+  bots(): number[];
+
+  /** A slow bot sits down. */
+  addBot(): void;
+  /** Start: the round is dealt, by `rng` if given (the room's own if not). `rig`: the hands as dealt are rearranged by it. */
+  start(rng?: Rng, rig?: (dealt: GameState) => GameState): void;
+  /** The dealer's "1, 2, 3...". */
+  go(): void;
+  pause(): void;
+  /** `fn` runs in `ms`, as every timer of the room's does. */
+  later(ms: number, fn: () => void): void;
+  /** Everyone is owed a snapshot. */
+  changed(): void;
+
+  /** The round's timed status (the deal, the "1, 2, 3", the grace after a call) is up now. */
+  hurry(): void;
+  /** The round's cards are `to` of what they were (nothing, with no round). */
+  rearrange(to: (game: GameState) => GameState): void;
+  /** The bots are named `names`, in turn. */
+  nameBots(names: readonly string[]): void;
+  /** Everyone at the table has played in the round, and its clock has run `ms`. */
+  played(ms: number): void;
+  /** The bot at `seat` drops whatever it was about to do, and calls Nertz. */
+  call(seat: number): void;
+}
+
+/** The bots' names at a table opened into a screen with long names (`screen`): as long as a name may be. */
+const LONG_NAMES = ['Bartholomew Quincey', 'Maximiliana Rosewood', 'Constantinople Jones', 'Wilhelmina Blackwood', 'Archibald Pennyworth', 'Seraphina Montgomery', 'Ptolemy Vanderbilt', 'Evangeline Holloway', 'Leopoldine Ashcombe'];
+/** How long after play opens a bot goes out, at a table opened into the `nertz` screen. */
+const NERTZ_SCREEN_MS = 1500;
+/** How long each round played out on the way to a screen's sheet ran, in turn: 4:12, 6:47, 2:58. */
+const SCREEN_ROUND_MS = [252_000, 407_000, 178_000];
+/** What a table opened into a screen is dealt by, so that it is dealt the same every time: a seeded linear congruential generator. */
+const screenRng = (): Rng => {
+  let s = 433;
+  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+};
+
+/** Start with a set-up asked for (`?deal=aces`): every hand is dealt it where the aids are on, and a plain Start where they are off. */
+export function startSetUp(room: Aided, name: SetUp): void {
+  room.start(undefined, room.allowed() ? (dealt) => setUpDeal(dealt, name) : undefined);
+}
+
+/**
+ * Seeing and hearing a bot go out without playing a round through (Shift+N): only where the aids are on, and only for
+ * whoever deals. The first bot in the round (the `nth`, counting round them, for a screen's rounds) has its nertz pile
+ * put under its stock, drops whatever it was about to do, and calls.
+ */
+export function botOut(room: Aided, nth = 0): void {
+  const now = room.game();
+  if (!room.allowed() || room.paused() || !now || !isLive(now)) return;
+  const bots = room.bots();
+  const seat = bots[nth % Math.max(1, bots.length)];
+  if (seat === undefined) return;
+  room.rearrange((game) => ({ ...game, players: game.players.map((g) => (g.seat === seat ? { ...g, holding: null, nertz: [], stock: [...g.nertz, ...g.stock] } : g)) }));
+  room.call(seat);
+}
+
+/**
+ * A table just opened, taken to a screen (`SCREENS`): only where the aids are on, for whoever deals. Bots sit down
+ * until `seated` are at it, and the table is taken there by the room's own steps, each timed one done at once
+ * (`hurry`): the deal, the dealer's Start, a bot going out, a pause. Each is dealt the same every time (`screenRng`).
+ * A round played out on the way (to a sheet) is one well under way (`setUpBusy`), each its own: another bot goes out
+ * of each, after another time (`SCREEN_ROUND_MS`).
+ */
+export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false, busy = false }: ScreenAsked): void {
+  if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
+  const want = screen === 'full' ? room.capacity() : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
+  while (room.seated() < want && room.free()) room.addBot();
+  if (long) room.nameBots(LONG_NAMES);
+  const rng = screenRng();
+  const open = () => {
+    room.start(rng);
+    room.hurry(); // dealt
+    room.go();
+    room.hurry(); // "...NERTZ!"
+  };
+  // The round just opened, as though well under way: everyone has played (every hand is scored), and the clock has run.
+  const underWay = (i: number) => {
+    room.rearrange((game) => setUpBusy(game, i));
+    room.played(SCREEN_ROUND_MS[i % SCREEN_ROUND_MS.length]!);
+  };
+  const playOut = (i: number) => {
+    open();
+    underWay(i);
+    botOut(room, i);
+    room.hurry(); // the grace after the call
+  };
+  if (screen === 'sheet' || screen === 'seats') playOut(0);
+  if (screen === 'later') for (let i = 0; i < 3; i++) playOut(i);
+  if (screen === 'seats') {
+    room.start(rng);
+    room.hurry(); // round 2 dealt: the window opens its seats sheet
+  }
+  if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings') open();
+  const now = room.game();
+  if (busy && screen !== 'finished' && now && isLive(now)) underWay(0);
+  // (A moment after play opens, so that a window there sees the call come and the round end.)
+  if (screen === 'nertz') room.later(NERTZ_SCREEN_MS, () => botOut(room));
+  if (screen === 'paused') room.pause();
+  if (screen === 'finished') room.rearrange((game) => setUpFinished(game, room.seat(), tray));
+  room.changed();
+}
