@@ -81,20 +81,25 @@
   cursor: pointer;
 }
 
-@media (hover: hover) {
-  .showroom header > .back:hover {
-    background: rgba(241, 234, 216, 0.1);
-  }
-}
-
 .showroom header > .back svg {
   width: 22px;
   height: 22px;
   fill: none;
   stroke: var(--chalk);
-  stroke-width: 2.2;
+  stroke-width: 2.9;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* (It answers a pointer by tipping a little.) */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .showroom header > .back svg {
+    transition: transform 0.18s ease-out;
+  }
+
+  .showroom header > .back:hover svg {
+    transform: translateX(-2px) rotate(-14deg);
+  }
 }
 
 /* A heading is chalked on the cloth, with a line running off to the right of it. */

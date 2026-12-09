@@ -812,20 +812,25 @@ fieldset.rules .check {
   cursor: pointer;
 }
 
-@media (hover: hover) {
-  .slip-head .back:hover {
-    background: rgba(0, 0, 0, 0.06);
-  }
-}
-
 .slip-head .back svg {
   width: 1.2rem;
   height: 1.2rem;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.2;
+  stroke-width: 2.9;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* (It answers a pointer by tipping a little.) */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .slip-head .back svg {
+    transition: transform 0.18s ease-out;
+  }
+
+  .slip-head .back:hover svg {
+    transform: translateX(-2px) rotate(-14deg);
+  }
 }
 
 /* What a hotkey just did, in a word inside its button: the button opens out to say it, and closes again. */
