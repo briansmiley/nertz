@@ -181,10 +181,10 @@ function rosette(small: boolean): string {
  * drawn and the rest are it turned, and the other way's are all of them mirrored, so the picture stays small.
  */
 function engraved(small: boolean): string {
-  const [spirals, wide, rings] = small ? [16, 0.2, [2.5]] : [40, 0.16, [1.2, 2.6]]; // each way; how much of the way to the next a band is
+  const [spirals, wide, rings] = small ? [16, 0.2, [2.5]] : [48, 0.15, [1.2, 2.6, 4]]; // each way; how much of the way to the next a band is
   const [cx, cy] = [W / 2, H / 2];
-  const k = 1 / Math.tan((50 * Math.PI) / 180); // the spiral crosses each line out from the middle at 50°
-  const r0 = 4;
+  const k = 1 / Math.tan((52 * Math.PI) / 180); // the spiral crosses each line out from the middle at 52°
+  const r0 = small ? 4 : 5.2;
   const end = Math.log((Math.hypot(F.w, F.h) / 2 + 2) / r0) / k; // how far round it turns before it is off the field
   const steps = Math.ceil(end / 0.06);
   const at = (i: number, turn: number): [number, number] => {
