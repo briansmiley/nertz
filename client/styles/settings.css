@@ -826,10 +826,11 @@ fieldset.rules .check {
 @media (hover: hover) {
   .slip-head .back svg {
     transition: transform 0.18s ease-out;
+    transform-origin: 56% 47%; /* (just off its middle, so it rocks rather than spins) */
   }
 
   .slip-head .back:hover svg {
-    transform: translateX(-2px) rotate(-14deg);
+    transform: rotate(6deg);
   }
 }
 

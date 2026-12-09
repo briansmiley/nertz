@@ -31,7 +31,7 @@ export function Back({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="back" aria-label="Back" onClick={onClick}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M15.2 4.6C13 7.4 10 9.8 7.4 11.7c2.7 2.1 5.6 4.8 8 7.8" />
+        <path d="M15 5C12.9 7.4 10.5 9.8 8 12c2.5 2.2 5 4.6 7.3 7.2" />
       </svg>
     </button>
   );
