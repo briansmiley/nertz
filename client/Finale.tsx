@@ -14,7 +14,7 @@ import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, sl
 import { clamp, signed } from '../shared/numbers';
 
 /** How long each step of the end-of-round sequence takes (ms). */
-export const TIMING = { flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
+export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
 /**
  * On a phone the table is cleared between the wash and the sorting: the hands and the felt fade out, then the places
  * the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This long in all.
@@ -36,18 +36,20 @@ export const sortAt = (trayPiles: number, clear = false): number => washedAt(tra
 /** The piles are gathered one player at a time: this long for `n` players. */
 export const sortMs = (n: number): number => n * TIMING.sortEach;
 /**
- * The end of a round as a schedule: each step after the first ('flip', when the round is scored), and how long after
+ * The end of a round as a schedule: each step after the first ('ruffle', when the round is scored), and how long after
  * that moment it comes. The one place the steps are timed. The canvas's own clock starts at 'spread', so what it goes
  * by (`washedAt`, `sortAt`) is counted from there. With nothing in the tray it does not slide out and nothing comes
  * out of it: no 'open', and 'out' and 'wash' are one moment. (`clear`: the table is cleared between the wash and the
  * sorting, as a phone's is.)
  */
 export function finaleSteps(trayPiles: number, players: number, clear: boolean): [Stage, number][] {
-  const spread = TIMING.flip;
+  const flip = TIMING.ruffle;
+  const spread = flip + TIMING.flip;
   const open = spread + TIMING.spread;
   const out = open + TIMING.open;
   const won = spread + sortAt(trayPiles, clear) + sortMs(players);
   return [
+    ['flip', flip],
     ['spread', spread],
     ...(trayPiles ? [['open', open] satisfies [Stage, number]] : []),
     ['out', out],
@@ -285,7 +287,7 @@ export function planFinale(L: Layout, game: GameState): Plan {
   const pileOf = new Map(piles.map((p, i) => [p.seat, i]));
 
   const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1, slot: i })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i], tray: i, slot: -1 }))];
-  const movers = lying.flatMap(({ pile, at, tray, slot }) =>
+  const stacks = lying.map(({ pile, at, tray, slot }) =>
     pile.flatMap((card, j): Mover[] => {
       const to = pileOf.get(card.owner);
       if (!at || to === undefined) return [];
@@ -294,11 +296,15 @@ export function planFinale(L: Layout, game: GameState): Plan {
       return [{ id: card.id, owner: card.owner, x: at.x + o.x, y: at.y + o.y, angle: 0, radius: 0, spin: 0, delay: 0, tray: tray >= 0, pile: to, k: 0, of: 0, tilt: 0, rot0: ((o.rot + ('rot' in at ? (at as { rot: number }).rot : 0)) * Math.PI) / 180 }];
     }),
   );
+  const movers = stacks.flat();
   // Draw order is shuffled so the colours mix in the wash; a card's place in its sorted pile follows the draw order.
+  // A centre pile's cards take the heights the shuffle gives them in the order they lay, so the card the table showed
+  // on top of the pile is still on top as the canvas takes it over (another would show another back there).
   // Not the finished piles that come out of the tray, though: those are set down on the wash as it lies, so when they
   // spread every card of them stays over all that it came out on top of: over the whole wash, and over the cards that
   // were under it in its own pile. (Shuffled in with the rest, each went to a height of its own, some to the bottom.)
-  const order = movers.map((_, i) => noise(i, 1));
+  let drawn = 0;
+  const order = stacks.flatMap((stack) => stack.map(() => noise(drawn++, 1)).sort((a, b) => a - b));
   const shuffled = movers
     .map((mv, i) => ({ mv, i, o: order[i]! }))
     .sort((a, b) => Number(a.mv.tray) - Number(b.mv.tray) || (a.mv.tray ? a.i - b.i : a.o - b.o))

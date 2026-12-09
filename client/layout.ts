@@ -20,13 +20,13 @@ export type PileKind = 'nertz' | 'work' | 'stock' | 'waste' | 'slot' | 'tray';
 
 /**
  * Where the table is in its life. 'live' is a round in play. The others are the end-of-round sequence: the centre piles
- * turn face-down where they lie ('flip'); they are spread out over the felt ('spread': from here on they are drawn on the
+ * loosen where they lie, each card slid a little off the last ('ruffle'), then turn face-down ('flip'); they are spread out over the felt ('spread': from here on they are drawn on the
  * finale's canvas); the tray slides out with its finished piles ('open': not with none in it); they come out of it onto
  * the spread cards, as loose, tilted stacks ('out'); those are spread out too ('wash'); everything is sorted into a pile
  * per player ('sort'), until every pile is gathered and the winner is marked ('won'); the scores ('sheet').
  */
-export type Stage = 'live' | 'flip' | 'spread' | 'open' | 'out' | 'wash' | 'sort' | 'won' | 'sheet';
-const STAGES: readonly Stage[] = ['live', 'flip', 'spread', 'open', 'out', 'wash', 'sort', 'won', 'sheet'];
+export type Stage = 'live' | 'ruffle' | 'flip' | 'spread' | 'open' | 'out' | 'wash' | 'sort' | 'won' | 'sheet';
+const STAGES: readonly Stage[] = ['live', 'ruffle', 'flip', 'spread', 'open', 'out', 'wash', 'sort', 'won', 'sheet'];
 /** The table has come to `first`, or is past it. */
 export const reached = (stage: Stage, first: Stage): boolean => STAGES.indexOf(stage) >= STAGES.indexOf(first);
 /** The end of a round is playing out. */
@@ -76,6 +76,8 @@ export interface Placed {
   at: number;
   /** Tilt in degrees: a pile in the middle is never quite square. */
   rot: number;
+  /** Where it is first drawn, if not where it lies: it moves from there to its place as soon as it appears. */
+  from?: { x: number; y: number; rot: number };
   /** A card of the deck being dealt that lies in the stock under an edge: there to be dealt, but not seen till it is the top (client/Table.tsx). */
   hid?: true;
 }
@@ -262,7 +264,7 @@ export function stackOffset(k: number, j: number, w: number, loose = 1): { x: nu
   return { x: -j * w * 0.012 + wobble(1) * w * 0.035 * loose, y: -j * w * 0.018 + wobble(2) * w * 0.03 * loose, rot: wobble(3) * 4 * Math.sqrt(loose) };
 }
 
-/** A centre pile turned over at the end of a round, as a loose stack (seeded apart from the tray's piles). */
+/** A centre pile loosened at the end of a round, before it turns over (seeded apart from the tray's piles). */
 /**
  * (Sloppier than a pile from the tray: cards from every deck went onto it in a hurry, and with each a little further
  * off the last the backs underneath show at its edges, in their owners' colours.)
@@ -1310,8 +1312,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // The middle's cards. In play only the top two of a pile are drawn: the one underneath stays visible while the next
   // flies in. (Under a finished pile its Ace too: it goes to the tray with the King, and is what shows there.) When the
-  // round ends and the piles turn over, every card is drawn, each a little off the last (`stackOffset`), so each pile
-  // is a stack you can see the size of. Once the wash starts they are drawn on the finale's canvas instead.
+  // round ends every card is drawn: each comes out from under the top card where the pile lay and slides a little off
+  // the last, still face-up ('ruffle'), and then the loose stack turns over where it is ('flip'), so each pile is a
+  // stack you can see the size of. Once the wash starts they are drawn on the finale's canvas instead.
   // The centre piles are drawn here until they are spread out; the tray's until they are, a step later.
   if (!onCanvas(stage, 'slot')) {
     game.slots.forEach((pile, i) => {
@@ -1324,7 +1327,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       }
       pile.cards.forEach((card, j) => {
         const o = slotStack(i, j, r.w);
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: 5000 + i * 14 + j, face: 'down', pile: 'slot', mine: false, at: i, rot: r.rot + o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: 5000 + i * 14 + j, face: stage === 'ruffle' ? 'up' : 'down', pile: 'slot', mine: false, at: i, rot: r.rot + o.rot, from: { x: r.x, y: r.y, rot: r.rot } });
       });
     });
   }

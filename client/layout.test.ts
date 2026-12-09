@@ -666,6 +666,27 @@ describe('table layout', () => {
     }
   });
 
+  it('loosens the centre piles out from under their top cards, then turns them over where they lie', () => {
+    const game = played(inPlay(seats(4), lcg(11)));
+    for (const [W, H] of [[1280, 800], [1024, 700], [852, 393], [393, 852]] as const) {
+      const [live, ruffle, flip] = [computeLayout(W, H, game, 0, 'live'), computeLayout(W, H, game, 0, 'ruffle'), computeLayout(W, H, game, 0, 'flip')];
+      const at = (L: Layout) => new Map(L.cards.map(({ card, x, y, s, rot }) => [card.id, { x, y, s, rot }]));
+      // The hands stay where they were in play.
+      const loosened = at(ruffle);
+      for (const c of live.cards.filter((c) => c.pile !== 'slot')) expect(loosened.get(c.card.id), `${W}×${H} ${c.card.id}`).toEqual(at(live).get(c.card.id));
+      // Every card of a centre pile comes out from the pile's place, still face-up, and lies a little off the last.
+      for (const c of ruffle.cards.filter((c) => c.pile === 'slot')) {
+        const r = ruffle.slots[c.at]!;
+        expect(c.from).toEqual({ x: r.x, y: r.y, rot: r.rot });
+        expect(c.face).toBe('up');
+      }
+      // Then nothing moves while they turn over: they only turn.
+      const turned = at(flip);
+      for (const [id, was] of loosened) expect(turned.get(id), `${W}×${H} ${id}`).toEqual(was);
+      expect(flip.cards.filter((c) => c.pile === 'slot').every((c) => c.face === 'down')).toBe(true);
+    }
+  });
+
   it('cascades tray piles so that a strip of each shows, face-down, and brings them out for the end of the round', () => {
     const game = played(inPlay(seats(4), lcg(11)));
     const live = computeLayout(1280, 800, game, 0);
@@ -814,6 +835,12 @@ describe('table layout', () => {
       expect(taken('open', 'out', outAt)).toBe(0);
       expect(taken('out', 'wash', trayAt)).toBe(13 * n);
       expect(taken('out', 'wash', trayAt - 12)).toBe(13 * n);
+      // A centre pile's cards are drawn in the order they lay, so the canvas has on top the card the table showed there.
+      const { movers } = planFinale(computeLayout(1280, 800, game, 0, 'spread'), game);
+      for (const pile of game.slots) {
+        const ids = (pile?.cards ?? []).map((c) => c.id);
+        expect(movers.map((m) => m.id).filter((id) => ids.includes(id))).toEqual(ids);
+      }
     }
   });
 

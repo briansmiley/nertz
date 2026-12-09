@@ -13,8 +13,8 @@ describe('the stage of the table', () => {
   });
 
   it('starts the end of a round at its first step as soon as it is scored, before any step of it is kept', () => {
-    expect(stageOf(true, 4, null, false)).toBe('flip');
-    expect(stageOf(true, 4, { round: 3, stage: 'sheet' }, false)).toBe('flip');
+    expect(stageOf(true, 4, null, false)).toBe('ruffle');
+    expect(stageOf(true, 4, { round: 3, stage: 'sheet' }, false)).toBe('ruffle');
     // Reduced motion: straight to the sheet.
     expect(stageOf(true, 4, { round: 3, stage: 'sheet' }, true)).toBe('sheet');
   });
@@ -22,20 +22,20 @@ describe('the stage of the table', () => {
   it("goes by the step kept for this round, and only this round's", () => {
     expect(stageOf(true, 4, { round: 4, stage: 'wash' }, false)).toBe('wash');
     expect(stageOf(true, 4, { round: 4, stage: 'flip' }, true)).toBe('flip');
-    expect(stageOf(true, 5, { round: 4, stage: 'wash' }, false)).toBe('flip');
+    expect(stageOf(true, 5, { round: 4, stage: 'wash' }, false)).toBe('ruffle');
   });
 
   it('puts a window that did not watch the round end straight at the sheet, and plays the next one out', () => {
     const step = stepAtMount(true, 4);
     expect(stageOf(true, 4, step, false)).toBe('sheet');
     expect(stageOf(false, 5, step, false)).toBe('live');
-    expect(stageOf(true, 5, step, false)).toBe('flip');
+    expect(stageOf(true, 5, step, false)).toBe('ruffle');
     expect(stepAtMount(false, 4)).toBeNull();
   });
 
   it('is playing out between live and the sheet', () => {
     expect(ending('live')).toBe(false);
-    expect((['flip', 'spread', 'out', 'wash', 'sort', 'won'] as const).every(ending)).toBe(true);
+    expect((['ruffle', 'flip', 'spread', 'out', 'wash', 'sort', 'won'] as const).every(ending)).toBe(true);
     expect(ending('sheet')).toBe(false);
   });
 
@@ -53,7 +53,7 @@ describe('the stage of the table', () => {
       const steps = finaleSteps(tray, players, clear);
       const at = Object.fromEntries(steps) as Record<string, number>;
       // (With nothing in the tray it does not slide out.)
-      expect(steps.map(([stage]) => stage)).toEqual(['spread', ...(tray ? ['open'] : []), 'out', 'wash', 'sort', 'won', 'sheet']);
+      expect(steps.map(([stage]) => stage)).toEqual(['flip', 'spread', ...(tray ? ['open'] : []), 'out', 'wash', 'sort', 'won', 'sheet']);
       expect(steps.map(([, ms]) => ms)).toEqual([...steps.map(([, ms]) => ms)].sort((a, b) => a - b)); // never backwards
       // The canvas counts from 'spread': it has washed, and sorted everyone's cards, when these say so.
       expect(at.sort! - at.spread!).toBe(washedAt(tray));
@@ -62,6 +62,8 @@ describe('the stage of the table', () => {
       if (tray) expect(at.out! - at.open!).toBe(TIMING.open);
       expect(at.wash! - at.out!).toBe(tray ? TIMING.out : 0); // (nothing in the tray: nothing to come out of it)
       expect(at.sheet! - at.won!).toBe(TIMING.hold);
+      // The piles loosen first, then turn over, then are spread.
+      expect([at.flip, at.spread! - at.flip!]).toEqual([TIMING.ruffle, TIMING.flip]);
       expect(sortAt(tray, true) - sortAt(tray)).toBe(CLEAR_MS);
     }
   });

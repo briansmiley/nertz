@@ -45,6 +45,12 @@ const FLIP = () => ({ duration: calm() ? 0 : MOTION.flip, ease: 'easeInOut' }) a
 const TURN_OVER = () => ({ duration: calm() ? 0 : 0.45, ease: 'easeInOut' }) as const;
 /** Turning the middle face-down at the end of a round is slower: it is a moment, not a move. */
 const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const;
+/**
+ * The middle's piles loosening at the end of a round ('ruffle'): a beat after the call, then unhurried, the cards
+ * easing out from under one another. The stage gives a beat more before they turn over (Finale.tsx `TIMING.ruffle`).
+ */
+export const RUFFLE = { delay: 0.25, duration: 0.75 };
+const RUFFLED = () => ({ duration: calm() ? 0 : RUFFLE.duration, delay: calm() ? 0 : RUFFLE.delay, ease: 'easeInOut' }) as const;
 /** The tray sliding out or back, and its piles with it (`SLIDE`). */
 const SLID = () => ({ duration: calm() ? 0 : SLIDE.duration, ease: SLIDE.ease });
 /**
@@ -159,6 +165,8 @@ interface CardProps {
   back: Back | null;
   bare: boolean;
   slow: boolean;
+  /** A centre card loosening at the round's end ('ruffle'): it goes at that pace (`RUFFLED`). */
+  ruffle: boolean;
   /** A card of a pile in the tray, until it comes out at the round's end: it moves with the tray as it slides (`SLIDE`). */
   slide: boolean;
   /** The pile it lies in. */
@@ -169,6 +177,8 @@ interface CardProps {
   deal: Dealt | undefined;
   /** Reburied into the place it now lies in (`REBURY`): where it comes in from, off that place, and how far its hand has moved to another place round the table meanwhile (px). */
   rebury: { off: Pt; far: number } | undefined;
+  /** Where it is first drawn, if not where it lies (`Placed.from`): it moves from there to its place as it appears. */
+  from: { x: number; y: number; rot: number } | undefined;
 }
 
 /** A card's props for how it looks, each a value of its own: a snapshot brings new looks, and a card is drawn again only if its own has changed. */
@@ -178,13 +188,14 @@ const CardView = memo(function CardView(p: CardProps) {
   const dealt = useRef(p.deal).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
   const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
-  const x = useMotionValue(dealt?.x ?? p.x);
-  const y = useMotionValue(dealt?.y ?? p.y);
+  const start = dealt ? null : p.from;
+  const x = useMotionValue(dealt?.x ?? start?.x ?? p.x);
+  const y = useMotionValue(dealt?.y ?? start?.y ?? p.y);
   const s = useMotionValue(p.s);
   const z = useMotionValue(levelOf(p.z, doing.current));
-  const r = useMotionValue(p.rot);
+  const r = useMotionValue(start?.rot ?? p.rot);
   const o = useMotionValue(dealt?.seen ? 0 : 1);
-  const goal = useRef({ x: p.x, y: p.y, s: p.s, z: p.z, rot: p.rot });
+  const goal = useRef(start ? { ...start, s: p.s, z: p.z } : { x: p.x, y: p.y, s: p.s, z: p.z, rot: p.rot });
   const whose = useRef(p.whose);
   const pile = useRef(p.pile);
   const flight = useRef(0);
@@ -261,7 +272,7 @@ const CardView = memo(function CardView(p: CardProps) {
   }, [be, turn]);
 
   /** Moves it to where the layout wants it, and has it lie in its pile once it is there. */
-  const fly = useCallback((move: { duration: number } = p.slow ? TURN() : MOVE(), veiled = false, passing = false) => {
+  const fly = useCallback((move: { duration: number; delay?: number } = p.ruffle ? RUFFLED() : p.slow ? TURN() : MOVE(), veiled = false, passing = false) => {
     const g = goal.current;
     const n = ++flight.current;
     if (veiled) o.set(ALOFT);
@@ -280,8 +291,8 @@ const CardView = memo(function CardView(p: CardProps) {
       setMini(drawnMini(s.get() * CARD_W)); // at rest, just what its size says
       o.set(1); // landed: solid again, whatever it was in the air
       el.current?.removeAttribute('data-passing');
-    }, move.duration * 1000 + 30);
-  }, [x, y, s, r, o, be, p.slow]);
+    }, ((move.delay ?? 0) + move.duration) * 1000 + 30);
+  }, [x, y, s, r, o, be, p.slow, p.ruffle]);
 
   /**
    * To wherever the layout wants it. Your own cards snap to it. Anyone else's card that has some way to go (a
@@ -1272,12 +1283,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             face={replaying ? 'down' : c.face}
             {...drawn(dress(c.card.owner))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
+            ruffle={stage === 'ruffle' && c.pile === 'slot'}
             slide={c.pile === 'tray' && tray !== 'out'}
             pile={`${c.pile} ${c.at}`}
             cls={cardClass(c)}
             handles={handles}
             deal={deck.get(c.card.id)}
             rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
+            from={c.from}
           />
         );
       })}
