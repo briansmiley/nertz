@@ -309,9 +309,17 @@ export function planFinale(L: Layout, game: GameState): Plan {
     .map((mv, i) => ({ mv, i, o: order[i]! }))
     .sort((a, b) => Number(a.mv.tray) - Number(b.mv.tray) || (a.mv.tray ? a.i - b.i : a.o - b.o))
     .map((e) => e.mv);
+  // Places in the heap: a sunflower (golden-angle) spiral, so no hole and no clump, dealt out by an independent shuffle
+  // so a card's place has nothing to do with its draw order or with coming out of the tray. A little jitter hides the spiral.
+  const slot = shuffled.map((_, i) => ({ i, o: noise(i, 7) })).sort((a, b) => a.o - b.o).map((e) => e.i);
+  const slotOf: number[] = [];
+  slot.forEach((card, rank) => (slotOf[card] = rank));
+  const GOLDEN = Math.PI * (3 - Math.sqrt(5));
   shuffled.forEach((mv, i) => {
-    mv.angle = noise(i, 2) * Math.PI * 2;
-    mv.radius = Math.sqrt(0.04 + 0.96 * noise(i, 3)); // even over the felt
+    const j = slotOf[i]!;
+    mv.angle = j * GOLDEN + (noise(i, 2) - 0.5) * 0.5;
+    // Its share of the area to a little over the half power (the half would be even): the heap thickens, if anything, towards the middle.
+    mv.radius = ((j + 0.5 + (noise(i, 3) - 0.5) * 0.6) / shuffled.length) ** 0.6;
     mv.spin = (noise(i, 4) - 0.5) * 2.4 * Math.PI;
     mv.delay = noise(i, 5);
     mv.tilt = (noise(i, 6) - 0.5) * TILT;
