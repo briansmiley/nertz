@@ -9,9 +9,9 @@
 //   labelled Bug or Feature (as Claude judged it, below) and `feedback` (each label made if the team has none of that
 //   name), the screenshots in its description. One sent by someone signed in as an admin (ADMIN_EMAILS, as the session
 //   says: never as the report says) is labelled `auto` too, and the auto-fanout (kept outside this repo) takes it on at
-//   once, and with `#art` in its text, `art` too (which lets the fanout generate images for it). Any other is not: it is implemented only once the owner has read it and said "go" on its Discord post, which
-//   gives it `auto`. The fanout decides how many it takes on at once (of everyone's, and of one sender's, by the
-//   issue's `**Sender:**` line).
+//   once; with `#art` in its text, `art` as well, which lets the fanout generate images for it. Any other is not: it is
+//   implemented only once the owner has read it and said "go" on its Discord post, which gives it `auto`. The fanout
+//   decides how many it takes on at once (of everyone's, and of one sender's, by the issue's `**Sender:**` line).
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
 //   email address, or `me` for whoever the key belongs to), LINEAR_STATE (a status of the team by name, like Todo)
 //   and LINEAR_PROJECT (a project by name).
@@ -234,7 +234,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   };
 
   /**
-   * The team's id and its labels, looked up once: Bug and Feature (one by the report's kind, as Claude judged it), `feedback` (on every one, marking what came from the game) `auto` (on an admin's) and `art` (on an admin's with `#art` in its text). A label of that name is used if the team has one, or the workspace has one for every team; otherwise it is
+   * The team's id and its labels, looked up once: Bug and Feature (one by the report's kind, as Claude judged it), `feedback` (on every one, marking what came from the game), `auto` (on an admin's) and `art` (on an admin's with `#art` in its text). A label of that name is used if the team has one, or the workspace has one for every team; otherwise it is
    * made for the team. (Asked in two small queries: one that reads every label of a team inside the team is refused by
    * Linear as too complex.)
    */
