@@ -501,7 +501,7 @@
    on a wide screen. */
 @media (orientation: portrait) and (max-width: 440px) {
   .pad.results > .tools {
-    grid-area: auto;
+    grid-area: auto / 1 / auto / -1;
   }
 
   .pad.results > .tools .pop {

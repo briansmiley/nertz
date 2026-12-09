@@ -67,7 +67,7 @@ if (globe) {
 export function Line({ says, room, onShut }: { says: Says; room: RoomView | null; onShut: () => void }) {
   const down = says === 'back' ? 'lost' : says;
   return (
-    <p className={`banner net ${says === 'back' ? 'mended' : says}${room ? '' : ' home'}`} role="status">
+    <p className={`banner net ${says === 'back' ? 'mended' : says}`} role="status">
       <span className="stack">
         {down === 'updating' ? <Riffle /> : <RobotBroken />}
         <RobotFixed />
