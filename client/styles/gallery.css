@@ -82,11 +82,11 @@
 }
 
 .showroom header > .back svg {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   fill: none;
   stroke: var(--chalk);
-  stroke-width: 2.9;
+  stroke-width: 3.6;
   stroke-linecap: round;
   stroke-linejoin: round;
 }

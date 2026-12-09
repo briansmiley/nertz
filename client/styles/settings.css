@@ -813,11 +813,11 @@ fieldset.rules .check {
 }
 
 .slip-head .back svg {
-  width: 1.2rem;
-  height: 1.2rem;
+  width: 1.45rem;
+  height: 1.45rem;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.9;
+  stroke-width: 3.6;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
