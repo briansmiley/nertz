@@ -383,7 +383,9 @@
   height: 18px;
   margin-left: -9px;
   border-radius: 3px 0 0 0;
-  background: #67432a;
+  /* The rail's own walnut where it meets the tab: its gradient runs 160deg across the board, so along the top edge it
+     goes from its light stop towards its dark one with how far along the tab stands. */
+  background: color-mix(in srgb, #6a4527, #4a2e19 calc((var(--at) + 0.5) / var(--piles) * 120%));
   clip-path: polygon(0 0, 100% 0, 0 100%);
   transform: rotate(45deg);
 }
