@@ -374,32 +374,24 @@
     var(--brass);
 }
 
+/* The tab: the rail's own walnut, laid over the whole board (and the tab's height above it) and cut down to the tab, so
+   that where it meets the rail it is the rail's colour there, however wide or tall the board. Its foot runs 1px into
+   the rail, so there is no seam where they meet. */
 .showroom .dealt::before,
 .showroom .dealt::after {
+  --x: calc(var(--rail-w) + (var(--at) + 0.5) * (100% - 2 * var(--rail-w)) / var(--piles));
   content: '';
   position: absolute;
-  top: calc(-9px - var(--rail-w));
-  left: calc((var(--at) + 0.5) * (100% / var(--piles)));
-  width: 18px;
-  height: 18px;
-  margin-left: -9px;
-  border-radius: 3px 0 0 0;
-  /* The rail's own walnut where it meets the tab: its gradient runs 160deg across the board, so along the top edge it
-     goes from its light stop towards its dark one with how far along the tab stands. */
-  background: color-mix(in srgb, #6a4527, #4a2e19 calc((var(--at) + 0.5) / var(--piles) * 120%));
-  clip-path: polygon(0 0, 100% 0, 0 100%);
-  transform: rotate(45deg);
+  inset: calc(-15px - var(--rail-w)) calc(-1 * var(--rail-w)) calc(-1 * var(--rail-w));
+  background: var(--walnut);
+  clip-path: polygon(calc(var(--x) - 14px) 16px, calc(var(--x) - 2px) 4px, var(--x) 3.2px, calc(var(--x) + 2px) 4px, calc(var(--x) + 14px) 16px);
 }
 
 /* The rail's dark outline goes up one side of the tab and down the other: the same triangle a pixel larger behind it,
    with no line across its base, where the tab is the rail. */
 .showroom .dealt::before {
-  top: calc(-10px - var(--rail-w));
-  margin-left: -10px;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px 0 0 0;
   background: rgba(0, 0, 0, 0.5);
+  clip-path: polygon(calc(var(--x) - 14.4px) 15px, calc(var(--x) - 2.8px) 3.4px, var(--x) 2.2px, calc(var(--x) + 2.8px) 3.4px, calc(var(--x) + 14.4px) 15px);
 }
 
 .calm .showroom .stack .mini {
