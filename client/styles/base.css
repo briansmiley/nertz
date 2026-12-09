@@ -125,7 +125,7 @@ button {
 
 /* The line to the server, down or just back (LineCard.tsx `Line`): not the ink pill but a card lying on the felt (the face's
    colour, corners and shadow, cards.css; its edge firmer, so it holds on the lobby's pad too), its mark climbing out
-   over its top edge. On a phone it lies over the chat bar and the menu: its × (`shut`) puts it away.
+   over its top edge. On a phone, at a table, it lies over the chat bar and the menu: its × (`shut`) puts it away.
    It lies tipped while the line is lost and swings itself straight when it is back, with a little overshoot (and tips
    over so when an update turns out to be a lost line); straight at once with reduced motion. */
 .banner.net {
@@ -143,6 +143,14 @@ button {
     0 1.5px 2.5px rgba(0, 0, 0, 0.32),
     0 8px 18px rgba(0, 0, 0, 0.28);
   transition: rotate 0.5s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+/* At no table there is no chat bar for it to lie over, only the menu's ☰ at the top (a phone held upright): it lies
+   under that (7px down, 36px tall: layout.ts `corners`, KNOB), and under the corner (settings.css), so the menu, open,
+   lies over it: the menu is never covered. */
+body:has(main.home):has(.corner.top) .banner.net {
+  top: 60px;
+  z-index: 44999;
 }
 
 .banner.net.lost {

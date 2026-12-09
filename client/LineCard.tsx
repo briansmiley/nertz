@@ -59,7 +59,7 @@ if (globe) {
 /**
  * The line to the server, down or just back: one card at the top of the window, wherever the window is. Tipped while
  * the line is lost, it sets itself straight with the mended robot when it is back: both marks and both words are in it
- * at once, one of each shown, so it keeps its size. Over the chat bar and the menu on a phone, so its × puts it away
+ * at once, one of each shown, so it keeps its size. At a table, over the chat bar and the menu on a phone, so its × puts it away
  * (`onShut`): at a table that leaves the broken robot in the chat bar, which brings it back.
  * The one place a line that is down offers Play offline, where that is open (client/actions.ts: at no table; or at one
  * nobody else is at but bots, which comes along).
