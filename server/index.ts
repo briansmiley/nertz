@@ -22,7 +22,8 @@ import { perfLogHandler } from './perflog';
 import { guard } from './guard';
 import { failed, json, route } from './http';
 import { bucket } from './limit';
-import { KEPT, Room, testing, type Conn, type Kept, type RoomOptions } from './room';
+import { testing } from './aids';
+import { KEPT, Room, type Conn, type Kept, type RoomOptions } from './room';
 import { seatAt, type Tables } from './seat';
 
 const ROOM_TTL_MS = 10 * 60_000; // a room with no connections lives this long

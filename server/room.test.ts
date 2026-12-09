@@ -11,7 +11,8 @@ import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nert
 import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
-import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, testing, type Conn, type Kept } from './room';
+import { testing } from './aids';
+import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
