@@ -41,7 +41,12 @@
     inset 0 3px 16px rgba(0, 0, 0, 0.36);
 }
 
-/* (A ring of wood: the felt shows through, so the walnut is masked out of what it lies round.) */
+/* (On a phone on its side the felt comes to 6px of the top of the window: a narrower rim, all of it on screen.) */
+.table.short > .felt {
+  --rim: 5px;
+}
+
+/* (A ring of wood:the felt shows through, so the walnut is masked out of what it lies round.) */
 .table:not(.tall) > .felt::before {
   content: '';
   position: absolute;
