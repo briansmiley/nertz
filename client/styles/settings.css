@@ -823,7 +823,7 @@ fieldset.rules .check {
 }
 
 /* (It answers a pointer by tipping a little.) */
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (hover: hover) {
   .slip-head .back svg {
     transition: transform 0.18s ease-out;
   }
@@ -831,6 +831,10 @@ fieldset.rules .check {
   .slip-head .back:hover svg {
     transform: translateX(-2px) rotate(-14deg);
   }
+}
+
+.calm .slip-head .back svg {
+  transition: none;
 }
 
 /* What a hotkey just did, in a word inside its button: the button opens out to say it, and closes again. */
