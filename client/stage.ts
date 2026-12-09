@@ -20,7 +20,7 @@ export const stepAtMount = (results: boolean, round: number): Step | null => (re
 export function stageOf(results: boolean, round: number, step: Step | null, calm: boolean): Stage {
   if (!results) return 'live';
   if (step?.round === round) return step.stage;
-  return calm ? 'sheet' : 'flip';
+  return calm ? 'sheet' : 'ruffle';
 }
 
 /** The round whose result this window has yet to show: the one being played, or the one whose end is playing out until its winner is marked. */

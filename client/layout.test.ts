@@ -666,19 +666,24 @@ describe('table layout', () => {
     }
   });
 
-  it('turns the centre piles over where they lie: from play to the turn nothing on the table moves, it only turns', () => {
+  it('loosens the centre piles out from under their top cards, then turns them over where they lie', () => {
     const game = played(inPlay(seats(4), lcg(11)));
     for (const [W, H] of [[1280, 800], [1024, 700], [852, 393], [393, 852]] as const) {
-      const [live, flip] = [computeLayout(W, H, game, 0, 'live'), computeLayout(W, H, game, 0, 'flip')];
+      const [live, ruffle, flip] = [computeLayout(W, H, game, 0, 'live'), computeLayout(W, H, game, 0, 'ruffle'), computeLayout(W, H, game, 0, 'flip')];
       const at = (L: Layout) => new Map(L.cards.map(({ card, x, y, s, rot }) => [card.id, { x, y, s, rot }]));
-      const turned = at(flip);
-      // Every card drawn in play, hands and middle alike, lies just where it did.
-      for (const [id, was] of at(live)) expect(turned.get(id), `${W}×${H} ${id}`).toEqual(was);
-      // And the rest of each centre pile, drawn from the turn on, lies square under its top card.
-      for (const c of flip.cards.filter((c) => c.pile === 'slot')) {
-        const r = flip.slots[c.at]!;
-        expect({ x: c.x, y: c.y, rot: c.rot }).toEqual({ x: r.x, y: r.y, rot: r.rot });
+      // The hands stay where they were in play.
+      const loosened = at(ruffle);
+      for (const c of live.cards.filter((c) => c.pile !== 'slot')) expect(loosened.get(c.card.id), `${W}×${H} ${c.card.id}`).toEqual(at(live).get(c.card.id));
+      // Every card of a centre pile comes out from the pile's place, still face-up, and lies a little off the last.
+      for (const c of ruffle.cards.filter((c) => c.pile === 'slot')) {
+        const r = ruffle.slots[c.at]!;
+        expect(c.from).toEqual({ x: r.x, y: r.y, rot: r.rot });
+        expect(c.face).toBe('up');
       }
+      // Then nothing moves while they turn over: they only turn.
+      const turned = at(flip);
+      for (const [id, was] of loosened) expect(turned.get(id), `${W}×${H} ${id}`).toEqual(was);
+      expect(flip.cards.filter((c) => c.pile === 'slot').every((c) => c.face === 'down')).toBe(true);
     }
   });
 

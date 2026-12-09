@@ -10,11 +10,11 @@ import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol'
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
 import { backArt, backColour, CARD_H, CARD_W } from './cards/Face';
-import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
 
 /** How long each step of the end-of-round sequence takes (ms). */
-export const TIMING = { flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
+export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
 /**
  * On a phone the table is cleared between the wash and the sorting: the hands and the felt fade out, then the places
  * the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This long in all.
@@ -36,18 +36,20 @@ export const sortAt = (trayPiles: number, clear = false): number => washedAt(tra
 /** The piles are gathered one player at a time: this long for `n` players. */
 export const sortMs = (n: number): number => n * TIMING.sortEach;
 /**
- * The end of a round as a schedule: each step after the first ('flip', when the round is scored), and how long after
+ * The end of a round as a schedule: each step after the first ('ruffle', when the round is scored), and how long after
  * that moment it comes. The one place the steps are timed. The canvas's own clock starts at 'spread', so what it goes
  * by (`washedAt`, `sortAt`) is counted from there. With nothing in the tray it does not slide out and nothing comes
  * out of it: no 'open', and 'out' and 'wash' are one moment. (`clear`: the table is cleared between the wash and the
  * sorting, as a phone's is.)
  */
 export function finaleSteps(trayPiles: number, players: number, clear: boolean): [Stage, number][] {
-  const spread = TIMING.flip;
+  const flip = TIMING.ruffle;
+  const spread = flip + TIMING.flip;
   const open = spread + TIMING.spread;
   const out = open + TIMING.open;
   const won = spread + sortAt(trayPiles, clear) + sortMs(players);
   return [
+    ['flip', flip],
     ['spread', spread],
     ...(trayPiles ? [['open', open] satisfies [Stage, number]] : []),
     ['out', out],
@@ -284,14 +286,13 @@ export function planFinale(L: Layout, game: GameState): Plan {
   const { piles } = table;
   const pileOf = new Map(piles.map((p, i) => [p.seat, i]));
 
-  const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1 })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i], tray: i }))];
-  const stacks = lying.map(({ pile, at, tray }) =>
+  const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1, slot: i })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i], tray: i, slot: -1 }))];
+  const stacks = lying.map(({ pile, at, tray, slot }) =>
     pile.flatMap((card, j): Mover[] => {
       const to = pileOf.get(card.owner);
       if (!at || to === undefined) return [];
-      // Every pile starts the wash as it lay: a centre pile square, where it was turned over; a finished pile as the
-      // loose stack it came out of the tray as (see `stackOffset`).
-      const o = tray < 0 ? { x: 0, y: 0, rot: 0 } : trayStack(tray, j, at.w);
+      // Every pile starts the wash as the loose stack it was turned over or came out of the tray as (see `stackOffset`).
+      const o = tray < 0 ? slotStack(slot, j, at.w) : trayStack(tray, j, at.w);
       return [{ id: card.id, owner: card.owner, x: at.x + o.x, y: at.y + o.y, angle: 0, radius: 0, spin: 0, delay: 0, tray: tray >= 0, pile: to, k: 0, of: 0, tilt: 0, rot0: ((o.rot + ('rot' in at ? (at as { rot: number }).rot : 0)) * Math.PI) / 180 }];
     }),
   );
