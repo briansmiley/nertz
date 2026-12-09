@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FEEDBACK_MAX_IMAGES } from '../shared/feedback';
+import type { Account } from '../shared/types';
 import type { Db } from './db';
 import type { Heading, Report } from './feedback';
 
@@ -40,20 +41,26 @@ export interface Progress {
   post: string | null;
 }
 
-/** A report kept and not yet passed on, with its pictures (those that were kept), and how far it has got. */
+/**
+ * Who sent a report, if they were signed in: their account, and whether it is an admin's (as the server's session says,
+ * server/accounts.ts; never anything the report says). An admin's report is filed to be taken on at once (server/feedback.ts).
+ */
+export type Sender = Pick<Account, 'id' | 'admin'>;
+
+/** A report kept and not yet passed on, with its pictures (those that were kept), who sent it, and how far it has got. */
 export interface Waiting {
   id: string;
   report: Report;
-  account: string | null;
+  sender: Sender | null;
   progress: Progress;
 }
 
 export interface Reports {
   /**
-   * Keeps a report as it came, and who sent it if they were signed in. False if it is one already kept (the same
+   * Keeps a report as it came, and who sent it if they were signed in (and whether as an admin). False if it is one already kept (the same
    * `report.sent`), which is left as it was. Throws if it cannot, and then keeps nothing.
    */
-  add(id: string, at: number, report: Report, account: string | null): Promise<boolean>;
+  add(id: string, at: number, report: Report, sender: Sender | null): Promise<boolean>;
   /** Notes a step of its way, the moment it is taken. */
   note(id: string, step: Partial<Progress>): void;
   /** It has got everywhere it goes: it is passed on, and its pictures are let go. */
@@ -83,6 +90,7 @@ interface Row {
   room: string | null;
   context: string | null;
   account: string | null;
+  admin: number;
   image_bytes: number | null;
   title: string | null;
   kind: Heading['kind'] | null;
@@ -93,7 +101,7 @@ interface Row {
 }
 
 export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYTES }: ReportsOptions): Reports {
-  const add = db.prepare(`insert into report (id, created_at, status, sent, text, name, room, context, account, image_bytes) values (?, ?, 'kept', ?, ?, ?, ?, ?, ?, ?)`);
+  const add = db.prepare(`insert into report (id, created_at, status, sent, text, name, room, context, account, admin, image_bytes) values (?, ?, 'kept', ?, ?, ?, ?, ?, ?, ?, ?)`);
   const had = db.prepare('select 1 from report where sent = ?');
   const pictures = db.prepare(`select coalesce(sum(image_bytes), 0) as bytes from report where status = 'kept'`);
   const judged = db.prepare('update report set title = ?, kind = ?, priority = ? where id = ?');
@@ -103,13 +111,13 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
   const waiting = db.prepare(`select id from report where status = 'kept' order by created_at, id`);
   const giveUp = db.prepare(`update report set status = 'given up' where status = 'kept' and created_at < ? returning id, image_bytes`);
   const row = db.prepare(`select * from report where id = ? and status = 'kept'`);
-  const forget = db.prepare('update report set account = null, name = null where account = ?');
+  const forget = db.prepare('update report set account = null, admin = 0, name = null where account = ?');
   const files = (id: string, n: number): string[] => (dir ? Array.from({ length: n }, (_, i) => imageFile(dir, id, i)) : []);
   /** Lets the pictures go: any that cannot be is said in the log, and left. */
   const drop = (paths: string[]): Promise<unknown> => Promise.all(paths.map((file) => rm(file, { force: true }).catch((err: unknown) => console.error('reports: a screenshot could not be let go', file, err))));
 
   return {
-    async add(id, at, r, account) {
+    async add(id, at, r, sender) {
       if (r.sent && had.get(r.sent)) return false;
       const images = r.images ?? [];
       const bytes = images.reduce((n, image) => n + image.length, 0);
@@ -124,7 +132,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       const whole = paths.length > 0 && mine.length === paths.length;
       if (!whole) await drop(mine);
       try {
-        add.run(id, at, r.sent ?? null, r.text, r.name ?? null, r.room ?? null, r.context ?? null, account, whole ? bytes : null);
+        add.run(id, at, r.sent ?? null, r.text, r.name ?? null, r.room ?? null, r.context ?? null, sender?.id ?? null, sender?.admin ? 1 : 0, whole ? bytes : null);
         return true;
       } catch (err) {
         if (whole) await drop(mine);
@@ -167,7 +175,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       return {
         id,
         report,
-        account: r.account,
+        sender: r.account ? { id: r.account, ...(r.admin ? { admin: true as const } : {}) } : null,
         progress: {
           heading: r.title && r.kind ? { title: r.title, kind: r.kind, ...(r.priority === 2 || r.priority === 3 || r.priority === 4 ? { priority: r.priority } : {}) } : null,
           issue: r.issue_id && r.issue ? { id: r.issue_id, url: r.issue } : null,
