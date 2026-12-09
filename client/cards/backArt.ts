@@ -1777,7 +1777,7 @@ function boteh(grow: number): [number, number][] {
 /**
  * Paisley: large botehs in rows, those of every other row turned the other way, each with a rim of dots round it, a
  * line inside it and a flower in its bulb; small ones head to tail with them, and little flowers and dots in the gaps.
- * A small card keeps the large botehs, solid, with the flower cut out of each bulb, and the small ones by their tails.
+ * A small card keeps the large botehs, each a thick line round its flower, and the small ones by their tails, solid.
  */
 function paisley(small: boolean): string {
   /** A shape round (x, y), `r` times as large, turned `turn` degrees, and with `flip` mirrored. */
@@ -1811,7 +1811,8 @@ function paisley(small: boolean): string {
       // The small one lies by the large one's tail, the other way up.
       const [tx, ty] = [x + side * sx * 0.52, y - sy * 0.18];
       if (small) {
-        solid += poly(place(outline, x, y, R, turn, flip)) + bloom(x, y, R * 0.6, 8) + poly(place(outline, tx, ty, R * 0.4, turn + 180, flip));
+        // (The inner line's shape cut out of the boteh leaves a thick line round it, and the flower in that, solid again.)
+        solid += poly(place(outline, x, y, R, turn, flip)) + poly(place(inner, x, y, R, turn, flip)) + bloom(x, y, R * 0.6, 8) + poly(place(outline, tx, ty, R * 0.4, turn + 180, flip));
         continue;
       }
       lines += poly(place(outline, x, y, R, turn, flip));
