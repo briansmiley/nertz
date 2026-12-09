@@ -214,7 +214,7 @@ describe('feedback', () => {
       if (!up) throw new Error('Linear is down');
       const { query: q, variables } = JSON.parse(String(init!.body)) as { query: string; variables: { input: { description: string; labelIds: string[] } } };
       if (q.includes('issueCreate')) filed.push(variables.input);
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }, { id: 'art1', name: 'art', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     const start = async () => {
@@ -232,26 +232,36 @@ describe('feedback', () => {
       expect((await bob.ask('/feedback', { text: 'from bob' })).status).toBe(200);
       // Signed out, with an admin's name and anything else it likes: not an admin.
       expect((await new Browser(server!.port).ask('/feedback', { text: 'from nobody', name: ADA.name, admin: true })).status).toBe(200);
-      await settled(3);
+      // `#art` in an admin's report adds `art`; in anyone else's, nothing.
+      expect((await ada.ask('/feedback', { text: 'ada draws #art please' })).status).toBe(200);
+      expect((await bob.ask('/feedback', { text: 'bob draws #art please' })).status).toBe(200);
+      expect((await new Browser(server!.port).ask('/feedback', { text: 'nobody draws #art please', admin: true })).status).toBe(200);
+      await settled(6);
       expect(labels('from ada')).toEqual(['bug1', 'feedback1', 'auto1']);
       expect(labels('from bob')).toEqual(['bug1', 'feedback1']);
       expect(labels('from nobody')).toEqual(['bug1', 'feedback1']);
+      expect(labels('ada draws #art please')).toEqual(['bug1', 'feedback1', 'auto1', 'art1']);
+      expect(labels('bob draws #art please')).toEqual(['bug1', 'feedback1']);
+      expect(labels('nobody draws #art please')).toEqual(['bug1', 'feedback1']);
       expect(kept().map((r) => [r.text, r.admin])).toEqual([
         ['from ada', 1],
         ['from bob', 0],
         ['from nobody', 0],
+        ['ada draws #art please', 1],
+        ['bob draws #art please', 0],
+        ['nobody draws #art please', 0],
       ]);
 
       // Linear down: kept, an admin's, and filed as one once the server starts anew and Linear is back.
       up = false;
       expect((await ada.ask('/feedback', { text: 'ada again' })).status).toBe(200);
-      await settled(4);
-      expect(kept()[3]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
+      await settled(7);
+      expect(kept()[6]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
       up = true;
       await start();
-      await settled(5);
+      await settled(8);
       expect(labels('ada again')).toEqual(['bug1', 'feedback1', 'auto1']);
-      expect(kept()[3]).toMatchObject({ status: 'passed on' });
+      expect(kept()[6]).toMatchObject({ status: 'passed on' });
     } finally {
       said.mockRestore();
     }

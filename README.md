@@ -1135,7 +1135,7 @@ From there it is passed on wherever the server was told, to both if both are set
   number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `feedback` (each
   label made if the team has none of that name), with the screenshots in its description. It is not handed to the
   [auto-fanout](#auto-fanout) until the owner has read it and said "go" on its Discord post, unless its sender was
-  signed in as an admin (an address in `ADMIN_EMAILS`): then it is labelled `auto` too, and taken on at once. The
+  signed in as an admin (an address in `ADMIN_EMAILS`): then it is labelled `auto` too, and taken on at once; with `#art` in its text it is labelled `art` as well, which lets the auto-fanout generate images for it. The
   fanout decides how many it takes on at once, of everyone's and of one sender's. A
   sender is their account if they were signed in, else the name they gave (in any case), else nobody, all of whom count
   as one; the issue says who, hashed, on a `**Sender:**` line.

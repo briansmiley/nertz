@@ -9,7 +9,7 @@
 //   labelled Bug or Feature (as Claude judged it, below) and `feedback` (each label made if the team has none of that
 //   name), the screenshots in its description. One sent by someone signed in as an admin (ADMIN_EMAILS, as the session
 //   says: never as the report says) is labelled `auto` too, and the auto-fanout (kept outside this repo) takes it on at
-//   once. Any other is not: it is implemented only once the owner has read it and said "go" on its Discord post, which
+//   once, and with `#art` in its text, `art` too (which lets the fanout generate images for it). Any other is not: it is implemented only once the owner has read it and said "go" on its Discord post, which
 //   gives it `auto`. The fanout decides how many it takes on at once (of everyone's, and of one sender's, by the
 //   issue's `**Sender:**` line).
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
@@ -52,7 +52,7 @@ interface Filed {
 /** A Linear team, as the issues are filed in it: its id, the labels they are given, and what else (`extra`) each is filed with. */
 interface Team {
   id: string;
-  labels: Record<Heading['kind'] | 'feedback' | 'auto', string>;
+  labels: Record<Heading['kind'] | 'feedback' | 'auto' | 'art', string>;
   extra: Record<string, unknown>;
 }
 
@@ -234,7 +234,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   };
 
   /**
-   * The team's id and its labels, looked up once: Bug and Feature (one by the report's kind, as Claude judged it), `feedback` (on every one, marking what came from the game) and `auto` (on an admin's). A label of that name is used if the team has one, or the workspace has one for every team; otherwise it is
+   * The team's id and its labels, looked up once: Bug and Feature (one by the report's kind, as Claude judged it), `feedback` (on every one, marking what came from the game) `auto` (on an admin's) and `art` (on an admin's with `#art` in its text). A label of that name is used if the team has one, or the workspace has one for every team; otherwise it is
    * made for the team. (Asked in two small queries: one that reads every label of a team inside the team is refused by
    * Linear as too complex.)
    */
@@ -244,7 +244,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       const found = await gql<{ teams: { nodes: { id: string }[] } }>('query($key: String!) { teams(filter: { key: { eq: $key } }, first: 1) { nodes { id } } }', { key: linear!.team.toUpperCase() });
       const id = found.teams.nodes[0]?.id;
       if (!id) throw new Error(`Linear: no team with the key ${linear!.team}`);
-      const have = await gql<{ issueLabels: { nodes: { id: string; name: string; isGroup?: boolean; team: { id: string } | null }[] } }>('query { issueLabels(first: 50, filter: { or: [{ name: { eqIgnoreCase: "Bug" } }, { name: { eqIgnoreCase: "Feature" } }, { name: { eqIgnoreCase: "feedback" } }, { name: { eqIgnoreCase: "auto" } }] }) { nodes { id name isGroup team { id } } } }', {});
+      const have = await gql<{ issueLabels: { nodes: { id: string; name: string; isGroup?: boolean; team: { id: string } | null }[] } }>('query { issueLabels(first: 50, filter: { or: [{ name: { eqIgnoreCase: "Bug" } }, { name: { eqIgnoreCase: "Feature" } }, { name: { eqIgnoreCase: "feedback" } }, { name: { eqIgnoreCase: "auto" } }, { name: { eqIgnoreCase: "art" } }] }) { nodes { id name isGroup team { id } } } }', {});
       const label = async (name: string, color: string): Promise<string> => {
         const fits = have.issueLabels.nodes.filter((l) => !l.isGroup && l.name.toLowerCase() === name.toLowerCase() && (!l.team || l.team.id === id));
         const has = fits.find((l) => l.team) ?? fits[0]; // the team's own before the workspace's
@@ -271,7 +271,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       if (assignee) await lookup(`user ${assignee}`, 'assigneeId', async () => (assignee.toLowerCase() === 'me' ? (await gql<{ viewer: { id: string } }>('query { viewer { id } }', {})).viewer.id : (await gql<{ users: { nodes: { id: string }[] } }>('query($email: String!) { users(filter: { email: { eq: $email } }, first: 1) { nodes { id } } }', { email: assignee })).users.nodes[0]?.id));
       if (state) await lookup(`status "${state}" in the team`, 'stateId', async () => (await gql<{ workflowStates: { nodes: { id: string }[] } }>('query($team: ID!, $name: String!) { workflowStates(filter: { team: { id: { eq: $team } }, name: { eqIgnoreCase: $name } }, first: 1) { nodes { id } } }', { team: id, name: state })).workflowStates.nodes[0]?.id);
       if (project) await lookup(`project "${project}"`, 'projectId', async () => (await gql<{ projects: { nodes: { id: string }[] } }>('query($name: String!) { projects(filter: { name: { eqIgnoreCase: $name } }, first: 1) { nodes { id } } }', { name: project })).projects.nodes[0]?.id);
-      const labels = { bug: await label('Bug', '#cf2233'), idea: await label('Feature', '#f2b320'), feedback: await label('feedback', '#5e6ad2'), auto: await label('auto', '#26b5ce') };
+      const labels = { bug: await label('Bug', '#cf2233'), idea: await label('Feature', '#f2b320'), feedback: await label('feedback', '#5e6ad2'), auto: await label('auto', '#26b5ce'), art: await label('art', '#f2994a') };
       if (unasked) team = null;
       return { id, labels, extra };
     })().catch((e: unknown) => {
@@ -324,7 +324,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
     const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}`;
-    const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
+    const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
     return { ...made.issueCreate.issue, description };
   };
 
