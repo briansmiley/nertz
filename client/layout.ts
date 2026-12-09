@@ -1296,7 +1296,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   own.workRise = [0, 1, 2, 3].map((i) => {
     const x = workX + i * (ow + own.gap);
     const over = opponents.filter((o) => o.box.x < x + ow && x < o.box.x + o.box.w).map((o) => o.box.y + o.box.h);
-    return onCanvas(stage, 'tray') ? 0 : Math.max(0, ownTop - 6 - Math.max(cy + u + rim, ...over));
+    return onCanvas(stage, 'tray') ? 0 : Math.max(0, ownTop - 6 - Math.max(cy + u, ...over));
   });
   // What stands by it is placed first, and the work piles fan down as far as that leaves them room.
   // The clock stands in the first of its places where nothing of the table is (the felt, someone's hand and name, your
