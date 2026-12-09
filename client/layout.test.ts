@@ -790,6 +790,8 @@ describe('table layout', () => {
     expect(plan.movers.filter((m) => m.tray).map((m) => m.id)).toEqual(game.tray.flatMap((pile) => [...pile].reverse().map((c) => c.id)));
     for (const m of plan.movers) expect(plan.piles[m.pile]!.seat).toBe(m.owner);
     for (const [i, a] of plan.piles.entries()) for (const b of plan.piles.slice(i + 1)) expect(overlap(a, b)).toBe(false);
+    // The wash is an even heap, if anything thicker in the middle: every disc round the middle holds at least its share of the cards (no hole there).
+    for (const r of [0.2, 0.5, 0.8]) expect(plan.movers.filter((m) => m.radius < r).length, `within ${r}`).toBeGreaterThanOrEqual(r * r * plan.movers.length);
   });
 
   it('hands every card of the middle from the table to the wash once, where it lies: through the end of a round each is drawn by exactly one of the two, whatever the canvas\'s clock says', () => {

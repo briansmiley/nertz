@@ -318,8 +318,8 @@ export function planFinale(L: Layout, game: GameState): Plan {
   shuffled.forEach((mv, i) => {
     const j = slotOf[i]!;
     mv.angle = j * GOLDEN + (noise(i, 2) - 0.5) * 0.5;
-    // A little over the square root of the share of the area: the heap thickens, if anything, towards the middle.
-    mv.radius = Math.min(1, ((j + 0.5 + (noise(i, 3) - 0.5) * 0.6) / shuffled.length) ** 0.6);
+    // Its share of the area to a little over the half power (the half would be even): the heap thickens, if anything, towards the middle.
+    mv.radius = ((j + 0.5 + (noise(i, 3) - 0.5) * 0.6) / shuffled.length) ** 0.6;
     mv.spin = (noise(i, 4) - 0.5) * 2.4 * Math.PI;
     mv.delay = noise(i, 5);
     mv.tilt = (noise(i, 6) - 0.5) * TILT;
