@@ -830,6 +830,12 @@ describe('table layout', () => {
       expect(taken('open', 'out', outAt)).toBe(0);
       expect(taken('out', 'wash', trayAt)).toBe(13 * n);
       expect(taken('out', 'wash', trayAt - 12)).toBe(13 * n);
+      // A centre pile's cards are drawn in the order they lay, so the canvas has on top the card the table showed there.
+      const { movers } = planFinale(computeLayout(1280, 800, game, 0, 'spread'), game);
+      for (const pile of game.slots) {
+        const ids = (pile?.cards ?? []).map((c) => c.id);
+        expect(movers.map((m) => m.id).filter((id) => ids.includes(id))).toEqual(ids);
+      }
     }
   });
 

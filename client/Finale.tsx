@@ -285,7 +285,7 @@ export function planFinale(L: Layout, game: GameState): Plan {
   const pileOf = new Map(piles.map((p, i) => [p.seat, i]));
 
   const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1 })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i], tray: i }))];
-  const movers = lying.flatMap(({ pile, at, tray }) =>
+  const stacks = lying.map(({ pile, at, tray }) =>
     pile.flatMap((card, j): Mover[] => {
       const to = pileOf.get(card.owner);
       if (!at || to === undefined) return [];
@@ -295,11 +295,15 @@ export function planFinale(L: Layout, game: GameState): Plan {
       return [{ id: card.id, owner: card.owner, x: at.x + o.x, y: at.y + o.y, angle: 0, radius: 0, spin: 0, delay: 0, tray: tray >= 0, pile: to, k: 0, of: 0, tilt: 0, rot0: ((o.rot + ('rot' in at ? (at as { rot: number }).rot : 0)) * Math.PI) / 180 }];
     }),
   );
+  const movers = stacks.flat();
   // Draw order is shuffled so the colours mix in the wash; a card's place in its sorted pile follows the draw order.
+  // A centre pile's cards take the heights the shuffle gives them in the order they lay, so the card the table showed
+  // on top of the pile is still on top as the canvas takes it over (another would show another back there).
   // Not the finished piles that come out of the tray, though: those are set down on the wash as it lies, so when they
   // spread every card of them stays over all that it came out on top of: over the whole wash, and over the cards that
   // were under it in its own pile. (Shuffled in with the rest, each went to a height of its own, some to the bottom.)
-  const order = movers.map((_, i) => noise(i, 1));
+  let drawn = 0;
+  const order = stacks.flatMap((stack) => stack.map(() => noise(drawn++, 1)).sort((a, b) => a - b));
   const shuffled = movers
     .map((mv, i) => ({ mv, i, o: order[i]! }))
     .sort((a, b) => Number(a.mv.tray) - Number(b.mv.tray) || (a.mv.tray ? a.i - b.i : a.o - b.o))
