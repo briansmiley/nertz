@@ -666,6 +666,22 @@ describe('table layout', () => {
     }
   });
 
+  it('turns the centre piles over where they lie: from play to the turn nothing on the table moves, it only turns', () => {
+    const game = played(inPlay(seats(4), lcg(11)));
+    for (const [W, H] of [[1280, 800], [1024, 700], [852, 393], [393, 852]] as const) {
+      const [live, flip] = [computeLayout(W, H, game, 0, 'live'), computeLayout(W, H, game, 0, 'flip')];
+      const at = (L: Layout) => new Map(L.cards.map(({ card, x, y, s, rot }) => [card.id, { x, y, s, rot }]));
+      const turned = at(flip);
+      // Every card drawn in play, hands and middle alike, lies just where it did.
+      for (const [id, was] of at(live)) expect(turned.get(id), `${W}×${H} ${id}`).toEqual(was);
+      // And the rest of each centre pile, drawn from the turn on, lies square under its top card.
+      for (const c of flip.cards.filter((c) => c.pile === 'slot')) {
+        const r = flip.slots[c.at]!;
+        expect({ x: c.x, y: c.y, rot: c.rot }).toEqual({ x: r.x, y: r.y, rot: r.rot });
+      }
+    }
+  });
+
   it('cascades tray piles so that a strip of each shows, face-down, and brings them out for the end of the round', () => {
     const game = played(inPlay(seats(4), lcg(11)));
     const live = computeLayout(1280, 800, game, 0);

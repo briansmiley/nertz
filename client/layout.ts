@@ -262,14 +262,6 @@ export function stackOffset(k: number, j: number, w: number, loose = 1): { x: nu
   return { x: -j * w * 0.012 + wobble(1) * w * 0.035 * loose, y: -j * w * 0.018 + wobble(2) * w * 0.03 * loose, rot: wobble(3) * 4 * Math.sqrt(loose) };
 }
 
-/** A centre pile turned over at the end of a round, as a loose stack (seeded apart from the tray's piles). */
-/**
- * (Sloppier than a pile from the tray: cards from every deck went onto it in a hurry, and with each a little further
- * off the last the backs underneath show at its edges, in their owners' colours.)
- */
-const SLOT_LOOSE = 5;
-export const slotStack = (i: number, j: number, w: number) => stackOffset(100 + i, j, w, SLOT_LOOSE);
-
 /**
  * A finished pile set down on the table out of the tray: a loose stack, and the whole of it a little askew (each pile
  * its own way), as a pile put down in passing is.
@@ -1310,8 +1302,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // The middle's cards. In play only the top two of a pile are drawn: the one underneath stays visible while the next
   // flies in. (Under a finished pile its Ace too: it goes to the tray with the King, and is what shows there.) When the
-  // round ends and the piles turn over, every card is drawn, each a little off the last (`stackOffset`), so each pile
-  // is a stack you can see the size of. Once the wash starts they are drawn on the finale's canvas instead.
+  // round ends and the piles turn over, every card is drawn, square on the pile where it lay: nothing moves while
+  // it turns, only turns. Once the wash starts they are drawn on the finale's canvas instead.
   // The centre piles are drawn here until they are spread out; the tray's until they are, a step later.
   if (!onCanvas(stage, 'slot')) {
     game.slots.forEach((pile, i) => {
@@ -1322,10 +1314,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
         shown.forEach((card, k) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: 5000 + i * 4 + k, face: 'up', pile: 'slot', mine: false, at: i, rot: r.rot }));
         return;
       }
-      pile.cards.forEach((card, j) => {
-        const o = slotStack(i, j, r.w);
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: 5000 + i * 14 + j, face: 'down', pile: 'slot', mine: false, at: i, rot: r.rot + o.rot });
-      });
+      pile.cards.forEach((card, j) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: 5000 + i * 14 + j, face: 'down', pile: 'slot', mine: false, at: i, rot: r.rot }));
     });
   }
   if (!onCanvas(stage, 'tray')) {

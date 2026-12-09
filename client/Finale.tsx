@@ -10,7 +10,7 @@ import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol'
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
 import { backArt, backColour, CARD_H, CARD_W } from './cards/Face';
-import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
 
 /** How long each step of the end-of-round sequence takes (ms). */
@@ -284,13 +284,14 @@ export function planFinale(L: Layout, game: GameState): Plan {
   const { piles } = table;
   const pileOf = new Map(piles.map((p, i) => [p.seat, i]));
 
-  const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1, slot: i })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i], tray: i, slot: -1 }))];
-  const movers = lying.flatMap(({ pile, at, tray, slot }) =>
+  const lying = [...game.slots.map((pile, i) => ({ pile: pile?.cards ?? [], at: L.slots[i], tray: -1 })), ...game.tray.map((pile, i) => ({ pile: turnedOver(pile), at: L.out[i], tray: i }))];
+  const movers = lying.flatMap(({ pile, at, tray }) =>
     pile.flatMap((card, j): Mover[] => {
       const to = pileOf.get(card.owner);
       if (!at || to === undefined) return [];
-      // Every pile starts the wash as the loose stack it was turned over or came out of the tray as (see `stackOffset`).
-      const o = tray < 0 ? slotStack(slot, j, at.w) : trayStack(tray, j, at.w);
+      // Every pile starts the wash as it lay: a centre pile square, where it was turned over; a finished pile as the
+      // loose stack it came out of the tray as (see `stackOffset`).
+      const o = tray < 0 ? { x: 0, y: 0, rot: 0 } : trayStack(tray, j, at.w);
       return [{ id: card.id, owner: card.owner, x: at.x + o.x, y: at.y + o.y, angle: 0, radius: 0, spin: 0, delay: 0, tray: tray >= 0, pile: to, k: 0, of: 0, tilt: 0, rot0: ((o.rot + ('rot' in at ? (at as { rot: number }).rot : 0)) * Math.PI) / 180 }];
     }),
   );
