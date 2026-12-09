@@ -489,6 +489,25 @@
     grid-area: 2 / 1 / 3 / -1;
     text-align: left;
   }
+
+  /* The sheet starts under the bar across the top (the chat and the menu's ☰, 7px down and 36px tall: layout.ts
+     `corners`, KNOB) and the line the chat says under it, "Round 1 over: … got Nertz", two lines long with long names. */
+  .solo.over:has(> .pad.results) {
+    padding-top: 6.5rem;
+  }
+}
+
+/* A phone's width: the round and Next round fill the band, and the tools go to the foot of the sheet, at the right, as
+   on a wide screen. */
+@media (orientation: portrait) and (max-width: 440px) {
+  .pad.results > .tools {
+    grid-area: auto;
+  }
+
+  .pad.results > .tools .pop {
+    top: auto;
+    bottom: calc(100% + 8px);
+  }
 }
 
 /* The round's heading (the fourth: Player, Played, Nertz, Round) stands over its figures, as clear of the rule before the totals as they are, so the arrow beside
