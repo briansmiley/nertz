@@ -374,7 +374,8 @@
     var(--brass);
 }
 
-.showroom .dealt::before {
+.showroom .dealt::before,
+.showroom .dealt::after {
   content: '';
   position: absolute;
   top: calc(-9px - var(--rail-w));
@@ -388,6 +389,17 @@
   background: color-mix(in srgb, #6a4527, #4a2e19 calc((var(--at) + 0.5) / var(--piles) * 120%));
   clip-path: polygon(0 0, 100% 0, 0 100%);
   transform: rotate(45deg);
+}
+
+/* The rail's dark outline goes up one side of the tab and down the other: the same triangle a pixel larger behind it,
+   with no line across its base, where the tab is the rail. */
+.showroom .dealt::before {
+  top: calc(-10px - var(--rail-w));
+  margin-left: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px 0 0 0;
+  background: rgba(0, 0, 0, 0.5);
 }
 
 .calm .showroom .stack .mini {
@@ -706,7 +718,8 @@
   }
 
   /* (With the piles in two rows there is no one pile over the spread for its notch to point up to.) */
-  .showroom .dealt::before {
+  .showroom .dealt::before,
+  .showroom .dealt::after {
     display: none;
   }
 
