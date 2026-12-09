@@ -155,6 +155,9 @@ const MIGRATIONS: string[] = [
    drop table report;
    alter table report_new rename to report;
    create index report_kept on report (created_at) where status = 'kept';`,
+  // Whether a report's sender was signed in as an admin (server/accounts.ts, ADMIN_EMAILS) when they sent it: then its
+  // issue is labelled `auto` too, for the auto-fanout to take on without waiting for "go" (server/feedback.ts).
+  `alter table report add column admin integer not null default 0 check (admin in (0, 1));`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
