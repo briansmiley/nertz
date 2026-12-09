@@ -32,7 +32,6 @@ import {
   scoreRound,
   scoredMost,
   seatedPeople,
-  setUpDeal,
   snipedBy,
   startCountdown,
   viewFor,
@@ -43,6 +42,7 @@ import {
   type Result,
   type Rng,
 } from './engine';
+import { setUpDeal } from './setups';
 import { checkInvariants, allCards, card as c, cards as cs, downs, faceUps, felt, hold, inPlay, FUZZ_MS, legalMoves, MIXES, move, pile, randomIntent, roomOf, seats, seeded, slot, stepDraws, deals, table, toPlay, untilReached, work, type Hand } from './testkit';
 import { CALL_OFF_MS, SET_UPS, STOCK_CARD_MS } from './protocol';
 import type { AnyCard, Card, GameState, Intent, PileRef, PlayerState, PlayerView, Suit } from './types';
