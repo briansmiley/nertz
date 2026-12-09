@@ -1131,9 +1131,10 @@ From there it is passed on wherever the server was told, to both if both are set
   the post links the issue; or there from the start, if it was posted while Linear could not be reached). On Fly: `fly secrets set FEEDBACK_WEBHOOK=...`.
 
 - `LINEAR_API_KEY` and `LINEAR_TEAM`: a Linear personal API key and the key of a team (the letters before an issue's
-  number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `auto` (each
-  label made if the team has none of that name), with the screenshots in its description. `auto` hands it to the
-  [auto-fanout](#auto-fanout), which decides how many it takes on at once, of everyone's and of one sender's. A
+  number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `feedback` (each
+  label made if the team has none of that name), with the screenshots in its description. It is not handed to the
+  [auto-fanout](#auto-fanout) until the owner has read it and said "go" on its Discord post; the fanout decides how
+  many it takes on at once, of everyone's and of one sender's. A
   sender is their account if they were signed in, else the name they gave (in any case), else nobody, all of whom count
   as one; the issue says who, hashed, on a `**Sender:**` line.
   Optional: `LINEAR_PRIORITY`, `LINEAR_ASSIGNEE`, `LINEAR_STATE` and `LINEAR_PROJECT` say how the issue is filed.
@@ -1157,5 +1158,7 @@ browser waits for an answer for five seconds, and as long again as the report ta
 The `auto` label hands an issue to the auto-fanout, which runs outside this repo (`~/projects/auto-fanout` on the
 droplet): every hour it implements the waiting `auto` issues, a reviewed PR to `staging` for each, and opens a thread
 on the report's Discord post (the `**Discord:**` line) to say the PR is ready. It never merges. Add the label to any
-issue to hand it over; take it off to keep one back. It reads the issue's last lines, `**Report:**`, `**Sender:**` and
+issue to hand it over; take it off to keep one back. A report from the game is not given `auto` when it is filed:
+replying "go" to its Discord post (a reply, or in a thread on it) gives it `auto`, so nothing an outsider wrote is run
+before the owner has read it. It reads the issue's last lines, `**Report:**`, `**Sender:**` and
 `**Discord:**`, as the server's own, and everything else in a `[FEEDBACK]` issue as the player's report.
