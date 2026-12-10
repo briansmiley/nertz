@@ -187,6 +187,14 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
   const was = useRef<{ height: number; opacity: number } | null>(null);
   /** As a pile is put back, the board left empty while it folds down to its first row's height (`row`) and fades away; `at`: that pile's place in the row. */
   const [fold, setFold] = useState<{ at: number; row: number } | null>(null);
+  /** Which pile the board's tab last pointed up to: a new board's tab slides over from there (gallery.css `--from`). */
+  const tabWas = useRef<number | null>(null);
+  const tabAt = shown ? groups.indexOf(shown) : (fold?.at ?? null);
+  const tabFrom = tabWas.current ?? tabAt;
+  const tabSlide = Math.round(0.18 * Math.abs((tabAt ?? 0) - (tabFrom ?? 0)) ** 0.6 * 1000) / 1000;
+  useEffect(() => {
+    if (tabAt !== null) tabWas.current = tabAt;
+  }, [tabAt]);
   const shelf = useRef<HTMLDivElement>(null);
   /** While the cards dealt out are being gathered back into their pile (a press meanwhile does nothing). */
   const gathering = useRef(false);
@@ -359,9 +367,9 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
           );
         })}
       </div>
-      {!shown && fold && <div key="fold" ref={dealt} className="dealt" style={{ '--at': fold.at, '--piles': groups.length } as CSSProperties} />}
+      {!shown && fold && <div key="fold" ref={dealt} className="dealt" style={{ '--at': fold.at, '--from': tabFrom, '--slide': `${tabSlide}s`, '--piles': groups.length } as CSSProperties} />}
       {shown && (
-        <div key={shown.name} ref={dealt} className="dealt" style={{ '--at': groups.indexOf(shown), '--piles': groups.length } as CSSProperties}>
+        <div key={shown.name} ref={dealt} className="dealt" style={{ '--at': groups.indexOf(shown), '--from': tabFrom, '--slide': `${tabSlide}s`, '--piles': groups.length } as CSSProperties}>
           {/* First in every spread: any one of this kind, drawn by lot for a table, when its first round is dealt. */}
           <button type="button" className={`lay lot${random === shown.name ? ' on' : ''}`} style={{ '--lie': '-2deg' } as CSSProperties} aria-pressed={random === shown.name} data-tip={`One of ${shown.name}, drawn by lot when a table's first round is dealt, and kept for that table`} onClick={() => onRandom(random === shown.name ? null : shown.name)}>
             <span className="mini">
