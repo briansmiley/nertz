@@ -127,6 +127,7 @@ function wake(): void {
     const audio = ctx;
     for (const [path, url] of Object.entries(FILES)) {
       const name = path.slice(path.lastIndexOf('/') + 1, -4);
+      if (samples.has(name)) continue; // (decoded for a context closed since: it plays in this one as well)
       fetch(url)
         .then((r) => r.arrayBuffer())
         .then((bytes) => audio.decodeAudioData(bytes))
