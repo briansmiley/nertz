@@ -124,7 +124,7 @@ describe('feedback', () => {
       if (String(url).startsWith(HOOK)) return posted();
       if (String(url) !== 'https://api.linear.app/graphql') return new Response(null, { status: 200 }); // the upload
       const q = (body as { query: string }).query;
-      const data = q.includes('viewer') ? { viewer: { id: 'me1' } } : q.includes('workflowStates') ? { workflowStates: { nodes: [{ id: 'todo1' }] } } : q.includes('projects(') ? { projects: { nodes: [] } } : q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'bug', team: null }, { id: 'other', name: 'Feature', team: { id: 'team2' } }] } } : q.includes('issueLabelCreate') ? { issueLabelCreate: { issueLabel: { id: ({ feedback: 'feedback1', auto: 'auto1' } as Record<string, string>)[(body as { variables: { input?: { name?: string } } }).variables.input?.name ?? ''] ?? 'feat1' } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.png', headers: [{ key: 'x-h', value: '1' }] } } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
+      const data = q.includes('viewer') ? { viewer: { id: 'me1' } } : q.includes('workflowStates') ? { workflowStates: { nodes: [{ id: 'todo1' }] } } : q.includes('projects(') ? { projects: { nodes: [] } } : q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'bug', team: null }, { id: 'other', name: 'Feature', team: { id: 'team2' } }] } } : q.includes('issueLabelCreate') ? { issueLabelCreate: { issueLabel: { id: ({ feedback: 'feedback1', auto: 'auto1', art: 'art1' } as Record<string, string>)[(body as { variables: { input?: { name?: string } } }).variables.input?.name ?? ''] ?? 'feat1' } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.png', headers: [{ key: 'x-h', value: '1' }] } } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     const real = fetch;
@@ -135,7 +135,7 @@ describe('feedback', () => {
     expect((await send({ kind: 'idea', text: 'a ready button\nwould be nice', name: 'Sam', images: [JPEG, JPEG2] })).status).toBe(200);
     await settled(1);
     const made = calls.filter((c) => (c.body as { query?: string })?.query?.includes('issueLabelCreate')).map((c) => (c.body as { variables: { input: { name: string } } }).variables.input.name);
-    expect(made).toEqual(['Feature', 'feedback', 'auto']);
+    expect(made).toEqual(['Feature', 'feedback', 'auto', 'art']);
     const issue = calls.find((c) => (c.body as { query?: string })?.query?.includes('issueCreate'))!.body as { variables: { input: { title: string; description: string; labelIds: string[]; teamId: string } } };
     expect(issue.variables.input).toMatchObject({ teamId: 'team1', title: '[FEEDBACK] a ready button', labelIds: ['bug1', 'feedback1'] });
     // Priority, assignee and status as the server was told; a project nobody has is left out, and the issue is filed all the same.
@@ -167,7 +167,7 @@ describe('feedback', () => {
       const { query: q, variables } = JSON.parse(String(init!.body)) as { query: string; variables: { input: Record<string, unknown> } };
       if (q.includes('projects(') && asked++ === 0) throw new Error('no answer');
       if (q.includes('issueCreate')) inputs.push(variables.input);
-      const data = q.includes('projects(') ? { projects: { nodes: [{ id: 'proj1' }] } } : q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('projects(') ? { projects: { nodes: [{ id: 'proj1' }] } } : q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }, { id: 'art1', name: 'art', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     const real = fetch;
@@ -187,7 +187,7 @@ describe('feedback', () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const fake = (async (_url: unknown, init?: RequestInit) => {
       const q = (JSON.parse(String(init!.body)) as { query: string }).query;
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }, { id: 'art1', name: 'art', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     server = await startServer({ port: 0, data: join(dir, 'nertz.db'), accounts: ACCOUNTS, feedback: { linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
@@ -214,7 +214,7 @@ describe('feedback', () => {
       if (!up) throw new Error('Linear is down');
       const { query: q, variables } = JSON.parse(String(init!.body)) as { query: string; variables: { input: { description: string; labelIds: string[] } } };
       if (q.includes('issueCreate')) filed.push(variables.input);
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }, { id: 'art1', name: 'art', team: null }] } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     const start = async () => {
@@ -232,26 +232,36 @@ describe('feedback', () => {
       expect((await bob.ask('/feedback', { text: 'from bob' })).status).toBe(200);
       // Signed out, with an admin's name and anything else it likes: not an admin.
       expect((await new Browser(server!.port).ask('/feedback', { text: 'from nobody', name: ADA.name, admin: true })).status).toBe(200);
-      await settled(3);
+      // `#art` in an admin's report adds `art`; in anyone else's, nothing.
+      expect((await ada.ask('/feedback', { text: 'ada draws #art please' })).status).toBe(200);
+      expect((await bob.ask('/feedback', { text: 'bob draws #art please' })).status).toBe(200);
+      expect((await new Browser(server!.port).ask('/feedback', { text: 'nobody draws #art please', admin: true })).status).toBe(200);
+      await settled(6);
       expect(labels('from ada')).toEqual(['bug1', 'feedback1', 'auto1']);
       expect(labels('from bob')).toEqual(['bug1', 'feedback1']);
       expect(labels('from nobody')).toEqual(['bug1', 'feedback1']);
+      expect(labels('ada draws #art please')).toEqual(['bug1', 'feedback1', 'auto1', 'art1']);
+      expect(labels('bob draws #art please')).toEqual(['bug1', 'feedback1']);
+      expect(labels('nobody draws #art please')).toEqual(['bug1', 'feedback1']);
       expect(kept().map((r) => [r.text, r.admin])).toEqual([
         ['from ada', 1],
         ['from bob', 0],
         ['from nobody', 0],
+        ['ada draws #art please', 1],
+        ['bob draws #art please', 0],
+        ['nobody draws #art please', 0],
       ]);
 
       // Linear down: kept, an admin's, and filed as one once the server starts anew and Linear is back.
       up = false;
       expect((await ada.ask('/feedback', { text: 'ada again' })).status).toBe(200);
-      await settled(4);
-      expect(kept()[3]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
+      await settled(7);
+      expect(kept()[6]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
       up = true;
       await start();
-      await settled(5);
+      await settled(8);
       expect(labels('ada again')).toEqual(['bug1', 'feedback1', 'auto1']);
-      expect(kept()[3]).toMatchObject({ status: 'passed on' });
+      expect(kept()[6]).toMatchObject({ status: 'passed on' });
     } finally {
       said.mockRestore();
     }
@@ -267,7 +277,7 @@ describe('feedback', () => {
       const body = JSON.parse(String(init!.body)) as { query: string; variables: { id?: string; input: { description: string } } };
       calls.push({ url: u, query: body.query, variables: body.variables });
       const q = body.query;
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: { id: 'team1' } }, { id: 'auto1', name: 'auto', team: null }] } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: { id: 'team1' } }, { id: 'auto1', name: 'auto', team: null }, { id: 'art1', name: 'art', team: null }] } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -456,7 +466,7 @@ describe('feedback', () => {
       if (u.startsWith(HOOK)) return posted();
       if ((body as { query: string }).query.includes('issueUpdate')) return Response.json({ data: { issueUpdate: { success: true } } });
       const q = (body as { query: string }).query;
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : { issueCreate: { issue: { id: 'issue8', identifier: 'NRZ-8', url: 'https://linear.invalid/NRZ-8' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }, { id: 'art1', name: 'art', team: null }] } } : { issueCreate: { issue: { id: 'issue8', identifier: 'NRZ-8', url: 'https://linear.invalid/NRZ-8' } } };
       return new Response(JSON.stringify({ data }), { status: 200 });
     }) as typeof fetch;
     const real = fetch;
@@ -596,7 +606,7 @@ describe('feedback', () => {
       calls.push({ url: u, query: q, variables });
       if (q.includes('issueUpdate') && !up.noting) return Response.json({ errors: [{ message: 'not now' }] });
       if (q.includes('issueCreate') || q.includes('issueUpdate')) description = variables.input!.description!;
-      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }] } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.jpg', headers: [] } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('{ issue(id') ? { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9', description: up.cleared ? null : description } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
+      const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feat1', name: 'Feature', team: null }, { id: 'feedback1', name: 'feedback', team: null }, { id: 'auto1', name: 'auto', team: null }, { id: 'art1', name: 'art', team: null }] } } : q.includes('fileUpload') ? { fileUpload: { uploadFile: { uploadUrl: 'https://upload.invalid/x', assetUrl: 'https://asset.invalid/x.jpg', headers: [] } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : q.includes('{ issue(id') ? { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9', description: up.cleared ? null : description } } : { issueCreate: { issue: { id: 'issue9', identifier: 'NRZ-9', url: 'https://linear.invalid/NRZ-9' } } };
       return Response.json({ data });
     }) as typeof globalThis.fetch;
     const asked = (what: string) => calls.filter((c) => c.query?.includes(what));
