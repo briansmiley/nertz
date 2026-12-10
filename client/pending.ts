@@ -65,37 +65,42 @@ export class Pending {
   }
 }
 
-/** An audio clock that has gained this much on the page's (ms) is not to be given a shot. (Less may be only how coarsely it is read: it goes on a buffer at a time, and a phone's buffer can be a tenth of a second.) */
+/** An audio clock that has gained this much on the page's (ms) is not to be given a shot. (Less may be only how coarsely it is read: it goes on a buffer at a time, and a phone's buffer can be a tenth of a second; or the speakers' buffer being filled as the audio starts.) */
 export const GAINED_MS = 200;
-/** How long after the audio starts its clock is left alone (ms): it runs ahead as the speakers' buffer is first filled. */
-const SETTLE_MS = 1000;
 /** How much two clocks that keep the same time may still part by, each ms: no two crystals agree. */
-const DRIFT = 0.001;
+const DRIFT = 0.0005;
 
 /**
  * How far an audio clock has got ahead of the page's. While the audio runs its clock keeps the page's time, and while
  * the browser has it stopped it stands still: so against the page's clock it can only fall back. One that has gained on
- * it has counted off sound the speakers have not played yet: a phone that could not get the sound out in time (the page
- * busy laying out a pile of cards) plays that stretch silent and keeps what it was given for after, and from then on
+ * it has counted off sound the speakers have not played yet: an iPhone that could not render the sound in time (the page
+ * busy laying out a pile of cards) plays that stretch silent and what was rendered for it after, and from then on
  * everything on that clock is heard late by as much, for as long as the audio context lives.
  */
 export class Lead {
   /** The least the audio clock has been ahead of the page's (ms), let up by `DRIFT`. */
-  private least = Infinity;
+  private least = 0;
   /** When it was last looked at (ms on the page's clock). */
-  private seen: number;
+  private seen = 0;
+  /** What it had gained when last looked at (ms). */
+  private gained = 0;
 
-  /** `since`: when the audio started (ms on the page's clock). */
-  constructor(private readonly since: number) {
-    this.seen = since;
+  /** The clocks (ms both) as the audio, not yet going, is made. */
+  constructor(page: number, audio: number) {
+    this.stopped(page, audio);
   }
 
-  /** With the page's clock at `page` and the audio's at `audio` (ms both): how much the audio clock has gained since it was least ahead (ms). */
+  /** The audio is stopped, the clocks at `page` and `audio` (ms both): standing still it gains nothing, and loses nothing of what it had gained. */
+  stopped(page: number, audio: number): void {
+    this.least = audio - page - this.gained;
+    this.seen = page;
+  }
+
+  /** The audio is going, the clocks at `page` and `audio` (ms both): how much the audio clock has gained (ms). */
   at(page: number, audio: number): number {
-    if (page - this.since < SETTLE_MS) return 0;
     const ahead = audio - page;
     this.least = Math.min(ahead, this.least + (page - this.seen) * DRIFT);
     this.seen = page;
-    return ahead - this.least;
+    return (this.gained = ahead - this.least);
   }
 }

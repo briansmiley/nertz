@@ -13,7 +13,7 @@
 // while the page is out of sight, and whatever was on its way to the speakers
 // when it went is cut off, so coming back to the table brings no sound of what
 // happened while you were away. An audio clock that has got ahead of the page's
-// would play everything late: its context is closed and another made (`ahead`).
+// would play everything late: its context is closed and another made (`retime`).
 import { useEffect, useRef } from 'react';
 import type { RoomView } from '../shared/types';
 import type { Sorting } from './Finale';
@@ -41,8 +41,12 @@ let limiter: DynamicsCompressorNode | null = null;
 /** Where a one-shot goes, by whose it is. */
 let buses: Record<Who, GainNode> | null = null;
 let cap = new Voices(MAX_VOICES);
-/** The audio clock against the page's, since the audio last started. */
-let lead = new Lead(0);
+/** The audio clock against the page's, since its context was made. */
+let lead = new Lead(0, 0);
+/** When an audio context was last closed for its clock having got ahead (ms on the page's clock). */
+let renewed = -Infinity;
+/** No sooner than this (ms) is the next one: a new context whose clock is ahead again at once is not to be cured by another. */
+const RENEW_MS = 10_000;
 const pending = new Pending();
 const samples = new Map<string, Sample>();
 
@@ -84,21 +88,25 @@ function rewire(): void {
 }
 
 /**
- * Whether the audio clock has got ahead of the page's (pending.ts `Lead`): whatever it was given would be heard that
- * much late. If so its context is closed, with all that is on its way through it, and the next `wake` makes another,
- * whose clock is in step again.
+ * Looks at the audio clock against the page's (pending.ts `Lead`). If it has got ahead, whatever it was given would be
+ * heard that much late: its context is closed, with all that is on its way through it, and another made, whose clock
+ * is in step again.
  */
-function ahead(): boolean {
-  if (!ctx || ctx.state !== 'running' || lead.at(performance.now(), ctx.currentTime * 1000) < GAINED_MS) return false;
+function retime(): void {
+  if (!ctx) return;
+  const [now, audio] = [performance.now(), ctx.currentTime * 1000];
+  if (ctx.state !== 'running') return lead.stopped(now, audio);
+  if (lead.at(now, audio) < GAINED_MS || now - renewed < RENEW_MS) return;
+  renewed = now;
   void ctx.close().catch(() => {});
   ctx = limiter = buses = null;
   cap = new Voices(MAX_VOICES);
-  return true;
+  wake();
 }
 
 /** First user gesture: make the audio context and fetch the samples. Later gestures: wake it if the browser put it to sleep, and make another if its clock has got ahead. */
 function wake(): void {
-  ahead();
+  retime();
   if (!ctx) {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
@@ -115,11 +123,8 @@ function wake(): void {
     limiter.release.value = 0.12;
     limiter.connect(ctx.destination);
     rewire();
+    lead = new Lead(performance.now(), 0);
     const audio = ctx;
-    lead = new Lead(performance.now());
-    audio.addEventListener('statechange', () => {
-      if (audio === ctx && audio.state === 'running') lead = new Lead(performance.now()); // (started, or started again)
-    });
     for (const [path, url] of Object.entries(FILES)) {
       const name = path.slice(path.lastIndexOf('/') + 1, -4);
       fetch(url)
@@ -158,7 +163,10 @@ if (typeof window !== 'undefined') {
     if (ctx && buses) for (const who of ['me', 'other'] as const) buses[who].gain.setTargetAtTime(level(who), ctx.currentTime, 0.015);
   });
   document.addEventListener('visibilitychange', () => {
-    if (inSight()) return pump(); // (a shot still to come is heard in step with its cards; one whose moment went by while away is not)
+    if (inSight()) {
+      retime(); // (the clocks, before the audio, stopped while away, is going again)
+      return pump(); // (a shot still to come is heard in step with its cards; one whose moment went by while away is not)
+    }
     rewire();
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   });
@@ -173,7 +181,7 @@ interface Shot {
 
 /** Whether a one-shot `length` seconds long, starting `delay` seconds from now, may sound: when on the audio clock, at what gain (before its channel's), and its place under the cap. Null = stay silent. */
 function admit(o: Shot, delay: number, length: number): { t: number; g: number; voice: Voice } | null {
-  if (ahead()) wake(); // (this shot would be late: it is not heard)
+  retime(); // (on a clock that had got ahead this shot would be late: it is not heard)
   if (!ctx || !buses || ctx.state !== 'running' || !inSight()) return null;
   const g = o.gain ?? 1;
   if (g * level(o.who ?? 'me') < 0.002) return null;
