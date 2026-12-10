@@ -12,12 +12,13 @@
 // just before its moment (pending.ts) and is never heard late. Nothing sounds
 // while the page is out of sight, and whatever was on its way to the speakers
 // when it went is cut off, so coming back to the table brings no sound of what
-// happened while you were away.
+// happened while you were away. An audio clock that has got ahead of the page's
+// would play everything late: its context is closed and another made (`ahead`).
 import { useEffect, useRef } from 'react';
 import type { RoomView } from '../shared/types';
 import type { Sorting } from './Finale';
 import { dealTimes, type Stage } from './layout';
-import { Pending, type Start, type Stop } from './pending';
+import { GAINED_MS, Lead, Pending, type Start, type Stop } from './pending';
 import { getPrefs, loudness, watchPrefs } from './prefs';
 import { graceTicking, soundCues, trayCue, type Cue, type Frame, type Who } from './soundEvents';
 import { Voices, type Voice } from './voices';
@@ -39,7 +40,9 @@ let ctx: AudioContext | null = null;
 let limiter: DynamicsCompressorNode | null = null;
 /** Where a one-shot goes, by whose it is. */
 let buses: Record<Who, GainNode> | null = null;
-const cap = new Voices(MAX_VOICES);
+let cap = new Voices(MAX_VOICES);
+/** The audio clock against the page's, since the audio last started. */
+let lead = new Lead(0);
 const pending = new Pending();
 const samples = new Map<string, Sample>();
 
@@ -80,8 +83,22 @@ function rewire(): void {
   buses = { me: bus('me'), other: bus('other') };
 }
 
-/** First user gesture: make the audio context and fetch the samples. Later gestures: wake it if the browser put it to sleep. */
+/**
+ * Whether the audio clock has got ahead of the page's (pending.ts `Lead`): whatever it was given would be heard that
+ * much late. If so its context is closed, with all that is on its way through it, and the next `wake` makes another,
+ * whose clock is in step again.
+ */
+function ahead(): boolean {
+  if (!ctx || ctx.state !== 'running' || lead.at(performance.now(), ctx.currentTime * 1000) < GAINED_MS) return false;
+  void ctx.close().catch(() => {});
+  ctx = limiter = buses = null;
+  cap = new Voices(MAX_VOICES);
+  return true;
+}
+
+/** First user gesture: make the audio context and fetch the samples. Later gestures: wake it if the browser put it to sleep, and make another if its clock has got ahead. */
 function wake(): void {
+  ahead();
   if (!ctx) {
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
@@ -99,6 +116,10 @@ function wake(): void {
     limiter.connect(ctx.destination);
     rewire();
     const audio = ctx;
+    lead = new Lead(performance.now());
+    audio.addEventListener('statechange', () => {
+      if (audio === ctx && audio.state === 'running') lead = new Lead(performance.now()); // (started, or started again)
+    });
     for (const [path, url] of Object.entries(FILES)) {
       const name = path.slice(path.lastIndexOf('/') + 1, -4);
       fetch(url)
@@ -152,6 +173,7 @@ interface Shot {
 
 /** Whether a one-shot `length` seconds long, starting `delay` seconds from now, may sound: when on the audio clock, at what gain (before its channel's), and its place under the cap. Null = stay silent. */
 function admit(o: Shot, delay: number, length: number): { t: number; g: number; voice: Voice } | null {
+  if (ahead()) wake(); // (this shot would be late: it is not heard)
   if (!ctx || !buses || ctx.state !== 'running' || !inSight()) return null;
   const g = o.gain ?? 1;
   if (g * level(o.who ?? 'me') < 0.002) return null;
@@ -219,6 +241,7 @@ function startHit(name: string, o: HitShot, delay: number): Stop {
   src.start(t, s.at);
   const audio = ctx;
   return () => {
+    if (audio !== ctx) return; // (cut off already, with its context)
     const now = audio.currentTime;
     env.gain.cancelScheduledValues(now);
     env.gain.setTargetAtTime(0, now, 0.02);

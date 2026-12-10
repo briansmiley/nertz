@@ -1,7 +1,7 @@
 // Shots wait on the page's clock and are handed to the audio clock just before their moment: none is ever heard late,
 // however long the page was away (a phone, in another app) while the audio clock stood still.
 import { describe, expect, it } from 'vitest';
-import { AHEAD_MS, LATE_MS, Pending, type Stop } from './pending';
+import { AHEAD_MS, GAINED_MS, LATE_MS, Lead, Pending, type Stop } from './pending';
 
 /** Records each shot handed over: its moment (ms on the page's clock) and when it was handed over. */
 function audio() {
@@ -73,5 +73,54 @@ describe('Pending', () => {
     expect(cut).toBe(1);
     waiting(); // (and stopping one that is gone does nothing)
     expect(cut).toBe(1);
+  });
+});
+
+// An audio clock that has got ahead of the page's plays whatever it is given late by as much (sound.ts makes another).
+describe('Lead', () => {
+  /** The clocks every 50 ms from `from` to `to` (ms on the page's clock), the audio's as `audio` has it: what it had gained by the end, and the most on the way. */
+  function watch(lead: Lead, from: number, to: number, audio: (page: number) => number) {
+    let [last, most] = [0, 0];
+    for (let t = from; t <= to; t += 50) most = Math.max(most, (last = lead.at(t, audio(t))));
+    return { last, most };
+  }
+
+  it('an audio clock that keeps the page\'s time has gained nothing, wherever the two started from', () => {
+    expect(watch(new Lead(5000), 5000, 60_000, (t) => t - 4321).most).toBe(0);
+  });
+
+  it('one read a buffer at a time has gained less than is minded', () => {
+    expect(watch(new Lead(0), 0, 60_000, (t) => Math.floor(t / 93) * 93).most).toBeLessThan(GAINED_MS);
+  });
+
+  it('one that stood still while the page was away has gained nothing, then or after', () => {
+    const lead = new Lead(0);
+    const audio = (t: number) => (t < 10_000 ? t : t < 40_000 ? 10_000 : t - 30_000);
+    expect(watch(lead, 0, 60_000, audio).most).toBe(0);
+  });
+
+  it('one that counted off a second the speakers never played has gained that second, and keeps it', () => {
+    const lead = new Lead(0);
+    const audio = (t: number) => (t < 10_000 ? t : t + 1000);
+    expect(watch(lead, 0, 9950, audio).most).toBe(0);
+    expect(lead.at(10_000, audio(10_000))).toBeCloseTo(1000, 0);
+    expect(watch(lead, 10_050, 20_000, audio).last).toBeGreaterThan(GAINED_MS);
+  });
+
+  it('what it gains a little at a time, each time the page is busy, adds up', () => {
+    const lead = new Lead(0);
+    const audio = (t: number) => t + 90 * Math.floor(t / 2000); // (90 ms more every two seconds)
+    expect(watch(lead, 0, 3950, audio).most).toBeLessThan(GAINED_MS);
+    expect(watch(lead, 4000, 8000, audio).last).toBeGreaterThanOrEqual(GAINED_MS);
+  });
+
+  it('is not minded while the audio is starting, as its clock runs ahead to fill the speakers\' buffer', () => {
+    const lead = new Lead(1000);
+    const audio = (t: number) => (t < 1100 ? 0 : t - 1100 + 300); // (300 ms counted off at once, 100 ms in)
+    expect(watch(lead, 1000, 30_000, audio).most).toBe(0);
+  });
+
+  it('two clocks whose crystals differ have not gained on one another, however long they run', () => {
+    expect(watch(new Lead(0), 0, 3_600_000, (t) => t * 1.0002).most).toBeLessThan(1);
   });
 });
