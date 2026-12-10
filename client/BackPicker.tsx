@@ -57,9 +57,9 @@ export function BackPicker({ title, whose, colour, bare, back, random, onPick, o
           {panel === 'backs' ? (
             <>
               {onBare && (
-                <button type="button" className={`edge${bare ? ' on' : ''}`} aria-pressed={bare} data-tip="Backs without the white edge: the pattern runs to the edge of the card" onClick={() => onBare(!bare)}>
+                <button type="button" className={`edge${bare ? '' : ' on'}`} aria-pressed={!bare} data-tip="Backs with a white edge round the pattern" onClick={() => onBare(!bare)}>
                   <span className="lever" />
-                  Borderless
+                  Bordered
                 </button>
               )}
               <Inks ink={ink} onInk={setInk} />
