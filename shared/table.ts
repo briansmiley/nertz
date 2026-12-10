@@ -16,7 +16,7 @@
 //  - two piles CLASH if their cards, with a small gap between, would overlap;
 //  - a pile is ON THE TABLE if its whole card lies on the felt.
 // A pile lies wherever its Ace was put down, as long as it keeps to those rules.
-import { round3 } from './numbers';
+import { clamp, round3 } from './numbers';
 
 export interface Pt {
   x: number;
@@ -132,20 +132,27 @@ export function openPlace(placed: readonly Pt[], n: number): Pt | null {
 }
 
 /**
+ * The nearest point to `p` of the edge of a rectangle round the middle of the table, `hw` and `hh` its half width and
+ * height, with corners `r` round: `p` brought in to its straight sides, then out by the corner's radius. (`p` itself if
+ * it lies within the straight sides.)
+ */
+export function roundedEdge(p: Pt, hw: number, hh: number, r: number): Pt {
+  const c = { x: clamp(p.x, r - hw, hw - r), y: clamp(p.y, r - hh, hh - r) };
+  const d = { x: p.x - c.x, y: p.y - c.y };
+  const len = Math.hypot(d.x, d.y);
+  return len === 0 ? c : { x: c.x + (d.x / len) * r, y: c.y + (d.y / len) * r };
+}
+
+/**
  * The nearest place to `p` where a pile lies on the table (`onTable`), or null if `p` is one already. Where a card's
- * middle may be is the felt drawn in by half a card each way: a rounded rectangle with the felt's corners, so the
- * nearest point of it is `p` brought in to its straight sides and then out by the corner's radius. (A thousandth in
- * from the edge, so that rounding to thousandths keeps it on.)
+ * middle may be is the felt drawn in by half a card each way, with the felt's corners (`roundedEdge`). (A thousandth
+ * in from that edge, so that rounding to thousandths keeps it on.)
  */
 export function ontoTable(p: Pt, n: number): Pt | null {
   if (onTable(p, n)) return null;
   const { w, h } = cardSize(n);
-  const [ix, iy] = [feltHw(n) - TABLE.corner - w / 2, 1 - TABLE.corner - h / 2];
-  const c = { x: Math.max(-ix, Math.min(ix, p.x)), y: Math.max(-iy, Math.min(iy, p.y)) };
-  const d = { x: p.x - c.x, y: p.y - c.y };
-  const len = Math.hypot(d.x, d.y);
-  const r = TABLE.corner - 0.002;
-  return len === 0 ? null : { x: round3(c.x + (d.x / len) * r), y: round3(c.y + (d.y / len) * r) };
+  const q = roundedEdge(p, feltHw(n) - w / 2 - 0.002, 1 - h / 2 - 0.002, TABLE.corner - 0.002);
+  return { x: round3(q.x), y: round3(q.y) };
 }
 
 /** Points of a disc of radius 1 on a fine grid, its middle first and then outwards: where `roomNear` looks. */

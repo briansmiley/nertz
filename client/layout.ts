@@ -4,7 +4,7 @@
 // just the same element animating to new coordinates.
 import { OPP } from '../shared/flight';
 import { canDrop, completedBy, DEAL_MS, hasOpened, isHidden, WORK_PILES } from '../shared/engine';
-import { cardSize, feltHw, offFelt, pileGap, TABLE, type Pt } from '../shared/table';
+import { cardSize, feltHw, offFelt, pileGap, roundedEdge, TABLE, type Pt } from '../shared/table';
 import type { AnyCard, GameState, PlayerState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { clamp } from '../shared/numbers';
@@ -1399,11 +1399,7 @@ const LIFT = 1.2;
 /** The way from `p` (on screen, off the felt) to the nearest point of the felt's edge. */
 function nearestEdge(felt: Felt, n: number, p: Pt): Pt {
   const t = toTable(felt, p.x, p.y);
-  const [ix, iy] = [feltHw(n) - TABLE.corner, 1 - TABLE.corner];
-  const c = { x: clamp(t.x, -ix, ix), y: clamp(t.y, -iy, iy) };
-  const d = { x: t.x - c.x, y: t.y - c.y };
-  const len = Math.hypot(d.x, d.y) || 1;
-  const q = { x: c.x + (d.x / len) * TABLE.corner, y: c.y + (d.y / len) * TABLE.corner };
+  const q = roundedEdge(t, feltHw(n), 1, TABLE.corner);
   return { x: (q.x - t.x) * felt.u, y: (q.y - t.y) * felt.u };
 }
 
