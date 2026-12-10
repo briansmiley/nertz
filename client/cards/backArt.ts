@@ -175,6 +175,36 @@ function rosette(small: boolean): string {
 }
 
 /**
+ * Engraved as a watch dial is: spirals wound out from the middle, as many one way as the other, which cross into a
+ * field of small diamonds that grow from the middle outwards, round a few rings at the very middle. Each spiral is a
+ * band that widens as it goes out, so the diamonds are the same shape near the middle as at the edge. One spiral is
+ * drawn and the rest are it turned, and the other way's are all of them mirrored, so the picture stays small.
+ */
+function engraved(small: boolean): string {
+  const [spirals, wide, rings] = small ? [16, 0.2, [2.5]] : [48, 0.15, [1.2, 2.6, 4]]; // each way; how much of the way to the next a band is
+  const [cx, cy] = [W / 2, H / 2];
+  const k = 1 / Math.tan((52 * Math.PI) / 180); // the spiral crosses each line out from the middle at 52°
+  const r0 = small ? 4 : 5.2;
+  const end = Math.log((Math.hypot(F.w, F.h) / 2 + 2) / r0) / k; // how far round it turns before it is off the field
+  const steps = Math.ceil(end / 0.06);
+  const at = (i: number, turn: number): [number, number] => {
+    const t = (i / steps) * end;
+    const r = r0 * Math.exp(k * t);
+    return [cx + r * Math.cos(t + turn), cy + r * Math.sin(t + turn)];
+  };
+  const out = Array.from({ length: steps + 1 }, (_, i) => at(i, 0));
+  const back = Array.from({ length: steps + 1 }, (_, i) => at(steps - i, (wide * 2 * Math.PI) / spirals));
+  let turned = '';
+  for (let i = 1; i < spirals; i++) turned += `<use href="#s" transform="rotate(${n((360 * i) / spirals)} ${cx} ${cy})"/>`;
+  const middle = rings.map((r) => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`).join('');
+  return frame(
+    clipped(`<g id="a"><path id="s" d="${poly([...out, ...back])}" fill="#fff" stroke="none"/>${turned}</g><use href="#a" transform="matrix(-1 0 0 1 ${W} 0)"/>${middle}`),
+    small ? 1.2 : 0.5,
+    small,
+  );
+}
+
+/**
  * A Voronoi pattern: points scattered over the field (one to each square of a grid, anywhere in it, by a fixed roll
  * of the dice), and round each the patch of the field that is nearer to it than to any other: drawn a little short
  * of its edges, like paving.
@@ -1878,6 +1908,7 @@ export const BACK_ART: Record<Exclude<Back, 'plain'>, BackArt> = {
   loops: pattern(loops),
   rings: pattern(rings),
   guilloche: figure(rosette),
+  engraved: pattern(engraved),
   voronoi: pattern(voronoi),
   tree: figure(tree),
   dragon: figure(dragon),
