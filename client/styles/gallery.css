@@ -374,18 +374,44 @@
     var(--brass);
 }
 
-.showroom .dealt::before {
+/* Which pile the tab points up to, a number, so that it can move: a new board's tab slides over from the pile the last
+   one pointed to (`--from`, BackShelf.tsx), along the rail, in `--slide`. */
+@property --at {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@keyframes tab-over {
+  from {
+    --at: var(--from);
+  }
+}
+
+/* The tab: the rail's own walnut, laid over the whole board (and the tab's height above it) and cut down to the tab, so
+   that where it meets the rail it is the rail's colour there, however wide or tall the board. Its foot runs 1px into
+   the rail, so there is no seam where they meet. */
+.showroom .dealt::before,
+.showroom .dealt::after {
+  --x: calc(var(--rail-w) + (var(--at) + 0.5) * (100% - 2 * var(--rail-w)) / var(--piles));
   content: '';
   position: absolute;
-  top: calc(-9px - var(--rail-w));
-  left: calc((var(--at) + 0.5) * (100% / var(--piles)));
-  width: 18px;
-  height: 18px;
-  margin-left: -9px;
-  border-radius: 3px 0 0 0;
-  background: #67432a;
-  clip-path: polygon(0 0, 100% 0, 0 100%);
-  transform: rotate(45deg);
+  inset: calc(-15px - var(--rail-w)) calc(-1 * var(--rail-w)) calc(-1 * var(--rail-w));
+  background: var(--walnut);
+  clip-path: polygon(calc(var(--x) - 14px) 16px, calc(var(--x) - 2px) 4px, var(--x) 3.2px, calc(var(--x) + 2px) 4px, calc(var(--x) + 14px) 16px);
+  animation: tab-over var(--slide, 0s) cubic-bezier(0.45, 0, 0.35, 1);
+}
+
+.calm .showroom .dealt::before,
+.calm .showroom .dealt::after {
+  animation: none;
+}
+
+/* The rail's dark outline goes up one side of the tab and down the other: the same triangle a pixel larger behind it,
+   with no line across its base, where the tab is the rail. */
+.showroom .dealt::before {
+  background: rgba(0, 0, 0, 0.5);
+  clip-path: polygon(calc(var(--x) - 14.4px) 15px, calc(var(--x) - 2.8px) 3.4px, var(--x) 2.2px, calc(var(--x) + 2.8px) 3.4px, calc(var(--x) + 14.4px) 15px);
 }
 
 .calm .showroom .stack .mini {
@@ -704,7 +730,8 @@
   }
 
   /* (With the piles in two rows there is no one pile over the spread for its notch to point up to.) */
-  .showroom .dealt::before {
+  .showroom .dealt::before,
+  .showroom .dealt::after {
     display: none;
   }
 
