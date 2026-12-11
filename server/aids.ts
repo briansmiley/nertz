@@ -141,7 +141,7 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
   if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings' || stuck) open();
   const now = room.game();
   if (busy && screen !== 'finished' && !stuck && now && isLive(now)) underWay(0);
-  if (stuck) room.rearrange((game) => setUpStuck(game, room.seat(), screen === 'jam' ? 'jam' : 'stuck'));
+  if (stuck) room.rearrange((game) => setUpStuck(game, room.seat(), screen === 'jam' ? 'jam' : 'stuck', room.bots()));
   // (A moment after play opens, so that a window there sees the call come and the round end.)
   if (screen === 'nertz') room.later(NERTZ_SCREEN_MS, () => botOut(room));
   if (screen === 'paused') room.pause();

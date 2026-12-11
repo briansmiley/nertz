@@ -113,14 +113,14 @@ export function setUpBusy(state: GameState, variant = 0): GameState {
 
 /**
  * For trying things out (server/aids.ts `screen`): a round just opened, rearranged so that no hand can do anything,
- * and every hand but `seat`'s has said it is stuck. Each hand's work piles show the red Kings and Queens, and its
- * nertz top and stock hold nothing that goes on them or in the middle: the cards that could (every Ace, the black
- * Queens and Jacks, the 2 of spades) lie under the nertz pile's top. Face-down cards stay as many as dealt. Only
+ * and the hands at `said` (the bots) have said they are stuck. Each hand's work piles show the red Kings and Queens,
+ * and its nertz top and stock hold nothing that goes on them or in the middle: the cards that could (every Ace, the
+ * black Queens and Jacks, the 2 of spades) lie under the nertz pile's top. Face-down cards stay as many as dealt. Only
  * `seat`'s Ace of spades is a way out: on top of its nertz pile (`jam`), the one move at the table, after which
  * nobody can move; or in its stock where no draw of three shows it until the stock is turned over and its top card
  * goes to the bottom (`stuck`; `resolveStuck`), so that a reshuffle frees it.
  */
-export function setUpStuck(state: GameState, seat: number, ace: 'jam' | 'stuck'): GameState {
+export function setUpStuck(state: GameState, seat: number, ace: 'jam' | 'stuck', said: readonly number[]): GameState {
   const players = state.players.map((p): PlayerState => {
     const cards = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.stock, ...p.waste].filter((c): c is Card => !isHidden(c));
     const take = (suit: Suit, rank: number): Card => cards.splice(cards.findIndex((c) => c.suit === suit && c.rank === rank), 1)[0]!;
@@ -129,7 +129,7 @@ export function setUpStuck(state: GameState, seat: number, ace: 'jam' | 'stuck')
     const live = [take('S', 2), take('H', 1), take('D', 1), take('C', 1), take('S', 12), take('C', 12), take('S', 11), take('C', 11)];
     const work = p.work.map((w, i) => ({ cards: [...cards.splice(0, w.down), tops[i]!], down: w.down }));
     const n = p.nertz.length;
-    if (p.seat !== seat) return { ...p, nertz: [out, ...live, ...cards.splice(0, n - live.length - 1)], work, stock: cards, waste: [], stuck: true };
+    if (p.seat !== seat) return { ...p, nertz: [out, ...live, ...cards.splice(0, n - live.length - 1)], work, stock: cards, waste: [], stuck: said.includes(p.seat) };
     if (ace === 'jam') return { ...p, nertz: [...live, ...cards.splice(0, n - live.length - 1), out], work, stock: cards, waste: [] };
     const nertz = [...live, ...cards.splice(0, n - live.length)];
     // Draws of three turn up the stock's 3rd card from the top, its 6th, ... and its bottom one: never its 4th, until a
