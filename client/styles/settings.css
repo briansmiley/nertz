@@ -102,7 +102,7 @@ body:has(.corner.right) .ping {
   background: var(--marigold);
   box-shadow:
     0 0 0 1.5px var(--ink),
-    0 0 7px 2px var(--marigold);
+    0 0 6px 1px var(--marigold);
 }
 
 .knob > .lit {
@@ -408,7 +408,7 @@ label.check {
   color: var(--ink-soft);
 }
 
-/* Your Beacon, set off by a rule like the host's part: the word (a lit point before it while it is on) and its choices on one line, and under them how pings reach you. */
+/* Your Beacon, set off by a rule like the host's part: the word (a lit point beside it while it is on) and its choices on one line, and under them how pings reach you. */
 .beacon {
   position: relative; /* where its (i)s open: under their rows */
   display: grid;
@@ -428,13 +428,13 @@ label.check {
   align-items: center;
 }
 
+/* (Hung in the margin: the word stays in line with the other headings, lit or not.) */
 .beacon h3.lit::before {
   content: '';
-  margin-right: 0.45rem;
+  margin: 0 5px 0 -14px;
 }
 
 .beacon .checks {
-  align-items: baseline;
   column-gap: 1.1rem;
 }
 
