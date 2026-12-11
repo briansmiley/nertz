@@ -426,7 +426,7 @@ describe('four bots and a swarm at one table', () => {
   it('every invariant holds after every single intent, bots and swarm alike, through whole rounds', () => {
     vi.useFakeTimers();
     // Tables until a round has been played out, a grace window has opened, and the bots have had their say.
-    untilReached({ round: 1, grace: 1, 'bot intent': 50, accepted: 300 }, 8, (rnd, reached, seed) => {
+    untilReached({ round: 1, grace: 1, 'bot intent': 50, accepted: 300 }, 24, (rnd, reached, seed) => {
       const room = new Room('SWRM', { rng: seeded(1000 + seed), schedule: (flush) => void setTimeout(flush, 0) });
       const taps = [new Tap(), new Tap()];
       taps.forEach((t, i) => expect(room.join(t, `S${i}`, `swarm-tok-${i}`, true)).toBeNull());
