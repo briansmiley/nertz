@@ -107,12 +107,12 @@ export function Results({ room }: { room: RoomView }) {
               .filter(hasSeat)
               .filter((p) => !rows.some((s) => s.id === p.id))
               .map((p) => (
-                <tr key={`new${p.id}`} className={`joining${p.id === room.me ? ' you' : ''}`}>
+                <tr key={`new${p.id}`} className={`joining${p.connected ? '' : ' up'}${p.id === room.me ? ' you' : ''}`}>
                   <th scope="row">
                     <span className="who">
                     {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                     <Name host={p.isHost} className="nm">
-                      <span style={{ color: backColour(p.seat) }}>
+                      <span style={p.connected ? { color: backColour(p.seat) } : undefined}>
                         <Named who={p}>{p.name}</Named>
                       </span>
                     </Name>
