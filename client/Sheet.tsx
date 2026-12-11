@@ -116,12 +116,13 @@ export function Results({ room }: { room: RoomView }) {
                         <Named who={p}>{p.name}</Named>
                       </span>
                     </Name>
+                    {!p.connected && <AwayMark />}
                     {p.handle && <Follow handle={p.handle} name={p.name} small />}
                     {me?.isHost && p.id !== room.me && <Unseat who={p} />}
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    {p.connected ? comingIn(p) : <AwayMark />}
+                    {p.connected && comingIn(p)}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>
