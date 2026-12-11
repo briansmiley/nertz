@@ -182,7 +182,7 @@ describe("seenLook: someone's cards on your screen", () => {
   const theirs: Look = { deck: 'pixel', night: true, backs: { k: 'own', back: 'hilbert' }, bare: true };
   const mine = { deck: 'cute', night: false } as const;
 
-  it("is as they chose them, owner's faces being the default", () => {
+  it("is as they chose them", () => {
     expect(seenLook({ ...mine, faces: 'owner' }, theirs, 'table')).toBe(theirs);
     expect(seenLook(DEFAULT_PREFS, theirs, 'table')).toBe(theirs);
   });
