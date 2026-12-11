@@ -5,7 +5,7 @@ import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/typ
 import { backColour } from './cards/Face';
 import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { signed, written } from '../shared/numbers';
-import { Follow } from './Profile';
+import { FollowOrGuest } from './Profile';
 import { Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
@@ -94,7 +94,7 @@ export function Results({ room }: { room: RoomView }) {
                       {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
                   </Name>
-                  {p?.handle && <Follow handle={p.handle} name={p.name} small />}
+                  {p && <FollowOrGuest who={p} />}
                   {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
@@ -115,7 +115,7 @@ export function Results({ room }: { room: RoomView }) {
                         <Named who={p}>{p.name}</Named>
                       </span>
                     </Name>
-                    {p.handle && <Follow handle={p.handle} name={p.name} small />}
+                    <FollowOrGuest who={p} />
                     {me?.isHost && p.id !== room.me && <Unseat who={p} />}
                     </span>
                   </th>

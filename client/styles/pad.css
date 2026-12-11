@@ -240,6 +240,18 @@
   stroke-linejoin: round;
 }
 
+/* In its place, for someone not signed in: a G, a mark and no button, staying as quiet under the pointer. */
+.follow.small.guest {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .follow.small.guest:hover {
+    opacity: 0.65;
+    color: var(--ink-soft);
+  }
+}
+
 .solo {
   min-height: 100%;
   display: grid;
