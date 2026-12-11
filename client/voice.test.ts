@@ -40,7 +40,10 @@ class Peer {
 let listeners: Map<string, () => void>;
 let doc: { visibilityState: string };
 let tracks: Track[];
-let refuse: boolean;
+/** The error the browser gives for the microphone, if it gives one. */
+let refuse: string | null;
+/** The browser still asking: no answer comes. */
+let held: boolean;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 async function inVoice() {
@@ -52,13 +55,49 @@ async function inVoice() {
   ]);
   return voice;
 }
-const sending = () => Peer.all[0]!.senders[0]!.track;
+const sending = (peer = 0) => Peer.all[peer]!.senders[0]!.track;
+const end = (t: Track) => {
+  t.readyState = 'ended';
+  t.onended!();
+};
+
+/** An audio context, for the level and the gate: what each node is connected to. */
+class Plug {
+  to: unknown[] = [];
+  connect<T>(n: T): T {
+    this.to.push(n);
+    return n;
+  }
+  disconnect() {
+    this.to = [];
+  }
+}
+class Context {
+  static last: Context;
+  state = 'running';
+  currentTime = 0;
+  sources: (Plug & { stream: Stream })[] = [];
+  constructor() {
+    Context.last = this;
+  }
+  resume = async () => {};
+  close = async () => {};
+  createGain = () => Object.assign(new Plug(), { gain: { setTargetAtTime() {} } });
+  createAnalyser = () => Object.assign(new Plug(), { fftSize: 0, getFloatTimeDomainData() {} });
+  createMediaStreamDestination = () => Object.assign(new Plug(), { stream: new Stream(new Track()) });
+  createMediaStreamSource = (stream: Stream) => {
+    const s = Object.assign(new Plug(), { stream });
+    this.sources.push(s);
+    return s;
+  };
+}
 
 beforeEach(() => {
   vi.resetModules();
   listeners = new Map();
   tracks = [];
-  refuse = false;
+  refuse = null;
+  held = false;
   Peer.all = [];
   const listen = (type: string, fn: () => void) => void listeners.set(type, fn);
   doc = { visibilityState: 'visible' };
@@ -67,7 +106,8 @@ beforeEach(() => {
   vi.stubGlobal('navigator', {
     mediaDevices: {
       getUserMedia: async () => {
-        if (refuse) throw new Error('NotReadableError');
+        if (held) return new Promise(() => {});
+        if (refuse) throw Object.assign(new Error(refuse), { name: refuse });
         const t = new Track();
         tracks.push(t);
         return new Stream(t);
@@ -75,7 +115,7 @@ beforeEach(() => {
     },
   });
   vi.stubGlobal('RTCPeerConnection', Peer);
-  vi.stubGlobal('Audio', class {});
+  vi.stubGlobal('Audio', class { pause() {} });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -115,7 +155,7 @@ describe('voice: the microphone taken by something else', () => {
 
   it('not to be had: taps do not ask again, coming back to the page does', async () => {
     await inVoice();
-    refuse = true;
+    refuse = 'NotAllowedError';
     tracks[0]!.readyState = 'ended';
     doc.visibilityState = 'hidden';
     tracks[0]!.onended!();
@@ -124,7 +164,7 @@ describe('voice: the microphone taken by something else', () => {
     doc.visibilityState = 'visible';
     listeners.get('visibilitychange')!();
     await flush(); // refused
-    refuse = false;
+    refuse = null;
     listeners.get('pointerdown')!();
     await flush();
     expect(tracks).toHaveLength(1); // a tap after a refusal does not ask
@@ -132,5 +172,43 @@ describe('voice: the microphone taken by something else', () => {
     await flush();
     expect(tracks).toHaveLength(2);
     expect(sending()).toBe(tracks[1]);
+  });
+
+  it('still in use elsewhere: the next tap tries again', async () => {
+    await inVoice();
+    refuse = 'NotReadableError';
+    end(tracks[0]!);
+    await flush();
+    refuse = null;
+    listeners.get('pointerdown')!();
+    await flush();
+    expect(tracks).toHaveLength(2);
+    expect(sending()).toBe(tracks[1]);
+  });
+
+  it('a retake still unanswered when you leave and join again does not hold up the next one', async () => {
+    const voice = await inVoice();
+    held = true;
+    end(tracks[0]!);
+    await flush();
+    voice.leaveVoice();
+    held = false;
+    await inVoice();
+    end(tracks[1]!);
+    await flush();
+    expect(tracks).toHaveLength(3);
+    expect(sending(1)).toBe(tracks[2]);
+  });
+
+  it('through the level and the gate: the new microphone is fed in, and what the others are sent stays the same', async () => {
+    vi.stubGlobal('AudioContext', Context);
+    await inVoice();
+    const out = sending();
+    const fed = () => Context.last.sources.filter((s) => s.to.length > 0 && tracks.includes(s.stream.track)).map((s) => s.stream.track);
+    expect(fed()).toEqual([tracks[0]]);
+    end(tracks[0]!);
+    await flush();
+    expect(fed()).toEqual([tracks[1]]);
+    expect(sending()).toBe(out);
   });
 });

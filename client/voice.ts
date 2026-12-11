@@ -104,7 +104,7 @@ export async function joinVoice(): Promise<void> {
     stream = await takeMic();
   } catch {
     void made?.close();
-    if (ask === asks && status() === 'asking') set({ status: 'off', error: NO_MIC });
+    if (ask === asks && status() === 'asking') set({ status: 'off', error: 'No microphone: check the browser permission.' });
     return;
   }
   // (A context that is not running would send silence: then the microphone goes out as it is.)
@@ -124,7 +124,6 @@ export async function joinVoice(): Promise<void> {
   post({ t: 'voice', on: true, muted: state.get().muted });
 }
 
-const NO_MIC = 'No microphone: check the browser permission.';
 const takeMic = (): Promise<MediaStream> => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
 
 /**
@@ -163,15 +162,16 @@ function useMic(stream: MediaStream): void {
 
 /** Whether the microphone was taken from us: ended, or muted by the system (our own mute is `enabled`, not this). */
 const lost = (): boolean => !!mic && mic.getAudioTracks().every((t) => t.readyState === 'ended' || t.muted);
-let retaking = false;
-/** A retake failed (no permission, still in use elsewhere): taps leave it be until the page is looked at again, so nobody is asked at every tap. */
+/** The Join (`asks`) a retake is under way for, so one left over from an earlier time in voice does not hold up this one's. */
+let retaking = 0;
+/** A retake was refused (no permission): taps leave it be until the page is looked at again, so nobody is asked at every tap. A microphone still in use elsewhere is tried again at the next tap. */
 let refused = false;
 
 /**
  * Back from whatever had the microphone or the sound (another app, dictation, a call, the page in the background):
  * the audio context running again (iOS interrupts it, and then nothing is sent), the others' voices playing, and the
  * microphone taken back if it was lost. `fresh` is the page coming into sight or focus, or the microphone ending
- * while in sight; otherwise (a tap, the microphone unmuting) a failed retake is not tried again.
+ * while in sight; otherwise (a tap, the microphone unmuting) a refused retake is not tried again.
  */
 function revive(fresh: boolean): void {
   if (status() !== 'on') return;
@@ -182,9 +182,8 @@ function revive(fresh: boolean): void {
 }
 
 async function retake(): Promise<void> {
-  if (retaking) return;
-  retaking = true;
-  const ask = asks;
+  if (retaking === asks) return;
+  const ask = (retaking = asks);
   try {
     const stream = await takeMic();
     if (ask !== asks || status() !== 'on') {
@@ -192,14 +191,10 @@ async function retake(): Promise<void> {
       return;
     }
     useMic(stream);
-    if (state.get().error) set({ error: null });
-  } catch {
-    if (ask === asks && status() === 'on') {
-      refused = true;
-      set({ error: NO_MIC });
-    }
+  } catch (e) {
+    if (ask === asks) refused = (e as Error | undefined)?.name === 'NotAllowedError';
   } finally {
-    retaking = false;
+    if (retaking === ask) retaking = 0;
   }
 }
 
