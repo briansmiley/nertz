@@ -555,7 +555,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const results = room.phase === 'results';
   const { W, H, pad } = useWindow();
   const prefs = usePrefs();
-  // Whatever decks are at the table, in hand and in the middle as you see them (`seen`), are fetched before their cards are turned up.
+  // Whatever decks are at the table, in hand and in the middle as you see them (`dressed`), are fetched before their cards are turned up.
   const decks = room.players.flatMap((p) => [p.look.deck, seenLook(prefs, p.look).deck]);
   useEffect(() => decks.forEach((d) => warm(d)), [decks.join()]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
@@ -861,7 +861,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
    * A card as you see it: in the middle (a centre pile, or the tray), with your faces or Big print if you have the
    * middle so (`Prefs.faces`); in a hand, held or in the air, its owner's. A card played takes them as it goes in.
    */
-  const seen = (c: Placed): Look => (c.pile === 'slot' || c.pile === 'tray' ? seenLook(prefs, dress(c.card.owner)) : dress(c.card.owner));
+  const dressed = (c: Placed): Look => (c.pile === 'slot' || c.pile === 'tray' ? seenLook(prefs, dress(c.card.owner)) : dress(c.card.owner));
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
   const placed = (seat: number) => (hands.some((g) => g.seat === seat) ? line(seat) : undefined);
   const name = (seat: number) => placed(seat)?.name ?? info(seat)?.name ?? `Seat ${seat + 1}`;
@@ -1262,7 +1262,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             rot={c.rot}
             whose={whoseOf(c)}
             face={replaying ? 'down' : c.face}
-            {...drawn(seen(c))}
+            {...drawn(dressed(c))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
             ruffle={stage === 'ruffle' && c.pile === 'slot'}
             slide={c.pile === 'tray' && tray !== 'out'}
