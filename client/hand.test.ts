@@ -181,15 +181,11 @@ describe('carrying a card (a mouse)', () => {
     expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
   });
 
-  it('an Ace let go over room on the felt starts a pile there, though a Two of yours that would take it is within reach', () => {
-    const t = seatAt(table([{ nertz: 'C3 DA', work: ['S5', 'H4', 'C2', 'CK'] }, {}], { slots: [pile('S1', 1)] }), { W: 820, H: 1180, touch: true });
+  it('an Ace let go where it may start a pile on the felt starts one there, though a Two of yours that would take it is within reach', () => {
+    const t = seatAt(table([{ nertz: 'C3 DA', work: ['S5', 'H4', 'C2', 'CK'] }, {}], { slots: [pile('S1', 1)] }), { W: 844, H: 390, touch: true });
     const column = t.L.me!.workHit[2]!;
-    const p = { x: column.x + column.w / 2, y: column.y };
-    while (p.y > 0 && offFelt(toTable(t.L.felt, p.x, p.y), 2) >= 0) p.y--;
-    p.y -= 4; // just over the felt, straight above the Two
-    expect(column.y - p.y).toBeLessThan(t.L.fs * CARD_W);
     t.down(t.at('0:DA'));
-    bring(t, p);
+    bring(t, { x: column.x + column.w / 2, y: column.y - 0.5 * t.L.fs * CARD_W }); // straight above the Two, half a finger's reach off
     expect(t.sight).toMatchObject({ pile: undefined, felt: { ok: true } });
     t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
     expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
