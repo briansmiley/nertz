@@ -14,7 +14,10 @@ class FakeSocket {
   constructor(readonly url: string) {
     FakeSocket.last = this;
   }
-  send(): void {}
+  sent: { t: string }[] = [];
+  send(data: string): void {
+    this.sent.push(JSON.parse(data) as { t: string });
+  }
   close(): void {}
   deliver(msg: unknown): void {
     this.onmessage?.({ data: JSON.stringify(msg) });
@@ -178,5 +181,46 @@ describe('the lines unread', () => {
     expect(t.passing()).toEqual([]);
     // (The lines themselves are kept, for when the chat is opened.)
     expect(t.shown()).toEqual([a.id, b.id, id]);
+  });
+});
+
+describe('voice', () => {
+  const KEY = 'nertz.voice';
+  const kept = () => JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as unknown;
+  const told = () => FakeSocket.last!.sent.filter((m) => m.t === 'voice');
+  /** A browser with a microphone to give (and no audio context: voice goes on without one). */
+  const withMic = () => {
+    const track = { enabled: true, stop: () => {} };
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] }) } });
+    return track;
+  };
+  const settled = () => new Promise((done) => setTimeout(done));
+
+  it('is come back to by a page loaded again at its table (as every page is for a new build), muted if it was', async () => {
+    const track = withMic();
+    sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: true }));
+    await atTable();
+    const voice = await import('./voice');
+    await settled();
+    expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
+    expect(track.enabled).toBe(false);
+    // In voice, the window says so for the next reload, and how; out of it, nothing.
+    expect(kept()).toEqual({ room: 'ABCD', muted: true });
+    voice.setMuted(false);
+    expect(kept()).toEqual({ room: 'ABCD', muted: false });
+    voice.leaveVoice();
+    expect(kept()).toBeNull();
+  });
+
+  it('is not joined by a page that was in it at another table, or in none', async () => {
+    withMic();
+    sessionStorage.setItem(KEY, JSON.stringify({ room: 'WXYZ', muted: false }));
+    await atTable();
+    await settled();
+    expect(told()).toEqual([]);
+    expect(kept()).toBeNull();
+    await atTable();
+    await settled();
+    expect(told()).toEqual([]);
   });
 });

@@ -715,8 +715,9 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
   players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
   the lower seat makes the offer. Leaving voice, leaving the table, losing the connection or the host switching voice off
-  closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, after a
-  page reload you press Join again.
+  closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, and so
+  does a page loaded again at its table (as every page is after a deploy), muted if it was: the browser may ask for the
+  microphone again.
 - **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which
