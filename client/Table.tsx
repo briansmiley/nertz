@@ -555,8 +555,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const results = room.phase === 'results';
   const { W, H, pad } = useWindow();
   const prefs = usePrefs();
-  // Whatever decks are at the table, as you see them, are fetched before their cards are turned up.
-  const decks = room.players.map((p) => seenLook(prefs, p.look).deck);
+  // Whatever decks are at the table, in hand and in the middle as you see them (`seen`), are fetched before their cards are turned up.
+  const decks = room.players.flatMap((p) => [p.look.deck, seenLook(prefs, p.look).deck]);
   useEffect(() => decks.forEach((d) => warm(d)), [decks.join()]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
   // by the layout too, and the cards round it: nothing here is measured off the page or put down by hand.
@@ -850,13 +850,18 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /**
    * Whose faces and backs the cards from `seat` have: yours, if it is yours; the player's who sits there, as they have them now; but on the
    * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
-   * when the round ended. All as you see them: with your faces or Big print, if you have every card so (`Prefs.faces`).
+   * when the round ended.
    */
   const dress = (seat: number): Look => {
     const l = line(seat);
     const p = info(seat);
-    return seenLook(prefs, seat === you ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look) ?? PLAIN_LOOK);
+    return (seat === you ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
+  /**
+   * A card as you see it: in the middle (a centre pile, or the tray), with your faces or Big print if you have the
+   * middle so (`Prefs.faces`); in a hand, held or in the air, its owner's. A card played takes them as it goes in.
+   */
+  const seen = (c: Placed): Look => (c.pile === 'slot' || c.pile === 'tray' ? seenLook(prefs, dress(c.card.owner)) : dress(c.card.owner));
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
   const placed = (seat: number) => (hands.some((g) => g.seat === seat) ? line(seat) : undefined);
   const name = (seat: number) => placed(seat)?.name ?? info(seat)?.name ?? `Seat ${seat + 1}`;
@@ -1257,7 +1262,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             rot={c.rot}
             whose={whoseOf(c)}
             face={replaying ? 'down' : c.face}
-            {...drawn(dress(c.card.owner))}
+            {...drawn(seen(c))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
             ruffle={stage === 'ruffle' && c.pile === 'slot'}
             slide={c.pile === 'tray' && tray !== 'out'}

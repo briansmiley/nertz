@@ -34,11 +34,11 @@ import { store } from './store';
 /** Each hotkey as the settings list it. */
 const HOTKEY_LABELS: Record<Hotkey, string> = { soundKey: 'Mute sound', voiceKey: 'Mute mic', pauseKey: 'Pause' };
 
-/** Each choice of whose faces you see on every card, as the settings list it, and as its (i) says it. */
+/** Each choice of whose faces you see on the cards in the middle, as the settings list it, and as its (i) says it. */
 const FACES_SAID: Record<Faces, [string, string]> = {
-  owner: ["Owner's", "the style its owner chose"],
-  mine: ['Mine', 'every card in your style (consistent)'],
-  big: [DECKS.big, `every card in ${DECKS.big} (legible)`],
+  owner: ["Owner's", 'each in the style its owner chose'],
+  mine: ['Mine', 'all in your style (consistent)'],
+  big: [DECKS.big, `all in ${DECKS.big} (legible)`],
 };
 
 /**
@@ -395,20 +395,20 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </label>
         )}
       </div>
-      {/* Your cards: whose faces they have, and beside that your back. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
+      {/* Your cards: whose faces the middle's have, and beside that your back. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
       <div className="deck">
         <YourBacks colour={BACKS[0]} table={!!room} />
         <div className="faces">
           <span id="faces-label">
             Card faces{' '}
             <Info>
-              How card faces display:
+              How the cards in the middle display:
               {FACES.map((f) => (
                 <span key={f} className="line">
                   {FACES_SAID[f][0]}: {FACES_SAID[f][1]}
                 </span>
               ))}
-              <span className="line">Card backs don't change.</span>
+              <span className="line">Hands and card backs don't change.</span>
             </Info>
           </span>
           <span role="radiogroup" aria-labelledby="faces-label">
