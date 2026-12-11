@@ -223,7 +223,7 @@ export type SetUp = (typeof SET_UPS)[number];
  * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
  * table so opened is dealt the same every time.
  */
-export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'seats', 'full', 'feedback', 'settings'] as const;
+export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
 export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
 

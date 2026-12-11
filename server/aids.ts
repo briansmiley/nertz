@@ -58,6 +58,8 @@ export interface Aided {
   played(ms: number): void;
   /** The bot at `seat` drops whatever it was about to do, and calls Nertz. */
   call(seat: number): void;
+  /** The round is scored if it is over (as it is after anything that can end it). */
+  settle(): void;
 }
 
 /** The bots' names at a table opened into a screen with long names (`screen`): as long as a name may be. */
@@ -123,6 +125,13 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
     room.hurry(); // the grace after the call
   };
   if (screen === 'sheet' || screen === 'seats') playOut(0);
+  if (screen === 'stalemate') {
+    open();
+    underWay(0);
+    // (Everyone voted to end it: a table of two people, though only you are here to say so.)
+    room.rearrange((game) => ({ ...game, status: { at: 'over', end: { by: 'vote', voters: 2 } } }));
+    room.settle();
+  }
   if (screen === 'later') for (let i = 0; i < 3; i++) playOut(i);
   if (screen === 'seats') {
     room.start(rng);
