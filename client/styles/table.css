@@ -111,6 +111,18 @@
   color: #fff;
 }
 
+/* The pile a card in hand would go on if let go now: the same brass, but only a thin line round the pile's top card,
+   since it is no more than a pointer to where it goes. */
+.landing.pile {
+  box-shadow:
+    0 0 0 1.5px var(--marigold),
+    0 0 8px 1px rgba(242, 179, 32, 0.4);
+}
+
+.landing.pile::after {
+  content: none;
+}
+
 /* A centre pile has no mark under it: the slot is drawn only to carry a finished pile's mark. */
 .slot.centre {
   border-style: solid;
