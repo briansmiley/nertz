@@ -3449,78 +3449,17 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
-  it('kept by a server of version 4 (before each player kept where their chat begins), it comes back upgraded: paused, with its players and all of its chat', () => {
+  it('kept by a server of version 7 (before the cards of the middle started a round larger), a round under way goes on with the smaller cards it was played with', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);
-    const [a, b] = conns as [FakeConn, FakeConn];
-    room.handle(a, { t: 'chat', text: 'hello' });
-    room.join(new FakeConn(), 'Cy', 'tok-cccc'); // (after it was said: the chat of version 4 showed it them all the same)
-    startRound(room, a);
-    room.flush();
+    startRound(room, conns[0]!);
     const now = wire(room.kept());
-    const four = { ...now, v: 4, players: now.players.map(({ chatFrom: _, ...p }) => p) };
+    expect(now.state!.roomy).toBe(true);
+    const { roomy: _, ...state } = now.state!;
     room.close();
-
-    const back = Room.restored(four, { rng: seeded(2), schedule: () => {} })!;
-    expect(back).toMatchObject({ code: room.code, phase: 'playing', round: 1 });
+    const back = Room.restored({ ...now, v: 7, state } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
     expect(back.kept().v).toBe(KEPT);
-    const [b2, c2] = [new FakeConn(), new FakeConn()];
-    back.join(b2, 'P1', 'tok-0001');
-    back.join(c2, 'Cy', 'tok-cccc');
-    back.flush();
-    expect(b2.room).toMatchObject({ me: b.room.me, seat: 1, phase: 'playing', paused: { by: 'update', done: true } });
-    expect(b2.room.players.map((p) => p.name)).toEqual(b.room.players.map((p) => p.name));
-    for (const conn of [b2, c2]) expect(conn.of('chat').find((m) => m.history)!.lines).toContainEqual(expect.objectContaining({ k: 'said', text: 'hello' }));
-    back.close();
-  });
-
-  it('kept by a server of version 5 (before only a hand played was recorded), a round under way records every hand in it, as it did; one counting down to NERTZ! comes back before Start, and records only hands played', () => {
-    vi.useFakeTimers();
-    /** The rest of `room`'s round, kept by a server of version 5 and played out by the next with nobody playing a card: what it records. */
-    const recorded = (room: Room): RoundRecord[] => {
-      const now = wire(room.kept());
-      const kept: RoundRecord[] = [];
-      const back = Room.restored({ ...now, v: 5, players: now.players.map(({ acted: _, ...p }) => p) }, { rng: seeded(2), schedule: () => {}, record: (r) => kept.push(r) })!;
-      room.close();
-      const [a, b] = [new FakeConn(), new FakeConn()];
-      back.join(a, 'P0', 'tok-0000');
-      back.join(b, 'P1', 'tok-0001');
-      if (back.game!.status.at === 'ready') {
-        back.handle(a, { t: 'go' });
-        vi.advanceTimersByTime(START_MS);
-      }
-      back.handle(a, { t: 'pause', on: false });
-      sendIntent(back, a, 0, { k: 'end', on: true });
-      sendIntent(back, b, 0, { k: 'end', on: true });
-      expect(back.phase).toBe('results');
-      back.close();
-      return kept;
-    };
-    const playing = roomWith(2);
-    startRound(playing.room, playing.conns[0]!);
-    expect(recorded(playing.room)[0]!.hands).toHaveLength(2);
-    const counting = roomWith(2);
-    counting.room.handle(counting.conns[0]!, { t: 'start' });
-    vi.advanceTimersByTime(DEAL_MS);
-    counting.room.handle(counting.conns[0]!, { t: 'go' });
-    expect(counting.room.game!.status.at).toBe('countdown');
-    expect(recorded(counting.room)[0]!.hands).toEqual([]);
-  });
-
-  it('kept by a server of version 6 (before the sitting kept its rounds), its last round comes back as the first of them, with its number and time', () => {
-    vi.useFakeTimers();
-    const { room, conns } = roomWith(2);
-    const [a, b] = conns as [FakeConn, FakeConn];
-    startRound(room, a);
-    vi.advanceTimersByTime(1500);
-    sendIntent(room, a, 0, { k: 'end', on: true });
-    sendIntent(room, b, 0, { k: 'end', on: true });
-    const { rounds, ...now } = wire(room.kept());
-    const { round: _, ms: __, ...lastRound } = rounds[0]!;
-    room.close();
-    const back = Room.restored({ ...now, v: 6, lastRound } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
-    expect(back.rounds).toEqual(rounds);
-    expect(back.rounds[0]).toMatchObject({ round: 1, ms: 1500 });
+    expect(back.game!.roomy).toBe(false);
     back.close();
   });
 

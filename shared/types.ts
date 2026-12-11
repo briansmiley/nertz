@@ -109,7 +109,7 @@ export interface GameState {
   /**
    * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
    * is put down that leaves no place for another of that size: from then on they are the smaller, for the rest of the
-   * round. (A round kept from before there was this has none, and goes on at the smaller size it was played at.)
+   * round.
    */
   roomy: boolean;
 }
