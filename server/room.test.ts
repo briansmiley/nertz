@@ -1028,6 +1028,12 @@ describe('Room', () => {
     expect(handles(a)).toEqual([undefined, 'bo', undefined, undefined]); // Bo's, though gone; never one's own
     expect(handles(c)).toEqual(['ann', 'bo', undefined, undefined]);
     expect(handles(d)).toEqual([undefined, undefined, undefined, undefined]); // nobody's, to a guest
+    const b2 = new FakeConn();
+    room.join(b2, 'Bo', 'tok-bbbb', true, as('bo')); // back, someone new here: their old line is still their own
+    room.flush();
+    expect(handles(b2)).toEqual(['ann', undefined, undefined, undefined]);
+    for (const conn of [a, b2, c]) room.handle(conn, { t: 'leave' });
+    expect(room.carried(d)!.rounds.at(-1)!.scores.map((s) => s.handle)).toEqual([undefined, undefined, undefined, undefined]); // nor taken offline by one
   });
 
   it('whoever deals may stand someone up in the middle of a round: their cards lie there, the votes go on without them, and they watch once it is over', () => {

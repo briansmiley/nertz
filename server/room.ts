@@ -142,6 +142,15 @@ const gone = (p: Player): boolean => p.out === 'left' || p.out === 'kicked';
 const at = (p: Player): number => (taking(p) ? p.seat : -1);
 /** `p` as a line of the chat names them. */
 const named = (p: Player): Named => ({ who: p.id, name: p.name });
+/**
+ * A round as `you` are told it: its lines' handles as players' are (`Room.view`), only to someone signed in and never
+ * their own: by who they are, or by their page, for a line of theirs from before they left and came back.
+ */
+const told = (you: Player) => {
+  const tell = (handle: string, id: number): boolean => !!you.account && id !== you.id && handle !== you.account.handle;
+  return (r: RoundResult): RoundResult =>
+    r.scores.some((l) => l.handle && !tell(l.handle, l.id)) ? { ...r, scores: r.scores.map(({ handle, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
+};
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
@@ -591,7 +600,7 @@ export class Room {
     this.close();
     this.conns.clear();
     this.players = [];
-    return kept;
+    return { ...kept, rounds: kept.rounds.map(told(player)) }; // (its lines' handles as they would be told to them here)
   }
 
   /**
@@ -1568,9 +1577,6 @@ export class Room {
     const dealer = this.dealer;
     const hand = (p: Player) => (this.inRound(p) ? game?.players.find((g) => g.seat === p.seat) : undefined);
     const dealt = !!game && beforeStart(game);
-    /** A round as `you` are told it: its lines' handles as players' are (below), only to someone signed in and never their own. */
-    const told = (r: RoundResult): RoundResult =>
-      r.scores.some((l) => l.handle && (!you.account || l.id === you.id)) ? { ...r, scores: r.scores.map(({ handle, ...l }) => (handle && you.account && l.id !== you.id ? { ...l, handle } : l)) } : r;
     return {
       code: this.code,
       phase: this.phase,
@@ -1602,7 +1608,7 @@ export class Room {
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
-      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told), // (what this connection has not had, and always the latest)
+      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
     };
   }
