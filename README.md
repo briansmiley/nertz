@@ -48,6 +48,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     the table, then the sheet. `&busy`: the middle is already full of everyone's piles, with a few finished in the tray,
     so the end of the round has a real wash to sort (`?screen=nertz&busy&seated=5`). (`&busy` does the same for
     `paused`, `feedback` and `settings`.)
+  - `stalemate`: the score sheet after a round that everyone agreed to end.
   - `paused`: a round in play, paused by you.
   - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
     finished piles in the tray already (none if not said).

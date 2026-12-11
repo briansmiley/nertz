@@ -104,6 +104,8 @@ describe('Room', () => {
     expect(mustClear(finished.room.game!, 0)).toBe(true);
     expect(finished.room.game!.tray).toHaveLength(3);
     expect(checkInvariants(finished.room.game!)).toBeNull();
+    const stalemate = open('stalemate');
+    expect([stalemate.room.phase, stalemate.room.lastRound?.end]).toEqual(['results', { by: 'vote', voters: 2 }]);
     const seats = open('seats');
     expect([seats.room.phase, seats.room.round, seats.room.game!.status.at]).toEqual(['playing', 2, 'ready']);
     expect(open('full').view.seats).toEqual({ of: MAX_PLAYERS, taken: MAX_PLAYERS });

@@ -1543,6 +1543,7 @@ export class Room {
         bot.bot.pending = null;
         this.intent(bot, bot.ack + 1, { k: 'nertz' });
       },
+      settle: () => this.settle(),
     };
   }
 
