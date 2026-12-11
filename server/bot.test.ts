@@ -325,7 +325,7 @@ describe('Room with bots', () => {
     expect(names(room, host)).toEqual(['Ann', 'Late', ...full.slice(2)]);
   });
 
-  it('names a bot one of the usual names nobody at the table has, drawn at random: not the same first ones every time', () => {
+  it('names a bot one of the usual names nobody at the table has, of a letter no other bot has, drawn at random: not the same first ones every time', () => {
     const firsts = new Set<string>();
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const { room, host } = hosted(seed);
@@ -333,6 +333,7 @@ describe('Room with bots', () => {
       const bots = names(room, host).slice(1);
       expect(bots).toHaveLength(9);
       expect(new Set(bots).size).toBe(9);
+      expect(new Set(bots.map((n) => n.replace(/^Bot /, '')[0])).size).toBe(9); // each its own letter
       for (const name of bots) expect(BOT_NAMES).toContain(name);
       expect(bots).not.toEqual(BOT_NAMES.slice(0, 9));
       firsts.add(bots[0]!);

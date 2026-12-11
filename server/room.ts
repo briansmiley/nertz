@@ -1366,8 +1366,15 @@ export class Room {
     const seat = this.seatFor();
     if (seat === null) return;
     const free = (n: string): boolean => !this.players.some((p) => p.name === n);
+    // A letter no other bot at the table has, drawn at random, then a name of it nobody has (any free name once the letters run out).
+    const letter = (n: string): string => n.replace(/^Bot /, '')[0] ?? '';
+    const had = new Set(this.players.filter((p) => p.bot).map((p) => letter(p.name)));
     const left = BOT_NAMES.filter(free);
-    const name = as && free(as) ? as : (left[Math.floor(this.rng() * left.length)] ?? 'Bot');
+    const fresh = left.filter((n) => !had.has(letter(n)));
+    const letters = [...new Set((fresh.length > 0 ? fresh : left).map(letter))];
+    const pick = letters[Math.floor(this.rng() * letters.length)];
+    const ofIt = left.filter((n) => letter(n) === pick);
+    const name = as && free(as) ? as : (ofIt[Math.floor(this.rng() * ofIt.length)] ?? 'Bot');
     // The token contains a character no client token may: nobody can join into a bot's seat. A bot has a deck like anyone: the plain one.
     const id = this.ids++;
     const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, told: 0, bot: { level, memory: freshMemory(), timer: null, pending: null } };
