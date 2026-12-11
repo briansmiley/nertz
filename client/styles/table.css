@@ -757,8 +757,11 @@
 }
 
 .tag .dial circle {
-  stroke: rgba(8, 28, 33, 0.55);
   stroke-width: 5;
+}
+
+.tag .dial circle:first-child {
+  stroke: rgba(8, 28, 33, 0.55);
 }
 
 .tag .dial b {
