@@ -441,8 +441,8 @@ function useStage(results: boolean, round: number, trayPiles: number, players: n
   ];
 }
 
-/** Top-right while held cards may still land: a ring that drains over the grace window, and a word or two. */
-function Countdown({ ms, text, label, top }: { ms: number; text: string; label: string; top: number }) {
+/** A ring that drains over the held-card grace window, and the seconds left in it: in the corner for you, on the tag of anyone else in it. */
+function GraceRing({ ms, label }: { ms: number; label: string }) {
   const [left, setLeft] = useState(ms);
   useEffect(() => {
     const end = performance.now() + ms; // `ms` was what remained when the snapshot was sent
@@ -452,14 +452,13 @@ function Countdown({ ms, text, label, top }: { ms: number; text: string; label: 
   }, [ms]);
   const round = 2 * Math.PI * 17;
   return (
-    <div className="grace" role="timer" aria-label={label} style={{ top, maxWidth: COUNTDOWN.w }}>
-      <span>{text}</span>
+    <i className="dial" role="timer" aria-label={label}>
       <svg viewBox="0 0 44 44" aria-hidden="true">
         <circle cx="22" cy="22" r="17" />
         <circle cx="22" cy="22" r="17" strokeDasharray={round} strokeDashoffset={round * (1 - left / GRACE_MS)} />
       </svg>
-      <b>{Math.ceil(left / 1000)}</b>
-    </div>
+      <b aria-hidden="true">{Math.ceil(left / 1000)}</b>
+    </i>
   );
 }
 
@@ -1130,6 +1129,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
                 </Name>
               )}
               <span className="pts">{points(total(o.seat))}</span>
+              {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && <em className="bot">bot</em>}
               {where ? <em className="flag">{where}</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
             </div>
@@ -1312,13 +1312,12 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         </div>
       ))}
 
-      {grace.length > 0 && room.timerMs !== null && (
-        <Countdown
-          ms={room.timerMs}
-          top={countdownTop(L, W)}
-          text={grace.includes(you) ? 'Put it down!' : name(grace[0]!) + (grace.length > 1 ? ` +${grace.length - 1}` : '')}
-          label={grace.includes(you) ? 'Put your card down' : `Waiting for ${grace.map(name).join(' and ')} to put a card down`}
-        />
+      {/* Top right while your own card in hand may still land. */}
+      {grace.includes(you) && room.timerMs !== null && (
+        <div className="grace" style={{ top: countdownTop(L, W), maxWidth: COUNTDOWN.w }}>
+          <span>Put it down!</span>
+          <GraceRing ms={room.timerMs} label="Put your card down" />
+        </div>
       )}
 
       {finale && lastRound && plan && <Finale plan={plan} cleared={cleared} game={game} scores={lastRound.scores} name={(seat) => line(seat)?.name ?? name(seat)} stage={stage} looks={dress} />}

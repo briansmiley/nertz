@@ -693,7 +693,7 @@
   }
 }
 
-/* The held-card grace window: top right, for everyone, for at most four seconds. */
+/* The held-card grace window: top right for you, while your card in hand may still land, for at most four seconds. */
 .grace {
   position: fixed;
   z-index: 18000; /* under the NERTZ! stamp and under a card in hand */
@@ -713,35 +713,56 @@
   pointer-events: none;
 }
 
-.grace svg,
-.grace b {
-  grid-area: 1 / 2;
-}
-
 .grace span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.grace svg {
-  width: 36px;
+/* The ring that drains over it, the seconds left in its middle: in that corner, and on anyone else's name while they are waited for. */
+.dial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-style: normal;
+}
+
+.dial svg,
+.dial b {
+  grid-area: 1 / 1;
+}
+
+.dial svg {
+  width: 100%;
   rotate: -90deg;
 }
 
-.grace circle {
+.dial circle {
   fill: none;
   stroke: rgba(241, 234, 216, 0.16);
   stroke-width: 4;
 }
 
-.grace circle + circle {
+.dial circle + circle {
   stroke: var(--marigold);
   stroke-linecap: round;
 }
 
-.grace b {
+.dial b {
   font: 700 18px/1 var(--num);
-  text-align: center;
+  color: var(--chalk);
+}
+
+.tag .dial {
+  width: 22px;
+}
+
+.tag .dial circle {
+  stroke: rgba(8, 28, 33, 0.55);
+  stroke-width: 5;
+}
+
+.tag .dial b {
+  font-size: 11px;
 }
 
 /* Paused: the whole table goes out of focus, so nobody can study their cards, and a card says who paused it. */
