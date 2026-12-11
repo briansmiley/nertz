@@ -218,8 +218,9 @@ export type SetUp = (typeof SET_UPS)[number];
  * each built by the server's aids (server/aids.ts `screen`) with `seated` at the table (you and bots), the bots' names long if
  * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `nertz`: a bot goes out a moment after play
  * opens, so the banner and the end of the round play out; `paused`; `finished`: your King just put on a pile of your
- * spades, with `tray` finished piles in the tray; `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with
- * every seat taken; `feedback`, `settings`: a round in play with that slip open (the window opens those itself). `busy`:
+ * spades, with `tray` finished piles in the tray; `stalemate`: the score sheet after a round everyone agreed to end;
+ * `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with every seat taken; `feedback`, `settings`: a round
+ * in play with that slip open (the window opens those itself). `busy`:
  * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
  * table so opened is dealt the same every time.
  */
