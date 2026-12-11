@@ -2012,6 +2012,7 @@ export const BACK_ART: Record<Exclude<Back, 'plain'>, BackArt> = {
   piatnik: file(1.5),
   atlas: file(1.4),
   bicycle: file(1),
+  deco: file(1),
   lion: file(1),
   ornate: file(1.8),
   damask: file(1.3),

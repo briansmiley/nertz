@@ -67,6 +67,8 @@ white-on-nothing pattern that is printed in each player's colour.
 - `bicycle` is the Bicycle "Rider Back" of the United States Playing Card Company. The design is from 1887 and out of
   copyright, but Bicycle and the Rider Back are that company's trademarks: decide knowingly whether to ship it, and
   do not call it "Bicycle" in the game. The scan is CC BY-SA 4.0 (credit it, here).
+- `deco` is traced from a photo of a printed deck the owner has (an art-deco back in copper and white on slate). The design
+  is a commercial deck's: its rights are not known, and must be checked before it is deployed.
 - The CC BY-SA file (`bicycle`) needs this credit kept, and the changed picture stays under the same licence.
 
 The "Cute" and "Pixel" decks (and every deck's dark version but Classic's) are drawn in code like the first, and are
