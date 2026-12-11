@@ -242,7 +242,13 @@
 
 /* In its place, for someone not signed in: a G, a mark and no button, staying as quiet under the pointer. */
 .follow.small.guest {
+  padding: 0;
   cursor: default;
+}
+
+.follow.small.guest svg {
+  width: 14px;
+  height: 14px;
 }
 
 @media (hover: hover) {
