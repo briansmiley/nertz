@@ -58,8 +58,8 @@ export const SIGNAL_BURST_BYTES = (MAX_PLAYERS + MAX_WATCHERS - 1) * 12_000;
 /** How long an empty budget takes to fill, in seconds. */
 const SIGNAL_REFILL_S = 5;
 
-/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, what was said, and who it said is in voice (`told`; missing in what an older server kept). Not who is in voice: that goes with a connection. */
-export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'> & { lines: ChatLine[]; nextId: number; told?: number[] };
+/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, what was said, and who it said is in voice (`told`). Not who is in voice: that goes with a connection. */
+export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'> & { lines: ChatLine[]; nextId: number; told: number[] };
 
 export class Social {
   /** The host's switches. To merge into a generic table-settings object, keep these four booleans there instead. */
