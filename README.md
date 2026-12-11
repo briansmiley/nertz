@@ -76,7 +76,7 @@ Controls:
 There is no auto-play and no "throw it at the middle": a card lands only where it is released, and only if it fits there.
 Nothing shows where a card in hand may go until it is near a pile that takes it: then that pile is outlined, and that
 is where it lands if you let go. (A card let go a little off a pile still lands on it: within about the width of a card
-of the middle under a finger, a quarter of that with a mouse. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
+of the middle under a finger, a quarter of that with a mouse, unless it is an Ace over room on the felt. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
 on the way, upright or on its side, whatever size the hand's cards are.) What counts is
 where the pointer is when you let go; only if the pointer is over no pile at all does the centre of the card you grabbed
 decide, and failing both, the pile that lies mostly under the card (at a big table a card of your hand is twice the size

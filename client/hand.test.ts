@@ -181,6 +181,20 @@ describe('carrying a card (a mouse)', () => {
     expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
   });
 
+  it('an Ace let go over room on the felt starts a pile there, though a Two of yours that would take it is within reach', () => {
+    const t = seatAt(table([{ nertz: 'C3 DA', work: ['S5', 'H4', 'C2', 'CK'] }, {}], { slots: [pile('S1', 1)] }), { W: 820, H: 1180, touch: true });
+    const column = t.L.me!.workHit[2]!;
+    const p = { x: column.x + column.w / 2, y: column.y };
+    while (p.y > 0 && offFelt(toTable(t.L.felt, p.x, p.y), 2) >= 0) p.y--;
+    p.y -= 4; // just over the felt, straight above the Two
+    expect(column.y - p.y).toBeLessThan(t.L.fs * CARD_W);
+    t.down(t.at('0:DA'));
+    bring(t, p);
+    expect(t.sight).toMatchObject({ pile: undefined, felt: { ok: true } });
+    t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
+    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
+  });
+
   it('an Ace let go in a crowd, with no room within two cards of it, still goes home', () => {
     const { w, h } = cardSize(3);
     const [sx, sy] = [w + pileGap(3) + 0.01, h + pileGap(3) + 0.01]; // three rows of three piles, just clear of each other

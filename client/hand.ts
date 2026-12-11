@@ -200,14 +200,14 @@ interface Aim {
 /** What the hand points with: the pointer, or under a finger (which hides what is beneath it) the middle of the card it carries. */
 const pointOf = (d: Grip, at: Aim): Pt => (d.touch && at.card ? middle(at.card) : at.pointer);
 /** How far from a pile a card may be let go and still be taken to mean it: under a finger about a card of the middle, and never less than a fingertip; under a mouse a quarter of that. */
-const reachOf = (d: Grip, L: Layout): number => (d.held.k !== 'card' ? 0 : d.touch ? Math.max(26, L.fs * CARD_W) : L.fs * CARD_W * 0.25);
+const reachOf = (d: Grip, L: Layout): number => (d.touch ? Math.max(26, L.fs * CARD_W) : L.fs * CARD_W * 0.25);
 /**
  * The one pile the hand is over: the drop area under the pointer; only if the pointer is over none, the one under the
  * centre of the grabbed card; failing both, the one that lies mostly under the card; and last, the nearest within
- * reach. (A card held by its corner is aimed with the pointer, not with a centre that is half a card
- * away.) Drop areas never overlap, and a card that only touches one is not over it.
+ * `reach` (none for an Ace over room on the felt: that is where it is let go). (A card held by its corner is aimed
+ * with the pointer, not with a centre that is half a card away.) Drop areas never overlap, and a card that only touches one is not over it.
  */
-const pileUnder = <T extends { hit: Rect }>(d: Grip, at: Aim, piles: readonly T[], L: Layout): T | undefined => dropTarget(piles, pointOf(d, at), at.card, reachOf(d, L));
+const pileUnder = <T extends { hit: Rect }>(d: Grip, at: Aim, piles: readonly T[], reach: number): T | undefined => dropTarget(piles, pointOf(d, at), at.card, reach);
 /**
  * An Ace that is over no pile of yours aims at the felt under `centre`: that very point if a pile may start there,
  * else the nearest point no more than two cards' widths away that has room. So one let go too near a pile, or on top
@@ -290,10 +290,11 @@ export function sight(d: InHand, scene: Scene): Sight {
   const centre = centreOf(d);
   const over = offFelt(toTable(scene.L.felt, centre.x, centre.y), scene.game.players.length) < 0;
   const at: Aim | null = d.phase === 'carried' ? { pointer: { x: d.px, y: d.py }, card: cardOf(d) } : null;
-  if (d.held.k === 'pile') return { over, tray: !!at && !!pileUnder(d, at, [{ hit: scene.L.trayHit }], scene.L), felt: undefined, pile: undefined, report: null };
+  if (d.held.k === 'pile') return { over, tray: !!at && !!pileUnder(d, at, [{ hit: scene.L.trayHit }], 0), felt: undefined, pile: undefined, report: null };
   const piles = pilesFor(d.held.id, scene);
-  const pile = at ? pileUnder(d, at, piles, scene.L) : undefined;
-  const felt = at && !pile ? feltUnder(d, centre, scene) : undefined;
+  const room = at ? feltUnder(d, centre, scene) : undefined;
+  const pile = at ? pileUnder(d, at, piles, room?.ok ? 0 : reachOf(d, scene.L)) : undefined;
+  const felt = pile ? undefined : room;
   return { over, tray: false, felt, pile: pile?.rect, report: whereabouts(d, piles.filter((t) => t.to.k === 'slot'), scene) };
 }
 
@@ -323,12 +324,12 @@ function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { h
  */
 function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const { L } = scene;
-  if (d.held.k === 'pile') return at && pileUnder(d, at, [{ hit: L.trayHit }], L) ? [send({ k: 'clear', slot: d.held.slot })] : [];
+  if (d.held.k === 'pile') return at && pileUnder(d, at, [{ hit: L.trayHit }], 0) ? [send({ k: 'clear', slot: d.held.slot })] : [];
   // One card put back, wherever: perhaps someone else's same card reached a pile in the middle while it was in hand.
   const back: Effect[] = [...(d.ids.length === 1 ? [{ k: 'tried' as const, card: d.held.id, seen: d.tops.map((top) => top ?? null) }] : []), send({ k: 'release' })];
   if (!at) return back;
   const felt = feltUnder(d, at.card ? middle(at.card) : at.pointer, scene);
-  const to = pileUnder(d, at, pilesFor(d.held.id, scene), L)?.to ?? (felt?.ok ? felt.to : undefined);
+  const to = pileUnder(d, at, pilesFor(d.held.id, scene), felt?.ok ? 0 : reachOf(d, L))?.to ?? (felt?.ok ? felt.to : undefined);
   const move: Intent | undefined = to && { k: 'move', cardId: d.held.id, count: d.ids.length, to };
   return move && scene.plays(move) ? [send(move)] : back;
 }
