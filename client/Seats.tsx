@@ -7,7 +7,7 @@ import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
 import { AskKick, AskStandUp } from './Host';
-import { Chair, RobotPlus, Sit } from './icons';
+import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
 import { addBot, nameBot, passHost, removeBot, sit, useReach } from './net';
 import { Follow } from './Profile';
@@ -159,6 +159,13 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
 /** On the score sheet and the watchers' lists, for someone with no seat: not here, away (asking for one or not: the server seats nobody away); here, waiting for one, or spectating. */
 export const seatless = (p: PlayerView): string => (!p.connected ? 'Away' : p.queued ? 'Waiting for a seat' : 'Spectating');
 
+/** Someone away, by the name: the door out, faint, with the word on hover. */
+export const AwayMark = () => (
+  <span className="gone" data-tip="Away">
+    <Door />
+  </span>
+);
+
 /** Those without a seat: who has asked for one (in the order they will be seated), who is away, and who is just watching. A seat is had by asking: oneself, or whoever deals for someone; whoever deals can also send one away. */
 /** `butYou`: leave you out, where you have a place of your own (the lobby's top line). */
 export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean }) {
@@ -170,6 +177,7 @@ export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean })
         {them.map((p) => (
           <span key={p.id} className={p.id === room.me ? 'you' : ''}>
             <Named who={p}>{p.name}</Named>
+            {!p.connected && <AwayMark />}
             {p.handle && <Follow handle={p.handle} name={p.name} small />}
             {!p.queued && (p.id === room.me || host) && (
               <button type="button" className="sit seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>

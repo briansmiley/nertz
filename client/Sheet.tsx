@@ -10,7 +10,7 @@ import { Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
 import { Pad } from './Pad';
-import { Act, AddBot, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
+import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
 
 /** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
 export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round' : 'Away');
@@ -90,10 +90,11 @@ export function Results({ room }: { room: RoomView }) {
                 <>
                   {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                   <Name host={p?.isHost} className="nm">
-                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up ?? undefined}>
+                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up && up !== 'Away' ? up : undefined}>
                       {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
                   </Name>
+                  {up === 'Away' && <AwayMark />}
                   {p?.handle && <Follow handle={p.handle} name={p.name} small />}
                   {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
                 </>
@@ -120,7 +121,7 @@ export function Results({ room }: { room: RoomView }) {
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    {comingIn(p)}
+                    {p.connected ? comingIn(p) : <AwayMark />}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>
