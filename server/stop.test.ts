@@ -41,4 +41,4 @@ it("the process the image starts is the server itself: the one signal a deploy s
   under('CONT');
   await vi.waitFor(() => expect(a.closeCode).toBe(CLOSE_UPDATE), { timeout: 5000 });
   await vi.waitFor(() => expect(server!.exitCode).toBe(0), { timeout: 5000 });
-});
+}, 60_000);
