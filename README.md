@@ -507,7 +507,7 @@ else's quieter by default (Others at 40%, and under a lower ceiling than yours).
   refused sounds as the card going home; and nothing is compared across a reconnect or reload, so nothing is replayed.
 
 **Your settings** (from the menu, bottom left on every screen, and the gear on the score sheet, which opens the same
-slip): sound on or off, the levels, reduce motion, tap to play, card faces. Whoever hosts has the table's own settings at the bottom of theirs:
+slip): sound on or off, the levels, reduce motion, tap to play, middle card faces. Whoever hosts has the table's own settings at the bottom of theirs:
 text and voice chat, and between rounds the table rules. Nobody else sees them there.
 They stand under **Sound**, a heading that opens and closes them (closed each time the menu opens), as **Output** (what you hear) and **Input** (your microphone; offline there is none, and no Output heading either). In one row **Volume**, for everything, then
 **Yours** (your cards and the table's own sounds: the count, the call of Nertz, a bot's spoken "Nertz", the reshuffle), **Others** (other players' cards) and **Voice** (voice chat) each show their level; the one slider under them is
@@ -520,7 +520,7 @@ Reduce motion follows the system setting until you touch it, then overrules it e
 **Tap to play** (`Prefs.tapToMove`, off by default) lets a tap or a click take a card up and the next put it down, on
 every screen alike; off, every card is dragged. Dragging always works. Anyone can tick it, host or not, in a room or
 offline: the table is not told, and the server cannot tell such a move from a drag (the same `hold` and `move`).
-**Card faces** (`Prefs.faces`: **Owner's**, the default, **Mine** or **Big print**) is whose faces the cards in the
+**Middle card faces** (`Prefs.middleFaces`: **Owner's**, **Mine** or **Big print**; until chosen, `null`, it is Big print on a screen 1024 px wide or less and Owner's on a larger one, `facesOf`) is whose faces the cards in the
 middle (the centre piles) have on your screen: each card in its owner's style, all in the style you chose for your own
 deck, or all in Big print (light or dark as yours are, in both of the last two): for when somebody's deck is hard to
 read where it matters. Cards in hand, yours and everyone else's, keep their owners' faces; a card played takes yours as
