@@ -1,6 +1,6 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
-import { useRef, useState, type ReactNode } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { BOT_LEVELS, cleanName, freeSeats, hasSeat, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
 import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
@@ -157,6 +157,9 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
 }
 
 /** Those without a seat: who has asked for one (in the order they will be seated), and who is just watching. A seat is had by asking: oneself, or whoever deals for someone; whoever deals can also send one away. */
+/** On the score sheet and the watchers' lists, for someone with no seat: queued and here, waiting for one; queued and not here, away (the server passes them over); not queued, spectating. */
+export const seatless = (p: PlayerView): string => (p.queued ? (p.connected ? 'Waiting for a seat' : 'Away') : 'Spectating');
+
 /** `butYou`: leave you out, where you have a place of your own (the lobby's top line). */
 export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean }) {
   const host = room.players.find((p) => p.id === room.me)?.isHost;
@@ -185,8 +188,9 @@ export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean })
     );
   return (
     <>
-      {list('Waiting for a seat', room.players.filter((p) => p.seat === null && p.queued && !(butYou && p.id === room.me)))}
-      {list('Spectating', room.players.filter((p) => p.seat === null && !p.queued && !(butYou && p.id === room.me)))}
+      {['Waiting for a seat', 'Away', 'Spectating'].map((label) => (
+        <Fragment key={label}>{list(label, room.players.filter((p) => p.seat === null && seatless(p) === label && !(butYou && p.id === room.me)))}</Fragment>
+      ))}
     </>
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLAIN_LOOK } from '../shared/protocol';
 import type { PlayerView, RoundLine } from '../shared/types';
 import { comingIn, sheetOrder } from './Sheet';
+import { seatless } from './Seats';
 
 /** A line of the sheet: whose, what they played and had left in the nertz pile, and what they have kept across rounds. */
 const line = (name: string, played: number, nertzLeft: number, total: number, calls = 0): RoundLine => ({ seat: 0, id: 0, name, played, nertzLeft, delta: played - 2 * nertzLeft, total, rounds: 2, calls });
@@ -38,5 +39,12 @@ describe('the score sheet', () => {
     const seated = (connected: boolean): PlayerView => ({ id: 1, seat: 1, name: 'Bo', connected, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
     expect(comingIn(seated(true))).toBe('In next round');
     expect(comingIn(seated(false))).toBe('Away');
+  });
+
+  it('labels someone with no seat: waiting if queued and here, away if queued and not, else spectating', () => {
+    const seatless_ = (queued: boolean, connected: boolean): PlayerView => ({ id: 1, seat: null, queued, name: 'Bo', connected, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
+    expect(seatless(seatless_(true, true))).toBe('Waiting for a seat');
+    expect(seatless(seatless_(true, false))).toBe('Away');
+    expect(seatless(seatless_(false, true))).toBe('Spectating');
   });
 });

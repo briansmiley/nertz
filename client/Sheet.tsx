@@ -10,7 +10,7 @@ import { Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
 import { Pad } from './Pad';
-import { Act, AddBot, BotName, enoughToDeal, Named, Short, StandUp, Unseat, Watching } from './Seats';
+import { Act, AddBot, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
 
 /** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
 export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round' : 'Away');
@@ -83,7 +83,7 @@ export function Results({ room }: { room: RoomView }) {
           line={(s, earlier) => {
             const p = of(s);
             /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
-            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : seatless(p);
             return {
               up,
               who: (
