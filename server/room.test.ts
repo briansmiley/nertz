@@ -12,7 +12,7 @@ import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
-import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, type Conn } from './room';
+import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
@@ -1010,6 +1010,32 @@ describe('Room', () => {
     room.handle(a, { t: 'start' });
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 2]);
     expect(checkInvariants(room.game!)).toBeNull();
+  });
+
+  it("a line of the sheet keeps the handle of whoever played it signed in, so they can still be followed from it once they have left; told as a player's is", () => {
+    const room = new Room('TEST', { rng: seeded(1), schedule: () => {}, deal: rigged([0]) });
+    const [a, b, c, d] = [new FakeConn(), new FakeConn(), new FakeConn(), new FakeConn()];
+    const as = (handle: string, hidden = false) => ({ id: `account-${handle}`, handle, picture: null, private: hidden });
+    room.join(a, 'Ann', 'tok-aaaa', true, as('ann'));
+    room.join(b, 'Bo', 'tok-bbbb', true, as('bo'));
+    room.join(c, 'Cy', 'tok-cccc', true, as('cy', true)); // private: no handle anywhere
+    room.join(d, 'Di', 'tok-dddd', true); // a guest
+    startRound(room, a);
+    for (const conn of [b, c, d]) sendIntent(room, conn, 0, { k: 'draw' });
+    sendIntent(room, a, 0, { k: 'nertz' });
+    expect(room.rounds.at(-1)!.scores.map((s) => [s.name, s.handle])).toEqual([['Ann', 'ann'], ['Bo', 'bo'], ['Cy', undefined], ['Di', undefined]]);
+    room.handle(b, { t: 'leave' });
+    room.flush();
+    const handles = (conn: FakeConn) => conn.last.room.rounds.at(-1)!.scores.map((s) => s.handle);
+    expect(handles(a)).toEqual([undefined, 'bo', undefined, undefined]); // Bo's, though gone; never one's own
+    expect(handles(c)).toEqual(['ann', 'bo', undefined, undefined]);
+    expect(handles(d)).toEqual([undefined, undefined, undefined, undefined]); // nobody's, to a guest
+    const b2 = new FakeConn();
+    room.join(b2, 'Bo', 'tok-bbbb', true, as('bo')); // back, someone new here: their old line is still their own
+    room.flush();
+    expect(handles(b2)).toEqual(['ann', undefined, undefined, undefined]);
+    for (const conn of [a, b2, c]) room.handle(conn, { t: 'leave' });
+    expect(room.carried(d)!.rounds.at(-1)!.scores.map((s) => s.handle)).toEqual([undefined, undefined, undefined, undefined]); // nor taken offline by one
   });
 
   it('whoever deals may stand someone up in the middle of a round: their cards lie there, the votes go on without them, and they watch once it is over', () => {
@@ -3448,6 +3474,20 @@ describe('a table kept over a restart of the server', () => {
     back.flush();
     expect(a2.room.players.find((p) => p.name === 'P2')).toMatchObject({ seat: 2 });
     expect(back.game!.players.map((p) => p.seat)).toEqual([0, 2]); // (P1 still away: their hand put aside until they are back)
+    back.close();
+  });
+
+  it('kept by a server of version 8 (before the cards of the middle started a round larger), a round under way goes on with the smaller cards it was played with', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    startRound(room, conns[0]!);
+    const now = wire(room.kept());
+    expect(now.state!.roomy).toBe(true);
+    const { roomy: _, ...state } = now.state!;
+    room.close();
+    const back = Room.restored({ ...now, v: 8, state } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    expect(back.kept().v).toBe(KEPT);
+    expect(back.game!.roomy).toBe(false);
     back.close();
   });
 

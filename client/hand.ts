@@ -219,10 +219,10 @@ function feltUnder(d: Grip, centre: Pt, { game, you, L }: Scene): { to: PileRef;
   if (d.held.k !== 'card' || !d.held.ace) return undefined;
   const n = game.players.length;
   const at = toTable(L.felt, centre.x, centre.y);
-  if (offFelt(at, n) > cardSize(n).h / 2) return undefined;
+  if (offFelt(at, n) > cardSize(n, game.roomy).h / 2) return undefined;
   const to: PileRef = { k: 'felt', x: round3(at.x), y: round3(at.y) };
   if (canDrop(game, you, d.held.id, to)) return { to, rect: landingAt(L, centre), ok: true };
-  const near = roomNear(at, piled(game.slots), n, 2 * cardSize(n).w);
+  const near = roomNear(at, piled(game.slots), n, game.roomy, 2 * cardSize(n, game.roomy).w);
   if (near && canDrop(game, you, d.held.id, { k: 'felt', ...near })) return { to: { k: 'felt', ...near }, rect: landingAt(L, toScreen(L.felt, near)), ok: true };
   return { to, rect: landingAt(L, centre), ok: false };
 }

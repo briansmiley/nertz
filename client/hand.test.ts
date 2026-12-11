@@ -137,7 +137,7 @@ describe('carrying a card (a mouse)', () => {
   });
 
   it('an Ace let go on top of a pile starts one just clear of it, where its outline showed it would: by mouse and by finger alike', () => {
-    const [{ w }, gap] = [cardSize(2), pileGap(2)];
+    const [{ w }, gap] = [cardSize(2, true), pileGap(2, true)];
     for (const size of [undefined, phone, { W: 844, H: 390, touch: true }, { W: 1636, H: 948, touch: false }]) {
       const t = seatAt(game(), size);
       const there = t.game.slots[0]!.at;
@@ -160,7 +160,7 @@ describe('carrying a card (a mouse)', () => {
 
   it('an Ace let go a little too near a pile starts one just clear of it, where its outline showed it would', () => {
     const t = seatAt(game());
-    const [{ w }, gap] = [cardSize(2), pileGap(2)];
+    const [{ w }, gap] = [cardSize(2, true), pileGap(2, true)];
     const there = t.game.slots[0]!.at;
     const aim = { x: there.x + 0.7 * (w + gap), y: there.y };
     t.down(t.at('0:DA'));
@@ -192,8 +192,8 @@ describe('carrying a card (a mouse)', () => {
   });
 
   it('an Ace let go in a crowd, with no room within two cards of it, still goes home', () => {
-    const { w, h } = cardSize(3);
-    const [sx, sy] = [w + pileGap(3) + 0.01, h + pileGap(3) + 0.01]; // three rows of three piles, just clear of each other
+    const { w, h } = cardSize(3, true);
+    const [sx, sy] = [w + pileGap(3, true) + 0.01, h + pileGap(3, true) + 0.01]; // three rows of three piles, just clear of each other
     const aces = ['S1', 'H1', 'C1', 'D1'].flatMap((a) => [pile(a, 1), pile(a, 2)]).concat([pile('C1', 0)]);
     const crowd = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }, {}], {
       slots: aces.map((cards, i) => ({ cards, x: ((i % 3) - 1) * sx, y: (Math.floor(i / 3) - 1) * sy })),

@@ -67,7 +67,7 @@ function setUpMiddle(state: GameState, centre: readonly Run[], tray: readonly Ru
   };
   const slots = [...state.slots];
   const placed = centre.filter((run) => {
-    const at = slots.includes(null) ? openPlace(piled(slots), n) : null;
+    const at = slots.includes(null) ? openPlace(piled(slots), n, state.roomy) : null;
     if (at) slots[slots.indexOf(null)] = { cards: cardsOf(run) as CentrePile['cards'], at: { ...at, r: tiltAt(at) } };
     return at !== null;
   });

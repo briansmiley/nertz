@@ -142,6 +142,15 @@ const gone = (p: Player): boolean => p.out === 'left' || p.out === 'kicked';
 const at = (p: Player): number => (taking(p) ? p.seat : -1);
 /** `p` as a line of the chat names them. */
 const named = (p: Player): Named => ({ who: p.id, name: p.name });
+/**
+ * A round as `you` are told it: its lines' handles as players' are (`Room.view`), only to someone signed in and never
+ * their own: by who they are, or by their page, for a line of theirs from before they left and came back.
+ */
+const told = (you: Player) => {
+  const tell = (handle: string, id: number): boolean => !!you.account && id !== you.id && handle !== you.account.handle;
+  return (r: RoundResult): RoundResult =>
+    r.scores.some((l) => l.handle && !tell(l.handle, l.id)) ? { ...r, scores: r.scores.map(({ handle, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
+};
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
@@ -154,13 +163,13 @@ const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot 
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 8;
+export const KEPT = 9;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4', 9: 'd77d3ea3223e' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -169,6 +178,8 @@ export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44'
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   // The chat keeps who it has said is in voice (SMI-490). Nobody yet: whoever rejoins as they reconnect is said to join.
   7: (kept) => ({ ...kept, social: { ...kept.social, told: [] } }),
+  // The middle's cards start a round larger, and step down once the table fills (SMI-483). A round under way was played with the smaller: so it goes on with them.
+  8: (kept) => ({ ...kept, state: kept.state && { ...kept.state, roomy: false } }),
 };
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
@@ -589,7 +600,7 @@ export class Room {
     this.close();
     this.conns.clear();
     this.players = [];
-    return kept;
+    return { ...kept, rounds: kept.rounds.map(told(player)) }; // (its lines' handles as they would be told to them here)
   }
 
   /**
@@ -922,7 +933,7 @@ export class Room {
       p.score += s.delta;
       p.rounds = (p.rounds ?? 0) + 1;
       p.calls = (p.calls ?? 0) + called;
-      return { ...s, id: p.id, name: p.name, total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
+      return { ...s, id: p.id, name: p.name, ...(p.account && !p.account.private ? { handle: p.account.handle } : {}), total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
     });
     const inScore = new Set(scored.map(({ s }) => s.seat));
     const sniped = this.snipes.filter((s) => inScore.has(s.by) && inScore.has(s.of)); // (a snipe is between two hands scored)
@@ -1598,7 +1609,7 @@ export class Room {
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
-      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))), // (what this connection has not had, and always the latest)
+      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
     };
   }
