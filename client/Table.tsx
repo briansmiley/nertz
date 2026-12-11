@@ -457,7 +457,7 @@ function GraceRing({ ms, label }: { ms: number; label: string }) {
         <circle cx="22" cy="22" r="17" />
         <circle cx="22" cy="22" r="17" strokeDasharray={round} strokeDashoffset={round * (1 - left / GRACE_MS)} />
       </svg>
-      <b aria-hidden="true">{Math.ceil(left / 1000)}</b>
+      <b>{Math.ceil(left / 1000)}</b>
     </i>
   );
 }
