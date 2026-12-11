@@ -84,6 +84,8 @@ export function Results({ room }: { room: RoomView }) {
             const p = of(s);
             /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
             const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            /** Where their page is: as the room tells it while they are in it, and as their line kept it once they have left. */
+            const handle = p ? p.handle : s.handle;
             return {
               up,
               who: (
@@ -94,7 +96,7 @@ export function Results({ room }: { room: RoomView }) {
                       {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
                   </Name>
-                  {p?.handle && <Follow handle={p.handle} name={p.name} small />}
+                  {handle && <Follow handle={handle} name={p?.name ?? s.name} small />}
                   {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
