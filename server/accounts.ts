@@ -348,7 +348,7 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
     `select follow.account as id, case when profile.ping_email then "user".email end as email,
        case when profile.ping_discord <> 'off' then (select accountId from account where userId = follow.account and providerId = 'discord') end as discord
      from follow join profile on profile.account = follow.account join "user" on "user".id = follow.account
-     where follow.followed = ?1 and (?2 = 'followers' or exists (select 1 from follow back where back.account = ?1 and back.followed = follow.account))`,
+     where follow.followed = ? and (? = 'followers' or exists (select 1 from follow back where back.account = ? and back.followed = follow.account))`,
   );
   const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
@@ -405,7 +405,7 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
     pinged: (account) => {
       const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';
       if (beacon === 'off') return [];
-      return (followers.all(account, beacon) as { id: string; email: string | null; discord: string | null }[])
+      return (followers.all(account, beacon, account) as { id: string; email: string | null; discord: string | null }[])
         .map((to) => ({ ...to, email: options.email ? to.email : null, discord: options.discord ? to.discord : null, devices: devices.all(to.id) as unknown as Device[] }))
         .filter((to) => to.email !== null || to.discord !== null || to.devices.length > 0);
     },

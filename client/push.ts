@@ -24,6 +24,12 @@ const manager = async (): Promise<PushManager | null> => ('serviceWorker' in nav
 const iPhone = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const onHomeScreen = (): boolean => (navigator as { standalone?: boolean }).standalone === true;
 
+/** Signing out: this browser takes no more pings, whoever's they were (a browser left signed out is nobody's to ping). */
+export async function forgetPush(): Promise<void> {
+  const had = await (await manager())?.getSubscription();
+  if (had) await Promise.all([had.unsubscribe(), tell('DELETE', { endpoint: had.endpoint })]);
+}
+
 /**
  * Whether this browser takes the pings of `who` (whoever is signed in), and the way to say it should or should not.
  * One that already does is theirs from now on, whoever's it was.
@@ -53,11 +59,8 @@ export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>] {
   const set = async (on: boolean): Promise<void> => {
     const push = await manager();
     if (!push || !key) return;
+    if (!on) return (await forgetPush(), setPushes('off'));
     const had = await push.getSubscription();
-    if (!on) {
-      if (had) await Promise.all([had.unsubscribe(), tell('DELETE', { endpoint: had.endpoint })]);
-      return setPushes('off');
-    }
     if ((await Notification.requestPermission()) !== 'granted') return setPushes(Notification.permission === 'denied' ? 'blocked' : 'off');
     const now = had ?? (await push.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
     setPushes((await tell('PUT', now.toJSON())) ? 'on' : 'off');

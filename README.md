@@ -1083,7 +1083,7 @@ When someone signed in sits down at a table, those who follow them can be pinged
 - **Beacon**, yours: **Off** (as it starts), **Mutuals** (only followers you follow back) or **Followers**. While it is on, a lit
   point shows on the menu's button on every screen.
 - **Get pings**, of those you follow, each way its own switch: **Notifications** (web push, to this browser: one browser
-  is one account's at a time; on an iPhone the game has to be on the Home Screen first, and the switch says so),
+  is one account's at a time, and signing out there stops it; on an iPhone the game has to be on the Home Screen first, and the switch says so),
   **Email** (to the address you signed in with, through Resend) and **Discord DM**. That last is first **Link Discord**:
   off to Discord to say who you are there (Better Auth's Discord provider, asked only for `identify`), since a typed
   name could be anyone's; it links that Discord user to your account, and is never a way to sign in. Linked, the switch

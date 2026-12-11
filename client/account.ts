@@ -7,6 +7,7 @@ import { askJson, each, useAnswer, whole } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
+import { forgetPush } from './push';
 import { store } from './store';
 import { AUTH_PATH, FOLLOWING_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf } from '../shared/protocol';
@@ -155,6 +156,7 @@ function leaveYourPage(): void {
 }
 
 export async function signOut(): Promise<void> {
+  await forgetPush().catch(() => {});
   await post('/sign-out', {}).catch(() => null);
   leaveYourPage();
   await ask();
