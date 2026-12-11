@@ -351,6 +351,15 @@ describe('voice', () => {
     expect(voiced()).toEqual(['P0 in', 'P1 in', 'P0 in']);
   });
 
+  it('says no more of one player joining and leaving voice than the rate limit lets them say, and does not count it against what they say', () => {
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    for (let i = 0; i < CHAT_RATE_COUNT + 3; i++) send(room, a, { t: 'voice', on: i % 2 === 0, muted: false });
+    expect(b.lines.filter((l) => l.k === 'voice')).toHaveLength(CHAT_RATE_COUNT);
+    for (let i = 0; i < CHAT_RATE_COUNT; i++) send(room, a, { t: 'chat', text: `a${i}` });
+    expect(b.said).toHaveLength(CHAT_RATE_COUNT);
+  });
+
   it('a player who disconnects, is replaced by a newer socket, or leaves is out of voice', () => {
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];

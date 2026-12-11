@@ -167,19 +167,6 @@ export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44'
  * takes one up step by step to `KEPT`, and puts its `v` up with each. A version with none here is not brought back.
  */
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
-  // Each player keeps where their chat begins (SMI-378). Before, everyone at the table was shown all of it: so they still are.
-  4: (kept) => ({ ...kept, players: kept.players.map((p) => ({ ...p, chatFrom: 0 })) }),
-  // Only a hand played is recorded (SMI-403). Of a round under way, nobody's was known to be: so each is, as before.
-  5: (kept) => {
-    const under = kept.phase === 'playing' && kept.state && hasOpened(kept.state) ? kept.state : null; // (a count comes back before Start: `halt`)
-    return { ...kept, players: kept.players.map((p) => (under?.players.some((g) => g.seat === p.seat) ? { ...p, acted: true as const } : p)) };
-  },
-  // The sitting's rounds are kept (SMI-423), where only the last was: it is the first of them. (Its time is known only while its sheet is up.)
-  6: (kept) => {
-    const { lastRound, ...rest } = kept as Kept & { lastRound: Omit<RoundResult, 'round' | 'ms'> | null };
-    const up = kept.phase === 'results';
-    return { ...rest, rounds: lastRound ? [{ ...lastRound, round: up ? kept.round : kept.round - 1, ms: up ? (kept.played ?? 0) : 0 }] : [] };
-  },
   // The chat keeps who it has said is in voice (SMI-490). Nobody yet: whoever rejoins as they reconnect is said to join.
   7: (kept) => ({ ...kept, social: { ...kept.social, told: [] } }),
 };

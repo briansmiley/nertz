@@ -73,6 +73,8 @@ export class Social {
   private nextId = 1;
   /** When each player's recent messages were sent, for the rate limit. Keyed by player, so a reconnect does not reset it. */
   private recent = windowed<Member>(CHAT_RATE_COUNT, CHAT_RATE_MS);
+  /** And when the chat last said each joined or left voice (`voiced`), held to the same rate: in and out again and again is not a flood of lines and chimes. */
+  private recentVoiced = windowed<Member>(CHAT_RATE_COUNT, CHAT_RATE_MS);
   /** How many bytes of signals each player may still send. Keyed by player, so a reconnect does not reset it. */
   private signalBudget = new WeakMap<Member, Bucket>();
   /** Who is in voice, and whether their microphone is muted. Belongs to a connection: a new socket starts outside. */
@@ -181,12 +183,12 @@ export class Social {
     for (const m of members) m.conn?.send({ t: 'chat', lines: [line], history: false });
   }
 
-  /** The chat says `member` joined voice (`on`) or left it, once each way (`told`). */
+  /** The chat says `member` joined voice (`on`) or left it, once each way (`told`), and not over the rate limit. */
   private voiced(member: Member, members: readonly Member[], on: boolean): void {
     if (this.told.has(member.id) === on) return;
     if (on) this.told.add(member.id);
     else this.told.delete(member.id);
-    this.tell(members, { k: 'voice', by: { who: member.id, name: member.name }, on });
+    if (this.recentVoiced.take(member)) this.tell(members, { k: 'voice', by: { who: member.id, name: member.name }, on });
   }
 
   /** Whether the host's switches let `member` into voice. */
