@@ -176,6 +176,10 @@
   border: 1.5px solid var(--card);
 }
 
+.opening .readies svg.host {
+  margin-left: 0;
+}
+
 .opening .readies .tick {
   width: 1.3em;
   color: #6fe0a0;
