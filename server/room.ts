@@ -147,8 +147,32 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
 /** What a new bot may be called: one of these not already at the table, drawn at random (`addBot`). Short, to fit beside cards on a phone. */
 export const BOT_NAMES = [
-  'Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem', 'Bot Kit', 'Bot Lou', 'Bot Mae',
-  'Bot Ned', 'Bot Otto', 'Bot Pip', 'Bot Quin', 'Bot Ray', 'Bot Sid', 'Bot Tess', 'Bot Uma', 'Bot Vic', 'Bot Wren', 'Bot Yuri', 'Bot Zoe',
+  'Bot Abe', 'Bot Ada', 'Bot Amy', 'Bot Ari',
+  'Bot Bea', 'Bot Ben', 'Bot Bix', 'Bot Boo',
+  'Bot Cal', 'Bot Cass', 'Bot Cleo', 'Bot Cole',
+  'Bot Dan', 'Bot Dex', 'Bot Dot', 'Bot Dru',
+  'Bot Eli', 'Bot Eva', 'Bot Eve', 'Bot Ezra',
+  'Bot Fay', 'Bot Fig', 'Bot Finn', 'Bot Flo',
+  'Bot Gem', 'Bot Gil', 'Bot Gus', 'Bot Gwen',
+  'Bot Hal', 'Bot Hank', 'Bot Hope', 'Bot Hugo',
+  'Bot Ian', 'Bot Ida', 'Bot Iggy', 'Bot Ivy',
+  'Bot Jax', 'Bot Jem', 'Bot Joy', 'Bot Jude',
+  'Bot Kai', 'Bot Kay', 'Bot Kira', 'Bot Kit',
+  'Bot Lena', 'Bot Leo', 'Bot Liv', 'Bot Lou',
+  'Bot Mae', 'Bot Max', 'Bot Mina', 'Bot Moe',
+  'Bot Nan', 'Bot Ned', 'Bot Nico', 'Bot Nova',
+  'Bot Ola', 'Bot Opal', 'Bot Otto', 'Bot Oz',
+  'Bot Pax', 'Bot Peg', 'Bot Pip', 'Bot Pru',
+  'Bot Quill', 'Bot Quin', 'Bot Quip',
+  'Bot Ray', 'Bot Rex', 'Bot Rosa', 'Bot Rue',
+  'Bot Sid', 'Bot Sky', 'Bot Sol', 'Bot Sue',
+  'Bot Taz', 'Bot Tess', 'Bot Tia', 'Bot Tom',
+  'Bot Ugo', 'Bot Uma', 'Bot Una', 'Bot Uri',
+  'Bot Val', 'Bot Vera', 'Bot Vic', 'Bot Vin',
+  'Bot Wes', 'Bot Win', 'Bot Wren', 'Bot Wyn',
+  'Bot Xan', 'Bot Xeno', 'Bot Xia',
+  'Bot Yan', 'Bot Yara', 'Bot Yule', 'Bot Yuri',
+  'Bot Zed', 'Bot Zeke', 'Bot Zia', 'Bot Zoe',
 ];
 
 /**
