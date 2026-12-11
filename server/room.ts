@@ -145,7 +145,11 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
-const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem'];
+/** What a new bot may be called: one of these not already at the table, drawn at random (`addBot`). Short, to fit beside cards on a phone. */
+export const BOT_NAMES = [
+  'Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem', 'Bot Kit', 'Bot Lou', 'Bot Mae',
+  'Bot Ned', 'Bot Otto', 'Bot Pip', 'Bot Quin', 'Bot Ray', 'Bot Sid', 'Bot Tess', 'Bot Uma', 'Bot Vic', 'Bot Wren', 'Bot Yuri', 'Bot Zoe',
+];
 
 /**
  * Which `Kept` this server writes. Whatever changes what is in one (a field of the room, of a player, of the engine's
@@ -1338,7 +1342,8 @@ export class Room {
     const seat = this.seatFor();
     if (seat === null) return;
     const free = (n: string): boolean => !this.players.some((p) => p.name === n);
-    const name = as && free(as) ? as : (BOT_NAMES.find(free) ?? 'Bot');
+    const left = BOT_NAMES.filter(free);
+    const name = as && free(as) ? as : (left[Math.floor(this.rng() * left.length)] ?? 'Bot');
     // The token contains a character no client token may: nobody can join into a bot's seat. A bot has a deck like anyone: the plain one.
     const id = this.ids++;
     const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, told: 0, bot: { level, memory: freshMemory(), timer: null, pending: null } };
