@@ -141,6 +141,13 @@ describe('rounds kept', () => {
     expect(db.prepare('select count(*) as n from round').get()).toEqual({ n: 2 });
   });
 
+  it("keeps how many voted to end a round, so that a sitting's sheet still says it was by agreement; a round from before that was one", () => {
+    const rounds = openRounds(db);
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, 'bob', 2)], { by: 'vote', voters: 2 }), 1000);
+    db.exec(`insert into round (created_at, game, code, number, ending, ms) values (2, 'g1', 'TEST', 2, 'vote', 0)`);
+    expect(rounds.sitting('g1').map((r) => r.end)).toEqual([{ by: 'vote', voters: 2 }, { by: 'vote', voters: 1 }]);
+  });
+
   it('undoes only the transaction it began: one already open is left as it was', () => {
     db.exec('BEGIN');
     db.exec(`insert into round (created_at, game, code, number, ending, ms) values (1, 'g0', 'X', 1, 'vote', 0)`);
