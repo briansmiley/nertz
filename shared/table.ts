@@ -40,8 +40,8 @@ export const CARD_RATIO = 1.4;
 const GAP = 0.14;
 /** The share of the felt that the cards of a full table (four piles per player) cover. */
 const COVER = 0.3;
-/** The share of those piles that a roomy table's larger cards are sized for: a round seldom has more of them out at once. */
-const USUAL = 0.8;
+/** How much wider a roomy table's cards are than those of a full one: a round seldom has all its piles out at once. */
+const LARGER = 1.2;
 const seatsOf = (n: number): number => Math.max(2, Math.min(10, Math.round(n) || 2));
 
 /**
@@ -69,13 +69,13 @@ const WIDEST = 0.4;
  * carelessly (shared/table.test.ts measures it).
  *
  * That is the size of a table that has filled up. A round seldom gets that far, so it starts out `roomy`
- * (`GameState.roomy`): its cards larger, sized so that `USUAL` of those piles cover that share, until there is no
- * place left for a pile that size. The cards are the smaller size from then on: every pile still lies clear of the
- * others and on the felt (smaller cards only leave more room), and there is room again for the rest.
+ * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until there is no place left for a pile that size. The
+ * cards are the smaller size from then on: every pile still lies clear of the others and on the felt (smaller cards only
+ * leave more room), and there is room again for the rest.
  */
 export function cardSize(n: number, roomy: boolean): { w: number; h: number } {
-  const piles = 4 * seatsOf(n) * (roomy ? USUAL : 1);
-  const w = Math.min(WIDEST, Math.sqrt((COVER * area(n)) / (piles * CARD_RATIO)));
+  const full = Math.sqrt((COVER * area(n)) / (4 * seatsOf(n) * CARD_RATIO));
+  const w = Math.min(WIDEST, full * (roomy ? LARGER : 1));
   return { w, h: w * CARD_RATIO };
 }
 

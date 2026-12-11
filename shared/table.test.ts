@@ -61,7 +61,7 @@ describe('the felt', () => {
       expect(pileGap(n, roomy)).toBeGreaterThan(0);
       expect(pileGap(n, roomy)).toBeLessThan(w * 0.2); // a small gap
       if (n > 2) expect(w).toBeLessThanOrEqual(cardSize(n - 1, roomy).w);
-      if (n > 3) expect(w).toBeLessThan(cardSize(n - 1, roomy).w);
+      if (n > (roomy ? 4 : 3)) expect(w).toBeLessThan(cardSize(n - 1, roomy).w); // (with four, a roomy card is as wide as it ever is too)
       expect(w).toBeGreaterThan(n > 6 ? 0.2 : 0.25); // more than an eighth of the felt's height (a tenth, at the crowded tables of more than six)
       expect(1.5 * h + pileGap(n, roomy)).toBeLessThanOrEqual(0.9 + 1e-9); // a pile near the middle line leaves room above and below it
     }
@@ -72,11 +72,12 @@ describe('the felt', () => {
     }
   });
 
-  it('a roomy table has larger cards, sized for four fifths of its piles: from four players on, where a card is not as wide as it ever is already', () => {
+  it('a roomy table has cards a fifth wider: from five players on; with four, as wide as a card ever is; with two or three, that already', () => {
     for (const n of COUNTS) {
       const [large, small] = [cardSize(n, true).w, cardSize(n, false).w];
       if (n < 4) expect(large).toBe(small);
-      else expect((small / large) ** 2).toBeCloseTo(0.8); // the same share of the felt, covered by four piles in five
+      else if (n === 4) expect(large).toBe(cardSize(2, false).w);
+      else expect(large / small).toBeCloseTo(1.2);
     }
   });
 });
@@ -188,17 +189,25 @@ describe('where piles may go', () => {
   });
 
   it('there is room on the table for every pile the round can have, even put down carelessly', () => {
+    /** Piles put down from `placed` on, each with `next`, the cards stepping down as the engine has them do: once a pile leaves no place for another of the larger size. */
+    const fill = (placed: Pt[], n: number, roomy: boolean, next: (placed: Pt[], roomy: boolean) => Pt | null | undefined, most: number): Pt[] => {
+      while (placed.length < most) {
+        const at = next(placed, roomy);
+        if (at === undefined) break;
+        if (!at) continue;
+        expect(roomAt(at, placed, n, roomy)).toBe(true);
+        placed.push(at);
+        roomy &&= openPlace(placed, n, true) !== null;
+      }
+      return placed;
+    };
     for (const n of COUNTS) {
       const all = SLOTS_PER_PLAYER * n;
+      const tidily = (placed: Pt[], roomy: boolean) => openPlace(placed, n, roomy) ?? undefined;
       for (const roomy of [true, false]) {
-        // Tidy: always the nearest clear place to the middle. Room for them all at the larger size, so that a tidy
-        // table never has to step down; for a third as many again at the smaller.
-        const tidy: Pt[] = [];
-        for (let at = openPlace(tidy, n, roomy); at && tidy.length < 60; at = openPlace(tidy, n, roomy)) {
-          expect(roomAt(at, tidy, n, roomy)).toBe(true);
-          tidy.push(at);
-        }
-        expect(tidy.length, `${n} players, tidy`).toBeGreaterThanOrEqual(all * (roomy ? 1 : 1.35));
+        // Tidy: always the nearest clear place to the middle. Room for them all, starting at the larger size; for a
+        // third as many again at the smaller.
+        expect(fill([], n, roomy, tidily, 60).length, `${n} players, tidy`).toBeGreaterThanOrEqual(all * (roomy ? 1 : 1.35));
         // One careless row: piles along the middle line, a little up and down, with wasteful spaces between. There is
         // still room for the rest above and below it.
         const row: Pt[] = [];
@@ -206,29 +215,17 @@ describe('where piles may go', () => {
         const jog = lcg(40 + n);
         for (let x = -feltHw(n) + w; x < feltHw(n) - w; x += w * 1.7) row.push({ x, y: (jog() - 0.5) * 0.18 });
         expect(row.every((p, i) => roomAt(p, row.slice(0, i), n, roomy))).toBe(true);
-        for (let at = openPlace(row, n, roomy); at && row.length < 60; at = openPlace(row, n, roomy)) row.push(at);
-        expect(row.length, `${n} players, after a careless row`).toBeGreaterThanOrEqual(all);
+        expect(fill(row, n, roomy, tidily, 60).length, `${n} players, after a careless row`).toBeGreaterThanOrEqual(all);
       }
-      // Careless: each pile anywhere at random that happens to be free, the cards stepping down as the engine has
-      // them do: once a pile leaves no place for another of the larger size. All four per player fit, nearly every time.
+      // Careless: each Ace let go anywhere at random, landing where the game lands it (client/hand.ts): there if that is
+      // clear, else the nearest place within two cards that is. All four per player fit, every time.
       const r = lcg(100 + n);
       const trials = 60;
-      let full = 0;
-      let fitted = 0;
       for (let t = 0; t < trials; t++) {
-        const placed: Pt[] = [];
-        let roomy = true;
-        for (let k = 0; k < 4000 && placed.length < all; k++) {
-          const p = anywhere(r, 1, n);
-          if (!roomAt(p, placed, n, roomy)) continue;
-          placed.push(p);
-          roomy &&= openPlace(placed, n, true) !== null;
-        }
-        fitted += placed.length;
-        if (placed.length === all) full++;
+        let tries = 0;
+        const anyhow = (placed: Pt[], roomy: boolean) => (++tries > 4000 ? undefined : roomNear(anywhere(r, 1, n), placed, n, roomy, 2 * cardSize(n, roomy).w));
+        expect(fill([], n, true, anyhow, all).length, `${n} players, careless`).toBe(all);
       }
-      expect(full / trials, `${n} players, careless`).toBeGreaterThanOrEqual(0.9);
-      expect(fitted / trials).toBeGreaterThan(all * 0.98);
     }
   });
 
