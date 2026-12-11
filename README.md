@@ -324,7 +324,7 @@ on the pile itself (each pile in `GameState.slots` is its `cards` and where it l
 centre of the felt goes and how many pixels a unit is: a point (x, y) of the table is drawn at
 `(cx + x * u, cy + y * u)` (`toScreen` in `client/layout.ts`), and `toTable` is the exact inverse. So a pile is at
 the same place of the felt in every window, and a card covers the same rectangle of it for everyone
-(`cardSize(players)`: upright, 1.4 times as high as wide). The client makes the felt as large as fits between the
+(`cardSize(players, roomy)`: upright, 1.4 times as high as wide). The client makes the felt as large as fits between the
 hands and gives a card `w * u` pixels.
 
 **So the rules for putting a pile down are what you see.** Two piles clash if their cards would overlap or leave
@@ -337,8 +337,15 @@ players, 16% with two), and the next pile can lie 6 px beside it.
 
 **The size of a card** is chosen so that all four piles per player (every Ace in the round) together cover 30% of
 the felt, and never more than 0.4 units wide however few the players, so that a careless row of piles along the
-middle still leaves room for a pile above and below every one of them. Put down anywhere at random that happens to
-be free, all four piles per player fit at least 99 times in 100 (`shared/table.test.ts`).
+middle still leaves room for a pile above and below every one of them.
+
+**Larger while there is room.** A round seldom has all its piles out at once, so it starts out with larger cards
+(`GameState.roomy`): a fifth wider from five players on (with four, 0.4 units, 17% wider; with two or three it is 0.4
+units already). The pile that leaves no place on the felt for another of that size steps the cards down to the size
+above, for everyone and for the rest of the round: every pile stays where it lies, still clear of the others, and the
+gap round each one widens, which makes room again. The felt itself is sized for the larger cards and does not move.
+All four piles per player fit, put down tidily, after a careless row, and with every Ace let go anywhere at random and
+landing where the game lands it (`shared/table.test.ts`).
 
 **Hands.** Your own hand is laid out as it always was. Everyone else's is a compact row where they sit as you see
 it, in seat order clockwise from your left: along the top edge for seats across from you, at the left or right edge (turned to face the felt)
@@ -352,14 +359,14 @@ across the top between the two.
 
 | Window | 2 players | 3 | 4 | 5 | 6 |
 | --- | --- | --- | --- | --- | --- |
-| 1280 x 720 | 65, 45 | 67, 40 | 59, 33 | 55, 29 | 51, 25 |
-| 1440 x 900 | 85, 56 | 88, 50 | 78, 41 | 72, 36 | 67, 32 |
-| 1920 x 1080 | 105, 67 | 108, 60 | 96, 50 | 88, 43 | 83, 38 |
-| 2560 x 1440 | 148, 89 | 153, 81 | 135, 66 | 124, 58 | 116, 50 |
+| 1280 x 720 | 65, 45 | 67, 40 | 71, 33 | 67, 29 | 63, 25 |
+| 1440 x 900 | 85, 56 | 88, 50 | 92, 41 | 87, 36 | 82, 32 |
+| 1920 x 1080 | 105, 67 | 108, 60 | 114, 50 | 108, 43 | 101, 38 |
+| 2560 x 1440 | 148, 89 | 153, 81 | 160, 66 | 151, 58 | 141, 50 |
 
 Your own cards are 0.108 of the window's height wide (with room for 0.85 of a card below the row: a work pile of more
 than about eight cards squeezes its older cards to slivers), up to 150 px; an opponent's up to 96 px; a centre card up to 1.2
-times your own. `npx tsx scripts/sizes.ts` prints this table.
+times your own. `npx tsx scripts/sizes.ts` prints this table (a centre card as a round starts out, larger).
 
 (While the felt was a round table turned to each chair these were, at 1280 x 720, 49/37/36/25/28.)
 

@@ -106,6 +106,12 @@ export interface GameState {
   tray: Card[][];
   /** How many times in this round the whole table has said it was stuck and had its stocks turned over (`resolveStuck`). */
   reshuffles: number;
+  /**
+   * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
+   * is put down that leaves no place for another of that size: from then on they are the smaller, for the rest of the
+   * round.
+   */
+  roomy: boolean;
 }
 
 /**
