@@ -89,6 +89,28 @@ body:has(.corner.right) .ping {
   background: none;
 }
 
+/* Your Beacon is on: a lit point at the button's shoulder, on every screen. */
+.knob {
+  position: relative;
+}
+
+.knob > .lit,
+.beacon h3.lit::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--marigold);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 0 7px 2px var(--marigold);
+}
+
+.knob > .lit {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+}
+
 .knob > img.art {
   flex: none;
   width: 34px;
@@ -383,6 +405,42 @@ label.check {
 
 .end-vote small {
   font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* Your Beacon, set off by a rule like the host's part: the word (a lit point before it while it is on) and its choices on one line, and under them how pings reach you. */
+.beacon {
+  position: relative; /* where its (i)s open: under their rows */
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+.beacon .faces {
+  position: static;
+  justify-content: space-between;
+}
+
+.beacon h3 {
+  display: flex;
+  align-items: center;
+}
+
+.beacon h3.lit::before {
+  content: '';
+  margin-right: 0.45rem;
+}
+
+.beacon .checks {
+  align-items: baseline;
+  column-gap: 1.1rem;
+}
+
+.beacon .lead {
+  font-weight: 600;
+  font-size: 0.95rem;
   color: var(--ink-soft);
 }
 

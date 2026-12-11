@@ -7,11 +7,12 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, randomRoomCode, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
+import { byEmail, byPush, openBeacon, pushFromEnv, type PushOptions, type Ways } from './beacon';
 import { openPictures } from './pictures';
 import { dataFromEnv, openDb, transaction } from './db';
 import { openReports } from './reports';
@@ -101,6 +102,10 @@ export interface ServerOptions {
   accounts?: AccountsOptions | null;
   /** How long a new table stays off the home page's list (ms). Defaults to LIST_AFTER_MS. */
   listAfterMs?: number;
+  /** The keys pings to browsers are signed with (server/beacon.ts). Without them, or without accounts, none are sent. */
+  push?: PushOptions | null;
+  /** How pings go (server/beacon.ts): by what `accounts` and `push` set up, unless a test sends them its own way. */
+  pings?: Ways;
 }
 
 export async function startServer(options: ServerOptions = {}): Promise<NertzServer> {
@@ -177,7 +182,25 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     for (const [ws, as] of signed) if (as.id === account.id) signed.set(ws, account);
     rooms.forEach((room) => room.reaccount(account));
   };
-  const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed }) : null;
+  const pushKey = options.push?.publicKey ?? null;
+  const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, pushKey }) : null;
+  const beacon =
+    accounts && options.accounts && home
+      ? openBeacon({ accounts, url: home, ways: options.pings ?? { ...(options.accounts.email && { email: byEmail(options.accounts.email) }), ...(options.push && { push: byPush(options.push) }) } })
+      : null;
+  /**
+   * Someone signed in has come to a table: their followers are pinged if they may be called to it (`Room.calls`), and
+   * for a table just opened only once it would be on the home page's list, its host's time to make it private first.
+   */
+  const came: RoomOptions['came'] = beacon
+    ? (room, account) => {
+        const call = (): void => {
+          const name = rooms.get(room.code) === room ? room.calls(account) : null;
+          if (name !== null) beacon.ping(account, name, room.code);
+        };
+        setTimeout(() => guard('a beacon', call), Math.max(0, room.openedAt + listAfterMs - Date.now())).unref();
+      }
+    : undefined;
   // A table is kept in the database from one server to the next: while a round of it is on, every KEEP_MS if anything
   // at it has changed since (so what a crash costs is the last half minute), and whatever it is doing as the server
   // goes down (`update`). Kept no longer once that round is scored (what is kept is never a round already in the
@@ -208,7 +231,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         unkeep(round.code);
       }
     : undefined;
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record };
+  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, came };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer.
@@ -253,7 +276,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       } else if (path.startsWith(`${PICTURES_PATH}/`)) {
         if (!pictures) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         pictures.serve(path, req, res);
-      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === FOLLOWING_PATH || path.startsWith(`${FOLLOWING_PATH}/`)) {
+      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PUSH_PATH || path === FOLLOWING_PATH || path.startsWith(`${FOLLOWING_PATH}/`)) {
         route(res, 'profile', profile ? () => profile(req, res, path) : null);
       } else if (path === PERF_LOGS_PATH || path.startsWith(`${PERF_LOGS_PATH}/`)) {
         route(res, 'perf-logs', perfLogs ? () => perfLogs(req, res, path) : null);
@@ -400,13 +423,13 @@ async function attempt<T>(what: string, open: () => T | Promise<T>): Promise<T |
   }
 }
 
-/** What the environment asks to be kept, and how people are to sign in: said in the log where it asks for half of it. */
-function fromEnv(): Pick<ServerOptions, 'data' | 'accounts'> {
+/** What the environment asks to be kept, how people are to sign in, and the keys for pings to their browsers: said in the log where it asks for half of it. */
+function fromEnv(): Pick<ServerOptions, 'data' | 'accounts' | 'push'> {
   const data = dataFromEnv();
   const accounts = accountsFromEnv();
   if (!('missing' in accounts)) {
     if (!data) console.warn('accounts are off: DATA_DIR not set');
-    return { data, accounts };
+    return { data, accounts, push: pushFromEnv() };
   }
   // Some of it set and some not: somebody meant to. (None of it: nobody did, and there is nothing to say.)
   if (accounts.asked) console.warn(`accounts are off: ${accounts.missing.join(', ')} not set`);

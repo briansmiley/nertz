@@ -50,9 +50,9 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, name: 'Ada', image: ADA.picture, picture: null, handle: 'ada', private: false });
+    expect(await profile(ada)).toEqual({ id, name: 'Ada', image: ADA.picture, picture: null, handle: 'ada', private: false, beacon: 'off', pingEmail: false });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
-    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0 }]);
+    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, beacon: 'off', ping_email: 0 }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
     expect(firstName('   ')).toBeNull();
   });

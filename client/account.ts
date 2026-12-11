@@ -10,7 +10,7 @@ import { heard, owesSignOut, signedOut } from './record';
 import { store } from './store';
 import { AUTH_PATH, FOLLOWING_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf } from '../shared/protocol';
-import type { Account, Among, Followed, Page, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
+import { BEACONS, type Account, type Among, type Beacon, type Followed, type Page, type Played, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
@@ -52,9 +52,9 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown; beacon?: unknown; pingEmail?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, image: typeof v.image === 'string' ? v.image : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, image: typeof v.image === 'string' ? v.image : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', pingEmail: typeof v.pingEmail === 'boolean' ? v.pingEmail : null };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -145,7 +145,7 @@ export async function signOut(): Promise<void> {
 }
 
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
-async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
+async function change(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon; pingEmail?: boolean }): Promise<true | number> {
   const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
   if (!res?.ok) return res?.status ?? 0;
   const was = signedIn(signed.get())?.handle;
@@ -171,6 +171,12 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await change({ private: on })) === true;
+
+/** Who your Beacon pings when you sit down at a public table: whether it was taken. */
+export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await change({ beacon })) === true;
+
+/** Whether the pings of those you follow come to your address: whether it was taken. */
+export const setPingEmail = async (on: boolean): Promise<boolean> => (await change({ pingEmail: on })) === true;
 
 /** The side of a picture as it is sent: the server draws it afresh at its own size (server/pictures.ts); this only keeps what is sent small. */
 const SENT_SIDE = 256;

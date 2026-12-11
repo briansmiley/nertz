@@ -24,7 +24,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH } from '../shared/protocol';
-import type { Account, Way } from '../shared/types';
+import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { windowed, type Windowed } from './limit';
 import { pictureUrl } from './pictures';
@@ -62,10 +62,31 @@ export interface Accounts {
   following(account: string): { id: string; name: string | null; handle: string | null; picture: string | null }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
+  /** Sets who `account`'s Beacon pings. */
+  setBeacon(account: string, beacon: Beacon): void;
+  /** Whether the pings of those `account` follows come to its address. */
+  setPingEmail(account: string, on: boolean): void;
+  /** This browser takes `account`'s pings from now on (and nobody else's: it was whoever's it was before). */
+  subscribe(account: string, device: Device): void;
+  /** The browser reached at `endpoint` takes no more pings. */
+  unsubscribe(endpoint: string): void;
+  /**
+   * Who is pinged when `account` sits down, by its Beacon: nobody for one that is off, else those who follow it (for
+   * `mutuals`, only those it follows back); and how a ping reaches each: their address, if they take pings there, and
+   * the browsers they take them on. Whoever takes them no way at all is left out.
+   */
+  pinged(account: string): Pinged[];
   /** Signs out whoever the cookie in `headers` is: the Set-Cookie lines that forget them in their browser. */
   signOut(headers: IncomingHttpHeaders): Promise<string[]>;
   /** Everything accounts keep of `account`: its profile, whoever it follows and whoever follows it, its sessions, its link to Google, and it. (Run it in a transaction, with whatever else of theirs goes too.) */
   forget(account: string): void;
+}
+
+/** Someone a ping goes to (`Accounts.pinged`). */
+export interface Pinged {
+  id: string;
+  email: string | null;
+  devices: Device[];
 }
 
 export interface AccountsOptions {
@@ -272,7 +293,7 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
   // have signed up has the name's own, and anyone after with the same name the next count.
   const unhandled = db.prepare('select account, profile.name from profile left join "user" on "user".id = account where handle is null order by "user".createdAt, account').all() as { account: string; name: string | null }[];
   if (unhandled.length) transaction(db, () => unhandled.forEach(({ account, name }) => handleFor(account, name)));
-  const named = db.prepare('select name, picture, handle, private, handle_chosen from profile where account = ?');
+  const named = db.prepare('select name, picture, handle, private, handle_chosen, beacon, ping_email from profile where account = ?');
   const whose = db.prepare('select account as id, name, picture, private from profile where handle = ?');
   const rename = db.prepare('update profile set name = ? where account = ?');
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
@@ -284,7 +305,18 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
   );
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
-  const forgets = ['delete from follow where ? in (account, followed)', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
+  const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
+  const setPingEmail = db.prepare('update profile set ping_email = ? where account = ?');
+  const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth) values (?, ?, ?, ?)');
+  const unsubscribe = db.prepare('delete from device where endpoint = ?');
+  const devices = db.prepare('select endpoint, p256dh, auth from device where account = ?');
+  // Who follows them (`mutuals`: and is followed back), each with their address if they take pings there.
+  const followers = db.prepare(
+    `select follow.account as id, case when profile.ping_email then "user".email end as email
+     from follow join profile on profile.account = follow.account join "user" on "user".id = follow.account
+     where follow.followed = ?1 and (?2 = 'followers' or exists (select 1 from follow back where back.account = ?1 and back.followed = follow.account))`,
+  );
+  const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
   const handler = toNodeHandler(auth);
   return {
@@ -293,9 +325,9 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
     who: async (headers) => {
       // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number } | undefined);
+      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; beacon: Beacon; ping_email: number } | undefined);
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, image: session.user.image ?? null, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
+      return profile ? { id: session.user.id, name: profile.name, image: session.user.image ?? null, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }), beacon: profile.beacon, pingEmail: options.email ? profile.ping_email === 1 : null } : null;
     },
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;
@@ -330,6 +362,17 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
     following: (account) =>
       (following.all(account) as { id: string; name: string | null; handle: string | null; picture: string | null }[]).map((f) => ({ ...f, picture: f.picture && pictureUrl(f.picture) })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
+    setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
+    setPingEmail: (account, on) => void setPingEmail.run(on ? 1 : 0, account),
+    subscribe: (account, { endpoint, p256dh, auth }) => void subscribe.run(endpoint, account, p256dh, auth),
+    unsubscribe: (endpoint) => void unsubscribe.run(endpoint),
+    pinged: (account) => {
+      const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';
+      if (beacon === 'off') return [];
+      return (followers.all(account, beacon) as { id: string; email: string | null }[])
+        .map((to) => ({ ...to, email: options.email ? to.email : null, devices: devices.all(to.id) as unknown as Device[] }))
+        .filter((to) => to.email !== null || to.devices.length > 0);
+    },
     signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
     forget: (account) => forgets.forEach((f) => f.run(account)),
   };
@@ -350,19 +393,22 @@ function sendCode({ resend, from }: NonNullable<AccountsOptions['email']>) {
       throw err;
     }
   };
-  async function post({ email, otp }: { email: string; otp: string }): Promise<void> {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${resend}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject: `${otp} is your Nertz code`,
-        text: `${otp}\n\nType it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.`,
-        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Type it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.</p>`,
-      }),
-      signal: AbortSignal.timeout(10_000),
+  function post({ email, otp }: { email: string; otp: string }): Promise<void> {
+    return mail({ resend, from }, email, {
+      subject: `${otp} is your Nertz code`,
+      text: `${otp}\n\nType it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.`,
+      html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Type it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.</p>`,
     });
-    if (!res.ok) throw new Error(`Resend: ${res.status} ${await res.text().catch(() => '')}`);
   }
+}
+
+/** Sends one email to `to`, by Resend; throws if it is not taken to be sent. */
+export async function mail({ resend, from }: NonNullable<AccountsOptions['email']>, to: string, letter: { subject: string; text: string; html: string }): Promise<void> {
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${resend}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ from, to: [to], ...letter }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Resend: ${res.status} ${await res.text().catch(() => '')}`);
 }

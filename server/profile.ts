@@ -1,12 +1,13 @@
 // One's own profile, by one's cookie (server/accounts.ts): GET it, PUT a new name to go by, a handle of one's own (where
 // one's page is), or whether one's page is private (any of them, together or not), DELETE the account; and at
 // PICTURE_PATH, PUT a picture of oneself (the image itself, as the body) or DELETE it; and at FOLLOWING_PATH, GET who
-// one follows, or at FOLLOWING_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them. With the
+// one follows, or at FOLLOWING_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them; and at
+// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { FOLLOWING_PATH, PICTURE_PATH } from '../shared/paths';
+import { FOLLOWING_PATH, PICTURE_PATH, PUSH_PATH } from '../shared/paths';
 import { cleanName, handleOf } from '../shared/protocol';
-import type { Account, Followed } from '../shared/types';
+import { BEACONS, type Account, type Beacon, type Device, type Followed } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, readBytes, readJson, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, type Pictures } from './pictures';
@@ -30,12 +31,28 @@ export interface ProfileKeeping {
   gone: (account: string) => void;
   /** Tells every table what an account now is: its page made private or not, its picture put up or taken down. */
   changed: (account: Account) => void;
+  /** The key a browser subscribes to pings with (server/beacon.ts): null where none are sent to browsers. */
+  pushKey: string | null;
 }
 
-export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed }: ProfileKeeping) {
+/** The longest a browser's address at its push service, or a key of its, is taken to be. */
+const MAX_ENDPOINT = 1000;
+const MAX_DEVICE_BYTES = 4096;
+
+/** The browser a `PushSubscription` (as its `toJSON` gives it) is, or null for anything else: reached over https, with both its keys. */
+export function deviceIn(said: unknown): Device | null {
+  const { endpoint, keys } = (said ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } | null };
+  const { p256dh, auth } = keys ?? {};
+  const short = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_ENDPOINT;
+  if (!short(endpoint) || !short(p256dh) || !short(auth) || !URL.canParse(endpoint) || new URL(endpoint).protocol !== 'https:') return null;
+  return { endpoint, p256dh, auth };
+}
+
+export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, pushKey }: ProfileKeeping) {
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
     const method = req.method ?? 'GET';
     if (path === PICTURE_PATH) return picture(req, res);
+    if (path === PUSH_PATH) return push(req, res);
     if (path === FOLLOWING_PATH || path.startsWith(`${FOLLOWING_PATH}/`)) return following(req, res, path);
     if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'GET, PUT, DELETE' }).end();
     if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
@@ -46,17 +63,23 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (method === 'GET') return json(res, 200, me);
     if (method === 'PUT') {
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
-      // whether the page is private, yes or no. A handle that is someone else's, or the site's, is 409, and then
+      // whether the page is private, yes or no; who their Beacon pings; whether pings come to their address (only where
+      // the server sends any). A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
-      const { name: raw, handle: asked, private: hidden } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown };
+      const { name: raw, handle: asked, private: hidden, beacon, pingEmail } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; pingEmail?: unknown };
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
-      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || (name === undefined && handle === undefined && hidden === undefined)) return json(res, 400, null);
+      const lit = (v: unknown): v is Beacon | undefined => v === undefined || BEACONS.some((b) => b === v);
+      const mailed = (v: unknown): v is boolean | undefined => v === undefined || (typeof v === 'boolean' && me.pingEmail !== null);
+      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || !mailed(pingEmail)) return json(res, 400, null);
+      if (name === undefined && handle === undefined && hidden === undefined && beacon === undefined && pingEmail === undefined) return json(res, 400, null);
       // (A name taken first can move the page too: to the name's, where the handle was only the one made for it.)
       if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(res, 409, null);
       const now: Account = { ...me, ...(handle !== undefined && { handle }) };
       if (name !== undefined) Object.assign(now, { name, handle: accounts.rename(me.id, name) });
       if (hidden !== undefined) (accounts.setPrivate(me.id, hidden), (now.private = hidden));
+      if (beacon !== undefined) (accounts.setBeacon(me.id, beacon), (now.beacon = beacon));
+      if (pingEmail !== undefined) (accounts.setPingEmail(me.id, pingEmail), (now.pingEmail = pingEmail));
       changed(now);
       return json(res, 200, now);
     }
@@ -97,6 +120,33 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (method === 'DELETE' && them) accounts.follow(me.id, them.id, false);
     const followed: Followed[] = accounts.following(me.id).map(({ id, name, handle, picture }) => ({ name, handle, picture, versus: handle && rounds ? rounds.versus(me.id, id) : null }));
     json(res, 200, followed);
+  }
+
+  /**
+   * GET the key a browser subscribes to pings with, for anyone (404 where none are sent to browsers). PUT a browser's
+   * subscription, signed in: it takes your pings from now on. DELETE one, by its `endpoint`: it takes no more (whoever
+   * asks: only the browser itself knows where it is reached).
+   */
+  async function push(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const method = req.method ?? 'GET';
+    if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'GET, PUT, DELETE' }).end();
+    if (pushKey === null) return json(res, 404, null);
+    if (method === 'GET') return json(res, 200, { key: pushKey });
+    if (req.headers.origin !== home) return json(res, 403, null);
+    const said = await readJson(req, MAX_DEVICE_BYTES);
+    if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
+    if (method === 'DELETE') {
+      const endpoint = (said as { endpoint?: unknown } | null)?.endpoint;
+      if (typeof endpoint !== 'string') return json(res, 400, null);
+      accounts.unsubscribe(endpoint);
+      return void res.writeHead(204).end();
+    }
+    const device = deviceIn(said);
+    if (!device) return json(res, 400, null);
+    const me = await accounts.who(req.headers);
+    if (!me) return json(res, 401, { ways: accounts.ways });
+    accounts.subscribe(me.id, device);
+    res.writeHead(204).end();
   }
 
   /** PUT a picture of yourself, or DELETE yours: answered with your profile as it now is. */

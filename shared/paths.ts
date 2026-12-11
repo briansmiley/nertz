@@ -11,6 +11,8 @@ export const USAGE_PATH = '/usage';
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
 export const FOLLOWING_PATH = `${PROFILE_PATH}/following`;
+/** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device`, `DELETE` one. */
+export const PUSH_PATH = `${PROFILE_PATH}/push`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
 /** Frame-rate logs (server/perflog.ts): `POST`, `GET`, and `GET <path>/<id>`. */
