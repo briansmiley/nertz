@@ -1235,7 +1235,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={box(L.trayOpen)} />}
       {/* An Ace is in hand that may go anywhere there is room: what is not room. Around every pile, the gap the rules
           keep (shared/table.ts `clash`); the edge of the felt is the other limit, and is drawn up while this lasts. */}
-      {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length))} />)}
+      {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length, game.roomy))} />)}
       <div ref={preview} className="landing" hidden />
 
       {ghosts.map((g) => (
