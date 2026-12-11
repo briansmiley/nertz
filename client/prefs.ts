@@ -13,6 +13,12 @@ export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/p
 export const FACES = ['owner', 'mine', 'big'] as const;
 export type Faces = (typeof FACES)[number];
 
+/** Tablet-sized and down: the widths where the middle's cards are small enough to want Big print unless the player chose otherwise. */
+const SMALL_SCREEN = '(max-width: 1024px)';
+
+/** The faces the middle's cards have on your screen: the player's choice, else (`null`, never chosen) Big print on a small screen and the owners' on a large one. */
+export const facesOf = (chosen: Faces | null): Faces => chosen ?? (typeof matchMedia === 'function' && matchMedia(SMALL_SCREEN).matches ? 'big' : 'owner');
+
 /** The columns of the score sheet, each of which its lines can be sorted by: `calls` and `total` are the two kept across rounds. */
 export const COLUMNS = ['name', 'played', 'nertz', 'round', 'calls', 'total', 'average'] as const;
 export type Column = (typeof COLUMNS)[number];
@@ -33,8 +39,8 @@ export interface Prefs {
   back: Back;
   /** Your cards dark: light on a dark card. */
   night: boolean;
-  /** The faces the middle's cards have on your screen (`seenLook`): their owners', yours (`deck`, `night`), or Big print (light or dark as yours are). Cards in hand keep their owners'. Nobody else is told, or sees anything of it. */
-  faces: Faces;
+  /** The faces the middle's cards have on your screen (`seenLook`), or null: never chosen, so by the screen's size (`facesOf`): their owners', yours (`deck`, `night`), or Big print (light or dark as yours are). Cards in hand keep their owners'. Nobody else is told, or sees anything of it. */
+  faces: Faces | null;
   /** A bot that goes out says "Nertz" aloud, in a machine's voice (the browser's own speech, where it has any). */
   botVoice: boolean;
   /** What is said in the chat is shown over the table as it comes, while the chat is closed. */
@@ -110,8 +116,10 @@ export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'rand
  * says so (light or dark as yours are); in a hand, as chosen. Their backs are theirs either way: a back says whose the
  * card is.
  */
-export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'faces'>, look: Look, where: Whose): Look =>
-  p.faces === 'owner' || where !== 'table' ? look : { ...look, deck: p.faces === 'big' ? 'big' : p.deck, night: p.night };
+export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'faces'>, look: Look, where: Whose): Look => {
+  const faces = facesOf(p.faces);
+  return faces === 'owner' || where !== 'table' ? look : { ...look, deck: faces === 'big' ? 'big' : p.deck, night: p.night };
+};
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback);
 
@@ -124,7 +132,7 @@ function fromOne(volume?: unknown, others?: unknown): Levels {
   return { master: 1, mine, others: mine * Math.sqrt(unit(others, 0.25)), voice: 1 };
 }
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, calm: null, deck: 'modern', back: 'plain', night: false, faces: 'owner', bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, calm: null, deck: 'modern', back: 'plain', night: false, faces: null, bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -190,7 +198,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     calm: typeof v.calm === 'boolean' ? v.calm : null,
     deck: isDeck(v.deck) ? v.deck : DEFAULT_PREFS.deck,
     night: typeof v.night === 'boolean' ? v.night : v.deck === 'night', // ("night" was once a deck of its own)
-    faces: FACES.find((f) => f === v.faces) ?? (v.myFaces === true ? 'mine' : 'owner'), // (`myFaces`, a box, was ticked or not)
+    faces: FACES.find((f) => f === v.faces) ?? (v.myFaces === true ? 'mine' : null), // (`myFaces`, a box, was ticked or not)
     back: isBack(v.back) ? v.back : DEFAULT_PREFS.back,
     bare: v.bare === true,
     botVoice: v.botVoice !== false,

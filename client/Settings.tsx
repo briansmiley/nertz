@@ -26,7 +26,7 @@ import { useRemembered } from './record';
 import { useCorners } from './fittings';
 import { SaidWord, useHotkey } from './hotkey';
 import { BACKS } from './cards/Face';
-import { calm, CHANNELS, FACES, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
+import { calm, CHANNELS, FACES, facesOf, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
 import { MicLevels } from './MicLevels';
 import { setSocial, useSocial } from './social';
 import { store } from './store';
@@ -400,7 +400,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
         <YourBacks colour={BACKS[0]} table={!!room} />
         <div className="faces">
           <span id="faces-label">
-            Card faces{' '}
+            Middle card faces{' '}
             <Info>
               How the cards in the middle display:
               {FACES.map((f) => (
@@ -413,7 +413,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </span>
           <span role="radiogroup" aria-labelledby="faces-label">
             {FACES.map((f) => (
-              <button key={f} type="button" role="radio" aria-checked={prefs.faces === f} className={prefs.faces === f ? 'on' : ''} onClick={(e) => (setPrefs({ faces: f }), e.currentTarget.blur())}>
+              <button key={f} type="button" role="radio" aria-checked={facesOf(prefs.faces) === f} className={facesOf(prefs.faces) === f ? 'on' : ''} onClick={(e) => (setPrefs({ faces: f }), e.currentTarget.blur())}>
                 {FACES_SAID[f][0]}
               </button>
             ))}

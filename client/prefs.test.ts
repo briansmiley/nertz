@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK, type Look } from '../shared/protocol';
-import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
+import { cleanPrefs, DEFAULT_PREFS, facesOf, gateLevel, GATE_MAX, hotkeyPressed, keyFree, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
 
 describe('cleanPrefs: Tap to play', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
@@ -203,14 +203,25 @@ describe("seenLook: someone's cards on your screen", () => {
     }
   });
 
-  it("is the owner's until chosen, and kept once it is; a stored myFaces box becomes Mine", () => {
-    expect(cleanPrefs(null).faces).toBe('owner');
+  it("is by the screen's size until chosen, and kept once it is; a stored myFaces box becomes Mine", () => {
+    expect(cleanPrefs(null).faces).toBeNull();
     expect(cleanPrefs({ faces: 'big' }).faces).toBe('big');
     expect(cleanPrefs({ faces: 'mine' }).faces).toBe('mine');
-    expect(cleanPrefs({ faces: 'huge' }).faces).toBe('owner');
+    expect(cleanPrefs({ faces: 'owner' }).faces).toBe('owner');
+    expect(cleanPrefs({ faces: 'huge' }).faces).toBeNull();
     expect(cleanPrefs({ myFaces: true }).faces).toBe('mine');
-    expect(cleanPrefs({ myFaces: false }).faces).toBe('owner');
-    expect(cleanPrefs({ myFaces: 'yes' }).faces).toBe('owner');
+    expect(cleanPrefs({ myFaces: false }).faces).toBeNull();
+    expect(cleanPrefs({ myFaces: 'yes' }).faces).toBeNull();
+  });
+
+  it('is Big print on a small screen and the owners on a large one, when not chosen', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    expect(facesOf(null)).toBe('big');
+    expect(facesOf('owner')).toBe('owner');
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    expect(facesOf(null)).toBe('owner');
+    expect(facesOf('big')).toBe('big');
+    vi.unstubAllGlobals();
   });
 });
 
