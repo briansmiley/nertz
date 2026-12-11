@@ -1590,7 +1590,7 @@ export class Room {
         name: p.name,
         ...(p.account?.picture ? { picture: p.account.picture } : {}),
         ...(you.account && p.account && !p.account.private && p !== you ? { handle: p.account.handle } : {}),
-        ...(!p.account && !p.bot ? { guest: true as const } : {}),
+        ...(!p.account && !p.bot && p !== you ? { guest: true as const } : {}),
         connected: p.conn !== null,
         ...(p.out ? { up: p.out } : p.standing ? { up: 'now' as const } : {}),
         score: p.score,

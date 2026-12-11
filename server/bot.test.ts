@@ -285,7 +285,7 @@ describe('Room with bots', () => {
     room.handle(host, { t: 'addBot', level: 'slow' });
     room.flush();
     expect(host.last.room.players).toEqual([
-      { id: 0, seat: 0, sat: 0, name: 'Ann', connected: true, score: 0, rounds: 0, calls: 0, isHost: true, guest: true, look: PLAIN_LOOK },
+      { id: 0, seat: 0, sat: 0, name: 'Ann', connected: true, score: 0, rounds: 0, calls: 0, isHost: true, look: PLAIN_LOOK },
       { id: 1, seat: 1, sat: 1, name: 'Bea', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, guest: true, look: PLAIN_LOOK },
       { id: 2, seat: 2, sat: 2, name: 'Bot Ada', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'fast', look: PLAIN_LOOK },
       { id: 3, seat: 3, sat: 3, name: 'Bot Bix', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'slow', look: PLAIN_LOOK },

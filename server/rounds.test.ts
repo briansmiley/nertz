@@ -655,8 +655,9 @@ describe('over the wire', () => {
     // Who they are signed in as goes to nobody.
     const ids = rows(join(dir, 'nertz.db'), 'user').map((u) => u.id as string);
     for (const c of [a, b, g]) expect(ids.filter((id) => c.raw.some((m) => m.includes(id)))).toEqual([]);
-    // Whoever is not signed in is a guest, to everyone; nobody signed in is.
-    for (const c of [a, b, g]) expect(c.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', true]]);
+    // Whoever is not signed in is a guest, to everyone else; nobody signed in is.
+    for (const c of [a, b]) expect(c.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', true]]);
+    expect(g.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', undefined]]);
 
     const line = (c: Client) => room.lastRound!.scores.find((s) => s.id === c.last.room.me)!.delta;
     const page = (await (await ada.ask(`/stats/${bobs}`)).json()) as Page;
