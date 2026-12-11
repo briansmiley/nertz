@@ -189,6 +189,12 @@ export interface RoundLine extends RoundScore {
   /** Whose line it is (`PlayerView.id`): the person, wherever they sit now, or if they are gone. `seat` is where they sat that round, and so whose cards on its table were theirs. */
   id: number;
   name: string;
+  /**
+   * Their page (`PlayerView.handle`) as it was when the round was scored, so the sheet can still offer to follow them
+   * once they have left. Told as a player's is: only to someone signed in, never on one's own line, never of a private
+   * account (server/room.ts). None for a guest or a bot, nor on a round kept before there were any, so `KEPT` stands.
+   */
+  handle?: string;
   /** Running total including this round. */
   total: number;
   /** How many rounds that is the total of, this one included. */

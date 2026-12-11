@@ -922,7 +922,7 @@ export class Room {
       p.score += s.delta;
       p.rounds = (p.rounds ?? 0) + 1;
       p.calls = (p.calls ?? 0) + called;
-      return { ...s, id: p.id, name: p.name, total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
+      return { ...s, id: p.id, name: p.name, ...(p.account && !p.account.private ? { handle: p.account.handle } : {}), total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
     });
     const inScore = new Set(scored.map(({ s }) => s.seat));
     const sniped = this.snipes.filter((s) => inScore.has(s.by) && inScore.has(s.of)); // (a snipe is between two hands scored)
@@ -1566,6 +1566,9 @@ export class Room {
     const dealer = this.dealer;
     const hand = (p: Player) => (this.inRound(p) ? game?.players.find((g) => g.seat === p.seat) : undefined);
     const dealt = !!game && beforeStart(game);
+    /** A round as `you` are told it: its lines' handles as players' are (below), only to someone signed in and never their own. */
+    const told = (r: RoundResult): RoundResult =>
+      r.scores.some((l) => l.handle && (!you.account || l.id === you.id)) ? { ...r, scores: r.scores.map(({ handle, ...l }) => (handle && you.account && l.id !== you.id ? { ...l, handle } : l)) } : r;
     return {
       code: this.code,
       phase: this.phase,
@@ -1597,7 +1600,7 @@ export class Room {
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
-      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))), // (what this connection has not had, and always the latest)
+      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told), // (what this connection has not had, and always the latest)
       testing: this.testing(),
     };
   }
