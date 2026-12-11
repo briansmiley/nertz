@@ -5,7 +5,7 @@
 // these with its room (client/local.ts).
 import { isLive, type Rng } from '../shared/engine';
 import { MIN_PLAYERS, type ScreenAsked, type SetUp } from '../shared/protocol';
-import { setUpBusy, setUpDeal, setUpFinished } from '../shared/setups';
+import { setUpBusy, setUpDeal, setUpFinished, setUpStuck } from '../shared/setups';
 import type { GameState, Phase } from '../shared/types';
 
 /**
@@ -137,9 +137,11 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
     room.start(rng);
     room.hurry(); // round 2 dealt: the window opens its seats sheet
   }
-  if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings') open();
+  const stuck = screen === 'jam' || screen === 'stuck';
+  if (screen === 'nertz' || screen === 'paused' || screen === 'finished' || screen === 'feedback' || screen === 'settings' || stuck) open();
   const now = room.game();
-  if (busy && screen !== 'finished' && now && isLive(now)) underWay(0);
+  if (busy && screen !== 'finished' && !stuck && now && isLive(now)) underWay(0);
+  if (stuck) room.rearrange((game) => setUpStuck(game, room.seat(), screen === 'jam' ? 'jam' : 'stuck'));
   // (A moment after play opens, so that a window there sees the call come and the round end.)
   if (screen === 'nertz') room.later(NERTZ_SCREEN_MS, () => botOut(room));
   if (screen === 'paused') room.pause();

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calledBy, deal, endVote, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
+import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
 import { setUpDeal } from '../shared/setups';
 import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
@@ -144,6 +144,67 @@ describe('Room', () => {
     expect(new Set(rounds.map((r) => r.ms)).size).toBe(3);
     expect(new Set(rounds.map((r) => JSON.stringify(r.scores.map((s) => s.delta)))).size).toBe(3);
     expect(new Set(rounds.map((r) => (r.end.by === 'nertz' ? r.end.seat : null))).size).toBe(2); // each of the two bots goes out in turn
+  });
+
+  it('opens a table one move from a jam (`jam`): the bots are stuck, and once your Ace is down and you say so too, it ends jammed', () => {
+    vi.useFakeTimers();
+    for (const seated of [2, 5]) {
+      const { room, conns } = roomWith(1, { testing: () => true });
+      const me = conns[0]!;
+      expect(send(room, me, { t: 'screen', screen: 'jam', seated })).toBe(true);
+      const game = room.game!;
+      expect(checkInvariants(game)).toBeNull();
+      expect(game.players.map((p) => p.stuck)).toEqual([false, ...Array(seated - 1).fill(true)]);
+      expect(game.players.map((p) => canProgress(game, p.seat))).toEqual([true, ...Array(seated - 1).fill(false)]);
+      vi.advanceTimersByTime(20_000); // the bots look, and draw, and find nothing
+      expect(room.game!.slots.every((s) => s === null)).toBe(true);
+      const ace = room.game!.players[0]!.nertz.at(-1) as Card;
+      expect([ace.suit, ace.rank]).toEqual(['S', 1]);
+      sendIntent(room, me, 0, move(ace.id, felt(0, 0)));
+      expect(room.game!.slots.filter((s) => s !== null)).toHaveLength(1);
+      expect(room.game!.players.some((p) => canProgress(room.game!, p.seat))).toBe(false);
+      vi.advanceTimersByTime(20_000);
+      expect(room.phase).toBe('playing'); // not till you say so
+      sendIntent(room, me, 1, { k: 'stuck', on: true });
+      expect([room.phase, room.lastRound?.end]).toEqual(['results', { by: 'jam' }]);
+    }
+  });
+
+  it('opens a stuck table that a reshuffle frees (`stuck`): no draw turns up anything that goes, till the stocks are turned over and the next turns up your Ace', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { testing: () => true });
+    const me = conns[0]!;
+    expect(send(room, me, { t: 'screen', screen: 'stuck', seated: 3 })).toBe(true);
+    expect(checkInvariants(room.game!)).toBeNull();
+    expect(room.game!.players.map((p) => p.stuck)).toEqual([false, true, true]);
+    const hand = () => room.game!.players[0]!;
+    /** Where the top of your waste could go, once the group in flight is down. */
+    const drops = () => {
+      vi.advanceTimersByTime(10 * STOCK_CARD_MS);
+      const top = hand().waste.at(-1);
+      return top ? legalDrops(landed(room.game!, Infinity), 0, top.id) : [];
+    };
+    const nertz = hand().nertz.at(-1)!;
+    expect([nertz, ...hand().work.map((w) => w.cards.at(-1)!)].flatMap((c) => legalDrops(room.game!, 0, c.id))).toEqual([]);
+    let seq = 0;
+    const passes = Math.ceil(hand().stock.length / 3);
+    for (let i = 0; i < passes; i++) {
+      sendIntent(room, me, seq++, { k: 'draw' });
+      expect(drops()).toEqual([]);
+    }
+    sendIntent(room, me, seq++, { k: 'draw' }); // the waste turned over
+    expect(hand().waste).toHaveLength(0);
+    vi.advanceTimersByTime(20_000);
+    expect(room.game!.slots.every((s) => s === null)).toBe(true); // nor have the bots anything
+    sendIntent(room, me, seq++, { k: 'stuck', on: true });
+    expect([room.phase, room.game!.status.at, room.game!.reshuffles]).toEqual(['playing', 'play', 1]);
+    sendIntent(room, me, seq++, { k: 'draw' });
+    expect(drops()).not.toEqual([]);
+    const ace = hand().waste.at(-1) as Card;
+    expect([ace.suit, ace.rank]).toEqual(['S', 1]);
+    sendIntent(room, me, seq++, move(ace.id, felt(0, 0)));
+    expect(room.game!.slots.filter((s) => s !== null)).toHaveLength(1);
+    expect(room.phase).toBe('playing');
   });
 
   it('counts a snipe: beaten to a pile by the very card one was about to play there, once, and says so with the scores', () => {
