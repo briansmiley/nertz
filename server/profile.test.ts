@@ -50,9 +50,9 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, name: 'Ada', image: ADA.picture, picture: null, handle: 'ada', private: false, beacon: 'off', pingEmail: false });
+    expect(await profile(ada)).toEqual({ id, name: 'Ada', image: ADA.picture, picture: null, handle: 'ada', private: false, beacon: 'off', pingEmail: false, discord: null });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
-    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, beacon: 'off', ping_email: 0 }]);
+    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, beacon: 'off', ping_email: 0, ping_discord: 'off' }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
     expect(firstName('   ')).toBeNull();
   });
@@ -460,6 +460,8 @@ describe('profile', () => {
     // (The database as it was before the migration that makes them: and one with no name, from signing in by email.)
     write("update profile set name = null where name = '李'");
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
+    write('drop table device');
+    for (const column of ['ping_discord', 'ping_email', 'beacon']) write(`alter table profile drop column ${column}`);
     write('drop index round_created');
     write('drop index round_offline');
     write('alter table round drop column offline');
@@ -482,6 +484,8 @@ describe('profile', () => {
     await ada.ask('/profile', { private: true }, { method: 'PUT' });
     await server.close();
     // (The database as it was before the migration that adds the switch.)
+    write('drop table device');
+    for (const column of ['ping_discord', 'ping_email', 'beacon']) write(`alter table profile drop column ${column}`);
     write('drop index round_created');
     write('drop index round_offline');
     write('alter table round drop column offline');

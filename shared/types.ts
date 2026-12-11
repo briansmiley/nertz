@@ -364,7 +364,17 @@ export interface Account {
   beacon: Beacon;
   /** Whether the pings of those they follow come to their address: null where the server has no way to send one. */
   pingEmail: boolean | null;
+  /**
+   * Pings by Discord DM, null where the server has no bot to send them: whether they have linked their Discord (the
+   * only way the bot knows who to write to), how such pings stand, and the invite to the server the bot is in: it can
+   * only write to someone it shares one with.
+   */
+  discord: { linked: boolean; pings: DiscordPings; invite: string } | null;
 }
+
+/** How pings by Discord DM stand for someone: not taken; taken; or taken, and the last could not be delivered (the bot shares no server with them, or they take no DMs from it). */
+export const DISCORD_PINGS = ['off', 'on', 'failed'] as const;
+export type DiscordPings = (typeof DISCORD_PINGS)[number];
 
 /** Who someone's Beacon pings: nobody; those who follow them and whom they follow back; or everyone who follows them. */
 export const BEACONS = ['off', 'mutuals', 'followers'] as const;

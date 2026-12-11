@@ -24,7 +24,7 @@ import { YourBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
-import { setBeacon, setPingEmail, signedIn, useAccount } from './account';
+import { linkDiscord, setBeacon, setPingDiscord, setPingEmail, signedIn, useAccount } from './account';
 import { usePush } from './push';
 import { useRemembered } from './record';
 import { useCorners } from './fittings';
@@ -105,7 +105,9 @@ const BEACON_SAID: Record<Beacon, string> = { off: 'Off', mutuals: 'Mutuals', fo
 /**
  * Your Beacon, for whoever is signed in: who is pinged when you sit down at a public table (the word, lit while it is on,
  * then the choices), and under it how the pings of those you follow reach you: to this browser (only where it and the
- * server can; an iPhone is told what it takes), and to your address (only where the server sends email).
+ * server can; an iPhone is told what it takes), to your address (only where the server sends email), and by Discord DM
+ * (only where the server has a bot): first a button to link your Discord, then the switch, which says to join the
+ * game's server (the bot can only write to someone it shares one with), and so if a DM could not be delivered.
  */
 function YourBeacon({ you }: { you: Account }) {
   const [pushes, setPush] = usePush(you.id);
@@ -127,7 +129,7 @@ function YourBeacon({ you }: { you: Account }) {
           ))}
         </span>
       </div>
-      {(pushes !== 'none' || you.pingEmail !== null) && (
+      {(pushes !== 'none' || you.pingEmail !== null || you.discord) && (
         <div className="checks">
           <span className="lead">
             Get pings <Info>From people you follow, when they sit at a table</Info>
@@ -145,6 +147,25 @@ function YourBeacon({ you }: { you: Account }) {
             <label className="check">
               <input type="checkbox" checked={you.pingEmail} onChange={(e) => void setPingEmail(e.target.checked)} />
               <span>Email</span>
+            </label>
+          )}
+          {you.discord && !you.discord.linked && (
+            <button type="button" className="link" onClick={() => void linkDiscord()}>
+              Link Discord
+            </button>
+          )}
+          {you.discord?.linked && (
+            <label className="check">
+              <input type="checkbox" checked={you.discord.pings !== 'off'} onChange={(e) => void setPingDiscord(e.target.checked)} />
+              <span>
+                Discord DM
+                <small className={you.discord.pings === 'failed' ? 'failed' : undefined}>
+                  {you.discord.pings === 'failed' && "couldn't DM you: "}
+                  <a href={you.discord.invite} target="_blank" rel="noreferrer">
+                    join the Nertz server
+                  </a>
+                </small>
+              </span>
             </label>
           )}
         </div>

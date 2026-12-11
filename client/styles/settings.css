@@ -438,6 +438,26 @@ label.check {
   column-gap: 1.1rem;
 }
 
+/* Link Discord: a bare word to press, as the choices are. */
+.beacon .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 0.95rem/1.3 var(--ui);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.beacon .check small a {
+  color: inherit;
+}
+
+.beacon .check small.failed {
+  color: var(--red);
+}
+
 .beacon .lead {
   font-weight: 600;
   font-size: 0.95rem;

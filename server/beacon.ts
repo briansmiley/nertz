@@ -1,8 +1,8 @@
 // Beacon: when someone signed in sits down at a public table with a seat free, those who follow them are pinged, and
 // the ping leads to that table. Who is pinged is the sitter's to say (their Beacon: nobody unless they turn it on, those
 // they follow back, or every follower); how a ping arrives is each receiver's (server/accounts.ts `pinged`): by email
-// (Resend, as the codes to sign in with go), or to a browser of theirs (web push), and by no way unless they turned
-// one on.
+// (Resend, as the codes to sign in with go), to a browser of theirs (web push), or by a DM from the game's Discord bot
+// (to whoever they linked their account to there), and by no way unless they turned one on.
 //
 // A room says who has come to it (`RoomOptions.came`) and whether their followers may be called there (`Room.calls`:
 // never to a private table, nor a full one); the server waits out a new table's first moments, its host's time to make
@@ -30,6 +30,8 @@ export interface Ways {
   email?: (to: string, ping: Ping) => Promise<void>;
   /** Answers 'gone' for a browser that takes no more (its push service says so): it is forgotten. */
   push?: (device: Device, ping: Ping) => Promise<'gone' | void>;
+  /** To `user`, a Discord user's id. Answers 'failed' for one the bot cannot write to: they are told on their switch. */
+  discord?: (user: string, ping: Ping) => Promise<'failed' | void>;
 }
 
 /** The keys pings to browsers are signed with (`npx web-push generate-vapid-keys`), and who to tell if they go wrong: a `mailto:` or `https:` address. */
@@ -72,13 +74,29 @@ export const byPush =
     }
   };
 
+/**
+ * By a DM from the bot whose token this is: a channel with them is opened (or the one there is, found), and the ping
+ * written in it. Discord refuses either for someone the bot shares no server with, or who takes no DMs from it.
+ */
+export const byDiscord = (token: string): NonNullable<Ways['discord']> => {
+  const post = (path: string, body: object): Promise<Response> =>
+    fetch(`https://discord.com/api/v10${path}`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
+  return async (user, ping) => {
+    const channel = await post('/users/@me/channels', { recipient_id: user });
+    const sent = channel.ok ? await post(`/channels/${((await channel.json()) as { id: string }).id}/messages`, { content: `${said(ping)}: ${ping.url}`, allowed_mentions: { parse: [] } }) : channel;
+    if (sent.ok) return;
+    if (sent.status === 400 || sent.status === 403) return 'failed';
+    throw new Error(`Discord: ${sent.status} ${await sent.text().catch(() => '')}`);
+  };
+};
+
 export interface Beacon {
   /** `account`, who goes by `name` there, is at table `code`, and their followers may be called to it: each is pinged, unless they were of this account within the hour. */
   ping(account: string, name: string, code: string): void;
 }
 
 /** `url`: where the app is reached from outside. */
-export function openBeacon({ accounts, url, ways, now = Date.now }: { accounts: Pick<Accounts, 'pinged' | 'unsubscribe'>; url: string; ways: Ways; now?: () => number }): Beacon {
+export function openBeacon({ accounts, url, ways, now = Date.now }: { accounts: Pick<Accounts, 'pinged' | 'unsubscribe' | 'delivered'>; url: string; ways: Ways; now?: () => number }): Beacon {
   /** The one place a ping is counted: by who it is of and who it goes to. Kept in memory: a restart forgiving an hour's count costs little. */
   const allowance = windowed<string>(1, PING_EVERY_MS, now);
   const failed = (err: unknown): void => console.error('beacon: a ping not sent', err);
@@ -88,6 +106,7 @@ export function openBeacon({ accounts, url, ways, now = Date.now }: { accounts: 
       for (const to of accounts.pinged(account)) {
         if (!allowance.take(`${account}\n${to.id}`)) continue;
         if (to.email !== null) void ways.email?.(to.email, ping).catch(failed);
+        if (to.discord !== null) void ways.discord?.(to.discord, ping).then((went) => accounts.delivered(to.id, went !== 'failed'), failed);
         for (const device of to.devices) void ways.push?.(device, ping).then((went) => went === 'gone' && accounts.unsubscribe(device.endpoint), failed);
       }
     },

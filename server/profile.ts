@@ -64,15 +64,16 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (method === 'PUT') {
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
       // whether the page is private, yes or no; who their Beacon pings; whether pings come to their address (only where
-      // the server sends any). A handle that is someone else's, or the site's, is 409, and then
+      // the server sends any), or by Discord DM (only once they have linked their Discord). A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
-      const { name: raw, handle: asked, private: hidden, beacon, pingEmail } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; pingEmail?: unknown };
+      const { name: raw, handle: asked, private: hidden, beacon, pingEmail, pingDiscord } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; pingEmail?: unknown; pingDiscord?: unknown };
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
       const lit = (v: unknown): v is Beacon | undefined => v === undefined || BEACONS.some((b) => b === v);
       const mailed = (v: unknown): v is boolean | undefined => v === undefined || (typeof v === 'boolean' && me.pingEmail !== null);
-      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || !mailed(pingEmail)) return json(res, 400, null);
-      if (name === undefined && handle === undefined && hidden === undefined && beacon === undefined && pingEmail === undefined) return json(res, 400, null);
+      const written = (v: unknown): v is boolean | undefined => v === undefined || (typeof v === 'boolean' && !!me.discord?.linked);
+      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || !lit(beacon) || !mailed(pingEmail) || !written(pingDiscord)) return json(res, 400, null);
+      if (name === undefined && handle === undefined && hidden === undefined && beacon === undefined && pingEmail === undefined && pingDiscord === undefined) return json(res, 400, null);
       // (A name taken first can move the page too: to the name's, where the handle was only the one made for it.)
       if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(res, 409, null);
       const now: Account = { ...me, ...(handle !== undefined && { handle }) };
@@ -80,6 +81,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       if (hidden !== undefined) (accounts.setPrivate(me.id, hidden), (now.private = hidden));
       if (beacon !== undefined) (accounts.setBeacon(me.id, beacon), (now.beacon = beacon));
       if (pingEmail !== undefined) (accounts.setPingEmail(me.id, pingEmail), (now.pingEmail = pingEmail));
+      if (pingDiscord !== undefined && now.discord) (accounts.setPingDiscord(me.id, pingDiscord), (now.discord = { ...now.discord, pings: pingDiscord ? 'on' : 'off' }));
       changed(now);
       return json(res, 200, now);
     }

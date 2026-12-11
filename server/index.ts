@@ -12,7 +12,7 @@ import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, randomRoomCode, t
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
-import { byEmail, byPush, openBeacon, pushFromEnv, type PushOptions, type Ways } from './beacon';
+import { byDiscord, byEmail, byPush, openBeacon, pushFromEnv, type PushOptions, type Ways } from './beacon';
 import { openPictures } from './pictures';
 import { dataFromEnv, openDb, transaction } from './db';
 import { openReports } from './reports';
@@ -186,7 +186,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, pushKey }) : null;
   const beacon =
     accounts && options.accounts && home
-      ? openBeacon({ accounts, url: home, ways: options.pings ?? { ...(options.accounts.email && { email: byEmail(options.accounts.email) }), ...(options.push && { push: byPush(options.push) }) } })
+      ? openBeacon({ accounts, url: home, ways: options.pings ?? { ...(options.accounts.email && { email: byEmail(options.accounts.email) }), ...(options.push && { push: byPush(options.push) }), ...(options.accounts.discord && { discord: byDiscord(options.accounts.discord.bot) }) } })
       : null;
   /**
    * Someone signed in has come to a table: their followers are pinged if they may be called to it (`Room.calls`), and

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_PLAYERS } from '../shared/protocol';
 import type { Device } from '../shared/types';
+import { accountsFromEnv } from './accounts';
 import { openBeacon, PING_EVERY_MS, said, type Ping, type Ways } from './beacon';
 import { startServer, type NertzServer } from './index';
 import { deviceIn } from './profile';
@@ -58,9 +59,11 @@ describe('pings, counted', () => {
     let at = 0;
     const mailed: { to: string; ping: Ping }[] = [];
     const pushed: Device[] = [];
+    const written: string[] = [];
     const unsubscribe = vi.fn<(endpoint: string) => void>();
-    const accounts = { pinged: () => [{ id: 'bob', email: 'bob@example.com', devices: [DEVICE] }], unsubscribe };
-    const ways: Ways = { email: async (to, ping) => void mailed.push({ to, ping }), push: async (device) => (pushed.push(device), 'gone') };
+    const delivered = vi.fn<(account: string, went: boolean) => void>();
+    const accounts = { pinged: () => [{ id: 'bob', email: 'bob@example.com', discord: '4242', devices: [DEVICE] }], unsubscribe, delivered };
+    const ways: Ways = { email: async (to, ping) => void mailed.push({ to, ping }), push: async (device) => (pushed.push(device), 'gone'), discord: async (user) => (written.push(user), 'failed') };
     const beacon = openBeacon({ accounts, url: 'https://nertz.example', ways, now: () => at });
 
     beacon.ping('ada', 'Ada', 'ABCD');
@@ -69,6 +72,9 @@ describe('pings, counted', () => {
     expect(said(mailed[0]!.ping)).toBe('Ada is at a table');
     expect(pushed).toEqual([DEVICE]);
     await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledWith(DEVICE.endpoint));
+    // By Discord too, to who they are there: and a DM that could not be delivered is said of them.
+    expect(written).toEqual(['4242']);
+    await vi.waitFor(() => expect(delivered.mock.calls).toEqual([['bob', false]]));
 
     at = PING_EVERY_MS - 1;
     beacon.ping('ada', 'Ada', 'WXYZ');
@@ -81,13 +87,24 @@ describe('pings, counted', () => {
   });
 
   it('sends nothing a way the server is not set up for', () => {
-    const accounts = { pinged: () => [{ id: 'bob', email: 'bob@example.com', devices: [DEVICE] }], unsubscribe: () => {} };
+    const accounts = { pinged: () => [{ id: 'bob', email: 'bob@example.com', discord: '4242', devices: [DEVICE] }], unsubscribe: () => {}, delivered: () => {} };
     expect(() => openBeacon({ accounts, url: 'https://nertz.example', ways: {} }).ping('ada', 'Ada', 'ABCD')).not.toThrow();
   });
 
   it('takes a browser only as a push subscription gives it, reached over https', () => {
     expect(deviceIn({ endpoint: DEVICE.endpoint, expirationTime: null, keys: { p256dh: DEVICE.p256dh, auth: DEVICE.auth } })).toEqual(DEVICE);
     for (const not of [null, {}, { endpoint: DEVICE.endpoint }, { endpoint: 'http://push.example/x', keys: DEVICE }, { endpoint: 'nowhere', keys: DEVICE }, { endpoint: DEVICE.endpoint, keys: { p256dh: '', auth: 'a' } }]) expect(deviceIn(not)).toBeNull();
+  });
+
+  it('the environment sets Discord up with all four of what it takes, or not at all', () => {
+    const base = { NODE_ENV: 'production', PUBLIC_URL: 'https://nertz.example', AUTH_SECRET: 's', RESEND_API_KEY: 're' };
+    const all = { ...base, DISCORD_CLIENT_ID: 'id', DISCORD_CLIENT_SECRET: 'x', DISCORD_BOT_TOKEN: 'bot', DISCORD_INVITE_URL: 'https://discord.gg/nertz' };
+    expect(accountsFromEnv(all)).toMatchObject({ discord: { id: 'id', secret: 'x', bot: 'bot', invite: 'https://discord.gg/nertz' } });
+    expect(accountsFromEnv(base)).not.toHaveProperty('discord');
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(accountsFromEnv({ ...all, DISCORD_BOT_TOKEN: undefined })).not.toHaveProperty('discord');
+    expect(warned).toHaveBeenCalledWith('pings by Discord are off: DISCORD_BOT_TOKEN not set');
+    warned.mockRestore();
   });
 });
 
@@ -98,6 +115,8 @@ describe('beacon, end to end', () => {
   let dir: string;
   let mailed: { to: string; ping: Ping }[];
   let pushed: { device: Device; ping: Ping }[];
+  let written: { user: string; ping: Ping }[];
+  const DISCORD = { id: 'discord-id', secret: 'discord-secret', bot: 'bot-token', invite: 'https://discord.gg/nertz' };
   let clients: Client[];
   const signedIn = async (who: Googler): Promise<Browser> => {
     const browser = new Browser(server.port);
@@ -111,22 +130,22 @@ describe('beacon, end to end', () => {
     clients.push(client);
     return client;
   };
-  const start = async (options: { listAfterMs?: number; push?: boolean } = {}): Promise<void> => {
+  const start = async (options: { listAfterMs?: number; push?: boolean; discord?: boolean } = {}): Promise<void> => {
     server = await startServer({
       port: 0,
       dist: '/nonexistent',
       data: join(dir, 'nertz.db'),
-      accounts: ACCOUNTS,
+      accounts: options.discord ? { ...ACCOUNTS, discord: DISCORD } : ACCOUNTS,
       listAfterMs: options.listAfterMs ?? 0,
       push: options.push ? { publicKey: 'the-public-key', privateKey: 'the-private-key', subject: 'mailto:nertz@example.com' } : null,
-      pings: { email: async (to, ping) => void mailed.push({ to, ping }), push: async (device, ping) => void pushed.push({ device, ping }) },
+      pings: { email: async (to, ping) => void mailed.push({ to, ping }), push: async (device, ping) => void pushed.push({ device, ping }), discord: async (user, ping) => (written.push({ user, ping }), 'failed') },
     });
   };
 
   beforeEach(() => {
     fakeGoogle([ADA, BOB, CYD]);
     dir = mkdtempSync(join(tmpdir(), 'nertz-beacon-'));
-    [mailed, pushed, clients] = [[], [], []];
+    [mailed, pushed, written, clients] = [[], [], [], []];
   });
   afterEach(async () => {
     for (const c of clients) c.ws.terminate();
@@ -212,5 +231,42 @@ describe('beacon, end to end', () => {
 
     expect((await bob.ask('/profile/push', { endpoint: DEVICE.endpoint }, { method: 'DELETE' })).status).toBe(204);
     expect(rows(join(dir, 'nertz.db'), 'device')).toEqual([]);
+  });
+
+  it('links a Discord to the account of whoever is signed in, never a way in, and writes to them there once they ask', async () => {
+    // Discord, played as Google is: whoever comes back from it is user 4242 there.
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith('https://discord.com/api/oauth2/token')) return Response.json({ access_token: 'at', token_type: 'Bearer', expires_in: 3600, scope: 'identify' });
+      if (url.startsWith('https://discord.com/api/users/@me')) return Response.json({ id: '4242', username: 'bob', global_name: 'Bob', discriminator: '0', avatar: null });
+      return real(input, init);
+    }) as typeof fetch);
+    await start({ discord: true });
+    const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
+    const discord = async (): Promise<unknown> => ((await (await bob.ask('/profile')).json()) as { discord: unknown }).discord;
+    expect(await discord()).toEqual({ linked: false, pings: 'off', invite: DISCORD.invite });
+    expect(await put(bob, '/profile', { pingDiscord: true })).toBe(400); // (nobody there to write to yet)
+    expect((await new Browser(server.port).ask('/api/auth/sign-in/social', { provider: 'discord', callbackURL: '/' })).status).toBe(403);
+    expect((await bob.ask('/api/auth/link-social', { provider: 'google', callbackURL: '/' })).status).toBe(403);
+
+    const { url } = (await (await bob.ask('/api/auth/link-social', { provider: 'discord', callbackURL: '/' })).json()) as { url: string };
+    const there = new URL(url);
+    expect(there.origin + there.pathname).toBe('https://discord.com/api/oauth2/authorize');
+    expect(there.searchParams.get('scope')).toBe('identify'); // (who they are there, and nothing else)
+    await bob.ask(`/api/auth/callback/discord?code=a-code&state=${encodeURIComponent(there.searchParams.get('state')!)}`);
+    expect(await discord()).toEqual({ linked: true, pings: 'off', invite: DISCORD.invite });
+    expect(rows(join(dir, 'nertz.db'), 'account').filter((a) => a.providerId === 'discord')).toMatchObject([{ accountId: '4242', accessToken: null, refreshToken: null }]);
+
+    expect(await put(bob, '/profile', { pingDiscord: true })).toBe(200);
+    expect(await put(bob, '/profile/following/ada')).toBe(200);
+    expect(await put(ada, '/profile', { beacon: 'followers' })).toBe(200);
+    const table = await opens(ada, 'Ada');
+    await vi.waitFor(() => expect(written).toHaveLength(1));
+    expect(written[0]).toMatchObject({ user: '4242', ping: { name: 'Ada', code: table.code } });
+    // (The DM could not be delivered: his switch says so, until one is.)
+    await vi.waitFor(async () => expect(await discord()).toMatchObject({ pings: 'failed' }));
+    expect(await put(bob, '/profile', { pingDiscord: false })).toBe(200);
+    expect(await discord()).toMatchObject({ linked: true, pings: 'off' });
   });
 });

@@ -1067,8 +1067,8 @@ Humans and bots. A table carried offline mid-sitting is still that one sitting, 
 other sitting named is kept as one of the account's own, so nobody's rounds go into someone else's.
 
 `/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or a 401 naming the ways in, for
-nobody signed in); `PUT {name?, handle?, private?, beacon?, pingEmail?}` a new name to go by, a handle of their own (in any case: kept in
-lower), whether their page is private, their Beacon and whether pings come by email (below), or any of them together (anything else, or none, is a 400; a handle someone else
+nobody signed in); `PUT {name?, handle?, private?, beacon?, pingEmail?, pingDiscord?}` a new name to go by, a handle of their own (in any case: kept in
+lower), whether their page is private, their Beacon and whether pings come by email or Discord DM (below), or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
 reports kept as nobody's, with no name to them; any table they are sitting at plays on with them as a guest. Someone who
@@ -1083,8 +1083,12 @@ When someone signed in sits down at a table, those who follow them can be pinged
 - **Beacon**, yours: **Off** (as it starts), **Mutuals** (only followers you follow back) or **Followers**. While it is on, a lit
   point shows on the menu's button on every screen.
 - **Get pings**, of those you follow, each way its own switch: **Notifications** (web push, to this browser: one browser
-  is one account's at a time; on an iPhone the game has to be on the Home Screen first, and the switch says so) and
-  **Email** (to the address you signed in with, through Resend).
+  is one account's at a time; on an iPhone the game has to be on the Home Screen first, and the switch says so),
+  **Email** (to the address you signed in with, through Resend) and **Discord DM**. That last is first **Link Discord**:
+  off to Discord to say who you are there (Better Auth's Discord provider, asked only for `identify`), since a typed
+  name could be anyone's; it links that Discord user to your account, and is never a way to sign in. Linked, the switch
+  is there, with a link to join the Nertz server: a bot can only write to someone it shares a server with. A DM Discord
+  refuses is said on the switch ("couldn't DM you") until one goes.
 
 A ping goes out when someone with their Beacon on comes to a **public** table with a seat free, by opening it or
 joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are
@@ -1097,6 +1101,10 @@ Email pings need only what codes by email need (`RESEND_API_KEY`). Notifications
 services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:` address). Without the keys the
 switch is not shown (`GET /profile/push` is 404). `PUT /profile/push` takes a browser's `PushSubscription`, signed in;
 `DELETE /profile/push {endpoint}` forgets one, as the server does itself when a push service says a browser is gone.
+Discord DMs need all four of `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` (an application at
+discord.com/developers, OAuth2, with the redirect `PUBLIC_URL` + `/api/auth/callback/discord`), `DISCORD_BOT_TOKEN`
+(that application's bot, a member of the Nertz server) and `DISCORD_INVITE_URL` (an invite to that server that does not
+expire). With any missing, nothing of Discord is shown, and the log says which (`pings by Discord are off: ...`).
 
 ### Signing in
 
