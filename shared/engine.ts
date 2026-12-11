@@ -109,7 +109,7 @@ export function deal(seats: readonly number[], rng: Rng): GameState {
     return { seat, nertz, work, stock: deck, waste: [], draw: null, stuck: false, holding: null };
   });
   const slots = Array.from({ length: SLOTS_PER_PLAYER * seats.length }, () => null);
-  return { players, status: { at: 'dealing' }, slots, tray: [], reshuffles: 0 };
+  return { players, status: { at: 'dealing' }, slots, tray: [], reshuffles: 0, roomy: true };
 }
 
 // ---------------------------------------------------------------- legality
@@ -133,7 +133,7 @@ export const piled = (slots: GameState['slots']): Pt[] => slots.flatMap((pile) =
  * sees on their screen.
  */
 export const feltFree = (state: GameState, at: Pt): boolean =>
-  state.slots.includes(null) && roomAt(at, piled(state.slots), state.players.length);
+  state.slots.includes(null) && roomAt(at, piled(state.slots), state.players.length, state.roomy);
 
 /** How many cards of `p`'s group in flight lie on its waste: all of them, but on screen only those dealt off the stock so far (`draw.off`). None with no draw under way. */
 const dealt = (p: PlayerState): number => (p.draw ? (p.draw.off ?? p.draw.n) : 0);
@@ -211,7 +211,7 @@ export function legalDrops(state: GameState, seat: number, cardId: string): Pile
   ];
   const drops = targets.filter((to) => typeof planMove(state, seat, cardId, to) !== 'string');
   if (state.slots.includes(null) && grab(state, seat, cardId)?.cards[0]?.rank === 1) {
-    const at = openPlace(piled(state.slots), state.players.length);
+    const at = openPlace(piled(state.slots), state.players.length, state.roomy);
     if (at && typeof planMove(state, seat, cardId, { k: 'felt', ...at }) !== 'string') drops.push({ k: 'felt', ...at });
   }
   return drops;
@@ -332,7 +332,9 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
         // A new pile, in the first slot nobody is using, at the very place the Ace was put down.
         const slot = state.slots.indexOf(null);
         const pile: CentrePile = { cards: [cards[0]!], at: { x: to.x, y: to.y, r: tiltAt(to) } };
-        next = { ...state, slots: state.slots.map((s, i) => (i === slot ? pile : s)) };
+        const slots = state.slots.map((s, i) => (i === slot ? pile : s));
+        // The one place the middle's cards step down: this pile has left no place for another of the larger size.
+        next = { ...state, slots, roomy: state.roomy && openPlace(piled(slots), state.players.length, true) !== null };
       }
       break;
     }

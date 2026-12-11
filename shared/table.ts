@@ -40,6 +40,8 @@ export const CARD_RATIO = 1.4;
 const GAP = 0.14;
 /** The share of the felt that the cards of a full table (four piles per player) cover. */
 const COVER = 0.3;
+/** How much wider a roomy table's cards are than those of a full one: a round seldom has all its piles out at once. */
+const LARGER = 1.2;
 const seatsOf = (n: number): number => Math.max(2, Math.min(10, Math.round(n) || 2));
 
 /**
@@ -65,14 +67,20 @@ const WIDEST = 0.4;
  * (every Ace in the round) together cover the same modest share of the felt,
  * which leaves room for every one of them even when they are put down
  * carelessly (shared/table.test.ts measures it).
+ *
+ * That is the size of a table that has filled up. A round seldom gets that far, so it starts out `roomy`
+ * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until there is no place left for a pile that size. The
+ * cards are the smaller size from then on: every pile still lies clear of the others and on the felt (smaller cards only
+ * leave more room), and there is room again for the rest.
  */
-export function cardSize(n: number): { w: number; h: number } {
-  const w = Math.min(WIDEST, Math.sqrt((COVER * area(n)) / (4 * seatsOf(n) * CARD_RATIO)));
+export function cardSize(n: number, roomy: boolean): { w: number; h: number } {
+  const full = Math.sqrt((COVER * area(n)) / (4 * seatsOf(n) * CARD_RATIO));
+  const w = Math.min(WIDEST, full * (roomy ? LARGER : 1));
   return { w, h: w * CARD_RATIO };
 }
 
 /** The clear felt kept between two piles of a table for `n` players, in table units. */
-export const pileGap = (n: number): number => GAP * cardSize(n).w;
+export const pileGap = (n: number, roomy: boolean): number => GAP * cardSize(n, roomy).w;
 
 /** How far `p` is outside the felt of a table for `n` players (negative: that far inside its edge). */
 export function offFelt(p: Pt, n: number): number {
@@ -82,16 +90,16 @@ export function offFelt(p: Pt, n: number): number {
 }
 
 /** Would piles at `a` and `b` touch, or leave less than the gap between their cards? */
-export function clash(a: Pt, b: Pt, n: number): boolean {
-  const { w, h } = cardSize(n);
+export function clash(a: Pt, b: Pt, n: number, roomy: boolean): boolean {
+  const { w, h } = cardSize(n, roomy);
   const gap = GAP * w;
   return Math.abs(b.x - a.x) < w + gap && Math.abs(b.y - a.y) < h + gap;
 }
 
 /** Does a pile at `p` lie on the table: all four corners of its card on the felt? */
-export function onTable(p: Pt, n: number): boolean {
+export function onTable(p: Pt, n: number, roomy: boolean): boolean {
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
-  const { w, h } = cardSize(n);
+  const { w, h } = cardSize(n, roomy);
   // The felt is convex and the same in all four quarters: the corner farthest from the middle decides.
   return offFelt({ x: Math.abs(p.x) + w / 2, y: Math.abs(p.y) + h / 2 }, n) <= 1e-9;
 }
@@ -120,15 +128,15 @@ const SCANS = [2, 3, 4, 5, 6, 7, 8, 9, 10].map(scanOf);
 const scan = (n: number): readonly Pt[] => SCANS[seatsOf(n) - 2]!;
 
 /** May a new pile go at `p`, given the piles already `placed`? On the table, and clear of every one of them. */
-export const roomAt = (p: Pt, placed: readonly Pt[], n: number): boolean => onTable(p, n) && !placed.some((q) => clash(p, q, n));
+export const roomAt = (p: Pt, placed: readonly Pt[], n: number, roomy: boolean): boolean => onTable(p, n, roomy) && !placed.some((q) => clash(p, q, n, roomy));
 
 /**
  * Some place where a new pile may go (the nearest to the middle of a fixed set
  * of candidates), or null when none of them is clear: the table is full.
  * Deterministic.
  */
-export function openPlace(placed: readonly Pt[], n: number): Pt | null {
-  return scan(n).find((p) => roomAt(p, placed, n)) ?? null;
+export function openPlace(placed: readonly Pt[], n: number, roomy: boolean): Pt | null {
+  return scan(n).find((p) => roomAt(p, placed, n, roomy)) ?? null;
 }
 
 /**
@@ -148,9 +156,9 @@ export function roundedEdge(p: Pt, hw: number, hh: number, r: number): Pt {
  * middle may be is the felt drawn in by half a card each way, with the felt's corners (`roundedEdge`). (A thousandth
  * in from that edge, so that rounding to thousandths keeps it on.)
  */
-export function ontoTable(p: Pt, n: number): Pt | null {
-  if (onTable(p, n)) return null;
-  const { w, h } = cardSize(n);
+export function ontoTable(p: Pt, n: number, roomy: boolean): Pt | null {
+  if (onTable(p, n, roomy)) return null;
+  const { w, h } = cardSize(n, roomy);
   const q = roundedEdge(p, feltHw(n) - w / 2 - 0.002, 1 - h / 2 - 0.002, TABLE.corner - 0.002);
   return { x: round3(q.x), y: round3(q.y) };
 }
@@ -168,18 +176,18 @@ const NEAR: readonly Pt[] = (() => {
  * (`p` itself if it is clear), or null when there is none that near: the nearest of `NEAR` that is clear, brought
  * back towards `p` until it is up against whatever is in the way. Deterministic.
  */
-export function roomNear(p: Pt, placed: readonly Pt[], n: number, reach: number): Pt | null {
+export function roomNear(p: Pt, placed: readonly Pt[], n: number, roomy: boolean, reach: number): Pt | null {
   // Off the table and clear of every pile: the nearest place on the table, exactly, so that it follows `p` smoothly
   // round a corner (the grid below has directions nearly as near as each other there, and would flick between them).
-  const edge = ontoTable(p, n);
-  if (edge && Math.hypot(edge.x - p.x, edge.y - p.y) <= reach && roomAt(edge, placed, n)) return edge;
+  const edge = ontoTable(p, n, roomy);
+  if (edge && Math.hypot(edge.x - p.x, edge.y - p.y) <= reach && roomAt(edge, placed, n, roomy)) return edge;
   const out = (d: Pt, t: number): Pt => ({ x: round3(p.x + d.x * reach * t), y: round3(p.y + d.y * reach * t) });
-  const d = NEAR.find((d) => roomAt(out(d, 1), placed, n));
+  const d = NEAR.find((d) => roomAt(out(d, 1), placed, n, roomy));
   if (!d) return null;
   let [lo, hi] = [0, 1]; // there is room `hi` of the way out along `d`, and none at `lo`
   for (let i = 0; i < 10; i++) {
     const mid = (lo + hi) / 2;
-    if (roomAt(out(d, mid), placed, n)) hi = mid;
+    if (roomAt(out(d, mid), placed, n, roomy)) hi = mid;
     else lo = mid;
   }
   return out(d, hi);
