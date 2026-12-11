@@ -1315,7 +1315,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       {/* Top right while your own card in hand may still land. */}
       {grace.includes(you) && room.timerMs !== null && (
         <div className="grace" style={{ top: countdownTop(L, W), maxWidth: COUNTDOWN.w }}>
-          <span>Put it down!</span>
+          <span>Play it!</span>
           <GraceRing ms={room.timerMs} label="Put your card down" />
         </div>
       )}

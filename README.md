@@ -148,8 +148,8 @@ What you see around a round:
   wherever it is (a card under the piles is taken up).
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
 - **The grace window**: while cards that were in hand at the call may still land, a small countdown ring drains on the
-  name of each player being waited for, beside their points. If it is you, it is in the top right instead, with "Put
-  it down!"; nobody is ever seated in that corner. If you are holding a card you simply keep dragging; if the server
+  name of each player being waited for, beside their points. If it is you, it is in the top right instead, with "Play
+  it!"; nobody is ever seated in that corner. If you are holding a card you simply keep dragging; if the server
   takes it out of your hand it slides home.
 - **The end of the round** is played on the table before the scores. A beat after the call the centre piles loosen where
   they lie, each card eased a little off the last, then turn face-down as loose stacks; the
