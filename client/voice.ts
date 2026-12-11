@@ -61,6 +61,8 @@ let ctx: AudioContext | null = null;
  * for the gate's slider (`micInput`). Null without an audio context to do it in: then the microphone goes out as it is.
  */
 interface Send {
+  /** The microphone as it is now (`useMic`), into `gain`. */
+  source: MediaStreamAudioSourceNode | null;
   gain: GainNode;
   /** Null where the browser has no audio worklets: the level without the gate. */
   gate: AudioWorkletNode | null;
@@ -99,37 +101,122 @@ export async function joinVoice(): Promise<void> {
   }
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    stream = await takeMic();
   } catch {
     void made?.close();
-    if (ask === asks && status() === 'asking') set({ status: 'off', error: 'No microphone: check the browser permission.' });
+    if (ask === asks && status() === 'asking') set({ status: 'off', error: NO_MIC });
     return;
   }
   // (A context that is not running would send silence: then the microphone goes out as it is.)
-  const wired = made?.state === 'running' ? await wire(made, stream) : null;
+  const wired = made?.state === 'running' ? await wire(made) : null;
   if (ask !== asks || status() !== 'asking') {
     // Left the table while the browser was asking.
     for (const t of [...stream.getTracks(), ...(wired?.stream.getTracks() ?? [])]) t.stop();
     void made?.close();
     return;
   }
-  mic = stream;
   ctx = made;
   send = wired;
   tune();
-  for (const t of mic.getAudioTracks()) t.enabled = !state.get().muted;
-  const id = myId();
-  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
-  if (id !== undefined) meter(id, sent()!);
+  useMic(stream);
   meterTimer = setInterval(measure, METER_MS);
   set({ status: 'on' });
   post({ t: 'voice', on: true, muted: state.get().muted });
+}
+
+const NO_MIC = 'No microphone: check the browser permission.';
+const takeMic = (): Promise<MediaStream> => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+
+/**
+ * The one place the microphone changes, on joining and on taking it back (`retake`): your mute put on it, it fed to
+ * what is sent (into the level and the gate, or, without them, straight to every connection in place of the last one,
+ * so nothing is negotiated again), your own ring put on what is sent, and the microphone it replaces released.
+ */
+function useMic(stream: MediaStream): void {
+  const was = mic;
+  mic = stream;
+  refused = false;
+  for (const t of stream.getAudioTracks()) {
+    t.enabled = !state.get().muted;
+    // Taken by something else (another app, dictation, a call, the device gone): back as soon as we are looked at again.
+    t.onended = () => {
+      if (document.visibilityState === 'visible') revive(true);
+    };
+    t.onunmute = () => revive(false);
+  }
+  if (send && ctx) {
+    send.source?.disconnect();
+    send.source = ctx.createMediaStreamSource(stream);
+    send.source.connect(send.gain);
+  } else {
+    const track = stream.getAudioTracks()[0] ?? null;
+    for (const { pc } of peers.values()) for (const s of pc.getSenders()) void s.replaceTrack(track).catch(() => {});
+  }
+  const id = myId();
+  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
+  if (id !== undefined) meter(id, sent()!);
+  for (const t of was?.getTracks() ?? []) {
+    t.onended = t.onunmute = null;
+    t.stop();
+  }
+}
+
+/** Whether the microphone was taken from us: ended, or muted by the system (our own mute is `enabled`, not this). */
+const lost = (): boolean => !!mic && mic.getAudioTracks().every((t) => t.readyState === 'ended' || t.muted);
+let retaking = false;
+/** A retake failed (no permission, still in use elsewhere): taps leave it be until the page is looked at again, so nobody is asked at every tap. */
+let refused = false;
+
+/**
+ * Back from whatever had the microphone or the sound (another app, dictation, a call, the page in the background):
+ * the audio context running again (iOS interrupts it, and then nothing is sent), the others' voices playing, and the
+ * microphone taken back if it was lost. `fresh` is the page coming into sight or focus, or the microphone ending
+ * while in sight; otherwise (a tap, the microphone unmuting) a failed retake is not tried again.
+ */
+function revive(fresh: boolean): void {
+  if (status() !== 'on') return;
+  if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+  for (const { audio } of peers.values()) if (audio.paused && audio.srcObject) void audio.play().catch(() => {});
+  if (fresh) refused = false;
+  if (lost() && !refused) void retake();
+}
+
+async function retake(): Promise<void> {
+  if (retaking) return;
+  retaking = true;
+  const ask = asks;
+  try {
+    const stream = await takeMic();
+    if (ask !== asks || status() !== 'on') {
+      for (const t of stream.getTracks()) t.stop();
+      return;
+    }
+    useMic(stream);
+    if (state.get().error) set({ error: null });
+  } catch {
+    if (ask === asks && status() === 'on') {
+      refused = true;
+      set({ error: NO_MIC });
+    }
+  } finally {
+    retaking = false;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') revive(true);
+  });
+  window.addEventListener('focus', () => revive(true));
+  // (iOS lets a context be resumed only from a tap; and dictation in the page leaves it in sight and in focus throughout.)
+  window.addEventListener('pointerdown', () => revive(false), { capture: true, passive: true });
 }
 
 /** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
 export function leaveVoice(tell = true): void {
   if (state.get().status === 'off') return;
   hangUp();
+  for (const t of mic?.getTracks() ?? []) t.onended = t.onunmute = null;
   for (const t of [...(mic?.getTracks() ?? []), ...(send?.stream.getTracks() ?? [])]) t.stop();
   mic = null;
   send = null;
@@ -195,13 +282,13 @@ const GATE = `registerProcessor('gate', class extends AudioWorkletProcessor {
   }
 });`;
 
-/** The microphone through its level and its gate (`Send`); null if the browser will not have it. */
-async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> {
+/** The level and the gate (`Send`), for the microphone to be fed into (`useMic`); null if the browser will not have it. */
+async function wire(c: AudioContext): Promise<Send | null> {
   try {
     const gain = c.createGain();
     const input = c.createAnalyser();
     input.fftSize = 512;
-    c.createMediaStreamSource(stream).connect(gain).connect(input);
+    gain.connect(input);
     let gate: AudioWorkletNode | null = null;
     try {
       const url = URL.createObjectURL(new Blob([GATE], { type: 'text/javascript' }));
@@ -213,7 +300,7 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
     }
     const out = c.createMediaStreamDestination();
     (gate ? gain.connect(gate) : gain).connect(out);
-    return { gain, gate, input, stream: out.stream };
+    return { source: null, gain, gate, input, stream: out.stream };
   } catch {
     return null;
   }
