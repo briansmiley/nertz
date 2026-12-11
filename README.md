@@ -519,10 +519,11 @@ Reduce motion follows the system setting until you touch it, then overrules it e
 **Tap to play** (`Prefs.tapToMove`, off by default) lets a tap or a click take a card up and the next put it down, on
 every screen alike; off, every card is dragged. Dragging always works. Anyone can tick it, host or not, in a room or
 offline: the table is not told, and the server cannot tell such a move from a drag (the same `hold` and `move`).
-**Card faces** (`Prefs.faces`: **Owner's**, the default, **Mine** or **Big print**) is whose faces every card has on your
-screen: each card in its owner's style, every card in the style you chose for your own deck, or every card in Big print
-(light or dark as yours are, in both of the last two), your own hand included: for when somebody's deck is hard to read.
-It is yours alone: the table is not told, nobody else sees a thing of it, and the backs stay their owners' (a back says
+**Card faces** (`Prefs.faces`: **Owner's**, the default, **Mine** or **Big print**) is whose faces the cards in the
+middle (the centre piles) have on your screen: each card in its owner's style, all in the style you chose for your own
+deck, or all in Big print (light or dark as yours are, in both of the last two): for when somebody's deck is hard to
+read where it matters. Cards in hand, yours and everyone else's, keep their owners' faces; a card played takes yours as
+it goes in. It is yours alone: the table is not told, nobody else sees a thing of it, and the backs stay their owners' (a back says
 whose a card is). It can be changed at any time, in the middle of a round too.
 `seenLook` (`client/prefs.ts`) is the one place a player's `Look` becomes what you see of it.
 Your settings are kept in `localStorage`; without storage they last until the page closes.

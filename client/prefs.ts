@@ -1,14 +1,15 @@
 // Personal settings: sound, reduced motion, your cards' faces and backs (and
-// which faces every card has on your screen), hotkeys and how the
+// which faces the middle's cards have on your screen), hotkeys and how the
 // chat is shown. They belong to this browser, not to the table, and are
 // remembered in localStorage when there is one (without it they last as long
 // as the page).
 import { store } from './store';
 import { isBack, isDeck, isLot, type Back, type Deck, type Look } from '../shared/protocol';
+import type { Whose } from './level';
 
 export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
 
-/** Whose faces you see on every card: its owner's, your own deck's, or Big print. */
+/** Whose faces you see on the cards in the middle: their owners', your own deck's, or Big print. Hands keep their owners'. */
 export const FACES = ['owner', 'mine', 'big'] as const;
 export type Faces = (typeof FACES)[number];
 
@@ -32,7 +33,7 @@ export interface Prefs {
   back: Back;
   /** Your cards dark: light on a dark card. */
   night: boolean;
-  /** The faces every card has on your screen (`seenLook`): its owner's, yours (`deck`, `night`), or Big print (light or dark as yours are). Nobody else is told, or sees anything of it. */
+  /** The faces the middle's cards have on your screen (`seenLook`): their owners', yours (`deck`, `night`), or Big print (light or dark as yours are). Cards in hand keep their owners'. Nobody else is told, or sees anything of it. */
   faces: Faces;
   /** A bot that goes out says "Nertz" aloud, in a machine's voice (the browser's own speech, where it has any). */
   botVoice: boolean;
@@ -104,11 +105,13 @@ export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'rand
 });
 
 /**
- * A player's cards (`look`, as they chose them, yours included) as they are drawn on your screen: with your own faces
- * or Big print in place of theirs, if `faces` says so (light or dark as yours are). Their backs are theirs either way: a
- * back says whose the card is.
+ * A player's cards (`look`, as they chose them, yours included) as they are drawn on your screen, lying `where`
+ * (level.ts `whoseOf`): in the middle (the table's), with your own faces or Big print in place of theirs, if `faces`
+ * says so (light or dark as yours are); in a hand, as chosen. Their backs are theirs either way: a back says whose the
+ * card is.
  */
-export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'faces'>, look: Look): Look => (p.faces === 'owner' ? look : { ...look, deck: p.faces === 'big' ? 'big' : p.deck, night: p.night });
+export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'faces'>, look: Look, where: Whose): Look =>
+  p.faces === 'owner' || where !== 'table' ? look : { ...look, deck: p.faces === 'big' ? 'big' : p.deck, night: p.night };
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback);
 
