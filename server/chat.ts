@@ -58,8 +58,8 @@ export const SIGNAL_BURST_BYTES = (MAX_PLAYERS + MAX_WATCHERS - 1) * 12_000;
 /** How long an empty budget takes to fill, in seconds. */
 const SIGNAL_REFILL_S = 5;
 
-/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, and what was said. Not who is in voice: that goes with a connection. */
-export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'> & { lines: ChatLine[]; nextId: number };
+/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, what was said, and who it said is in voice (`told`; missing in what an older server kept). Not who is in voice: that goes with a connection. */
+export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'> & { lines: ChatLine[]; nextId: number; told?: number[] };
 
 export class Social {
   /** The host's switches. To merge into a generic table-settings object, keep these four booleans there instead. */
@@ -77,13 +77,21 @@ export class Social {
   private signalBudget = new WeakMap<Member, Bucket>();
   /** Who is in voice, and whether their microphone is muted. Belongs to a connection: a new socket starts outside. */
   private inVoice = new Map<Member, boolean>();
+  /**
+   * Who (by id) the chat has last said is in voice (`voiced`). Someone whose connection went (`away`, a new socket in
+   * `joined`, the server restarted) is out of voice but stays here, so their window joining again as it reconnects
+   * says nothing: a flaky connection does not fill the chat. Put out by the host's switches, they are taken off
+   * without a word.
+   */
+  private told = new Set<number>();
 
   kept(): KeptSocial {
-    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, lines: this.lines, nextId: this.nextId };
+    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, lines: this.lines, nextId: this.nextId, told: [...this.told] };
   }
 
-  restore(kept: KeptSocial): void {
+  restore({ told, ...kept }: KeptSocial): void {
     Object.assign(this, kept);
+    this.told = new Set(told);
   }
 
   /** `member` has a new connection (first time or a reconnect): it gets the history since they first came (`chatFrom`) and the switches, once. */
@@ -95,8 +103,14 @@ export class Social {
     else member.conn?.send(this.state());
   }
 
-  /** `member`'s connection is gone, or they left the table. */
+  /** `member`'s connection is gone, for now: out of voice, without a word in the chat (`told`). */
+  away(member: Member, members: readonly Member[]): void {
+    if (this.inVoice.delete(member)) this.announce(members);
+  }
+
+  /** `member` left the table. */
   left(member: Member, members: readonly Member[]): void {
+    this.voiced(member, members, false);
     if (this.inVoice.delete(member)) this.announce(members);
   }
 
@@ -123,6 +137,7 @@ export class Social {
       }
       case 'voice': {
         if (msg.on && !this.mayVoice(member)) return this.putOut(member);
+        this.voiced(member, members, msg.on); // (on again is a mute or unmute: nothing to say)
         if (msg.on) this.inVoice.set(member, msg.muted);
         else if (!this.inVoice.delete(member)) return;
         return this.announce(members);
@@ -151,8 +166,9 @@ export class Social {
   }
 
   /**
-   * The table's own notice (a snipe, a round dealt or over, the table started over), for everyone to read where the
-   * chat is. While text chat is switched off there is nowhere to read it: it is neither sent nor kept.
+   * The table's own notice (a snipe, a round dealt or over, the table started over, someone in or out of voice), for
+   * everyone to read where the chat is. While text chat is switched off there is nowhere to read it: it is neither sent
+   * nor kept.
    */
   tell(members: readonly Member[], event: Exclude<ChatEvent, { k: 'said' }>): void {
     if (this.text) this.post(members, event);
@@ -165,6 +181,14 @@ export class Social {
     for (const m of members) m.conn?.send({ t: 'chat', lines: [line], history: false });
   }
 
+  /** The chat says `member` joined voice (`on`) or left it, once each way (`told`). */
+  private voiced(member: Member, members: readonly Member[], on: boolean): void {
+    if (this.told.has(member.id) === on) return;
+    if (on) this.told.add(member.id);
+    else this.told.delete(member.id);
+    this.tell(members, { k: 'voice', by: { who: member.id, name: member.name }, on });
+  }
+
   /** Whether the host's switches let `member` into voice. */
   private mayVoice(member: Member): boolean {
     return this.voice && (this.watchVoice || taking(member));
@@ -173,6 +197,7 @@ export class Social {
   /** Put out of voice (or kept out of it) by the host's switches, and told so: a client that only saw the list without it would take that for a reconnect and ask again. */
   private putOut(member: Member): void {
     this.inVoice.delete(member);
+    this.told.delete(member.id);
     member.conn?.send({ t: 'outOfVoice' });
   }
 

@@ -717,6 +717,10 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   the lower seat makes the offer. Leaving voice, leaving the table, losing the connection or the host switching voice off
   closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, after a
   page reload you press Join again.
+  Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
+  while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). A dropped connection
+  and its rejoin say nothing, nor does muting; nor does being put out by the host's switches. Leaving the table while in
+  voice (or after dropping out of it) is a "left voice".
 - **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which

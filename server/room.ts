@@ -1051,7 +1051,7 @@ export class Room {
     // and back by then they are at it again; still away as play opens, they are stood up (rule 2).
     this.letGo(player);
     this.dealIn();
-    this.social.left(player, this.players);
+    this.social.away(player, this.players);
     this.unattended();
     this.settle(); // the remaining connected players may now all be stuck
     this.changed();
