@@ -41,10 +41,11 @@ describe('the score sheet', () => {
     expect(comingIn(seated(false))).toBe('Away');
   });
 
-  it('labels someone with no seat: waiting if queued and here, away if queued and not, else spectating', () => {
+  it('labels someone with no seat: away if not here, else waiting if queued, else spectating', () => {
     const seatless_ = (queued: boolean, connected: boolean): PlayerView => ({ id: 1, seat: null, queued, name: 'Bo', connected, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
     expect(seatless(seatless_(true, true))).toBe('Waiting for a seat');
     expect(seatless(seatless_(true, false))).toBe('Away');
     expect(seatless(seatless_(false, true))).toBe('Spectating');
+    expect(seatless(seatless_(false, false))).toBe('Away');
   });
 });

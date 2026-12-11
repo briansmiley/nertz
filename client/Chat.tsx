@@ -227,7 +227,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
             {watchers.map((p) => (
               <li key={p.id} className={p.id === room.me ? 'you' : ''}>
                 {p.name}
-                {p.queued && <small>wants a seat</small>}
+                {p.queued && p.connected && <small>wants a seat</small>}
                 {whereabouts(p) && <small>{whereabouts(p)}</small>}
                 {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
                 {!p.queued && (p.id === room.me || hosting) && (

@@ -156,10 +156,10 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   );
 }
 
-/** Those without a seat: who has asked for one (in the order they will be seated), and who is just watching. A seat is had by asking: oneself, or whoever deals for someone; whoever deals can also send one away. */
-/** On the score sheet and the watchers' lists, for someone with no seat: queued and here, waiting for one; queued and not here, away (the server passes them over); not queued, spectating. */
-export const seatless = (p: PlayerView): string => (p.queued ? (p.connected ? 'Waiting for a seat' : 'Away') : 'Spectating');
+/** On the score sheet and the watchers' lists, for someone with no seat: not here, away (asking for one or not: the server seats nobody away); here, waiting for one, or spectating. */
+export const seatless = (p: PlayerView): string => (!p.connected ? 'Away' : p.queued ? 'Waiting for a seat' : 'Spectating');
 
+/** Those without a seat: who has asked for one (in the order they will be seated), who is away, and who is just watching. A seat is had by asking: oneself, or whoever deals for someone; whoever deals can also send one away. */
 /** `butYou`: leave you out, where you have a place of your own (the lobby's top line). */
 export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean }) {
   const host = room.players.find((p) => p.id === room.me)?.isHost;
