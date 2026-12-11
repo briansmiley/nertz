@@ -225,7 +225,7 @@ export const overlap = (a: Rect, b: Rect): number =>
  * area that lies mostly under the card: more than half of it, or of the card if that is the smaller. (So a card of
  * your hand let go with a far smaller pile of the middle under it lands there, on the one it covers more if there are
  * two; one that only touches an area has not been put down on it, and between two piles as large as itself it goes
- * back.) Last, under a finger only (`reach`), the nearest area within reach. One chain for every hand, and always one
+ * back.) Last, the nearest area within `reach`. One chain for every hand, and always one
  * specific pile.
  */
 export function dropTarget<T extends { hit: Rect }>(targets: readonly T[], pointer: Pt, card: Rect | null, reach = 0): T | undefined {
@@ -241,8 +241,8 @@ export function dropTarget<T extends { hit: Rect }>(targets: readonly T[], point
     if (covered > most && 2 * covered > Math.min(card!.w * card!.h, t.hit.w * t.hit.h)) [best, most] = [t, covered];
   }
   if (best) return best;
-  // Under a finger nothing is aimed to the pixel: failing all of that, the nearest area within `reach` of where it
-  // points (a mouse has no reach). (Only areas that would take the card are ever asked about, so nothing is misplaced.)
+  // Nothing is aimed to the pixel, least of all under a finger: failing all of that, the nearest area within `reach` of
+  // where it points. (Only areas that would take the card are ever asked about, so nothing is misplaced.)
   const at = centre ?? pointer;
   let least = reach;
   for (const t of reach > 0 ? targets : []) {

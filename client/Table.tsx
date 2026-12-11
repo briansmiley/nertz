@@ -880,7 +880,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const telling = useMemo(() => reporter((at) => post({ t: 'drag', ...at })), []);
   useEffect(() => telling.stop, [telling]);
 
-  /** After every movement of the hand, and whenever the table changes under it: whether the card lets the middle show through, the report to the others, the tray's outline for a pile, and where an Ace would start one. */
+  /** After every movement of the hand, and whenever the table changes under it: whether the card lets the middle show through, the report to the others, the tray's outline for a pile, and the outline of the pile the card would go on, or where an Ace would start one. */
   const aim = (d: InHand) => {
     const see = sight(d, scene);
     for (const id of d.ids) handles.get(id)?.o.set(see.over ? OVER_FELT : 1);
@@ -888,9 +888,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     setHot(see.tray);
     const el = preview.current;
     if (el) {
-      el.hidden = !see.felt;
-      if (see.felt) Object.assign(el.style, { left: `${see.felt.rect.x}px`, top: `${see.felt.rect.y}px`, width: `${see.felt.rect.w}px`, height: `${see.felt.rect.h}px` });
-      el.classList.toggle('no', !see.felt?.ok);
+      const r = see.pile ?? see.felt?.rect;
+      el.hidden = !r;
+      if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, rotate: see.pile?.rot ? `${see.pile.rot}deg` : '', borderRadius: see.pile ? `${r.w / 15}px` : '' }); // (a card's corner: 6 of its 90, Face.tsx)
+      el.classList.toggle('pile', !!see.pile);
+      el.classList.toggle('no', !see.pile && !see.felt?.ok);
     }
   };
 
@@ -1230,8 +1232,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         </>
       )}
 
-      {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it, nor when it is
-          over one. (Only the tray, for a finished pile: that says nothing.) */}
+      {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it until it is
+          near enough one to go there if let go (`.landing.pile`). The tray is, for a finished pile: that says nothing. */}
       {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={box(L.trayOpen)} />}
       {/* An Ace is in hand that may go anywhere there is room: what is not room. Around every pile, the gap the rules
           keep (shared/table.ts `clash`); the edge of the felt is the other limit, and is drawn up while this lasts. */}
