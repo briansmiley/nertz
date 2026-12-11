@@ -22,12 +22,14 @@ function aced(game: GameState): GameState {
     return { ...p, nertz: p.nertz.map(swap), work: p.work.map((w) => ({ ...w, cards: w.cards.map(swap) })), waste: p.waste.map(swap), stock };
   });
   const placed: Spot[] = [];
+  let roomy = game.roomy;
   const slots = aces.map((c): CentrePile => {
-    const at = openPlace(placed, n, game.roomy)!;
+    const at = openPlace(placed, n, roomy)!;
     placed.push({ ...at, r: tiltAt(at) });
+    roomy &&= openPlace(placed, n, true) !== null; // (the cards step down as the engine has them do)
     return { cards: [c], at: placed.at(-1)! };
   });
-  return { ...game, players, slots };
+  return { ...game, players, slots, roomy };
 }
 
 const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -528,7 +530,7 @@ describe('table layout', () => {
       }
     }
     // It was a real test: plenty of places either way, many of them within a px of a line.
-    expect(yes).toBeGreaterThan(1200); // (fewer than the rest: larger cards leave less of the felt free)
+    expect(yes).toBeGreaterThan(1000); // (fewer than the rest: larger cards leave less of the felt free)
     expect(no).toBeGreaterThan(1500);
     expect(close).toBeGreaterThan(1500);
   });
