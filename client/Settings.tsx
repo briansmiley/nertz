@@ -413,7 +413,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </span>
           <span role="radiogroup" aria-labelledby="faces-label">
             {FACES.map((f) => (
-              <button key={f} type="button" role="radio" aria-checked={facesOf(prefs.faces) === f} className={facesOf(prefs.faces) === f ? 'on' : ''} onClick={(e) => (setPrefs({ faces: f }), e.currentTarget.blur())}>
+              <button key={f} type="button" role="radio" aria-checked={facesOf(prefs.middleFaces) === f} className={facesOf(prefs.middleFaces) === f ? 'on' : ''} onClick={(e) => (setPrefs({ middleFaces: f }), e.currentTarget.blur())}>
                 {FACES_SAID[f][0]}
               </button>
             ))}
