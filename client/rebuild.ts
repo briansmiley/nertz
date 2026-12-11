@@ -49,7 +49,7 @@ export function rebuild(view: RoomView, token: string, rng: Rng = Math.random): 
     rounds: view.rounds,
     settings: view.settings,
     capacity: view.seats.of,
-    social: { text: false, voice: false, watchText: true, watchVoice: true, lines: [], nextId: 1 },
+    social: { text: false, voice: false, watchText: true, watchVoice: true, lines: [], nextId: 1, told: [] },
     snipes: [],
     sitting: uuid(),
     queue: view.players.filter((p) => p.queued).length,

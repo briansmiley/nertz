@@ -154,32 +154,21 @@ const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot 
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 7;
+export const KEPT = 8;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
  * takes one up step by step to `KEPT`, and puts its `v` up with each. A version with none here is not brought back.
  */
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
-  // Each player keeps where their chat begins (SMI-378). Before, everyone at the table was shown all of it: so they still are.
-  4: (kept) => ({ ...kept, players: kept.players.map((p) => ({ ...p, chatFrom: 0 })) }),
-  // Only a hand played is recorded (SMI-403). Of a round under way, nobody's was known to be: so each is, as before.
-  5: (kept) => {
-    const under = kept.phase === 'playing' && kept.state && hasOpened(kept.state) ? kept.state : null; // (a count comes back before Start: `halt`)
-    return { ...kept, players: kept.players.map((p) => (under?.players.some((g) => g.seat === p.seat) ? { ...p, acted: true as const } : p)) };
-  },
-  // The sitting's rounds are kept (SMI-423), where only the last was: it is the first of them. (Its time is known only while its sheet is up.)
-  6: (kept) => {
-    const { lastRound, ...rest } = kept as Kept & { lastRound: Omit<RoundResult, 'round' | 'ms'> | null };
-    const up = kept.phase === 'results';
-    return { ...rest, rounds: lastRound ? [{ ...lastRound, round: up ? kept.round : kept.round - 1, ms: up ? (kept.played ?? 0) : 0 }] : [] };
-  },
+  // The chat keeps who it has said is in voice (SMI-490). Nobody yet: whoever rejoins as they reconnect is said to join.
+  7: (kept) => ({ ...kept, social: { ...kept.social, told: [] } }),
 };
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
@@ -1051,7 +1040,7 @@ export class Room {
     // and back by then they are at it again; still away as play opens, they are stood up (rule 2).
     this.letGo(player);
     this.dealIn();
-    this.social.left(player, this.players);
+    this.social.away(player, this.players);
     this.unattended();
     this.settle(); // the remaining connected players may now all be stuck
     this.changed();
