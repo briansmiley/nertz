@@ -212,6 +212,18 @@ describe('voice', () => {
     expect(kept()).toBeNull();
   });
 
+  it('is still come back to after a page loaded again before its microphone was given (a stale copy, renewed at once)', async () => {
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise(() => {}) } });
+    sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: true }));
+    await atTable();
+    await settled();
+    expect(kept()).toEqual({ room: 'ABCD', muted: true });
+    withMic();
+    await atTable();
+    await settled();
+    expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
+  });
+
   it('is not joined by a page that was in it at another table, or in none', async () => {
     withMic();
     sessionStorage.setItem(KEY, JSON.stringify({ room: 'WXYZ', muted: false }));

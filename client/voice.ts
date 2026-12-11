@@ -97,12 +97,13 @@ function keep(): void {
     // storage unavailable: after a reload, Join is pressed again
   }
 }
-/** What the page before this one left, read once and taken out: joining writes it again. */
+/**
+ * What the page before this one left, read once. It stays kept until this page is in voice or out of it (`keep`): a page
+ * loaded again before the microphone is given (a stale copy from the service worker, renewed at once) leaves it for the next.
+ */
 let before = ((): { room?: unknown; muted?: unknown } | null => {
   try {
-    const was = JSON.parse(sessionStorage.getItem(VOICE_KEY) ?? 'null') as { room?: unknown; muted?: unknown } | null;
-    sessionStorage.removeItem(VOICE_KEY);
-    return was;
+    return JSON.parse(sessionStorage.getItem(VOICE_KEY) ?? 'null') as { room?: unknown; muted?: unknown } | null;
   } catch {
     return null; // storage unavailable (or not ours)
   }
@@ -112,7 +113,8 @@ let before = ((): { room?: unknown; muted?: unknown } | null => {
 export function rejoin(room: string): void {
   const was = before;
   before = null;
-  if (was?.room !== room) return;
+  if (!was) return;
+  if (was.room !== room) return keep();
   set({ muted: was.muted === true });
   void joinVoice();
 }
@@ -137,7 +139,10 @@ export async function joinVoice(): Promise<void> {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
     void made?.close();
-    if (ask === asks && status() === 'asking') set({ status: 'off', error: 'No microphone: check the browser permission.' });
+    if (ask === asks && status() === 'asking') {
+      set({ status: 'off', error: 'No microphone: check the browser permission.' });
+      keep();
+    }
     return;
   }
   // (A context that is not running would send silence: then the microphone goes out as it is.)
