@@ -1696,7 +1696,7 @@ describe('dropTarget, one chain for a mouse and a finger', () => {
     expect(dropTarget([near, under], off, card, 40)).toBe(under);
   });
 
-  it('with none mostly under it, only a finger reaches the nearest', () => {
+  it('with none mostly under it, only a reach finds the nearest', () => {
     const clear = { x: 22, y: 40, w: 30, h: 42 };
     expect(dropTarget([near, under], off, clear)).toBeUndefined();
     expect(dropTarget([near, under], off, clear, 40)).toBe(near);

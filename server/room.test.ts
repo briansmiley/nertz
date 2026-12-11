@@ -12,7 +12,7 @@ import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
-import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, type Conn, type Kept } from './room';
+import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, type Conn } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
@@ -3449,7 +3449,7 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
-  it('kept by a server of version 7 (before the cards of the middle started a round larger), a round under way goes on with the smaller cards it was played with', () => {
+  it('kept by a server of version 8 (before the cards of the middle started a round larger), a round under way goes on with the smaller cards it was played with', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);
     startRound(room, conns[0]!);
@@ -3457,7 +3457,7 @@ describe('a table kept over a restart of the server', () => {
     expect(now.state!.roomy).toBe(true);
     const { roomy: _, ...state } = now.state!;
     room.close();
-    const back = Room.restored({ ...now, v: 7, state } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    const back = Room.restored({ ...now, v: 8, state } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
     expect(back.kept().v).toBe(KEPT);
     expect(back.game!.roomy).toBe(false);
     back.close();

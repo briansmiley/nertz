@@ -86,6 +86,7 @@ export const CARD_BACKS = {
   pulsar: 'Pulsar',
   // Pictures (public/cards/backs):
   bicycle: 'Rider',
+  deco: 'Deco',
   ornate: 'Ornate',
   rosette: 'Rosette',
   cobble: 'Cobble',
@@ -157,7 +158,7 @@ export const BACK_GROUPS: readonly { name: string; backs: readonly Back[] }[] = 
   { name: 'Tilings', backs: ['frames', 'check', 'diamonds', 'herringbone', 'honeycomb', 'starcross', 'houndstooth', 'shards', 'pinwheel', 'mosaic', 'flowers', 'voronoi', 'mondrian', 'penrose', 'hat-lines', 'hat-two', 'hat', 'bathroom', 'corridor', 'overlook', 'facets', 'hatch', 'blocks', 'fans', 'tripods'] },
   { name: 'Maths', backs: ['hilbert', 'tree', 'dragon', 'koch', 'mandelbrot', 'walk', 'life', 'pulsar', 'penrose-triangle'] },
   { name: 'Plants', backs: ['acanthus', 'fern', 'ginkgo', 'ginkgo-ring', 'ginkgo-scatter', 'fronds', 'daisy', 'tulip', 'poppies', 'rose', 'iris', 'lily', 'sunflower', 'thistle', 'clover', 'clover-2', 'waterlily', 'lotus', 'lilypads', 'oak', 'maple', 'dandelion-1', 'sequoia', 'birch'] },
-  { name: 'Ornate', backs: ['damask', 'guilloche', 'engraved', 'bicycle', 'ornate', 'rosette', 'piatnik', 'atlas', 'lion', 'cobble', 'carpet-tint', 'tarot-star-tint', 'tarot-eye-tint'] },
+  { name: 'Ornate', backs: ['damask', 'guilloche', 'engraved', 'deco', 'bicycle', 'ornate', 'rosette', 'piatnik', 'atlas', 'lion', 'cobble', 'carpet-tint', 'tarot-star-tint', 'tarot-eye-tint'] },
   { name: 'Animals', backs: ['fox', 'owl', 'loong', 'rabbit', 'crane', 'phoenix', 'deer', 'koi', 'falcon', 'swallowtail', 'butterflies', 'ants', 'aster', 'giraffes', 'python', 'sphinx', 'panda', 'elephant', 'wolf', 'whale', 'seahorse', 'raccoon', 'otters'] },
   { name: 'Emblems', backs: ['compass', 'lightcone', 'arbor', 'giglio', 'earth', 'enterprise'] },
   { name: 'Celestial', backs: ['mystic-day', 'sunburst', 'mystic-sun', 'mystic-moons', 'mystic-star', 'mystic-eye', 'seraph', 'ophan', 'flaming', 'shatter'] },

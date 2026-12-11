@@ -74,14 +74,15 @@ Controls:
 | Press M (or the key you set under Hotkeys in the settings) | mute or unmute. While the sound is off a small amber speaker sits at the end of the chat bar, top left: press it to turn the sound back on |
 
 There is no auto-play and no "throw it at the middle": a card lands only where it is released, and only if it fits there.
-Nothing shows where a card in hand may go: no pile is outlined for it. (A finger that lets go a little off a pile still
-lands on it. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
+Nothing shows where a card in hand may go until it is near a pile that takes it: then that pile is outlined, and that
+is where it lands if you let go. (A card let go a little off a pile still lands on it: within about the width of a card
+of the middle under a finger, a quarter of that with a mouse, unless it is an Ace over room on the felt. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
 on the way, upright or on its side, whatever size the hand's cards are.) What counts is
 where the pointer is when you let go; only if the pointer is over no pile at all does the centre of the card you grabbed
 decide, and failing both, the pile that lies mostly under the card (at a big table a card of your hand is twice the size
 of a pile in the middle). Each pile's drop area is the pile plus a small margin (a whole column, for a work pile),
-neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes back where it
-came from.
+neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes to the
+nearer one that takes it if that is within reach, and otherwise back where it came from.
 
 At a table that moves without dragging (the table rule "Move without dragging", on by default) a tap or a click also
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile
@@ -111,7 +112,7 @@ What you see around a round:
   moment on every screen, so that everyone can look at their layout. The nertz piles stay face-down. With "reduce
   motion" switched on the cards simply fade in where they belong; the wait and the turn are the same.
 - **The start.** The table now waits, for as long as it takes, for the dealer. The dealer has a big **Start** button in
-  the middle of the felt (Space or Enter does the same); everyone else has a **Ready?** button there, and under it the names of those waiting, lit as each says ready. Being ready starts nothing: the dealer still says when. With
+  the middle of the felt (Space or Enter does the same); everyone else has a **Ready?** button there, and under it the names of everyone dealt in, the dealer's first with the host's mark, the rest lit as each says ready. Being ready starts nothing: the dealer still says when. With
   someone not ready, the dealer's first press only asks ("Waiting for 2 players", the button now **Start anyway**): a
   second press starts, and so does the last of them saying ready; the dealer's **Cancel**, or anyone taking a ready back,
   ends it, and otherwise it stands. Someone away is not waited on: their name shows a pulled plug, and the count under
@@ -147,9 +148,10 @@ What you see around a round:
   slides it out the same way, to see what is in it; the next press slides it back and goes on to do what it does,
   wherever it is (a card under the piles is taken up).
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
-- **The grace window**: a small countdown ring in the top right, for everyone, while cards that were in hand at the call may
-  still land, with "Put it down!" or the name of whoever is being waited for. Nobody is ever seated in that corner. If
-  you are holding a card you simply keep dragging; if the server takes it out of your hand it slides home.
+- **The grace window**: while cards that were in hand at the call may still land, a small countdown ring drains on the
+  name of each player being waited for, beside their points. If it is you, it is in the top right instead, with "Play
+  it!"; nobody is ever seated in that corner. If you are holding a card you simply keep dragging; if the server
+  takes it out of your hand it slides home.
 - **The end of the round** is played on the table before the scores. A beat after the call the centre piles loosen where
   they lie, each card eased a little off the last, then turn face-down as loose stacks; the
   tray piles turn over and come out, and everything is washed on the felt, backs up. Then the wash is drawn in to a heap
@@ -513,7 +515,7 @@ else's quieter by default (Others at 40%, and under a lower ceiling than yours).
   refused sounds as the card going home; and nothing is compared across a reconnect or reload, so nothing is replayed.
 
 **Your settings** (from the menu, bottom left on every screen, and the gear on the score sheet, which opens the same
-slip): sound on or off, the levels, reduce motion, tap to play, card faces. Whoever hosts has the table's own settings at the bottom of theirs:
+slip): sound on or off, the levels, reduce motion, tap to play, middle card faces. Whoever hosts has the table's own settings at the bottom of theirs:
 text and voice chat, and between rounds the table rules. Nobody else sees them there.
 They stand under **Sound**, a heading that opens and closes them (closed each time the menu opens), as **Output** (what you hear) and **Input** (your microphone; offline there is none, and no Output heading either). In one row **Volume**, for everything, then
 **Yours** (your cards and the table's own sounds: the count, the call of Nertz, a bot's spoken "Nertz", the reshuffle), **Others** (other players' cards) and **Voice** (voice chat) each show their level; the one slider under them is
@@ -526,10 +528,11 @@ Reduce motion follows the system setting until you touch it, then overrules it e
 **Tap to play** (`Prefs.tapToMove`, off by default) lets a tap or a click take a card up and the next put it down, on
 every screen alike; off, every card is dragged. Dragging always works. Anyone can tick it, host or not, in a room or
 offline: the table is not told, and the server cannot tell such a move from a drag (the same `hold` and `move`).
-**Card faces** (`Prefs.faces`: **Owner's**, the default, **Mine** or **Big print**) is whose faces every card has on your
-screen: each card in its owner's style, every card in the style you chose for your own deck, or every card in Big print
-(light or dark as yours are, in both of the last two), your own hand included: for when somebody's deck is hard to read.
-It is yours alone: the table is not told, nobody else sees a thing of it, and the backs stay their owners' (a back says
+**Middle card faces** (`Prefs.middleFaces`: **Owner's**, **Mine** or **Big print**; until chosen, `null`, it is Big print on a screen 1024 px wide or less and Owner's on a larger one, `facesOf`) is whose faces the cards in the
+middle (the centre piles) have on your screen: each card in its owner's style, all in the style you chose for your own
+deck, or all in Big print (light or dark as yours are, in both of the last two): for when somebody's deck is hard to
+read where it matters. Cards in hand, yours and everyone else's, keep their owners' faces; a card played takes yours as
+it goes in. It is yours alone: the table is not told, nobody else sees a thing of it, and the backs stay their owners' (a back says
 whose a card is). It can be changed at any time, in the middle of a round too.
 `seenLook` (`client/prefs.ts`) is the one place a player's `Look` becomes what you see of it.
 Your settings are kept in `localStorage`; without storage they last until the page closes.
@@ -723,6 +726,10 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   the lower seat makes the offer. Leaving voice, leaving the table, losing the connection or the host switching voice off
   closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, after a
   page reload you press Join again.
+  Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
+  while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). A dropped connection
+  and its rejoin say nothing, nor does muting; nor does being put out by the host's switches. Leaving the table while in
+  voice (or after dropping out of it) is a "left voice".
 - **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which

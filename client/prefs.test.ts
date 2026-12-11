@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK, type Look } from '../shared/protocol';
 import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
 
@@ -182,28 +182,50 @@ describe("seenLook: someone's cards on your screen", () => {
   const theirs: Look = { deck: 'pixel', night: true, backs: { k: 'own', back: 'hilbert' }, bare: true };
   const mine = { deck: 'cute', night: false } as const;
 
-  it("is as they chose them, owner's faces being the default", () => {
-    expect(seenLook({ ...mine, faces: 'owner' }, theirs)).toBe(theirs);
-    expect(seenLook(DEFAULT_PREFS, theirs)).toBe(theirs);
+  it("is as they chose them", () => {
+    expect(seenLook({ ...mine, middleFaces: 'owner' }, theirs, 'table')).toBe(theirs);
+    expect(seenLook(DEFAULT_PREFS, theirs, 'table')).toBe(theirs);
   });
 
-  it('has your faces, light or dark as yours are, and still their backs', () => {
-    expect(seenLook({ ...mine, faces: 'mine' }, theirs)).toEqual({ deck: 'cute', night: false, backs: theirs.backs, bare: true });
+  it('has your faces in the middle, light or dark as yours are, and still their backs', () => {
+    expect(seenLook({ ...mine, middleFaces: 'mine' }, theirs, 'table')).toEqual({ deck: 'cute', night: false, backs: theirs.backs, bare: true });
   });
 
-  it('has Big print, light or dark as yours are, and still their backs; your own hand too', () => {
-    expect(seenLook({ ...mine, faces: 'big' }, theirs)).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
-    expect(seenLook({ deck: 'pixel', night: true, faces: 'big' }, PLAIN_LOOK)).toEqual({ ...PLAIN_LOOK, deck: 'big', night: true });
+  it('has Big print in the middle, light or dark as yours are, and still their backs; your own cards too', () => {
+    expect(seenLook({ ...mine, middleFaces: 'big' }, theirs, 'table')).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
+    expect(seenLook({ deck: 'pixel', night: true, middleFaces: 'big' }, PLAIN_LOOK, 'table')).toEqual({ ...PLAIN_LOOK, deck: 'big', night: true });
   });
 
-  it("is the owner's until chosen, and kept once it is; a stored myFaces box becomes Mine", () => {
-    expect(cleanPrefs(null).faces).toBe('owner');
-    expect(cleanPrefs({ faces: 'big' }).faces).toBe('big');
-    expect(cleanPrefs({ faces: 'mine' }).faces).toBe('mine');
-    expect(cleanPrefs({ faces: 'huge' }).faces).toBe('owner');
-    expect(cleanPrefs({ myFaces: true }).faces).toBe('mine');
-    expect(cleanPrefs({ myFaces: false }).faces).toBe('owner');
-    expect(cleanPrefs({ myFaces: 'yes' }).faces).toBe('owner');
+  it('leaves the cards in a hand, theirs and yours, as their owners chose them', () => {
+    for (const faces of ['mine', 'big'] as const) {
+      expect(seenLook({ ...mine, middleFaces: faces }, theirs, 'theirs')).toBe(theirs);
+      expect(seenLook({ deck: 'pixel', night: true, middleFaces: faces }, PLAIN_LOOK, 'yours')).toBe(PLAIN_LOOK);
+    }
+  });
+
+  it("is by the screen's size until chosen, and kept once it is; Owner's stored before was never chosen, and a stored myFaces box is Mine", () => {
+    expect(cleanPrefs(null).middleFaces).toBeNull();
+    expect(cleanPrefs({ middleFaces: 'big' }).middleFaces).toBe('big');
+    expect(cleanPrefs({ middleFaces: 'mine' }).middleFaces).toBe('mine');
+    expect(cleanPrefs({ middleFaces: 'owner' }).middleFaces).toBe('owner');
+    expect(cleanPrefs({ middleFaces: 'huge' }).middleFaces).toBeNull();
+    expect(cleanPrefs({ faces: 'owner' }).middleFaces).toBeNull();
+    expect(cleanPrefs({ faces: 'big' }).middleFaces).toBe('big');
+    expect(cleanPrefs({ faces: 'mine' }).middleFaces).toBe('mine');
+    expect(cleanPrefs({ myFaces: true }).middleFaces).toBe('mine');
+    expect(cleanPrefs({ myFaces: false }).middleFaces).toBeNull();
+    expect(cleanPrefs({ myFaces: 'yes' }).middleFaces).toBeNull();
+  });
+
+  it("is Big print in the middle on a small screen and the owners' on a large one, when not chosen", () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
+    expect(seenLook({ ...mine, middleFaces: null }, theirs, 'theirs')).toBe(theirs);
+    expect(seenLook({ ...mine, middleFaces: 'owner' }, theirs, 'table')).toBe(theirs);
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toBe(theirs);
+    expect(seenLook({ ...mine, middleFaces: 'big' }, theirs, 'table').deck).toBe('big');
+    vi.unstubAllGlobals();
   });
 });
 

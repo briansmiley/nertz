@@ -9,6 +9,7 @@ import type { PlayerView, RoomView } from '../shared/types';
 import { backColour } from './cards/Face';
 import { Dots } from './Dots';
 import { Unplugged } from './icons';
+import { Name } from './Host';
 import { go, ready } from './net';
 
 /** How long the word stays up once play is open. It lets every click through. */
@@ -163,14 +164,20 @@ export function Opening({ room, at, onSeats }: { room: RoomView; at: { x: number
         ) : (
           <p className="waiting">Waiting for {dealer?.name ?? 'the dealer'} to start</p>
         )}
-        {/* Everyone who waits on the dealer: colour and name, three dots until they have said ready, then a tick; someone away, a
-            plug pulled out (Start does not wait on them). Under them, how many have (`readyCount`).
+        {/* Everyone dealt in: colour and name; the dealer first, with the host's mark (nobody waits on them); the rest, three
+            dots until they have said ready, then a tick; someone away, a plug pulled out (Start does not wait on them). Under them, how many have (`readyCount`).
             The dealer's opens the table's sheet (`onSeats`), the lobby's, to seat and unseat as there; alone, so does the line that says so. */}
         <div className={`roster${mine ? ' dealer' : ''}`} {...(mine && onSeats ? { role: 'button', tabIndex: 0, 'data-tip': 'Seats', onClick: onSeats, onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSeats()) } : {})}>
           {mine && !enough && <p className="waiting">Waiting for a second player</p>}
           {waiting.length > 0 && (
             <>
               <ul className="readies" aria-label="Who is ready">
+                {dealer && dealt.includes(dealer) && (
+                  <li aria-label={`${dealer.name}: host`}>
+                    <i style={{ background: backColour(dealer.seat ?? 0) }} />
+                    <Name host>{dealer.name}</Name>
+                  </li>
+                )}
                 {waiting.map((p) => (
                   <li key={p.id} className={!hasSay(p) ? 'away' : p.ready ? 'on' : warned && late.includes(p) ? 'late' : ''} aria-label={`${p.name}: ${!hasSay(p) ? 'away' : p.ready ? 'ready' : 'not ready yet'}`}>
                     <i style={{ background: backColour(p.seat ?? 0) }} />
