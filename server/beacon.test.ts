@@ -239,7 +239,8 @@ describe('beacon, end to end', () => {
     vi.stubGlobal('fetch', (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.startsWith('https://discord.com/api/oauth2/token')) return Response.json({ access_token: 'at', token_type: 'Bearer', expires_in: 3600, scope: 'identify' });
-      if (url.startsWith('https://discord.com/api/users/@me')) return Response.json({ id: '4242', username: 'bob', global_name: 'Bob', discriminator: '0', avatar: null });
+      // (Asked who that is: at `/users/@me`, however the `@` is written.)
+      if (url.startsWith('https://discord.com/api/users/')) return Response.json({ id: '4242', username: 'bob', global_name: 'Bob', discriminator: '0', avatar: null });
       return real(input, init);
     }) as typeof fetch);
     await start({ discord: true });
