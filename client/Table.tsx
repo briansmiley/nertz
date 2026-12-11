@@ -555,8 +555,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const results = room.phase === 'results';
   const { W, H, pad } = useWindow();
   const prefs = usePrefs();
-  // Whatever decks are at the table, in hand and in the middle as you see them (`dressed`), are fetched before their cards are turned up.
-  const decks = room.players.flatMap((p) => [p.look.deck, seenLook(prefs, p.look).deck]);
+  // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
+  const decks = room.players.flatMap((p) => [p.look.deck, seenLook(prefs, p.look, 'table').deck]);
   useEffect(() => decks.forEach((d) => warm(d)), [decks.join()]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
   // by the layout too, and the cards round it: nothing here is measured off the page or put down by hand.
@@ -857,11 +857,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     const p = info(seat);
     return (seat === you ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
-  /**
-   * A card as you see it: in the middle (a centre pile, or the tray), with your faces or Big print if you have the
-   * middle so (`Prefs.faces`); in a hand, held or in the air, its owner's. A card played takes them as it goes in.
-   */
-  const dressed = (c: Placed): Look => (c.pile === 'slot' || c.pile === 'tray' ? seenLook(prefs, dress(c.card.owner)) : dress(c.card.owner));
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
   const placed = (seat: number) => (hands.some((g) => g.seat === seat) ? line(seat) : undefined);
   const name = (seat: number) => placed(seat)?.name ?? info(seat)?.name ?? `Seat ${seat + 1}`;
@@ -1262,7 +1257,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             rot={c.rot}
             whose={whoseOf(c)}
             face={replaying ? 'down' : c.face}
-            {...drawn(dressed(c))}
+            {...drawn(seenLook(prefs, dress(c.card.owner), whoseOf(c)))}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
             ruffle={stage === 'ruffle' && c.pile === 'slot'}
             slide={c.pile === 'tray' && tray !== 'out'}

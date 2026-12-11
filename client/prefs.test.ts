@@ -183,17 +183,24 @@ describe("seenLook: someone's cards on your screen", () => {
   const mine = { deck: 'cute', night: false } as const;
 
   it("is as they chose them, owner's faces being the default", () => {
-    expect(seenLook({ ...mine, faces: 'owner' }, theirs)).toBe(theirs);
-    expect(seenLook(DEFAULT_PREFS, theirs)).toBe(theirs);
+    expect(seenLook({ ...mine, faces: 'owner' }, theirs, 'table')).toBe(theirs);
+    expect(seenLook(DEFAULT_PREFS, theirs, 'table')).toBe(theirs);
   });
 
-  it('has your faces, light or dark as yours are, and still their backs', () => {
-    expect(seenLook({ ...mine, faces: 'mine' }, theirs)).toEqual({ deck: 'cute', night: false, backs: theirs.backs, bare: true });
+  it('has your faces in the middle, light or dark as yours are, and still their backs', () => {
+    expect(seenLook({ ...mine, faces: 'mine' }, theirs, 'table')).toEqual({ deck: 'cute', night: false, backs: theirs.backs, bare: true });
   });
 
-  it('has Big print, light or dark as yours are, and still their backs; your own hand too', () => {
-    expect(seenLook({ ...mine, faces: 'big' }, theirs)).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
-    expect(seenLook({ deck: 'pixel', night: true, faces: 'big' }, PLAIN_LOOK)).toEqual({ ...PLAIN_LOOK, deck: 'big', night: true });
+  it('has Big print in the middle, light or dark as yours are, and still their backs; your own cards too', () => {
+    expect(seenLook({ ...mine, faces: 'big' }, theirs, 'table')).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
+    expect(seenLook({ deck: 'pixel', night: true, faces: 'big' }, PLAIN_LOOK, 'table')).toEqual({ ...PLAIN_LOOK, deck: 'big', night: true });
+  });
+
+  it('leaves the cards in a hand, theirs and yours, as their owners chose them', () => {
+    for (const faces of ['mine', 'big'] as const) {
+      expect(seenLook({ ...mine, faces }, theirs, 'theirs')).toBe(theirs);
+      expect(seenLook({ deck: 'pixel', night: true, faces }, PLAIN_LOOK, 'yours')).toBe(PLAIN_LOOK);
+    }
   });
 
   it("is the owner's until chosen, and kept once it is; a stored myFaces box becomes Mine", () => {

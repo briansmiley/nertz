@@ -5,6 +5,7 @@
 // as the page).
 import { store } from './store';
 import { isBack, isDeck, isLot, type Back, type Deck, type Look } from '../shared/protocol';
+import type { Whose } from './level';
 
 export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
 
@@ -104,11 +105,13 @@ export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'rand
 });
 
 /**
- * A player's cards (`look`, as they chose them, yours included) as they are drawn in the middle on your screen: with
- * your own faces or Big print in place of theirs, if `faces` says so (light or dark as yours are). In hand they are as
- * chosen. Their backs are theirs either way: a back says whose the card is.
+ * A player's cards (`look`, as they chose them, yours included) as they are drawn on your screen, lying `where`
+ * (level.ts `whoseOf`): in the middle (the table's), with your own faces or Big print in place of theirs, if `faces`
+ * says so (light or dark as yours are); in a hand, as chosen. Their backs are theirs either way: a back says whose the
+ * card is.
  */
-export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'faces'>, look: Look): Look => (p.faces === 'owner' ? look : { ...look, deck: p.faces === 'big' ? 'big' : p.deck, night: p.night });
+export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'faces'>, look: Look, where: Whose): Look =>
+  p.faces === 'owner' || where !== 'table' ? look : { ...look, deck: p.faces === 'big' ? 'big' : p.deck, night: p.night };
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback);
 
