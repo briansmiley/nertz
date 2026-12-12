@@ -361,14 +361,20 @@ describe('voice', () => {
     gather();
     expect(b.social.inVoice.map((m) => m.id)).toEqual([0, 1]);
     expect(voiced(b)).toEqual(['P0, P1 in', 'P0 in']);
+    send(room, b, { t: 'voice', on: false, muted: false });
+    send(room, a, { t: 'social', text: true }); // (back on before it would have been said: still nothing)
+    gather();
+    expect(voiced(b)).toEqual(['P0, P1 in', 'P0 in']);
   });
 
   it('gathers those joining voice close together into one line, said a moment after the first', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(6);
-    join(room, ...conns);
+    join(room, ...conns.slice(0, 3));
     send(room, conns[2]!, { t: 'voice', on: true, muted: true }); // (a mute in among them changes nothing)
-    vi.advanceTimersByTime(VOICE_GATHER_MS - 1);
+    vi.advanceTimersByTime(VOICE_GATHER_MS - 100);
+    join(room, ...conns.slice(3)); // (later ones do not put it off)
+    vi.advanceTimersByTime(99);
     expect(voiced(conns[0]!)).toEqual([]);
     vi.advanceTimersByTime(1);
     for (const conn of conns) expect(voiced(conn)).toEqual(['P0, P1, P2, P3, P4, P5 in']);
@@ -394,9 +400,37 @@ describe('voice', () => {
     expect(voiced(a)).toEqual(['P0, P1 in', 'P2, P3 in', 'P0, P1 out']);
   });
 
-  it('reads a line of voice kept from before they were gathered as naming one', () => {
+  it('says nothing of one out and in again (or in and out) before it is said', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(4);
+    const [a, b, c, d] = conns as [FakeConn, FakeConn, FakeConn, FakeConn];
+    join(room, a, b);
+    gather();
+    send(room, a, { t: 'voice', on: false, muted: false });
+    join(room, c, a, d);
+    send(room, d, { t: 'voice', on: false, muted: false });
+    gather();
+    expect(voiced(b)).toEqual(['P0, P1 in', 'P2 in']);
+  });
+
+  it('says one joining just before the server goes down once their window joins again', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    join(room, conns[1]!);
+    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())) as Kept, { schedule: () => {} })!;
+    room.close();
+    const [a, b] = [new FakeConn(), new FakeConn()];
+    back.join(a, 'P0', 'tok-0000');
+    back.join(b, 'P1', 'tok-0001');
+    join(back, b);
+    gather();
+    expect(voiced(a)).toEqual(['P1 in']);
+    back.close();
+  });
+
+  it('brings back a table kept before voice lines were gathered, each of its voice lines naming one', () => {
     const { room } = roomWith(2);
-    const kept = JSON.parse(JSON.stringify(room.kept())) as Kept;
+    const kept = { ...(JSON.parse(JSON.stringify(room.kept())) as Kept), v: 9 };
     const old = { k: 'voice', by: { who: 1, name: 'P1' }, on: true, id: 7, at: 0 } as unknown as ChatLine;
     kept.social = { ...kept.social, lines: [...kept.social.lines, old], nextId: 8 };
     room.close();
