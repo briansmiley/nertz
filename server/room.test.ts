@@ -146,7 +146,7 @@ describe('Room', () => {
     expect(new Set(rounds.map((r) => (r.end.by === 'nertz' ? r.end.seat : null))).size).toBe(2); // each of the two bots goes out in turn
   });
 
-  it('opens a table one move from a jam (`jam`): the bots are stuck, and once your Ace is down and you say so too, it ends jammed', () => {
+  it('opens a table one move from a jam (`jam`): the bots are stuck, and once your Ace is down it ends jammed on its own', () => {
     vi.useFakeTimers();
     for (const seated of [2, 5]) {
       const { room, conns } = roomWith(1, { testing: () => true });
@@ -163,9 +163,7 @@ describe('Room', () => {
       sendIntent(room, me, 0, move(ace.id, felt(0, 0)));
       expect(room.game!.slots.filter((s) => s !== null)).toHaveLength(1);
       expect(room.game!.players.some((p) => canProgress(room.game!, p.seat))).toBe(false);
-      vi.advanceTimersByTime(20_000);
-      expect(room.phase).toBe('playing'); // not till you say so
-      sendIntent(room, me, 1, { k: 'stuck', on: true });
+      vi.advanceTimersByTime(20_000); // the table goes quiet, and nobody need say they are stuck
       expect([room.phase, room.lastRound?.end]).toEqual(['results', { by: 'jam' }]);
     }
   });
