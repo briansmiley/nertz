@@ -736,7 +736,9 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   does a page loaded again at its table (as every page is after a deploy), muted if it was: the browser may ask for the
   microphone again.
   Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
-  while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). A dropped connection
+  while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). Those joining or
+  leaving within half a second of the first are said together, a line and a boop each way ("Ada, Bea and Cy joined
+  voice"), so a whole table rejoining after a deploy is one line, not six. A dropped connection
   and its rejoin say nothing, nor does muting; nor does being put out by the host's switches. Leaving the table while in
   voice (or after dropping out of it) is a "left voice".
 - **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works

@@ -52,7 +52,7 @@ onSocial((msg) => {
     set({ lines: msg.history ? lines : [...state.get().lines, ...lines], unread: state.get().open === 'chat' ? state.get().unread : [...state.get().unread, ...news], passing, held });
     if (news.length) chatLine(); // (not for your own lines, the table's notices, or the history sent as you sit down)
     // Someone else in or out of voice (as the line tells it: none while text chat is off, when there is no line).
-    if (!msg.history) for (const l of lines) if (l.k === 'voice' && l.by.who !== current().room?.me) voiceCame(l.on);
+    if (!msg.history) for (const l of lines) if (l.k === 'voice' && l.by.some((n) => n.who !== current().room?.me)) voiceCame(l.on);
   } else if (msg.t === 'social') {
     setIce(msg.ice);
     set({ text: msg.text, voice: msg.voice, watchText: msg.watchText, watchVoice: msg.watchVoice, inVoice: msg.inVoice });

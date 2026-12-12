@@ -9,6 +9,8 @@ export const CHAT_HISTORY = 200;
 /** A player may send CHAT_RATE_COUNT messages per CHAT_RATE_MS; the excess is dropped quietly. */
 export const CHAT_RATE_COUNT = 5;
 export const CHAT_RATE_MS = 5000;
+/** Those joining or leaving voice within this long of the first are said in one line each way, with one chime: a table rejoining at once after a deploy is not a burst of them. */
+export const VOICE_GATHER_MS = 500;
 /**
  * Longest `data` of one signalling message (an offer, an answer or an ICE
  * candidate, as JSON text), which the server forwards as it is. An audio offer
@@ -44,8 +46,8 @@ export type ChatEvent =
   | { k: 'over'; round: number; end: Scored[] | 'jam' | 'vote'; best: Scored[] }
   /** `by` started the table over: every score back to nothing. */
   | { k: 'reset'; by: Named }
-  /** `by` joined the table's voice chat (`on`), or left it. */
-  | { k: 'voice'; by: Named; on: boolean };
+  /** `by` (one or more, never none) joined the table's voice chat (`on`), or left it, close together (VOICE_GATHER_MS). */
+  | { k: 'voice'; by: Named[]; on: boolean };
 
 export type ChatLine = ChatEvent & {
   /** Rises by one per line in a room. */
