@@ -1,10 +1,11 @@
 // The social side of one table: text chat, the host's two switches, who is in
 // voice, and the relay for WebRTC signalling. Like the room it does no IO, and
 // none of it is part of the game: nothing here ever goes into a snapshot.
-import { CHAT_HISTORY, CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatLine, type IceServer, type Scored, type SocialClientMsg, type SocialServerMsg } from '../shared/chat';
+import { CHAT_HISTORY, CHAT_RATE_COUNT, CHAT_RATE_MS, VOICE_GATHER_MS, type ChatEvent, type ChatLine, type IceServer, type Named, type Scored, type SocialClientMsg, type SocialServerMsg } from '../shared/chat';
 import { scoredMost } from '../shared/engine';
 import { MAX_PLAYERS, MAX_WATCHERS, taking } from '../shared/protocol';
 import type { RoundLine, RoundResult, Up } from '../shared/types';
+import { guard } from './guard';
 import { bucket, windowed, type Bucket } from './limit';
 import type { Conn } from './room';
 
@@ -86,14 +87,31 @@ export class Social {
    * without a word.
    */
   private told = new Set<number>();
+  /**
+   * Those the chat is about to say joined voice (`true`) or left it (`false`), gathered from the first for
+   * VOICE_GATHER_MS (`voicedTimer`) and then said in a line each way (`sayVoiced`), to the table as it is by then (`members`,
+   * as last given to `voiced`: the room's list, which is a new one only once someone is taken off it, and that is said).
+   */
+  private voicedSoon = new Map<boolean, Named[]>();
+  private voicedTimer: ReturnType<typeof setTimeout> | null = null;
+  private members: readonly Member[] = [];
 
   kept(): KeptSocial {
     return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, lines: this.lines, nextId: this.nextId, told: [...this.told] };
   }
 
-  restore({ told, ...kept }: KeptSocial): void {
+  restore({ told, lines, ...kept }: KeptSocial): void {
     Object.assign(this, kept);
+    // (A line of voice from before they were gathered names one.)
+    this.lines = lines.map((l) => (l.k === 'voice' && !Array.isArray(l.by) ? { ...l, by: [l.by as Named] } : l));
     this.told = new Set(told);
+  }
+
+  /** The table is being forgotten: nothing more is said to it. */
+  close(): void {
+    if (this.voicedTimer) clearTimeout(this.voicedTimer);
+    this.voicedTimer = null;
+    this.voicedSoon.clear();
   }
 
   /** `member` has a new connection (first time or a reconnect): it gets the history since they first came (`chatFrom`) and the switches, once. */
@@ -183,12 +201,28 @@ export class Social {
     for (const m of members) m.conn?.send({ t: 'chat', lines: [line], history: false });
   }
 
-  /** The chat says `member` joined voice (`on`) or left it, once each way (`told`), and not over the rate limit. */
+  /** The chat says `member` joined voice (`on`) or left it, once each way (`told`), and not over the rate limit: soon, with any others close by (`voicedSoon`). */
   private voiced(member: Member, members: readonly Member[], on: boolean): void {
+    this.members = members;
     if (this.told.has(member.id) === on) return;
     if (on) this.told.add(member.id);
     else this.told.delete(member.id);
-    if (this.recentVoiced.take(member)) this.tell(members, { k: 'voice', by: { who: member.id, name: member.name }, on });
+    if (!this.recentVoiced.take(member)) return;
+    const soon = this.voicedSoon.get(on) ?? [];
+    if (!soon.some((n) => n.who === member.id)) this.voicedSoon.set(on, [...soon, { who: member.id, name: member.name }]);
+    if (this.voicedTimer) return;
+    this.voicedTimer = setTimeout(() => guard('saying who joined voice', () => this.sayVoiced()), VOICE_GATHER_MS);
+    this.voicedTimer.unref?.();
+  }
+
+  /** The lines for those gathered in `voicedSoon`: who joined, then who left. */
+  private sayVoiced(): void {
+    this.voicedTimer = null;
+    for (const on of [true, false]) {
+      const by = this.voicedSoon.get(on);
+      if (by) this.tell(this.members, { k: 'voice', by, on });
+    }
+    this.voicedSoon.clear();
   }
 
   /** Whether the host's switches let `member` into voice. */

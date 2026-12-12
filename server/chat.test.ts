@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_HISTORY, CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, SIGNAL_MAX_LENGTH } from '../shared/chat';
+import { CHAT_HISTORY, CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, SIGNAL_MAX_LENGTH, VOICE_GATHER_MS, type ChatLine } from '../shared/chat';
 import { MAX_MESSAGE_BYTES, parseClientMsg, type ClientMsg } from '../shared/protocol';
 import type { RoundLine } from '../shared/types';
 import { roundOver } from './chat';
@@ -227,6 +227,10 @@ describe('the host switches', () => {
 
 describe('voice', () => {
   const join = (room: Room, ...conns: FakeConn[]) => conns.forEach((c) => send(room, c, { t: 'voice', on: true, muted: false }));
+  /** The voice lines `conn` has been sent, as "P0, P1 in". */
+  const voiced = (conn: FakeConn) => conn.lines.flatMap((l) => (l.k === 'voice' ? [`${l.by.map((n) => n.name).join(', ')} ${l.on ? 'in' : 'out'}`] : []));
+  /** The moment those joining or leaving are gathered over, gone by: their lines are said. */
+  const gather = () => vi.advanceTimersByTime(VOICE_GATHER_MS);
 
   it('tells everyone who is in voice and who is muted', () => {
     const { room, conns } = roomWith(3);
@@ -299,16 +303,18 @@ describe('voice', () => {
   });
 
   it('says in the chat who joins voice and who leaves it: not for a mute, a reconnect, or the host putting them out', () => {
+    vi.useFakeTimers();
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
-    const voiced = (conn: FakeConn) => conn.lines.flatMap((l) => (l.k === 'voice' ? [`${l.by.name} ${l.on ? 'in' : 'out'}`] : []));
     join(room, b);
     send(room, b, { t: 'voice', on: true, muted: true }); // muting
     send(room, b, { t: 'voice', on: true, muted: false });
+    gather();
     send(room, b, { t: 'voice', on: false, muted: false });
     send(room, b, { t: 'voice', on: false, muted: false }); // (not in it)
+    gather();
     for (const conn of [a, b, c]) expect(voiced(conn)).toEqual(['P1 in', 'P1 out']);
-    expect(a.lines.find((l) => l.k === 'voice')).toMatchObject({ k: 'voice', by: { who: 1, name: 'P1' }, on: true });
+    expect(a.lines.find((l) => l.k === 'voice')).toMatchObject({ k: 'voice', by: [{ who: 1, name: 'P1' }], on: true });
 
     // A dropped connection, and a newer socket taking over: out of voice and back in by the client, without a word.
     join(room, c);
@@ -319,6 +325,7 @@ describe('voice', () => {
     const c3 = new FakeConn();
     room.join(c3, 'P2', 'tok-0002', true);
     join(room, c3);
+    gather();
     expect(a.social.inVoice.map((m) => m.id)).toEqual([2]);
     expect(voiced(a)).toEqual(['P1 in', 'P1 out', 'P2 in']);
 
@@ -329,32 +336,86 @@ describe('voice', () => {
     back.join(a4, 'P0', 'tok-0000');
     back.join(c4, 'P2', 'tok-0002');
     join(back, c4);
+    gather();
     expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in']);
     // Leaving the table while in voice is leaving it.
     back.handle(c4, { t: 'leave' });
+    gather();
     expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in', 'P2 out']);
     back.close();
   });
 
   it('says nothing when the host puts people out, nor while text chat is off', () => {
+    vi.useFakeTimers();
     const { room, conns } = roomWith(2);
     const [a, b] = conns as [FakeConn, FakeConn];
-    const voiced = () => b.lines.flatMap((l) => (l.k === 'voice' ? [`${l.by.name} ${l.on ? 'in' : 'out'}`] : []));
     join(room, a, b);
     send(room, a, { t: 'social', voice: false });
     send(room, a, { t: 'social', voice: true });
-    expect(voiced()).toEqual(['P0 in', 'P1 in']);
+    gather();
+    expect(voiced(b)).toEqual(['P0, P1 in']);
     join(room, a); // in again, after being put out: said again
+    gather();
     send(room, a, { t: 'social', text: false });
     join(room, b);
+    gather();
     expect(b.social.inVoice.map((m) => m.id)).toEqual([0, 1]);
-    expect(voiced()).toEqual(['P0 in', 'P1 in', 'P0 in']);
+    expect(voiced(b)).toEqual(['P0, P1 in', 'P0 in']);
+  });
+
+  it('gathers those joining voice close together into one line, said a moment after the first', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(6);
+    join(room, ...conns);
+    send(room, conns[2]!, { t: 'voice', on: true, muted: true }); // (a mute in among them changes nothing)
+    vi.advanceTimersByTime(VOICE_GATHER_MS - 1);
+    expect(voiced(conns[0]!)).toEqual([]);
+    vi.advanceTimersByTime(1);
+    for (const conn of conns) expect(voiced(conn)).toEqual(['P0, P1, P2, P3, P4, P5 in']);
+    // One alone, later, is one line naming one, as ever.
+    send(room, conns[3]!, { t: 'voice', on: false, muted: false });
+    expect(voiced(conns[0]!)).toHaveLength(1);
+    gather();
+    expect(voiced(conns[0]!)).toEqual(['P0, P1, P2, P3, P4, P5 in', 'P3 out']);
+    expect(conns[0]!.lines.at(-1)).toMatchObject({ k: 'voice', by: [{ who: 3, name: 'P3' }], on: false });
+  });
+
+  it('says who joined and who left close together in two lines, those joining first', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(4);
+    const [a, b, c, d] = conns as [FakeConn, FakeConn, FakeConn, FakeConn];
+    join(room, a, b);
+    gather();
+    send(room, a, { t: 'voice', on: false, muted: false });
+    join(room, c);
+    send(room, b, { t: 'voice', on: false, muted: false });
+    join(room, d);
+    gather();
+    expect(voiced(a)).toEqual(['P0, P1 in', 'P2, P3 in', 'P0, P1 out']);
+  });
+
+  it('reads a line of voice kept from before they were gathered as naming one', () => {
+    const { room } = roomWith(2);
+    const kept = JSON.parse(JSON.stringify(room.kept())) as Kept;
+    const old = { k: 'voice', by: { who: 1, name: 'P1' }, on: true, id: 7, at: 0 } as unknown as ChatLine;
+    kept.social = { ...kept.social, lines: [...kept.social.lines, old], nextId: 8 };
+    room.close();
+    const back = Room.restored(kept, { schedule: () => {} })!;
+    const a = new FakeConn();
+    back.join(a, 'P0', 'tok-0000');
+    expect(a.lines.filter((l) => l.k === 'voice')).toEqual([{ k: 'voice', by: [{ who: 1, name: 'P1' }], on: true, id: 7, at: 0 }]);
+    expect(voiced(a)).toEqual(['P1 in']);
+    back.close();
   });
 
   it('says no more of one player joining and leaving voice than the rate limit lets them say, and does not count it against what they say', () => {
+    vi.useFakeTimers();
     const { room, conns } = roomWith(2);
     const [a, b] = conns as [FakeConn, FakeConn];
-    for (let i = 0; i < CHAT_RATE_COUNT + 3; i++) send(room, a, { t: 'voice', on: i % 2 === 0, muted: false });
+    for (let i = 0; i < CHAT_RATE_COUNT + 3; i++) {
+      send(room, a, { t: 'voice', on: i % 2 === 0, muted: false });
+      gather(); // (each said on its own: well within the rate limit's window all the same)
+    }
     expect(b.lines.filter((l) => l.k === 'voice')).toHaveLength(CHAT_RATE_COUNT);
     for (let i = 0; i < CHAT_RATE_COUNT; i++) send(room, a, { t: 'chat', text: `a${i}` });
     expect(b.said).toHaveLength(CHAT_RATE_COUNT);

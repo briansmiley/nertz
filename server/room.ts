@@ -564,6 +564,7 @@ export class Room {
   close(): void {
     this.stopRoundTimer();
     this.stopBots();
+    this.social.close();
   }
 
   /**
