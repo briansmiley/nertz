@@ -46,7 +46,7 @@ async function foldAway(f: HTMLFormElement): Promise<void> {
   // the screenshot's box at its side draws in to nothing.
   const foot = h - go.offsetTop - go.offsetHeight;
   const below = rest.filter((c) => c.offsetTop >= go.offsetTop + go.offsetHeight).map((c) => [c, c.offsetTop, c.offsetLeft, c.offsetWidth] as const);
-  for (const [c, top, left, width] of below) Object.assign(c.style, { position: 'absolute', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0' });
+  for (const [c, top, left, width] of below) Object.assign(c.style, { position: 'absolute', gridColumn: 'auto', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0' });
   for (const c of rest) void run(c, [{ opacity: 1 }, { opacity: 0 }], 200);
   void run(f, [{ opacity: 1 }, { opacity: 0 }], 200, { pseudoElement: '::before' });
   const beside = f.querySelector(':scope > .attach');
