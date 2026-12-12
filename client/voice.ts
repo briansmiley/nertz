@@ -9,6 +9,7 @@
 import type { VoiceMember } from '../shared/chat';
 import { current, post } from './net';
 import { GATE_MAX, gateLevel, getPrefs, loudness, micGain, setPrefs, watchPrefs } from './prefs';
+import { reviveSound } from './sound';
 import { store } from './store';
 
 /**
@@ -37,6 +38,8 @@ export interface VoiceState {
   speaking: readonly number[];
   /** How the connection to each other player in voice (by id) stands: being set up, up, or not to be had (no path between the two networks). */
   links: Readonly<Record<number, Link>>;
+  /** What you send is still dead a while after it was last tried for (`dead`, `tried`): only a reload brings it back. */
+  lost: boolean;
 }
 export type Link = 'connecting' | 'on' | 'failed';
 
@@ -49,7 +52,7 @@ interface Peer {
 
 type Signal = { sdp: RTCSessionDescriptionInit } | { ice: RTCIceCandidateInit };
 
-const state = store<VoiceState>({ status: 'off', muted: false, error: null, speaking: [], links: {} });
+const state = store<VoiceState>({ status: 'off', muted: false, error: null, speaking: [], links: {}, lost: false });
 const link = (id: number, to: Link | null): void => {
   const { [id]: was, ...rest } = state.get().links;
   if (was !== (to ?? undefined)) set({ links: to ? { ...rest, [id]: to } : rest });
@@ -128,6 +131,8 @@ export async function joinVoice(): Promise<void> {
   if (state.get().status !== 'off') return;
   set({ status: 'asking', error: null });
   const ask = ++asks;
+  // The game's own sound, which outlives this, as healthy as voice's new context (iOS: a stuck one can silence the microphone).
+  reviveSound(true);
   // Made inside the click, so the browser lets it (and the audio elements later) play. It tells who is speaking and carries your microphone's level and gate (`Send`): voice goes on without one.
   let made: AudioContext | null = null;
   try {
@@ -180,9 +185,9 @@ function useMic(stream: MediaStream): void {
     t.enabled = !state.get().muted;
     // Taken by something else (another app, dictation, a call, the device gone): back as soon as we are looked at again.
     t.onended = () => {
-      if (document.visibilityState === 'visible') revive(true);
+      if (document.visibilityState === 'visible') revive('sight');
     };
-    t.onunmute = () => revive(false);
+    t.onunmute = () => revive('unmute');
   }
   if (send && ctx) {
     send.source?.disconnect();
@@ -199,10 +204,29 @@ function useMic(stream: MediaStream): void {
     t.onended = t.onunmute = null;
     t.stop();
   }
+  tried(true);
 }
 
 /** Whether the microphone was taken from us: ended, or muted by the system (our own mute is `enabled`, not this). */
-const lost = (): boolean => !!mic && mic.getAudioTracks().every((t) => t.readyState === 'ended' || t.muted);
+const taken = (): boolean => !!mic && mic.getAudioTracks().every((t) => t.readyState === 'ended' || t.muted);
+/** Whether nothing of you reaches the others: the microphone taken, or the context it goes through not running. */
+const dead = (): boolean => taken() || (!!send && !!ctx && ctx.state !== 'running');
+
+/** How long what you send may stay dead after it was last tried for before a reload is offered (`VoiceState.lost`). */
+const LOST_MS = 3000;
+let looking: ReturnType<typeof setTimeout> | undefined;
+/**
+ * It was tried for (a join, a retake, a revival while dead): `LOST_MS` on, if it is dead still, a reload is offered.
+ * A look already on its way is kept unless this is a new microphone (`again`), so taps do not put it off for ever.
+ */
+function tried(again: boolean): void {
+  if (looking !== undefined && !again) return;
+  clearTimeout(looking);
+  looking = setTimeout(() => {
+    looking = undefined;
+    if (status() === 'on' && document.visibilityState === 'visible') set({ lost: dead() });
+  }, LOST_MS);
+}
 /** The Join (`asks`) a retake is under way for, so one left over from an earlier time in voice does not hold up this one's. */
 let retaking = 0;
 /** A retake was refused (no permission): taps leave it be until the page is looked at again, so nobody is asked at every tap. A microphone still in use elsewhere is tried again at the next tap. */
@@ -210,16 +234,20 @@ let refused = false;
 
 /**
  * Back from whatever had the microphone or the sound (another app, dictation, a call, the page in the background):
- * the audio context running again (iOS interrupts it, and then nothing is sent), the others' voices playing, and the
- * microphone taken back if it was lost. `fresh` is the page coming into sight or focus, or the microphone ending
- * while in sight; otherwise (a tap, the microphone unmuting) a refused retake is not tried again.
+ * the audio contexts running again (this one and the game's: iOS interrupts them, and then nothing is sent), the
+ * others' voices playing, and the microphone taken back if it was lost. Why: the page come into sight or focus, or the
+ * microphone ended while in sight (`sight`: a refused retake is tried again); a tap (`tap`: the only time iOS lets an
+ * audio context be made); or the microphone unmuting.
  */
-function revive(fresh: boolean): void {
+function revive(why: 'sight' | 'tap' | 'unmute'): void {
   if (status() !== 'on') return;
   if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
+  reviveSound(why === 'tap');
   for (const { audio } of peers.values()) if (audio.paused && audio.srcObject) void audio.play().catch(() => {});
-  if (fresh) refused = false;
-  if (lost() && !refused) void retake();
+  if (why === 'sight') refused = false;
+  if (taken() && !refused) void retake();
+  if (dead()) tried(false);
+  else if (state.get().lost) set({ lost: false });
 }
 
 async function retake(): Promise<void> {
@@ -241,11 +269,11 @@ async function retake(): Promise<void> {
 
 if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') revive(true);
+    if (document.visibilityState === 'visible') revive('sight');
   });
-  window.addEventListener('focus', () => revive(true));
+  window.addEventListener('focus', () => revive('sight'));
   // (iOS lets a context be resumed only from a tap; and dictation in the page leaves it in sight and in focus throughout.)
-  window.addEventListener('pointerdown', () => revive(false), { capture: true, passive: true });
+  window.addEventListener('pointerdown', () => revive('tap'), { capture: true, passive: true });
 }
 
 /** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
@@ -261,7 +289,9 @@ export function leaveVoice(tell = true): void {
   meters.clear();
   void ctx?.close();
   ctx = null;
-  set({ status: 'off', speaking: [] });
+  clearTimeout(looking);
+  looking = undefined;
+  set({ status: 'off', speaking: [], lost: false });
   keep();
   if (tell) post({ t: 'voice', on: false, muted: state.get().muted });
 }
@@ -501,3 +531,5 @@ function measure(): void {
 }
 
 export const useVoice = state.use;
+/** The voice chat as it stands now, outside a render. */
+export const voiceNow = state.get;

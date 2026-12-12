@@ -155,8 +155,14 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
     inVoice ? () => (toggleMuted() ? 'Muted' : 'Unmuted') : null,
   );
 
-  /** Mute yourself: in the bar, a microphone (yellow, with a line through it, while muted). */
-  const mute = inVoice && (
+  /** What you send went dead and stayed so (voice.ts, `lost`): a reload brings it back, voice rejoining by itself, muted if you were. */
+  const reconnect = () => location.reload();
+  /** Mute yourself: in the bar, a microphone (yellow, with a line through it, while muted). Lost, it is struck through in red and reconnects you. */
+  const mute = inVoice && voice.lost ? (
+    <button type="button" className="mic mute lost" style={wide(voiceAt + 1)} aria-label="Mic lost, tap to reconnect" data-tip="Mic lost, tap to reconnect" onClick={reconnect}>
+      {mic(true)}
+    </button>
+  ) : inVoice && (
     <button type="button" className={`mic mute${voice.muted ? ' on' : ''}`} style={wide(voiceAt + 1)} aria-pressed={voice.muted} aria-label={voice.muted ? 'Unmute yourself' : 'Mute yourself'} data-tip={`${voice.muted ? 'You are muted: unmute yourself' : 'Mute yourself'}${key ? ` (${key})` : ''}`} onClick={() => toggleMuted()}>
       {mic(voice.muted)}
       <SaidWord said={said} />
@@ -270,6 +276,11 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
             )}
           </header>
           {!inVoice && voice.error && <small className="mic-error">{voice.error}</small>}
+          {inVoice && voice.lost && (
+            <button type="button" className="mic-error" onClick={reconnect}>
+              Mic lost, tap to reconnect
+            </button>
+          )}
           {social.inVoice.length > 0 && (
             <ul>
               {social.inVoice.map((m) => {

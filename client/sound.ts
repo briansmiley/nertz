@@ -39,7 +39,7 @@ let ctx: AudioContext | null = null;
 let limiter: DynamicsCompressorNode | null = null;
 /** Where a one-shot goes, by whose it is. */
 let buses: Record<Who, GainNode> | null = null;
-const cap = new Voices(MAX_VOICES);
+let cap = new Voices(MAX_VOICES);
 const pending = new Pending();
 const samples = new Map<string, Sample>();
 
@@ -82,23 +82,10 @@ function rewire(): void {
 
 /** First user gesture: make the audio context and fetch the samples. Later gestures: wake it if the browser put it to sleep. */
 function wake(): void {
-  if (!ctx) {
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
-    try {
-      ctx = new Ctor({ latencyHint: 'interactive' });
-    } catch {
-      return;
-    }
-    limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -14;
-    limiter.knee.value = 10;
-    limiter.ratio.value = 12;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.12;
-    limiter.connect(ctx.destination);
-    rewire();
-    const audio = ctx;
+  if (!ctx && !make()) return;
+  if (!fetched) {
+    fetched = true;
+    const audio = ctx!;
     for (const [path, url] of Object.entries(FILES)) {
       const name = path.slice(path.lastIndexOf('/') + 1, -4);
       fetch(url)
@@ -108,7 +95,54 @@ function wake(): void {
         .catch(() => {}); // a sample that will not load is a cue that stays silent
     }
   }
-  if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+  if (ctx!.state !== 'running') void ctx!.resume().catch(() => {});
+}
+/** The samples have been asked for: once a page (they outlive a context made again, `reviveSound`). */
+let fetched = false;
+
+/** A new audio context with its limiter and buses (and, its clock starting again, a new cap); false if the browser has none. */
+function make(): boolean {
+  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return false;
+  try {
+    ctx = new Ctor({ latencyHint: 'interactive' });
+  } catch {
+    return false;
+  }
+  limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -14;
+  limiter.knee.value = 10;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.12;
+  limiter.connect(ctx.destination);
+  buses = null;
+  rewire();
+  cap = new Voices(MAX_VOICES);
+  return true;
+}
+
+/** This context was asked to resume at the last revival and was not running: still not, it is stuck. */
+let nudged = false;
+/**
+ * Voice joined, or come back to after something else had the microphone or the sound (voice.ts, `revive`). iOS can
+ * leave this context, which lives as long as the page, interrupted by another app, dictation or a call, and a page
+ * holding one that is stuck so may be given a microphone that sends silence. So it is asked to resume; and in a tap
+ * (`tap`: only then does iOS let a new one play), one that is interrupted, or still not running since the last time it
+ * was asked, is closed and made again. Nothing is made where none was yet: the first gesture does that (`wake`).
+ */
+export function reviveSound(tap: boolean): void {
+  if (!ctx) return;
+  if (ctx.state === 'running') {
+    nudged = false;
+    return;
+  }
+  if (tap && (nudged || (ctx.state as string) === 'interrupted')) {
+    nudged = false;
+    const old = ctx;
+    if (make()) void old.close().catch(() => {});
+  } else nudged = true;
+  void ctx.resume().catch(() => {});
 }
 
 let looking: ReturnType<typeof setTimeout> | undefined;

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./net', () => ({ current: () => ({ room: { me: 1 } }), post: () => true }));
+const reviveSound = vi.fn();
+vi.mock('./sound', () => ({ reviveSound: (tap: boolean) => reviveSound(tap) }));
 
 /** A microphone track as the browser gives one: the system can mute or end it, we only enable or disable it. */
 class Track {
@@ -44,6 +46,8 @@ let tracks: Track[];
 let refuse: string | null;
 /** The browser still asking: no answer comes. */
 let held: boolean;
+/** The microphone the browser gives is muted by the system from the start (iOS with its audio still interrupted). */
+let silent: boolean;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 async function inVoice() {
@@ -98,6 +102,8 @@ beforeEach(() => {
   tracks = [];
   refuse = null;
   held = false;
+  silent = false;
+  reviveSound.mockClear();
   Peer.all = [];
   const listen = (type: string, fn: () => void) => void listeners.set(type, fn);
   doc = { visibilityState: 'visible' };
@@ -109,6 +115,7 @@ beforeEach(() => {
         if (held) return new Promise(() => {});
         if (refuse) throw Object.assign(new Error(refuse), { name: refuse });
         const t = new Track();
+        t.muted = silent;
         tracks.push(t);
         return new Stream(t);
       },
@@ -117,7 +124,10 @@ beforeEach(() => {
   vi.stubGlobal('RTCPeerConnection', Peer);
   vi.stubGlobal('Audio', class { pause() {} });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe('voice: the microphone taken by something else', () => {
   it('ended while in sight: taken back at once and sent on the same connection, your mute kept', async () => {
@@ -210,5 +220,93 @@ describe('voice: the microphone taken by something else', () => {
     await flush();
     expect(fed()).toEqual([tracks[1]]);
     expect(sending()).toBe(out);
+  });
+});
+
+describe('voice: the game\'s sound brought back with it', () => {
+  it('on Join and on a tap it may be made again; coming into sight, only resumed', async () => {
+    await inVoice();
+    expect(reviveSound).toHaveBeenLastCalledWith(true);
+    reviveSound.mockClear();
+    listeners.get('focus')!();
+    expect(reviveSound).toHaveBeenLastCalledWith(false);
+    listeners.get('pointerdown')!();
+    expect(reviveSound).toHaveBeenLastCalledWith(true);
+  });
+
+  it('out of voice, a tap leaves it to the game', async () => {
+    const voice = await inVoice();
+    voice.leaveVoice();
+    reviveSound.mockClear();
+    listeners.get('pointerdown')!();
+    expect(reviveSound).not.toHaveBeenCalled();
+  });
+});
+
+describe('voice: the microphone lost for good', () => {
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  beforeEach(() => vi.useFakeTimers());
+  async function join() {
+    const voice = await import('./voice');
+    const joined = voice.joinVoice();
+    await wait(0);
+    await joined;
+    return { voice, lost: () => voice.voiceNow().lost };
+  }
+
+  it('a retake that comes back muted still: after a while, a reload is offered; the microphone coming back takes it away', async () => {
+    const { lost } = await join();
+    silent = true;
+    tracks[0]!.muted = true;
+    listeners.get('pointerdown')!();
+    await wait(0);
+    expect(tracks).toHaveLength(2); // taken back, but no better
+    await wait(2900);
+    expect(lost()).toBe(false); // not at once
+    await wait(200);
+    expect(lost()).toBe(true);
+    tracks[1]!.muted = false;
+    tracks[1]!.onunmute!();
+    expect(lost()).toBe(false);
+  });
+
+  it('a retake that works: nothing offered', async () => {
+    const { lost } = await join();
+    end(tracks[0]!);
+    await wait(5000);
+    expect(tracks).toHaveLength(2);
+    expect(lost()).toBe(false);
+  });
+
+  it('a microphone that is no longer to be had: a reload is offered', async () => {
+    const { lost } = await join();
+    refuse = 'NotReadableError';
+    end(tracks[0]!);
+    await wait(5000);
+    expect(lost()).toBe(true);
+  });
+
+  it('muting yourself is never taken for it', async () => {
+    const { voice, lost } = await join();
+    voice.setMuted(true);
+    listeners.get('pointerdown')!();
+    listeners.get('focus')!();
+    await wait(10000);
+    expect(lost()).toBe(false);
+  });
+
+  it('a page out of sight is not told yet; leaving voice takes it away', async () => {
+    const { voice, lost } = await join();
+    refuse = 'NotReadableError';
+    end(tracks[0]!);
+    doc.visibilityState = 'hidden';
+    await wait(5000);
+    expect(lost()).toBe(false);
+    doc.visibilityState = 'visible';
+    listeners.get('visibilitychange')!();
+    await wait(5000);
+    expect(lost()).toBe(true);
+    voice.leaveVoice();
+    expect(lost()).toBe(false);
   });
 });
