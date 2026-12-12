@@ -29,6 +29,7 @@ import {
   endVote,
   reshuffledSince,
   resolveEndVote,
+  resolveJam,
   resolveStuck,
   scoreRound,
   scoredMost,
@@ -1014,6 +1015,21 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
     const played = run(flips(s, 0, 2), [0, move('0:C9', work(0))], [0, move('0:D8', work(0))]);
     expect(legalMoves(played, 0)).toEqual([]);
     expect(resolveStuck(sayStuck(played), everyone(s)).status).toEqual({ at: 'over', end: { by: 'jam' } });
+  });
+
+  it('a jammed table is a jam without anyone saying they are stuck; one that is only stuck is left as it is (resolveJam)', () => {
+    const dead: Hand = { work: ['D10', 'C6', 'S5', 'S3'], stock: 'C9 D8', nertz: 'C2', rest: 0 };
+    const jammed = table([dead, dead, dead]);
+    expect(jammed.players.some((p) => p.stuck)).toBe(false);
+    const r = resolveJam(jammed);
+    expect(r.status).toEqual({ at: 'over', end: { by: 'jam' } });
+    expect(r.reshuffles).toBe(0);
+    expect(resolveJam(r)).toBe(r);
+    // One hand with a way on (three moves off): a reshuffle could free the others, so it is not for the room to end.
+    const stuck = table([dead, dead, { ...dead, nertz: 'S7' }]);
+    expect(resolveJam(stuck)).toBe(stuck);
+    // ...unless that hand is no longer played (its player is up from it).
+    expect(resolveJam(stuck, [0, 1]).status).toEqual({ at: 'over', end: { by: 'jam' } });
   });
 
   it('three at a table, one of them with a way on (three moves off): no jam, the stocks are turned over', () => {

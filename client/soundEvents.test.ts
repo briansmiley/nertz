@@ -3,7 +3,7 @@
 // player's unacknowledged intents replayed over them, and each group in flight
 // dealt out as far as this window has it (net.ts `dealOut`).
 import { describe, expect, it } from 'vitest';
-import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isLive, refused, resolveStuck, startCountdown } from '../shared/engine';
+import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isLive, refused, resolveJam, resolveStuck, startCountdown } from '../shared/engine';
 import { CALL_OFF_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { felt, inPlay, lcg, move, rig, roomOf, slot, toPlay, upWork, withPile, work, workTop } from '../shared/testkit';
 import type { Card, GameState, Intent, RoomView } from '../shared/types';
@@ -313,6 +313,17 @@ describe('sound cues from rendered state', () => {
     s.act(1, { k: 'stuck', on: true });
     expect(s.server((g) => resolveStuck(g, [0, 1]))).toEqual([{ k: 'reshuffle' }]);
     expect(s.game.reshuffles).toBe(1);
+  });
+
+  it('a table that jammed sounds once, for the table, whether anyone said they were stuck or not', () => {
+    const s = session(rigged());
+    expect(s.server((g) => resolveJam(g, []))).toEqual([{ k: 'jam' }]); // (no hand played: jammed)
+    expect(s.server((g) => g)).toEqual([]);
+    const voted = session(rigged());
+    voted.me({ k: 'stuck', on: true });
+    voted.confirm();
+    voted.act(1, { k: 'stuck', on: true });
+    expect(voted.server((g) => resolveStuck(g, [0, 1], []))).toEqual([{ k: 'jam' }]);
   });
 
   it('a King gets the chime instead of a ding, and clearing the pile the slide', () => {

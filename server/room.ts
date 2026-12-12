@@ -9,7 +9,7 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, startSetUp, testing, type Aided } from './aids';
@@ -246,6 +246,12 @@ export const BOT_REACT_MS = 300;
  * for: the hold's time on the wire, and the window's being behind the table. No card played before then beats it.
  */
 export const HOLD_LAG_MS = 1000;
+/**
+ * How long the round being played must go without a card taken up or put down (anyone's, a bot's too) before the room
+ * asks whether the table is jammed (`resolveJam`), which ends it with nobody having said they are stuck (`quiet`). The
+ * question is cheap; the wait is so that a dead table does not snap shut the instant its last card lands.
+ */
+export const QUIET_MS = 2000;
 
 export class Room {
   phase: Phase = 'lobby';
@@ -311,6 +317,8 @@ export class Room {
   private roundTimer: { handle: ReturnType<typeof setTimeout>; endsAt: number; fn: () => void } | null = null;
   /** Within the grace after a call, the end of its wait to be heard (`hearMs`): set with the round timer, and called off with it. */
   private hearTimer: ReturnType<typeof setTimeout> | null = null;
+  /** While the round is played and not paused, the end of its quiet since the last move taken (`QUIET_MS`, `quiet`): called off with the round timer, and by a pause. */
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last round whose start the chat was told of. */
   private startTold = 0;
   /** A fact of the table: back from a restart (`restored`), with everyone away, and play not opened since (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
@@ -840,7 +848,27 @@ export class Room {
   private stopRoundTimer(): void {
     if (this.roundTimer) clearTimeout(this.roundTimer.handle);
     if (this.hearTimer) clearTimeout(this.hearTimer);
-    this.roundTimer = this.hearTimer = null;
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.roundTimer = this.hearTimer = this.quietTimer = null;
+  }
+
+  /**
+   * A card was taken up, put down or put back, or play went on after a pause: the table's quiet starts again, and once
+   * it has lasted `QUIET_MS` the room asks whether it is jammed (`settle`, `quiet`). Only while the round is played and
+   * not paused. Not `again`: a draw, or a vote, starts it if it is not running, and leaves it be if it is (a draw
+   * changes nothing of whether the table is jammed, and bots draw on and on at a dead one).
+   */
+  private quiet(again = true): void {
+    if (!again && this.quietTimer) return;
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+    if (this.phase !== 'playing' || !this.state || !isLive(this.state) || this.pausedBy) return;
+    this.quietTimer = this.later(QUIET_MS, () => {
+      this.quietTimer = null;
+      if (this.phase !== 'playing' || !this.state || this.pausedBy) return;
+      this.settle(true);
+      this.changed();
+    });
   }
 
   /**
@@ -878,6 +906,7 @@ export class Room {
       if (yetToHear(next).length > 0) this.hearTimer = this.later(this.hearMs, () => this.hearingOver());
     }
     this.settle();
+    if (result.ok) this.quiet(intent.k !== 'draw' && intent.k !== 'stuck' && intent.k !== 'end' && intent.k !== 'heard');
     this.changed();
     return result.ok;
   }
@@ -899,9 +928,11 @@ export class Room {
 
   /**
    * After anything that can end the round or complete an "everyone is stuck"
-   * vote. Once it is over, however it ended, it is scored.
+   * vote. Once it is over, however it ended, it is scored. `quiet`: the table has
+   * been quiet a while (`QUIET_MS`), and is asked whether it is jammed whoever
+   * has said they are stuck.
    */
-  private settle(): void {
+  private settle(quiet = false): void {
     if (this.phase !== 'playing' || !this.state) return;
     // Who has a say in its votes: whoever plays it and is here (not anyone away, standing, or up from their cards). A
     // bot goes along with ending it. And the table is jammed when no hand that is played (here or away) can get
@@ -914,7 +945,8 @@ export class Room {
     const here = played.filter((p) => p.conn);
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
-    const state = landed(this.state, this.playedMs());
+    const landing = landed(this.state, this.playedMs());
+    const state = quiet ? resolveJam(landing, played.map((p) => p.seat)) : landing;
     this.state = resolveEndVote(resolveStuck(state, here.map((p) => p.seat), played.map((p) => p.seat)), here.filter((p) => !p.bot).map((p) => p.seat));
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)
@@ -971,6 +1003,7 @@ export class Room {
       if (!this.pausedBy) return;
       this.pausedBy = null;
       this.playingSince = Date.now();
+      this.quiet();
       for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p);
     }
     this.changed();
@@ -998,6 +1031,7 @@ export class Room {
   private stopPlay(by: Paused): void {
     this.pausedBy = by;
     this.stopClock();
+    this.quiet(); // (paused: called off)
     for (const p of this.players) this.letGo(p);
     this.stopBots();
   }
