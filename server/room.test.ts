@@ -1199,7 +1199,9 @@ describe('Room', () => {
 
     it('a table that is only stuck (a hand has a way on, three moves off) plays on, for the stuck vote to turn the stocks over', () => {
       vi.useFakeTimers();
-      const { room, conns } = roomWith(3, { deal: dealing([dead, dead, { ...dead, nertz: 'S7' }]) });
+      // C9 on D10, D8 on C9, and nothing else ever; but for the third hand the 7 of spades then comes off the nertz pile.
+      const nowhere: Hand = { work: ['D10', 'C6', 'S5', 'S3'], stock: 'C9 D8', nertz: 'C2', rest: 0 };
+      const { room, conns } = roomWith(3, { deal: dealing([nowhere, nowhere, { ...nowhere, nertz: 'S7' }]) });
       const [a] = conns as [FakeConn];
       startRound(room, a);
       sendIntent(room, a, 0, { k: 'draw' });

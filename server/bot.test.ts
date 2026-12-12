@@ -507,6 +507,7 @@ describe('Room with bots', () => {
           if (bot().holding === null) flights++; // landed
           continue;
         }
+        if (JSON.stringify(bot()) === JSON.stringify(was)) continue; // not the bot's timer: the room asking a quiet table whether it is jammed (room.ts `QUIET_MS`)
         const gap = Date.now() - last;
         last = Date.now();
         if (was.draw) {
