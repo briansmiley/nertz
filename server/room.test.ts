@@ -7,12 +7,12 @@ import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, i
 import { setUpDeal } from '../shared/setups';
 import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
-import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, toPlay, untilReached, upWork, wire, workTop } from '../shared/testkit';
+import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
-import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, Room, type Conn, type Kept } from './room';
+import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, QUIET_MS, Room, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
@@ -146,7 +146,7 @@ describe('Room', () => {
     expect(new Set(rounds.map((r) => (r.end.by === 'nertz' ? r.end.seat : null))).size).toBe(2); // each of the two bots goes out in turn
   });
 
-  it('opens a table one move from a jam (`jam`): the bots are stuck, and once your Ace is down and you say so too, it ends jammed', () => {
+  it('opens a table one move from a jam (`jam`): the bots are stuck, and once your Ace is down it ends jammed on its own', () => {
     vi.useFakeTimers();
     for (const seated of [2, 5]) {
       const { room, conns } = roomWith(1, { testing: () => true });
@@ -163,9 +163,7 @@ describe('Room', () => {
       sendIntent(room, me, 0, move(ace.id, felt(0, 0)));
       expect(room.game!.slots.filter((s) => s !== null)).toHaveLength(1);
       expect(room.game!.players.some((p) => canProgress(room.game!, p.seat))).toBe(false);
-      vi.advanceTimersByTime(20_000);
-      expect(room.phase).toBe('playing'); // not till you say so
-      sendIntent(room, me, 1, { k: 'stuck', on: true });
+      vi.advanceTimersByTime(20_000); // the table goes quiet, and nobody need say they are stuck
       expect([room.phase, room.lastRound?.end]).toEqual(['results', { by: 'jam' }]);
     }
   });
@@ -1222,6 +1220,63 @@ describe('Room', () => {
     expect(room.phase).toBe('results'); // scored as it lies
     expect(room.lastRound).toMatchObject({ end: { by: 'jam' } });
     expect(whereAll(room, a)).toEqual(['P0:w', 'P1:w', 'P2:w']);
+  });
+
+  describe('a table quiet for a moment is asked whether it is jammed (SMI-499)', () => {
+    // Every work pile taken by a black card and no Ace up anywhere: nothing can ever go anywhere (engine.test.ts,
+    // "everyone stuck"). The rest of each deck lies face-down under the first work pile.
+    const blocked = ['C9', 'C7', 'S5', 'S3'];
+    const dead: Hand = { work: blocked, stock: 'SJ S9 S7 C5 CJ CQ', nertz: 'C2', rest: 0 };
+    const dealing = (hands: readonly Hand[]) => (): GameState => ({ ...table(hands), status: { at: 'dealing' } });
+
+    it('a jammed table ends as a jam, with nobody saying they are stuck, once nobody has moved for QUIET_MS', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(2, { deal: dealing([dead, { ...dead, stock: 'SQ SK', nertz: 'S2' }]) });
+      const [a, b] = conns as [FakeConn, FakeConn];
+      startRound(room, a);
+      vi.advanceTimersByTime(QUIET_MS * 3);
+      expect(room.phase).toBe('playing'); // (nobody has moved yet: nothing to wait out)
+      sendIntent(room, a, 0, { k: 'draw' }); // a draw starts the quiet...
+      vi.advanceTimersByTime(QUIET_MS - 100);
+      sendIntent(room, b, 0, hold('1:S3')); // ...and a card taken up, or put back, starts it over
+      sendIntent(room, b, 1, { k: 'release' });
+      vi.advanceTimersByTime(QUIET_MS - 100);
+      expect(room.phase).toBe('playing');
+      sendIntent(room, a, 1, { k: 'draw' }); // (a draw does not: bots draw on and on at a dead table)
+      room.handle(b, { t: 'pause', on: true }); // a pause calls it off
+      vi.advanceTimersByTime(QUIET_MS * 3);
+      expect(room.phase).toBe('playing');
+      room.handle(b, { t: 'pause', on: false }); // and play going on starts it again
+      vi.advanceTimersByTime(QUIET_MS - 100);
+      sendIntent(room, a, 2, { k: 'draw' });
+      expect(room.phase).toBe('playing');
+      vi.advanceTimersByTime(100);
+      expect(room.phase).toBe('results');
+      expect(room.lastRound).toMatchObject({ end: { by: 'jam' } });
+      expect(room.game!.players.some((p) => p.stuck)).toBe(false);
+    });
+
+    it('a table jammed but for a hand whose nertz pile is empty plays on: that player has Nertz to call', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(2, { deal: dealing([dead, { ...dead, stock: 'SQ SK', nertz: [] }]) });
+      const [a] = conns as [FakeConn];
+      startRound(room, a);
+      sendIntent(room, a, 0, { k: 'draw' });
+      vi.advanceTimersByTime(QUIET_MS * 3);
+      expect([room.phase, room.game!.status.at]).toEqual(['playing', 'play']);
+    });
+
+    it('a table that is only stuck (a hand has a way on, three moves off) plays on, for the stuck vote to turn the stocks over', () => {
+      vi.useFakeTimers();
+      // C9 on D10, D8 on C9, and nothing else ever; but for the third hand the 7 of spades then comes off the nertz pile.
+      const nowhere: Hand = { work: ['D10', 'C6', 'S5', 'S3'], stock: 'C9 D8', nertz: 'C2', rest: 0 };
+      const { room, conns } = roomWith(3, { deal: dealing([nowhere, nowhere, { ...nowhere, nertz: 'S7' }]) });
+      const [a] = conns as [FakeConn];
+      startRound(room, a);
+      sendIntent(room, a, 0, { k: 'draw' });
+      vi.advanceTimersByTime(QUIET_MS * 3);
+      expect([room.phase, room.game!.status.at]).toEqual(['playing', 'play']);
+    });
   });
 
   it('a bot may be seated as it was at another table: its name, unless someone here has it, and its backs', () => {

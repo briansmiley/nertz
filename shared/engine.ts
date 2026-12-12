@@ -666,10 +666,21 @@ export function canProgress(state: GameState, seat: number): boolean {
 }
 
 /**
+ * If no hand that is still played (`played`: by default every hand; not one whose player is up from it, which nobody
+ * will ever move) can ever get anywhere (`canProgress`), the table is jammed: the round ends there (over by a `jam`),
+ * to be scored as it stands. With no hand played at all it is jammed. `canProgress` says no only when that is certain,
+ * so this needs nobody's word: the stuck vote asks it (`resolveStuck`), and so does the room once the table has been
+ * quiet a moment (server/room.ts `QUIET_MS`). Returns the SAME state object when it is not (always, unless the round
+ * is live).
+ */
+export function resolveJam(state: GameState, played: Iterable<number> = state.players.map((p) => p.seat)): GameState {
+  if (!isLive(state) || [...played].some((seat) => canProgress(state, seat))) return state;
+  return endRound({ ...state, players: state.players.map((p) => ({ ...p, stuck: false })) }, { by: 'jam' });
+}
+
+/**
  * If every seat in `activeSeats` (the connected players) has flagged "stuck":
- * - when no hand that is still played (`played`: by default every hand; not one whose player is up from it, which
- *   nobody will ever move) can ever get anywhere (`canProgress`), the table is jammed: the round ends there
- *   (over by a `jam`), to be scored as it stands;
+ * - when the table is jammed (`resolveJam`, over the hands still `played`), the round ends there;
  *   With no hand played at all it is jammed whoever has or has not said so.
  * - otherwise every player's waste is turned back onto their stock (restoring the original order; a group in flight
  *   is waste like the rest), then the top stock card moves to the bottom so the next draws come up differently,
@@ -679,12 +690,12 @@ export function canProgress(state: GameState, seat: number): boolean {
 export function resolveStuck(state: GameState, activeSeats: Iterable<number>, played: Iterable<number> = state.players.map((p) => p.seat)): GameState {
   if (!isLive(state)) return state;
   const hands = [...played];
-  const jam = (): GameState => endRound({ ...state, players: state.players.map((p) => ({ ...p, stuck: false })) }, { by: 'jam' });
-  if (hands.length === 0) return jam(); // nobody plays it any more: there is nobody to say so
+  if (hands.length === 0) return resolveJam(state, hands); // nobody plays it any more: there is nobody to say so
   const active = new Set(activeSeats);
   const voters = state.players.filter((p) => active.has(p.seat));
   if (voters.length === 0 || !voters.every((p) => p.stuck)) return state;
-  if (!hands.some((seat) => canProgress(state, seat))) return jam();
+  const jammed = resolveJam(state, hands);
+  if (jammed !== state) return jammed;
   const players = state.players.map((p): PlayerState => {
     const stock = [...p.stock, ...p.waste.toReversed()];
     // The top card goes to the bottom, so the next pass of threes brings up different cards (and the one after that

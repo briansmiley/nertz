@@ -242,7 +242,10 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   pile, now or however many moves on (stock cards onto work piles, runs between them, face-down cards turned up; any
   card of the stock counts: shifting it brings any card up). A move that leads to neither does not count. It errs one
   way only: a hand that can get somewhere is never taken for dead. If nobody can, **the table is jammed** and the round ends there,
-  scored as it stands, with **The table jammed!** across the middle before the score sheet. Otherwise each player's
+  scored as it stands: a low, sour note as every hand's cards dim, then **The table jammed!** across the middle before
+  the score sheet. The server asks the same of its own accord once nobody has moved for 2 seconds, so a table that is
+  jammed for good ends without anyone saying they are stuck (not while someone's nertz pile is empty: they have Nertz
+  to call); the vote is for a table only stuck. Otherwise each player's
   waste (a group in flight included) goes back onto their stock, the top
   stock card moves to the bottom (so the threes come out differently: three votes in a row show every card), and all
   flags clear, and the round counts one more reshuffle. The table says so as it happens: **Reshuffle!** across the
@@ -504,7 +507,7 @@ round), a dull tap when a card goes back (put down nowhere, or beaten to its pil
 yours is waiting for the tray), a knock for each of "1, 2, 3" and a bright light hit on the opening "NERTZ!", one loud
 hit when Nertz is called at the end, a tick each second of the grace window for whoever still holds a card, a quick
 riffle when a table that was stuck has its stocks turned over (the one sound for it, in place of a slide for each waste
-that goes back), and a riffle, flicks and a small flourish through the end-of-round sequence. Your own cards sound at full level, everyone
+that goes back), a dull knock and a low, sour note when the table jams, and a riffle, flicks and a small flourish through the end-of-round sequence. Your own cards sound at full level, everyone
 else's quieter by default (Others at 40%, and under a lower ceiling than yours).
 
 - The card noises are recordings from Kenney's CC0 "Casino Audio" pack and the tray's leather from his "RPG Audio", cut down
@@ -968,7 +971,7 @@ would still need one of the options above, and serving both from one origin is s
   turn-over arrives with the snapshot that ends the deal, so on a slow connection it is late by that connection's
   latency.
 - **A round nobody ends.** If every card is played and nobody presses NERTZ!, the round just sits there. The call is
-  deliberate by design. (A table that is jammed for good ends by itself once everyone says they are stuck.)
+  deliberate by design. (A table that is jammed for good ends by itself, 2 seconds after the last move.)
 - **After a server restart** the tables are back, their rounds paused (see [Hosting](#hosting)). Where one is not (no
   database, or a crash before it was first kept), a reconnecting window is told its table no longer exists and is put
   back on the home page with the code filled in; somebody has to start a new table.

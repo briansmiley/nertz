@@ -417,6 +417,24 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
 
 // ---------------------------------------------------------------- end of round
 
+/** How long a table that jammed stands dimming, to its low sound (sound.ts `jam`), before its end is shown (the banner, then the sequence). */
+const JAM_MS = 1100;
+
+/**
+ * Whether the round, scored as `jammed` (over by a jam), is still dimming: for `JAM_MS` from when this window saw it
+ * jam. A window that comes to the table once it is over did not watch it end and has nothing to dim (`stepAtMount`).
+ */
+function useDimming(jammed: boolean, round: number): boolean {
+  const [dimmed, setDimmed] = useState(() => (jammed ? round : null)); // the round whose jam has been felt here
+  const dimming = jammed && dimmed !== round;
+  useEffect(() => {
+    if (!dimming) return;
+    const timer = setTimeout(() => setDimmed(round), JAM_MS);
+    return () => clearTimeout(timer);
+  }, [dimming, round]);
+  return dimming;
+}
+
 /**
  * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`). `skip` jumps to the sheet.
  */
@@ -567,7 +585,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
    */
   const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, 'sort', null, pad, [], fit), game) : null), [results, room.round, W, H, you, pad, fit]);
   const clears = plan?.clears === 'sort';
-  const [stage, skip] = useStage(results, room.round, game.tray.length, game.players.length, clears);
+  /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
+  const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
+  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, game.players.length, clears);
   const cleared = clearedAt(plan, stage);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);
@@ -1030,7 +1050,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     // the cards between them (cards.css `.card.heap`), and in the middle the Ace under the pile for none (`.card.under`).
     const rank = 'rank' in c.card ? c.card.rank : 0;
     if (c.pile === 'tray') cls += stage === 'live' && rank === 13 ? ' aside heap' : ' aside';
-    else if (c.pile !== 'slot') cls += ' hand';
+    else if (c.pile !== 'slot') cls += ended === 'jam' && stage !== 'sheet' ? ' hand jammed' : ' hand';
     else if (stage === 'live' && rank === 1 && finished(c.at)) cls += ' under';
     if (c.pile === 'slot' && finished(c.at)) cls += toClear(c.at) ? ` grab${must.cls}` : stage === 'live' ? ' done' : '';
     if (aloft.has(c.card.id)) cls += ' aloft';
@@ -1277,7 +1297,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
 
       {/* And for everyone, across the middle of the table: who it was, or that the round was ended by agreement or the table jammed. It comes, stands a moment, and is gone before the piles are washed. */}
-      {(called || ended) && stage !== 'sheet' && (
+      {(called || ended) && stage !== 'sheet' && !dimming && (
         <div key={`got${room.round}`} className="gotnertz" style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, fontSize: clamp(L.middle.w * 0.075, 22, 76) }}>
           <span>{ended === 'vote' ? 'Round ended by agreement' : ended === 'jam' ? 'The table jammed!' : `${andList(out.map((seat) => (seat === you ? 'You' : name(seat))))} got Nertz!`}</span>
         </div>
