@@ -1791,15 +1791,16 @@ function tripods(small: boolean): string {
  * less towards the tip. A grown boteh's tip is the round end of its last circle.
  */
 function boteh(grow: number): [number, number][] {
-  const steps = 80;
+  const steps = 40;
   const long = 3.3;
+  const along = (i: number): number => (i / steps) * (1.5 - (0.5 * i) / steps); // steps shorter towards the tip, where it bends most
   const left: [number, number][] = [];
   const right: [number, number][] = [];
   let [x, y] = [0, 0];
   for (let i = 0; i <= steps; i++) {
-    const t = (i / steps) * long;
+    const t = along(i) * long;
     const a = -Math.PI / 2 + 0.05 * t + 0.3 * t * t;
-    const u = 1 - i / steps;
+    const u = 1 - along(i);
     const wide = Math.max(0, u ** 1.25 + grow);
     const lean = (1.25 / long) * u ** 1.25; // its sine
     const [ahead, out] = [wide * lean, wide * Math.sqrt(1 - lean * lean)];
@@ -1813,7 +1814,8 @@ function boteh(grow: number): [number, number][] {
         left.push([x + Math.cos(b) * wide, y + Math.sin(b) * wide]);
       }
     }
-    [x, y] = [x + (Math.cos(a) * long) / steps, y + (Math.sin(a) * long) / steps];
+    const step = (along(i + 1) - along(i)) * long;
+    [x, y] = [x + Math.cos(a) * step, y + Math.sin(a) * step];
   }
   // The foot: the round of the first circle, from where the right side leaves it round the bottom to the left.
   const r = 1 + grow;
