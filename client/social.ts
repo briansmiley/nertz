@@ -5,9 +5,9 @@ import type { ChatLine, SocialSettings, VoiceMember } from '../shared/chat';
 import type { Rect } from './layout';
 import { hasSeat } from '../shared/protocol';
 import { current, onSocial, post, subscribe as onNet } from './net';
-import { chatLine } from './sound';
+import { chatLine, voiceCame } from './sound';
 import { store } from './store';
-import { hangUp, leaveVoice, onSignal, setIce, sync } from './voice';
+import { hangUp, leaveVoice, onSignal, rejoin, setIce, sync } from './voice';
 
 /** What is open under the chat bar: the line to type in, the voice slip, the slip of those watching, or nothing. */
 export type Open = 'chat' | 'voice' | 'watchers' | null;
@@ -51,6 +51,8 @@ onSocial((msg) => {
     const passing = msg.history ? [] : [...state.get().passing.filter((p) => now - p.at < PASSING_MS), ...lines.map((line) => ({ line, at: now }))].slice(-PASSING_MOST);
     set({ lines: msg.history ? lines : [...state.get().lines, ...lines], unread: state.get().open === 'chat' ? state.get().unread : [...state.get().unread, ...news], passing, held });
     if (news.length) chatLine(); // (not for your own lines, the table's notices, or the history sent as you sit down)
+    // Someone else in or out of voice (as the line tells it: none while text chat is off, when there is no line).
+    if (!msg.history) for (const l of lines) if (l.k === 'voice' && l.by.who !== current().room?.me) voiceCame(l.on);
   } else if (msg.t === 'social') {
     setIce(msg.ice);
     set({ text: msg.text, voice: msg.voice, watchText: msg.watchText, watchVoice: msg.watchVoice, inVoice: msg.inVoice });
@@ -74,6 +76,7 @@ onNet(() => {
       hangUp(); // the others are told we went; `sync` rejoins once the new socket is seated
       set({ inVoice: [] });
     }
+    if (net.status === 'online') rejoin(net.room.code); // (the page loaded again, as for a new build: back in voice if it was)
     // (The last of those watching sat down: their slip has nothing to show, and must not keep the chat's lines hidden.)
     if (state.get().open === 'watchers' && net.room.players.every(hasSeat)) set({ open: null });
   }

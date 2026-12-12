@@ -575,3 +575,16 @@
     opacity: 1;
   }
 }
+
+/* Someone away, by the name: the door out, small and faint. */
+.gone {
+  display: inline-flex;
+  vertical-align: -0.2em;
+  margin-left: 0.3em;
+  opacity: 0.5;
+}
+
+.gone img {
+  height: 1.1em;
+  width: auto;
+}

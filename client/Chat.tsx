@@ -12,6 +12,7 @@ import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
 import { RobotBroken, Sit, Speaker } from './icons';
 import { AskKick } from './Host';
+import { AwayMark } from './Seats';
 import { MicLevels } from './MicLevels';
 import { useCorners } from './fittings';
 import { chatLines } from './layout';
@@ -48,6 +49,7 @@ function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
   if (line.k === 'sniped') notice = <>{named(line.by)} sniped {named(line.of)}</>;
   else if (line.k === 'started') notice = <>Round {line.round} started</>;
   else if (line.k === 'reset') notice = <>{named(line.by)} reset the table</>;
+  else if (line.k === 'voice') notice = <>{named(line.by)} {line.on ? 'joined' : 'left'} voice</>;
   else {
     // Everyone who got Nertz is named first; then whoever scored most in the round wins it (as the table says at its
     // end), by name unless they are the very same people.
@@ -227,8 +229,8 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
             {watchers.map((p) => (
               <li key={p.id} className={p.id === room.me ? 'you' : ''}>
                 {p.name}
-                {p.queued && <small>wants a seat</small>}
-                {whereabouts(p) && <small>{whereabouts(p)}</small>}
+                {p.queued && p.connected && <small>wants a seat</small>}
+                {whereabouts(p) === 'away' ? <AwayMark /> : whereabouts(p) && <small>{whereabouts(p)}</small>}
                 {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
                 {!p.queued && (p.id === room.me || hosting) && (
                   <button type="button" className="seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>

@@ -417,6 +417,24 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
 
 // ---------------------------------------------------------------- end of round
 
+/** How long a table that jammed stands dimming, to its low sound (sound.ts `jam`), before its end is shown (the banner, then the sequence). */
+const JAM_MS = 1100;
+
+/**
+ * Whether the round, scored as `jammed` (over by a jam), is still dimming: for `JAM_MS` from when this window saw it
+ * jam. A window that comes to the table once it is over did not watch it end and has nothing to dim (`stepAtMount`).
+ */
+function useDimming(jammed: boolean, round: number): boolean {
+  const [dimmed, setDimmed] = useState(() => (jammed ? round : null)); // the round whose jam has been felt here
+  const dimming = jammed && dimmed !== round;
+  useEffect(() => {
+    if (!dimming) return;
+    const timer = setTimeout(() => setDimmed(round), JAM_MS);
+    return () => clearTimeout(timer);
+  }, [dimming, round]);
+  return dimming;
+}
+
 /**
  * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`). `skip` jumps to the sheet.
  */
@@ -441,8 +459,8 @@ function useStage(results: boolean, round: number, trayPiles: number, players: n
   ];
 }
 
-/** Top-right while held cards may still land: a ring that drains over the grace window, and a word or two. */
-function Countdown({ ms, text, label, top }: { ms: number; text: string; label: string; top: number }) {
+/** A ring that drains over the held-card grace window, and the seconds left in it: in the corner for you, on the tag of anyone else in it. */
+function GraceRing({ ms, label }: { ms: number; label: string }) {
   const [left, setLeft] = useState(ms);
   useEffect(() => {
     const end = performance.now() + ms; // `ms` was what remained when the snapshot was sent
@@ -452,14 +470,13 @@ function Countdown({ ms, text, label, top }: { ms: number; text: string; label: 
   }, [ms]);
   const round = 2 * Math.PI * 17;
   return (
-    <div className="grace" role="timer" aria-label={label} style={{ top, maxWidth: COUNTDOWN.w }}>
-      <span>{text}</span>
+    <i className="dial" role="timer" aria-label={label}>
       <svg viewBox="0 0 44 44" aria-hidden="true">
         <circle cx="22" cy="22" r="17" />
         <circle cx="22" cy="22" r="17" strokeDasharray={round} strokeDashoffset={round * (1 - left / GRACE_MS)} />
       </svg>
       <b>{Math.ceil(left / 1000)}</b>
-    </div>
+    </i>
   );
 }
 
@@ -568,7 +585,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
    */
   const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, 'sort', null, pad, [], fit), game) : null), [results, room.round, W, H, you, pad, fit]);
   const clears = plan?.clears === 'sort';
-  const [stage, skip] = useStage(results, room.round, game.tray.length, game.players.length, clears);
+  /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
+  const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
+  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, game.players.length, clears);
   const cleared = clearedAt(plan, stage);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);
@@ -880,7 +899,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const telling = useMemo(() => reporter((at) => post({ t: 'drag', ...at })), []);
   useEffect(() => telling.stop, [telling]);
 
-  /** After every movement of the hand, and whenever the table changes under it: whether the card lets the middle show through, the report to the others, the tray's outline for a pile, and where an Ace would start one. */
+  /** After every movement of the hand, and whenever the table changes under it: whether the card lets the middle show through, the report to the others, the tray's outline for a pile, and the outline of the pile the card would go on, or where an Ace would start one. */
   const aim = (d: InHand) => {
     const see = sight(d, scene);
     for (const id of d.ids) handles.get(id)?.o.set(see.over ? OVER_FELT : 1);
@@ -888,9 +907,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     setHot(see.tray);
     const el = preview.current;
     if (el) {
-      el.hidden = !see.felt;
-      if (see.felt) Object.assign(el.style, { left: `${see.felt.rect.x}px`, top: `${see.felt.rect.y}px`, width: `${see.felt.rect.w}px`, height: `${see.felt.rect.h}px` });
-      el.classList.toggle('no', !see.felt?.ok);
+      const r = see.pile ?? see.felt?.rect;
+      el.hidden = !r;
+      if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, rotate: see.pile?.rot ? `${see.pile.rot}deg` : '', borderRadius: see.pile ? `${r.w / 15}px` : '' }); // (a card's corner: 6 of its 90, Face.tsx)
+      el.classList.toggle('pile', !!see.pile);
+      el.classList.toggle('no', !see.pile && !see.felt?.ok);
     }
   };
 
@@ -1029,7 +1050,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     // the cards between them (cards.css `.card.heap`), and in the middle the Ace under the pile for none (`.card.under`).
     const rank = 'rank' in c.card ? c.card.rank : 0;
     if (c.pile === 'tray') cls += stage === 'live' && rank === 13 ? ' aside heap' : ' aside';
-    else if (c.pile !== 'slot') cls += ' hand';
+    else if (c.pile !== 'slot') cls += ended === 'jam' && stage !== 'sheet' ? ' hand jammed' : ' hand';
     else if (stage === 'live' && rank === 1 && finished(c.at)) cls += ' under';
     if (c.pile === 'slot' && finished(c.at)) cls += toClear(c.at) ? ` grab${must.cls}` : stage === 'live' ? ' done' : '';
     if (aloft.has(c.card.id)) cls += ' aloft';
@@ -1130,6 +1151,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
                 </Name>
               )}
               <span className="pts">{points(total(o.seat))}</span>
+              {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && <em className="bot">bot</em>}
               {where ? <em className="flag">{where}</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
             </div>
@@ -1230,12 +1252,12 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         </>
       )}
 
-      {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it, nor when it is
-          over one. (Only the tray, for a finished pile: that says nothing.) */}
+      {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it until it is
+          near enough one to go there if let go (`.landing.pile`). The tray is, for a finished pile: that says nothing. */}
       {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={box(L.trayOpen)} />}
       {/* An Ace is in hand that may go anywhere there is room: what is not room. Around every pile, the gap the rules
           keep (shared/table.ts `clash`); the edge of the felt is the other limit, and is drawn up while this lasts. */}
-      {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length))} />)}
+      {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length, game.roomy))} />)}
       <div ref={preview} className="landing" hidden />
 
       {ghosts.map((g) => (
@@ -1275,7 +1297,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
 
       {/* And for everyone, across the middle of the table: who it was, or that the round was ended by agreement or the table jammed. It comes, stands a moment, and is gone before the piles are washed. */}
-      {(called || ended) && stage !== 'sheet' && (
+      {(called || ended) && stage !== 'sheet' && !dimming && (
         <div key={`got${room.round}`} className="gotnertz" style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, fontSize: clamp(L.middle.w * 0.075, 22, 76) }}>
           <span>{ended === 'vote' ? 'Round ended by agreement' : ended === 'jam' ? 'The table jammed!' : `${andList(out.map((seat) => (seat === you ? 'You' : name(seat))))} got Nertz!`}</span>
         </div>
@@ -1312,13 +1334,12 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         </div>
       ))}
 
-      {grace.length > 0 && room.timerMs !== null && (
-        <Countdown
-          ms={room.timerMs}
-          top={countdownTop(L, W)}
-          text={grace.includes(you) ? 'Put it down!' : name(grace[0]!) + (grace.length > 1 ? ` +${grace.length - 1}` : '')}
-          label={grace.includes(you) ? 'Put your card down' : `Waiting for ${grace.map(name).join(' and ')} to put a card down`}
-        />
+      {/* Top right while your own card in hand may still land. */}
+      {grace.includes(you) && room.timerMs !== null && (
+        <div className="grace" style={{ top: countdownTop(L, W), maxWidth: COUNTDOWN.w }}>
+          <span>Play it!</span>
+          <GraceRing ms={room.timerMs} label="Put your card down" />
+        </div>
       )}
 
       {finale && lastRound && plan && <Finale plan={plan} cleared={cleared} game={game} scores={lastRound.scores} name={(seat) => line(seat)?.name ?? name(seat)} stage={stage} looks={dress} />}

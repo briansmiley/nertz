@@ -137,7 +137,7 @@ describe('carrying a card (a mouse)', () => {
   });
 
   it('an Ace let go on top of a pile starts one just clear of it, where its outline showed it would: by mouse and by finger alike', () => {
-    const [{ w }, gap] = [cardSize(2), pileGap(2)];
+    const [{ w }, gap] = [cardSize(2, true), pileGap(2, true)];
     for (const size of [undefined, phone, { W: 844, H: 390, touch: true }, { W: 1636, H: 948, touch: false }]) {
       const t = seatAt(game(), size);
       const there = t.game.slots[0]!.at;
@@ -160,7 +160,7 @@ describe('carrying a card (a mouse)', () => {
 
   it('an Ace let go a little too near a pile starts one just clear of it, where its outline showed it would', () => {
     const t = seatAt(game());
-    const [{ w }, gap] = [cardSize(2), pileGap(2)];
+    const [{ w }, gap] = [cardSize(2, true), pileGap(2, true)];
     const there = t.game.slots[0]!.at;
     const aim = { x: there.x + 0.7 * (w + gap), y: there.y };
     t.down(t.at('0:DA'));
@@ -181,9 +181,19 @@ describe('carrying a card (a mouse)', () => {
     expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
   });
 
+  it('an Ace let go where it may start a pile on the felt starts one there, though a Two of yours that would take it is within reach', () => {
+    const t = seatAt(table([{ nertz: 'C3 DA', work: ['S5', 'H4', 'C2', 'CK'] }, {}], { slots: [pile('S1', 1)] }), { W: 844, H: 390, touch: true });
+    const column = t.L.me!.workHit[2]!;
+    t.down(t.at('0:DA'));
+    bring(t, { x: column.x + column.w / 2, y: column.y - 0.5 * t.L.fs * CARD_W }); // straight above the Two, half a finger's reach off
+    expect(t.sight).toMatchObject({ pile: undefined, felt: { ok: true } });
+    t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
+    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
+  });
+
   it('an Ace let go in a crowd, with no room within two cards of it, still goes home', () => {
-    const { w, h } = cardSize(3);
-    const [sx, sy] = [w + pileGap(3) + 0.01, h + pileGap(3) + 0.01]; // three rows of three piles, just clear of each other
+    const { w, h } = cardSize(3, true);
+    const [sx, sy] = [w + pileGap(3, true) + 0.01, h + pileGap(3, true) + 0.01]; // three rows of three piles, just clear of each other
     const aces = ['S1', 'H1', 'C1', 'D1'].flatMap((a) => [pile(a, 1), pile(a, 2)]).concat([pile('C1', 0)]);
     const crowd = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }, {}], {
       slots: aces.map((cards, i) => ({ cards, x: ((i % 3) - 1) * sx, y: (Math.floor(i / 3) - 1) * sy })),
@@ -561,7 +571,7 @@ describe('a finger', () => {
     expect(mouse.sent).toEqual([hold('0:H4'), move('0:H4', work(0))]);
   });
 
-  it('let go a little off a pile, a finger is taken to mean it; a mouse only if the card lies over it', () => {
+  it('let go a little off a pile, a finger is taken to mean it; a mouse only if the card lies over it, or all but', () => {
     const t = seatAt(game(), phone);
     t.down(t.at('0:S2'));
     bring(t, right(t.L.slotHit[0]!, 20));
@@ -577,6 +587,25 @@ describe('a finger', () => {
     const mouse = seatAt(game());
     mouse.drag(mouse.at('0:S2'), right(mouse.L.slotHit[0]!, (mouse.card('0:S2').s * CARD_W) / 2 + 10));
     expect(mouse.sent).toEqual([hold('0:S2'), release]);
+  });
+
+  it('a finger reaches about a card of the middle from a pile, on a tablet as on a phone; a mouse a quarter of that', () => {
+    for (const size of [phone, { W: 820, H: 1180, touch: true }, { W: 1440, H: 900, touch: false }]) {
+      const reach = (t: Seated) => (size.touch ? Math.max(26, t.L.fs * CARD_W) : (t.L.fs * CARD_W) / 4);
+      const near = seatAt(game(), size);
+      near.down(near.at('0:S2'));
+      bring(near, right(near.L.slotHit[0]!, reach(near) * 0.8));
+      expect(near.sight?.pile).toEqual(near.L.slots[0]); // what is shown is where it goes
+      near.up(near.hand?.phase === 'carried' ? { x: near.hand.px, y: near.hand.py } : off);
+      expect(near.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
+
+      const far = seatAt(game(), size);
+      far.down(far.at('0:S2'));
+      bring(far, right(far.L.slotHit[0]!, reach(far) * 1.2));
+      expect(far.sight?.pile).toBeUndefined();
+      far.up(far.hand?.phase === 'carried' ? { x: far.hand.px, y: far.hand.py } : off);
+      expect(far.sent).toEqual([hold('0:S2'), release]);
+    }
   });
 
   it('a tap that takes nothing up fans out the pile under it (or closes the one that is); the tap that takes a card up does not, nor the one that puts it down', () => {

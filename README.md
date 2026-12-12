@@ -48,6 +48,11 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     the table, then the sheet. `&busy`: the middle is already full of everyone's piles, with a few finished in the tray,
     so the end of the round has a real wash to sort (`?screen=nertz&busy&seated=5`). (`&busy` does the same for
     `paused`, `feedback` and `settings`.)
+  - `stalemate`: the score sheet after a round that everyone agreed to end.
+  - `jam`: a round in play where nobody can move but you, once: the A♠ on your nertz pile. The bots have said they are
+    stuck; put the Ace down and say so too, and the round ends jammed (Stalemate on the sheet).
+  - `stuck`: a round in play where nobody can move, and the bots have said so. Say so too: the stocks are turned over,
+    and your next draw turns up your A♠, so play goes on.
   - `paused`: a round in play, paused by you.
   - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
     finished piles in the tray already (none if not said).
@@ -74,14 +79,15 @@ Controls:
 | Press M (or the key you set under Hotkeys in the settings) | mute or unmute. While the sound is off a small amber speaker sits at the end of the chat bar, top left: press it to turn the sound back on |
 
 There is no auto-play and no "throw it at the middle": a card lands only where it is released, and only if it fits there.
-Nothing shows where a card in hand may go: no pile is outlined for it. (A finger that lets go a little off a pile still
-lands on it. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
+Nothing shows where a card in hand may go until it is near a pile that takes it: then that pile is outlined, and that
+is where it lands if you let go. (A card let go a little off a pile still lands on it: within about the width of a card
+of the middle under a finger, a quarter of that with a mouse, unless it is an Ace over room on the felt. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
 on the way, upright or on its side, whatever size the hand's cards are.) What counts is
 where the pointer is when you let go; only if the pointer is over no pile at all does the centre of the card you grabbed
 decide, and failing both, the pile that lies mostly under the card (at a big table a card of your hand is twice the size
 of a pile in the middle). Each pile's drop area is the pile plus a small margin (a whole column, for a work pile),
-neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes back where it
-came from.
+neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes to the
+nearer one that takes it if that is within reach, and otherwise back where it came from.
 
 At a table that moves without dragging (the table rule "Move without dragging", on by default) a tap or a click also
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile
@@ -147,9 +153,10 @@ What you see around a round:
   slides it out the same way, to see what is in it; the next press slides it back and goes on to do what it does,
   wherever it is (a card under the piles is taken up).
 - **NERTZ!** in big letters lies across the hand of whoever called it, on every board.
-- **The grace window**: a small countdown ring in the top right, for everyone, while cards that were in hand at the call may
-  still land, with "Put it down!" or the name of whoever is being waited for. Nobody is ever seated in that corner. If
-  you are holding a card you simply keep dragging; if the server takes it out of your hand it slides home.
+- **The grace window**: while cards that were in hand at the call may still land, a small countdown ring drains on the
+  name of each player being waited for, beside their points. If it is you, it is in the top right instead, with "Play
+  it!"; nobody is ever seated in that corner. If you are holding a card you simply keep dragging; if the server
+  takes it out of your hand it slides home.
 - **The end of the round** is played on the table before the scores. A beat after the call the centre piles loosen where
   they lie, each card eased a little off the last, then turn face-down as loose stacks; the
   tray piles turn over and come out, and everything is washed on the felt, backs up. Then the wash is drawn in to a heap
@@ -235,7 +242,10 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   pile, now or however many moves on (stock cards onto work piles, runs between them, face-down cards turned up; any
   card of the stock counts: shifting it brings any card up). A move that leads to neither does not count. It errs one
   way only: a hand that can get somewhere is never taken for dead. If nobody can, **the table is jammed** and the round ends there,
-  scored as it stands, with **The table jammed!** across the middle before the score sheet. Otherwise each player's
+  scored as it stands: a low, sour note as every hand's cards dim, then **The table jammed!** across the middle before
+  the score sheet. The server asks the same of its own accord once nobody has moved for 2 seconds, so a table that is
+  jammed for good ends without anyone saying they are stuck (not while someone's nertz pile is empty: they have Nertz
+  to call); the vote is for a table only stuck. Otherwise each player's
   waste (a group in flight included) goes back onto their stock, the top
   stock card moves to the bottom (so the threes come out differently: three votes in a row show every card), and all
   flags clear, and the round counts one more reshuffle. The table says so as it happens: **Reshuffle!** across the
@@ -322,7 +332,7 @@ on the pile itself (each pile in `GameState.slots` is its `cards` and where it l
 centre of the felt goes and how many pixels a unit is: a point (x, y) of the table is drawn at
 `(cx + x * u, cy + y * u)` (`toScreen` in `client/layout.ts`), and `toTable` is the exact inverse. So a pile is at
 the same place of the felt in every window, and a card covers the same rectangle of it for everyone
-(`cardSize(players)`: upright, 1.4 times as high as wide). The client makes the felt as large as fits between the
+(`cardSize(players, roomy)`: upright, 1.4 times as high as wide). The client makes the felt as large as fits between the
 hands and gives a card `w * u` pixels.
 
 **So the rules for putting a pile down are what you see.** Two piles clash if their cards would overlap or leave
@@ -335,8 +345,15 @@ players, 16% with two), and the next pile can lie 6 px beside it.
 
 **The size of a card** is chosen so that all four piles per player (every Ace in the round) together cover 30% of
 the felt, and never more than 0.4 units wide however few the players, so that a careless row of piles along the
-middle still leaves room for a pile above and below every one of them. Put down anywhere at random that happens to
-be free, all four piles per player fit at least 99 times in 100 (`shared/table.test.ts`).
+middle still leaves room for a pile above and below every one of them.
+
+**Larger while there is room.** A round seldom has all its piles out at once, so it starts out with larger cards
+(`GameState.roomy`): a fifth wider from five players on (with four, 0.4 units, 17% wider; with two or three it is 0.4
+units already). The pile that leaves no place on the felt for another of that size steps the cards down to the size
+above, for everyone and for the rest of the round: every pile stays where it lies, still clear of the others, and the
+gap round each one widens, which makes room again. The felt itself is sized for the larger cards and does not move.
+All four piles per player fit, put down tidily, after a careless row, and with every Ace let go anywhere at random and
+landing where the game lands it (`shared/table.test.ts`).
 
 **Hands.** Your own hand is laid out as it always was. Everyone else's is a compact row where they sit as you see
 it, in seat order clockwise from your left: along the top edge for seats across from you, at the left or right edge (turned to face the felt)
@@ -350,14 +367,14 @@ across the top between the two.
 
 | Window | 2 players | 3 | 4 | 5 | 6 |
 | --- | --- | --- | --- | --- | --- |
-| 1280 x 720 | 65, 45 | 67, 40 | 59, 33 | 55, 29 | 51, 25 |
-| 1440 x 900 | 85, 56 | 88, 50 | 78, 41 | 72, 36 | 67, 32 |
-| 1920 x 1080 | 105, 67 | 108, 60 | 96, 50 | 88, 43 | 83, 38 |
-| 2560 x 1440 | 148, 89 | 153, 81 | 135, 66 | 124, 58 | 116, 50 |
+| 1280 x 720 | 65, 45 | 67, 40 | 71, 33 | 67, 29 | 63, 25 |
+| 1440 x 900 | 85, 56 | 88, 50 | 92, 41 | 87, 36 | 82, 32 |
+| 1920 x 1080 | 105, 67 | 108, 60 | 114, 50 | 108, 43 | 101, 38 |
+| 2560 x 1440 | 148, 89 | 153, 81 | 160, 66 | 151, 58 | 141, 50 |
 
 Your own cards are 0.108 of the window's height wide (with room for 0.85 of a card below the row: a work pile of more
 than about eight cards squeezes its older cards to slivers), up to 150 px; an opponent's up to 96 px; a centre card up to 1.2
-times your own. `npx tsx scripts/sizes.ts` prints this table.
+times your own. `npx tsx scripts/sizes.ts` prints this table (a centre card as a round starts out, larger).
 
 (While the felt was a round table turned to each chair these were, at 1280 x 720, 49/37/36/25/28.)
 
@@ -412,10 +429,10 @@ card in hand is over everything.
 
 Whoever deals can seat bots, so that one person has something to play against. In the lobby, on the score sheet between
 rounds, and after the deal while the table waits for Start (whoever deals presses the names under the Start button for the
-lobby's sheet, over the table, and Done puts it away), pick **slow**, **medium** or **fast** and press **Add bot**; **Remove Bot Ada** sends one away. Before Start a
+lobby's sheet, over the table, and Done puts it away), pick **slow**, **medium** or **fast** and press **Add bot**; **Remove 🤖 Ada** sends one away. Before Start a
 bot sits down and gets up as a person does: it is dealt its seat's hand, and taken off, that hand is put aside; nobody
 else's face-up cards change. A bot takes a seat
-with its own back colour and a name ("Bot Ada", "Bot Bix", ...), is marked "bot" in the lobby list and beside its name on
+with its own back colour and a name picked at random ("🤖 Ada", "🤖 Wren", ...) that nobody at the table has, its letter one no other bot there has, is marked "bot" in the lobby list and beside its name on
 the table, and counts as a connected player everywhere: for the two-player minimum, for the six seats, for the "everyone is
 stuck" vote and for scoring. A bot never deals, cannot be added once Start is pressed nor removed once play is open (taken off in the "1, 2, 3", it stops the count as a person getting up does), and does not keep a table alive:
 a lobby with only bots left is forgotten at once, and a table nobody is connected to expires as usual, bots or not.
@@ -490,7 +507,7 @@ round), a dull tap when a card goes back (put down nowhere, or beaten to its pil
 yours is waiting for the tray), a knock for each of "1, 2, 3" and a bright light hit on the opening "NERTZ!", one loud
 hit when Nertz is called at the end, a tick each second of the grace window for whoever still holds a card, a quick
 riffle when a table that was stuck has its stocks turned over (the one sound for it, in place of a slide for each waste
-that goes back), and a riffle, flicks and a small flourish through the end-of-round sequence. Your own cards sound at full level, everyone
+that goes back), a dull knock and a low, sour note when the table jams, and a riffle, flicks and a small flourish through the end-of-round sequence. Your own cards sound at full level, everyone
 else's quieter by default (Others at 40%, and under a lower ceiling than yours).
 
 - The card noises are recordings from Kenney's CC0 "Casino Audio" pack and the tray's leather from his "RPG Audio", cut down
@@ -506,7 +523,7 @@ else's quieter by default (Others at 40%, and under a lower ceiling than yours).
   refused sounds as the card going home; and nothing is compared across a reconnect or reload, so nothing is replayed.
 
 **Your settings** (from the menu, bottom left on every screen, and the gear on the score sheet, which opens the same
-slip): sound on or off, the levels, reduce motion, tap to play, card faces. Whoever hosts has the table's own settings at the bottom of theirs:
+slip): sound on or off, the levels, reduce motion, tap to play, middle card faces. Whoever hosts has the table's own settings at the bottom of theirs:
 text and voice chat, and between rounds the table rules. Nobody else sees them there.
 They stand under **Sound**, a heading that opens and closes them (closed each time the menu opens), as **Output** (what you hear) and **Input** (your microphone; offline there is none, and no Output heading either). In one row **Volume**, for everything, then
 **Yours** (your cards and the table's own sounds: the count, the call of Nertz, a bot's spoken "Nertz", the reshuffle), **Others** (other players' cards) and **Voice** (voice chat) each show their level; the one slider under them is
@@ -519,7 +536,7 @@ Reduce motion follows the system setting until you touch it, then overrules it e
 **Tap to play** (`Prefs.tapToMove`, off by default) lets a tap or a click take a card up and the next put it down, on
 every screen alike; off, every card is dragged. Dragging always works. Anyone can tick it, host or not, in a room or
 offline: the table is not told, and the server cannot tell such a move from a drag (the same `hold` and `move`).
-**Card faces** (`Prefs.faces`: **Owner's**, the default, **Mine** or **Big print**) is whose faces the cards in the
+**Middle card faces** (`Prefs.middleFaces`: **Owner's**, **Mine** or **Big print**; until chosen, `null`, it is Big print on a screen 1024 px wide or less and Owner's on a larger one, `facesOf`) is whose faces the cards in the
 middle (the centre piles) have on your screen: each card in its owner's style, all in the style you chose for your own
 deck, or all in Big print (light or dark as yours are, in both of the last two): for when somebody's deck is hard to
 read where it matters. Cards in hand, yours and everyone else's, keep their owners' faces; a card played takes yours as
@@ -715,8 +732,13 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
   players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
   the lower seat makes the offer. Leaving voice, leaving the table, losing the connection or the host switching voice off
-  closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, after a
-  page reload you press Join again.
+  closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, and so
+  does a page loaded again at its table (as every page is after a deploy), muted if it was: the browser may ask for the
+  microphone again.
+  Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
+  while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). A dropped connection
+  and its rejoin say nothing, nor does muting; nor does being put out by the host's switches. Leaving the table while in
+  voice (or after dropping out of it) is a "left voice".
 - **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which
@@ -950,7 +972,7 @@ would still need one of the options above, and serving both from one origin is s
   turn-over arrives with the snapshot that ends the deal, so on a slow connection it is late by that connection's
   latency.
 - **A round nobody ends.** If every card is played and nobody presses NERTZ!, the round just sits there. The call is
-  deliberate by design. (A table that is jammed for good ends by itself once everyone says they are stuck.)
+  deliberate by design. (A table that is jammed for good ends by itself, 2 seconds after the last move.)
 - **After a server restart** the tables are back, their rounds paused (see [Hosting](#hosting)). Where one is not (no
   database, or a crash before it was first kept), a reconnecting window is told its table no longer exists and is put
   back on the home page with the code filled in; somebody has to start a new table.

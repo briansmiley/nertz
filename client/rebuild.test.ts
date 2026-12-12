@@ -65,7 +65,7 @@ describe('a table rebuilt from a snapshot', () => {
     expect(alone(was)).toBe(true);
     const { room, view } = back(was);
     expect(view).toEqual(was);
-    expect(view.players.map((p) => p.name)).toEqual(['Ada', 'Bot Ada', 'Babbage', 'Bot Cleo']);
+    expect(view.players.map((p) => p.name)).toEqual(['Ada', expect.stringMatching(/^🤖 /u), 'Babbage', expect.stringMatching(/^🤖 /u)]);
     expect(view.seats).toEqual({ of: 9, taken: 4 });
     room.close();
   });
