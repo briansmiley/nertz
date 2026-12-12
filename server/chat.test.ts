@@ -298,6 +298,68 @@ describe('voice', () => {
     expect(b.of('signal')).toHaveLength(1);
   });
 
+  it('says in the chat who joins voice and who leaves it: not for a mute, a reconnect, or the host putting them out', () => {
+    const { room, conns } = roomWith(3);
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    const voiced = (conn: FakeConn) => conn.lines.flatMap((l) => (l.k === 'voice' ? [`${l.by.name} ${l.on ? 'in' : 'out'}`] : []));
+    join(room, b);
+    send(room, b, { t: 'voice', on: true, muted: true }); // muting
+    send(room, b, { t: 'voice', on: true, muted: false });
+    send(room, b, { t: 'voice', on: false, muted: false });
+    send(room, b, { t: 'voice', on: false, muted: false }); // (not in it)
+    for (const conn of [a, b, c]) expect(voiced(conn)).toEqual(['P1 in', 'P1 out']);
+    expect(a.lines.find((l) => l.k === 'voice')).toMatchObject({ k: 'voice', by: { who: 1, name: 'P1' }, on: true });
+
+    // A dropped connection, and a newer socket taking over: out of voice and back in by the client, without a word.
+    join(room, c);
+    room.disconnect(c);
+    const c2 = new FakeConn();
+    room.join(c2, 'P2', 'tok-0002', true);
+    join(room, c2);
+    const c3 = new FakeConn();
+    room.join(c3, 'P2', 'tok-0002', true);
+    join(room, c3);
+    expect(a.social.inVoice.map((m) => m.id)).toEqual([2]);
+    expect(voiced(a)).toEqual(['P1 in', 'P1 out', 'P2 in']);
+
+    // Nor over a restart of the server.
+    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())) as Kept, { schedule: () => {} })!;
+    room.close();
+    const [a4, c4] = [new FakeConn(), new FakeConn()];
+    back.join(a4, 'P0', 'tok-0000');
+    back.join(c4, 'P2', 'tok-0002');
+    join(back, c4);
+    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in']);
+    // Leaving the table while in voice is leaving it.
+    back.handle(c4, { t: 'leave' });
+    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in', 'P2 out']);
+    back.close();
+  });
+
+  it('says nothing when the host puts people out, nor while text chat is off', () => {
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    const voiced = () => b.lines.flatMap((l) => (l.k === 'voice' ? [`${l.by.name} ${l.on ? 'in' : 'out'}`] : []));
+    join(room, a, b);
+    send(room, a, { t: 'social', voice: false });
+    send(room, a, { t: 'social', voice: true });
+    expect(voiced()).toEqual(['P0 in', 'P1 in']);
+    join(room, a); // in again, after being put out: said again
+    send(room, a, { t: 'social', text: false });
+    join(room, b);
+    expect(b.social.inVoice.map((m) => m.id)).toEqual([0, 1]);
+    expect(voiced()).toEqual(['P0 in', 'P1 in', 'P0 in']);
+  });
+
+  it('says no more of one player joining and leaving voice than the rate limit lets them say, and does not count it against what they say', () => {
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    for (let i = 0; i < CHAT_RATE_COUNT + 3; i++) send(room, a, { t: 'voice', on: i % 2 === 0, muted: false });
+    expect(b.lines.filter((l) => l.k === 'voice')).toHaveLength(CHAT_RATE_COUNT);
+    for (let i = 0; i < CHAT_RATE_COUNT; i++) send(room, a, { t: 'chat', text: `a${i}` });
+    expect(b.said).toHaveLength(CHAT_RATE_COUNT);
+  });
+
   it('a player who disconnects, is replaced by a newer socket, or leaves is out of voice', () => {
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];

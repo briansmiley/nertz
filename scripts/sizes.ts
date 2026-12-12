@@ -10,7 +10,7 @@ for (const [W, H] of WINDOWS) {
   for (let n = 2; n <= 6; n++) {
     const g = deal(Array.from({ length: n }, (_, i) => i), rng());
     const L = computeLayout(W, H, g, 0);
-    const c = cardSize(n).w * L.felt.u;
+    const c = cardSize(n, g.roomy).w * L.felt.u;
     console.log(`${`${W}x${H}`.padEnd(11)} ${n}  ${c.toFixed(0).padStart(5)}  ${(L.opponents[0]!.s * 90).toFixed(0).padStart(3)}  ${(L.me!.s * 90).toFixed(0).padStart(3)}   ${L.middle.w.toFixed(0)}x${L.middle.h.toFixed(0)}`.padEnd(48) + `${((L.middle.w / W) * 100).toFixed(0)}% x ${((L.middle.h / H) * 100).toFixed(0)}%`);
   }
 }

@@ -5,12 +5,12 @@ import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/typ
 import { backColour } from './cards/Face';
 import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { signed, written } from '../shared/numbers';
-import { Follow } from './Profile';
+import { Follow, FollowOrGuest } from './Profile';
 import { Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
 import { Pad } from './Pad';
-import { Act, AddBot, BotName, enoughToDeal, Named, Short, StandUp, Unseat, Watching } from './Seats';
+import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
 
 /** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
 export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round' : 'Away');
@@ -83,18 +83,21 @@ export function Results({ room }: { room: RoomView }) {
           line={(s, earlier) => {
             const p = of(s);
             /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
-            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : seatless(p);
+            /** Where their page is: as the room tells it while they are in it, and as their line kept it once they have left. */
+            const handle = p ? p.handle : s.handle;
             return {
               up,
               who: (
                 <>
                   {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                   <Name host={p?.isHost} className="nm">
-                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up ?? undefined}>
+                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up && up !== 'Away' ? up : undefined}>
                       {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
                   </Name>
-                  {p?.handle && <Follow handle={p.handle} name={p.name} small />}
+                  {up === 'Away' && <AwayMark />}
+                  {p ? <FollowOrGuest who={p} /> : handle && <Follow handle={handle} name={s.name} small />}
                   {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
@@ -106,21 +109,22 @@ export function Results({ room }: { room: RoomView }) {
               .filter(hasSeat)
               .filter((p) => !rows.some((s) => s.id === p.id))
               .map((p) => (
-                <tr key={`new${p.id}`} className={`joining${p.id === room.me ? ' you' : ''}`}>
+                <tr key={`new${p.id}`} className={`joining${p.connected ? '' : ' up'}${p.id === room.me ? ' you' : ''}`}>
                   <th scope="row">
                     <span className="who">
                     {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                     <Name host={p.isHost} className="nm">
-                      <span style={{ color: backColour(p.seat) }}>
+                      <span style={p.connected ? { color: backColour(p.seat) } : undefined}>
                         <Named who={p}>{p.name}</Named>
                       </span>
                     </Name>
-                    {p.handle && <Follow handle={p.handle} name={p.name} small />}
+                    {!p.connected && <AwayMark />}
+                    <FollowOrGuest who={p} />
                     {me?.isHost && p.id !== room.me && <Unseat who={p} />}
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    {comingIn(p)}
+                    {p.connected && comingIn(p)}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>
@@ -225,7 +229,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
           </button>
         </h2>
         {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. */}
-        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'The table jammed: nobody could move. Scored as it stands.' : end?.by === 'vote' ? (end.voters > 1 ? 'Everyone agreed to end the round. Scored as it stands.' : 'Scored as it stands.') : 'Round over.'}</p>}
+        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'Stalemate.' : end?.by === 'vote' ? (end.voters > 1 ? 'Stalemate.' : 'Scored as it stands.') : 'Round over.'}</p>}
         <table className="scores">
           <thead>
             <tr>

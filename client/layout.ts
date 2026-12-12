@@ -225,7 +225,7 @@ export const overlap = (a: Rect, b: Rect): number =>
  * area that lies mostly under the card: more than half of it, or of the card if that is the smaller. (So a card of
  * your hand let go with a far smaller pile of the middle under it lands there, on the one it covers more if there are
  * two; one that only touches an area has not been put down on it, and between two piles as large as itself it goes
- * back.) Last, under a finger only (`reach`), the nearest area within reach. One chain for every hand, and always one
+ * back.) Last, the nearest area within `reach`. One chain for every hand, and always one
  * specific pile.
  */
 export function dropTarget<T extends { hit: Rect }>(targets: readonly T[], pointer: Pt, card: Rect | null, reach = 0): T | undefined {
@@ -241,8 +241,8 @@ export function dropTarget<T extends { hit: Rect }>(targets: readonly T[], point
     if (covered > most && 2 * covered > Math.min(card!.w * card!.h, t.hit.w * t.hit.h)) [best, most] = [t, covered];
   }
   if (best) return best;
-  // Under a finger nothing is aimed to the pixel: failing all of that, the nearest area within `reach` of where it
-  // points (a mouse has no reach). (Only areas that would take the card are ever asked about, so nothing is misplaced.)
+  // Nothing is aimed to the pixel, least of all under a finger: failing all of that, the nearest area within `reach` of
+  // where it points. (Only areas that would take the card are ever asked about, so nothing is misplaced.)
   const at = centre ?? pointer;
   let least = reach;
   for (const t of reach > 0 ? targets : []) {
@@ -1081,7 +1081,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     const x = where !== 'top' ? 0 : cols ? (2 * (nth - round.left) + 1) / round.top - 1 : dir.x;
     return { p, dir, nth, where, x };
   });
-  const size = cardSize(n);
+  // The felt is sized for the larger cards a round starts out with, so that it holds still when they step down (`GameState.roomy`).
+  const size = cardSize(n, true);
   const hw = feltHw(n);
   // Upright, the felt runs the width of the screen, and how high that makes it is known before anything else is placed.
   const feltRoom = W - 2 * (tall ? 6 : edge);
@@ -1169,7 +1170,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const room = tall ? feltRoom : W - 2 * (cols ? Math.max(sideL, sideR) + handW + CLEAR : sides ? edge + handH + CLEAR : edge);
   const u = low ? col.u : Math.max(40, Math.min(room / (2 * hw), (bandBottom - bandTop) / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
   const felt: Felt = { cx: W / 2, cy, u };
-  const fw = size.w * u;
+  const fw = cardSize(n, game.roomy).w * u;
   const fh = fw * RATIO;
   const fs = fw / CARD_W;
   const middle: Rect = { x: felt.cx - hw * u, y: cy - u, w: 2 * hw * u, h: 2 * u };
@@ -1388,8 +1389,8 @@ export const landingAt = (L: Pick<Layout, 'fs'>, centre: Pt): Rect => {
   return { x: centre.x - w / 2, y: centre.y - h / 2, w, h };
 };
 
-/** The room a pile lying at `slot` keeps round it on a table for `n` players: its card, grown by the gap. */
-export const keepOut = (L: Pick<Layout, 'felt'>, slot: Rect, n: number): Rect => grow({ x: slot.x, y: slot.y, w: slot.w, h: slot.h }, pileGap(n) * L.felt.u);
+/** The room a pile lying at `slot` keeps round it on a table for `n` players (`roomy`: its cards the larger size still): its card, grown by the gap. */
+export const keepOut = (L: Pick<Layout, 'felt'>, slot: Rect, n: number, roomy: boolean): Rect => grow({ x: slot.x, y: slot.y, w: slot.w, h: slot.h }, pileGap(n, roomy) * L.felt.u);
 
 // ---------------------------------------------------------------- other players' cards in the air
 
