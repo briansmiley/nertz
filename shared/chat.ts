@@ -43,7 +43,9 @@ export type ChatEvent =
    */
   | { k: 'over'; round: number; end: Scored[] | 'jam' | 'vote'; best: Scored[] }
   /** `by` started the table over: every score back to nothing. */
-  | { k: 'reset'; by: Named };
+  | { k: 'reset'; by: Named }
+  /** `by` joined the table's voice chat (`on`), or left it. */
+  | { k: 'voice'; by: Named; on: boolean };
 
 export type ChatLine = ChatEvent & {
   /** Rises by one per line in a room. */

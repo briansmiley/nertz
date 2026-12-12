@@ -484,6 +484,12 @@ export function chatLine(): void {
   tone(523.25, { gain: 0.09, dur: 0.5, delay: 0.1, attack: 0.025, partials: ROUND });
 }
 
+/** Someone else joined the voice chat (`on`): a soft boop that rises; or left it: one that falls. On your own channel, like a line in the chat. */
+export function voiceCame(on: boolean): void {
+  const [from, to] = on ? [330, 494] : [494, 330];
+  glide(from, to, { gain: 0.09, dur: 0.22, partials: ROUND });
+}
+
 /** One second of the grace countdown. */
 export function tick(): void {
   tone(1174.66, { gain: 0.1, dur: 0.07, partials: TICK });

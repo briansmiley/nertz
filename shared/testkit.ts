@@ -152,7 +152,7 @@ export type Laid = readonly Card[] | { cards: readonly Card[]; x: number; y: num
  * A whole round in play, seat `i` holding `hands[i]`: the piles each hand names, `slots` and `tray` in the middle, and
  * every card of every deck somewhere, so it passes `checkInvariants` (it fails here if it does not).
  */
-export function table(hands: readonly Hand[], { slots = [], tray = [], ...extra }: { slots?: readonly Laid[]; tray?: readonly Card[][] } & Partial<Omit<GameState, 'players' | 'slots' | 'tray'>> = {}): GameState {
+export function table(hands: readonly Hand[], { slots = [], tray = [], roomy = true, ...extra }: { slots?: readonly Laid[]; tray?: readonly Card[][] } & Partial<Omit<GameState, 'players' | 'slots' | 'tray'>> = {}): GameState {
   const n = hands.length;
   if (slots.length > 4 * n) throw new Error(`table: ${slots.length} slots for ${n} seats (at most ${4 * n})`);
   const placed: Spot[] = [];
@@ -160,7 +160,7 @@ export function table(hands: readonly Hand[], { slots = [], tray = [], ...extra 
     const s = slots[i] ?? null;
     const [ace, ...more] = s === null ? [] : 'cards' in s ? s.cards : s;
     if (!ace) return null;
-    const at = s !== null && 'x' in s ? { x: s.x, y: s.y, r: 0 } : { ...openPlace(placed, n)!, r: 0 };
+    const at = s !== null && 'x' in s ? { x: s.x, y: s.y, r: 0 } : { ...openPlace(placed, n, roomy)!, r: 0 };
     placed.push(at);
     return { cards: [ace, ...more], at };
   });
@@ -182,7 +182,7 @@ export function table(hands: readonly Hand[], { slots = [], tray = [], ...extra 
     }
     return { seat, ...p, draw: null, stuck: h.stuck ?? false, holding: null };
   });
-  const state: GameState = { players, status: { at: 'play' }, slots: laid, tray: tray.map((t) => [...t]), reshuffles: 0, ...extra };
+  const state: GameState = { players, status: { at: 'play' }, slots: laid, tray: tray.map((t) => [...t]), reshuffles: 0, roomy, ...extra };
   expect(checkInvariants(state)).toBeNull();
   return state;
 }
@@ -414,7 +414,7 @@ export function checkInvariants(state: GameState): string | null {
   }
   if (state.slots.length !== SLOTS_PER_PLAYER * state.players.length) return 'wrong number of centre slots';
   for (const [i, pile] of state.slots.entries()) {
-    if (pile && !roomAt(pile.at, piled(state.slots.slice(0, i)), state.players.length)) return `slot ${i}: off the table or overlapping another pile`;
+    if (pile && !roomAt(pile.at, piled(state.slots.slice(0, i)), state.players.length, state.roomy)) return `slot ${i}: off the table or overlapping another pile`;
   }
   const middle: [string, Card[]][] = [...state.slots.map((s, i): [string, Card[]] => [`slot ${i}`, s?.cards ?? []]), ...state.tray.map((s, i): [string, Card[]] => [`tray ${i}`, s])];
   for (const [name, pile] of middle) {
