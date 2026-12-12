@@ -501,13 +501,16 @@ describe('Room with bots', () => {
       for (let i = 0; i < 400; i++) {
         const was = bot();
         const carrying = was.holding !== null;
+        const quiet = room['quietTimer'];
         vi.advanceTimersToNextTimer();
+        // Not the bot's timer: the room asking a quiet table whether it is jammed (room.ts `QUIET_MS`). It is gone once
+        // it has fired; anything the bot does leaves it running, or starts it over.
+        if (quiet && !room['quietTimer']) continue;
         // A card being carried over (its made-up drag reports, then the drop) is part of the action that picked it up.
         if (carrying) {
           if (bot().holding === null) flights++; // landed
           continue;
         }
-        if (JSON.stringify(bot()) === JSON.stringify(was)) continue; // not the bot's timer: the room asking a quiet table whether it is jammed (room.ts `QUIET_MS`)
         const gap = Date.now() - last;
         last = Date.now();
         if (was.draw) {
