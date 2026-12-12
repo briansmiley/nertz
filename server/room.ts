@@ -447,6 +447,7 @@ export class Room {
           if (who.standing) return;
           who.standing = true;
           this.settle(); // (without their say, everyone else may now all be stuck, or all have voted)
+          this.quiet(false); // (and without their hand, the table may be jammed)
           return this.changed();
         }
         if (msg.on) {
@@ -855,8 +856,9 @@ export class Room {
   /**
    * A card was taken up, put down or put back, or play went on after a pause: the table's quiet starts again, and once
    * it has lasted `QUIET_MS` the room asks whether it is jammed (`settle`, `quiet`). Only while the round is played and
-   * not paused. Not `again`: a draw, or a vote, starts it if it is not running, and leaves it be if it is (a draw
-   * changes nothing of whether the table is jammed, and bots draw on and on at a dead one).
+   * not paused. Not `again`: a draw, a vote, or a hand no longer played (its player up from it) starts it if it is not
+   * running, and leaves it be if it is (a draw changes nothing of whether the table is jammed, and bots draw on and on
+   * at a dead one).
    */
   private quiet(again = true): void {
     if (!again && this.quietTimer) return;
@@ -1283,7 +1285,10 @@ export class Room {
     if (!this.holds(p)) delete p.ready; // (ready for the hand they had, not whichever they sit down to)
     this.sendOff();
     this.fill(); // (whoever waits for a seat has the one this frees, once no round is being played)
-    if (cards) this.settle();
+    if (cards) {
+      this.settle();
+      this.quiet(false);
+    }
     this.changed();
   }
 

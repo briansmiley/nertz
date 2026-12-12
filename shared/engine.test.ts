@@ -923,6 +923,15 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
     expect(resolveStuck(r, [0, 1])).toBe(r);
   });
 
+  it('a hand whose nertz pile is empty is never dead: it has the call to make (SMI-499)', () => {
+    const s = table([
+      { work: blocked, stock: 'SJ S9 S7 C5 CJ CQ', nertz: 'C2', rest: 0 },
+      { work: blocked, stock: 'SQ SK', rest: 0 }, // its last nertz card went to the middle, and nothing else of it can
+    ]);
+    expect([0, 1].map((seat) => canProgress(s, seat))).toEqual([false, true]);
+    expect(resolveJam(s)).toBe(s);
+  });
+
   it('a hand nobody plays any more (its player is up from it) does not keep the table from jamming', () => {
     const s = table([
       { work: blocked, stock: 'SJ S9 S7 C5 CJ CQ', nertz: 'C2', rest: 0 },

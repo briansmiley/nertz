@@ -237,7 +237,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   still played, here or away, can ever get anywhere (`canProgress`): put a card in the middle, or take one off its nertz
   pile, now or however many moves on (stock cards onto work piles, runs between them, face-down cards turned up; any
   card of the stock counts: shifting it brings any card up). A move that leads to neither does not count. It errs one
-  way only: a hand that can get somewhere is never taken for dead. If nobody can, **the table is jammed** and the round ends there,
+  way only: a hand that can get somewhere is never taken for dead, nor is one whose nertz pile is empty (it has Nertz to call). If nobody can, **the table is jammed** and the round ends there,
   scored as it stands: a low, sour note as every hand's cards dim, then **The table jammed!** across the middle before
   the score sheet. The server asks the same of its own accord once nobody has moved for 2 seconds, so a table that is
   jammed for good ends without anyone saying they are stuck; the vote is for a table only stuck. Otherwise each player's
