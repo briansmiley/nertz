@@ -175,11 +175,12 @@ describe("a bot's name", () => {
     const [a, b] = conns as [FakeConn, FakeConn];
     send(room, a, { t: 'addBot', level: 'slow' });
     const bot = () => shown(2);
+    const was = bot().name;
     send(room, b, { t: 'botName', seat: 2, name: 'Mine' });
-    expect(bot().name).toBe('Bot Ada');
+    expect(bot().name).toBe(was);
     send(room, a, { t: 'botName', seat: 2, name: 'P1' }); // taken
     send(room, a, { t: 'botName', seat: 1, name: 'Renamed' }); // not a bot
-    expect([bot().name, kept(1).seat]).toEqual(['Bot Ada', 1]);
+    expect([bot().name, kept(1).seat]).toEqual([was, 1]);
     send(room, a, { t: 'botName', seat: 2, name: '  Deep\tBlue ' });
     expect(bot().name).toBe('Deep Blue');
     expect(parseClientMsg({ t: 'botName', seat: 2, name: '  ' })).toBeNull();

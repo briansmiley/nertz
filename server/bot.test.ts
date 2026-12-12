@@ -5,7 +5,7 @@ import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, 
 import type { GameState, Intent, Suit } from '../shared/types';
 import { BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
-import type { Room } from './room';
+import { BOT_NAMES, type Room } from './room';
 import { Client, FakeConn, opening, roomWith } from './testkit';
 
 // ---------------------------------------------------------------- helpers
@@ -284,21 +284,23 @@ describe('Room with bots', () => {
     room.handle(host, { t: 'addBot', level: 'fast' });
     room.handle(host, { t: 'addBot', level: 'slow' });
     room.flush();
+    const [first, second] = host.last.room.players.slice(2).map((p) => p.name) as [string, string];
+    expect(first).not.toBe(second);
     expect(host.last.room.players).toEqual([
       { id: 0, seat: 0, sat: 0, name: 'Ann', connected: true, score: 0, rounds: 0, calls: 0, isHost: true, look: PLAIN_LOOK },
       { id: 1, seat: 1, sat: 1, name: 'Bea', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, guest: true, look: PLAIN_LOOK },
-      { id: 2, seat: 2, sat: 2, name: 'Bot Ada', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'fast', look: PLAIN_LOOK },
-      { id: 3, seat: 3, sat: 3, name: 'Bot Bix', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'slow', look: PLAIN_LOOK },
+      { id: 2, seat: 2, sat: 2, name: first, connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'fast', look: PLAIN_LOOK },
+      { id: 3, seat: 3, sat: 3, name: second, connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'slow', look: PLAIN_LOOK },
     ]);
     room.handle(guest, { t: 'removeBot', seat: 2 }); // not the host
     room.handle(host, { t: 'removeBot', seat: 1 }); // not a bot
     room.handle(host, { t: 'removeBot', seat: 5 }); // nobody
-    expect(names(room, host)).toEqual(['Ann', 'Bea', 'Bot Ada', 'Bot Bix']);
+    expect(names(room, host)).toEqual(['Ann', 'Bea', first, second]);
     room.handle(host, { t: 'removeBot', seat: 2 });
-    expect(names(room, host)).toEqual(['Ann', 'Bea', 'Bot Bix']);
-    room.handle(host, { t: 'addBot', level: 'medium' }); // the freed seat and name are used again
+    expect(names(room, host)).toEqual(['Ann', 'Bea', second]);
+    room.handle(host, { t: 'addBot', level: 'medium' }); // the freed seat is used again
     room.flush();
-    expect(host.last.room.players[2]).toMatchObject({ seat: 2, name: 'Bot Ada', bot: 'medium' });
+    expect(host.last.room.players[2]).toMatchObject({ seat: 2, name: expect.not.stringMatching(second), bot: 'medium' });
 
     // The host goes away: the next person deals, never a bot. The host leaves for good: the same.
     room.disconnect(host);
@@ -315,11 +317,29 @@ describe('Room with bots', () => {
   it('fills the table up to its ten seats and no further, and nobody can join into a bot\'s seat', () => {
     const { room, host } = hosted();
     for (let i = 0; i < 11; i++) room.handle(host, { t: 'addBot', level: 'medium' });
-    expect(names(room, host)).toEqual(['Ann', 'Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy']);
+    const full = names(room, host);
+    expect(full).toHaveLength(10);
     expect(room.join(new FakeConn(), 'Late', 'tok-late', true)).toBeNull(); // full: they come in to watch, and wait for a seat
     expect(parseClientMsg({ t: 'join', room: 'TEST', name: 'Sly', token: 'bot:1-padding' })).toBeNull(); // a bot's token is not a token
     room.handle(host, { t: 'removeBot', seat: 1 }); // a seat comes free: whoever was watching has it
-    expect(names(room, host)).toEqual(['Ann', 'Late', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy']);
+    expect(names(room, host)).toEqual(['Ann', 'Late', ...full.slice(2)]);
+  });
+
+  it('names a bot one of the usual names nobody at the table has, of a letter no other bot has, drawn at random: not the same first ones every time', () => {
+    const firsts = new Set<string>();
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { room, host } = hosted(seed);
+      for (let i = 0; i < 9; i++) room.handle(host, { t: 'addBot', level: 'medium' });
+      const bots = names(room, host).slice(1);
+      expect(bots).toHaveLength(9);
+      expect(new Set(bots).size).toBe(9);
+      expect(new Set(bots.map((n) => n.replace(/^🤖 /u, '')[0])).size).toBe(9); // each its own letter
+      for (const name of bots) expect(BOT_NAMES).toContain(name);
+      expect(bots).not.toEqual(BOT_NAMES.slice(0, 9));
+      firsts.add(bots[0]!);
+      room.close();
+    }
+    expect(firsts.size).toBeGreaterThan(1);
   });
 
   it('one person and one bot make a round; bots cannot be added or removed while it is on', () => {
@@ -351,7 +371,7 @@ describe('Room with bots', () => {
     expect(vi.getTimerCount()).toBe(1);
     room.handle(host, { t: 'addBot', level: 'medium' });
     room.handle(host, { t: 'removeBot', seat: 1 });
-    expect(names(room, host)).toEqual(['Ann', 'Bot Ada']);
+    expect(names(room, host)).toEqual(['Ann', expect.stringMatching(/^🤖 /u)]);
     room.close();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -402,7 +422,7 @@ describe('Room with bots', () => {
       expect(vi.getTimerCount()).toBe(0); // round over: no bot timer left, and no grace timer (nobody held a card)
       const round = room.lastRound!;
       expect(inGrace(room.game!)).toEqual([]);
-      expect(round.scores.map((s) => s.name)).toEqual(['Ann', 'Bot Ada', 'Bot Bix']);
+      expect(round.scores.map((s) => s.name)).toEqual(['Ann', expect.stringMatching(/^🤖 /u), expect.stringMatching(/^🤖 /u)]);
       expect(round.end.by).toBe('nertz');
       const caller = round.scores.find((s) => s.seat === calledBy(room.game!))!;
       expect(caller).toMatchObject({ nertzLeft: 0, delta: caller.played, total: caller.played });
@@ -552,7 +572,7 @@ describe('bots on the real server', () => {
     const code = a.last.room.code;
     a.send({ t: 'addBot', level: 'fast' });
     a.send({ t: 'addBot', level: 'warp' }); // malformed: answered with an error, seats nothing
-    await vi.waitFor(() => expect(a.last.room.players.map((p) => p.name)).toEqual(['Ann', 'Bot Ada']));
+    await vi.waitFor(() => expect(a.last.room.players.map((p) => p.name)).toEqual(['Ann', expect.stringMatching(/^🤖 /u)]));
     a.send({ t: 'leave' });
     await vi.waitFor(() => expect(server.rooms.has(code)).toBe(false));
     a.ws.close();
@@ -562,7 +582,7 @@ describe('bots on the real server', () => {
     b.send({ t: 'addBot', level: 'fast' });
     b.send({ t: 'start' });
     await vi.waitFor(() => expect(b.last.room.phase).toBe('playing'));
-    expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: 'Bot Ada', bot: 'fast', connected: true }]);
+    expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: expect.stringMatching(/^🤖 /u), bot: 'fast', connected: true }]);
     // The bot waits for Bob like anyone: cards dealt, nothing happens until he presses Start and the count is done.
     const dealt = JSON.stringify(room.game!.players[1]);
     await vi.waitFor(() => expect(b.last.room.game!.status.at).toBe('ready'), { timeout: 5000 });

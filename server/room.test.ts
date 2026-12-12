@@ -769,7 +769,7 @@ describe('Room', () => {
     expect(room.lastRound).toMatchObject({ end: { by: 'vote' } });
     expect(room.lastRound!.scores.map((s) => [s.name, s.delta, s.total, s.rounds])).toEqual([['P1', -26, -26, 1]]);
     room.flush();
-    expect(a.last.room.players.map((p) => [p.name, p.score, p.rounds])).toEqual([['P0', 0, 0], ['P1', -26, 1], ['P2', 0, 0], ['Bot Ada', 0, 0]]);
+    expect(a.last.room.players.map((p) => [p.name, p.score, p.rounds])).toEqual([['P0', 0, 0], ['P1', -26, 1], ['P2', 0, 0], [expect.stringMatching(/^🤖 /u), 0, 0]]);
   });
 
   it('whoever is away as play opens is stood up, the host too, who still hosts and deals once back; not with nobody here, nor the first time after a restart', () => {
@@ -779,7 +779,7 @@ describe('Room', () => {
     room.handle(a, { t: 'addBot', level: 'slow' });
     room.disconnect(a); // (the host)
     startRound(room, b);
-    expect(whereAll(room, b)).toEqual(['P1@1', 'P2@2', 'Bot Ada@3', 'P0:w']); // (a bot is never away)
+    expect(whereAll(room, b)).toEqual(['P1@1', 'P2@2', expect.stringMatching(/^🤖 \w+@3$/u), 'P0:w']); // (a bot is never away)
     const a2 = new FakeConn();
     room.join(a2, 'P0', 'tok-0000');
     room.flush();
@@ -1288,8 +1288,8 @@ describe('Room', () => {
     room.flush();
     expect(a.room.players.filter((p) => p.bot).map((p) => [p.name, p.bot, p.look.backs])).toEqual([
       ['Zed', 'fast', { k: 'own', back: 'braid' }],
-      ['Bot Ada', 'slow', PLAIN_LOOK.backs],
-      ['Bot Bix', 'slow', PLAIN_LOOK.backs],
+      [expect.stringMatching(/^🤖 /u), 'slow', PLAIN_LOOK.backs],
+      [expect.stringMatching(/^🤖 /u), 'slow', PLAIN_LOOK.backs],
     ]);
   });
 
