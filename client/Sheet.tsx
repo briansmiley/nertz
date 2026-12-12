@@ -5,7 +5,7 @@ import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/typ
 import { backColour } from './cards/Face';
 import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { signed, written } from '../shared/numbers';
-import { FollowOrGuest } from './Profile';
+import { Follow, FollowOrGuest } from './Profile';
 import { Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
@@ -84,6 +84,8 @@ export function Results({ room }: { room: RoomView }) {
             const p = of(s);
             /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
             const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : p.queued ? 'Waiting for a seat' : 'Spectating';
+            /** Where their page is: as the room tells it while they are in it, and as their line kept it once they have left. */
+            const handle = p ? p.handle : s.handle;
             return {
               up,
               who: (
@@ -94,7 +96,7 @@ export function Results({ room }: { room: RoomView }) {
                       {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
                   </Name>
-                  {p && <FollowOrGuest who={p} />}
+                  {p ? <FollowOrGuest who={p} /> : handle && <Follow handle={handle} name={s.name} small />}
                   {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
@@ -225,7 +227,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
           </button>
         </h2>
         {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. */}
-        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'The table jammed: nobody could move. Scored as it stands.' : end?.by === 'vote' ? (end.voters > 1 ? 'Everyone agreed to end the round. Scored as it stands.' : 'Scored as it stands.') : 'Round over.'}</p>}
+        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'Stalemate.' : end?.by === 'vote' ? (end.voters > 1 ? 'Stalemate.' : 'Scored as it stands.') : 'Round over.'}</p>}
         <table className="scores">
           <thead>
             <tr>

@@ -158,6 +158,9 @@ const MIGRATIONS: string[] = [
   // Whether a report's sender was signed in as an admin (server/accounts.ts, ADMIN_EMAILS) when they sent it: then its
   // issue is labelled `auto` too, for the auto-fanout to take on without waiting for "go" (server/feedback.ts).
   `alter table report add column admin integer not null default 0 check (admin in (0, 1));`,
+  // How many had a say in a round ended by vote (`RoundEnd`): more than one is an end by agreement, a stalemate. Null for
+  // any round that was not ended by vote, and for one before this, whose voters were not kept.
+  `alter table round add column voters integer;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
