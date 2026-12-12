@@ -212,7 +212,7 @@ describe('a table carried to a local line', () => {
     const now = w.room()!;
     expect(now).toMatchObject({ code: 'WXYZ', phase: 'playing', round: 1, me: was.me, seat: was.seat, paused: null, game: { status: { at: 'play' } } });
     expect(now.players).toEqual(was.players);
-    expect(now.players.map((p) => p.name)).toEqual(['Ada', 'Babbage', expect.stringMatching(/^Bot /)]);
+    expect(now.players.map((p) => p.name)).toEqual(['Ada', 'Babbage', expect.stringMatching(/^🤖 /u)]);
     expect(now.game!.slots).toEqual(was.game!.slots);
     expect(now.game!.players.map((p) => p.nertz.at(-1))).toEqual(was.game!.players.map((p) => p.nertz.at(-1)));
     expect(now.clock).toMatchObject({ running: true });
