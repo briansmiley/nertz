@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { round3 } from './numbers';
 import { cardSize, clash, onTable, pileGap, TABLE } from './table';
 import {
   applyIntent,
@@ -1992,7 +1993,7 @@ describe('starting a pile on the felt', () => {
 
   it('refuses a pile off the felt or hanging over its edge, and junk coordinates', () => {
     const s = table([aces, aces]);
-    const { w, h } = cardSize(2);
+    const { w, h } = cardSize(2, true);
     ok(applyIntent(s, 0, move('0:SA', felt(0, 1 - h / 2 - 0.02))));
     rejected(applyIntent(s, 0, move('0:SA', felt(0, 1 - h / 2 + 0.02)))); // the card would hang over the edge
     ok(applyIntent(s, 0, move('0:SA', felt(-(TABLE.hw - w / 2 - 0.02), 0)))); // right out at the end of the felt
@@ -2009,8 +2010,8 @@ describe('starting a pile on the felt', () => {
 
   it('refuses a pile that would overlap another or leave less than the gap, and nothing else: right beside a pile is fine', () => {
     for (const n of [2, 4, 6]) {
-      const { w, h } = cardSize(n);
-      const gap = pileGap(n);
+      const { w, h } = cardSize(n, true);
+      const gap = pileGap(n, true);
       const s = table([aces, ...Array.from({ length: n - 1 }, () => ({}))], { slots: [{ cards: pile('C3', 1), x: 0, y: 0 }] });
       rejected(applyIntent(s, 0, move('0:SA', felt(0, 0))));
       rejected(applyIntent(s, 0, move('0:SA', felt(w * 0.9, 0)))); // side by side, overlapping
@@ -2071,7 +2072,7 @@ describe('starting a pile on the felt', () => {
   it('a ninth Ace has nowhere to go while all eight piles lie, and somewhere again once one is cleared', () => {
     // Two decks have only eight Aces, so no real table gets here: the last of the eight piles is made up.
     const king = pile('SK');
-    const { h } = cardSize(2);
+    const { h } = cardSize(2, true);
     const spread = [[-0.5, 0], [0.5, 0], [-0.25, h * 1.2], [0.25, h * 1.2], [-0.25, -h * 1.2], [0.25, -h * 1.2], [1, 0]] as const;
     const ones = [c('DA'), c('CA'), c('SA', 1), c('HA', 1), c('DA', 1), c('CA', 1)].map((ace, i) => ({ cards: [ace], x: spread[i]![0], y: spread[i]![1] }));
     const seven = table([{ nertz: 'C9', work: ['HA'] }, { nertz: 'C9' }], { slots: [{ cards: king, x: 0, y: 0 }, ...ones] });
@@ -2097,6 +2098,38 @@ describe('starting a pile on the felt', () => {
     const landed = ok(applyIntent(called, 0, move('0:SA', felt(0.3, 0.3))));
     expect(isOver(landed)).toBe(true);
     expect(scoreRound(landed).find((x) => x.seat === 0)!.played).toBe(1);
+  });
+
+  it('the cards of the middle step down, once and for the rest of the round, when a pile leaves no place for another their size', () => {
+    // Four players, and piles put down as wastefully as can be: two rows of five shut the whole felt to a card of the
+    // larger size, with room for a smaller one between the rows.
+    const n = 4;
+    const { w, h } = cardSize(n, true);
+    const gap = pileGap(n, true);
+    const wasteful = [-2, -1, 0, 1, 2].flatMap((i) => [-1, 1].map((j) => felt(round3(i * (2 * (w + gap) - 0.01)), round3(j * (h + gap - 0.01)))));
+    const lying = wasteful.slice(0, 8).map(({ x, y }, i) => ({ cards: [c(['SA', 'HA', 'DA', 'CA'][i % 4]!, 1 + Math.floor(i / 4))], x, y }));
+    const eight = table([aces, {}, {}, {}], { slots: lying });
+    expect(eight.roomy).toBe(true); // as every round starts out
+    const between = felt(0, 0);
+    rejected(applyIntent(eight, 0, move('0:SA', between)));
+    // The ninth leaves a place for another yet: nothing changes.
+    const nine = ok(applyIntent(eight, 0, move('0:SA', wasteful[8]!)));
+    expect(nine.roomy).toBe(true);
+    expect(legalDrops(nine, 0, '0:HA').some((to) => to.k === 'felt')).toBe(true);
+    rejected(applyIntent(nine, 0, move('0:HA', between)));
+    // The tenth takes the last one: the cards are the smaller size from here on, for everyone, every pile lies where
+    // it lay and clear of the rest, and there is room again.
+    const ten = ok(applyIntent(nine, 0, move('0:HA', wasteful[9]!)));
+    expect(ten.roomy).toBe(false);
+    expect(viewFor(ten, 2).roomy).toBe(false);
+    expect(ten.slots.slice(0, 9).map((p) => p?.at)).toEqual(nine.slots.slice(0, 9).map((p) => p?.at));
+    expect(checkInvariants(ten)).toBeNull();
+    expect(checkInvariants({ ...ten, roomy: true })).toBeNull(); // (nothing was put down that the larger size would not have had)
+    expect(legalDrops(ten, 0, '0:DA').filter((to) => to.k === 'felt')).toEqual([between]);
+    const eleven = ok(applyIntent(ten, 0, move('0:DA', between)));
+    expect(eleven.roomy).toBe(false);
+    expect(checkInvariants(eleven)).toBeNull();
+    expect(checkInvariants({ ...eleven, roomy: true })).toMatch(/overlapping/); // (this one lies where only a smaller card has room)
   });
 
   it('checkInvariants catches piles on top of each other, and one off the table', () => {
@@ -2154,8 +2187,8 @@ describe('random play keeps every invariant', () => {
               const place = state.slots[i]!.at;
               expect(place.x).toBeCloseTo(intent.to.x, 3); // (to the thousandth of the table it is kept at)
               expect(place.y).toBeCloseTo(intent.to.y, 3);
-              expect(onTable(place, seatCount)).toBe(true);
-              for (const pile of before.slots) if (pile) expect(clash(pile.at, place, seatCount)).toBe(false);
+              expect(onTable(place, seatCount, before.roomy)).toBe(true);
+              for (const pile of before.slots) if (pile) expect(clash(pile.at, place, seatCount, before.roomy)).toBe(false);
             }
             if (calledBy(before) === null && inGrace(state).length > 0) reached('grace');
             if (calledBy(before) !== null) {

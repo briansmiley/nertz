@@ -84,6 +84,8 @@ export function Results({ room }: { room: RoomView }) {
             const p = of(s);
             /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
             const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : seatless(p);
+            /** Where their page is: as the room tells it while they are in it, and as their line kept it once they have left. */
+            const handle = p ? p.handle : s.handle;
             return {
               up,
               who: (
@@ -95,7 +97,7 @@ export function Results({ room }: { room: RoomView }) {
                     </span>
                   </Name>
                   {up === 'Away' && <AwayMark />}
-                  {p?.handle && <Follow handle={p.handle} name={p.name} small />}
+                  {handle && <Follow handle={handle} name={p?.name ?? s.name} small />}
                   {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
@@ -227,7 +229,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
           </button>
         </h2>
         {/* Who got Nertz is said in their own lines of the sheet, with the stamp in the Nertz column; only a round that ended some other way gets a sentence. */}
-        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'The table jammed: nobody could move. Scored as it stands.' : end?.by === 'vote' ? (end.voters > 1 ? 'Everyone agreed to end the round. Scored as it stands.' : 'Scored as it stands.') : 'Round over.'}</p>}
+        {!rows.some((s) => out.includes(s.seat)) && <p className="lead">{end?.by === 'jam' ? 'Stalemate.' : end?.by === 'vote' ? (end.voters > 1 ? 'Stalemate.' : 'Scored as it stands.') : 'Round over.'}</p>}
         <table className="scores">
           <thead>
             <tr>
