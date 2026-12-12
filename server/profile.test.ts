@@ -464,6 +464,7 @@ describe('profile', () => {
     for (const column of ['ping_discord', 'ping_email', 'beacon']) write(`alter table profile drop column ${column}`);
     write('drop index round_created');
     write('drop index round_offline');
+    write('alter table round drop column voters');
     write('alter table round drop column offline');
     write('drop table room');
     write('drop table follow');
@@ -488,6 +489,7 @@ describe('profile', () => {
     for (const column of ['ping_discord', 'ping_email', 'beacon']) write(`alter table profile drop column ${column}`);
     write('drop index round_created');
     write('drop index round_offline');
+    write('alter table round drop column voters');
     write('alter table round drop column offline');
     write('drop table room');
     write('drop table follow');

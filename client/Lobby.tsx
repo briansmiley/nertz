@@ -7,7 +7,7 @@ import { linkTo } from './address';
 import { backColour, backOf, BACKS, Face } from './cards/Face';
 import { BackPicker, YourBackPicker } from './BackPicker';
 import { lookOf, usePrefs } from './prefs';
-import { Follow } from './Profile';
+import { FollowOrGuest } from './Profile';
 import { useDismiss, useEscape } from './dismiss';
 import { Name } from './Host';
 import { botBack, pickSeat, sit, start, useReach } from './net';
@@ -185,7 +185,7 @@ function Sitters({ room }: { room: RoomView }) {
         )}
       </span>
       <span className="deeds">
-        {p.handle && <Follow handle={p.handle} name={p.name} small />}
+        <FollowOrGuest who={p} />
         {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
         {me?.isHost && p.id !== room.me && <Unseat who={p} />}
       </span>

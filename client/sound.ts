@@ -453,6 +453,16 @@ export function botSays(): void {
 // (Browsers load their voices late: asking once, early, means they are there by the time a bot goes out.)
 if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
 
+/**
+ * The table jammed: a dull, slowed knock, and under it two low notes a semitone apart, sagging together as they fade.
+ * Short, low and a little wrong, not harsh: the same for everyone, as the cards dim.
+ */
+export function jam(): void {
+  hit('tap-2', { gain: 0.4, rate: 0.6, dull: 500 });
+  glide(147, 123, { gain: 0.2, dur: 0.6, delay: 0.02, partials: DULL });
+  glide(156, 131, { gain: 0.12, dur: 0.55, delay: 0.02, partials: DULL });
+}
+
 /** Nertz is called: the one loud sound, the same for everyone, landing with the stamp. */
 export function nertz(): void {
   const at = 0.11; // the stamp takes about this long to come down
@@ -553,6 +563,8 @@ function play(cue: Cue): void {
       return home(cue.who);
     case 'lost':
       return lost();
+    case 'jam':
+      return jam();
     case 'nertz':
       if (cue.bot) botSays();
       return nertz();

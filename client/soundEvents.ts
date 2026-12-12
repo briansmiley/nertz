@@ -44,6 +44,8 @@ export type Cue =
    * we were sniped makes the same womp: client/sound.ts `beaten`.)
    */
   | { k: 'lost' }
+  /** The table jammed: the round ended with nobody able to get anywhere (as the cards dim, before the banner says so). */
+  | { k: 'jam' }
   /** Nertz is called. `bot`: by a bot (which may say so aloud: client/sound.ts `botSays`). */
   | { k: 'nertz'; bot?: boolean }
   /** The dealer said go: one tick per number of "1, 2, 3" still to come, each `at` that many seconds from now. */
@@ -93,6 +95,9 @@ function places(game: GameState): Map<string, Place> {
   game.tray.forEach((s, i) => s.forEach((c) => at.set(c.id, { pile: 'tray', seat: -1, i })));
   return at;
 }
+
+/** The round is over, and by a jam. */
+const jammed = (game: GameState): boolean => game.status.at === 'over' && game.status.end.by === 'jam';
 
 /** The cues for going from one rendered frame to the next, each at most once (cards to the middle: once per card). */
 export function soundCues(prev: Frame | null, next: Frame): Cue[] {
@@ -161,6 +166,7 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
 
   const caller = calledBy(b.game);
   if (calledBy(a.game) === null && caller !== null) add({ k: 'nertz', ...(b.players.find((p) => p.seat === caller)?.bot ? { bot: true } : {}) });
+  if (jammed(b.game) && !jammed(a.game)) add({ k: 'jam' });
   return [...cues.values()];
 }
 

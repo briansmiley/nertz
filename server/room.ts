@@ -9,7 +9,7 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, startSetUp, testing, type Aided } from './aids';
@@ -142,10 +142,47 @@ const gone = (p: Player): boolean => p.out === 'left' || p.out === 'kicked';
 const at = (p: Player): number => (taking(p) ? p.seat : -1);
 /** `p` as a line of the chat names them. */
 const named = (p: Player): Named => ({ who: p.id, name: p.name });
+/**
+ * A round as `you` are told it: its lines' handles as players' are (`Room.view`), only to someone signed in and never
+ * their own: by who they are, or by their page, for a line of theirs from before they left and came back.
+ */
+const told = (you: Player) => {
+  const tell = (handle: string, id: number): boolean => !!you.account && id !== you.id && handle !== you.account.handle;
+  return (r: RoundResult): RoundResult =>
+    r.scores.some((l) => l.handle && !tell(l.handle, l.id)) ? { ...r, scores: r.scores.map(({ handle, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
+};
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
-const BOT_NAMES = ['Bot Ada', 'Bot Bix', 'Bot Cleo', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Hal', 'Bot Ivy', 'Bot Jem'];
+/** What a new bot may be called: one of these not already at the table, drawn at random (`addBot`). Short (a name of at most six letters), to fit beside cards on a phone. */
+export const BOT_NAMES = [
+  '🤖 Abe', '🤖 Ada', '🤖 Amy', '🤖 Ari', '🤖 Archie', '🤖 Astrid',
+  '🤖 Bea', '🤖 Ben', '🤖 Bix', '🤖 Boo', '🤖 Bertie', '🤖 Bonnie',
+  '🤖 Cal', '🤖 Cass', '🤖 Cleo', '🤖 Cole', '🤖 Cosmo', '🤖 Clover',
+  '🤖 Dan', '🤖 Dex', '🤖 Dot', '🤖 Dru', '🤖 Dottie', '🤖 Dmitri',
+  '🤖 Eli', '🤖 Eva', '🤖 Eve', '🤖 Ezra', '🤖 Esther', '🤖 Elmo',
+  '🤖 Fay', '🤖 Fig', '🤖 Finn', '🤖 Flo', '🤖 Fergus', '🤖 Frida',
+  '🤖 Gem', '🤖 Gil', '🤖 Gus', '🤖 Gwen', '🤖 Gordo', '🤖 Greta',
+  '🤖 Hal', '🤖 Hank', '🤖 Hope', '🤖 Hugo', '🤖 Hattie', '🤖 Hector',
+  '🤖 Ian', '🤖 Ida', '🤖 Iggy', '🤖 Ivy', '🤖 Igor', '🤖 Inez',
+  '🤖 Jax', '🤖 Jem', '🤖 Joy', '🤖 Jude', '🤖 Jasper', '🤖 Junipe',
+  '🤖 Kai', '🤖 Kay', '🤖 Kira', '🤖 Kit', '🤖 Kermit', '🤖 Kiki',
+  '🤖 Lena', '🤖 Leo', '🤖 Liv', '🤖 Lou', '🤖 Lupin', '🤖 Luella',
+  '🤖 Mae', '🤖 Max', '🤖 Mina', '🤖 Moe', '🤖 Mabel', '🤖 Marvin',
+  '🤖 Nan', '🤖 Ned', '🤖 Nico', '🤖 Nova', '🤖 Nigel', '🤖 Nellie',
+  '🤖 Ola', '🤖 Opal', '🤖 Otto', '🤖 Oz', '🤖 Olive', '🤖 Oswald',
+  '🤖 Pax', '🤖 Peg', '🤖 Pip', '🤖 Pru', '🤖 Pepper', '🤖 Percy',
+  '🤖 Quill', '🤖 Quin', '🤖 Quip', '🤖 Quincy', '🤖 Queeni',
+  '🤖 Ray', '🤖 Rex', '🤖 Rosa', '🤖 Rue', '🤖 Rufus', '🤖 Ramona',
+  '🤖 Sid', '🤖 Sky', '🤖 Sol', '🤖 Sue', '🤖 Sprout', '🤖 Stella',
+  '🤖 Taz', '🤖 Tess', '🤖 Tia', '🤖 Tom', '🤖 Tilly', '🤖 Turnip',
+  '🤖 Ugo', '🤖 Uma', '🤖 Una', '🤖 Uri', '🤖 Ursula', '🤖 Ulric',
+  '🤖 Val', '🤖 Vera', '🤖 Vic', '🤖 Vin', '🤖 Vinnie', '🤖 Violet',
+  '🤖 Wes', '🤖 Win', '🤖 Wren', '🤖 Wyn', '🤖 Waldo', '🤖 Winnie',
+  '🤖 Xan', '🤖 Xeno', '🤖 Xia', '🤖 Xavier', '🤖 Xena',
+  '🤖 Yan', '🤖 Yara', '🤖 Yule', '🤖 Yuri', '🤖 Yvette', '🤖 Yogi',
+  '🤖 Zed', '🤖 Zeke', '🤖 Zia', '🤖 Zoe', '🤖 Zelda', '🤖 Ziggy',
+];
 
 /**
  * Which `Kept` this server writes. Whatever changes what is in one (a field of the room, of a player, of the engine's
@@ -239,6 +276,12 @@ export const BOT_REACT_MS = 300;
  * for: the hold's time on the wire, and the window's being behind the table. No card played before then beats it.
  */
 export const HOLD_LAG_MS = 1000;
+/**
+ * How long the round being played must go without a card taken up or put down (anyone's, a bot's too) before the room
+ * asks whether the table is jammed (`resolveJam`), which ends it with nobody having said they are stuck (`quiet`). The
+ * question is cheap; the wait is so that a dead table does not snap shut the instant its last card lands.
+ */
+export const QUIET_MS = 2000;
 
 export class Room {
   phase: Phase = 'lobby';
@@ -304,6 +347,8 @@ export class Room {
   private roundTimer: { handle: ReturnType<typeof setTimeout>; endsAt: number; fn: () => void } | null = null;
   /** Within the grace after a call, the end of its wait to be heard (`hearMs`): set with the round timer, and called off with it. */
   private hearTimer: ReturnType<typeof setTimeout> | null = null;
+  /** While the round is played and not paused, the end of its quiet since the last move taken (`QUIET_MS`, `quiet`): called off with the round timer, and by a pause. */
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
   /** The last round whose start the chat was told of. */
   private startTold = 0;
   /** A fact of the table: back from a restart (`restored`), with everyone away, and play not opened since (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
@@ -445,6 +490,7 @@ export class Room {
           if (who.standing) return;
           who.standing = true;
           this.settle(); // (without their say, everyone else may now all be stuck, or all have voted)
+          this.quiet(false); // (and without their hand, the table may be jammed)
           return this.changed();
         }
         if (msg.on) {
@@ -606,7 +652,7 @@ export class Room {
     this.close();
     this.conns.clear();
     this.players = [];
-    return kept;
+    return { ...kept, rounds: kept.rounds.map(told(player)) }; // (its lines' handles as they would be told to them here)
   }
 
   /**
@@ -846,7 +892,28 @@ export class Room {
   private stopRoundTimer(): void {
     if (this.roundTimer) clearTimeout(this.roundTimer.handle);
     if (this.hearTimer) clearTimeout(this.hearTimer);
-    this.roundTimer = this.hearTimer = null;
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.roundTimer = this.hearTimer = this.quietTimer = null;
+  }
+
+  /**
+   * A card was taken up, put down or put back, or play went on after a pause: the table's quiet starts again, and once
+   * it has lasted `QUIET_MS` the room asks whether it is jammed (`settle`, `quiet`). Only while the round is played and
+   * not paused. Not `again`: a draw, a vote, or a hand no longer played (its player up from it) starts it if it is not
+   * running, and leaves it be if it is (a draw changes nothing of whether the table is jammed, and bots draw on and on
+   * at a dead one).
+   */
+  private quiet(again = true): void {
+    if (!again && this.quietTimer) return;
+    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.quietTimer = null;
+    if (this.phase !== 'playing' || !this.state || !isLive(this.state) || this.pausedBy) return;
+    this.quietTimer = this.later(QUIET_MS, () => {
+      this.quietTimer = null;
+      if (this.phase !== 'playing' || !this.state || this.pausedBy) return;
+      this.settle(true);
+      this.changed();
+    });
   }
 
   /**
@@ -884,6 +951,7 @@ export class Room {
       if (yetToHear(next).length > 0) this.hearTimer = this.later(this.hearMs, () => this.hearingOver());
     }
     this.settle();
+    if (result.ok) this.quiet(intent.k !== 'draw' && intent.k !== 'stuck' && intent.k !== 'end' && intent.k !== 'heard');
     this.changed();
     return result.ok;
   }
@@ -905,9 +973,11 @@ export class Room {
 
   /**
    * After anything that can end the round or complete an "everyone is stuck"
-   * vote. Once it is over, however it ended, it is scored.
+   * vote. Once it is over, however it ended, it is scored. `quiet`: the table has
+   * been quiet a while (`QUIET_MS`), and is asked whether it is jammed whoever
+   * has said they are stuck.
    */
-  private settle(): void {
+  private settle(quiet = false): void {
     if (this.phase !== 'playing' || !this.state) return;
     // Who has a say in its votes: whoever plays it and is here (not anyone away, standing, or up from their cards). A
     // bot goes along with ending it. And the table is jammed when no hand that is played (here or away) can get
@@ -920,7 +990,11 @@ export class Room {
     const here = played.filter((p) => p.conn);
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
-    const state = landed(this.state, this.playedMs());
+    const landing = landed(this.state, this.playedMs());
+    // Asked unbidden, it leaves be a table where a hand played has its nertz pile empty: that player has Nertz to call,
+    // and a jam must not cut the call off. (Said stuck, they have had their say.)
+    const calling = emptied(landing);
+    const state = quiet && !played.some((p) => calling.includes(p.seat)) ? resolveJam(landing, played.map((p) => p.seat)) : landing;
     this.state = resolveEndVote(resolveStuck(state, here.map((p) => p.seat), played.map((p) => p.seat)), here.filter((p) => !p.bot).map((p) => p.seat));
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)
@@ -939,7 +1013,7 @@ export class Room {
       p.score += s.delta;
       p.rounds = (p.rounds ?? 0) + 1;
       p.calls = (p.calls ?? 0) + called;
-      return { ...s, id: p.id, name: p.name, total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
+      return { ...s, id: p.id, name: p.name, ...(p.account && !p.account.private ? { handle: p.account.handle } : {}), total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
     });
     const inScore = new Set(scored.map(({ s }) => s.seat));
     const sniped = this.snipes.filter((s) => inScore.has(s.by) && inScore.has(s.of)); // (a snipe is between two hands scored)
@@ -977,6 +1051,7 @@ export class Room {
       if (!this.pausedBy) return;
       this.pausedBy = null;
       this.playingSince = Date.now();
+      this.quiet();
       for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p);
     }
     this.changed();
@@ -1004,6 +1079,7 @@ export class Room {
   private stopPlay(by: Paused): void {
     this.pausedBy = by;
     this.stopClock();
+    this.quiet(); // (paused: called off)
     for (const p of this.players) this.letGo(p);
     this.stopBots();
   }
@@ -1255,7 +1331,10 @@ export class Room {
     if (!this.holds(p)) delete p.ready; // (ready for the hand they had, not whichever they sit down to)
     this.sendOff();
     this.fill(); // (whoever waits for a seat has the one this frees, once no round is being played)
-    if (cards) this.settle();
+    if (cards) {
+      this.settle();
+      this.quiet(false);
+    }
     this.changed();
   }
 
@@ -1344,7 +1423,15 @@ export class Room {
     const seat = this.seatFor();
     if (seat === null) return;
     const free = (n: string): boolean => !this.players.some((p) => p.name === n);
-    const name = as && free(as) ? as : (BOT_NAMES.find(free) ?? 'Bot');
+    // A letter no other bot at the table has, drawn at random, then a name of it nobody has (any free name once the letters run out).
+    const letter = (n: string): string => n.replace(/^🤖 /u, '')[0] ?? '';
+    const had = new Set(this.players.filter((p) => p.bot).map((p) => letter(p.name)));
+    const left = BOT_NAMES.filter(free);
+    const fresh = left.filter((n) => !had.has(letter(n)));
+    const letters = [...new Set((fresh.length > 0 ? fresh : left).map(letter))];
+    const pick = letters[Math.floor(this.rng() * letters.length)];
+    const ofIt = left.filter((n) => letter(n) === pick);
+    const name = as && free(as) ? as : (ofIt[Math.floor(this.rng() * ofIt.length)] ?? '🤖');
     // The token contains a character no client token may: nobody can join into a bot's seat. A bot has a deck like anyone: the plain one.
     const id = this.ids++;
     const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, told: 0, bot: { level, memory: freshMemory(), timer: null, pending: null } };
@@ -1549,6 +1636,7 @@ export class Room {
         bot.bot.pending = null;
         this.intent(bot, bot.ack + 1, { k: 'nertz' });
       },
+      settle: () => this.settle(),
     };
   }
 
@@ -1596,6 +1684,7 @@ export class Room {
         name: p.name,
         ...(p.account?.picture ? { picture: p.account.picture } : {}),
         ...(you.account && p.account && !p.account.private && p !== you ? { handle: p.account.handle } : {}),
+        ...(!p.account && !p.bot && p !== you ? { guest: true as const } : {}),
         connected: p.conn !== null,
         ...(p.out ? { up: p.out } : p.standing ? { up: 'now' as const } : {}),
         score: p.score,
@@ -1614,7 +1703,7 @@ export class Room {
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
-      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))), // (what this connection has not had, and always the latest)
+      rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
     };
   }

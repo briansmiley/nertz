@@ -82,9 +82,46 @@ const set = (next: Partial<VoiceState>): void => state.set({ ...state.get(), ...
 const status = (): VoiceState['status'] => state.get().status;
 const myId = (): number | undefined => current().room?.me;
 
+/**
+ * What survives a reload, as the seat does (client/net.ts, `keep`): while this window is in voice, sessionStorage says
+ * at which table and whether muted, and a page loaded again there joins by itself (`rejoin`). A deploy is such a
+ * reload: every page at a table loads the new build (client/net.ts, `renew`). Written wherever either changes.
+ */
+const VOICE_KEY = 'nertz.voice';
+function keep(): void {
+  const room = current().room?.code;
+  try {
+    if (status() === 'on' && room) sessionStorage.setItem(VOICE_KEY, JSON.stringify({ room, muted: state.get().muted }));
+    else sessionStorage.removeItem(VOICE_KEY);
+  } catch {
+    // storage unavailable: after a reload, Join is pressed again
+  }
+}
+/**
+ * What the page before this one left, read once. It stays kept until this page is in voice or out of it (`keep`): a page
+ * loaded again before the microphone is given (a stale copy from the service worker, renewed at once) leaves it for the next.
+ */
+let before = ((): { room?: unknown; muted?: unknown } | null => {
+  try {
+    return JSON.parse(sessionStorage.getItem(VOICE_KEY) ?? 'null') as { room?: unknown; muted?: unknown } | null;
+  } catch {
+    return null; // storage unavailable (or not ours)
+  }
+})();
+
+/** This window is at the table `room`: if it was in voice there before the page was loaded again, it joins again, muted if it was. */
+export function rejoin(room: string): void {
+  const was = before;
+  before = null;
+  if (!was) return;
+  if (was.room !== room) return keep();
+  set({ muted: was.muted === true });
+  void joinVoice();
+}
+
 // ---------------------------------------------------------------- the microphone
 
-/** Asks for the microphone (only now) and joins the table's voice chat. Call from a click. */
+/** Asks for the microphone (only now) and joins the table's voice chat. Call from a click (or after a reload: `rejoin`). */
 export async function joinVoice(): Promise<void> {
   if (state.get().status !== 'off') return;
   set({ status: 'asking', error: null });
@@ -102,7 +139,10 @@ export async function joinVoice(): Promise<void> {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
     void made?.close();
-    if (ask === asks && status() === 'asking') set({ status: 'off', error: 'No microphone: check the browser permission.' });
+    if (ask === asks && status() === 'asking') {
+      set({ status: 'off', error: 'No microphone: check the browser permission.' });
+      keep();
+    }
     return;
   }
   // (A context that is not running would send silence: then the microphone goes out as it is.)
@@ -123,6 +163,7 @@ export async function joinVoice(): Promise<void> {
   if (id !== undefined) meter(id, sent()!);
   meterTimer = setInterval(measure, METER_MS);
   set({ status: 'on' });
+  keep();
   post({ t: 'voice', on: true, muted: state.get().muted });
 }
 
@@ -139,12 +180,14 @@ export function leaveVoice(tell = true): void {
   void ctx?.close();
   ctx = null;
   set({ status: 'off', speaking: [] });
+  keep();
   if (tell) post({ t: 'voice', on: false, muted: state.get().muted });
 }
 
 export function setMuted(muted: boolean): void {
   for (const t of mic?.getAudioTracks() ?? []) t.enabled = !muted;
   set({ muted });
+  keep();
   if (state.get().status === 'on') post({ t: 'voice', on: true, muted });
 }
 

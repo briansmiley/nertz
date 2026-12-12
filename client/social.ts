@@ -7,7 +7,7 @@ import { hasSeat } from '../shared/protocol';
 import { current, onSocial, post, subscribe as onNet } from './net';
 import { chatLine, voiceCame } from './sound';
 import { store } from './store';
-import { hangUp, leaveVoice, onSignal, setIce, sync } from './voice';
+import { hangUp, leaveVoice, onSignal, rejoin, setIce, sync } from './voice';
 
 /** What is open under the chat bar: the line to type in, the voice slip, the slip of those watching, or nothing. */
 export type Open = 'chat' | 'voice' | 'watchers' | null;
@@ -76,6 +76,7 @@ onNet(() => {
       hangUp(); // the others are told we went; `sync` rejoins once the new socket is seated
       set({ inVoice: [] });
     }
+    if (net.status === 'online') rejoin(net.room.code); // (the page loaded again, as for a new build: back in voice if it was)
     // (The last of those watching sat down: their slip has nothing to show, and must not keep the chat's lines hidden.)
     if (state.get().open === 'watchers' && net.room.players.every(hasSeat)) set({ open: null });
   }
