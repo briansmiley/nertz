@@ -616,3 +616,8 @@
   font-style: italic;
   opacity: 0.85;
 }
+
+/* The door by a name in the people list: the row's own gap is the space between them. */
+.voice-slip li .gone {
+  margin-left: 0;
+}
