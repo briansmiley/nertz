@@ -18,6 +18,8 @@ import { useAboveKeyboard } from './viewport';
 const SENDING_MS = 600;
 /** How long "Sent" stays, folded down and green, before it goes. */
 const SENT_MS = 1200;
+/** How deep Send's edge is (its shadow, controls.css `.go`): the slip, folded onto Send, ends with it. */
+const EDGE = 4;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,17 +41,23 @@ async function foldAway(f: HTMLFormElement): Promise<void> {
 
   // Says "Sent" where it stands for a moment first.
   await wait(still ? 0 : 500);
-  // Zips up: the paper closes down onto Send, all else fading out of it.
+  // Zips up: the paper closes down onto Send, all else fading out of it. Send keeps to the paper's foot throughout: what
+  // lies under it (the screenshots) is lifted out of the rows where it stands, the paper's padding taking its place, and
+  // the screenshot's box at its side draws in to nothing.
+  const foot = h - go.offsetTop - go.offsetHeight;
+  const below = rest.filter((c) => c.offsetTop >= go.offsetTop + go.offsetHeight).map((c) => [c, c.offsetTop, c.offsetLeft, c.offsetWidth] as const);
+  for (const [c, top, left, width] of below) Object.assign(c.style, { position: 'absolute', top: `${top}px`, left: `${left}px`, width: `${width}px`, margin: '0' });
   for (const c of rest) void run(c, [{ opacity: 1 }, { opacity: 0 }], 200);
   void run(f, [{ opacity: 1 }, { opacity: 0 }], 200, { pseudoElement: '::before' });
-  // (Each side's padding by name: iOS gives no value for the shorthand.)
+  const beside = f.querySelector(':scope > .attach');
+  if (beside) void run(beside, [{ width: '0px', marginLeft: '0px', borderWidth: '0px' }], 420);
+  // (Each side's padding by name: iOS gives no value for the shorthand.) The paper ends as Send and its edge, no more.
   const p = getComputedStyle(f);
-  const [pt, pr, pb, pl] = [p.paddingTop, p.paddingRight, p.paddingBottom, p.paddingLeft];
-  const none = { paddingTop: '0px', paddingRight: '0px', paddingBottom: '0px', paddingLeft: '0px' };
-  await run(f, [{ height: `${h}px`, paddingTop: pt, paddingRight: pr, paddingBottom: pb, paddingLeft: pl, borderRadius: '3px' }, { height: `${gh}px`, ...none, borderRadius: '8px' }], 420);
-  // Draws in to Send's own width. (What the zip hid is gone now, and Send's shadow may show below it.)
+  const [pt, pr, pl] = [p.paddingTop, p.paddingRight, p.paddingLeft];
+  const onto = { paddingTop: '0px', paddingRight: '0px', paddingBottom: `${EDGE}px`, paddingLeft: '0px' };
+  await run(f, [{ height: `${h}px`, paddingTop: pt, paddingRight: pr, paddingBottom: `${foot}px`, paddingLeft: pl, borderRadius: '3px' }, { height: `${gh + EDGE}px`, ...onto, borderRadius: '8px' }], 420);
+  // Draws in to Send's own width. (What the zip hid is gone now.)
   for (const c of rest) c.style.display = 'none';
-  f.style.overflow = 'visible';
   await wait(still ? 0 : 80);
   await run(f, [{ width: `${w}px` }, { width: `${gw}px` }], 360);
   await wait(still ? 0 : 80);
