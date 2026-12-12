@@ -156,32 +156,32 @@ const told = (you: Player) => {
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
 /** What a new bot may be called: one of these not already at the table, drawn at random (`addBot`). Short (a name of at most six letters), to fit beside cards on a phone. */
 export const BOT_NAMES = [
-  'Bot Abe', 'Bot Ada', 'Bot Amy', 'Bot Ari', 'Bot Archie', 'Bot Astrid',
-  'Bot Bea', 'Bot Ben', 'Bot Bix', 'Bot Boo', 'Bot Bertie', 'Bot Bonnie',
-  'Bot Cal', 'Bot Cass', 'Bot Cleo', 'Bot Cole', 'Bot Cosmo', 'Bot Clover',
-  'Bot Dan', 'Bot Dex', 'Bot Dot', 'Bot Dru', 'Bot Dottie', 'Bot Dmitri',
-  'Bot Eli', 'Bot Eva', 'Bot Eve', 'Bot Ezra', 'Bot Esther', 'Bot Elmo',
-  'Bot Fay', 'Bot Fig', 'Bot Finn', 'Bot Flo', 'Bot Fergus', 'Bot Frida',
-  'Bot Gem', 'Bot Gil', 'Bot Gus', 'Bot Gwen', 'Bot Gordo', 'Bot Greta',
-  'Bot Hal', 'Bot Hank', 'Bot Hope', 'Bot Hugo', 'Bot Hattie', 'Bot Hector',
-  'Bot Ian', 'Bot Ida', 'Bot Iggy', 'Bot Ivy', 'Bot Igor', 'Bot Inez',
-  'Bot Jax', 'Bot Jem', 'Bot Joy', 'Bot Jude', 'Bot Jasper', 'Bot Junipe',
-  'Bot Kai', 'Bot Kay', 'Bot Kira', 'Bot Kit', 'Bot Kermit', 'Bot Kiki',
-  'Bot Lena', 'Bot Leo', 'Bot Liv', 'Bot Lou', 'Bot Lupin', 'Bot Luella',
-  'Bot Mae', 'Bot Max', 'Bot Mina', 'Bot Moe', 'Bot Mabel', 'Bot Marvin',
-  'Bot Nan', 'Bot Ned', 'Bot Nico', 'Bot Nova', 'Bot Nigel', 'Bot Nellie',
-  'Bot Ola', 'Bot Opal', 'Bot Otto', 'Bot Oz', 'Bot Olive', 'Bot Oswald',
-  'Bot Pax', 'Bot Peg', 'Bot Pip', 'Bot Pru', 'Bot Pepper', 'Bot Percy',
-  'Bot Quill', 'Bot Quin', 'Bot Quip', 'Bot Quincy', 'Bot Queeni',
-  'Bot Ray', 'Bot Rex', 'Bot Rosa', 'Bot Rue', 'Bot Rufus', 'Bot Ramona',
-  'Bot Sid', 'Bot Sky', 'Bot Sol', 'Bot Sue', 'Bot Sprout', 'Bot Stella',
-  'Bot Taz', 'Bot Tess', 'Bot Tia', 'Bot Tom', 'Bot Tilly', 'Bot Turnip',
-  'Bot Ugo', 'Bot Uma', 'Bot Una', 'Bot Uri', 'Bot Ursula', 'Bot Ulric',
-  'Bot Val', 'Bot Vera', 'Bot Vic', 'Bot Vin', 'Bot Vinnie', 'Bot Violet',
-  'Bot Wes', 'Bot Win', 'Bot Wren', 'Bot Wyn', 'Bot Waldo', 'Bot Winnie',
-  'Bot Xan', 'Bot Xeno', 'Bot Xia', 'Bot Xavier', 'Bot Xena',
-  'Bot Yan', 'Bot Yara', 'Bot Yule', 'Bot Yuri', 'Bot Yvette', 'Bot Yogi',
-  'Bot Zed', 'Bot Zeke', 'Bot Zia', 'Bot Zoe', 'Bot Zelda', 'Bot Ziggy',
+  '🤖 Abe', '🤖 Ada', '🤖 Amy', '🤖 Ari', '🤖 Archie', '🤖 Astrid',
+  '🤖 Bea', '🤖 Ben', '🤖 Bix', '🤖 Boo', '🤖 Bertie', '🤖 Bonnie',
+  '🤖 Cal', '🤖 Cass', '🤖 Cleo', '🤖 Cole', '🤖 Cosmo', '🤖 Clover',
+  '🤖 Dan', '🤖 Dex', '🤖 Dot', '🤖 Dru', '🤖 Dottie', '🤖 Dmitri',
+  '🤖 Eli', '🤖 Eva', '🤖 Eve', '🤖 Ezra', '🤖 Esther', '🤖 Elmo',
+  '🤖 Fay', '🤖 Fig', '🤖 Finn', '🤖 Flo', '🤖 Fergus', '🤖 Frida',
+  '🤖 Gem', '🤖 Gil', '🤖 Gus', '🤖 Gwen', '🤖 Gordo', '🤖 Greta',
+  '🤖 Hal', '🤖 Hank', '🤖 Hope', '🤖 Hugo', '🤖 Hattie', '🤖 Hector',
+  '🤖 Ian', '🤖 Ida', '🤖 Iggy', '🤖 Ivy', '🤖 Igor', '🤖 Inez',
+  '🤖 Jax', '🤖 Jem', '🤖 Joy', '🤖 Jude', '🤖 Jasper', '🤖 Junipe',
+  '🤖 Kai', '🤖 Kay', '🤖 Kira', '🤖 Kit', '🤖 Kermit', '🤖 Kiki',
+  '🤖 Lena', '🤖 Leo', '🤖 Liv', '🤖 Lou', '🤖 Lupin', '🤖 Luella',
+  '🤖 Mae', '🤖 Max', '🤖 Mina', '🤖 Moe', '🤖 Mabel', '🤖 Marvin',
+  '🤖 Nan', '🤖 Ned', '🤖 Nico', '🤖 Nova', '🤖 Nigel', '🤖 Nellie',
+  '🤖 Ola', '🤖 Opal', '🤖 Otto', '🤖 Oz', '🤖 Olive', '🤖 Oswald',
+  '🤖 Pax', '🤖 Peg', '🤖 Pip', '🤖 Pru', '🤖 Pepper', '🤖 Percy',
+  '🤖 Quill', '🤖 Quin', '🤖 Quip', '🤖 Quincy', '🤖 Queeni',
+  '🤖 Ray', '🤖 Rex', '🤖 Rosa', '🤖 Rue', '🤖 Rufus', '🤖 Ramona',
+  '🤖 Sid', '🤖 Sky', '🤖 Sol', '🤖 Sue', '🤖 Sprout', '🤖 Stella',
+  '🤖 Taz', '🤖 Tess', '🤖 Tia', '🤖 Tom', '🤖 Tilly', '🤖 Turnip',
+  '🤖 Ugo', '🤖 Uma', '🤖 Una', '🤖 Uri', '🤖 Ursula', '🤖 Ulric',
+  '🤖 Val', '🤖 Vera', '🤖 Vic', '🤖 Vin', '🤖 Vinnie', '🤖 Violet',
+  '🤖 Wes', '🤖 Win', '🤖 Wren', '🤖 Wyn', '🤖 Waldo', '🤖 Winnie',
+  '🤖 Xan', '🤖 Xeno', '🤖 Xia', '🤖 Xavier', '🤖 Xena',
+  '🤖 Yan', '🤖 Yara', '🤖 Yule', '🤖 Yuri', '🤖 Yvette', '🤖 Yogi',
+  '🤖 Zed', '🤖 Zeke', '🤖 Zia', '🤖 Zoe', '🤖 Zelda', '🤖 Ziggy',
 ];
 
 /**
@@ -1367,14 +1367,14 @@ export class Room {
     if (seat === null) return;
     const free = (n: string): boolean => !this.players.some((p) => p.name === n);
     // A letter no other bot at the table has, drawn at random, then a name of it nobody has (any free name once the letters run out).
-    const letter = (n: string): string => n.replace(/^Bot /, '')[0] ?? '';
+    const letter = (n: string): string => n.replace(/^🤖 /u, '')[0] ?? '';
     const had = new Set(this.players.filter((p) => p.bot).map((p) => letter(p.name)));
     const left = BOT_NAMES.filter(free);
     const fresh = left.filter((n) => !had.has(letter(n)));
     const letters = [...new Set((fresh.length > 0 ? fresh : left).map(letter))];
     const pick = letters[Math.floor(this.rng() * letters.length)];
     const ofIt = left.filter((n) => letter(n) === pick);
-    const name = as && free(as) ? as : (ofIt[Math.floor(this.rng() * ofIt.length)] ?? 'Bot');
+    const name = as && free(as) ? as : (ofIt[Math.floor(this.rng() * ofIt.length)] ?? '🤖');
     // The token contains a character no client token may: nobody can join into a bot's seat. A bot has a deck like anyone: the plain one.
     const id = this.ids++;
     const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, told: 0, bot: { level, memory: freshMemory(), timer: null, pending: null } };

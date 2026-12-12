@@ -333,7 +333,7 @@ describe('Room with bots', () => {
       const bots = names(room, host).slice(1);
       expect(bots).toHaveLength(9);
       expect(new Set(bots).size).toBe(9);
-      expect(new Set(bots.map((n) => n.replace(/^Bot /, '')[0])).size).toBe(9); // each its own letter
+      expect(new Set(bots.map((n) => n.replace(/^🤖 /u, '')[0])).size).toBe(9); // each its own letter
       for (const name of bots) expect(BOT_NAMES).toContain(name);
       expect(bots).not.toEqual(BOT_NAMES.slice(0, 9));
       firsts.add(bots[0]!);
@@ -371,7 +371,7 @@ describe('Room with bots', () => {
     expect(vi.getTimerCount()).toBe(1);
     room.handle(host, { t: 'addBot', level: 'medium' });
     room.handle(host, { t: 'removeBot', seat: 1 });
-    expect(names(room, host)).toEqual(['Ann', expect.stringMatching(/^Bot /)]);
+    expect(names(room, host)).toEqual(['Ann', expect.stringMatching(/^🤖 /u)]);
     room.close();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -422,7 +422,7 @@ describe('Room with bots', () => {
       expect(vi.getTimerCount()).toBe(0); // round over: no bot timer left, and no grace timer (nobody held a card)
       const round = room.lastRound!;
       expect(inGrace(room.game!)).toEqual([]);
-      expect(round.scores.map((s) => s.name)).toEqual(['Ann', expect.stringMatching(/^Bot /), expect.stringMatching(/^Bot /)]);
+      expect(round.scores.map((s) => s.name)).toEqual(['Ann', expect.stringMatching(/^🤖 /u), expect.stringMatching(/^🤖 /u)]);
       expect(round.end.by).toBe('nertz');
       const caller = round.scores.find((s) => s.seat === calledBy(room.game!))!;
       expect(caller).toMatchObject({ nertzLeft: 0, delta: caller.played, total: caller.played });
@@ -568,7 +568,7 @@ describe('bots on the real server', () => {
     const code = a.last.room.code;
     a.send({ t: 'addBot', level: 'fast' });
     a.send({ t: 'addBot', level: 'warp' }); // malformed: answered with an error, seats nothing
-    await vi.waitFor(() => expect(a.last.room.players.map((p) => p.name)).toEqual(['Ann', expect.stringMatching(/^Bot /)]));
+    await vi.waitFor(() => expect(a.last.room.players.map((p) => p.name)).toEqual(['Ann', expect.stringMatching(/^🤖 /u)]));
     a.send({ t: 'leave' });
     await vi.waitFor(() => expect(server.rooms.has(code)).toBe(false));
     a.ws.close();
@@ -578,7 +578,7 @@ describe('bots on the real server', () => {
     b.send({ t: 'addBot', level: 'fast' });
     b.send({ t: 'start' });
     await vi.waitFor(() => expect(b.last.room.phase).toBe('playing'));
-    expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: expect.stringMatching(/^Bot /), bot: 'fast', connected: true }]);
+    expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: expect.stringMatching(/^🤖 /u), bot: 'fast', connected: true }]);
     // The bot waits for Bob like anyone: cards dealt, nothing happens until he presses Start and the count is done.
     const dealt = JSON.stringify(room.game!.players[1]);
     await vi.waitFor(() => expect(b.last.room.game!.status.at).toBe('ready'), { timeout: 5000 });
