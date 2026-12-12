@@ -1197,6 +1197,16 @@ describe('Room', () => {
       expect(room.game!.players.some((p) => p.stuck)).toBe(false);
     });
 
+    it('a table jammed but for a hand whose nertz pile is empty plays on: that player has Nertz to call', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(2, { deal: dealing([dead, { ...dead, stock: 'SQ SK', nertz: [] }]) });
+      const [a] = conns as [FakeConn];
+      startRound(room, a);
+      sendIntent(room, a, 0, { k: 'draw' });
+      vi.advanceTimersByTime(QUIET_MS * 3);
+      expect([room.phase, room.game!.status.at]).toEqual(['playing', 'play']);
+    });
+
     it('a table that is only stuck (a hand has a way on, three moves off) plays on, for the stuck vote to turn the stocks over', () => {
       vi.useFakeTimers();
       // C9 on D10, D8 on C9, and nothing else ever; but for the third hand the 7 of spades then comes off the nertz pile.

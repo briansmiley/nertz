@@ -9,7 +9,7 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, startSetUp, testing, type Aided } from './aids';
@@ -948,7 +948,10 @@ export class Room {
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
     const landing = landed(this.state, this.playedMs());
-    const state = quiet ? resolveJam(landing, played.map((p) => p.seat)) : landing;
+    // Asked unbidden, it leaves be a table where a hand played has its nertz pile empty: that player has Nertz to call,
+    // and a jam must not cut the call off. (Said stuck, they have had their say.)
+    const calling = emptied(landing);
+    const state = quiet && !played.some((p) => calling.includes(p.seat)) ? resolveJam(landing, played.map((p) => p.seat)) : landing;
     this.state = resolveEndVote(resolveStuck(state, here.map((p) => p.seat), played.map((p) => p.seat)), here.filter((p) => !p.bot).map((p) => p.seat));
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)

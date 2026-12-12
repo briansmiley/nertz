@@ -614,10 +614,8 @@ export const reshuffledSince = (was: GameState, now: GameState): boolean => now.
 
 /**
  * Could `seat`, whatever they do with their own cards, ever get anywhere: put a card in the middle, or take one off
- * their nertz pile? The only two things that count: both score, and nothing else does. A hand whose nertz pile is
- * empty always can: it goes out by calling Nertz, which nothing else does for it, so it is never taken for dead (a jam
- * must not cut the call off). (Judged on the full state: the server's question, not a client's. A face-down card
- * counts for what it is.)
+ * their nertz pile? The only two things that count: both score, and nothing else does. (Judged on the full state:
+ * the server's question, not a client's. A face-down card counts for what it is.)
  *
  * Before the first of those, all a hand can do is put stock cards on its work piles and move runs between them, and
  * nobody else's cards come into it. So it is asked of that alone, and generously: every card that could ever come to
@@ -635,7 +633,6 @@ export const reshuffledSince = (was: GameState, now: GameState): boolean => now.
 export function canProgress(state: GameState, seat: number): boolean {
   const p = state.players.find((q) => q.seat === seat);
   if (!p) return false;
-  if (p.nertz.length === 0) return true;
   const known = (c: AnyCard | undefined): c is Card => c !== undefined && !isHidden(c);
   const toMiddle = (c: Card): boolean => c.rank === 1 || state.slots.some((pile) => pile !== null && slotAccepts(pile, c));
   const nertzTop = top(p.nertz);

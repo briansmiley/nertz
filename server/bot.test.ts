@@ -430,7 +430,7 @@ describe('Room with bots', () => {
       opening(room, host);
       room.handle(host, { t: 'sit', on: false });
       expect(room.connected).toBe(1); // four bots playing do not make the room look any more alive
-      expect(vi.getTimerCount()).toBe(4);
+      expect(vi.getTimerCount()).toBe(5); // each bot's, and the table's quiet (a hand no longer played: room.ts `quiet`)
       const took = playOut(room, 60 * 60_000);
       if (took === null) return room.close(); // jammed
       reached('played out');
