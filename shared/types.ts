@@ -257,6 +257,11 @@ export interface PlayerView {
    * they are signed in as (server/room.ts). Never one's own: that is in one's `Account`.
    */
   handle?: string;
+  /**
+   * Set for a person who is not signed in. (Someone signed in whose page is theirs alone has no `handle` either, but is no
+   * guest.) Never one's own: playing offline, signed in, one is nobody's at one's own table (client/local.ts).
+   */
+  guest?: true;
   connected: boolean;
   /** Up from their cards in the round being played (`Up`). Their cards lie there meanwhile, and they have no say in its votes. */
   up?: Up;

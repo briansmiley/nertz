@@ -662,6 +662,9 @@ describe('over the wire', () => {
     // Who they are signed in as goes to nobody.
     const ids = rows(join(dir, 'nertz.db'), 'user').map((u) => u.id as string);
     for (const c of [a, b, g]) expect(ids.filter((id) => c.raw.some((m) => m.includes(id)))).toEqual([]);
+    // Whoever is not signed in is a guest, to everyone else; nobody signed in is.
+    for (const c of [a, b]) expect(c.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', true]]);
+    expect(g.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', undefined]]);
 
     const line = (c: Client) => room.lastRound!.scores.find((s) => s.id === c.last.room.me)!.delta;
     const page = (await (await ada.ask(`/stats/${bobs}`)).json()) as Page;
@@ -709,6 +712,7 @@ describe('over the wire', () => {
     expect((await bob.ask('/profile', { private: true }, { method: 'PUT' })).status).toBe(200);
     await vi.waitFor(() => expect(handles(a)).toEqual([['Ada', undefined], ['Bob', undefined]]));
     expect(handles(b)).toEqual([['Ada', adas], ['Bob', undefined]]); // (theirs is still where it was to them)
+    expect(a.last.room.players.find((p) => p.name === 'Bob')!.guest).toBeUndefined(); // (no page to be told of, but no guest)
     // Nor when they join again on the same socket, or sit down at a table anew.
     b.send({ t: 'join', room: a.last.room.code, name: 'Bob', token: b.token });
     const b2 = await Client.open(server.port, null, 'Bob', undefined, true, bob.cookie);

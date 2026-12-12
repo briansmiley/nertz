@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { AMONG, type Account, type Among, type Stats, type Versus } from '../shared/types';
+import { AMONG, type Account, type Among, type PlayerView, type Stats, type Versus } from '../shared/types';
 import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, useFollowing, usePage, useStats, type Crop } from './account';
 import { showPage } from './address';
 import { Dropdown } from './Dropdown';
@@ -252,6 +252,23 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
         <path d={on ? 'M15.5 11.5l2 2 4-4.5' : 'M19 8v7M15.5 11.5h7'} />
       </svg>
     </button>
+  );
+}
+
+/**
+ * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
+ * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone.
+ */
+export function FollowOrGuest({ who }: { who: PlayerView }) {
+  const following = useFollowing();
+  if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
+  if (!following || !who.guest) return null;
+  return (
+    <span className="follow small guest" role="img" aria-label="Guest" data-tip="Guest">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M17.6 7A7.5 7.5 0 1 0 19.5 12.5H13.5" />
+      </svg>
+    </span>
   );
 }
 

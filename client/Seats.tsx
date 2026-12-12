@@ -10,7 +10,7 @@ import { AskKick, AskStandUp } from './Host';
 import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
 import { addBot, nameBot, passHost, removeBot, sit, useReach } from './net';
-import { Follow } from './Profile';
+import { FollowOrGuest } from './Profile';
 
 /**
  * A name at the table, as a link to their page where you are told it (someone else's, they and you signed in: `PlayerView.handle`).
@@ -178,7 +178,7 @@ export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean })
           <span key={p.id} className={p.id === room.me ? 'you' : ''}>
             <Named who={p}>{p.name}</Named>
             {!p.connected && <AwayMark />}
-            {p.handle && <Follow handle={p.handle} name={p.name} small />}
+            <FollowOrGuest who={p} />
             {!p.queued && (p.id === room.me || host) && (
               <button type="button" className="sit seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
                 <Sit />
