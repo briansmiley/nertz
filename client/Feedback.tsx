@@ -51,11 +51,14 @@ async function foldAway(f: HTMLFormElement): Promise<void> {
   void run(f, [{ opacity: 1 }, { opacity: 0 }], 200, { pseudoElement: '::before' });
   const beside = f.querySelector(':scope > .attach');
   if (beside) void run(beside, [{ width: '0px', marginLeft: '0px', borderWidth: '0px' }], 420);
-  // (Each side's padding by name: iOS gives no value for the shorthand.) The paper ends as Send and its edge, no more.
+  // The paper ends as Send and its edge, no more: its own edges (the lines in its shadow) close up too, leaving the shadow
+  // it casts. (Each side's padding by name: iOS gives no value for the shorthand.)
   const p = getComputedStyle(f);
-  const [pt, pr, pl] = [p.paddingTop, p.paddingRight, p.paddingLeft];
+  const [pt, pr, pl, shadow] = [p.paddingTop, p.paddingRight, p.paddingLeft, p.boxShadow];
+  const layers = shadow.split(/,(?![^(]*\))/);
+  const cast = [...layers.slice(0, -1).map(() => '0 0 transparent'), layers.at(-1)].join(', ');
   const onto = { paddingTop: '0px', paddingRight: '0px', paddingBottom: `${EDGE}px`, paddingLeft: '0px' };
-  await run(f, [{ height: `${h}px`, paddingTop: pt, paddingRight: pr, paddingBottom: `${foot}px`, paddingLeft: pl, borderRadius: '3px' }, { height: `${gh + EDGE}px`, ...onto, borderRadius: '8px' }], 420);
+  await run(f, [{ height: `${h}px`, paddingTop: pt, paddingRight: pr, paddingBottom: `${foot}px`, paddingLeft: pl, borderRadius: '3px', boxShadow: shadow }, { height: `${gh + EDGE}px`, ...onto, borderRadius: '8px', boxShadow: cast }], 420);
   // Draws in to Send's own width. (What the zip hid is gone now.)
   for (const c of rest) c.style.display = 'none';
   await wait(still ? 0 : 80);
