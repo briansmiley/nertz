@@ -161,6 +161,21 @@ const MIGRATIONS: string[] = [
   // How many had a say in a round ended by vote (`RoundEnd`): more than one is an end by agreement, a stalemate. Null for
   // any round that was not ended by vote, and for one before this, whose voters were not kept.
   `alter table round add column voters integer;`,
+  // Beacon (server/beacon.ts). `beacon`: who of their followers is pinged when they sit down at a public table, nobody
+  // unless they say. `ping_email`: whether the pings of those they follow come to their address. `ping_discord`: whether
+  // they come by Discord DM, and if so whether the last one could not be delivered ('failed'). `device`: a browser
+  // that takes those pings (web push), as it gave itself to be reached, and whose it is: a browser is one account's
+  // at a time, and its row goes with the account (server/accounts.ts), or when its push service says it is gone.
+  `alter table profile add column beacon text not null default 'off' check (beacon in ('off', 'mutuals', 'followers'));
+   alter table profile add column ping_email integer not null default 0 check (ping_email in (0, 1));
+   alter table profile add column ping_discord text not null default 'off' check (ping_discord in ('off', 'on', 'failed'));
+   create table device (
+     endpoint text primary key,
+     account text not null,
+     p256dh text not null,
+     auth text not null
+   ) strict, without rowid;
+   create index device_account on device (account);`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

@@ -6,13 +6,16 @@
 //   the way to feedback (elsewhere it has a button of its own, bottom right).
 //   While the sound is off, a small badge in the chat bar (Chat.tsx)
 //   says so, and turns it back on. The score sheet's gear opens the same menu.
+//   Signed in, your Beacon too (server/beacon.ts): who is pinged when you sit down,
+//   and how the pings of those you follow reach you; while yours is on, the
+//   button is lit.
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and house rules on the lobby sheet, for everyone to read.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { percent } from '../shared/numbers';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
-import type { RoomView } from '../shared/types';
+import { BEACONS, type Account, type Beacon, type RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
@@ -21,7 +24,8 @@ import { YourBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
-import { signedIn, useAccount } from './account';
+import { linkDiscord, setBeacon, setPingDiscord, setPingEmail, signedIn, useAccount } from './account';
+import { usePush } from './push';
 import { useRemembered } from './record';
 import { useCorners } from './fittings';
 import { SaidWord, useHotkey } from './hotkey';
@@ -93,6 +97,81 @@ function lift(info: HTMLElement) {
     tip.style.left = `${parseFloat(tip.style.left) + want.left - at.left}px`;
     tip.style.top = `${parseFloat(tip.style.top) + want.top - at.top}px`;
   }
+}
+
+/** Each choice of who your Beacon pings, as the settings list it. */
+const BEACON_SAID: Record<Beacon, string> = { off: 'Off', mutuals: 'Mutuals', followers: 'Followers' };
+
+/**
+ * Your Beacon, for whoever is signed in: who is pinged when you sit down at a public table (the word, lit while it is on,
+ * then the choices), and under it how the pings of those you follow reach you: to this browser (only where it and the
+ * server can; an iPhone is told what it takes), to your address (only where the server sends email), and by Discord DM
+ * (only where the server has a bot): first a button to link your Discord, then the switch, which says to join the
+ * game's server (the bot can only write to someone it shares one with), and so if a DM could not be delivered.
+ */
+function YourBeacon({ you }: { you: Account }) {
+  const [pushes, setPush] = usePush(you.id);
+  return (
+    <div className="beacon">
+      <div className="faces">
+        <h3 id="beacon-label" className={you.beacon === 'off' ? undefined : 'lit'}>
+          Beacon
+          <Info>
+            Pings your followers when you sit at a public table with a free seat.
+            <span className="line">Mutuals: only those you follow back.</span>
+          </Info>
+        </h3>
+        <span role="radiogroup" aria-labelledby="beacon-label">
+          {BEACONS.map((b) => (
+            <button key={b} type="button" role="radio" aria-checked={you.beacon === b} className={you.beacon === b ? 'on' : ''} onClick={(e) => (void setBeacon(b), e.currentTarget.blur())}>
+              {BEACON_SAID[b]}
+            </button>
+          ))}
+        </span>
+      </div>
+      {(pushes !== 'none' || you.pingEmail !== null || you.discord) && (
+        <div className="checks">
+          <span className="lead">
+            Get pings <Info>From people you follow, when they sit at a table</Info>
+          </span>
+          {pushes !== 'none' && (
+            <label className="check" data-tip={pushes === 'blocked' ? "Blocked in this browser's settings" : undefined}>
+              <input type="checkbox" checked={pushes === 'on'} disabled={pushes === 'home' || pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
+              <span>
+                Notifications
+                {pushes === 'home' && <small>add page to Home Screen</small>}
+              </span>
+            </label>
+          )}
+          {you.pingEmail !== null && (
+            <label className="check">
+              <input type="checkbox" checked={you.pingEmail} onChange={(e) => void setPingEmail(e.target.checked)} />
+              <span>Email</span>
+            </label>
+          )}
+          {you.discord && !you.discord.linked && (
+            <button type="button" className="link" onClick={() => void linkDiscord()}>
+              Link Discord
+            </button>
+          )}
+          {you.discord?.linked && (
+            <label className="check">
+              <input type="checkbox" checked={you.discord.pings !== 'off'} onChange={(e) => void setPingDiscord(e.target.checked)} />
+              <span>
+                Discord DM
+                <small className={you.discord.pings === 'failed' ? 'failed' : undefined}>
+                  {you.discord.pings === 'failed' && "couldn't DM you: "}
+                  <a href={you.discord.invite} target="_blank" rel="noreferrer">
+                    join the Nertz server
+                  </a>
+                </small>
+              </span>
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** A pair of glasses: those who are only watching. */
@@ -234,7 +313,10 @@ export function Corner({ room }: { room?: RoomView | null }) {
   const prefs = usePrefs();
   /** The slip that is open: the menu, or feedback or how much the game is played (which it leads to). One at a time. */
   const open = useCorner();
-  const admin = !!signedIn(useAccount())?.admin;
+  const you = signedIn(useAccount());
+  const admin = !!you?.admin;
+  /** Your Beacon is on: said on the menu's button, wherever you are. */
+  const lit = !!you && you.beacon !== 'off';
   useEffect(() => () => openCorner(null), []); // (a slip does not follow you from one screen's corner to the next)
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -272,14 +354,15 @@ export function Corner({ room }: { room?: RoomView | null }) {
           className={`knob${menuUp ? ' on' : ''}`}
           aria-expanded={menuUp}
           aria-controls="menu"
-          aria-label="Menu"
-          data-tip="Menu"
+          aria-label={lit ? 'Menu (Beacon on)' : 'Menu'}
+          data-tip={lit ? 'Menu (Beacon on)' : 'Menu'}
           onClick={(e) => {
             openCorner(menuUp ? null : 'menu');
             e.currentTarget.blur(); // keep Space for drawing
           }}
         >
           <MenuIcon />
+          {lit && <i className="lit" aria-hidden="true" />}
           <SaidWord said={said} />
         </button>
         {open === 'menu' && (
@@ -318,6 +401,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
   /** Whether anyone else can come to the table (client/net.ts `Reach`): if not, nothing here of chat, of voice, or of the line to the server. Without the server, and with someone signed in here last (client/record.ts), whether rounds played count once it is back. */
   const { others, server } = useReach();
   const remembered = useRemembered();
+  const you = signedIn(useAccount());
   const hosting = !!room?.players.find((p) => p.id === room.me)?.isHost;
   /** The hotkey being chosen: the next key pressed is it (Escape leaves it as it was, Backspace takes it away). Closing the menu drops it. */
   const [keying, setKeying] = useState<Hotkey | null>(null);
@@ -437,6 +521,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           })}
         </div>
       )}
+      {server && you && <YourBeacon you={you} />}
       {/* Whoever hosts: whether this table has text chat and voice at all, whether it is listed, and between rounds its seats. */}
       {/* (Where nobody else can come, none of it.) */}
       {room && hosting && others && (

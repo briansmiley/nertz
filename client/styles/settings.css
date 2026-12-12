@@ -89,6 +89,28 @@ body:has(.corner.right) .ping {
   background: none;
 }
 
+/* Your Beacon is on: a lit point at the button's shoulder, on every screen. */
+.knob {
+  position: relative;
+}
+
+.knob > .lit,
+.beacon h3.lit::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--marigold);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 0 6px 1px var(--marigold);
+}
+
+.knob > .lit {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+}
+
 .knob > img.art {
   flex: none;
   width: 34px;
@@ -383,6 +405,62 @@ label.check {
 
 .end-vote small {
   font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* Your Beacon, set off by a rule like the host's part: the word (a lit point beside it while it is on) and its choices on one line, and under them how pings reach you. */
+.beacon {
+  position: relative; /* where its (i)s open: under their rows */
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--rule);
+}
+
+.beacon .faces {
+  position: static;
+  justify-content: space-between;
+}
+
+.beacon h3 {
+  display: flex;
+  align-items: center;
+}
+
+/* (Hung in the margin: the word stays in line with the other headings, lit or not.) */
+.beacon h3.lit::before {
+  content: '';
+  margin: 0 5px 0 -14px;
+}
+
+.beacon .checks {
+  column-gap: 1.1rem;
+}
+
+/* Link Discord: a bare word to press, as the choices are. */
+.beacon .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 0.95rem/1.3 var(--ui);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.beacon .check small a {
+  color: inherit;
+}
+
+.beacon .check small.failed {
+  color: var(--red);
+}
+
+.beacon .lead {
+  font-weight: 600;
+  font-size: 0.95rem;
   color: var(--ink-soft);
 }
 

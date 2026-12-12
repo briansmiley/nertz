@@ -261,6 +261,8 @@ export interface RoomOptions {
   hearMs?: number;
   /** Told each round as it is scored (server/rounds.ts keeps them). */
   record?: (round: RoundRecord) => void;
+  /** Told whenever someone signed in comes to the table as `account`, new to it (not coming back): server/beacon.ts pings their followers. */
+  came?: (room: Room, account: string) => void;
   /** Whether the aids for trying things out are on (server/aids.ts), asked each time: `testing` (the default), which goes by this process's environment. */
   testing?: () => boolean;
 }
@@ -361,6 +363,7 @@ export class Room {
   private readonly schedule: (flush: () => void) => void;
   private readonly hearMs: number;
   private readonly record: RoomOptions['record'];
+  private readonly came: RoomOptions['came'];
   private readonly testing: () => boolean;
 
   constructor(
@@ -372,6 +375,7 @@ export class Room {
     this.schedule = options.schedule ?? setImmediate;
     this.hearMs = options.hearMs ?? 0;
     this.record = options.record;
+    this.came = options.came;
     this.testing = options.testing ?? testing;
   }
 
@@ -422,6 +426,7 @@ export class Room {
     player.token = token; // this window is them now: its reconnects find them
     // (Come back signed in as someone already seated at the table, in another window, they are nobody here: one hand to an account.)
     const as = seated(player) && this.seatedAs(account, player) ? null : account;
+    const arrived = as !== null && player.account?.id !== as.id;
     Object.assign(player, { name, account: as, conn, ack: -1, told: 0 });
     this.conns.set(conn, player);
     this.social.joined(player, this.players);
@@ -429,7 +434,17 @@ export class Room {
     this.fill(); // a seat for them if they are waiting for one; cards, if theirs were dealt while they were away
     this.settle();
     this.changed();
+    if (arrived) this.came?.(this, as.id);
     return null;
+  }
+
+  /**
+   * The name `account` goes by here, if its followers may be called to this table (server/beacon.ts): it is here, the
+   * table is public, and a seat is free. Else null: never to a private table, nor a full one.
+   */
+  calls(account: string): string | null {
+    if (this.unlisted || freeSeats(this.seats) === 0) return null;
+    return this.players.find((p) => p.account?.id === account && p.conn && !gone(p))?.name ?? null;
   }
 
   /** Any message other than `join`/`create` from a connection that has joined. Unknown connections are ignored. */

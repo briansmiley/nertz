@@ -7,7 +7,7 @@ import { view } from './view';
 
 const home = (path: string) => ({ path, wayIn: false });
 const idle: Pick<NetState, 'room' | 'status' | 'offline'> = { room: null, status: 'idle', offline: false };
-const ada: Signed = { id: 'u1', name: 'Ada', image: null, picture: null, handle: 'ada', private: false };
+const ada: Signed = { id: 'u1', name: 'Ada', image: null, picture: null, handle: 'ada', private: false, beacon: 'off', pingEmail: null, discord: null };
 const nobody: Signed = { ways: ['google', 'email'] };
 
 describe('what is up', () => {
