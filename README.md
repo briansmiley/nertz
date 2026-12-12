@@ -49,6 +49,10 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     so the end of the round has a real wash to sort (`?screen=nertz&busy&seated=5`). (`&busy` does the same for
     `paused`, `feedback` and `settings`.)
   - `stalemate`: the score sheet after a round that everyone agreed to end.
+  - `jam`: a round in play where nobody can move but you, once: the A♠ on your nertz pile. The bots have said they are
+    stuck; put the Ace down and say so too, and the round ends jammed (Stalemate on the sheet).
+  - `stuck`: a round in play where nobody can move, and the bots have said so. Say so too: the stocks are turned over,
+    and your next draw turns up your A♠, so play goes on.
   - `paused`: a round in play, paused by you.
   - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
     finished piles in the tray already (none if not said).

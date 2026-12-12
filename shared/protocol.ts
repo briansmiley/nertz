@@ -220,11 +220,13 @@ export type SetUp = (typeof SET_UPS)[number];
  * opens, so the banner and the end of the round play out; `paused`; `finished`: your King just put on a pile of your
  * spades, with `tray` finished piles in the tray; `stalemate`: the score sheet after a round everyone agreed to end;
  * `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with every seat taken; `feedback`, `settings`: a round
- * in play with that slip open (the window opens those itself). `busy`:
+ * in play with that slip open (the window opens those itself); `jam`: a round in play where nobody can move but you,
+ * once, with an Ace, and the bots have said they are stuck, so that it jams; `stuck`: one where nobody can move, but
+ * once everyone has said so the reshuffle turns your Ace up (shared/setups.ts `setUpStuck`). `busy`:
  * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
  * table so opened is dealt the same every time.
  */
-export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings'] as const;
+export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings', 'jam', 'stuck'] as const;
 export type Screen = (typeof SCREENS)[number];
 export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
 
