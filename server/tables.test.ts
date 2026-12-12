@@ -26,13 +26,14 @@ describe('Room.summary', () => {
     room.handle(dee, { t: 'sit', on: true });
     room.handle(ann, { t: 'addBot', level: 'slow' });
     room.handle(ann, { t: 'start' });
-    expect(room.summary()).toMatchObject({ names: ['Ann', 'Bob', 'Dee', 'Bot Ada'], watching: 1, round: 1, playing: true });
+    expect(room.summary()).toMatchObject({ names: ['Ann', 'Bob', 'Dee', expect.stringMatching(/^🤖 /u)], watching: 1, round: 1, playing: true });
+    const bot = room.summary().names[3];
 
     // Someone who left in the middle of a round holds the seat only for their cards: not at the table any more. Someone away still is.
     room.handle(bob, { t: 'leave' });
     room.disconnect(dee);
     room.disconnect(cy); // (and is not watching, away)
-    expect(room.summary()).toMatchObject({ names: ['Ann', 'Dee', 'Bot Ada'], watching: 0, round: 1, playing: true });
+    expect(room.summary()).toMatchObject({ names: ['Ann', 'Dee', bot], watching: 0, round: 1, playing: true });
 
     const text = JSON.stringify(room.summary());
     expect(text).not.toMatch(/tok-|"id"|"me"|"token"|"seat"/);

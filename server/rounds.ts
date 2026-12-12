@@ -95,7 +95,7 @@ const counted = (id: string): string =>
                                   from hand k where k.round = ${id}))`;
 
 export function openRounds(db: Db): Rounds {
-  const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline) values (?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
+  const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
   const hand = db.prepare('insert into hand (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const snipe = db.prepare('insert into snipe (round, by_seat, of_seat, card) values (?, ?, ?, ?)');
   // A round is won by the best score in it, by everyone who has it; a round of one hand is nobody's to win, and has no
@@ -182,14 +182,14 @@ export function openRounds(db: Db): Rounds {
   const count = (p: Played): Played => ({ games: p.games, rounds: p.rounds, players: p.players, guests: p.guests, bots: p.bots });
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
   const sat = db.prepare('select 1 from round r join hand h on h.round = r.id where r.game = ? and h.account = ? limit 1');
-  const sitting = db.prepare('select id, number, ending, ms from round where game = ? order by number, id');
+  const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
   const hands = db.prepare('select seat, player, name, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const snipes = db.prepare('select by_seat as by, of_seat as of, count(*) as n from snipe where round = ? group by by_seat, of_seat order by n desc, by_seat, of_seat');
   return {
     keep(r, at = Date.now(), offline) {
       if (!r.hands.length) return; // (nobody played it)
       transaction(db, () => {
-        const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null);
+        const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null);
         if (!made.changes) return;
         const id = made.lastInsertRowid;
         for (const h of r.hands) hand.run(id, h.seat, h.player, h.name, h.account, h.bot, h.out, h.played, h.nertzLeft, h.delta, r.end.by === 'nertz' && r.end.out.includes(h.seat) ? 1 : 0);
@@ -244,7 +244,7 @@ export function openRounds(db: Db): Rounds {
       if (!(picked.get({ $game: game, $among: among }) as { picked: number }).picked) return [];
       /** Each player's running total, rounds and Nertz calls so far in the sitting. */
       const so = new Map<number, { total: number; rounds: number; calls: number }>();
-      return (sitting.all(game) as { id: number; number: number; ending: RoundEnd['by']; ms: number }[]).map((r): RoundResult => {
+      return (sitting.all(game) as { id: number; number: number; ending: RoundEnd['by']; ms: number; voters: number | null }[]).map((r): RoundResult => {
         const lines = hands.all(r.id) as unknown as (RoundScore & { player: number; name: string; nertz: number })[];
         const out = lines.filter((h) => h.nertz).map((h) => h.seat);
         const scores = lines.map((h): RoundLine => {
@@ -254,8 +254,8 @@ export function openRounds(db: Db): Rounds {
           // (An account gone leaves its hands with no name.)
           return { seat: h.seat, id: h.player, name: h.name || '—', played: h.played, nertzLeft: h.nertzLeft, delta: h.delta, ...then };
         });
-        // (Which of those out called Nertz, and how many voted to end a round, are not kept.)
-        const end: RoundEnd = r.ending === 'nertz' ? { by: 'nertz', seat: out[0] ?? 0, out } : r.ending === 'jam' ? { by: 'jam' } : { by: 'vote', voters: 1 };
+        // (Which of those out called Nertz is not kept; nor, before `round.voters`, how many voted to end a round: one.)
+        const end: RoundEnd = r.ending === 'nertz' ? { by: 'nertz', seat: out[0] ?? 0, out } : r.ending === 'jam' ? { by: 'jam' } : { by: 'vote', voters: r.voters ?? 1 };
         const sniped = snipes.all(r.id) as unknown as { by: number; of: number; n: number }[];
         return { round: r.number, ms: r.ms, end, scores, ...(sniped.length ? { snipes: sniped } : {}) };
       });

@@ -193,6 +193,13 @@
   filter: brightness(0.62) saturate(0.6);
 }
 
+/* The table jammed: every hand's cards dim over a second, and stay so while the round's end plays out. */
+.card.jammed .front,
+.card.jammed .back {
+  filter: brightness(0.5) saturate(0.55);
+  transition: filter 1s ease-in;
+}
+
 /* A card outside the table (home page, lobby swatches). */
 .mini {
   position: relative;

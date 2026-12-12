@@ -232,7 +232,7 @@ describe('bots starting piles', () => {
 
   it('starts its piles anywhere there is room, mostly about the middle, differently each time, and the same way whichever seat it has', () => {
     for (const n of [2, 4, 6]) {
-      const { w, h } = cardSize(n);
+      const { w, h } = cardSize(n, true);
       for (const seat of [0, n - 1]) {
         const { view, ace } = withAce(n, seat, 3 + n);
         const table = wasteOnly(view, seat);
@@ -264,7 +264,7 @@ describe('bots starting piles', () => {
     const { view, ace } = withAce(2, 0);
     // Six piles already lie where the bot would like to put its own: crowded round the middle of the table.
     const taken: Spot[] = [];
-    for (let i = 0; i < 6; i++) taken.push({ ...openPlace(taken, 2)!, r: 0 });
+    for (let i = 0; i < 6; i++) taken.push({ ...openPlace(taken, 2, true)!, r: 0 });
     expect(taken).toHaveLength(6);
     const pile = (i: number, at: Spot): CentrePile => ({ cards: [{ id: `pile${i}`, owner: 1, suit: 'D', rank: 1 }], at });
     const crowded = wasteOnly({ ...view, slots: view.slots.map((s, i) => (i < 6 ? pile(i, taken[i]!) : s)) }, 0);
@@ -275,7 +275,7 @@ describe('bots starting piles', () => {
     }
     // A table so full that a glance or two finds nothing: it still finds the one place there is.
     const packed: Spot[] = [...taken];
-    for (let at = openPlace(packed, 2); at && packed.length < 7; at = openPlace(packed, 2)) packed.push({ ...at, r: 0 });
+    for (let at = openPlace(packed, 2, true); at && packed.length < 7; at = openPlace(packed, 2, true)) packed.push({ ...at, r: 0 });
     const seven = wasteOnly({ ...view, slots: view.slots.map((s, i) => (i < 7 ? pile(i, packed[i]!) : s)) }, 0);
     expect(chooseIntent(seven, 0, freshMemory(), () => 0.999)!.intent).toMatchObject({ k: 'move', cardId: ace, to: { k: 'felt' } }); // (every glance lands off in a corner)
     // All eight slots in use: the Ace has nowhere to go, so the bot does something else (here: flips).
