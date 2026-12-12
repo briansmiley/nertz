@@ -1785,22 +1785,43 @@ function tripods(small: boolean): string {
  * The outline of a boteh, the teardrop of paisley, with its bulb (of radius 1) round (0, 0) and its tail rising from
  * it and curling over to the right. It is drawn about a line that bends more and more as it goes, as wide as the bulb
  * at its foot and narrowing to nothing at its tip; `grow` widens it by as much all round.
+ *
+ * Each point of a side is on the circle of that width round the line, leaning forward from straight across: at the foot
+ * by as much as the line narrows there, so that the round of the bulb meets the sides without a corner, and less and
+ * less towards the tip. A grown boteh's tip is the round end of its last circle.
  */
 function boteh(grow: number): [number, number][] {
-  const steps = 40;
+  const steps = 80;
   const long = 3.3;
-  const spine: [number, number, number][] = [];
+  const left: [number, number][] = [];
+  const right: [number, number][] = [];
   let [x, y] = [0, 0];
   for (let i = 0; i <= steps; i++) {
     const t = (i / steps) * long;
     const a = -Math.PI / 2 + 0.05 * t + 0.3 * t * t;
-    spine.push([x, y, a]);
+    const u = 1 - i / steps;
+    const wide = Math.max(0, u ** 1.25 + grow);
+    const lean = (1.25 / long) * u ** 1.25; // its sine
+    const [ahead, out] = [wide * lean, wide * Math.sqrt(1 - lean * lean)];
+    const [ax, ay, ox, oy] = [x + Math.cos(a) * ahead, y + Math.sin(a) * ahead, Math.sin(a) * out, -Math.cos(a) * out];
+    left.push([ax + ox, ay + oy]);
+    right.push([ax - ox, ay - oy]);
+    if (i === steps && wide > 0) {
+      // The tip: the round end of the last circle, from its left round the front to its right.
+      for (let j = 1; j < 12; j++) {
+        const b = a - Math.PI / 2 + (j * Math.PI) / 12;
+        left.push([x + Math.cos(b) * wide, y + Math.sin(b) * wide]);
+      }
+    }
     [x, y] = [x + (Math.cos(a) * long) / steps, y + (Math.sin(a) * long) / steps];
   }
-  const wide = (i: number): number => Math.max(0, (1 - i / steps) ** 1.25 + grow);
-  const left = spine.map(([x, y, a], i): [number, number] => [x + Math.sin(a) * wide(i), y - Math.cos(a) * wide(i)]);
-  const right = spine.map(([x, y, a], i): [number, number] => [x - Math.sin(a) * wide(i), y + Math.cos(a) * wide(i)]);
-  const foot = Array.from({ length: 13 }, (_, i): [number, number] => [(1 + grow) * Math.cos((i * Math.PI) / 12), (1 + grow) * Math.sin((i * Math.PI) / 12)]);
+  // The foot: the round of the first circle, from where the right side leaves it round the bottom to the left.
+  const r = 1 + grow;
+  const from = -Math.asin(1.25 / long);
+  const foot = Array.from({ length: 29 }, (_, j): [number, number] => {
+    const b = from + ((j + 1) * (Math.PI - 2 * from)) / 30;
+    return [r * Math.cos(b), r * Math.sin(b)];
+  });
   return [...foot, ...left, ...right.reverse()];
 }
 
@@ -1831,6 +1852,9 @@ function paisley(small: boolean): string {
   const R = small ? 9 : 7.8; // a large boteh's bulb
   const [sx, sy] = [F.w / 2, 34]; // from one large boteh to the next along a row, and from row to row
   const [outline, rim, inner] = [boteh(0), boteh(0.3), boteh(-0.24)];
+  // The rim's dots about 1.9 apart, and exactly a whole number of them round it, so that none crowds where it starts.
+  const round = R * rim.reduce((l, [x, y], i) => l + Math.hypot(x - rim.at(i - 1)![0], y - rim.at(i - 1)![1]), 0);
+  const apart = round / Math.round(round / 1.9);
   let [lines, fine, dots, solid] = ['', '', '', ''];
   for (let r = -1; r * sy < F.h + sy; r++) {
     const flip = r % 2 !== 0;
@@ -1852,7 +1876,7 @@ function paisley(small: boolean): string {
     }
   }
   return frame(
-    clipped(`<path d="${lines}" stroke-width="0.9"/><path d="${fine}" stroke-width="0.45"/><path d="${dots}" stroke-width="0.9" stroke-dasharray="0 1.9"/><path d="${solid}" fill="#fff" fill-rule="evenodd" stroke="none"/>`),
+    clipped(`<path d="${lines}" stroke-width="0.9"/><path d="${fine}" stroke-width="0.45"/><path d="${dots}" stroke-width="0.9" stroke-dasharray="0 ${apart.toFixed(3)}"/><path d="${solid}" fill="#fff" fill-rule="evenodd" stroke="none"/>`),
     1,
     small,
   );
