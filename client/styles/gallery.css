@@ -166,6 +166,13 @@
   transition: none;
 }
 
+/* A switch's label on one line, unless the phone is too narrow for the row (then it folds in two). */
+@media (min-width: 380px) {
+  .showroom .heading .edge {
+    white-space: nowrap;
+  }
+}
+
 /* Backs with or without their white edge: a small switch beside the counters. */
 .showroom .edge {
   order: 2;

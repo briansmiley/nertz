@@ -28,6 +28,7 @@ type Panel = keyof typeof PANELS;
 export function BackPicker({ title, whose, colour, bare, back, random, onPick, onRandom, onBare, onClose, faces, page }: { page?: boolean; faces?: boolean; title: string; whose?: string; colour: string; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void; onBare?: (bare: boolean) => void; onClose: () => void }) {
   const [ink, setInk] = useState(() => Math.max(0, (BACKS as readonly string[]).indexOf(colour)));
   const [panel, setPanel] = useState<Panel>('backs');
+  const prefs = usePrefs();
   /** The one shown first and large; the other after it, small, to be pressed. */
   const order: Panel[] = !faces ? ['backs'] : panel === 'backs' ? ['backs', 'faces'] : ['faces', 'backs'];
   useEscape(onClose, !page);
@@ -65,7 +66,13 @@ export function BackPicker({ title, whose, colour, bare, back, random, onPick, o
               <Inks ink={ink} onInk={setInk} />
             </>
           ) : (
-            <Night />
+            <>
+              <button type="button" className={`edge${prefs.fourColour ? ' on' : ''}`} aria-pressed={prefs.fourColour} data-tip="Diamonds and clubs in colours of their own, on every card you see" onClick={() => setPrefs({ fourColour: !prefs.fourColour })}>
+                <span className="lever" />
+                Four colours
+              </button>
+              <Night />
+            </>
           )}
         </div>
         {panel === 'backs' ? <BackShelf colour={BACKS[ink]!} bare={bare} back={back} random={random} onPick={onPick} onRandom={onRandom} /> : <FaceShelf />}
