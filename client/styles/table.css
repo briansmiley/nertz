@@ -357,6 +357,7 @@
    pressing the name opens. */
 .table > .idle > .tag > :not(.deeds),
 .table > .idle > .tag .name,
+.table > .idle > .tag .host,
 .table > .idle > .count {
   opacity: 0.4;
   transition: opacity 0.8s ease-in;
@@ -364,6 +365,7 @@
 
 .calm .table > .idle > .tag > :not(.deeds),
 .calm .table > .idle > .tag .name,
+.calm .table > .idle > .tag .host,
 .calm .table > .idle > .count {
   transition: none;
 }
