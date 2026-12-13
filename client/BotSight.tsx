@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isLive } from '../shared/engine';
 import type { RoomView } from '../shared/types';
-import { testing } from './aids';
+import { testing, useSight } from './aids';
 import { onBots, post, useNet } from './net';
 
 /** A card's corner, at its own size (styles/cards.css `.front`). */
@@ -17,20 +17,10 @@ type Mark = { id: string; noticed: boolean };
 export function BotSight({ room }: { room: RoomView }) {
   const aids = testing(room);
   const online = useNet().status === 'online';
-  const [on, setOn] = useState(false);
+  const on = useSight();
   const [marks, setMarks] = useState<Mark[]>([]);
   const box = useRef<HTMLDivElement>(null);
   const watching = aids && on;
-
-  useEffect(() => {
-    if (!aids) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || !e.shiftKey || e.code !== 'KeyB' || (e.target as Element).closest?.('input,textarea')) return;
-      setOn((was) => !was);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [aids]);
 
   // (Said again on every new line: the server knows only the windows that have told it on this one.)
   useEffect(() => {

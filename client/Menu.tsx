@@ -6,11 +6,14 @@
 // the way to it, likewise, and at the far end leaving the table.
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { isLive } from '../shared/engine';
 import type { RoomView } from '../shared/types';
 import { answer, press, useAsked, type ActionId, type TableAction } from './actions';
+import { aid, testing, useSight, type Aid } from './aids';
+import { post } from './net';
 import { useEscape } from './dismiss';
 import { store } from './store';
-import { Again, Bug, Chair, Chart, Door, Flag, Globe, GlobeOff, PauseIcon, Play, Redeal, Speaker } from './icons';
+import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, SeeBots, Slower, Speaker } from './icons';
 
 /** What the corner has open: the menu (your settings in it), or feedback or how much the game is played, which it leads to. */
 export type Panel = 'menu' | 'feedback' | 'usage';
@@ -96,11 +99,55 @@ export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone
           </span>
         </div>
       </div>
+      {room && testing(room) && <Aids room={room} onDone={onDone} />}
     </section>
   );
 }
 
 /** The question an action that cannot be undone asks (actions.ts `press`), over everything; Esc or a tap beside it is no. */
+/**
+ * For trying things out, where the server has its aids on (`testing`): the keys' aids as buttons, for a phone, at the
+ * foot of the menu, each with its word under it (a phone shows no tooltips). What a button has on says so: the table
+ * frozen, how fast its time runs, what the bots see shown. Slower stays up, to be pressed round to the speed wanted;
+ * the rest put the menu away, to see what they did. A bot goes out only from a round in play with a bot in it.
+ */
+function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
+  const sight = useSight();
+  const rate = room.clock?.rate ?? 1;
+  const playing = !!room.game && isLive(room.game) && room.players.some((p) => p.bot && p.seat !== null && room.game!.players.some((g) => g.seat === p.seat));
+  const buttons: { which: Aid; Icon: () => React.JSX.Element; word: string; tip: string; on?: boolean; off?: boolean }[] = [
+    { which: 'freeze', Icon: Freeze, word: rate === 0 ? 'Frozen' : 'Freeze', tip: rate === 0 ? 'Let time go (Shift+F)' : 'Freeze time (Shift+F)', on: rate === 0 },
+    { which: 'slower', Icon: Slower, word: rate === 0.5 ? '½ speed' : rate === 0.25 ? '¼ speed' : 'Slower', tip: 'Slower: 1×, ½×, ¼× (Shift+S)', on: rate === 0.5 || rate === 0.25 },
+    { which: 'sight', Icon: SeeBots, word: 'Bot eyes', tip: 'What the bots see (Shift+B)', on: sight },
+    { which: 'botOut', Icon: BotOut, word: 'Bot out', tip: 'A bot goes out now (Shift+N)', off: !playing },
+    { which: 'replay', Icon: DealAgain, word: 'Deal again', tip: 'Show the deal again (Shift+D)', off: !room.game },
+  ];
+  return (
+    <div className="aids" role="group" aria-label="Testing">
+      {buttons.map(({ which, Icon, word, tip, on, off }) => (
+        <button
+          key={which}
+          type="button"
+          className={`icon${on ? ' on' : ''}`}
+          aria-pressed={on}
+          aria-disabled={off}
+          aria-label={tip}
+          data-tip={tip}
+          onClick={(e) => {
+            e.currentTarget.blur(); // keep Space for the cards
+            if (off) return;
+            aid(which, post);
+            if (which !== 'slower') onDone();
+          }}
+        >
+          <Icon />
+          <small>{word}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Sure({ room }: { room: RoomView }) {
   const a = useAsked(room);
   if (!a?.sure) return null;
