@@ -111,15 +111,18 @@ describe('noticing', () => {
     expect(t.of(1)).toMatchObject({ gaps: [], idle: [] });
   });
 
-  it("adds up how long its cards waited on a move, each card once: in the middle's count if it could go there, else its own", () => {
-    // The 5 goes on the 6: its own piles only.
-    const own = watched(table([{ nertz: ['C2', 'S5'], work: [['H6'], ...DEAD.slice(1)] }, IDLE]));
-    own.does(0, move(0, 'S5', work(0)), 1000);
-    expect(own.of(0, 4000).waiting).toEqual({ own: 1000, middle: 0, watched: 4000, cards: { own: 1, middle: 0 } });
-    // The 2 goes on the Ace in the middle, or on the 3: one card, counted in the middle's.
-    const both = watched(table([{ nertz: ['C2', 'H2'], work: [['S3'], ...DEAD.slice(1)] }, IDLE], { slots: [pile('H1', 1)] }));
-    both.does(0, move(0, 'H2', slot(0)), 2500);
-    expect(both.of(0, 2500).waiting).toEqual({ own: 0, middle: 2500, watched: 2500, cards: { own: 0, middle: 1 } });
+  it('adds up how long its cards waited on a move, each card once, by what it waited for: the nertz card, the middle, or a move it may leave', () => {
+    // The nertz 2 goes on the Ace in the middle or on the 3: one card, the nertz card's.
+    const nertz = watched(table([{ nertz: ['C2', 'H2'], work: [['S3'], ...DEAD.slice(1)] }, IDLE], { slots: [pile('H1', 1)] }));
+    nertz.does(0, move(0, 'H2', slot(0)), 2500);
+    expect(nertz.of(0, 2500).waiting).toEqual({ nertz: 2500, middle: 0, optional: 0, watched: 2500, cards: { nertz: 1, middle: 0, optional: 0 } });
+    // The waste's 2 goes out to the Ace, or onto the 3: the middle's.
+    const middle = watched(table([{ nertz: ['C9'], work: [['S3'], ...DEAD.slice(1)], waste: ['H2'] }, IDLE], { slots: [pile('H1', 1)] }));
+    middle.does(0, move(0, 'H2', slot(0)), 1500);
+    expect(middle.of(0, 3000).waiting).toEqual({ nertz: 0, middle: 1500, optional: 0, watched: 3000, cards: { nertz: 0, middle: 1, optional: 0 } });
+    // The waste's 8 goes on the 9 and nowhere else: a move it may leave.
+    const optional = watched(table([{ nertz: ['C2'], work: [['D9'], ...DEAD.slice(1)], waste: ['C8'] }, IDLE]));
+    expect(optional.of(0, 4000).waiting).toEqual({ nertz: 0, middle: 0, optional: 4000, watched: 4000, cards: { nertz: 0, middle: 0, optional: 1 } });
   });
 
   it('watches only the seats it is told to', () => {
@@ -132,7 +135,7 @@ describe('noticing', () => {
 
 describe('summary', () => {
   const none = { made: [], drew: [], elsewhere: [], gone: [] };
-  const hand = (run: Notice['moves']['run'], gaps: number[] = [], waiting: Notice['waiting'] = { own: 0, middle: 0, watched: 0, cards: { own: 0, middle: 0 } }): Notice => ({ moves: { 'nertz-middle': none, 'nertz-work': none, 'top-middle': none, run, 'waste-work': none }, gaps, idle: [], waiting });
+  const hand = (run: Notice['moves']['run'], gaps: number[] = [], waiting: Notice['waiting'] = { nertz: 0, middle: 0, optional: 0, watched: 0, cards: { nertz: 0, middle: 0, optional: 0 } }): Notice => ({ moves: { 'nertz-middle': none, 'nertz-work': none, 'top-middle': none, run, 'waste-work': none }, gaps, idle: [], waiting });
 
   it('times the moves made apart by whether it went straight to them or made others first, and the rest by how they went', () => {
     const s = summary(
@@ -148,11 +151,12 @@ describe('summary', () => {
     });
     expect(s.gap).toEqual({ n: 10, p50: 500, p90: 900 });
     expect(s.idle).toEqual({ n: 0, p50: null, p90: null });
-    expect(s.waiting).toEqual({ own: null, middle: null, perCard: { own: null, middle: null } });
+    expect(s.waiting).toEqual({ atOnce: { nertz: null, middle: null, optional: null }, perCard: { nertz: null, middle: null, optional: null } });
   });
 
   it('gives how many cards were waiting on a move at any moment, on average, and how long each waited', () => {
-    expect(summary(hand(none, [], { own: 3000, middle: 1000, watched: 2000, cards: { own: 2, middle: 0 } })).waiting).toEqual({ own: 1.5, middle: 0.5, perCard: { own: 1500, middle: null } });
+    const w = summary(hand(none, [], { nertz: 3000, middle: 1000, optional: 0, watched: 2000, cards: { nertz: 2, middle: 0, optional: 0 } })).waiting;
+    expect(w).toEqual({ atOnce: { nertz: 1.5, middle: 0.5, optional: 0 }, perCard: { nertz: 1500, middle: null, optional: null } });
   });
 
   it('of several hands is of every time in them together', () => {

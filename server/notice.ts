@@ -18,18 +18,31 @@ export type Waited = [ms: number, busy: number];
  * else's card, a play of its own that covered where it would go, the round's end). `gaps` are the times between its
  * actions (a card played, a draw); `idle` those of them before a draw made with no move to make.
  *
- * `waiting`: for how long its cards waited on a move, all of them together (card-ms), over how long it was watched
- * (`watched`, ms). Each card once, however many moves it had: `middle` if one of them was out to the middle, which
- * someone else may take away (so a quicker table shortens it), `own` if all were among its own piles, which nobody else
- * can. Not while it had a finished pile to carry to the tray first. `cards`: how many cards came to wait on a move
- * (counted where they first did), so the waiting can be had per card as well as per moment.
+ * `waiting`: for how long its cards waited on a move, all of them together (card-ms), by `Group`, over how long it was
+ * watched (`watched`, ms). Each card once, however many moves it had. Not while it had a finished pile to carry to the
+ * tray first. `cards`: how many cards came to wait on a move, by the group they first did in, so the waiting can be
+ * had per card as well as per moment.
  */
 export interface Notice {
   moves: Record<MoveKind, Record<Outcome, Waited[]>>;
   gaps: number[];
   idle: number[];
-  waiting: { own: number; middle: number; watched: number; cards: { own: number; middle: number } };
+  waiting: Record<Group, number> & { watched: number; cards: Record<Group, number> };
 }
+
+/**
+ * What a card waiting on a move is waiting for. `nertz`: the nertz card has somewhere to go, which a hand always wants
+ * (the round is won by emptying that pile): the one to compare people and bots by. `middle`: a card from the waste or
+ * a work pile can go out to the middle, a point that is always wanted but is a race, so a quicker table takes it away
+ * sooner. `optional`: a move among its own piles (the waste onto a work pile, a run between them), which a hand may
+ * leave on purpose, to keep a pile open or a card free: a choice, not a thing overlooked.
+ */
+export const GROUPS = ['nertz', 'middle', 'optional'] as const;
+export type Group = (typeof GROUPS)[number];
+const groupOf = (kinds: readonly MoveKind[]): Group =>
+  kinds.some((k) => k === 'nertz-middle' || k === 'nertz-work') ? 'nertz' : kinds.includes('top-middle') ? 'middle' : 'optional';
+const zeros = (): Record<Group, number> => ({ nertz: 0, middle: 0, optional: 0 });
+const nulls = (): Record<Group, number | null> => ({ nertz: null, middle: null, optional: null });
 
 const OUTCOMES = ['made', 'drew', 'elsewhere', 'gone'] as const;
 type Outcome = (typeof OUTCOMES)[number];
@@ -54,12 +67,12 @@ export interface Summary {
    * waited, on average (ms: `perCard`). The first grows with how quickly moves turn up (a quicker hand draws more), so
    * it is the second that says how quickly a hand gets to its moves. Null with no time watched, or no card.
    */
-  waiting: { own: number | null; middle: number | null; perCard: { own: number | null; middle: number | null } };
+  waiting: { atOnce: Record<Group, number | null>; perCard: Record<Group, number | null> };
   gap: Spread;
   idle: Spread;
 }
 
-const fresh = (): Notice => ({ moves: Object.fromEntries(MOVE_KINDS.map((k) => [k, { made: [], drew: [], elsewhere: [], gone: [] }])) as unknown as Notice['moves'], gaps: [], idle: [], waiting: { own: 0, middle: 0, watched: 0, cards: { own: 0, middle: 0 } } });
+const fresh = (): Notice => ({ moves: Object.fromEntries(MOVE_KINDS.map((k) => [k, { made: [], drew: [], elsewhere: [], gone: [] }])) as unknown as Notice['moves'], gaps: [], idle: [], waiting: { ...zeros(), watched: 0, cards: zeros() } });
 
 /** Several hands' rounds as one. */
 export function pooled(all: readonly Notice[]): Notice {
@@ -68,8 +81,8 @@ export function pooled(all: readonly Notice[]): Notice {
     for (const k of MOVE_KINDS) for (const how of OUTCOMES) sum.moves[k][how].push(...n.moves[k][how]);
     sum.gaps.push(...n.gaps);
     sum.idle.push(...n.idle);
-    for (const k of ['own', 'middle', 'watched'] as const) sum.waiting[k] += n.waiting[k];
-    for (const k of ['own', 'middle'] as const) sum.waiting.cards[k] += n.waiting.cards[k];
+    sum.waiting.watched += n.waiting.watched;
+    for (const g of GROUPS) [sum.waiting[g], sum.waiting.cards[g]] = [sum.waiting[g] + n.waiting[g], sum.waiting.cards[g] + n.waiting.cards[g]];
   }
   return sum;
 }
@@ -96,13 +109,14 @@ export function summary(n: Notice): Summary {
       },
     ];
   });
-  const { own, middle, watched, cards } = n.waiting;
   const per = (ms: number, of: number) => (of > 0 ? ms / of : null);
+  const [atOnce, perCard] = [nulls(), nulls()];
+  for (const g of GROUPS) [atOnce[g], perCard[g]] = [per(n.waiting[g], n.waiting.watched), per(n.waiting[g], n.waiting.cards[g])];
   return {
     moves: Object.fromEntries(moves) as Summary['moves'],
     gap: spread(n.gaps),
     idle: spread(n.idle),
-    waiting: { own: per(own, watched), middle: per(middle, watched), perCard: { own: per(own, cards.own), middle: per(middle, cards.middle) } },
+    waiting: { atOnce, perCard },
   };
 }
 
@@ -125,10 +139,15 @@ interface Watch {
 function wait(hand: Watch, now: number, into: Notice['waiting'] = hand.notice.waiting): void {
   if (hand.at === null) return;
   const span = now - hand.at;
-  const cards = new Map<string, boolean>();
-  for (const o of hand.open.values()) cards.set(o.card, (cards.get(o.card) ?? false) || !o.work);
-  for (const middle of cards.values()) into[middle ? 'middle' : 'own'] += span;
+  for (const group of waitingOn(hand.open.values()).values()) into[group] += span;
   into.watched += span;
+}
+
+/** Each card with a move, once, and what it is waiting for (`Group`). */
+function waitingOn(open: Iterable<{ kind: MoveKind; card: string }>): Map<string, Group> {
+  const kinds = new Map<string, MoveKind[]>();
+  for (const o of open) kinds.set(o.card, [...(kinds.get(o.card) ?? []), o.kind]);
+  return new Map([...kinds].map(([card, k]) => [card, groupOf(k)]));
 }
 
 /** Where `id` lies in `p`'s hand: the work pile it is in, 'hand' for any other pile of theirs, 'middle' for none (a card only ever leaves a hand for the middle). */
@@ -207,10 +226,8 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       if (drew || played) for (const o of hand.open.values()) o.busy++;
       const waited = new Set([...hand.open.values()].map((o) => o.card));
       for (const [id, m] of moves) if (!hand.open.has(id)) hand.open.set(id, { kind: m.kind, card: m.card.id, work: !!m.to, since: now, busy: 0 });
-      // A card come to wait on a move: in the middle's count if it could go there.
-      const come = new Map<string, boolean>();
-      for (const o of hand.open.values()) if (!waited.has(o.card)) come.set(o.card, (come.get(o.card) ?? false) || !o.work);
-      for (const middle of come.values()) hand.notice.waiting.cards[middle ? 'middle' : 'own']++;
+      // A card come to wait on a move, counted in the group it comes in.
+      for (const [card, group] of waitingOn(hand.open.values())) if (!waited.has(card)) hand.notice.waiting.cards[group]++;
       if (holding !== (hand.held?.card ?? null)) hand.held = holding === null ? null : { card: holding, at: now };
     }
   };
