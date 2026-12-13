@@ -353,6 +353,21 @@
   opacity: 0.45;
 }
 
+/* With their untouched hand (cards.css `.card.idle`): their picture, name, total and count fade with it. Not what
+   pressing the name opens. */
+.table > .idle > .tag > :not(.deeds),
+.table > .idle > .tag .name,
+.table > .idle > .count {
+  opacity: 0.4;
+  transition: opacity 0.8s ease-in;
+}
+
+.calm .table > .idle > .tag > :not(.deeds),
+.calm .table > .idle > .tag .name,
+.calm .table > .idle > .count {
+  transition: none;
+}
+
 /* Someone's name at the table, with something to do about them, is a button; pressed, a row just under it: follow
    them, and for whoever deals, the eye and the ×. Under, not beside: a tag on a phone has no room for them and the
    name both. Over the top of their hand, as their count is (and under your own). */

@@ -214,6 +214,19 @@
   transition: filter 1s ease-in;
 }
 
+/* Someone else's hand they have not touched, the round well under way (Table.tsx `idle`): it fades, and is back at once
+   when they play. */
+.card.idle .front,
+.card.idle .back {
+  opacity: 0.4;
+  transition: opacity 0.8s ease-in;
+}
+
+.calm .card.idle .front,
+.calm .card.idle .back {
+  transition: none;
+}
+
 /* A card outside the table (home page, lobby swatches). */
 .mini {
   position: relative;
