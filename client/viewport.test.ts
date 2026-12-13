@@ -36,12 +36,12 @@ describe('moved', () => {
     expect(moved(0, 0, seen(393, 793), false)).toBe(false);
     expect(moved(0, 0.6, seen(393, 793, { offsetTop: 0.4 }), false)).toBe(false); // (a phone's part of a pixel)
     expect(moved(0, 0, null, false)).toBe(false); // (a browser that does not say what is seen)
+    expect(moved(0, 0, seen(393, 793, { offsetTop: 59 }), false)).toBe(false); // (only what is seen is off: `scrollTo(0, 0)` would do nothing)
   });
 
-  it('is, once a turned phone has left the page scrolled, or what is seen of it off the window', () => {
+  it('is, once a turned phone has left the page scrolled', () => {
     expect(moved(0, 59, seen(393, 793), false)).toBe(true);
     expect(moved(0, -59, seen(393, 793), false)).toBe(true);
-    expect(moved(0, 0, seen(393, 793, { offsetTop: 59 }), false)).toBe(true);
     expect(moved(47, 0, seen(852, 393, { offsetLeft: 47 }), false)).toBe(true);
     expect(moved(0, 59, null, false)).toBe(true);
   });
