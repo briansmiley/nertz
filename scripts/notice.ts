@@ -63,6 +63,13 @@ for (const kind of MOVE_KINDS) {
     console.log(`${t.name.padEnd(wide)} ${String(m.seen).padStart(6)} ${share(m.made.n, m.seen)}  ${times(m.made)}  ${share(m.after.n, m.seen)} ${times(m.after)}  ${share(m.gone.n, m.seen)} ${times(m.gone)}  ${share(m.drew.n, m.seen)}      ${share(m.elsewhere.n, m.seen)}`);
   }
 }
+console.log(`\n== waiting, each card once: how long a card waited on a move, on average (per card), and how many cards were waiting`);
+console.log(`at any moment, on average (at once: it grows with how quickly moves turn up, so a quicker hand is not lower). Own: moves`);
+console.log(`among its own piles, which nobody else can take: the one to compare people and bots by. Middle: a card that could go`);
+console.log(`to the middle, which a quicker table takes away sooner: compare it only between tables alike.`);
+console.log(`${''.padEnd(wide)}  per card: own  middle   at once: own  middle`);
+const avg = (n: number | null) => (n === null ? '—' : n.toFixed(2)).padStart(7);
+for (const t of table) console.log(`${t.name.padEnd(wide)}       ${s(t.waiting.perCard.own)} ${s(t.waiting.perCard.middle)}        ${avg(t.waiting.own)} ${avg(t.waiting.middle)}`);
 console.log(`\n== tempo: the time between one action (a card played, a draw) and the next, and before a draw made with no move to make`);
 console.log(`${''.padEnd(wide)} actions     p50     p90   draws     p50     p90`);
 for (const t of table) console.log(`${t.name.padEnd(wide)} ${String(t.gap.n).padStart(7)} ${times(t.gap)} ${String(t.idle.n).padStart(7)} ${times(t.idle)}`);

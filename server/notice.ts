@@ -17,11 +17,18 @@ export type Waited = [ms: number, busy: number];
  * by another kind of move (`elsewhere`: seen, and put somewhere else), or until it went away otherwise (`gone`: someone
  * else's card, a play of its own that covered where it would go, the round's end). `gaps` are the times between its
  * actions (a card played, a draw); `idle` those of them before a draw made with no move to make.
+ *
+ * `waiting`: for how long its cards waited on a move, all of them together (card-ms), over how long it was watched
+ * (`watched`, ms). Each card once, however many moves it had: `middle` if one of them was out to the middle, which
+ * someone else may take away (so a quicker table shortens it), `own` if all were among its own piles, which nobody else
+ * can. Not while it had a finished pile to carry to the tray first. `cards`: how many cards came to wait on a move
+ * (counted where they first did), so the waiting can be had per card as well as per moment.
  */
 export interface Notice {
   moves: Record<MoveKind, Record<Outcome, Waited[]>>;
   gaps: number[];
   idle: number[];
+  waiting: { own: number; middle: number; watched: number; cards: { own: number; middle: number } };
 }
 
 const OUTCOMES = ['made', 'drew', 'elsewhere', 'gone'] as const;
@@ -42,11 +49,17 @@ export interface Spread {
  */
 export interface Summary {
   moves: Record<MoveKind, { seen: number; made: Spread; after: Spread; gone: Spread; drew: Spread; elsewhere: Spread }>;
+  /**
+   * How many of its cards were waiting on a move at any moment, on average (`Notice.waiting`), and how long each card
+   * waited, on average (ms: `perCard`). The first grows with how quickly moves turn up (a quicker hand draws more), so
+   * it is the second that says how quickly a hand gets to its moves. Null with no time watched, or no card.
+   */
+  waiting: { own: number | null; middle: number | null; perCard: { own: number | null; middle: number | null } };
   gap: Spread;
   idle: Spread;
 }
 
-const fresh = (): Notice => ({ moves: Object.fromEntries(MOVE_KINDS.map((k) => [k, { made: [], drew: [], elsewhere: [], gone: [] }])) as unknown as Notice['moves'], gaps: [], idle: [] });
+const fresh = (): Notice => ({ moves: Object.fromEntries(MOVE_KINDS.map((k) => [k, { made: [], drew: [], elsewhere: [], gone: [] }])) as unknown as Notice['moves'], gaps: [], idle: [], waiting: { own: 0, middle: 0, watched: 0, cards: { own: 0, middle: 0 } } });
 
 /** Several hands' rounds as one. */
 export function pooled(all: readonly Notice[]): Notice {
@@ -55,6 +68,8 @@ export function pooled(all: readonly Notice[]): Notice {
     for (const k of MOVE_KINDS) for (const how of OUTCOMES) sum.moves[k][how].push(...n.moves[k][how]);
     sum.gaps.push(...n.gaps);
     sum.idle.push(...n.idle);
+    for (const k of ['own', 'middle', 'watched'] as const) sum.waiting[k] += n.waiting[k];
+    for (const k of ['own', 'middle'] as const) sum.waiting.cards[k] += n.waiting.cards[k];
   }
   return sum;
 }
@@ -81,7 +96,14 @@ export function summary(n: Notice): Summary {
       },
     ];
   });
-  return { moves: Object.fromEntries(moves) as Summary['moves'], gap: spread(n.gaps), idle: spread(n.idle) };
+  const { own, middle, watched, cards } = n.waiting;
+  const per = (ms: number, of: number) => (of > 0 ? ms / of : null);
+  return {
+    moves: Object.fromEntries(moves) as Summary['moves'],
+    gap: spread(n.gaps),
+    idle: spread(n.idle),
+    waiting: { own: per(own, watched), middle: per(middle, watched), perCard: { own: per(own, cards.own), middle: per(middle, cards.middle) } },
+  };
 }
 
 /** What is being watched of one hand. */
@@ -94,7 +116,19 @@ interface Watch {
   acted: number | null;
   /** Since when it has had a finished pile to carry to the tray, while it has: it may make no other move till then (the engine's `mustClear`). */
   clearing: number | null;
+  /** Up to when its cards' waiting has been added up (`Notice.waiting`); null while it has a finished pile to carry. */
+  at: number | null;
   notice: Notice;
+}
+
+/** Adds up its cards' waiting from `hand.at` to `now`, its moves having stood as they are since. */
+function wait(hand: Watch, now: number, into: Notice['waiting'] = hand.notice.waiting): void {
+  if (hand.at === null) return;
+  const span = now - hand.at;
+  const cards = new Map<string, boolean>();
+  for (const o of hand.open.values()) cards.set(o.card, (cards.get(o.card) ?? false) || !o.work);
+  for (const middle of cards.values()) into[middle ? 'middle' : 'own'] += span;
+  into.watched += span;
 }
 
 /** Where `id` lies in `p`'s hand: the work pile it is in, 'hand' for any other pile of theirs, 'middle' for none (a card only ever leaves a hand for the middle). */
@@ -125,8 +159,10 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       const before = was?.players.find((q) => q.seat === seat);
       // (Nothing of its own has changed, nor the middle: nor then what it could do.)
       if (was && p === before && state.slots === was.slots) continue;
-      const hand: Watch = hands.get(seat) ?? { open: new Map(), held: null, acted: null, clearing: null, notice: fresh() };
+      const hand: Watch = hands.get(seat) ?? { open: new Map(), held: null, acted: null, clearing: null, at: now, notice: fresh() };
       hands.set(seat, hand);
+      wait(hand, now);
+      if (hand.at !== null) hand.at = now;
       // What it did, going by where its cards lie: drew (a group off the stock, or the waste turned over), or played a
       // card. Not the whole table's stocks turned over for it (`resolveStuck`), nor a draw called off by a card taken up.
       const own = p && before && state.reshuffles === was!.reshuffles;
@@ -144,12 +180,14 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       // standing still, till it has carried it: none of that time is time it took to see them.
       if (p && mustClear(state, seat)) {
         hand.clearing ??= now;
+        hand.at = null;
         if (holding !== (hand.held?.card ?? null)) hand.held = holding === null ? null : { card: holding, at: now };
         continue;
       }
       if (hand.clearing !== null) {
         for (const o of hand.open.values()) o.since += now - hand.clearing;
         hand.clearing = null;
+        hand.at = now;
       }
       const moves = new Map((p ? candidates(state, seat) : []).map((m) => [`${m.kind}:${m.card.id}`, m]));
       for (const [id, o] of hand.open) {
@@ -167,7 +205,12 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       }
       // Each move still there waited through this action of its own; one new with it did not.
       if (drew || played) for (const o of hand.open.values()) o.busy++;
+      const waited = new Set([...hand.open.values()].map((o) => o.card));
       for (const [id, m] of moves) if (!hand.open.has(id)) hand.open.set(id, { kind: m.kind, card: m.card.id, work: !!m.to, since: now, busy: 0 });
+      // A card come to wait on a move: in the middle's count if it could go there.
+      const come = new Map<string, boolean>();
+      for (const o of hand.open.values()) if (!waited.has(o.card)) come.set(o.card, (come.get(o.card) ?? false) || !o.work);
+      for (const middle of come.values()) hand.notice.waiting.cards[middle ? 'middle' : 'own']++;
       if (holding !== (hand.held?.card ?? null)) hand.held = holding === null ? null : { card: holding, at: now };
     }
   };
@@ -188,6 +231,7 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       if (!hand) return undefined;
       const left = fresh();
       for (const o of hand.open.values()) left.moves[o.kind].gone.push([(over ?? now) - o.since, o.busy]);
+      wait(hand, over ?? now, left.waiting);
       return pooled([hand.notice, left]);
     },
   };
