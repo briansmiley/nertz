@@ -1,7 +1,7 @@
 // How a hand notices its moves, measured the way a bot is modelled (server/bot.ts): for every move it could make
 // (`candidates`), how long the move was there before it was made, or before it went away unmade; and its tempo. Kept
 // with a person's rounds (server/rounds.ts) for tuning the bots against people (scripts/notice.ts), and shown nowhere.
-import { isLive, landed, landsAt } from '../shared/engine';
+import { isLive, landed, landsAt, mustClear } from '../shared/engine';
 import type { GameState, PlayerState } from '../shared/types';
 import { candidates, MOVE_KINDS, type MoveKind } from './bot';
 
@@ -78,6 +78,8 @@ interface Watch {
   held: { card: string; at: number } | null;
   /** When it last acted. */
   acted: number | null;
+  /** Since when it has had a finished pile to carry to the tray, while it has: it may make no other move till then (the engine's `mustClear`). */
+  clearing: number | null;
   notice: Notice;
 }
 
@@ -109,7 +111,7 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       const before = was?.players.find((q) => q.seat === seat);
       // (Nothing of its own has changed, nor the middle: nor then what it could do.)
       if (was && p === before && state.slots === was.slots) continue;
-      const hand: Watch = hands.get(seat) ?? { open: new Map(), held: null, acted: null, notice: fresh() };
+      const hand: Watch = hands.get(seat) ?? { open: new Map(), held: null, acted: null, clearing: null, notice: fresh() };
       hands.set(seat, hand);
       // What it did, going by where its cards lie: drew (a group off the stock, or the waste turned over), or played a
       // card. Not the whole table's stocks turned over for it (`resolveStuck`), nor a draw called off by a card taken up.
@@ -122,6 +124,18 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
           if (drew && hand.open.size === 0) hand.notice.idle.push(now - hand.acted);
         }
         hand.acted = now;
+      }
+      const holding = p?.holding ?? null;
+      // With a finished pile to carry to the tray it may make no other move, so the moves it has wait, their clocks
+      // standing still, till it has carried it: none of that time is time it took to see them.
+      if (p && mustClear(state, seat)) {
+        hand.clearing ??= now;
+        if (holding !== (hand.held?.card ?? null)) hand.held = holding === null ? null : { card: holding, at: now };
+        continue;
+      }
+      if (hand.clearing !== null) {
+        for (const o of hand.open.values()) o.since += now - hand.clearing;
+        hand.clearing = null;
       }
       const moves = new Map((p ? candidates(state, seat) : []).map((m) => [`${m.kind}:${m.card.id}`, m]));
       for (const [id, o] of hand.open) {
@@ -137,7 +151,6 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
         hand.notice.moves[o.kind][made ? 'made' : drew ? 'drew' : 'gone'].push(Math.max(0, taken - o.since));
       }
       for (const [id, m] of moves) if (!hand.open.has(id)) hand.open.set(id, { kind: m.kind, card: m.card.id, work: !!m.to, since: now });
-      const holding = p?.holding ?? null;
       if (holding !== (hand.held?.card ?? null)) hand.held = holding === null ? null : { card: holding, at: now };
     }
   };

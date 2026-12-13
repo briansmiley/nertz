@@ -40,6 +40,15 @@ describe('noticing', () => {
     expect(t.of(1).moves['nertz-work']).toEqual({ made: [1500], drew: [], gone: [] });
   });
 
+  it('a move waits, its clock standing still, while a finished pile has to be carried to the tray first', () => {
+    // Its King finishes the spades; the 5 of clubs under it goes on the 6, but not till the pile is in the tray.
+    const t = watched(table([{ nertz: ['C5', 'S13'], work: [['H6'], ...DEAD.slice(1)] }, { nertz: ['D13'] }], { slots: [pile('S12', 0)] }));
+    t.does(0, move(0, 'S13', slot(0)), 1000);
+    t.does(0, { k: 'clear', slot: 0 }, 5000);
+    t.does(0, move(0, 'C5', work(0)), 5800);
+    expect(t.of(0).moves['nertz-work']).toEqual({ made: [800], drew: [], gone: [] });
+  });
+
   it("a move someone else's card takes away is gone, after as long as it was there", () => {
     const hand: Hand = { nertz: ['H2'], work: DEAD };
     const t = watched(table([hand, hand], { slots: [pile('H1', 1)] }));
