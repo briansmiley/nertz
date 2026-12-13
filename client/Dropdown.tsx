@@ -3,8 +3,9 @@ import { useDismiss } from './dismiss';
 
 /**
  * One of a few choices. The one chosen; pressed, all of them on a slip over what is under it (above it where there is
- * no room below), put away by choosing, by Esc, or by a press anywhere else. `label` names what is being chosen, `said`
- * an option in words, `show` how it is drawn (its words, unless told otherwise); `lead` goes before the one chosen.
+ * no room below; where there is room on neither side, the side with more, scrolling), put away by choosing, by Esc, or
+ * by a press anywhere else. `label` names what is being chosen, `said` an option in words, `show` how it is drawn (its
+ * words, unless told otherwise); `lead` goes before the one chosen.
  */
 export function Dropdown<T extends string>({
   value,
@@ -34,9 +35,17 @@ export function Dropdown<T extends string>({
   useLayoutEffect(() => {
     if (!open) return;
     const { top, bottom } = shown.current!.getBoundingClientRect();
-    const tall = list.current!.offsetHeight;
-    setUp(innerHeight - bottom < tall && top >= tall);
-    list.current!.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+    const el = list.current!;
+    const tall = el.scrollHeight;
+    const below = innerHeight - bottom - 8;
+    const above = top - 8;
+    const fits = below >= tall || above >= tall;
+    setUp(below < tall && (fits || above > below));
+    // Room on neither side (a phone on its side): the side with more, the list scrolling within it to the one chosen.
+    if (!fits) el.style.maxHeight = `${Math.max(above, below)}px`;
+    const chosen = el.querySelector<HTMLElement>('[aria-selected="true"]');
+    chosen?.focus({ preventScroll: true });
+    if (chosen) el.scrollTop = chosen.offsetTop + chosen.offsetHeight - el.clientHeight;
   }, [open]);
   /** Put away, with the focus back on what opened it. */
   const shut = (): void => (setOpen(false), shown.current?.focus());
