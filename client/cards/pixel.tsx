@@ -178,20 +178,19 @@ export const PIXEL: PixelInk = { paper: '#fbfaf4', red: '#e6304e', black: '#2c30
 export const PIXEL_NIGHT: PixelInk = { paper: '#1b2132', red: '#ff6481', black: '#e6eaf5', four: { D: '#ffa850', C: '#6cb4ff' }, gold: '#f2b320', dark: 'dark' };
 
 /** A court card's bust, the right way up: its top-left corner at (17, 7), 56 across and 56 high. */
-function Bust({ suit, rank, ink, colour }: { suit: Suit; rank: number; ink: PixelInk; colour: string }): ReactElement {
+function Bust({ suit, rank, ink, four }: { suit: Suit; rank: number; ink: PixelInk; four: boolean }): ReactElement {
   const red = suit === 'H' || suit === 'D';
-  // A suit printed in black (light, on a dark card) is dark here, on the robe and the white front.
-  const own = colour === ink.black ? null : colour;
+  const colour = suitInk(ink, suit, four);
   // (The robe is the suit's colour, with blue; a black suit's is dark with red trim instead, so that the four suits are not all one picture.)
   // ("White" is a pale grey: a white face or blade would be lost on the card.)
-  const paint: Record<string, string> = { g: ink.gold, o: '#2c3040', w: '#dcdfea', s: own ?? '#454b66', b: red ? '#3f6fd8' : '#e6304e' };
+  const paint: Record<string, string> = { g: ink.gold, o: '#2c3040', w: '#dcdfea', s: colour === ink.black ? '#454b66' : colour, b: red ? '#3f6fd8' : '#e6304e' };
   return (
     <>
       {Object.entries(paint).map(([mark, fill]) => (
         <path key={mark} d={squares(BUST[rank]!, 17, 7, PX, false, mark)} fill={fill} />
       ))}
-      {/* On the white front, the suit. */}
-      <path d={squares(MARK[suit], 38, 43, PX)} fill={own ?? '#2c3040'} />
+      {/* On the white front, the suit, printed as on a light card: the front is white on a dark one too. */}
+      <path d={squares(MARK[suit], 38, 43, PX)} fill={suitInk(PIXEL, suit, four)} />
     </>
   );
 }
@@ -223,9 +222,9 @@ export function Pixel({ suit, rank, mini, ink, four }: { suit: Suit; rank: numbe
             middle of the card, so that it stands clear of the card's edge and of the figures in the corners. */}
         <g transform={`translate(${W / 2} ${H / 2}) scale(${COURT}) translate(${-W / 2} ${-H / 2})`}>
           <path d="M16 6h58v114h-58zM17 7v112h56v-112z" fillRule="evenodd" />
-          <Bust suit={suit} rank={rank} ink={ink} colour={colour} />
+          <Bust suit={suit} rank={rank} ink={ink} four={four} />
           <g transform={`rotate(180 ${W / 2} ${H / 2})`}>
-            <Bust suit={suit} rank={rank} ink={ink} colour={colour} />
+            <Bust suit={suit} rank={rank} ink={ink} four={four} />
           </g>
         </g>
         {corners}

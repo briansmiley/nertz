@@ -185,7 +185,7 @@ interface Theme extends SuitInks {
 const CUTE_FONT = "'Fredoka', 'Baloo 2', 'Arial Rounded MT Bold', 'Helvetica Rounded', Arial, sans-serif";
 const THEMES: Record<'modern' | 'cute', Theme> = {
   modern: { red: RED, black: BLACK, four: { D: '#e2700f', C: '#1f6bd1' }, font: INDEX_FONT },
-  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', four: { D: '#ff9442', C: '#4b97f0' }, font: CUTE_FONT, cute: true },
+  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', four: { D: '#f27c22', C: '#3a7fdc' }, font: CUTE_FONT, cute: true },
 };
 /** The same decks dark: light on a dark card. */
 const NIGHT: Record<'modern' | 'cute', Theme> = {
