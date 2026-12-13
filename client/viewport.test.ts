@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { aboveKeyboard, KEYBOARD_MIN, width, type Seen } from './viewport';
+import { aboveKeyboard, KEYBOARD_MIN, keptInsets, width, type Seen } from './viewport';
 
 /** What is seen of a window, unmoved and not pinched in, unless said otherwise. */
 const seen = (width: number, height: number, more: Partial<Seen> = {}): Seen => ({ offsetLeft: 0, offsetTop: 0, width, height, scale: 1, ...more });
@@ -47,5 +47,35 @@ describe('width', () => {
   it('is the whole window beside a scrollbar', () => {
     sized(1280, 1265);
     expect(width()).toBe(1280);
+  });
+});
+
+/** An iPhone's insets with the notch on the left, on its side. */
+const NOTCH_LEFT = { l: 59, r: 0, b: 21 };
+
+describe('keptInsets', () => {
+  it('on its side, in Chrome on an iPhone (the window narrower than the screen): no sides, since the browser is beside the page', () => {
+    expect(keptInsets(NOTCH_LEFT, 725, 331, 852)).toEqual({ l: 0, r: 0, b: 0 });
+  });
+
+  it('on its side, in Safari or an installed app (the window the width of the screen): the sides, under the notch', () => {
+    expect(keptInsets(NOTCH_LEFT, 852, 393, 852)).toEqual({ l: 59, r: 0, b: 0 });
+    expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 361, 852)).toEqual({ l: 59, r: 59, b: 0 });
+  });
+
+  it('takes a window a rounding short of the screen as the width of it', () => {
+    expect(keptInsets(NOTCH_LEFT, 851, 393, 852)).toEqual({ l: 59, r: 0, b: 0 });
+  });
+
+  it('upright, keeps all it is given, the bottom bar too', () => {
+    const upright = { l: 0, r: 0, b: 34 };
+    expect(keptInsets(upright, 393, 852, 852)).toEqual(upright);
+    expect(keptInsets(upright, 393, 700, 852)).toEqual(upright);
+  });
+
+  it('with no insets (a desktop, an iPad), keeps none, however wide the window', () => {
+    const none = { l: 0, r: 0, b: 0 };
+    expect(keptInsets(none, 1280, 800, 1920)).toEqual(none);
+    expect(keptInsets(none, 1920, 1080, 1920)).toEqual(none);
   });
 });
