@@ -1004,8 +1004,9 @@
   font-weight: 600;
 }
 
-/* Trying things out (Shift+B, client/BotSight.tsx): round each bot's cards, what it has seen. A thin ring just outside
-   the card's edge, with a dark hairline outside that, so it reads on the felt and against any face or back. */
+/* Trying things out (Shift+B, client/BotSight.tsx): each bot's cards, what it has seen. A wash of colour over the whole
+   card, so it shows at a glance, and a ring at its edge, with a dark hairline outside that, so it reads on the felt and
+   against any face or back. */
 .botsight {
   position: fixed;
   inset: 0;
@@ -1016,6 +1017,7 @@
   position: absolute;
   left: 0;
   top: 0;
+  background: color-mix(in srgb, var(--seen) 30%, transparent);
   box-shadow:
     0 0 0 2px var(--seen),
     0 0 0 3px rgba(4, 18, 22, 0.8);
