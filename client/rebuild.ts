@@ -71,6 +71,7 @@ export function rebuild(view: RoomView, token: string, rng: Rng = Math.random): 
       calls: p.calls,
       look: p.look,
       ...(p.ready && !p.bot ? { ready: true } : {}),
+      ...(p.acted ? { acted: true as const } : {}),
       ...(p.bot ? { bot: p.bot } : {}),
     })),
     // (The table is yours if you deal at it: nobody else could.)
