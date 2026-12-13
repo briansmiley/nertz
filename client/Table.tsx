@@ -521,10 +521,10 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 
 /**
  * Someone else's name at the table, in the middle of a round too, when there is something to do about them: pressed,
- * what there is, in a row just under it (beside it, the name would have no room left on a phone). Following them (`Follow`), for you signed in and their page anyone's. And for whoever deals
- * (`hosts`), the eye and the ×, as on the score sheet, each asked once more. The eye stands them up (their cards lie there
- * for the round, and they watch): not someone already up from them for good, for whom there is only the ×, which sends
- * them away.
+ * what there is, in a row just under it (beside it, the name would have no room left on a phone). Following them
+ * (`Follow`), for you signed in and their page anyone's. And for whoever deals (`hosts`), the eye and the ×, as on the
+ * score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they watch): not
+ * someone already up from them for good, for whom there is only the ×, which sends them away.
  */
 function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -1144,14 +1144,16 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         const st = hands.find((g) => g.seat === o.seat);
         const where = p && whereabouts(p);
         const hosts = dealer && !!p && !p.bot && where !== 'left' && where !== 'kicked' && !results;
+        /** Not on the finished table under the name of someone who has left since, whose seat this is now. */
+        const follows = !!following && !!p?.handle && (placed(o.seat)?.id ?? p.id) === p.id;
         return (
           <div key={o.seat} className={st ? undefined : 'vacant'}>
             <div
-              className={`tag${where ? ' away' : ''}`}
+              className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
               style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
-              {p && (hosts || (following && p.handle)) ? (
+              {p && (hosts || follows) ? (
                 <Deeds key={p.id} who={p} hosts={hosts}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}

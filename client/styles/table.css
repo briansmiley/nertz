@@ -376,6 +376,12 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
+/* Down the right-hand side, it runs back from the end of the name: from its start, it would run off the window. */
+.tag.east .deeds .acts {
+  left: auto;
+  right: -6px;
+}
+
 .tag .deeds .who {
   display: inline-flex;
   align-items: center;
