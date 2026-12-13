@@ -2,7 +2,7 @@
 // card: the full face with corner indices and proper pip layouts, and a
 // "mini" face for cards shown too small for pips to read (opponents' piles),
 // which is just a big rank and suit.
-import { memo, type CSSProperties, type ReactElement } from 'react';
+import { memo, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react';
 import type { Back, Deck } from '../../shared/protocol';
 import type { Suit } from '../../shared/types';
 import { getPrefs, watchPrefs } from '../prefs';
@@ -197,17 +197,47 @@ const FILES = new Set<Deck>(['classic']);
 const CODE = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K'];
 const picture = (deck: Deck, suit: Suit, rank: number): string => `/cards/${deck}/${CODE[rank]}${suit}.svg`;
 
-// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table), and kept, so that
-// no card is blank when its picture is put up: the first time it is turned up, and every time a card of it is drawn
-// anew (out of large print as it grows, into the middle from someone's hand), when a browser that had let a picture
-// nothing held go (Safari) would paint nothing until it had it back.
-const warmed = new Map<Deck, HTMLImageElement[]>();
+// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table), and put into the
+// page: one hidden <svg> holding a <symbol> a card, which each card's face then draws (`<use>`). Drawn that way, a face
+// is painted with the rest of the page. As an <img>, it was a picture the browser painted on its own time, so Safari
+// could show a card blank for a moment whenever one was drawn anew or at a new size (into the middle from someone's
+// hand, or a whole hand when the phone is turned). Until the deck is in, its cards are drawn in its large print.
+const sheets = new Map<Deck, boolean>(); // false while fetching
+const sheetWatchers = new Set<() => void>();
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const cardId = (deck: Deck, suit: Suit, rank: number) => `${deck}-${CODE[rank]}${suit}`;
 export function warm(deck: Deck = getPrefs().deck): void {
-  if (warmed.has(deck) || !FILES.has(deck) || typeof Image === 'undefined') return;
-  const kept: HTMLImageElement[] = [];
-  warmed.set(deck, kept);
-  for (const suit of ['C', 'D', 'H', 'S'] as const) for (let rank = 1; rank <= 13; rank++) kept.push(Object.assign(new Image(), { src: picture(deck, suit, rank) }));
+  if (sheets.has(deck) || !FILES.has(deck) || typeof document === 'undefined') return;
+  sheets.set(deck, false);
+  const cards = (['C', 'D', 'H', 'S'] as const).flatMap((suit) => Array.from({ length: 13 }, (_, i) => [suit, i + 1] as const));
+  Promise.all(cards.map(([suit, rank]) => fetch(picture(deck, suit, rank)).then((r) => (r.ok ? r.text() : Promise.reject(r.status)))))
+    .then((texts) => {
+      const sheet = document.createElementNS(SVG_NS, 'svg');
+      sheet.setAttribute('aria-hidden', 'true');
+      sheet.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
+      const defs = sheet.appendChild(document.createElementNS(SVG_NS, 'defs'));
+      const parser = new DOMParser();
+      texts.forEach((text, i) => {
+        const [suit, rank] = cards[i]!;
+        const svg = parser.parseFromString(text, 'image/svg+xml').documentElement;
+        const card = document.createElementNS(SVG_NS, 'symbol');
+        card.id = cardId(deck, suit, rank);
+        card.setAttribute('viewBox', svg.getAttribute('viewBox') ?? '');
+        card.setAttribute('preserveAspectRatio', 'none');
+        // (A file's own marks, which its card draws by name, go beside the cards: their names are already the deck's own, with the card's rank and suit in each.)
+        for (const node of [...svg.children]) {
+          if (node.localName === 'defs') defs.append(...[...node.children].map((n) => document.importNode(n, true)));
+          else card.append(document.importNode(node, true));
+        }
+        defs.append(card);
+      });
+      document.body.append(sheet);
+      sheets.set(deck, true);
+      sheetWatchers.forEach((f) => f());
+    })
+    .catch(() => sheets.delete(deck));
 }
+const watchSheets = (f: () => void) => (sheetWatchers.add(f), () => void sheetWatchers.delete(f));
 warm();
 watchPrefs(() => warm());
 
@@ -298,11 +328,14 @@ function Cute({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour:
 export const Face = memo(function Face({ suit, rank, mini, deck, night, four }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean; four: boolean }) {
   // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back. In
   // four colours, a diamond's or a club's is recoloured first, by a filter in index.html.)
+  const drawn = useSyncExternalStore(watchSheets, () => sheets.get(deck) === true);
   if (FILES.has(deck))
-    return mini ? (
+    return mini || !drawn ? (
       <ClassicLarge suit={suit} rank={rank} night={night} four={four} />
     ) : (
-      <img className={`art${night ? ' night' : ''}${four && (suit === 'D' || suit === 'C') ? ` four-${suit}` : ''}`} src={picture(deck, suit, rank)} alt="" draggable={false} />
+      <svg className={`art${night ? ' night' : ''}${four && (suit === 'D' || suit === 'C') ? ` four-${suit}` : ''}`}>
+        <use href={`#${cardId(deck, suit, rank)}`} width="100%" height="100%" />
+      </svg>
     );
   if (deck === 'pixel') return <Pixel suit={suit} rank={rank} mini={mini} ink={night ? PIXEL_NIGHT : PIXEL} four={four} />;
   const theme = (night ? NIGHT : THEMES)[deck === 'cute' ? 'cute' : 'modern'];
