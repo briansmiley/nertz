@@ -22,6 +22,7 @@ import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
 import { bucket, type Bucket } from './limit';
+import { noticing } from './notice';
 import type { RoundRecord } from './rounds';
 
 /**
@@ -316,6 +317,8 @@ export class Room {
   private past: ReturnType<typeof pastTops> | null = null;
   /** For each seat, the middle's tops from before it took up the card it last did (`past`): how far back its snipes go. */
   private took = new Map<number, Tops>();
+  /** How each person's hand of this round notices its moves, each game as `changed` sees it (server/notice.ts). None for a round come back to after the server was started anew: it was not watched whole. */
+  private seen: ReturnType<typeof noticing> | null = null;
   /** This sitting at the table (see `RoundRecord.game`): made when the table opens, and again when it starts over. */
   private sitting: string = uuid();
   /** The last number given out to someone who began to wait for a seat (`Player.queued`), and the last `Player.id`. */
@@ -765,6 +768,7 @@ export class Room {
     this.snipes = [];
     this.past = null;
     this.took.clear();
+    this.seen = noticing((seat) => !this.players.some((p) => p.bot && p.seat === seat)); // (people's: a bot is measured in scripts/notice.ts)
     for (const p of this.players) {
       delete p.ready;
       delete p.acted; // (whatever they did was with cards that are gone)
@@ -1018,8 +1022,9 @@ export class Room {
     this.phase = 'results';
     this.pausedBy = null;
     this.stopBots();
-    // (With none played, the round is told all the same, and kept nowhere: see `RoundRecord.hands`.)
-    const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }));
+    // (With none played, the round is told all the same, and kept nowhere: see `RoundRecord.hands`. How a hand noticed
+    // its moves is not kept of one its player got up from: nobody was there to notice.)
+    const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null, noticed: p.out ? undefined : this.seen?.of(s.seat, ms) }));
     this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
@@ -1658,6 +1663,7 @@ export class Room {
   /** Records a change: bumps rev, marks who is owed a snapshot (default everyone) and schedules one flush. */
   private changed(only?: Player): void {
     if (this.state) this.pastOf(this.state).saw(this.state);
+    if (this.state) this.seen?.saw(this.state, this.playedMs());
     this.rev++;
     this.changedAt = Date.now();
     for (const p of only ? [only] : this.players) p.dirty = true;

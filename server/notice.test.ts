@@ -1,0 +1,116 @@
+// How a hand notices its moves, measured (server/notice.ts): on tables built by hand, each state shown as a room would.
+import { describe, expect, it } from 'vitest';
+import { applyIntent, legalDrops } from '../shared/engine';
+import { STOCK_CARD_MS } from '../shared/protocol';
+import { card, hold, pile, slot, table, work, type Hand } from '../shared/testkit';
+import type { GameState, Intent } from '../shared/types';
+import { MISS_MS, noticing, pooled, summary, type Notice } from './notice';
+
+const id = (owner: number, face: string) => card(face, owner).id;
+/** Work piles with nowhere to go and nothing to take. */
+const DEAD = [['S13'], ['C13'], ['H13'], ['D13']];
+/** A hand with nothing to do but draw: nines come up, and nothing takes them. */
+const IDLE: Hand = { nertz: ['C2'], work: DEAD, stock: ['S9', 'S8', 'S7', 'C9', 'C8', 'C7'] };
+
+/** A table watched from the moment play opens: `does` plays an intent at a time on its clock, and the watch sees what comes of it. */
+function watched(opened: GameState) {
+  const watch = noticing();
+  let state = opened;
+  watch.saw(state, 0);
+  return {
+    does(seat: number, intent: Intent, now: number): void {
+      const done = applyIntent(state, seat, intent, now);
+      if (!done.ok) throw new Error(done.reason);
+      state = done.state;
+      watch.saw(state, now);
+    },
+    of: (seat: number, now = Infinity) => watch.of(seat, now)!,
+    state: () => state,
+  };
+}
+const move = (owner: number, face: string, to: Intent & { k: 'move' } extends { to: infer T } ? T : never): Intent => ({ k: 'move', cardId: id(owner, face), count: 1, to });
+
+describe('noticing', () => {
+  it('times a move from when it could be made to when the card was taken up for it: or to when it was put down, if it never was', () => {
+    const t = watched(table([{ nertz: ['S5'], work: [['H6'], ...DEAD.slice(1)] }, { nertz: ['S5'], work: [['H6'], ...DEAD.slice(1)] }]));
+    t.does(0, hold(id(0, 'S5')), 800);
+    t.does(0, move(0, 'S5', work(0)), 1100);
+    t.does(1, move(1, 'S5', work(0)), 1500);
+    expect(t.of(0).moves['nertz-work']).toEqual({ made: [800], drew: [], gone: [] });
+    expect(t.of(1).moves['nertz-work']).toEqual({ made: [1500], drew: [], gone: [] });
+  });
+
+  it("a move someone else's card takes away is gone, after as long as it was there", () => {
+    const hand: Hand = { nertz: ['H2'], work: DEAD };
+    const t = watched(table([hand, hand], { slots: [pile('H1', 1)] }));
+    t.does(1, move(1, 'H2', slot(0)), 1500);
+    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [], drew: [], gone: [1500] });
+    expect(t.of(1).moves['nertz-middle']).toEqual({ made: [1500], drew: [], gone: [] });
+  });
+
+  it('a waste card drawn past is passed up; and the card the draw turns up can be played from when its group is down, not from when the table is next seen', () => {
+    const t = watched(table([{ nertz: ['C2'], work: [['H6'], ...DEAD.slice(1)], waste: ['S5'], stock: ['C5', 'C9', 'C10'] }, IDLE]));
+    t.does(0, { k: 'draw' }, 900);
+    expect(t.of(0).moves['waste-work']).toEqual({ made: [], drew: [900], gone: [] });
+    t.does(0, move(0, 'C5', work(0)), 4000);
+    expect(t.of(0).moves['waste-work']).toEqual({ made: [4000 - (900 + 3 * STOCK_CARD_MS)], drew: [900], gone: [] });
+    expect(t.of(0).gaps).toEqual([3100]);
+    expect(t.of(0).idle).toEqual([]); // (it drew with a move to make)
+  });
+
+  it('a card that goes out to the middle was not missed on its way to a work pile', () => {
+    const t = watched(table([{ nertz: ['S1'], work: [['H2'], ...DEAD.slice(1)] }, IDLE]));
+    t.does(0, move(0, 'S1', legalDrops(t.state(), 0, id(0, 'S1')).find((to) => to.k === 'felt')!), 700);
+    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [700], drew: [], gone: [] });
+    expect(t.of(0).moves['nertz-work']).toEqual({ made: [], drew: [], gone: [] });
+  });
+
+  it('is the same move while the card has somewhere of that kind to go, whatever changes about where', () => {
+    const t = watched(table([{ nertz: ['H2'], work: DEAD }, { nertz: ['H1'], work: DEAD }], { slots: [pile('H1', 0)] }));
+    t.does(1, move(1, 'H1', legalDrops(t.state(), 1, id(1, 'H1')).find((to) => to.k === 'felt')!), 1000); // (a second pile that takes it)
+    t.does(0, move(0, 'H2', slot(1)), 3000);
+    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [3000], drew: [], gone: [] });
+  });
+
+  it('whatever is still there to make at a call, or at the end, has gone away then; asked sooner, so far', () => {
+    const t = watched(table([{ nertz: ['S5'], work: [['H6'], ...DEAD.slice(1)] }, { nertz: [], work: DEAD }]));
+    expect(t.of(0, 500).moves['nertz-work'].gone).toEqual([500]);
+    t.does(1, { k: 'nertz' }, 2000);
+    expect(t.state().status.at).toBe('over');
+    expect(t.of(0, 9000).moves['nertz-work']).toEqual({ made: [], drew: [], gone: [2000] });
+  });
+
+  it('keeps the time between one action and the next, and apart those before a draw made with no move to make', () => {
+    const t = watched(table([IDLE, IDLE]));
+    t.does(0, { k: 'draw' }, 1000);
+    t.does(0, { k: 'stuck', on: true }, 1500); // (not an action: no card of theirs moved)
+    t.does(0, { k: 'draw' }, 3000);
+    expect(t.of(0)).toMatchObject({ gaps: [2000], idle: [2000] });
+    expect(t.of(1)).toMatchObject({ gaps: [], idle: [] });
+  });
+
+  it('watches only the seats it is told to', () => {
+    const watch = noticing((seat) => seat === 1);
+    watch.saw(table([IDLE, IDLE]), 0);
+    expect(watch.of(0, 0)).toBeUndefined();
+    expect(watch.of(1, 0)).toBeDefined();
+  });
+});
+
+describe('summary', () => {
+  const none = { made: [], drew: [], gone: [] };
+  const hand = (run: Notice['moves']['run'], gaps: number[] = []): Notice => ({ moves: { 'nertz-middle': none, 'nertz-work': none, 'top-middle': none, run, 'waste-work': none }, gaps, idle: [] });
+
+  it('counts a move missed that lay over MISS_MS, made in the end or not, and one drawn past however briefly it lay', () => {
+    const s = summary(hand({ made: [500, 1000, MISS_MS + 1000], drew: [300], gone: [MISS_MS, MISS_MS + 3000] }, [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]));
+    expect(s.moves.run).toEqual({ seen: 6, made: { n: 3, p50: 1000, p90: MISS_MS + 1000 }, missed: { n: 2, p50: MISS_MS + 1000, p90: MISS_MS + 3000 }, drew: { n: 1, p50: 300, p90: 300 } });
+    expect(s.gap).toEqual({ n: 10, p50: 500, p90: 900 });
+    expect(s.idle).toEqual({ n: 0, p50: null, p90: null });
+  });
+
+  it('of several hands is of every time in them together', () => {
+    const both = pooled([hand({ made: [100], drew: [], gone: [] }, [1]), hand({ made: [300], drew: [50], gone: [] }, [2])]);
+    expect(both.moves.run).toEqual({ made: [100, 300], drew: [50], gone: [] });
+    expect(both.gaps).toEqual([1, 2]);
+  });
+});

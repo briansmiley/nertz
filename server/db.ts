@@ -161,6 +161,19 @@ const MIGRATIONS: string[] = [
   // How many had a say in a round ended by vote (`RoundEnd`): more than one is an end by agreement, a stalemate. Null for
   // any round that was not ended by vote, and for one before this, whose voters were not kept.
   `alter table round add column voters integer;`,
+  // How a person's hand noticed its moves (server/notice.ts): what was measured of it, every time as it was (`times`, a
+  // `Notice` as JSON), and that in a few numbers (`summary`, its `Summary`). A table of its own, as a hand's row is
+  // small and read over and over and these are not. Whose it is is the hand's to say (`hand.account`, none for a
+  // guest's), and it is deleted when that account is (server/rounds.ts `forget`). A bot's hand has none, nor has one
+  // played offline, or in a round the server was started anew in the middle of.
+  `create table notice (
+     round integer not null,
+     seat integer not null,
+     summary text not null,
+     times text not null,
+     primary key (round, seat),
+     foreign key (round, seat) references hand (round, seat) on delete cascade
+   ) strict;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

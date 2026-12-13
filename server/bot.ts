@@ -42,6 +42,11 @@ const NERTZ_FOCUS = 0.5;
 const CENTRE_FOCUS = 1.25;
 const RUN_FOCUS = 1.5;
 
+/** The kinds of move a hand has to make, in the order a bot looks for them: rules c to g of `chooseIntent`. */
+export const MOVE_KINDS = ['nertz-middle', 'nertz-work', 'top-middle', 'run', 'waste-work'] as const;
+export type MoveKind = (typeof MOVE_KINDS)[number];
+const FOCUS: Record<MoveKind, number> = { 'nertz-middle': NERTZ_FOCUS, 'nertz-work': NERTZ_FOCUS, 'top-middle': CENTRE_FOCUS, run: RUN_FOCUS, 'waste-work': 1 };
+
 /** What a bot carries from one look to the next. */
 export interface BotMemory {
   /** Draws off the stock (and turns of the waste) since its last real move. Not counted while it is flagged stuck, so a reshuffle starts a fresh count. */
@@ -59,6 +64,70 @@ export interface BotMemory {
 export const freshMemory = (): BotMemory => ({ draws: 0, last: null, blind: [] });
 
 const top = <T>(pile: readonly T[]): T | undefined => pile[pile.length - 1];
+
+/**
+ * A move a hand could make: `card` (and for a run the `count - 1` cards on it, leaving the work pile `from`) onto the
+ * work pile `to`, or with no `to` out to the middle, wherever there takes it. `key` is the card, where it would go, and
+ * what lies there now.
+ */
+export interface Candidate {
+  kind: MoveKind;
+  key: string;
+  card: AnyCard;
+  count: number;
+  to?: Extract<PileRef, { k: 'work' }>;
+  from?: number;
+}
+
+/**
+ * Every move of rules c to g (see `chooseIntent`) that `seat` could make in `view`, in that order, going purely by the
+ * cards (as `legalDrops` does). The one list of what there is to notice: a bot looks it over, and a hand is measured
+ * against it (server/notice.ts).
+ */
+export function candidates(view: GameState, seat: number): Candidate[] {
+  const me = view.players.find((p) => p.seat === seat);
+  if (!me) return [];
+  const nertz = top(me.nertz);
+  const waste = top(me.waste);
+  // (Asked once of each card: a card is looked at under more than one rule, and a hand is measured at every change.)
+  const asked = new Map<string, PileRef[]>();
+  const drops = (card: AnyCard): PileRef[] => {
+    const places = asked.get(card.id) ?? legalDrops(view, seat, card.id);
+    asked.set(card.id, places);
+    return places;
+  };
+  /** The work pile a single card should go to: one it builds down on, else an empty one. */
+  const workFor = (card: AnyCard): Extract<PileRef, { k: 'work' }> | undefined => {
+    const piles = drops(card).filter((to): to is Extract<PileRef, { k: 'work' }> => to.k === 'work');
+    return piles.find((to) => me.work[to.i]!.cards.length > 0) ?? piles[0];
+  };
+  const workKey = (card: AnyCard, to: Extract<PileRef, { k: 'work' }>, count = 1) => `${card.id}x${count}>w${to.i}:${top(me.work[to.i]!.cards)?.id ?? '-'}`;
+  const found: Candidate[] = [];
+  const toMiddle = (kind: MoveKind, card: AnyCard): void => {
+    const places = drops(card).filter((to) => to.k !== 'work');
+    // (A place in the middle is only ever taken by the card it takes, so which places take the card says what lies there.)
+    if (places.length) found.push({ kind, key: `${card.id}>mid:${places.map((to) => (to.k === 'slot' ? to.i : 'felt')).join(',')}`, card, count: 1 });
+  };
+  // c
+  if (nertz) toMiddle('nertz-middle', nertz);
+  // d
+  const home = nertz && workFor(nertz);
+  if (home) found.push({ kind: 'nertz-work', key: workKey(nertz, home), card: nertz, count: 1, to: home });
+  // e
+  for (const card of [waste, ...me.work.map((w) => top(w.cards))]) if (card) toMiddle('top-middle', card);
+  // f: only a whole face-up run can uncover or empty anything. Uncovering first.
+  const runs = me.work.map((pile, i) => ({ i, down: pile.down, cards: faceUp(pile) })).filter((r) => r.cards.length > 0);
+  for (const { i, cards } of runs.sort((a, b) => b.down - a.down)) {
+    const first = cards[0]!;
+    // Onto an empty pile it uncovers but empties nothing; the engine refuses a whole pile going to an empty one.
+    const to = workFor(first);
+    if (to) found.push({ kind: 'run', key: workKey(first, to, cards.length), card: first, count: cards.length, to, from: i });
+  }
+  // g: only where it builds down. Empty piles are kept for the nertz card.
+  const shelf = waste && drops(waste).find((to): to is Extract<PileRef, { k: 'work' }> => to.k === 'work' && me.work[to.i]!.cards.length > 0);
+  if (shelf) found.push({ kind: 'waste-work', key: workKey(waste, shelf), card: waste, count: 1, to: shelf });
+  return found;
+}
 
 /**
  * One look at the table. Rules in priority order; every candidate move is
@@ -101,12 +170,6 @@ export function chooseIntent(
   const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last, blind: memory.blind } });
   const withBlind = (choice: { intent: Intent; memory: BotMemory }, blind: string[]) => ({ ...choice, memory: { ...choice.memory, blind } });
   const move = (card: AnyCard, to: PileRef, count = 1): Intent => ({ k: 'move', cardId: card.id, count, to });
-  const drops = (card: AnyCard) => legalDrops(view, seat, card.id);
-  /** The work pile a single card should go to: one it builds down on, else an empty one. */
-  const workFor = (card: AnyCard): Extract<PileRef, { k: 'work' }> | undefined => {
-    const piles = drops(card).filter((to): to is Extract<PileRef, { k: 'work' }> => to.k === 'work');
-    return piles.find((to) => me.work[to.i]!.cards.length > 0) ?? piles[0];
-  };
   /**
    * A place in the middle that takes the card: any of them, if several do. An
    * Ace starts its pile anywhere there is room: of a handful of places it
@@ -114,7 +177,7 @@ export function chooseIntent(
    * of those is clear, wherever the engine says there is room.
    */
   const slotFor = (card: AnyCard): PileRef | undefined => {
-    const slots = drops(card).filter((to) => to.k !== 'work');
+    const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
     const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
     if (any?.k !== 'felt') return any;
     let best: Pt = any;
@@ -137,34 +200,17 @@ export function chooseIntent(
   // c to g: every move it could make, in priority order. Each is looked at in turn until one is noticed and taken;
   // the ones below it are not looked at, so not overlooked either. One it overlooked before stays overlooked unless it
   // comes to see it now (`release`); one it looks at and does not notice is overlooked from now on.
-  const middle = (card: AnyCard) => drops(card).filter((to) => to.k !== 'work');
-  /** A place in the middle is only ever taken by the card it takes, so which places take the card says what lies there. */
-  const midKey = (card: AnyCard) => `${card.id}>mid:${middle(card).map((to) => (to.k === 'slot' ? to.i : 'felt')).join(',')}`;
-  const workKey = (card: AnyCard, to: Extract<PileRef, { k: 'work' }>, count = 1) => `${card.id}x${count}>w${to.i}:${top(me.work[to.i]!.cards)?.id ?? '-'}`;
   type Option = { key: string; always: boolean; focus: number; take: () => { intent: Intent; memory: BotMemory } };
-  const options: Option[] = [];
-  // c
-  if (middle(nertz).length) options.push({ key: midKey(nertz), always: ace(nertz), focus: NERTZ_FOCUS, take: () => acted(move(nertz, slotFor(nertz)!)) });
-  // d
-  const home = workFor(nertz);
-  if (home) options.push({ key: workKey(nertz, home), always: false, focus: NERTZ_FOCUS, take: () => acted(move(nertz, home)) });
-  // e
-  for (const card of [waste, ...me.work.map((w) => top(w.cards))]) {
-    if (card && middle(card).length) options.push({ key: midKey(card), always: ace(card), focus: CENTRE_FOCUS, take: () => acted(move(card, slotFor(card)!)) });
-  }
-  // f: only a whole face-up run can uncover or empty anything. Uncovering first.
-  const runs = me.work.map((pile, i) => ({ i, down: pile.down, cards: faceUp(pile) })).filter((r) => r.cards.length > 0);
-  for (const { i, cards } of runs.sort((a, b) => b.down - a.down)) {
-    const first = cards[0]!;
-    // Onto an empty pile it uncovers but empties nothing; the engine refuses a whole pile going to an empty one.
-    const to = workFor(first);
-    if (!to) continue;
-    if (memory.last?.cardId === first.id && memory.last.from === to.i) continue; // never undo its own last move
-    options.push({ key: workKey(first, to, cards.length), always: false, focus: RUN_FOCUS, take: () => acted(move(first, to, cards.length), { cardId: first.id, from: i }) });
-  }
-  // g: only where it builds down. Empty piles are kept for the nertz card.
-  const shelf = waste && drops(waste).find((to): to is Extract<PileRef, { k: 'work' }> => to.k === 'work' && me.work[to.i]!.cards.length > 0);
-  if (shelf) options.push({ key: workKey(waste, shelf), always: false, focus: 1, take: () => acted(move(waste, shelf)) });
+  const options = candidates(view, seat)
+    .filter((c) => !(c.kind === 'run' && memory.last?.cardId === c.card.id && memory.last.from === c.to!.i)) // never undo its own last move
+    .map(
+      (c): Option => ({
+        key: c.key,
+        always: !c.to && ace(c.card),
+        focus: FOCUS[c.kind],
+        take: () => acted(c.to ? move(c.card, c.to, c.count) : move(c.card, slotFor(c.card)!), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
+      }),
+    );
 
   const there = new Set(options.map((o) => o.key));
   const blind = new Set(memory.blind.filter((key) => there.has(key))); // a move no longer there is forgotten

@@ -1,0 +1,67 @@
+// How people notice their moves, beside the bots: `npx tsx scripts/notice.ts [rounds] [nertz.db] [who]`.
+// The one measure (server/notice.ts) taken two ways: of people, as the server kept it with their rounds (`nertz.db`: a
+// copy of the database, only read; everyone's hands together, guests' too, and `who` alone, by handle or account id);
+// and of each bot level, run here over `rounds` simulated rounds of four of that level (default 50; scripts/botsim.ts).
+// For tuning `BOTS` (server/bot.ts) against people: a level plays like them where its line reads like theirs.
+import { DatabaseSync } from 'node:sqlite';
+import { MOVE_KINDS, type MoveKind } from '../server/bot';
+import { MISS_MS, noticing, pooled, summary, type Notice, type Spread } from '../server/notice';
+import { LEVELS, round } from './botsim';
+
+const [rounds = '50', file, who] = process.argv.slice(2);
+
+/** What the server kept of people's hands in `file`: everyone's, or only `of`'s. */
+function kept(of?: string): Notice[] {
+  const db = new DatabaseSync(file!, { readOnly: true });
+  const rows = db
+    .prepare(
+      `select n.times from notice n join hand h on h.round = n.round and h.seat = n.seat
+        where $of is null or h.account = $of or h.account = (select account from profile where handle = $of)`,
+    )
+    .all({ $of: of ?? null }) as { times: string }[];
+  db.close();
+  return rows.map((r) => JSON.parse(r.times) as Notice);
+}
+
+/** Every hand of `n` rounds of four bots of `level`. */
+function simulated(level: (typeof LEVELS)[number], n: number): Notice[] {
+  return Array.from({ length: n }, (_, i) => {
+    const watch = noticing();
+    const { ms } = round([level, level, level, level], 1000 + i, watch.saw);
+    return [0, 1, 2, 3].map((seat) => watch.of(seat, ms)!);
+  }).flat();
+}
+
+const lines: [string, Notice[]][] = [
+  ...(file ? [['people', kept()] as [string, Notice[]]] : []),
+  ...(file && who ? [[who, kept(who)] as [string, Notice[]]] : []),
+  ...LEVELS.map((l): [string, Notice[]] => [l, simulated(l, Number(rounds))]),
+];
+const table = lines.map(([name, hands]) => ({ name: `${name} (${hands.length})`, ...summary(pooled(hands)) }));
+
+const KINDS: Record<MoveKind, string> = {
+  'nertz-middle': 'nertz card to the middle',
+  'nertz-work': 'nertz card to a work pile',
+  'top-middle': 'waste or work top to the middle',
+  run: 'a run between work piles',
+  'waste-work': 'waste to a work pile',
+};
+const wide = Math.max(...table.map((t) => t.name.length));
+const s = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toFixed(1)} s`).padStart(7);
+const share = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}%` : '—').padStart(5);
+const times = ({ p50, p90 }: Spread) => `${s(p50)} ${s(p90)}`;
+
+console.log(`How moves are noticed: each line is who, and (how many hands). Of the moves there were to make: the share made, and`);
+console.log(`how long after it could be made the card was taken up (half within p50, nine in ten within p90); the share missed`);
+console.log(`(it lay over ${MISS_MS / 1000} s: made late, or gone unmade) and how long those lay; the share drawn past, and how long those lay.`);
+for (const kind of MOVE_KINDS) {
+  console.log(`\n== ${KINDS[kind]}`);
+  console.log(`${''.padEnd(wide)}  moves  made      p50     p90  missed     p50     p90  drawn     p50     p90`);
+  for (const t of table) {
+    const m = t.moves[kind];
+    console.log(`${t.name.padEnd(wide)} ${String(m.seen).padStart(6)} ${share(m.made.n, m.seen)}  ${times(m.made)}   ${share(m.missed.n, m.seen)} ${times(m.missed)}  ${share(m.drew.n, m.seen)} ${times(m.drew)}`);
+  }
+}
+console.log(`\n== tempo: the time between one action (a card played, a draw) and the next, and before a draw made with no move to make`);
+console.log(`${''.padEnd(wide)} actions     p50     p90   draws     p50     p90`);
+for (const t of table) console.log(`${t.name.padEnd(wide)} ${String(t.gap.n).padStart(7)} ${times(t.gap)} ${String(t.idle.n).padStart(7)} ${times(t.idle)}`);
