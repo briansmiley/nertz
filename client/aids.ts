@@ -37,6 +37,7 @@ export function screenInUrl(): ScreenAsked | undefined {
 /**
  * The aids of a table as it is drawn (client/Table.tsx), where `testing` is on:
  * - a table opened into a screen (`?screen=`): `seats`, its seats sheet is open as it comes; or a slip of the corner's is, opened here (`openCorner`);
+ * - Shift+F / Shift+S: the table's time is frozen or let go, or made slower, round 1, ½, ¼ (`post`; refused where `testing` is off);
  * - Shift+N: a bot goes out now, to see and hear it without playing a round through (`post`; the server refuses it where `testing` is off);
  * - Shift+D: the deal animation is replayed in this window only (nothing is sent; the cards are not re-dealt): `replay` counts them, and `replaying` lasts as long as a deal does.
  */
@@ -53,6 +54,8 @@ export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openC
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || !e.shiftKey || (e.target as Element).closest?.('input,textarea')) return;
       if (e.code === 'KeyN') return void post({ t: 'debugBotOut' });
+      if (e.code === 'KeyF') return void post({ t: 'freeze' });
+      if (e.code === 'KeyS') return void post({ t: 'slower' });
       if (e.code !== 'KeyD') return;
       setReplay((n) => n + 1);
       setReplaying(true);

@@ -541,6 +541,53 @@ describe('Room with bots', () => {
     room.close();
   });
 
+  it('where testing is on, the table can be frozen (bots and clock stop, people still play) and slowed (½, ¼)', () => {
+    vi.useFakeTimers();
+    const { room } = roomWith(0, { rng: seeded(4), testing: () => true });
+    const host = new FakeConn();
+    expect(room.join(host, 'Ann', 'tok-host', true)).toBeNull();
+    room.handle(host, { t: 'addBot', level: 'faster' });
+    room.handle(host, { t: 'start' });
+    opening(room, host);
+    const clock = () => (room.flush(), host.last.room.clock!);
+    vi.advanceTimersByTime(5_000);
+    room.handle(host, { t: 'freeze' });
+    const [game, ms] = [room.game, clock().ms];
+    expect(clock()).toMatchObject({ running: true, rate: 0 });
+    vi.advanceTimersByTime(60_000);
+    expect(room.game).toBe(game); // the bot has done nothing, and no draw has landed
+    expect(clock().ms).toBe(ms);
+    room.handle(host, { t: 'intent', seq: 0, intent: { k: 'draw' } }); // a person still plays
+    expect(room.game).not.toBe(game);
+    room.handle(host, { t: 'freeze' });
+    expect(clock().rate).toBeUndefined();
+    const after = room.game;
+    vi.advanceTimersByTime(5_000);
+    expect(room.game).not.toBe(after); // the bot plays on
+    // Half speed: ten seconds go by as five on the round's clock.
+    room.handle(host, { t: 'slower' });
+    const half = clock();
+    expect(half.rate).toBe(0.5);
+    vi.advanceTimersByTime(10_000);
+    expect(clock().ms - half.ms).toBeCloseTo(5_000, -1);
+    room.handle(host, { t: 'slower' });
+    expect(clock().rate).toBe(0.25);
+    room.handle(host, { t: 'slower' });
+    expect(clock().rate).toBeUndefined();
+    room.close();
+    // Where testing is off, neither does anything.
+    const plain = { room: roomWith(0, { rng: seeded(4), testing: () => false }).room, host: new FakeConn() };
+    expect(plain.room.join(plain.host, 'Ann', 'tok-host', true)).toBeNull();
+    plain.room.handle(plain.host, { t: 'addBot', level: 'faster' });
+    plain.room.handle(plain.host, { t: 'start' });
+    opening(plain.room, plain.host);
+    plain.room.handle(plain.host, { t: 'freeze' });
+    plain.room.flush();
+    expect(plain.host.last.room.clock!.rate).toBeUndefined();
+    plain.room.close();
+    vi.useRealTimers();
+  });
+
   it("a bot decides at its level's pace (half to one and a half times the mean), and after a draw waits out its group's time, as everyone must", () => {
     vi.useFakeTimers();
     for (const level of BOT_LEVELS) {
