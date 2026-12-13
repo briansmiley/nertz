@@ -6,7 +6,7 @@ test-results
 playwright-report
 .env*
 !.env.example
-.claude/
+.claude
 data
 screenshots
 CLAUDE.md
