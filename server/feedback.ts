@@ -135,7 +135,7 @@ const whole = (v: unknown, most: number): number | undefined => (Number.isIntege
 const MAX_PING_MS = 60_000;
 
 /** What the sender had set and how their line was, each part of it as far as it can be read: one that cannot is left out, and the report goes on without it. None if no part could be. */
-export function parseSetup(v: unknown): FeedbackSetup | undefined {
+function parseSetup(v: unknown): FeedbackSetup | undefined {
   if (typeof v !== 'object' || v === null) return undefined;
   const s = v as Record<string, unknown>;
   const json = typeof s.settings === 'object' && s.settings !== null && !Array.isArray(s.settings) ? JSON.stringify(s.settings) : '';
