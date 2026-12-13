@@ -10,6 +10,31 @@ export function Speaker({ off }: { off: boolean }) {
   return <img className="art" src={off ? '/icons/muted.png' : '/icons/volume.png'} alt="" aria-hidden="true" />;
 }
 
+/** For trying things out (the menu's testing buttons, Menu.tsx `Aids`): the table's time frozen, a snowflake. */
+export function Freeze() {
+  return <img className="art" src="/icons/freeze.png" alt="" aria-hidden="true" />;
+}
+
+/** The table's time made slower: a snail. */
+export function Slower() {
+  return <img className="art" src="/icons/slower.png" alt="" aria-hidden="true" />;
+}
+
+/** What the bots see shown: a robot's head, one eye green and one red, as the marks it puts on the cards. */
+export function SeeBots() {
+  return <img className="art" src="/icons/botsight.png" alt="" aria-hidden="true" />;
+}
+
+/** A bot goes out now: the robot, with a burst. */
+export function BotOut() {
+  return <img className="art" src="/icons/botout.png" alt="" aria-hidden="true" />;
+}
+
+/** The deal shown again: cards fanned, and a play mark. */
+export function DealAgain() {
+  return <img className="art" src="/icons/deal-again.png" alt="" aria-hidden="true" />;
+}
+
 /** The menu: three bars. */
 export function MenuIcon() {
   return <img className="art" src="/icons/menu.png" alt="" aria-hidden="true" />;
