@@ -208,12 +208,7 @@ export function warm(deck: Deck = getPrefs().deck): void {
   if (warmed.has(deck) || !FILES.has(deck) || typeof Image === 'undefined') return;
   const kept: HTMLImageElement[] = [];
   warmed.set(deck, kept);
-  for (const suit of ['C', 'D', 'H', 'S'] as const)
-    for (let rank = 1; rank <= 13; rank++) {
-      const img = new Image();
-      img.src = picture(deck, suit, rank);
-      kept.push(img);
-    }
+  for (const suit of ['C', 'D', 'H', 'S'] as const) for (let rank = 1; rank <= 13; rank++) kept.push(Object.assign(new Image(), { src: picture(deck, suit, rank) }));
 }
 warm();
 watchPrefs(() => warm());
