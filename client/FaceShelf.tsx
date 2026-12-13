@@ -12,11 +12,11 @@ const RANKS = Array.from({ length: 13 }, (_, i) => i + 1);
 /** The hand a deck is shown by: an Ace, pip cards, and the court cards last, the King on top where the whole of him shows. */
 const HAND: [Suit, number][] = [['S', 1], ['D', 2], ['H', 7], ['S', 10], ['D', 11], ['C', 12], ['H', 13]];
 
-function Card({ deck, night, suit, rank, mini }: { deck: Deck; night: boolean; suit: Suit; rank: number; mini: boolean }) {
+function Card({ deck, night, four, suit, rank, mini }: { deck: Deck; night: boolean; four: boolean; suit: Suit; rank: number; mini: boolean }) {
   return (
     <span className={`mini${mini ? ' small' : ''}`}>
       <span className="front">
-        <Face suit={suit} rank={rank} mini={mini} deck={deck} night={night} />
+        <Face suit={suit} rank={rank} mini={mini} deck={deck} night={night} four={four} />
       </span>
     </span>
   );
@@ -47,7 +47,7 @@ export function FaceShelf() {
               <button type="button" className="fan" aria-pressed={prefs.deck === deck} aria-label={`Use the ${DECKS[deck]} deck`} onClick={() => setPrefs({ deck })} onPointerEnter={(e) => e.pointerType === 'mouse' && riffle()}>
                 {HAND.map(([suit, rank], i) => (
                   <span key={i} className="leaf" style={{ '--i': i - (HAND.length - 1) / 2 } as CSSProperties}>
-                    <Card deck={deck} night={prefs.night} suit={suit} rank={rank} mini={false} />
+                    <Card deck={deck} night={prefs.night} four={prefs.fourColour} suit={suit} rank={rank} mini={false} />
                   </span>
                 ))}
               </button>
@@ -57,7 +57,7 @@ export function FaceShelf() {
                   <h3>{DECKS[deck]}</h3>
                   <div className="smalls">
                     {HAND.map(([suit, rank], i) => (
-                      <Card key={i} deck={deck} night={prefs.night} suit={suit} rank={rank} mini />
+                      <Card key={i} deck={deck} night={prefs.night} four={prefs.fourColour} suit={suit} rank={rank} mini />
                     ))}
                   </div>
                 </div>
@@ -67,7 +67,7 @@ export function FaceShelf() {
               </div>
             </article>
             {/* Laid out under the row its deck is in, across the whole page: the decks themselves stay where they are. */}
-            {all === deck && <div className="all">{SUITS.flatMap((suit) => RANKS.map((rank) => <Card key={`${suit}${rank}`} deck={deck} night={prefs.night} suit={suit} rank={rank} mini={false} />))}</div>}
+            {all === deck && <div className="all">{SUITS.flatMap((suit) => RANKS.map((rank) => <Card key={`${suit}${rank}`} deck={deck} night={prefs.night} four={prefs.fourColour} suit={suit} rank={rank} mini={false} />))}</div>}
           </Fragment>
         ))}
       </div>

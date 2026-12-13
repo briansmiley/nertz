@@ -18,12 +18,12 @@ import { Act, AddBot, BotName, enoughToDeal, Named, Short, StandUp, Unseat, Watc
 
 /** A small card, used as decoration and as each player's colour swatch. */
 function Mini({ seat, suit, rank, style, look }: { seat?: number; suit?: 'S' | 'H' | 'D' | 'C'; rank?: number; style?: CSSProperties; look?: Look }) {
-  const { deck, night } = usePrefs(); // a card shown for its own sake is one of yours
+  const { deck, night, fourColour } = usePrefs(); // a card shown for its own sake is one of yours
   return (
     <span className="mini" style={style}>
       {suit && rank ? (
         <span className="front">
-          <Face suit={suit} rank={rank} mini={false} deck={deck} night={night} />
+          <Face suit={suit} rank={rank} mini={false} deck={deck} night={night} four={fourColour} />
         </span>
       ) : (
         <span {...backOf(backColour(seat ?? 0), look ? shownBack(look.backs) : 'plain', !!look?.bare, true)} />

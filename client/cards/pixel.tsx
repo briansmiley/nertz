@@ -4,6 +4,7 @@
 // square.
 import type { ReactElement } from 'react';
 import type { Suit } from '../../shared/types';
+import { suitInk, type SuitInks } from './ink';
 
 const W = 90;
 const H = 126;
@@ -167,37 +168,36 @@ const SPOTS: Record<number, [number, number][]> = {
   10: [[L, Y1], [R, Y1], [C, 39], [L, Y2], [R, Y2], [L, Y3], [R, Y3], [C, 87], [L, Y4], [R, Y4]],
 };
 
-export interface PixelInk {
+export interface PixelInk extends SuitInks {
   paper: string;
-  red: string;
-  black: string;
   gold: string;
   /** The class the drawing carries when the card is dark (see `.front:has(> svg.dark)` in the stylesheet). */
   dark?: string;
 }
-export const PIXEL: PixelInk = { paper: '#fbfaf4', red: '#e6304e', black: '#2c3040', gold: '#eaa91c' };
-export const PIXEL_NIGHT: PixelInk = { paper: '#1b2132', red: '#ff6481', black: '#e6eaf5', gold: '#f2b320', dark: 'dark' };
+export const PIXEL: PixelInk = { paper: '#fbfaf4', red: '#e6304e', black: '#2c3040', four: { D: '#e0a010', C: '#2f78e0' }, gold: '#eaa91c' };
+export const PIXEL_NIGHT: PixelInk = { paper: '#1b2132', red: '#ff6481', black: '#e6eaf5', four: { D: '#ffc447', C: '#6cb4ff' }, gold: '#f2b320', dark: 'dark' };
 
 /** A court card's bust, the right way up: its top-left corner at (17, 7), 56 across and 56 high. */
-function Bust({ suit, rank, ink }: { suit: Suit; rank: number; ink: PixelInk }): ReactElement {
+function Bust({ suit, rank, ink, four }: { suit: Suit; rank: number; ink: PixelInk; four: boolean }): ReactElement {
   const red = suit === 'H' || suit === 'D';
+  const colour = suitInk(ink, suit, four);
   // (The robe is the suit's colour, with blue; a black suit's is dark with red trim instead, so that the four suits are not all one picture.)
   // ("White" is a pale grey: a white face or blade would be lost on the card.)
-  const paint: Record<string, string> = { g: ink.gold, o: '#2c3040', w: '#dcdfea', s: red ? ink.red : '#454b66', b: red ? '#3f6fd8' : '#e6304e' };
+  const paint: Record<string, string> = { g: ink.gold, o: '#2c3040', w: '#dcdfea', s: colour === ink.black ? '#454b66' : colour, b: red ? '#3f6fd8' : '#e6304e' };
   return (
     <>
       {Object.entries(paint).map(([mark, fill]) => (
         <path key={mark} d={squares(BUST[rank]!, 17, 7, PX, false, mark)} fill={fill} />
       ))}
-      {/* On the white front, the suit. */}
-      <path d={squares(MARK[suit], 38, 43, PX)} fill={red ? ink.red : '#2c3040'} />
+      {/* On the white front, the suit, printed as on a light card: the front is white on a dark one too. */}
+      <path d={squares(MARK[suit], 38, 43, PX)} fill={suitInk(PIXEL, suit, four)} />
     </>
   );
 }
 
-/** One card of the Pixel deck; `mini`: the large-print rendition for a small card. */
-export function Pixel({ suit, rank, mini, ink }: { suit: Suit; rank: number; mini: boolean; ink: PixelInk }): ReactElement {
-  const colour = suit === 'H' || suit === 'D' ? ink.red : ink.black;
+/** One card of the Pixel deck; `mini`: the large-print rendition for a small card; `four`: in four colours. */
+export function Pixel({ suit, rank, mini, ink, four }: { suit: Suit; rank: number; mini: boolean; ink: PixelInk; four: boolean }): ReactElement {
+  const colour = suitInk(ink, suit, four);
   const figure = FIGURE[rank]!;
   const svg = (body: ReactElement) => (
     <svg viewBox={`0 0 ${W} ${H}`} fill={colour} shapeRendering="crispEdges" className={ink.dark}>
@@ -222,9 +222,9 @@ export function Pixel({ suit, rank, mini, ink }: { suit: Suit; rank: number; min
             middle of the card, so that it stands clear of the card's edge and of the figures in the corners. */}
         <g transform={`translate(${W / 2} ${H / 2}) scale(${COURT}) translate(${-W / 2} ${-H / 2})`}>
           <path d="M16 6h58v114h-58zM17 7v112h56v-112z" fillRule="evenodd" />
-          <Bust suit={suit} rank={rank} ink={ink} />
+          <Bust suit={suit} rank={rank} ink={ink} four={four} />
           <g transform={`rotate(180 ${W / 2} ${H / 2})`}>
-            <Bust suit={suit} rank={rank} ink={ink} />
+            <Bust suit={suit} rank={rank} ink={ink} four={four} />
           </g>
         </g>
         {corners}

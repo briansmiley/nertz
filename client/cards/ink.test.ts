@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BACKS, nameColour } from './Face';
-import { atLeastLight, lightness } from './ink';
+import { atLeastLight, lightness, suitInk } from './ink';
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -32,5 +32,13 @@ describe('nameColour', () => {
       const [was, now] = [channels(back), channels(nameColour(seat))];
       was.forEach((c, i) => expect(Math.abs(c - now[i]!)).toBeLessThanOrEqual(2));
     });
+  });
+});
+
+describe('suitInk', () => {
+  const ink = { red: 'r', black: 'k', four: { D: 'o', C: 'b' } };
+  it('prints red and black suits in two colours, and each suit its own in four', () => {
+    expect((['S', 'H', 'D', 'C'] as const).map((s) => suitInk(ink, s, false))).toEqual(['k', 'r', 'r', 'k']);
+    expect((['S', 'H', 'D', 'C'] as const).map((s) => suitInk(ink, s, true))).toEqual(['k', 'r', 'o', 'b']);
   });
 });

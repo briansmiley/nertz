@@ -162,6 +162,8 @@ interface CardProps {
   /** The faces of the deck this card came from, and whether they are dark: its owner's choice (`Look`). */
   deck: Deck;
   night: boolean;
+  /** In four colours, as you see every card (prefs.ts `fourColour`). */
+  four: boolean;
   /** And its backs: null for a back by lot not drawn yet. */
   back: Back | null;
   bare: boolean;
@@ -388,7 +390,7 @@ const CardView = memo(function CardView(p: CardProps) {
   return (
     <motion.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
       <div className="flip" ref={flipEl} data-side={turn.get() > 90 ? 'back' : 'front'} style={{ transform: flat(r.get(), turn.get()) }}>
-        <div className="front">{p.suit && p.rank ? <Face suit={p.suit} rank={p.rank} mini={mini} deck={p.deck} night={p.night} /> : null}</div>
+        <div className="front">{p.suit && p.rank ? <Face suit={p.suit} rank={p.rank} mini={mini} deck={p.deck} night={p.night} four={p.four} /> : null}</div>
         <div {...backOf(backColour(p.owner), p.back, p.bare, mini)} />
       </div>
     </motion.div>
@@ -1280,6 +1282,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             whose={whoseOf(c)}
             face={replaying ? 'down' : c.face}
             {...drawn(seenLook(prefs, dress(c.card.owner), whoseOf(c)))}
+            four={prefs.fourColour}
             slow={results && (c.pile === 'slot' || c.pile === 'tray')}
             ruffle={stage === 'ruffle' && c.pile === 'slot'}
             slide={c.pile === 'tray' && tray !== 'out'}

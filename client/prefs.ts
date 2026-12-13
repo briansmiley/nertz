@@ -41,6 +41,8 @@ export interface Prefs {
   night: boolean;
   /** The faces the middle's cards have on your screen (`seenLook`), or null: never chosen, so by the screen's size (`facesOf`): their owners', yours (`deck`, `night`), or Big print (light or dark as yours are). Cards in hand keep their owners'. Nobody else is told, or sees anything of it. */
   middleFaces: Faces | null;
+  /** Every card on your screen in four colours, a colour to each suit (client/cards/ink.ts `suitInk`). Nobody else is told. */
+  fourColour: boolean;
   /** A bot that goes out says "Nertz" aloud, in a machine's voice (the browser's own speech, where it has any). */
   botVoice: boolean;
   /** What is said in the chat is shown over the table as it comes, while the chat is closed. */
@@ -132,7 +134,7 @@ function fromOne(volume?: unknown, others?: unknown): Levels {
   return { master: 1, mine, others: mine * Math.sqrt(unit(others, 0.25)), voice: 1 };
 }
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, calm: null, deck: 'modern', back: 'plain', night: false, middleFaces: null, bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, calm: null, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -201,6 +203,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     // (Stored as `faces` before, with Owner's saved along with everything else, chosen or not: so that counts as never
     // chosen. Before that `myFaces`, a box, was ticked or not.)
     middleFaces: FACES.find((f) => f === v.middleFaces) ?? (v.faces === 'big' ? 'big' : v.faces === 'mine' || v.myFaces === true ? 'mine' : null),
+    fourColour: v.fourColour === true,
     back: isBack(v.back) ? v.back : DEFAULT_PREFS.back,
     bare: v.bare === true,
     botVoice: v.botVoice !== false,
