@@ -1,7 +1,8 @@
 # Push to `staging` -> https://nertz-staging.fly.dev ; push to `main` -> https://nertz.fly.dev .
 # Both run the checks first, then deploy at once: open tables are kept on the volume and come back paused (SMI-189),
 # so a deploy no longer waits for the games to end. Except on main when what a table keeps has changed (`KEPT`, against
-# the one the live server says on /healthz): the new server could not bring those tables back, so it waits for none (SMI-385).
+# the one the live server says on /healthz) and there is no upgrade to it from the live one (`UPGRADES` in server/room.ts):
+# the new server could not bring those tables back, so it waits for none (SMI-385).
 name: Deploy
 
 on:
@@ -59,6 +60,15 @@ jobs:
           if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying at once."; exit 0; fi
           live=$(jq -r '.kept // "none"' <<<"$body" || echo unknown)
           if [ -n "$new" ] && [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new): deploying at once."; exit 0; fi
+          # Kept by an older version: the new server brings a table back through `UPGRADES` (server/room.ts), a step from
+          # each version to the next. A step for every version from the live one up: deploy at once, the tables come back.
+          if [[ "$live" =~ ^[0-9]+$ && "$new" =~ ^[0-9]+$ && "$live" -lt "$new" ]]; then
+            steps=$(awk '/^const UPGRADES/,/^};/' server/room.ts)
+            v=$live
+            while [ "$v" -lt "$new" ] && grep -qE "^ +$v: " <<<"$steps"; do v=$((v + 1)); done
+            if [ "$v" = "$new" ]; then echo "Tables kept as $live are upgraded to $new as they come back: deploying at once."; exit 0; fi
+            echo "No upgrade from KEPT $v to $((v + 1))."
+          fi
           echo "KEPT goes from $live to $new: the open tables would not come back. Waiting for no game on."
           for i in $(seq 1 180); do
             if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying."; exit 0; fi
