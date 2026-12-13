@@ -39,6 +39,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   up with Q♥ down to A♠ on the nertz pile, to build the longest work pile). It stays in the address when the table's code
   is added.
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
+- **Shift+B** outlines, round each bot's cards, what it has seen: green, the card it is about to move; red, each card of
+  a move it looked at and is overlooking. Shift+B again puts them away.
 - `?screen=<name>` in the address: the page opens a new table, with you as "You", straight into that screen (or, at
   home, a name and **New Table** do), with bots seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
   as a name may be. The table is dealt the same every time. The screens:
@@ -866,7 +868,7 @@ is a few kilobytes and a busy table is a few messages a second.
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`), and
   **feedback**, which is sent nowhere: a preview has no `FEEDBACK_WEBHOOK`, `LINEAR_*` or `ANTHROPIC_API_KEY`.
 - What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?deal=`, Shift+D,
-  Shift+N). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
+  Shift+N, Shift+B). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
 - Setup, once:
   1. `fly tokens create org -o personal -n "nertz previews"`: a token for the whole org, since app tokens cannot make
      apps. (It can also deploy or destroy `nertz` and `nertz-staging`; the workflow only ever names `nertz-pr-<number>`.)

@@ -261,6 +261,8 @@ export type ClientMsg =
   | { t: 'reset' }
   /** For trying things out, refused by a server in production: make a bot go out now (its nertz pile is put under its stock, and it calls). */
   | { t: 'debugBotOut' }
+  /** For trying things out, refused by a server in production: this window is shown what the bots see (Shift+B, on), or no longer (off). */
+  | { t: 'watchBots'; on: boolean }
   /** Whoever deals, during a round: deal it over. Nothing of it is scored, and everyone who is at the table now is dealt in. */
   | { t: 'redeal' }
   /** Pause the round for everyone (on), or unpause it (off). */
@@ -311,6 +313,8 @@ export type ServerMsg =
   | { t: 'pong'; at?: number }
   /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
   | { t: 'carried'; kept: Kept }
+  /** To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), and the cards of the moves it is overlooking. */
+  | { t: 'bots'; bots: { seat: number; noticed: string | null; missed: string[] }[] }
   | SocialServerMsg;
 
 /** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
@@ -593,6 +597,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'reset' };
     case 'debugBotOut':
       return { t: 'debugBotOut' };
+    case 'watchBots':
+      return typeof v.on === 'boolean' ? { t: 'watchBots', on: v.on } : null;
     case 'redeal':
       return { t: 'redeal' };
     case 'ping':
