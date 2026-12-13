@@ -24,7 +24,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
 import { clientIp, json, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
@@ -91,6 +91,8 @@ export interface Report {
   context?: string;
   /** The screenshots, one to `FEEDBACK_MAX_IMAGES` (none: left out): always JPEGs, which is what the bug button makes of any picture (client/Feedback.tsx). */
   images?: Buffer[];
+  /** What they had set, and how their line and their screen were going. */
+  setup?: FeedbackSetup;
 }
 
 /** What `does` gives; or, if it throws, undefined, with why in the log. */
@@ -127,6 +129,53 @@ export function addressKey(ip: string): string {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
+/** A whole number from 0 to `most`; or none. */
+const whole = (v: unknown, most: number): number | undefined => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most ? (v as number) : undefined);
+/** The longest a ping is believed to take, in ms. */
+const MAX_PING_MS = 60_000;
+
+/** What the sender had set and how their line was, each part of it as far as it can be read: one that cannot is left out, and the report goes on without it. None if no part could be. */
+export function parseSetup(v: unknown): FeedbackSetup | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const s = v as Record<string, unknown>;
+  const json = typeof s.settings === 'object' && s.settings !== null && !Array.isArray(s.settings) ? JSON.stringify(s.settings) : '';
+  // (Words, numbers and JSON's own marks alone, which is all the settings are: none can end the code block they are
+  // shown in, nor pass for one of the issue's own lines, like `**Sender:**`, which the auto-fanout reads as the server's.)
+  const settings = json && json.length <= FEEDBACK_MAX_SETTINGS && /^[\w {}[\]":,.+-]*$/.test(json) ? (s.settings as Record<string, unknown>) : undefined;
+  const ping = whole(s.ping, MAX_PING_MS);
+  const p = typeof s.pings === 'object' && s.pings !== null ? (s.pings as Record<string, unknown>) : {};
+  const [min, avg, max, n] = [whole(p.min, MAX_PING_MS), whole(p.avg, MAX_PING_MS), whole(p.max, MAX_PING_MS), whole(p.n, 1000)];
+  const pings = min !== undefined && avg !== undefined && max !== undefined && n && min <= avg && avg <= max ? { min, avg, max, n } : undefined;
+  const reconnects = whole(s.reconnects, 1_000_000);
+  const network = typeof s.network === 'string' && /^[a-z0-9 -]{1,24}$/.test(s.network) ? s.network : undefined;
+  const fps = whole(s.fps, 1000);
+  const setup = { ...(settings && { settings }), ...(ping !== undefined && { ping }), ...(pings && { pings }), ...(reconnects !== undefined && { reconnects }), ...(network && { network }), ...(fps !== undefined && { fps }) };
+  return Object.keys(setup).length ? setup : undefined;
+}
+
+/** The pings, as the issue says them. */
+const pingsSaid = (s: FeedbackSetup): string => `${s.ping !== undefined ? `${s.ping} ms` : 'none'} now · ${s.pings ? `${s.pings.min} / ${s.pings.avg} / ${s.pings.max} ms min / avg / max over the last minute (${s.pings.n})` : 'no recent pings'}`;
+
+/** How the sender's setup is opened, collapsed, at the end of the issue: Linear's `>>>`, closed by another. */
+const SETUP_HEAD = ">>> Sender's setup";
+
+/** The sender's setup, all of it, as the issue ends with it: collapsed, out of the way of the report. */
+const setupSection = (s: FeedbackSetup): string => {
+  const said = [`**Ping:** ${pingsSaid(s)}`, s.reconnects !== undefined && `**Reconnects:** ${s.reconnects}`, s.network && `**Network:** ${s.network}`, s.fps !== undefined && `**Frame rate:** ${s.fps} fps`].filter(Boolean).join('  \n');
+  const settings = s.settings ? `\n\n**Settings:**\n\n\`\`\`json\n${JSON.stringify(s.settings, null, 2)}\n\`\`\`` : '';
+  return `${SETUP_HEAD}\n\n${said}${settings}\n\n>>>`;
+};
+
+/** The same, as the Discord post says it: one short line. */
+const setupLine = (s: FeedbackSetup): string => [s.pings ? `ping ${s.pings.avg} ms` : 'no recent pings', s.fps !== undefined && `${s.fps} fps`, s.network].filter(Boolean).join(' · ');
+
+/** The issue's description with the Discord post's line put last of what is said about the report: before the sender's setup, which ends it. */
+const withPost = (description: string, post: string): string => {
+  const at = description.lastIndexOf(`\n\n${SETUP_HEAD}`);
+  const said = `  \n**Discord:** ${post}`;
+  return at < 0 ? description + said : description.slice(0, at) + said + description.slice(at);
+};
+
 /** What was sent, if it is a report: null otherwise. */
 export function parseReport(raw: string): Report | null {
   let v: Record<string, unknown>;
@@ -155,7 +204,8 @@ export function parseReport(raw: string): Report | null {
   const name = line(v.name, 40);
   const room = line(v.room, 8);
   const context = line(v.context, 400);
-  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}) };
+  const setup = parseSetup(v.setup);
+  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}) };
 }
 
 export interface FeedbackOptions {
@@ -323,18 +373,18 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     const from = senderKey(r, sender?.id ?? null);
     const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
-    const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}`;
+    const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
     const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
     return { ...made.issueCreate.issue, description };
   };
 
   /**
-   * Adds the Discord post to the issue, as the last line of what is said about the report: where BinaryBot is to open
+   * Adds the Discord post to the issue, as the last line of what is said about the report (`withPost`): where BinaryBot is to open
    * its thread once a PR for it is ready. (The issue is filed first, so that the post can link it; the post's id is
    * only known once it is made. So the description is filed again with the line, from the text it was filed with.)
    */
   const notePost = async (issue: Filed, post: string): Promise<void> => {
-    await gql('mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: issue.id, input: { description: `${issue.description}  \n**Discord:** ${post}` } });
+    await gql('mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: issue.id, input: { description: withPost(issue.description, post) } });
   };
 
   /** An issue filed for a report before, as Linear has it now. (Its description is null once someone clears it: then it is empty.) */
@@ -355,7 +405,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
           color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
-          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
+          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
         },

@@ -161,6 +161,9 @@ const MIGRATIONS: string[] = [
   // How many had a say in a round ended by vote (`RoundEnd`): more than one is an end by agreement, a stalemate. Null for
   // any round that was not ended by vote, and for one before this, whose voters were not kept.
   `alter table round add column voters integer;`,
+  // What a report's sender had set, and how their line and their screen were going (shared/feedback.ts `FeedbackSetup`),
+  // as JSON; null where they said nothing of it (a browser from before this).
+  `alter table report add column setup text;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

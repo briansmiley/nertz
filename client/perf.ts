@@ -122,6 +122,25 @@ function log(): PerfLog {
   };
 }
 
+/**
+ * Frames a second, for a report (client/Feedback.tsx): with the readout on, its average; otherwise counted over the
+ * next `ms`. Null if no frames come meanwhile (the page out of sight).
+ */
+export function sampleFps(ms = 1000): Promise<number | null> {
+  if (perfOn) return Promise.resolve(Math.round(average()));
+  return new Promise((done) => {
+    let first = 0;
+    let n = 0;
+    const tick = (t: number): void => {
+      if (!n++) first = t;
+      if (t - first < ms) return void requestAnimationFrame(tick);
+      done(Math.round(((n - 1) * 1000) / (t - first)));
+    };
+    requestAnimationFrame(tick);
+    setTimeout(() => done(null), 2 * ms);
+  });
+}
+
 /** Puts the readout in its corner and starts the log. Called once, at start, if `perfOn`. */
 export function startPerf(): void {
   if (!perfOn) return;
