@@ -4,11 +4,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { deal, legalDrops, type Rng } from '../shared/engine';
+import { deal, type Rng } from '../shared/engine';
 import { rig } from '../shared/testkit';
 import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
 import { openDb, type Db } from './db';
-import { pooled, summary } from './notice';
 import { startServer, type NertzServer } from './index';
 import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
@@ -321,20 +320,15 @@ describe('rounds kept', () => {
     expect(rounds.sitting('SOLO', 'bots')).toHaveLength(1);
   });
 
-  it("keeps what was measured of how a hand noticed its moves, every time and in a few numbers: a person's, whose it is said by the hand; deleted with their account", () => {
+  it("keeps a round's log, to play back: who played it and its cards as play opened, and all that was done; an account deleted is taken out of it, and the log stays", () => {
     const rounds = openRounds(db);
-    const noticed = pooled([]);
-    noticed.moves.run.made.push([400, 0], [2600, 1]);
-    noticed.gaps.push(900);
-    rounds.keep(round([{ ...hand(0, 'ada', 4), noticed }, { ...hand(1, null, 2), noticed }, hand(2, null, 1, 'slow')]));
-    const kept = db.prepare('select n.seat, h.account, n.summary, n.times from notice n join hand h on h.round = n.round and h.seat = n.seat order by n.seat');
-    expect((kept.all() as { seat: number; account: string | null; summary: string; times: string }[]).map((k) => [k.seat, k.account, JSON.parse(k.times), JSON.parse(k.summary)])).toEqual([
-      [0, 'ada', noticed, summary(noticed)],
-      [1, null, noticed, summary(noticed)],
-    ]);
+    const log: RoundRecord['log'] = { size: 2, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: null, bot: 'slow' }], dealt: deal([0, 1], () => 0.5), events: [[700, 0, { k: 'draw' }], [900, 1, { k: 'nertz' }, 'Your nertz pile is not empty']] };
+    rounds.keep({ ...round([hand(0, 'ada', 4), hand(1, null, 2, 'slow')]), log });
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, 'bob', 2)], undefined, 2)); // (one with none: played offline)
+    const kept = () => (db.prepare('select header, events from round_log').all() as { header: string; events: string }[]).map((k) => ({ ...JSON.parse(k.header), events: JSON.parse(k.events) }));
+    expect(kept()).toEqual([{ engine: null, ...log }]);
     rounds.forget('ada');
-    expect(kept.all().map((k) => k.seat)).toEqual([1]); // (the guest's: Ada's hand is still there, nobody's, with nothing measured of it)
-    expect(db.prepare('select count(*) as n from hand').get()).toEqual({ n: 3 });
+    expect(kept()).toEqual([{ engine: null, ...log, seats: [{ seat: 0, account: null, bot: null }, log.seats[1]] }]);
   });
 
   it('the tables are made once: a database opened again has what it had', () => {
@@ -396,29 +390,6 @@ describe('a room hands its rounds over', () => {
     room.handle(a, { t: 'intent', seq: 2, intent: { k: 'nertz' } });
     expect(kept).toHaveLength(3);
     expect(kept[2]!.game).not.toBe(kept[0]!.game);
-  });
-
-  it("with how each person's hand noticed its moves, on the round's clock: not a bot's", () => {
-    vi.useFakeTimers();
-    const kept: RoundRecord[] = [];
-    const { room } = roomWith(0, { deal: rigged, record: (r) => kept.push(r) });
-    const a = new FakeConn();
-    room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
-    room.handle(a, { t: 'addBot', level: 'slow' });
-    startRound(room, a);
-    // Ada's Ace of spades can go out from the word NERTZ!; she puts it out 700 ms on.
-    const ace = room.game!.players[0]!.work[0]!.cards[0]!.id;
-    vi.advanceTimersByTime(700);
-    room.handle(a, { t: 'intent', seq: 0, intent: { k: 'move', cardId: ace, count: 1, to: legalDrops(room.game!, 0, ace).find((to) => to.k === 'felt')! } });
-    const bot = () => room.game!.players.find((p) => p.seat === 1)!;
-    const dealt = JSON.stringify(bot());
-    for (let i = 0; i < 2000 && (JSON.stringify(bot()) === dealt || bot().holding !== null); i++) vi.advanceTimersByTime(50);
-    room.handle(a, { t: 'intent', seq: 1, intent: { k: 'nertz' } });
-    vi.useRealTimers();
-    expect(kept[0]!.hands.map((h) => [h.bot, h.noticed?.moves['top-middle'].made])).toEqual([
-      [null, [[700, 0]]],
-      ['slow', undefined],
-    ]);
   });
 
   it('an account is one player: signed in from another window or device, it takes its seat and the old window closes', () => {
