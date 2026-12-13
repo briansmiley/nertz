@@ -62,3 +62,9 @@ export async function thisDevice(): Promise<string> {
   const late = new Promise<undefined>((r) => setTimeout(() => r(undefined), ASK_MS));
   return device(navigator.userAgent, await Promise.race([asked, late]));
 }
+
+/** The network as this browser says, where it says (Chrome alone): its kind on Android (`wifi`, `cellular`), and how quick it seems (`4g` down to `slow-2g`). */
+export function thisNetwork(): string | undefined {
+  const c = (navigator as Navigator & { connection?: { type?: string; effectiveType?: string } }).connection;
+  return [c?.type, c?.effectiveType].filter(Boolean).join(' ') || undefined;
+}

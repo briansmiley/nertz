@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FEEDBACK_MAX_IMAGE_BYTES } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, type FeedbackSetup } from '../shared/feedback';
 import { addressKey, parseReport, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
@@ -15,6 +15,8 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
 const JPEG2 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgAB';
 const HOOK = 'https://discord.invalid/hook';
 const JSON_TYPE = { 'content-type': 'application/json' };
+/** What a sender had set, and how their line and screen were going. */
+const SETUP: FeedbackSetup = { settings: { muted: false, levels: { master: 1, mine: 0.8 }, deck: 'modern', random: 'Animals', soundKey: 'KeyM' }, ping: 48, pings: { min: 41, avg: 52, max: 97, n: 12 }, reconnects: 1, network: 'wifi 4g', fps: 58 };
 /** What Discord answers a webhook asked to wait (`?wait=true`): the message it made. */
 const posted = (id = '1500000000000000001'): Response => Response.json({ id, channel_id: '1571055056319422515' });
 let server: NertzServer | undefined;
@@ -65,6 +67,17 @@ describe('feedback', () => {
     // The browser's id for it, if it gave one, and only one of its own making.
     expect(parseReport(JSON.stringify({ id: '0a'.repeat(12), text: 'x' }))).toEqual({ sent: '0a'.repeat(12), text: 'x' });
     expect(parseReport(JSON.stringify({ id: '../x', text: 'x' }))).toBeNull();
+  });
+
+  it("reads the sender's setup part by part: one that is not as it may be is left out, and the report goes through all the same", () => {
+    expect(parseReport(JSON.stringify({ text: 'x', setup: SETUP }))).toEqual({ text: 'x', setup: SETUP });
+    const bad = { settings: { deck: '**Sender:** 0' }, ping: -1, pings: { min: 60, avg: 50, max: 70, n: 3 }, reconnects: 1.5, network: 'wifi<b>', fps: '60' };
+    expect(parseReport(JSON.stringify({ text: 'x', setup: bad }))).toEqual({ text: 'x' });
+    expect(parseReport(JSON.stringify({ text: 'x', setup: 'fast' }))).toEqual({ text: 'x' });
+    // The settings are an object, of no more than so much JSON, and nothing in them could end their code block.
+    expect(parseReport(JSON.stringify({ text: 'x', setup: { settings: { deck: 'a'.repeat(FEEDBACK_MAX_SETTINGS) }, reconnects: 0 } }))).toEqual({ text: 'x', setup: { reconnects: 0 } });
+    expect(parseReport(JSON.stringify({ text: 'x', setup: { settings: [1], fps: 30 } }))).toEqual({ text: 'x', setup: { fps: 30 } });
+    expect(parseReport(JSON.stringify({ text: 'x', setup: { settings: { deck: '```' } } }))).toEqual({ text: 'x' });
   });
 
   it('an address is one sender, and an IPv6 one by its /64: whatever else of the address a sender changes, it is still them', () => {
@@ -768,6 +781,46 @@ describe('feedback', () => {
     } finally {
       said.mockRestore();
     }
+  });
+
+  it("the sender's setup ends the issue, collapsed, with the post's line put before it; and Discord has it in one short line", async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const { up, calls, fetch: fake, asked } = services();
+    Object.assign(up, { linear: true, discord: true });
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'faces go blank', setup: SETUP }) })).status).toBe(200);
+    await settled(1);
+    const section = [
+      ">>> Sender's setup",
+      '',
+      '**Ping:** 48 ms now · 41 / 52 / 97 ms min / avg / max over the last minute (12)  ',
+      '**Reconnects:** 1  ',
+      '**Network:** wifi 4g  ',
+      '**Frame rate:** 58 fps',
+      '',
+      '**Settings:**',
+      '',
+      '```json',
+      JSON.stringify(SETUP.settings, null, 2),
+      '```',
+      '',
+      '>>>',
+    ].join('\n');
+    const { description } = (asked('issueCreate')[0]!.variables as { input: { description: string } }).input;
+    expect(description).toMatch(/\*\*Sender:\*\* [0-9a-f]{16}\n\n>>> Sender's setup\n/);
+    expect(description.endsWith(`\n\n${section}`)).toBe(true);
+    const noted = (asked('issueUpdate')[0]!.variables as { input: { description: string } }).input.description;
+    expect(noted).toBe(description.replace(`\n\n${section}`, `  \n**Discord:** 1500000000000000003\n\n${section}`));
+    const post = JSON.parse((calls.find((c) => c.url.startsWith(HOOK))!.body as FormData).get('payload_json') as string) as { embeds: { fields: { name: string; value: string }[] }[] };
+    expect(post.embeds[0]!.fields).toContainEqual({ name: 'Setup', value: 'ping 52 ms · 58 fps · wifi 4g' });
+    expect(JSON.parse((kept()[0] as { setup: string }).setup)).toEqual(SETUP);
+
+    // With no recent pings, it says so.
+    expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke', setup: { reconnects: 0 } }) })).status).toBe(200);
+    await settled(2);
+    expect((asked('issueCreate')[1]!.variables as { input: { description: string } }).input.description).toMatch(/\n\n>>> Sender's setup\n\n\*\*Ping:\*\* none now · no recent pings {2}\n\*\*Reconnects:\*\* 0\n\n>>>$/);
+    const second = JSON.parse((calls.filter((c) => c.url.startsWith(HOOK))[1]!.body as FormData).get('payload_json') as string) as { embeds: { fields: { name: string; value: string }[] }[] };
+    expect(second.embeds[0]!.fields).toContainEqual({ name: 'Setup', value: 'no recent pings' });
   });
 });
 

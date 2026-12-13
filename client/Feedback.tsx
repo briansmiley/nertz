@@ -3,14 +3,15 @@
 // (the server tells which). Where it cannot be sent just now it is kept and sent later (client/outbox.ts), and the slip says Saved.
 // On a phone, while its keyboard is up, the slip is laid across what of the screen the keyboard leaves: the words, and Send.
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type FormEvent } from 'react';
-import { dataUrlBytes, FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
+import { dataUrlBytes, FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT, type FeedbackSetup } from '../shared/feedback';
 import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
-import { thisDevice } from './device';
+import { thisDevice, thisNetwork } from './device';
 import { rememberedName } from './name';
-import { useReach } from './net';
+import { lineNow, pingNow, useReach } from './net';
 import { post, type Posted } from './outbox';
-import { calm, touchOnly } from './prefs';
+import { sampleFps } from './perf';
+import { calm, getPrefs, touchOnly } from './prefs';
 import { useView } from './view';
 import { useAboveKeyboard } from './viewport';
 
@@ -105,6 +106,12 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   const offline = !useReach().server;
   const up = useView();
   const form = useRef<HTMLFormElement>(null);
+  /** The frame rate, and a ping, taken as the slip opens: by the time it is sent, both are in. */
+  const fps = useRef<Promise<number | null>>(null);
+  useEffect(() => {
+    fps.current = sampleFps();
+    pingNow();
+  }, []);
   // Done: the slip folds away to Send, saying so, and then puts itself away. (Closed before then, it is simply gone.)
   useEffect(() => {
     if (!done || !form.current) return;
@@ -154,8 +161,10 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : up.k === 'decks' ? 'decks page' : 'first page';
     try {
       const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
+      const [rate, network] = [await fps.current, thisNetwork()];
+      const setup: FeedbackSetup = { settings: { ...getPrefs() }, ...lineNow(), ...(network && { network }), ...(rate != null && { fps: rate }) };
       // (An offline table's code is nobody's to look up.)
-      const [posted] = await Promise.all([post({ text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, images }), wait(SENDING_MS)]);
+      const [posted] = await Promise.all([post({ text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, images, setup }), wait(SENDING_MS)]);
       if (posted.k !== 'error' && document.activeElement instanceof HTMLElement) document.activeElement.blur(); // (on a phone the keyboard goes, and the slip back to its own place, to say it)
       setState(posted);
     } catch {

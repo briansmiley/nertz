@@ -438,6 +438,30 @@ describe('a line that dies without a word', () => {
     expect(rtt()).toBeNull();
   });
 
+  it('for a report: one ping when asked, the pings of the last minute, and each time the line went down, however many tries it took to get back', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    expect(net.lineNow()).toEqual({ reconnects: 0 }); // no recent pings
+    net.pingNow();
+    expect(pings()).toBe(1);
+    const pong = (ms: number) => last().deliver({ t: 'pong', at: performance.now() - ms });
+    pong(40);
+    pong(100);
+    pong(70);
+    const now = performance.now();
+    expect(net.lineNow(now)).toEqual({ ping: 70, pings: { min: 40, avg: 70, max: 100, n: 3 }, reconnects: 0 });
+
+    // Down, two tries failing, and back: once. The pings outlive the line; the time now does not.
+    last().closed();
+    vi.advanceTimersByTime(300);
+    last().closed();
+    vi.advanceTimersByTime(600);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(net.lineNow(now)).toEqual({ pings: { min: 40, avg: 70, max: 100, n: 3 }, reconnects: 1 });
+    expect(net.lineNow(now + 60_000)).toEqual({ reconnects: 1 });
+  });
+
   it('leaving stops the asking', async () => {
     vi.useFakeTimers();
     const net = await seated();
