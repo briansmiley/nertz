@@ -335,7 +335,8 @@ export interface RoomView {
    * time paused), and whether it is running: count on locally while it is. It stops when the round ends, and stays
    * at what the round took. Null before the first round is under way.
    */
-  clock: { ms: number; running: boolean } | null;
+  /** `rate`: where testing has slowed the table's time, how fast it runs (½, ¼), or 0 frozen; absent at full speed. */
+  clock: { ms: number; running: boolean; rate?: number } | null;
   /** The round is paused (`Pause`): every card is hidden, no move is taken and the bots wait. Null otherwise. */
   paused: Pause | null;
   /**

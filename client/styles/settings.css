@@ -45,6 +45,15 @@
   pointer-events: none;
 }
 
+/* Trying things out (Shift+F, Shift+S): how fast the table's time runs, under the clock, so the clock keeps its place and width. */
+.clock > .pace {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 3px);
+  font-size: 12px;
+  color: #ffc857;
+}
+
 .clock.small {
   font-size: 16px;
 }

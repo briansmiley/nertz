@@ -263,6 +263,9 @@ export type ClientMsg =
   | { t: 'debugBotOut' }
   /** For trying things out, refused by a server in production: this window is shown what the bots see (Shift+B, on), or no longer (off). */
   | { t: 'watchBots'; on: boolean }
+  /** For trying things out (testing only): the table's time is frozen or let go (Shift+F), or made slower, round 1, ½, ¼ (Shift+S). */
+  | { t: 'freeze' }
+  | { t: 'slower' }
   /** Whoever deals, during a round: deal it over. Nothing of it is scored, and everyone who is at the table now is dealt in. */
   | { t: 'redeal' }
   /** Pause the round for everyone (on), or unpause it (off). */
@@ -599,6 +602,10 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'debugBotOut' };
     case 'watchBots':
       return typeof v.on === 'boolean' ? { t: 'watchBots', on: v.on } : null;
+    case 'freeze':
+      return { t: 'freeze' };
+    case 'slower':
+      return { t: 'slower' };
     case 'redeal':
       return { t: 'redeal' };
     case 'ping':
