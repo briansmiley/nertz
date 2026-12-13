@@ -1,5 +1,20 @@
 // Colour arithmetic in OKLab, where lightness is as the eye sees it: a colour can be made lighter there without
-// changing its hue or how vivid it is.
+// changing its hue or how vivid it is. And the inks a deck prints its suits in.
+import type { Suit } from '../../shared/types';
+
+/**
+ * A deck's inks for its suits: red for hearts and diamonds, black for spades and clubs; and, for the four-colour deck
+ * (prefs.ts `fourColour`), diamonds' and clubs' own (orange and blue, or the like), so that all four are told apart at a
+ * glance. Hearts stay red and spades black.
+ */
+export interface SuitInks {
+  red: string;
+  black: string;
+  four: { D: string; C: string };
+}
+
+/** The ink a suit is printed in, in two colours or (`four`) four. */
+export const suitInk = (ink: SuitInks, suit: Suit, four: boolean): string => (four && (suit === 'D' || suit === 'C') ? ink.four[suit] : suit === 'H' || suit === 'D' ? ink.red : ink.black);
 
 type Lab = { l: number; a: number; b: number };
 

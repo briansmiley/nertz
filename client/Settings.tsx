@@ -374,6 +374,10 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
             Tap to play <Info>Allows tapping a card then its destination, without dragging</Info>
           </span>
         </label>
+        <label className="check">
+          <input type="checkbox" checked={prefs.fourColour} onChange={(e) => setPrefs({ fourColour: e.target.checked })} />
+          <span>Four-colour suits</span>
+        </label>
         {others && (
           <>
             <label className="check">

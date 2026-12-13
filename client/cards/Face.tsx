@@ -8,7 +8,7 @@ import type { Suit } from '../../shared/types';
 import { getPrefs, watchPrefs } from '../prefs';
 import { BACK_ART, drawnBack } from './backArt';
 import { CLASSIC_FIGURE, CLASSIC_SUIT } from './classicGlyphs';
-import { atLeastLight } from './ink';
+import { atLeastLight, suitInk, type SuitInks } from './ink';
 import { Pixel, PIXEL, PIXEL_NIGHT } from './pixel';
 
 /** Cards are drawn at this size (CSS px) and scaled by the table. */
@@ -135,7 +135,7 @@ function Index({ suit, rank, font = INDEX_FONT }: { suit: Suit; rank: number; fo
   );
 }
 
-function Court({ suit, rank, colour, tint }: { suit: Suit; rank: number; colour: string; tint?: string }) {
+function Court({ suit, rank, colour, red, tint }: { suit: Suit; rank: number; colour: string; red: boolean; tint?: string }) {
   const half = (
     <>
       <g transform="translate(45 26)" fill={GOLD} stroke={colour} strokeWidth="0.7" strokeLinejoin="round">
@@ -150,7 +150,7 @@ function Court({ suit, rank, colour, tint }: { suit: Suit; rank: number; colour:
   );
   return (
     <>
-      <rect x="24.5" y="13.5" width="41" height="99" rx="3.5" fill={tint ?? (colour === RED ? '#fbe6e2' : '#e6e9f0')} stroke={colour} strokeWidth="0.9" />
+      <rect x="24.5" y="13.5" width="41" height="99" rx="3.5" fill={tint ?? (red ? '#fbe6e2' : '#e6e9f0')} stroke={colour} strokeWidth="0.9" />
       <rect x="27" y="16" width="36" height="94" rx="2" fill="none" stroke={GOLD} strokeWidth="0.8" />
       <path d="M27 63H63" stroke={GOLD} strokeWidth="0.8" />
       {half}
@@ -172,13 +172,11 @@ function Court({ suit, rank, colour, tint }: { suit: Suit; rank: number; colour:
 // - classic. Its large-print rendition is a white card drawn with the Classic deck's own index
 //   figures and suit marks (classicGlyphs.ts).
 
-interface Theme {
+interface Theme extends SuitInks {
   /** The card itself, when it is not the usual cream. */
   paper?: string;
   /** A dark card: the class its drawing carries, by which the stylesheet makes the card under it dark too (no light at its edge). */
   dark?: string;
-  red: string;
-  black: string;
   font: string;
   /** Behind a court card's figure: for a red suit, for a black one. */
   tint?: [string, string];
@@ -186,13 +184,13 @@ interface Theme {
 }
 const CUTE_FONT = "'Fredoka', 'Baloo 2', 'Arial Rounded MT Bold', 'Helvetica Rounded', Arial, sans-serif";
 const THEMES: Record<'modern' | 'cute', Theme> = {
-  modern: { red: RED, black: BLACK, font: INDEX_FONT },
-  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', font: CUTE_FONT, cute: true },
+  modern: { red: RED, black: BLACK, four: { D: '#e2700f', C: '#1f6bd1' }, font: INDEX_FONT },
+  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', four: { D: '#ff9442', C: '#4b97f0' }, font: CUTE_FONT, cute: true },
 };
 /** The same decks dark: light on a dark card. */
 const NIGHT: Record<'modern' | 'cute', Theme> = {
-  modern: { paper: '#1b2132', dark: 'dark', red: '#ff6f86', black: '#e9edf7', font: INDEX_FONT, tint: ['#3b2433', '#2b334b'] },
-  cute: { paper: '#27213f', dark: 'dark dark-cute', red: '#ff7fa8', black: '#cfc8ff', font: CUTE_FONT, cute: true },
+  modern: { paper: '#1b2132', dark: 'dark', red: '#ff6f86', black: '#e9edf7', four: { D: '#ffa654', C: '#6cb0ff' }, font: INDEX_FONT, tint: ['#3b2433', '#2b334b'] },
+  cute: { paper: '#27213f', dark: 'dark dark-cute', red: '#ff7fa8', black: '#cfc8ff', four: { D: '#ffb46e', C: '#6ab8ff' }, font: CUTE_FONT, cute: true },
 };
 const FILES = new Set<Deck>(['classic']);
 
@@ -251,10 +249,13 @@ function Large({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour
   );
 }
 
+/** The Classic deck's inks, light and dark: in four colours, its diamonds and clubs as the filters in index.html print the pictures. */
+const CLASSIC_INK: SuitInks = { red: 'red', black: 'black', four: { D: '#ff8000', C: '#0059cc' } };
+const CLASSIC_NIGHT: SuitInks = { red: '#ff5d6c', black: '#f2f2f2', four: { D: '#ffa04d', C: '#5aa8ff' } };
+
 /** A deck of pictures in large print: a white card with the Classic deck's index figure and suit marks. */
-function ClassicLarge({ suit, rank, night }: { suit: Suit; rank: number; night: boolean }) {
-  const red = suit === 'H' || suit === 'D';
-  const colour = night ? (red ? '#ff5d6c' : '#f2f2f2') : red ? 'red' : 'black';
+function ClassicLarge({ suit, rank, night, four }: { suit: Suit; rank: number; night: boolean; four: boolean }) {
+  const colour = suitInk(night ? CLASSIC_NIGHT : CLASSIC_INK, suit, four);
   const mark = (x: number, y: number, size: number) => <path d={CLASSIC_SUIT[suit]} fill={colour} transform={`translate(${x} ${y}) scale(${size / 1000})`} />;
   return (
     <svg viewBox={`0 0 ${CARD_W} ${CARD_H}`}>
@@ -289,15 +290,21 @@ function Cute({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour:
  * The face of one card. `mini` picks the large-print rendition. A card belongs to its owner's deck, and is drawn as
  * they chose for everyone, or, in the middle, as you chose (yours or Big print) (`deck` and `night`: whoever draws the
  * card says which, client/prefs.ts `seenLook`, so that a change to your other settings does not draw every card on
- * the table again).
+ * the table again). `four`: in four colours (prefs.ts `fourColour`), passed down likewise.
  */
-export const Face = memo(function Face({ suit, rank, mini, deck, night }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean }) {
-  // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back.)
-  if (FILES.has(deck)) return mini ? <ClassicLarge suit={suit} rank={rank} night={night} /> : <img className={`art${night ? ' night' : ''}`} src={picture(deck, suit, rank)} alt="" draggable={false} />;
-  if (deck === 'pixel') return <Pixel suit={suit} rank={rank} mini={mini} ink={night ? PIXEL_NIGHT : PIXEL} />;
+export const Face = memo(function Face({ suit, rank, mini, deck, night, four }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean; four: boolean }) {
+  // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back. In
+  // four colours, a diamond's or a club's is recoloured first, by a filter in index.html.)
+  if (FILES.has(deck))
+    return mini ? (
+      <ClassicLarge suit={suit} rank={rank} night={night} four={four} />
+    ) : (
+      <img className={`art${night ? ' night' : ''}${four && (suit === 'D' || suit === 'C') ? ` four-${suit}` : ''}`} src={picture(deck, suit, rank)} alt="" draggable={false} />
+    );
+  if (deck === 'pixel') return <Pixel suit={suit} rank={rank} mini={mini} ink={night ? PIXEL_NIGHT : PIXEL} four={four} />;
   const theme = (night ? NIGHT : THEMES)[deck === 'cute' ? 'cute' : 'modern'];
   const red = suit === 'H' || suit === 'D';
-  const colour = red ? theme.red : theme.black;
+  const colour = suitInk(theme, suit, four);
   if (mini || deck === 'big') return <Large suit={suit} rank={rank} colour={colour} theme={theme} />;
   if (theme.cute) return <Cute suit={suit} rank={rank} colour={colour} theme={theme} />;
   return (
@@ -310,7 +317,7 @@ export const Face = memo(function Face({ suit, rank, mini, deck, night }: { suit
       {rank === 1 ? (
         <Pip suit={suit} x={C} y={YM} size={44} />
       ) : rank > 10 ? (
-        <Court suit={suit} rank={rank} colour={colour} tint={theme.tint?.[red ? 0 : 1]} />
+        <Court suit={suit} rank={rank} colour={colour} red={red} tint={theme.tint?.[red ? 0 : 1]} />
       ) : (
         SPOTS[rank]!.map(([x, y], i) => <Pip key={i} suit={suit} x={x} y={y} size={18} flip={y > YM} />)
       )}
