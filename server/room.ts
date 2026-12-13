@@ -10,7 +10,7 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, startSetUp, testing, type Aided } from './aids';
 import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
@@ -290,9 +290,8 @@ interface Later {
   handle: ReturnType<typeof setTimeout> | null;
 }
 
-/** How fast a table's time may be made to run, for trying things out (`Room.setPace`): full speed, half, a quarter. */
-const SPEEDS = [1, 0.5, 0.25] as const;
-type Speed = (typeof SPEEDS)[number];
+/** What Shift+S steps through, slower and slower and round again (the menu's slider has every speed, protocol.ts SPEEDS). */
+const SLOWER: readonly Speed[] = [1, 0.5, 0.25, 0.125];
 
 export class Room {
   phase: Phase = 'lobby';
@@ -559,7 +558,10 @@ export class Room {
         return this.setPace({ ...this.pace, frozen: !this.pace.frozen });
       case 'slower':
         if (!this.testing()) return;
-        return this.setPace({ ...this.pace, speed: SPEEDS[(SPEEDS.indexOf(this.pace.speed) + 1) % SPEEDS.length]! });
+        return this.setPace({ ...this.pace, speed: SLOWER[(SLOWER.indexOf(this.pace.speed) + 1) % SLOWER.length]! });
+      case 'pace':
+        if (!this.testing()) return;
+        return this.setPace({ ...this.pace, speed: msg.speed });
       case 'screen':
         return screen(this.aided(player), msg);
       case 'botName': {
@@ -1795,7 +1797,7 @@ export class Room {
       unlisted: this.unlisted,
       game,
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - this.tableMs()) : null,
-      clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null, ...(this.rate !== 1 && { rate: this.rate }) },
+      clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null, ...((this.pace.frozen || this.pace.speed !== 1) && { pace: { ...this.pace } }) },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
