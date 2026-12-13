@@ -7,12 +7,18 @@ import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops
 import { feltHw, type Pt } from '../shared/table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef } from '../shared/types';
 
-/** A level is exactly two numbers: the mean pause between looks, and the chance of noticing a move on one look. */
-export const BOTS: Record<BotLevel, { delayMs: number; observance: number }> = {
-  slow: { delayMs: 3200, observance: 0.6 },
-  medium: { delayMs: 2200, observance: 0.75 },
-  fast: { delayMs: 1400, observance: 0.9 },
-  faster: { delayMs: 900, observance: 0.96 },
+/**
+ * A level is three numbers: the mean pause between looks, the chance of noticing a move on a look, and the chance,
+ * on each look after, of coming to see a move it overlooked (`release`). A move overlooked stays overlooked: a person
+ * who has missed a play does not usually see it a moment later, but goes on with something else until the play wears
+ * on them, the pile it goes on changes, or they are stuck and look the table over properly (see `BotMemory.blind`).
+ */
+export type BotLevelOf = { delayMs: number; observance: number; release: number };
+export const BOTS: Record<BotLevel, BotLevelOf> = {
+  slow: { delayMs: 3200, observance: 0.6, release: 0.2 },
+  medium: { delayMs: 2200, observance: 0.75, release: 0.25 },
+  fast: { delayMs: 1400, observance: 0.9, release: 0.3 },
+  faster: { delayMs: 900, observance: 0.96, release: 0.35 },
 };
 
 /**
@@ -24,16 +30,17 @@ export const BOTS: Record<BotLevel, { delayMs: number; observance: number }> = {
 export const CROWD = { delay: 0.05, miss: 0.07 } as const;
 
 /** A bot of `level` at a table where `players` were dealt in: its mean pause and its chance of noticing a move. */
-export function botAt(level: BotLevel, players: number): { delayMs: number; observance: number } {
+export function botAt(level: BotLevel, players: number): BotLevelOf {
   const extra = Math.max(0, players - 2);
   const base = BOTS[level];
-  return { delayMs: base.delayMs * (1 + CROWD.delay * extra), observance: base.observance ** (1 + CROWD.miss * extra) };
+  return { delayMs: base.delayMs * (1 + CROWD.delay * extra), observance: base.observance ** (1 + CROWD.miss * extra), release: base.release };
 }
 
 /** Moves with its own nertz card are noticed more reliably (at these levels the miss chance is about halved)... */
 const NERTZ_FOCUS = 0.5;
-/** ...and plays to the middle from the waste or a work pile a bit less. Both are exponents on the observance. */
+/** ...and plays to the middle from the waste or a work pile a bit less, and a run between work piles less again. All are exponents on the observance. */
 const CENTRE_FOCUS = 1.25;
+const RUN_FOCUS = 1.5;
 
 /** What a bot carries from one look to the next. */
 export interface BotMemory {
@@ -41,9 +48,15 @@ export interface BotMemory {
   draws: number;
   /** Its last run move between work piles (the bottom card of the run and the pile it left), so it is never undone. */
   last: { cardId: string; from: number } | null;
+  /**
+   * The moves it has overlooked and not yet come to see, each by the card, where it would go, and what lies there now
+   * (`seen`): so a change to that pile (anyone's card put on it) makes it a new move, looked at afresh. Kept whatever
+   * becomes of the look's own intent, and dropped as soon as the move is no longer there to make.
+   */
+  blind: readonly string[];
 }
 
-export const freshMemory = (): BotMemory => ({ draws: 0, last: null });
+export const freshMemory = (): BotMemory => ({ draws: 0, last: null, blind: [] });
 
 const top = <T>(pile: readonly T[]): T | undefined => pile[pile.length - 1];
 
@@ -66,7 +79,15 @@ const top = <T>(pile: readonly T[]): T | undefined => pile[pile.length - 1];
  * when there is nothing to do: play has not opened, the round is called, it is
  * not in it, or it cannot see its own face-up cards.
  */
-export function chooseIntent(view: GameState, seat: number, memory: BotMemory, rng: Rng, observance = 1): { intent: Intent; memory: BotMemory } | null {
+export function chooseIntent(
+  view: GameState,
+  seat: number,
+  memory: BotMemory,
+  rng: Rng,
+  observance = 1,
+  release = 1,
+  fresh = false,
+): { intent: Intent; memory: BotMemory } | null {
   const me = view.players.find((p) => p.seat === seat);
   if (!me || !isLive(view)) return null;
   const nertz = top(me.nertz);
@@ -77,7 +98,8 @@ export function chooseIntent(view: GameState, seat: number, memory: BotMemory, r
   const noticed = (focus = 1): boolean => rng() < observance ** focus;
   /** Nobody overlooks an Ace: it always goes out to the middle. */
   const ace = (card: AnyCard): boolean => !isHidden(card) && card.rank === 1;
-  const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last } });
+  const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last, blind: memory.blind } });
+  const withBlind = (choice: { intent: Intent; memory: BotMemory }, blind: string[]) => ({ ...choice, memory: { ...choice.memory, blind } });
   const move = (card: AnyCard, to: PileRef, count = 1): Intent => ({ k: 'move', cardId: card.id, count, to });
   const drops = (card: AnyCard) => legalDrops(view, seat, card.id);
   /** The work pile a single card should go to: one it builds down on, else an empty one. */
@@ -112,16 +134,23 @@ export function chooseIntent(view: GameState, seat: number, memory: BotMemory, r
   const finished = view.slots.findIndex((pile) => completedBy(pile) === seat);
   if (finished >= 0) return acted({ k: 'clear', slot: finished });
   if (me.draw) return null;
+  // c to g: every move it could make, in priority order. Each is looked at in turn until one is noticed and taken;
+  // the ones below it are not looked at, so not overlooked either. One it overlooked before stays overlooked unless it
+  // comes to see it now (`release`); one it looks at and does not notice is overlooked from now on.
+  const middle = (card: AnyCard) => drops(card).filter((to) => to.k !== 'work');
+  /** A place in the middle is only ever taken by the card it takes, so which places take the card says what lies there. */
+  const midKey = (card: AnyCard) => `${card.id}>mid:${middle(card).map((to) => (to.k === 'slot' ? to.i : 'felt')).join(',')}`;
+  const workKey = (card: AnyCard, to: Extract<PileRef, { k: 'work' }>, count = 1) => `${card.id}x${count}>w${to.i}:${top(me.work[to.i]!.cards)?.id ?? '-'}`;
+  type Option = { key: string; always: boolean; focus: number; take: () => { intent: Intent; memory: BotMemory } };
+  const options: Option[] = [];
   // c
-  const out = slotFor(nertz);
-  if (out && (ace(nertz) || noticed(NERTZ_FOCUS))) return acted(move(nertz, out));
+  if (middle(nertz).length) options.push({ key: midKey(nertz), always: ace(nertz), focus: NERTZ_FOCUS, take: () => acted(move(nertz, slotFor(nertz)!)) });
   // d
   const home = workFor(nertz);
-  if (home && noticed(NERTZ_FOCUS)) return acted(move(nertz, home));
+  if (home) options.push({ key: workKey(nertz, home), always: false, focus: NERTZ_FOCUS, take: () => acted(move(nertz, home)) });
   // e
   for (const card of [waste, ...me.work.map((w) => top(w.cards))]) {
-    const to = card && slotFor(card);
-    if (to && (ace(card) || noticed(CENTRE_FOCUS))) return acted(move(card, to));
+    if (card && middle(card).length) options.push({ key: midKey(card), always: ace(card), focus: CENTRE_FOCUS, take: () => acted(move(card, slotFor(card)!)) });
   }
   // f: only a whole face-up run can uncover or empty anything. Uncovering first.
   const runs = me.work.map((pile, i) => ({ i, down: pile.down, cards: faceUp(pile) })).filter((r) => r.cards.length > 0);
@@ -131,16 +160,37 @@ export function chooseIntent(view: GameState, seat: number, memory: BotMemory, r
     const to = workFor(first);
     if (!to) continue;
     if (memory.last?.cardId === first.id && memory.last.from === to.i) continue; // never undo its own last move
-    if (noticed()) return acted(move(first, to, cards.length), { cardId: first.id, from: i });
+    options.push({ key: workKey(first, to, cards.length), always: false, focus: RUN_FOCUS, take: () => acted(move(first, to, cards.length), { cardId: first.id, from: i }) });
   }
   // g: only where it builds down. Empty piles are kept for the nertz card.
-  const shelf = waste && drops(waste).find((to) => to.k === 'work' && me.work[to.i]!.cards.length > 0);
-  if (shelf && noticed()) return acted(move(waste, shelf));
+  const shelf = waste && drops(waste).find((to): to is Extract<PileRef, { k: 'work' }> => to.k === 'work' && me.work[to.i]!.cards.length > 0);
+  if (shelf) options.push({ key: workKey(waste, shelf), always: false, focus: 1, take: () => acted(move(waste, shelf)) });
+
+  const there = new Set(options.map((o) => o.key));
+  const blind = new Set(memory.blind.filter((key) => there.has(key))); // a move no longer there is forgotten
+  const keep = () => [...blind];
+  for (const option of options) {
+    if (option.always) {
+      blind.delete(option.key);
+      return withBlind(option.take(), keep());
+    }
+    if (blind.has(option.key)) {
+      if (rng() >= release) continue; // still overlooked
+      blind.delete(option.key); // it comes to see it: looked at afresh
+    }
+    if (noticed(option.focus)) return withBlind(option.take(), keep());
+    blind.add(option.key);
+  }
+  memory = { ...memory, blind: keep() };
   // h
   if (me.stuck) return me.stock.length + me.waste.length > 0 ? { intent: { k: 'draw' }, memory } : null;
   // From any point, this many draws (one per group, and one to turn the waste over) bring the stock and waste back to
   // the same state: every waste top has been seen.
   const cycle = Math.ceil(me.stock.length / DRAW_COUNT) + Math.ceil(me.waste.length / DRAW_COUNT) + 1;
-  if (memory.draws >= cycle || cycle === 1) return { intent: { k: 'stuck', on: true }, memory: { ...memory, draws: 0 } };
+  if (memory.draws >= cycle || cycle === 1) {
+    // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
+    if (!fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, true);
+    return { intent: { k: 'stuck', on: true }, memory: { ...memory, draws: 0 } };
+  }
   return { intent: { k: 'draw' }, memory: { ...memory, draws: memory.draws + 1 } };
 }

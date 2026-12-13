@@ -106,7 +106,7 @@ describe('chooseIntent', () => {
     // A lone 8 fits the 9 in pile 1: normally taken (it empties pile 0), but not if it has just come from there.
     const back = table({ nertz: ['S13'], work: [['H8'], ['C9'], ['H13'], ['D13']] });
     expect(look(back)?.intent).toEqual(move('H8', work(1)));
-    expect(look(back, { draws: 0, last: { cardId: id(0, 'H8'), from: 1 } })?.intent).toEqual({ k: 'draw' });
+    expect(look(back, { draws: 0, last: { cardId: id(0, 'H8'), from: 1 }, blind: [] })?.intent).toEqual({ k: 'draw' });
     expect(look(back)?.memory.last).toEqual({ cardId: id(0, 'H8'), from: 0 });
   });
 
@@ -150,7 +150,7 @@ describe('chooseIntent', () => {
     for (let i = 0; i <= cycle; i++) step();
     expect(intents).toEqual([...Array<string>(cycle).fill('draw'), 'stuck']);
     // A real move clears the memory.
-    expect(look(table({ nertz: ['S5'], work: [['H6'], [], [], []] }), { draws: 9, last: { cardId: 'x', from: 2 } })?.memory).toEqual(freshMemory());
+    expect(look(table({ nertz: ['S5'], work: [['H6'], [], [], []] }), { draws: 9, last: { cardId: 'x', from: 2 }, blind: [] })?.memory).toEqual(freshMemory());
     // Nothing left to draw and nothing to play: stuck at once, then nothing.
     const bare = table(dead, full, { nertz: [] });
     const none = { ...bare, players: bare.players.map((p) => (p.seat === 0 ? { ...p, stock: [], nertz: [...p.stock, ...p.nertz] } : p)) };
@@ -174,9 +174,9 @@ describe('chooseIntent', () => {
     expect(look(landed(flying, Infinity))).not.toBeNull();
     // A draw counts as one (but not while the bot is flagged stuck).
     const nothing = table({ nertz: ['H6'], work: DEAD });
-    expect(look(nothing, { draws: 7, last: null })).toEqual({ intent: { k: 'draw' }, memory: { draws: 8, last: null } });
+    expect(look(nothing, { draws: 7, last: null, blind: [] })).toEqual({ intent: { k: 'draw' }, memory: { draws: 8, last: null, blind: [] } });
     const stuck = { ...nothing, players: nothing.players.map((p) => (p.seat === 0 ? { ...p, stuck: true } : p)) };
-    expect(look(stuck, { draws: 7, last: null })).toEqual({ intent: { k: 'draw' }, memory: { draws: 7, last: null } });
+    expect(look(stuck, { draws: 7, last: null, blind: [] })).toEqual({ intent: { k: 'draw' }, memory: { draws: 7, last: null, blind: [] } });
   });
 
   it('observance 0 only ever draws (and says stuck), but for an Ace; observance 1 always takes the best move', () => {
@@ -205,6 +205,42 @@ describe('chooseIntent', () => {
     expect(n).toBeLessThan(2000 * 0.9); // 0.75 ** 0.5 = 0.87: the miss chance about halved
     expect(w).toBeGreaterThan(2000 * 0.65);
     expect(w).toBeLessThan(2000 * 0.74); // 0.75 ** 1.25 = 0.70
+  });
+
+  it('a move it overlooks stays overlooked: until it comes to see it, the pile it goes on changes, or it is stuck', () => {
+    const lookAt = (state: GameState, memory: BotMemory, observance: number, release: number, rng: Rng = always) =>
+      chooseIntent(viewFor(state, 0), 0, memory, rng, observance, release);
+    // The waste's H4 goes on the H3 in the middle, and nothing else goes anywhere.
+    const state = table({ nertz: ['S9'], work: DEAD, waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }]);
+    const missed = lookAt(state, freshMemory(), 0, 0)!;
+    expect(missed.intent).toEqual({ k: 'draw' });
+    expect(missed.memory.blind).toHaveLength(1);
+    // Overlooked, it is not looked at again, however sharp-eyed the bot (and whether or not the draw went through)...
+    const memory = { ...freshMemory(), blind: missed.memory.blind };
+    expect(lookAt(state, memory, 1, 0)!.intent).toEqual({ k: 'draw' });
+    // ...until it comes to see it,
+    expect(lookAt(state, memory, 1, 1)!.intent).toEqual(move('H4', slot(0)));
+    // or the middle changes where it goes: a second H3 makes it a new move, looked at afresh.
+    const another = table({ nertz: ['S9'], work: DEAD, waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }, { owner: 0, suit: 'H', upTo: 3 }]);
+    expect(lookAt(another, memory, 1, 0)!.intent).toMatchObject({ k: 'move', cardId: id(0, 'H4') });
+    // A move gone from the table is forgotten.
+    expect(lookAt(table({ nertz: ['S9'], work: DEAD, waste: ['H6'] }), memory, 1, 0)!.memory.blind).toEqual([]);
+    // Before saying stuck it looks the table over properly, and sees what it had overlooked.
+    const cycle = Math.ceil(state.players[0]!.stock.length / DRAW_COUNT) + 2;
+    expect(lookAt(state, { ...memory, draws: cycle }, 1, 0)!.intent).toEqual(move('H4', slot(0)));
+    expect(lookAt(state, { ...memory, draws: cycle }, 0, 0)!.intent).toEqual({ k: 'stuck', on: true });
+  });
+
+  it('only a move it looked at and missed is overlooked, not those below the one it took', () => {
+    // Its nertz 5 goes on a work pile's 6 (d), and the waste's 8 on a work pile's 9 (g).
+    const state = table({ nertz: ['S5'], work: [['H6'], ['C9'], ['H13'], ['D13']], waste: ['H8'] });
+    const dice = (...rolls: number[]): Rng => () => rolls.shift() ?? 0;
+    const took = chooseIntent(viewFor(state, 0), 0, freshMemory(), dice(0), 0.5, 0)!;
+    expect(took.intent).toEqual(move('S5', work(0)));
+    expect(took.memory.blind).toEqual([]);
+    const passed = chooseIntent(viewFor(state, 0), 0, freshMemory(), dice(0.99, 0), 0.5, 0)!;
+    expect(passed.intent).toEqual(move('H8', work(1)));
+    expect(passed.memory.blind).toHaveLength(1);
   });
 
   it('does nothing when the round is called, when it is not in the round, before play opens, or when it cannot see its own face-up cards', () => {
