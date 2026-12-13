@@ -324,7 +324,7 @@ describe('rounds kept', () => {
   it("keeps what was measured of how a hand noticed its moves, every time and in a few numbers: a person's, whose it is said by the hand; deleted with their account", () => {
     const rounds = openRounds(db);
     const noticed = pooled([]);
-    noticed.moves.run.made.push(400, 2600);
+    noticed.moves.run.made.push([400, 0], [2600, 1]);
     noticed.gaps.push(900);
     rounds.keep(round([{ ...hand(0, 'ada', 4), noticed }, { ...hand(1, null, 2), noticed }, hand(2, null, 1, 'slow')]));
     const kept = db.prepare('select n.seat, h.account, n.summary, n.times from notice n join hand h on h.round = n.round and h.seat = n.seat order by n.seat');
@@ -416,7 +416,7 @@ describe('a room hands its rounds over', () => {
     room.handle(a, { t: 'intent', seq: 1, intent: { k: 'nertz' } });
     vi.useRealTimers();
     expect(kept[0]!.hands.map((h) => [h.bot, h.noticed?.moves['top-middle'].made])).toEqual([
-      [null, [700]],
+      [null, [[700, 0]]],
       ['slow', undefined],
     ]);
   });

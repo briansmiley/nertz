@@ -36,8 +36,8 @@ describe('noticing', () => {
     t.does(0, hold(id(0, 'S5')), 800);
     t.does(0, move(0, 'S5', work(0)), 1100);
     t.does(1, move(1, 'S5', work(0)), 1500);
-    expect(t.of(0).moves['nertz-work']).toEqual({ made: [800], drew: [], gone: [] });
-    expect(t.of(1).moves['nertz-work']).toEqual({ made: [1500], drew: [], gone: [] });
+    expect(t.of(0).moves['nertz-work']).toEqual({ made: [[800, 0]], drew: [], elsewhere: [], gone: [] });
+    expect(t.of(1).moves['nertz-work']).toEqual({ made: [[1500, 0]], drew: [], elsewhere: [], gone: [] });
   });
 
   it('a move waits, its clock standing still, while a finished pile has to be carried to the tray first', () => {
@@ -46,47 +46,60 @@ describe('noticing', () => {
     t.does(0, move(0, 'S13', slot(0)), 1000);
     t.does(0, { k: 'clear', slot: 0 }, 5000);
     t.does(0, move(0, 'C5', work(0)), 5800);
-    expect(t.of(0).moves['nertz-work']).toEqual({ made: [800], drew: [], gone: [] });
+    expect(t.of(0).moves['nertz-work']).toEqual({ made: [[800, 0]], drew: [], elsewhere: [], gone: [] });
   });
 
   it("a move someone else's card takes away is gone, after as long as it was there", () => {
     const hand: Hand = { nertz: ['H2'], work: DEAD };
     const t = watched(table([hand, hand], { slots: [pile('H1', 1)] }));
     t.does(1, move(1, 'H2', slot(0)), 1500);
-    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [], drew: [], gone: [1500] });
-    expect(t.of(1).moves['nertz-middle']).toEqual({ made: [1500], drew: [], gone: [] });
+    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [], drew: [], elsewhere: [], gone: [[1500, 0]] });
+    expect(t.of(1).moves['nertz-middle']).toEqual({ made: [[1500, 0]], drew: [], elsewhere: [], gone: [] });
   });
 
   it('a waste card drawn past is passed up; and the card the draw turns up can be played from when its group is down, not from when the table is next seen', () => {
     const t = watched(table([{ nertz: ['C2'], work: [['H6'], ...DEAD.slice(1)], waste: ['S5'], stock: ['C5', 'C9', 'C10'] }, IDLE]));
     t.does(0, { k: 'draw' }, 900);
-    expect(t.of(0).moves['waste-work']).toEqual({ made: [], drew: [900], gone: [] });
+    expect(t.of(0).moves['waste-work']).toEqual({ made: [], drew: [[900, 0]], elsewhere: [], gone: [] });
     t.does(0, move(0, 'C5', work(0)), 4000);
-    expect(t.of(0).moves['waste-work']).toEqual({ made: [4000 - (900 + 3 * STOCK_CARD_MS)], drew: [900], gone: [] });
+    expect(t.of(0).moves['waste-work']).toEqual({ made: [[4000 - (900 + 3 * STOCK_CARD_MS), 0]], drew: [[900, 0]], elsewhere: [], gone: [] });
     expect(t.of(0).gaps).toEqual([3100]);
     expect(t.of(0).idle).toEqual([]); // (it drew with a move to make)
   });
 
-  it('a card that goes out to the middle was not missed on its way to a work pile', () => {
+  it('a card that goes out to the middle was played elsewhere, not missed, on its way to a work pile; and the other way about', () => {
     const t = watched(table([{ nertz: ['S1'], work: [['H2'], ...DEAD.slice(1)] }, IDLE]));
     t.does(0, move(0, 'S1', legalDrops(t.state(), 0, id(0, 'S1')).find((to) => to.k === 'felt')!), 700);
-    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [700], drew: [], gone: [] });
-    expect(t.of(0).moves['nertz-work']).toEqual({ made: [], drew: [], gone: [] });
+    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [[700, 0]], drew: [], elsewhere: [], gone: [] });
+    expect(t.of(0).moves['nertz-work']).toEqual({ made: [], drew: [], elsewhere: [[700, 0]], gone: [] });
+    const u = watched(table([{ nertz: ['H2'], work: [['S3'], ...DEAD.slice(1)] }, IDLE], { slots: [pile('H1', 1)] }));
+    u.does(0, move(0, 'H2', work(0)), 2500);
+    expect(u.of(0).moves['nertz-middle']).toEqual({ made: [], drew: [], elsewhere: [[2500, 0]], gone: [] });
+    expect(u.of(0).moves['nertz-work']).toEqual({ made: [[2500, 0]], drew: [], elsewhere: [], gone: [] });
+  });
+
+  it('counts the actions of its own a move waited through', () => {
+    // The nertz 5 goes on the 6, and the waste's 8 on the 9: it plays the 5, then the 8.
+    const t = watched(table([{ nertz: ['C2', 'S5'], work: [['H6'], ['D9'], ...DEAD.slice(2)], waste: ['C8'] }, IDLE]));
+    t.does(0, move(0, 'S5', work(0)), 1000);
+    t.does(0, move(0, 'C8', work(1)), 3500);
+    expect(t.of(0).moves['nertz-work'].made).toEqual([[1000, 0]]);
+    expect(t.of(0).moves['waste-work'].made).toEqual([[3500, 1]]);
   });
 
   it('is the same move while the card has somewhere of that kind to go, whatever changes about where', () => {
     const t = watched(table([{ nertz: ['H2'], work: DEAD }, { nertz: ['H1'], work: DEAD }], { slots: [pile('H1', 0)] }));
     t.does(1, move(1, 'H1', legalDrops(t.state(), 1, id(1, 'H1')).find((to) => to.k === 'felt')!), 1000); // (a second pile that takes it)
     t.does(0, move(0, 'H2', slot(1)), 3000);
-    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [3000], drew: [], gone: [] });
+    expect(t.of(0).moves['nertz-middle']).toEqual({ made: [[3000, 0]], drew: [], elsewhere: [], gone: [] });
   });
 
   it('whatever is still there to make at a call, or at the end, has gone away then; asked sooner, so far', () => {
     const t = watched(table([{ nertz: ['S5'], work: [['H6'], ...DEAD.slice(1)] }, { nertz: [], work: DEAD }]));
-    expect(t.of(0, 500).moves['nertz-work'].gone).toEqual([500]);
+    expect(t.of(0, 500).moves['nertz-work'].gone).toEqual([[500, 0]]);
     t.does(1, { k: 'nertz' }, 2000);
     expect(t.state().status.at).toBe('over');
-    expect(t.of(0, 9000).moves['nertz-work']).toEqual({ made: [], drew: [], gone: [2000] });
+    expect(t.of(0, 9000).moves['nertz-work']).toEqual({ made: [], drew: [], elsewhere: [], gone: [[2000, 0]] });
   });
 
   it('keeps the time between one action and the next, and apart those before a draw made with no move to make', () => {
@@ -107,19 +120,31 @@ describe('noticing', () => {
 });
 
 describe('summary', () => {
-  const none = { made: [], drew: [], gone: [] };
+  const none = { made: [], drew: [], elsewhere: [], gone: [] };
   const hand = (run: Notice['moves']['run'], gaps: number[] = []): Notice => ({ moves: { 'nertz-middle': none, 'nertz-work': none, 'top-middle': none, run, 'waste-work': none }, gaps, idle: [] });
 
-  it('counts a move missed that lay over MISS_MS, made in the end or not, and one drawn past however briefly it lay', () => {
-    const s = summary(hand({ made: [500, 1000, MISS_MS + 1000], drew: [300], gone: [MISS_MS, MISS_MS + 3000] }, [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]));
-    expect(s.moves.run).toEqual({ seen: 6, made: { n: 3, p50: 1000, p90: MISS_MS + 1000 }, missed: { n: 2, p50: MISS_MS + 1000, p90: MISS_MS + 3000 }, drew: { n: 1, p50: 300, p90: 300 } });
+  it('counts a move that lay over MISS_MS, made in the end or not, missed if nothing else was done meanwhile, else busy; and apart those drawn past and played elsewhere', () => {
+    const s = summary(
+      hand(
+        { made: [[500, 0], [1000, 0], [MISS_MS + 1000, 0]], drew: [[300, 0]], elsewhere: [[400, 1]], gone: [[MISS_MS, 0], [MISS_MS + 3000, 2]] },
+        [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+      ),
+    );
+    expect(s.moves.run).toEqual({
+      seen: 7,
+      made: { n: 3, p50: 1000, p90: MISS_MS + 1000 },
+      missed: { n: 1, p50: MISS_MS + 1000, p90: MISS_MS + 1000 },
+      busy: { n: 1, p50: MISS_MS + 3000, p90: MISS_MS + 3000 },
+      drew: { n: 1, p50: 300, p90: 300 },
+      elsewhere: { n: 1, p50: 400, p90: 400 },
+    });
     expect(s.gap).toEqual({ n: 10, p50: 500, p90: 900 });
     expect(s.idle).toEqual({ n: 0, p50: null, p90: null });
   });
 
   it('of several hands is of every time in them together', () => {
-    const both = pooled([hand({ made: [100], drew: [], gone: [] }, [1]), hand({ made: [300], drew: [50], gone: [] }, [2])]);
-    expect(both.moves.run).toEqual({ made: [100, 300], drew: [50], gone: [] });
+    const both = pooled([hand({ ...none, made: [[100, 0]] }, [1]), hand({ ...none, made: [[300, 1]], drew: [[50, 0]] }, [2])]);
+    expect(both.moves.run).toEqual({ made: [[100, 0], [300, 1]], drew: [[50, 0]], elsewhere: [], gone: [] });
     expect(both.gaps).toEqual([1, 2]);
   });
 });

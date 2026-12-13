@@ -52,14 +52,15 @@ const share = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}%` 
 const times = ({ p50, p90 }: Spread) => `${s(p50)} ${s(p90)}`;
 
 console.log(`How moves are noticed: each line is who, and (how many hands). Of the moves there were to make: the share made, and`);
-console.log(`how long after it could be made the card was taken up (half within p50, nine in ten within p90); the share missed`);
-console.log(`(it lay over ${MISS_MS / 1000} s: made late, or gone unmade) and how long those lay; the share drawn past, and how long those lay.`);
+console.log(`how long after it could be made the card was taken up (half within p50, nine in ten within p90). Of those that lay over`);
+console.log(`${MISS_MS / 1000} s (made late, or gone unmade): the share missed (nothing else done meanwhile) and busy (other moves made meanwhile),`);
+console.log(`and how long they lay. Then the share drawn past, and played elsewhere (put somewhere else by another kind of move).`);
 for (const kind of MOVE_KINDS) {
   console.log(`\n== ${KINDS[kind]}`);
-  console.log(`${''.padEnd(wide)}  moves  made      p50     p90  missed     p50     p90  drawn     p50     p90`);
+  console.log(`${''.padEnd(wide)}  moves  made      p50     p90  missed     p50     p90   busy     p50     p90  drawn  elsewhere`);
   for (const t of table) {
     const m = t.moves[kind];
-    console.log(`${t.name.padEnd(wide)} ${String(m.seen).padStart(6)} ${share(m.made.n, m.seen)}  ${times(m.made)}   ${share(m.missed.n, m.seen)} ${times(m.missed)}  ${share(m.drew.n, m.seen)} ${times(m.drew)}`);
+    console.log(`${t.name.padEnd(wide)} ${String(m.seen).padStart(6)} ${share(m.made.n, m.seen)}  ${times(m.made)}   ${share(m.missed.n, m.seen)} ${times(m.missed)}  ${share(m.busy.n, m.seen)} ${times(m.busy)}  ${share(m.drew.n, m.seen)}      ${share(m.elsewhere.n, m.seen)}`);
   }
 }
 console.log(`\n== tempo: the time between one action (a card played, a draw) and the next, and before a draw made with no move to make`);

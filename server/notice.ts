@@ -13,16 +13,26 @@ import { candidates, MOVE_KINDS, type MoveKind } from './bot';
 export const MISS_MS = 2000;
 
 /**
- * One hand's round, every time in ms. Of each kind of move, how long each one it could make was there: until it took
- * the card up to make it (`made`), until its own draw buried the card (`drew`: passed up, however briefly it lay), or
- * until it went away otherwise (`gone`: someone else's card, a play of its own elsewhere, the round's end). `gaps` are
- * the times between its actions (a card played, a draw); `idle` those of them before a draw made with no move to make.
+ * How long a move it could make was there (ms), and how many other actions of its own it took meanwhile (`busy`): a
+ * move that lay while it was busy with others was not necessarily missed.
+ */
+export type Waited = [ms: number, busy: number];
+
+/**
+ * One hand's round, every time in ms. Of each kind of move, each one it could make: until it took the card up to make
+ * it (`made`), until its own draw buried the card (`drew`: passed up, however briefly it lay), until it played the card
+ * by another kind of move (`elsewhere`: seen, and put somewhere else), or until it went away otherwise (`gone`: someone
+ * else's card, a play of its own that covered where it would go, the round's end). `gaps` are the times between its
+ * actions (a card played, a draw); `idle` those of them before a draw made with no move to make.
  */
 export interface Notice {
-  moves: Record<MoveKind, { made: number[]; drew: number[]; gone: number[] }>;
+  moves: Record<MoveKind, Record<Outcome, Waited[]>>;
   gaps: number[];
   idle: number[];
 }
+
+const OUTCOMES = ['made', 'drew', 'elsewhere', 'gone'] as const;
+type Outcome = (typeof OUTCOMES)[number];
 
 /** How many times, and the middle and the slow end of them (the 50th and 90th of a hundred); null with none. */
 export interface Spread {
@@ -33,22 +43,23 @@ export interface Spread {
 
 /**
  * A `Notice` in a few numbers. Of each kind of move: how many there were to make (`seen`), how quickly the ones made
- * were (`made`), and the ones missed, with how long they lay: `missed` over MISS_MS (made late, or gone), and `drew`
- * drawn past.
+ * were (`made`); those that lay over MISS_MS (made late, or gone), with how long they lay, apart by whether it did
+ * nothing else meanwhile (`missed`) or was busy with other moves (`busy`); and those drawn past (`drew`) and played
+ * somewhere else (`elsewhere`).
  */
 export interface Summary {
-  moves: Record<MoveKind, { seen: number; made: Spread; missed: Spread; drew: Spread }>;
+  moves: Record<MoveKind, { seen: number; made: Spread; missed: Spread; busy: Spread; drew: Spread; elsewhere: Spread }>;
   gap: Spread;
   idle: Spread;
 }
 
-const fresh = (): Notice => ({ moves: Object.fromEntries(MOVE_KINDS.map((k) => [k, { made: [], drew: [], gone: [] }])) as unknown as Notice['moves'], gaps: [], idle: [] });
+const fresh = (): Notice => ({ moves: Object.fromEntries(MOVE_KINDS.map((k) => [k, { made: [], drew: [], elsewhere: [], gone: [] }])) as unknown as Notice['moves'], gaps: [], idle: [] });
 
 /** Several hands' rounds as one. */
 export function pooled(all: readonly Notice[]): Notice {
   const sum = fresh();
   for (const n of all) {
-    for (const k of MOVE_KINDS) for (const how of ['made', 'drew', 'gone'] as const) sum.moves[k][how].push(...n.moves[k][how]);
+    for (const k of MOVE_KINDS) for (const how of OUTCOMES) sum.moves[k][how].push(...n.moves[k][how]);
     sum.gaps.push(...n.gaps);
     sum.idle.push(...n.idle);
   }
@@ -62,10 +73,21 @@ function spread(ms: readonly number[]): Spread {
 }
 
 export function summary(n: Notice): Summary {
-  const late = (ms: readonly number[]) => ms.filter((t) => t > MISS_MS);
+  const ms = (all: readonly Waited[]) => all.map(([t]) => t);
   const moves = MOVE_KINDS.map((k) => {
-    const { made, drew, gone } = n.moves[k];
-    return [k, { seen: made.length + drew.length + gone.length, made: spread(made), missed: spread([...late(made), ...late(gone)]), drew: spread(drew) }];
+    const { made, drew, elsewhere, gone } = n.moves[k];
+    const late = [...made, ...gone].filter(([t]) => t > MISS_MS);
+    return [
+      k,
+      {
+        seen: made.length + drew.length + elsewhere.length + gone.length,
+        made: spread(ms(made)),
+        missed: spread(ms(late.filter(([, busy]) => busy === 0))),
+        busy: spread(ms(late.filter(([, busy]) => busy > 0))),
+        drew: spread(ms(drew)),
+        elsewhere: spread(ms(elsewhere)),
+      },
+    ];
   });
   return { moves: Object.fromEntries(moves) as Summary['moves'], gap: spread(n.gaps), idle: spread(n.idle) };
 }
@@ -73,7 +95,7 @@ export function summary(n: Notice): Summary {
 /** What is being watched of one hand. */
 interface Watch {
   /** The moves it could make at the last look, each since when. One move is a kind and a card: it is the same move while that card has somewhere of that kind to go, whatever changes about where. */
-  open: Map<string, { kind: MoveKind; card: string; work: boolean; since: number }>;
+  open: Map<string, { kind: MoveKind; card: string; work: boolean; since: number; busy: number }>;
   /** The card in its hand, and since when. */
   held: { card: string; at: number } | null;
   /** When it last acted. */
@@ -145,12 +167,15 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
         // Made: the card is where the move would put it, on a work pile it was not on or out in the middle. A card
         // that went out to the middle instead of onto a work pile was not missed on the way there.
         const made = o.work ? typeof at === 'number' && at !== (before && lies(before, o.card)) : at === 'middle';
-        if (!made && o.work && at === 'middle') continue;
+        // Played by another kind of move: out to the middle instead of onto a work pile, or the other way about.
+        const elsewhere = !made && (o.work ? at === 'middle' : typeof at === 'number' && at !== (before && lies(before, o.card)));
         // (Made when the card was taken up, if it was: carrying it over is not part of noticing, and a bot's flight is its own.)
-        const taken = made && hand.held?.card === o.card ? hand.held.at : now;
-        hand.notice.moves[o.kind][made ? 'made' : drew ? 'drew' : 'gone'].push(Math.max(0, taken - o.since));
+        const taken = (made || elsewhere) && hand.held?.card === o.card ? hand.held.at : now;
+        hand.notice.moves[o.kind][made ? 'made' : elsewhere ? 'elsewhere' : drew ? 'drew' : 'gone'].push([Math.max(0, taken - o.since), o.busy]);
       }
-      for (const [id, m] of moves) if (!hand.open.has(id)) hand.open.set(id, { kind: m.kind, card: m.card.id, work: !!m.to, since: now });
+      // Each move still there waited through this action of its own; one new with it did not.
+      if (drew || played) for (const o of hand.open.values()) o.busy++;
+      for (const [id, m] of moves) if (!hand.open.has(id)) hand.open.set(id, { kind: m.kind, card: m.card.id, work: !!m.to, since: now, busy: 0 });
       if (holding !== (hand.held?.card ?? null)) hand.held = holding === null ? null : { card: holding, at: now };
     }
   };
@@ -170,7 +195,7 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       const hand = hands.get(seat);
       if (!hand) return undefined;
       const left = fresh();
-      for (const o of hand.open.values()) left.moves[o.kind].gone.push((over ?? now) - o.since);
+      for (const o of hand.open.values()) left.moves[o.kind].gone.push([(over ?? now) - o.since, o.busy]);
       return pooled([hand.notice, left]);
     },
   };
