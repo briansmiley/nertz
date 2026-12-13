@@ -214,17 +214,27 @@
   transition: filter 1s ease-in;
 }
 
-/* Someone else's hand they have not touched, the round well under way (Table.tsx `idle`): it fades, and is back at once
-   when they play. */
-.card.idle .front,
-.card.idle .back {
-  opacity: 0.4;
-  transition: opacity 0.8s ease-in;
+/* Someone else's hand they have not touched, the round well under way (Table.tsx `idle`): it fades into the felt, and
+   is back at once when they play. Felt over each card, not the card see-through: a pile would show the cards under its
+   top one through it, and fade the less the deeper it is (a stock, a nertz pile, hardly at all). */
+.card.idle .flip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: var(--felt);
+  opacity: 0.6;
+  animation: idle 0.8s ease-in;
 }
 
-.calm .card.idle .front,
-.calm .card.idle .back {
-  transition: none;
+@keyframes idle {
+  from {
+    opacity: 0;
+  }
+}
+
+.calm .card.idle .flip::after {
+  animation: none;
 }
 
 /* A card outside the table (home page, lobby swatches). */
