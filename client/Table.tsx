@@ -832,11 +832,12 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const frozen = replaying || !isLive(game) || paused;
   /**
    * The seats of everyone else whose player has done nothing with their cards yet (`PlayerView.acted`), once the round
-   * has been played `IDLE_MS`: so far the round is not theirs (rule 3), and their hand fades. Only while it is played;
-   * not anyone up from their cards, who has a look of their own (the tag's flag and its faint name).
+   * has been played `IDLE_MS`: so far the round is not theirs (rule 3), and their hand fades. Only while it is played.
+   * Their tag fades with it, but not the tag of anyone up from their cards, which has a look of its own (the flag and
+   * the faint name).
    */
   const playedAWhile = usePlayedPast(room.clock, IDLE_MS);
-  const idle = new Set(playedAWhile && stage === 'live' && !frozen ? room.players.flatMap((p) => (p.seat !== null && p.seat !== you && !p.acted && !whereabouts(p) ? [p.seat] : [])) : []);
+  const idle = new Set(playedAWhile && stage === 'live' && !frozen ? room.players.flatMap((p) => (p.seat !== null && p.seat !== you && !p.acted ? [p.seat] : [])) : []);
   // The tray rustles as it slides out and back, whatever slid it; not at the end of the round.
   useTraySound(tray !== 'rest', stage === 'live' && !frozen);
   // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
@@ -1157,7 +1158,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         /** Not on the finished table under the name of someone who has left since, whose seat this is now. */
         const follows = !!following && !!p?.handle && (placed(o.seat)?.id ?? p.id) === p.id;
         return (
-          <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) ? 'idle' : undefined}>
+          <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
               className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
               style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
