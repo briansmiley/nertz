@@ -521,7 +521,7 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 
 /**
  * Someone else's name at the table, in the middle of a round too, when there is something to do about them: pressed,
- * what there is beside it. Following them (`Follow`), for you signed in and their page anyone's. And for whoever deals
+ * what there is, in a row just under it (beside it, the name would have no room left on a phone). Following them (`Follow`), for you signed in and their page anyone's. And for whoever deals
  * (`hosts`), the eye and the ×, as on the score sheet, each asked once more. The eye stands them up (their cards lie there
  * for the round, and they watch): not someone already up from them for good, for whom there is only the ×, which sends
  * them away.
@@ -539,7 +539,7 @@ function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; chil
         {children}
       </button>
       {open && (
-        <>
+        <span className="acts">
           {who.handle && <Follow handle={who.handle} name={who.name} small />}
           {hosts && plays(who) && (
             <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
@@ -551,7 +551,7 @@ function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; chil
               ×
             </button>
           )}
-        </>
+        </span>
       )}
       {asking === 'up' && <AskStandUp who={who} done={shut} no={() => setAsking(null)} />}
       {asking === 'away' && <AskKick who={who} done={shut} no={() => setAsking(null)} />}
