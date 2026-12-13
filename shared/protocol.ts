@@ -427,7 +427,7 @@ export const CALL_OFF_MS = 1000;
 export const START_BEAT_MS = 700;
 export const START_BEATS = 3;
 export const START_MS = START_BEAT_MS * START_BEATS;
-export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'nerds'];
+export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster'];
 
 /** No I, O (look like 1, 0). */
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

@@ -12,7 +12,7 @@ export const BOTS: Record<BotLevel, { delayMs: number; observance: number }> = {
   slow: { delayMs: 3200, observance: 0.6 },
   medium: { delayMs: 2200, observance: 0.75 },
   fast: { delayMs: 1400, observance: 0.9 },
-  nerds: { delayMs: 900, observance: 0.96 },
+  faster: { delayMs: 900, observance: 0.96 },
 };
 
 /**

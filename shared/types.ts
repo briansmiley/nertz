@@ -227,7 +227,7 @@ export interface RoundResult {
 export type Phase = 'lobby' | 'playing' | 'results';
 
 /** How quick and how observant a bot is (the numbers are in server/bot.ts). */
-export type BotLevel = 'slow' | 'medium' | 'fast' | 'nerds';
+export type BotLevel = 'slow' | 'medium' | 'fast' | 'faster';
 
 /**
  * Up from one's cards in the round being played: for now ('now': as good as away until they sit back down, by saying

@@ -50,7 +50,7 @@ export function AddBot({ room }: { room: RoomView }) {
     <Pop icon={<RobotPlus />} label="Add a bot" bare>
       <h3>Add a bot</h3>
       <div className="bots">
-        <Dropdown value={level} options={BOT_LEVELS} choose={setLevel} label="Bot speed" said={(l) => (l === 'nerds' ? 'faster for nerds' : l)} />
+        <Dropdown value={level} options={BOT_LEVELS} choose={setLevel} label="Bot speed" />
         <button type="button" className="plain" onClick={() => addBot(level)}>
           Add
         </button>
