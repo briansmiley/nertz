@@ -520,6 +520,8 @@ img.art {
     0 2px 0 #cfc4a6,
     0 8px 18px rgba(0, 0, 0, 0.35);
   rotate: 0.5deg;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dropdown [role='listbox'].up {

@@ -3,7 +3,7 @@ import { useDismiss } from './dismiss';
 
 /**
  * One of a few choices. The one chosen; pressed, all of them on a slip over what is under it (above it where there is
- * no room below), put away by choosing, by Esc, or by a press anywhere else. `label` names what is being chosen, `said`
+ * no room below; where there is room on neither side, the side with more, scrolling), put away by choosing, by Esc, or by a press anywhere else. `label` names what is being chosen, `said`
  * an option in words, `show` how it is drawn (its words, unless told otherwise); `lead` goes before the one chosen.
  */
 export function Dropdown<T extends string>({
@@ -27,6 +27,7 @@ export function Dropdown<T extends string>({
 }) {
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
+  const [cap, setCap] = useState<number>();
   const here = useRef<HTMLDivElement>(null);
   const shown = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -35,7 +36,11 @@ export function Dropdown<T extends string>({
     if (!open) return;
     const { top, bottom } = shown.current!.getBoundingClientRect();
     const tall = list.current!.offsetHeight;
-    setUp(innerHeight - bottom < tall && top >= tall);
+    const below = innerHeight - bottom - 8;
+    const fits = below >= tall || top - 8 >= tall;
+    // Room for neither side (a phone on its side): the side with more, and the list scrolls within it.
+    setUp(below < tall && (fits || top > below));
+    setCap(fits ? undefined : Math.max(top, below + 8) - 8);
     list.current!.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
   }, [open]);
   /** Put away, with the focus back on what opened it. */
@@ -66,7 +71,7 @@ export function Dropdown<T extends string>({
         </svg>
       </button>
       {open && (
-        <div ref={list} className={up ? 'up' : undefined} role="listbox" aria-label={label}>
+        <div ref={list} className={up ? 'up' : undefined} style={cap === undefined ? undefined : { maxHeight: cap }} role="listbox" aria-label={label}>
           {options.map((o) => (
             <button key={o} type="button" role="option" aria-selected={o === value} tabIndex={-1} onClick={() => (choose(o), shut())}>
               {show(o)}
