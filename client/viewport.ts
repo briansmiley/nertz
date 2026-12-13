@@ -66,22 +66,21 @@ export function useAboveKeyboard(on: boolean): Rect | null {
   return on ? area : null;
 }
 
-/** How much narrower than the screen a window on its side must be for the browser to have something of its own beside it: more than a rounding. */
-const BESIDE = 8;
-
 /**
  * Of the insets the screen gives (`found`), those the page keeps, for a window `W` by `H` on a screen whose long side is
  * `long`. On its side the home bar's strip is not kept: the line is thin and a tap there still lands, and keeping it
  * left a gap under the menu's button and your cards on top of the table's own margin. Nor, on its side, are the sides
- * kept where the window is narrower than the screen: the browser has something of its own beside the page (Chrome on an
- * iPhone draws a band of its own over the notch, and its bar down the other side), so the notch is not under the page,
- * though the browser still says how far it reaches; keeping it too left a second gap as wide inside the page. Safari and
- * an installed app run the page the full width of the screen, under the notch, and keep the sides.
+ * kept where the window and the notch's reach together fit in the screen: the browser has something of its own beside
+ * the page (Chrome on an iPhone draws a band of its own over the notch, and its bar down the other side), so the notch is
+ * not under the page, though the browser still says how far it reaches; keeping it too left a second gap as wide inside
+ * the page. Safari and an installed app run the page the full width of the screen, under the notch, and keep the sides.
+ * (Safari keeping a private window from being told apart says the screen is one of a few sizes, larger than it is: 896
+ * for an 852 or an 874 one. That is more by less than the notch reaches, so the sides are still kept there.)
  */
 export function keptInsets(found: Insets, W: number, H: number, long: number): Insets {
   if (W <= H) return found;
-  const full = W + BESIDE >= long;
-  return { l: full ? found.l : 0, r: full ? found.r : 0, b: 0 };
+  const under = W + Math.max(found.l, found.r) > long;
+  return { l: under ? found.l : 0, r: under ? found.r : 0, b: 0 };
 }
 
 let probe: HTMLElement | null = null;

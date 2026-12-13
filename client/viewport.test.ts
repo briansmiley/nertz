@@ -63,8 +63,17 @@ describe('keptInsets', () => {
     expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 361, 852)).toEqual({ l: 59, r: 59, b: 0 });
   });
 
-  it('takes a window a rounding short of the screen as the width of it', () => {
+  it('keeps the sides in a window a rounding short of the screen', () => {
     expect(keptInsets(NOTCH_LEFT, 851, 393, 852)).toEqual({ l: 59, r: 0, b: 0 });
+  });
+
+  it('keeps the sides in Safari saying the screen is larger than it is (a private window: 896 for an 852 or an 874 one)', () => {
+    expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 393, 896)).toEqual({ l: 59, r: 59, b: 0 });
+    expect(keptInsets({ l: 62, r: 62, b: 21 }, 874, 402, 896)).toEqual({ l: 62, r: 62, b: 0 });
+  });
+
+  it('keeps no sides in Chrome however large the screen is said to be', () => {
+    expect(keptInsets(NOTCH_LEFT, 725, 331, 896)).toEqual({ l: 0, r: 0, b: 0 });
   });
 
   it('upright, keeps all it is given, the bottom bar too', () => {
