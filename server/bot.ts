@@ -63,6 +63,12 @@ export interface BotMemory {
 
 export const freshMemory = (): BotMemory => ({ draws: 0, last: null, blind: [] });
 
+/** The card a move it overlooked (`BotMemory.blind`) is of: its key up to where it goes (`>`), less a work move's count (`x2`). */
+export const blindCard = (key: string): string => {
+  const [card, to] = key.split('>') as [string, string];
+  return to.startsWith('w') ? card.slice(0, card.lastIndexOf('x')) : card;
+};
+
 const top = <T>(pile: readonly T[]): T | undefined => pile[pile.length - 1];
 
 /**

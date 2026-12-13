@@ -3,7 +3,7 @@ import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent, Suit } from '../shared/types';
-import { BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
+import { blindCard, BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
 import { Client, FakeConn, opening, roomWith } from './testkit';
@@ -241,6 +241,13 @@ describe('chooseIntent', () => {
     const passed = chooseIntent(viewFor(state, 0), 0, freshMemory(), dice(0.99, 0), 0.5, 0)!;
     expect(passed.intent).toEqual(move('H8', work(1)));
     expect(passed.memory.blind).toHaveLength(1);
+  });
+
+  it('says which card an overlooked move is of (`blindCard`), whatever letters and digits its id has', () => {
+    const state = table({ nertz: ['S5'], work: [['H6'], ['C9'], ['H13'], ['D13']], waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }]);
+    const missed = chooseIntent(viewFor(state, 0), 0, freshMemory(), always, 0, 0)!;
+    expect(missed.memory.blind.map(blindCard)).toEqual([id(0, 'S5'), id(0, 'H4')]);
+    expect([blindCard('ax2x3>w1:q9x1'), blindCard('ax2x1>w0:-'), blindCard('bx4>mid:0,felt')]).toEqual(['ax2', 'ax2', 'bx4']);
   });
 
   it('does nothing when the round is called, when it is not in the round, before play opens, or when it cannot see its own face-up cards', () => {
@@ -539,6 +546,53 @@ describe('Room with bots', () => {
     room.flush();
     expect(host.last.room.paused).toBeNull();
     room.close();
+  });
+
+  it('where testing is on, the table can be frozen (bots and clock stop, people still play) and slowed (½, ¼)', () => {
+    vi.useFakeTimers();
+    const { room } = roomWith(0, { rng: seeded(4), testing: () => true });
+    const host = new FakeConn();
+    expect(room.join(host, 'Ann', 'tok-host', true)).toBeNull();
+    room.handle(host, { t: 'addBot', level: 'faster' });
+    room.handle(host, { t: 'start' });
+    opening(room, host);
+    const clock = () => (room.flush(), host.last.room.clock!);
+    vi.advanceTimersByTime(5_000);
+    room.handle(host, { t: 'freeze' });
+    const [game, ms] = [room.game, clock().ms];
+    expect(clock()).toMatchObject({ running: true, rate: 0 });
+    vi.advanceTimersByTime(60_000);
+    expect(room.game).toBe(game); // the bot has done nothing, and no draw has landed
+    expect(clock().ms).toBe(ms);
+    room.handle(host, { t: 'intent', seq: 0, intent: { k: 'draw' } }); // a person still plays
+    expect(room.game).not.toBe(game);
+    room.handle(host, { t: 'freeze' });
+    expect(clock().rate).toBeUndefined();
+    const after = room.game;
+    vi.advanceTimersByTime(5_000);
+    expect(room.game).not.toBe(after); // the bot plays on
+    // Half speed: ten seconds go by as five on the round's clock.
+    room.handle(host, { t: 'slower' });
+    const half = clock();
+    expect(half.rate).toBe(0.5);
+    vi.advanceTimersByTime(10_000);
+    expect(clock().ms - half.ms).toBeCloseTo(5_000, -1);
+    room.handle(host, { t: 'slower' });
+    expect(clock().rate).toBe(0.25);
+    room.handle(host, { t: 'slower' });
+    expect(clock().rate).toBeUndefined();
+    room.close();
+    // Where testing is off, neither does anything.
+    const plain = { room: roomWith(0, { rng: seeded(4), testing: () => false }).room, host: new FakeConn() };
+    expect(plain.room.join(plain.host, 'Ann', 'tok-host', true)).toBeNull();
+    plain.room.handle(plain.host, { t: 'addBot', level: 'faster' });
+    plain.room.handle(plain.host, { t: 'start' });
+    opening(plain.room, plain.host);
+    plain.room.handle(plain.host, { t: 'freeze' });
+    plain.room.flush();
+    expect(plain.host.last.room.clock!.rate).toBeUndefined();
+    plain.room.close();
+    vi.useRealTimers();
   });
 
   it("a bot decides at its level's pace (half to one and a half times the mean), and after a draw waits out its group's time, as everyone must", () => {

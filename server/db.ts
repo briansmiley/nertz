@@ -161,25 +161,15 @@ const MIGRATIONS: string[] = [
   // How many had a say in a round ended by vote (`RoundEnd`): more than one is an end by agreement, a stalemate. Null for
   // any round that was not ended by vote, and for one before this, whose voters were not kept.
   `alter table round add column voters integer;`,
-  // How a person's hand noticed its moves (server/notice.ts): what was measured of it, every time as it was (`times`, a
-  // `Notice` as JSON), and that in a few numbers (`summary`, its `Summary`). A table of its own, as a hand's row is
-  // small and read over and over and these are not. Whose it is is the hand's to say (`hand.account`, none for a
-  // guest's), and it is deleted when that account is (server/rounds.ts `forget`). A bot's hand has none, nor has one
-  // played offline, or in a round the server was started anew in the middle of.
-  `create table notice (
-     round integer not null,
-     seat integer not null,
-     summary text not null,
-     times text not null,
-     primary key (round, seat),
-     foreign key (round, seat) references hand (round, seat) on delete cascade
-   ) strict;`,
+  // What a report's sender had set, and how their line and their screen were going (shared/feedback.ts `FeedbackSetup`),
+  // as JSON; null where they said nothing of it (a browser from before this).
+  `alter table report add column setup text;`,
   // A round as it was played, to play back (server/roundlog.ts `RoundLog`, as JSON): `header`, who played it and every
   // card as play opened; `events`, everything done since, in order. Every measure of how anyone plays is taken from
-  // these afterwards (scripts/notice.ts), so none is kept: `notice`, which kept one, goes (made and dropped
-  // between two releases: it held nothing of anyone's but a preview's). A round played offline has none, nor one the server was started anew in
+  // these afterwards (scripts/notice.ts), so none is kept (`notice`, which kept one, was only ever in
+  // a preview of this, and goes where it is). A round played offline has none, nor one the server was started anew in
   // the middle of. An account deleted is taken out of its headers (server/rounds.ts `forget`).
-  `drop table notice;
+  `drop table if exists notice;
    create table round_log (
      round integer primary key references round (id) on delete cascade,
      header text not null,
