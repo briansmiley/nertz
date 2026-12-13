@@ -13,7 +13,7 @@ import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOp
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, startSetUp, testing, type Aided } from './aids';
-import { botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
+import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
@@ -346,6 +346,8 @@ export class Room {
 
   private players: Player[] = []; // everyone in the room, in the order they came
   private conns = new Map<Conn, Player>();
+  /** The windows watching the bots (`watchBots`, where testing is on): each is told what they see as they look (`showBots`). */
+  private readonly botWatchers = new Set<Conn>();
   /** Whoever opened the room. See `dealer` for who may actually start a round. */
   private host: Player | null = null;
   private flushScheduled = false;
@@ -547,6 +549,11 @@ export class Room {
         return this.dealOut();
       case 'debugBotOut':
         return botOut(this.aided(player));
+      case 'watchBots':
+        if (!this.testing()) return;
+        if (!msg.on) return void this.botWatchers.delete(conn);
+        this.botWatchers.add(conn);
+        return this.showBots();
       case 'freeze':
         if (!this.testing()) return;
         return this.setPace({ ...this.pace, frozen: !this.pace.frozen });
@@ -1708,7 +1715,23 @@ export class Room {
     const { observance, release } = this.botNow(bot);
     const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
+    this.showBots(player, choice);
     return choice;
+  }
+
+  /**
+   * Every window watching the bots (`botWatchers`) is told, for each bot at the table, the card it is about to move and
+   * the cards of the moves it is overlooking. `chose`, if given, has just looked: `choice` is about to be its pending move.
+   */
+  private showBots(chose?: Player, choice?: { intent: Intent; memory: BotMemory } | null): void {
+    for (const c of this.botWatchers) if (!this.conns.has(c)) this.botWatchers.delete(c);
+    if (!this.botWatchers.size || !this.testing()) return;
+    const bots = this.players.flatMap((p) => {
+      if (!p.bot || !seated(p)) return [];
+      const pending = p === chose ? choice : p.bot.pending;
+      return [{ seat: p.seat, noticed: pending?.intent.k === 'move' ? pending.intent.cardId : null, missed: [...new Set(p.bot.memory.blind.map(blindCard))] }];
+    });
+    for (const c of this.botWatchers) c.send({ t: 'bots', bots });
   }
 
   /** The bot's plan came to nothing before it acted on it: it picks another and acts on that after a short pause, not a whole one. */

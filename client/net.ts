@@ -354,6 +354,10 @@ export const onSocial = social.on;
 const drags = signal<Extract<ServerMsg, { t: 'drag' }>>();
 export const onDrag = drags.on;
 
+/** What the bots see, for a window watching them (client/BotSight.tsx). Returns the way to stop listening. */
+const botSights = signal<Extract<ServerMsg, { t: 'bots' }>>();
+export const onBots = botSights.on;
+
 // A change of deck in the settings is passed on to the table.
 let toldDeck: string | null = null;
 /** Tells the table my cards' faces and backs, if it has not been told just that already. A back by lot is drawn by the table, once: at its first deal after the lot was chosen. */
@@ -518,6 +522,7 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
   error: (msg) => set({ error: msg.message }),
   snipe: snipes.tell,
   drag: drags.tell,
+  bots: botSights.tell,
   chat: social.tell,
   social: social.tell,
   signal: social.tell,

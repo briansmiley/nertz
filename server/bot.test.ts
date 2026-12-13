@@ -3,7 +3,7 @@ import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent, Suit } from '../shared/types';
-import { BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
+import { blindCard, BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
 import { Client, FakeConn, opening, roomWith } from './testkit';
@@ -241,6 +241,13 @@ describe('chooseIntent', () => {
     const passed = chooseIntent(viewFor(state, 0), 0, freshMemory(), dice(0.99, 0), 0.5, 0)!;
     expect(passed.intent).toEqual(move('H8', work(1)));
     expect(passed.memory.blind).toHaveLength(1);
+  });
+
+  it('says which card an overlooked move is of (`blindCard`), whatever letters and digits its id has', () => {
+    const state = table({ nertz: ['S5'], work: [['H6'], ['C9'], ['H13'], ['D13']], waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }]);
+    const missed = chooseIntent(viewFor(state, 0), 0, freshMemory(), always, 0, 0)!;
+    expect(missed.memory.blind.map(blindCard)).toEqual([id(0, 'S5'), id(0, 'H4')]);
+    expect([blindCard('ax2x3>w1:q9x1'), blindCard('ax2x1>w0:-'), blindCard('bx4>mid:0,felt')]).toEqual(['ax2', 'ax2', 'bx4']);
   });
 
   it('does nothing when the round is called, when it is not in the round, before play opens, or when it cannot see its own face-up cards', () => {

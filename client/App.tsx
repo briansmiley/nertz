@@ -3,6 +3,7 @@ import { Activity } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
 import { BACKS } from './cards/Face';
+import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
 import { usePrefs } from './prefs';
 import { Chat } from './Chat';
@@ -79,6 +80,7 @@ export function App() {
     <>
       <Corner room={room} />
       {room.game && room.phase !== 'lobby' && <Table room={room} sheet={<Results room={room} />} seats={(close) => <TableSheet room={room} onClose={close} />} />}
+      <BotSight room={room} />
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
