@@ -23,6 +23,7 @@ import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, 
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
+import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
@@ -354,6 +355,10 @@ export const onSocial = social.on;
 const drags = signal<Extract<ServerMsg, { t: 'drag' }>>();
 export const onDrag = drags.on;
 
+/** What the bots see, for a window watching them (client/BotSight.tsx). Returns the way to stop listening. */
+const botSights = signal<Extract<ServerMsg, { t: 'bots' }>>();
+export const onBots = botSights.on;
+
 // A change of deck in the settings is passed on to the table.
 let toldDeck: string | null = null;
 /** Tells the table my cards' faces and backs, if it has not been told just that already. A back by lot is drawn by the table, once: at its first deal after the lot was chosen. */
@@ -518,6 +523,7 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
   error: (msg) => set({ error: msg.message }),
   snipe: snipes.tell,
   drag: drags.tell,
+  bots: botSights.tell,
   chat: social.tell,
   social: social.tell,
   signal: social.tell,
@@ -573,6 +579,7 @@ function dropped(update = false): void {
   const old = socket;
   socket = null;
   old?.close();
+  if (state.get().status === 'online') known.drops++; // (a failed reconnect drops here again: it is the same outage)
   if (carrying && carrying === old && unanswered()) return;
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
@@ -838,14 +845,38 @@ export const useConnected = linked.use;
 const rtt = store<number | null>(null);
 const timed = rtt.set;
 
+/**
+ * The line as this window has known it, for a report (client/Feedback.tsx): each ping answered in the last minute (when
+ * it came back, by `performance.now`, and what it took), and how many times the line has gone down since the page was
+ * loaded. Unlike the time shown, neither is forgotten when the line drops.
+ */
+const known = { pings: [] as { at: number; ms: number }[], drops: 0 };
+const MINUTE_MS = 60_000;
+
 function ping(): void {
   post({ t: 'ping', at: performance.now() });
 }
 
 /** A pong came back with the `at` of its ping. */
 function heardBack(at: number): void {
-  const ms = performance.now() - at;
-  if (ms >= 0) timed(ms);
+  const now = performance.now();
+  const ms = now - at;
+  if (ms < 0) return;
+  timed(ms);
+  known.pings = [...known.pings.filter((p) => now - p.at < MINUTE_MS), { at: now, ms }];
+}
+
+/** One ping now, if there is a line to the server: a report sent soon after has the time it takes, whether or not the time is shown. */
+export function pingNow(): void {
+  if (session && !session.local && socket?.open) ping();
+}
+
+/** The line, as a report says it (`now` by `performance.now`). */
+export function lineNow(now = performance.now()): Pick<FeedbackSetup, 'ping' | 'pings' | 'reconnects'> {
+  const ms = known.pings.filter((p) => now - p.at < MINUTE_MS).map((p) => p.ms);
+  const last = rtt.get();
+  const pings = ms.length ? { min: Math.round(Math.min(...ms)), avg: Math.round(ms.reduce((a, b) => a + b) / ms.length), max: Math.round(Math.max(...ms)), n: ms.length } : undefined;
+  return { ...(last !== null && { ping: Math.round(last) }), ...(pings && { pings }), reconnects: known.drops };
 }
 
 // Turned on: a reading at once, not at the next look.

@@ -130,3 +130,89 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* For trying things out, where testing is on (Menu.tsx `Aids`): the keys' aids as buttons, one row across the foot of
+   the slip under a dashed rule (a tool for the build, not a part of the game), each its drawn icon over its word. */
+.aids {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.2rem;
+  padding: 0.6rem 0.6rem 0.7rem;
+  border-top: 1.5px dashed var(--rule);
+}
+
+.aids .icon {
+  display: grid;
+  grid-template-rows: auto auto;
+  align-content: start;
+  justify-items: center;
+  gap: 0.15rem;
+  width: auto;
+  height: auto;
+  padding: 0.3rem 0 0.25rem;
+  border-radius: 8px;
+}
+
+.aids .icon small {
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* What is on: the icon lifts as the others do, and its word is in ink, on the marigold of a pressed button. */
+.aids .icon.on {
+  background: #fbe6ae;
+}
+
+.aids .icon.on small {
+  color: var(--ink);
+}
+
+@media (max-width: 420px), (orientation: landscape) and (max-height: 499px) {
+  .aids {
+    padding: 0.4rem 0.4rem 0.5rem;
+  }
+
+  .aids .icon > img.art {
+    width: 2rem;
+    height: 2rem;
+  }
+}
+
+/* The snail's slider (Menu.tsx `Aids`), under the row across its whole width: a stop for every speed, with every speed
+   written under its stop and the one the table runs at in ink. */
+.aids .speed {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.2rem;
+  padding: 0.35rem 0.5rem 0.15rem;
+}
+
+.aids .speed input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--marigold);
+}
+
+.aids .speed .stops {
+  display: flex;
+  justify-content: space-between;
+  /* (Each word centred under its stop: the thumb's half-width in from either end.) */
+  margin: 0 -0.35rem;
+}
+
+.aids .speed b {
+  min-width: 1.5rem;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.aids .speed b.at {
+  color: var(--ink);
+  font-weight: 800;
+}

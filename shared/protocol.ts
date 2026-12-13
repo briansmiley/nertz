@@ -261,6 +261,13 @@ export type ClientMsg =
   | { t: 'reset' }
   /** For trying things out, refused by a server in production: make a bot go out now (its nertz pile is put under its stock, and it calls). */
   | { t: 'debugBotOut' }
+  /** For trying things out, refused by a server in production: this window is shown what the bots see (Shift+B, on), or no longer (off). */
+  | { t: 'watchBots'; on: boolean }
+  /** For trying things out (testing only): the table's time is frozen or let go (Shift+F), or made slower, round 1, ½, ¼ (Shift+S). */
+  | { t: 'freeze' }
+  | { t: 'slower' }
+  /** For trying things out (testing only): the table's time runs at `speed`, one of SPEEDS (the menu's slider). */
+  | { t: 'pace'; speed: Speed }
   /** Whoever deals, during a round: deal it over. Nothing of it is scored, and everyone who is at the table now is dealt in. */
   | { t: 'redeal' }
   /** Pause the round for everyone (on), or unpause it (off). */
@@ -311,6 +318,8 @@ export type ServerMsg =
   | { t: 'pong'; at?: number }
   /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
   | { t: 'carried'; kept: Kept }
+  /** To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), and the cards of the moves it is overlooking. */
+  | { t: 'bots'; bots: { seat: number; noticed: string | null; missed: string[] }[] }
   | SocialServerMsg;
 
 /** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
@@ -427,7 +436,13 @@ export const CALL_OFF_MS = 1000;
 export const START_BEAT_MS = 700;
 export const START_BEATS = 3;
 export const START_MS = START_BEAT_MS * START_BEATS;
-export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast'];
+export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster'];
+
+/** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
+export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;
+export type Speed = (typeof SPEEDS)[number];
+/** A speed as it is shown: ⅛×, ½×, 1½×, 3×. */
+export const speedText = (speed: number): string => `${({ 0.125: '⅛', 0.25: '¼', 0.5: '½', 1.5: '1½' } as Record<number, string>)[speed] ?? speed}×`;
 
 /** No I, O (look like 1, 0). */
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -593,6 +608,16 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'reset' };
     case 'debugBotOut':
       return { t: 'debugBotOut' };
+    case 'watchBots':
+      return typeof v.on === 'boolean' ? { t: 'watchBots', on: v.on } : null;
+    case 'freeze':
+      return { t: 'freeze' };
+    case 'slower':
+      return { t: 'slower' };
+    case 'pace': {
+      const speed = SPEEDS.find((s) => s === v.speed);
+      return speed === undefined ? null : { t: 'pace', speed };
+    }
     case 'redeal':
       return { t: 'redeal' };
     case 'ping':

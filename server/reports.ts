@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FEEDBACK_MAX_IMAGES } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGES, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
 import type { Db } from './db';
 import type { Heading, Report } from './feedback';
@@ -89,6 +89,7 @@ interface Row {
   name: string | null;
   room: string | null;
   context: string | null;
+  setup: string | null;
   account: string | null;
   admin: number;
   image_bytes: number | null;
@@ -101,7 +102,7 @@ interface Row {
 }
 
 export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYTES }: ReportsOptions): Reports {
-  const add = db.prepare(`insert into report (id, created_at, status, sent, text, name, room, context, account, admin, image_bytes) values (?, ?, 'kept', ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const add = db.prepare(`insert into report (id, created_at, status, sent, text, name, room, context, setup, account, admin, image_bytes) values (?, ?, 'kept', ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const had = db.prepare('select 1 from report where sent = ?');
   const pictures = db.prepare(`select coalesce(sum(image_bytes), 0) as bytes from report where status = 'kept'`);
   const judged = db.prepare('update report set title = ?, kind = ?, priority = ? where id = ?');
@@ -132,7 +133,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       const whole = paths.length > 0 && mine.length === paths.length;
       if (!whole) await drop(mine);
       try {
-        add.run(id, at, r.sent ?? null, r.text, r.name ?? null, r.room ?? null, r.context ?? null, sender?.id ?? null, sender?.admin ? 1 : 0, whole ? bytes : null);
+        add.run(id, at, r.sent ?? null, r.text, r.name ?? null, r.room ?? null, r.context ?? null, r.setup ? JSON.stringify(r.setup) : null, sender?.id ?? null, sender?.admin ? 1 : 0, whole ? bytes : null);
         return true;
       } catch (err) {
         if (whole) await drop(mine);
@@ -171,7 +172,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
         if (!image) break;
         images.push(image);
       }
-      const report: Report = { text: r.text, ...(r.name ? { name: r.name } : {}), ...(r.room ? { room: r.room } : {}), ...(r.context ? { context: r.context } : {}), ...(images.length ? { images } : {}) };
+      const report: Report = { text: r.text, ...(r.name ? { name: r.name } : {}), ...(r.room ? { room: r.room } : {}), ...(r.context ? { context: r.context } : {}), ...(r.setup ? { setup: JSON.parse(r.setup) as FeedbackSetup } : {}), ...(images.length ? { images } : {}) };
       return {
         id,
         report,

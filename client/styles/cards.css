@@ -31,6 +31,20 @@
   transform: scale(1.035);
 }
 
+/* In four colours (index.html's filters), recoloured first; dark, then turned as above. */
+.front img.art.four-D {
+  filter: url(#four-D);
+}
+.front img.art.four-C {
+  filter: url(#four-C);
+}
+.front img.art.night.four-D {
+  filter: url(#four-D) invert(1) hue-rotate(180deg);
+}
+.front img.art.night.four-C {
+  filter: url(#four-C) invert(1) hue-rotate(180deg);
+}
+
 .front:has(> img.art.night) {
   overflow: hidden;
   background: #000;

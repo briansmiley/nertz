@@ -12,6 +12,15 @@ describe('cleanPrefs: Tap to play', () => {
   });
 });
 
+describe('cleanPrefs: four-colour suits', () => {
+  it('is off unless you ticked it', () => {
+    expect(DEFAULT_PREFS.fourColour).toBe(false);
+    expect(cleanPrefs({ muted: true }).fourColour).toBe(false);
+    expect(cleanPrefs({ fourColour: true }).fourColour).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ fourColour: bad }).fourColour).toBe(false);
+  });
+});
+
 describe('cleanPrefs: the score sheet\'s sort', () => {
   it('keeps a column and its direction, and falls back to the round\'s points', () => {
     expect(cleanPrefs(null).sheetSort).toEqual({ by: 'round', reversed: false });

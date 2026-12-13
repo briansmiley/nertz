@@ -227,7 +227,7 @@ export interface RoundResult {
 export type Phase = 'lobby' | 'playing' | 'results';
 
 /** How quick and how observant a bot is (the numbers are in server/bot.ts). */
-export type BotLevel = 'slow' | 'medium' | 'fast';
+export type BotLevel = 'slow' | 'medium' | 'fast' | 'faster';
 
 /**
  * Up from one's cards in the round being played: for now ('now': as good as away until they sit back down, by saying
@@ -335,7 +335,8 @@ export interface RoomView {
    * time paused), and whether it is running: count on locally while it is. It stops when the round ends, and stays
    * at what the round took. Null before the first round is under way.
    */
-  clock: { ms: number; running: boolean } | null;
+  /** `pace`: where testing has changed how fast the table's time runs (protocol.ts SPEEDS), or frozen it; absent at full speed. */
+  clock: { ms: number; running: boolean; pace?: { speed: number; frozen: boolean } } | null;
   /** The round is paused (`Pause`): every card is hidden, no move is taken and the bots wait. Null otherwise. */
   paused: Pause | null;
   /**

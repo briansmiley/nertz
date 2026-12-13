@@ -33,6 +33,16 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Four-colour suits (client/cards/Face.tsx): the Classic deck's pictures recoloured, its diamonds' red made gold
+         and its clubs' black made blue, white left white (styles/cards.css). -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <filter id="four-D" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="1 0 0 0 0  0.68 0.32 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+      </filter>
+      <filter id="four-C" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="1 0 0 0 0  -0.35 1 0 0 0.35  -0.8 0 1 0 0.8  0 0 0 1 0" />
+      </filter>
+    </svg>
     <script type="module" src="/client/main.tsx"></script>
   </body>
 </html>

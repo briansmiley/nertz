@@ -9,11 +9,11 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg } from '../shared/protocol';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, startSetUp, testing, type Aided } from './aids';
-import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
+import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
@@ -22,6 +22,7 @@ import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
 import { bucket, type Bucket } from './limit';
+import { settled, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 
 /**
@@ -115,7 +116,7 @@ interface Player {
    */
   acted?: true;
   /** Set for a bot. A bot is a player like any other, except that its `conn` is `BOT_CONN` and it never hosts. */
-  bot?: { level: BotLevel; memory: BotMemory; timer: ReturnType<typeof setTimeout> | null; pending: { intent: Intent; memory: BotMemory } | null };
+  bot?: { level: BotLevel; memory: BotMemory; timer: Later | null; pending: { intent: Intent; memory: BotMemory } | null };
 }
 
 /** The server stopping for an update, or a server back with the table once it is over (`Pause`). */
@@ -283,6 +284,16 @@ export const HOLD_LAG_MS = 1000;
  */
 export const QUIET_MS = 2000;
 
+/** A timer the room has set (`Room.later`): when it is due on the table's time, what it does, and the timeout that runs it (none while the table is frozen). */
+interface Later {
+  due: number;
+  fn: () => void;
+  handle: ReturnType<typeof setTimeout> | null;
+}
+
+/** What Shift+S steps through, slower and slower and round again (the menu's slider has every speed, protocol.ts SPEEDS). */
+const SLOWER: readonly Speed[] = [1, 0.5, 0.25, 0.125];
+
 export class Room {
   phase: Phase = 'lobby';
   round = 0;
@@ -316,6 +327,8 @@ export class Room {
   private past: ReturnType<typeof pastTops> | null = null;
   /** For each seat, the middle's tops from before it took up the card it last did (`past`): how far back its snipes go. */
   private took = new Map<number, Tops>();
+  /** The round being played, to play back (server/roundlog.ts): the cards as play opened, and each thing done since. None for a round come back to after the server was started anew, or rearranged by the aids: it could not be played back whole. */
+  private log: { dealt: GameState; events: Entry[] } | null = null;
   /** This sitting at the table (see `RoundRecord.game`): made when the table opens, and again when it starts over. */
   private sitting: string = uuid();
   /** The last number given out to someone who began to wait for a seat (`Player.queued`), and the last `Player.id`. */
@@ -335,6 +348,8 @@ export class Room {
 
   private players: Player[] = []; // everyone in the room, in the order they came
   private conns = new Map<Conn, Player>();
+  /** The windows watching the bots (`watchBots`, where testing is on): each is told what they see as they look (`showBots`). */
+  private readonly botWatchers = new Set<Conn>();
   /** Whoever opened the room. See `dealer` for who may actually start a round. */
   private host: Player | null = null;
   private flushScheduled = false;
@@ -344,11 +359,11 @@ export class Room {
    * set on the way into its status (`timeRound`, which calls off whatever ran before) and is gone on the way out: it
    * fired, or the round was dealt anew or is over.
    */
-  private roundTimer: { handle: ReturnType<typeof setTimeout>; endsAt: number; fn: () => void } | null = null;
+  private roundTimer: { handle: Later; endsAt: number; fn: () => void } | null = null;
   /** Within the grace after a call, the end of its wait to be heard (`hearMs`): set with the round timer, and called off with it. */
-  private hearTimer: ReturnType<typeof setTimeout> | null = null;
+  private hearTimer: Later | null = null;
   /** While the round is played and not paused, the end of its quiet since the last move taken (`QUIET_MS`, `quiet`): called off with the round timer, and by a pause. */
-  private quietTimer: ReturnType<typeof setTimeout> | null = null;
+  private quietTimer: Later | null = null;
   /** The last round whose start the chat was told of. */
   private startTold = 0;
   /** A fact of the table: back from a restart (`restored`), with everyone away, and play not opened since (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
@@ -358,6 +373,17 @@ export class Room {
   /** The round's clock: what it had run up before it was last stopped, and since when it is running now (ms epoch; null while it is not). */
   private played: number | null = null;
   private playingSince: number | null = null;
+  /**
+   * For trying things out (testing only, `setPace`): how fast the table's time runs, and whether it is frozen. Every
+   * timer the room sets (`later`) and the round's clock (`playedMs`) go by it, so a slowed table is the same table in
+   * slow motion: bots think and carry their cards, draws land, the deal and the grace run out, all at `rate`. Frozen,
+   * none of that happens, and nothing shows as paused: the people at the table may still play.
+   */
+  private pace: { speed: Speed; frozen: boolean } = { speed: 1, frozen: false };
+  /** The table's own time (ms), which runs at `rate`: what it had run up at the last change of pace, and since when (ms epoch). */
+  private paced = { ms: 0, since: Date.now() };
+  /** Every timer set and not yet run or called off, to be set again at a change of pace. */
+  private readonly timers = new Set<Later>();
   private readonly rng: Rng;
   private readonly deal: typeof deal;
   private readonly schedule: (flush: () => void) => void;
@@ -426,6 +452,7 @@ export class Room {
     const as = seated(player) && this.seatedAs(account, player) ? null : account;
     Object.assign(player, { name, account: as, conn, ack: -1, told: 0 });
     this.conns.set(conn, player);
+    this.note(player, { k: 'here' });
     this.social.joined(player, this.players);
     if (fresh && (sit || (!this.roundOn && this.seatFor(player) !== null))) player.queued = ++this.queue;
     this.fill(); // a seat for them if they are waiting for one; cards, if theirs were dealt while they were away
@@ -476,6 +503,7 @@ export class Room {
           if (msg.on) return this.sitBack(who);
           if (who.standing) return;
           who.standing = true;
+          this.note(who, { k: 'up', how: 'standing' });
           this.settle(); // (without their say, everyone else may now all be stuck, or all have voted)
           this.quiet(false); // (and without their hand, the table may be jammed)
           return this.changed();
@@ -525,6 +553,20 @@ export class Room {
         return this.dealOut();
       case 'debugBotOut':
         return botOut(this.aided(player));
+      case 'watchBots':
+        if (!this.testing()) return;
+        if (!msg.on) return void this.botWatchers.delete(conn);
+        this.botWatchers.add(conn);
+        return this.showBots();
+      case 'freeze':
+        if (!this.testing()) return;
+        return this.setPace({ ...this.pace, frozen: !this.pace.frozen });
+      case 'slower':
+        if (!this.testing()) return;
+        return this.setPace({ ...this.pace, speed: SLOWER[(SLOWER.indexOf(this.pace.speed) + 1) % SLOWER.length]! });
+      case 'pace':
+        if (!this.testing()) return;
+        return this.setPace({ ...this.pace, speed: msg.speed });
       case 'screen':
         return screen(this.aided(player), msg);
       case 'botName': {
@@ -585,6 +627,7 @@ export class Room {
     this.backToStart();
     if (at === 'play') {
       this.state = { ...this.state, players: this.state.players.map(({ ending, ...p }) => ({ ...p, stuck: false })) };
+      this.log = null; // (it comes back in a server started anew, which has none of it)
       this.stopPlay(by);
     }
     this.changed();
@@ -765,6 +808,7 @@ export class Room {
     this.snipes = [];
     this.past = null;
     this.took.clear();
+    this.log = null;
     for (const p of this.players) {
       delete p.ready;
       delete p.acted; // (whatever they did was with cards that are gone)
@@ -806,6 +850,7 @@ export class Room {
   private opened(): void {
     if (this.phase !== 'playing' || !this.state) return;
     this.state = openPlay(this.state);
+    this.log = { dealt: this.state, events: [] };
     // Told once a round, where the chat is: not again if the round is dealt over and started anew.
     if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
@@ -831,6 +876,7 @@ export class Room {
    * did it, shown with the round's scores, and told to everyone in the room at once, and where the chat is.
    */
   private sniped(victim: Player, card: string, seen: (string | null)[], at?: number): void {
+    if (at === undefined) this.note(victim, { k: 'tried', card, seen });
     if (this.phase !== 'playing' || !this.state || !taking(victim)) return;
     const { state } = this;
     const took = this.took.get(victim.seat);
@@ -845,6 +891,7 @@ export class Room {
     const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i));
     const slot = at ?? state.slots.findIndex((_, i) => judge(i));
     const snipe = slot < 0 ? null : judge(slot);
+    this.note(victim, { k: 'judged', card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe });
     if (!snipe || this.snipes.some((s) => s.of === victim.seat && s.card === snipe.card)) return;
     this.snipes.push({ by: snipe.by, of: victim.seat, card: snipe.card });
     const msg: ServerMsg = { t: 'snipe', by: snipe.by, of: victim.seat };
@@ -857,18 +904,61 @@ export class Room {
     return (this.past ??= pastTops(game, PICKUP_GRACE + HOLD_LAG_MS));
   }
 
-  /** Every timer the room sets: `fn` runs in `ms`, guarded (see server/guard.ts), and the timer never holds the process open. */
-  private later(ms: number, fn: () => void): ReturnType<typeof setTimeout> {
-    const timer = setTimeout(() => guard(`table ${this.code}`, fn), ms);
-    timer.unref?.();
+  /** How fast the table's time runs just now: 1 but where testing has slowed it (`pace`); 0 frozen. */
+  private get rate(): number {
+    return this.pace.frozen ? 0 : this.pace.speed;
+  }
+
+  /** The table's time, ms: the clock every timer goes by (`later`). Real time, but for a table slowed or frozen (`pace`). */
+  private tableMs(): number {
+    return this.paced.ms + (Date.now() - this.paced.since) * this.rate;
+  }
+
+  /** Every timer the room sets: `fn` runs once `ms` of the table's time has gone (`tableMs`), guarded (see server/guard.ts), and the timer never holds the process open. */
+  private later(ms: number, fn: () => void): Later {
+    const timer: Later = { due: this.tableMs() + ms, fn, handle: null };
+    this.timers.add(timer);
+    this.arm(timer);
     return timer;
+  }
+
+  /** Sets the timeout that runs `timer` when the table's time reaches it; none while the table is frozen. */
+  private arm(timer: Later): void {
+    if (timer.handle) clearTimeout(timer.handle);
+    timer.handle = null;
+    if (this.rate === 0) return;
+    timer.handle = setTimeout(() => {
+      this.timers.delete(timer);
+      guard(`table ${this.code}`, timer.fn);
+    }, Math.max(0, (timer.due - this.tableMs()) / this.rate));
+    timer.handle.unref?.();
+  }
+
+  /** Calls `timer` off: it never runs. */
+  private cancel(timer: Later | null | undefined): void {
+    if (!timer) return;
+    if (timer.handle) clearTimeout(timer.handle);
+    this.timers.delete(timer);
+  }
+
+  /**
+   * For trying things out: the table's time is frozen or let go (`freeze`), or made slower (`slower`: 1, then ½, then
+   * ¼, then 1 again). The round's clock and the table's time keep what they have run up, and every timer is set again
+   * to run when the table's time reaches it at the new rate.
+   */
+  private setPace(pace: { speed: Speed; frozen: boolean }): void {
+    if (this.playingSince !== null) [this.played, this.playingSince] = [this.playedMs(), Date.now()];
+    this.paced = { ms: this.tableMs(), since: Date.now() };
+    this.pace = pace;
+    for (const timer of this.timers) this.arm(timer);
+    this.changed();
   }
 
   /** The round's timed status lasts `ms`, then `fn` moves it on. Whatever was timed before is called off. */
   private timeRound(ms: number, fn: () => void): void {
     this.stopRoundTimer();
     this.roundTimer = {
-      endsAt: Date.now() + ms,
+      endsAt: this.tableMs() + ms,
       fn,
       handle: this.later(ms, () => {
         this.roundTimer = null; // (a timer called off never fires: one that fires is this one)
@@ -878,9 +968,9 @@ export class Room {
   }
 
   private stopRoundTimer(): void {
-    if (this.roundTimer) clearTimeout(this.roundTimer.handle);
-    if (this.hearTimer) clearTimeout(this.hearTimer);
-    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.cancel(this.roundTimer?.handle);
+    this.cancel(this.hearTimer);
+    this.cancel(this.quietTimer);
     this.roundTimer = this.hearTimer = this.quietTimer = null;
   }
 
@@ -893,7 +983,7 @@ export class Room {
    */
   private quiet(again = true): void {
     if (!again && this.quietTimer) return;
-    if (this.quietTimer) clearTimeout(this.quietTimer);
+    this.cancel(this.quietTimer);
     this.quietTimer = null;
     if (this.phase !== 'playing' || !this.state || !isLive(this.state) || this.pausedBy) return;
     this.quietTimer = this.later(QUIET_MS, () => {
@@ -916,11 +1006,12 @@ export class Room {
   private intent(player: Player, seq: number, sent: Extract<ClientMsg, { t: 'intent' }>['intent']): boolean {
     if (seq <= player.ack) return false; // duplicate or out of order: already answered
     player.ack = seq;
-    if (this.phase !== 'playing' || !this.state || (this.pausedBy && sent.k !== 'end')) return this.changed(player), false; // while paused, only the vote to end the round
+    if (this.phase !== 'playing' || !this.state || (this.pausedBy && sent.k !== 'end')) return this.note(player, sent, 'Paused'), this.changed(player), false; // while paused, only the vote to end the round
     // Who a call has yet to reach is the room's to say, whoever sent it.
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
+    this.log?.events.push(result.ok ? [now, at(player), intent] : [now, at(player), intent, result.reason]);
     if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
@@ -978,12 +1069,14 @@ export class Room {
     const here = played.filter((p) => p.conn);
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
-    const landing = landed(this.state, this.playedMs());
+    const now = this.playedMs();
+    const landing = landed(this.state, now);
     // Asked unbidden, it leaves be a table where a hand played has its nertz pile empty: that player has Nertz to call,
     // and a jam must not cut the call off. (Said stuck, they have had their say.)
     const calling = emptied(landing);
-    const state = quiet && !played.some((p) => calling.includes(p.seat)) ? resolveJam(landing, played.map((p) => p.seat)) : landing;
-    this.state = resolveEndVote(resolveStuck(state, here.map((p) => p.seat), played.map((p) => p.seat)), here.filter((p) => !p.bot).map((p) => p.seat));
+    const how = { k: 'settled' as const, jam: quiet && !played.some((p) => calling.includes(p.seat)), played: played.map((p) => p.seat), here: here.map((p) => p.seat), people: here.filter((p) => !p.bot).map((p) => p.seat) };
+    this.state = settled(landing, how);
+    if (this.state !== landing) this.log?.events.push([now, null, how]);
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)
     if (status.at !== 'over') return;
@@ -1020,7 +1113,10 @@ export class Room {
     this.stopBots();
     // (With none played, the round is told all the same, and kept nowhere: see `RoundRecord.hands`.)
     const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }));
-    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped });
+    const whose = (seat: number) => this.players.find((p) => p.seat === seat);
+    const log = this.log && { ...this.log, size: this.log.dealt.players.length, seats: this.log.dealt.players.map(({ seat }) => ({ seat, account: whose(seat)?.account?.id ?? null, bot: whose(seat)?.bot?.level ?? null })) };
+    this.log = null;
+    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped, ...(log ? { log } : {}) });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound!));
@@ -1038,6 +1134,7 @@ export class Room {
     } else {
       if (!this.pausedBy) return;
       this.pausedBy = null;
+      this.note(null, { k: 'resumed' });
       this.playingSince = Date.now();
       this.quiet();
       for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p);
@@ -1058,15 +1155,28 @@ export class Room {
     if (away && !people.some((p) => p.conn)) this.stopPlay({ by: 'player', player: away });
   }
 
+  /** Written in the round's log (server/roundlog.ts), at what its clock reads: something of `whose` (their seat's; the table's, with nobody), which is not an intent the engine was just given (`intent` writes those, at the time it gave it). */
+  private note(whose: Player | null, did: Entry[2], refused?: string): void {
+    if (whose && !seated(whose)) return; // (someone watching: nothing of theirs is the round's)
+    this.log?.events.push([this.playedMs(), whose?.seat ?? null, did, ...(refused === undefined ? [] : [refused])] as Entry);
+  }
+
+  /** A round trip to `conn`'s window and back took `ms` (server/index.ts): noted in the round being played, of whoever sits there. */
+  lagged(conn: Conn, ms: number): void {
+    const player = this.conns.get(conn);
+    if (player) this.note(player, { k: 'lag', ms });
+  }
+
   /** What the round's clock reads: how long the round has been played, not counting time paused. A draw is timed by it (`PlayerState.draw`). */
   private playedMs(): number {
-    return (this.played ?? 0) + (this.playingSince === null ? 0 : Date.now() - this.playingSince);
+    return (this.played ?? 0) + (this.playingSince === null ? 0 : (Date.now() - this.playingSince) * this.rate);
   }
 
   /** The one way a round being played is paused, by `by`: its clock stops, cards in hand go back, and the bots wait (and the groups in flight, which go by that clock). */
   private stopPlay(by: Paused): void {
     this.pausedBy = by;
     this.stopClock();
+    this.note(by.by === 'player' ? by.player : null, { k: 'paused' });
     this.quiet(); // (paused: called off)
     for (const p of this.players) this.letGo(p);
     this.stopBots();
@@ -1074,13 +1184,14 @@ export class Room {
 
   /** The round's clock stops (a pause, or the end of the round), keeping what it has run up. */
   private stopClock(): void {
-    if (this.playingSince !== null) this.played = (this.played ?? 0) + Date.now() - this.playingSince;
+    if (this.playingSince !== null) this.played = this.playedMs();
     this.playingSince = null;
   }
 
   private graceExpired(): void {
     if (this.phase !== 'playing' || !this.state) return;
     this.state = expireGrace(this.state);
+    this.note(null, { k: 'expired' });
     this.settle();
     this.changed();
   }
@@ -1089,6 +1200,7 @@ export class Room {
   private hearingOver(): void {
     this.hearTimer = null;
     if (this.phase !== 'playing' || !this.state || yetToHear(this.state).length === 0) return; // (every window has said)
+    this.note(null, { k: 'unheard' });
     for (const seat of yetToHear(this.state)) this.heard(seat);
     this.settle();
     this.changed();
@@ -1097,7 +1209,9 @@ export class Room {
   /** The call has reached `seat`'s window, or it never will now: no card it takes up from now on is in hand at the call. */
   private heard(seat: number): void {
     const result = applyIntent(this.state!, seat, { k: 'heard' });
-    if (result.ok) this.state = result.state;
+    if (!result.ok) return;
+    this.state = result.state;
+    this.log?.events.push([this.playedMs(), seat, { k: 'heard' }]);
   }
 
   /**
@@ -1108,6 +1222,7 @@ export class Room {
     if (this.phase !== 'playing' || !this.state || !taking(player)) return;
     const result = applyIntent(this.state, at(player), { k: 'release' });
     if (result.ok) this.state = result.state;
+    if (result.ok) this.note(player, { k: 'release' });
     this.heard(at(player));
   }
 
@@ -1119,6 +1234,7 @@ export class Room {
     if (leaving) return this.up(player, 'left');
     // Away for now: they stay where they were, seat and all. Before the dealer's Start their hand is put aside (rule 1),
     // and back by then they are at it again; still away as play opens, they are stood up (rule 2).
+    this.note(player, { k: 'away' });
     this.letGo(player);
     this.dealIn();
     this.social.away(player, this.players);
@@ -1310,6 +1426,7 @@ export class Room {
     // Start (their hand put aside, and they are where they chose to be at once), and the dealer presses Start again.
     if (this.holds(p) && this.state!.status.at === 'countdown') this.backToStart();
     const cards = this.holds(p);
+    if (cards) this.note(p, { k: 'up', how });
     if (cards) this.letGo(p);
     p.out = how;
     delete p.standing; // (for good, now)
@@ -1330,6 +1447,7 @@ export class Room {
   private sitBack(p: Player): void {
     if (!p.standing) return;
     delete p.standing;
+    this.note(p, { k: 'back' });
     this.changed();
   }
 
@@ -1381,7 +1499,7 @@ export class Room {
    * theirs (they go by who, not by seat). The table falls to its heir if they hosted it.
    */
   private remove(p: Player): void {
-    if (p.bot?.timer) clearTimeout(p.bot.timer);
+    this.cancel(p.bot?.timer);
     this.players = this.players.filter((q) => q !== p);
     if (this.host === p) this.host = this.heir();
     this.social.left(p, this.players);
@@ -1396,7 +1514,7 @@ export class Room {
   // ------------------------------------------------------------ bots
 
   /** What a bot is at this table just now: its level, at the number of players dealt in. */
-  private botNow(bot: NonNullable<Player['bot']>): { delayMs: number; observance: number } {
+  private botNow(bot: NonNullable<Player['bot']>): BotLevelOf {
     return botAt(bot.level, this.state?.players.length ?? 2);
   }
 
@@ -1487,7 +1605,7 @@ export class Room {
       bot.memory = freshMemory();
       bot.pending = null;
     }
-    if (bot.timer) clearTimeout(bot.timer);
+    this.cancel(bot.timer);
     const think = this.botNow(bot).delayMs * (0.5 + this.rng());
     // What needs no thinking takes no thinking time, whatever the bot's level or the size of the table: a pile it has
     // just finished is carried to the tray (a moment to react, and the time a hand takes to carry it there), and
@@ -1533,12 +1651,12 @@ export class Room {
     const draw = this.state.players.find((p) => p.seat === at(player))?.draw;
     const wait = draw ? landsAt(draw) - this.playedMs() : 0;
     if (wait > 0) {
-      if (bot.timer) clearTimeout(bot.timer);
+      this.cancel(bot.timer);
       bot.timer = this.later(wait, () => this.decide(player));
       return;
     }
     this.state = landed(this.state, this.playedMs());
-    bot.pending = chooseIntent(viewFor(this.state, at(player)), at(player), bot.memory, this.rng, this.botNow(bot).observance);
+    bot.pending = this.choose(player);
     this.wake(player, false, spent);
   }
 
@@ -1609,17 +1727,19 @@ export class Room {
         timer.fn();
       },
       rearrange: (to) => {
+        this.log = null;
         if (this.state) this.state = to(this.state);
       },
       nameBots: (names) => this.players.filter((p) => p.bot).forEach((p, i) => (p.name = names[i % names.length]!)),
       played: (ms) => {
         for (const p of this.table) p.acted = true;
         this.played = ms; // (play opened just now: the clock reads this)
+        this.log = null;
       },
       call: (seat) => {
         const bot = this.players.find((p) => p.bot && p.seat === seat);
         if (!bot?.bot) return;
-        if (bot.bot.timer) clearTimeout(bot.bot.timer);
+        this.cancel(bot.bot.timer);
         bot.bot.timer = null;
         bot.bot.pending = null;
         this.intent(bot, bot.ack + 1, { k: 'nertz' });
@@ -1628,17 +1748,45 @@ export class Room {
     };
   }
 
+  /**
+   * The bot looks the table over and picks what to do. What it overlooked on this look stays overlooked whether or not
+   * what it picked goes through (the rest of its memory is kept only if it does).
+   */
+  private choose(player: Player): { intent: Intent; memory: BotMemory } | null {
+    const bot = player.bot!;
+    const { observance, release } = this.botNow(bot);
+    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
+    if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
+    this.showBots(player, choice);
+    return choice;
+  }
+
+  /**
+   * Every window watching the bots (`botWatchers`) is told, for each bot at the table, the card it is about to move and
+   * the cards of the moves it is overlooking. `chose`, if given, has just looked: `choice` is about to be its pending move.
+   */
+  private showBots(chose?: Player, choice?: { intent: Intent; memory: BotMemory } | null): void {
+    for (const c of this.botWatchers) if (!this.conns.has(c)) this.botWatchers.delete(c);
+    if (!this.botWatchers.size || !this.testing()) return;
+    const bots = this.players.flatMap((p) => {
+      if (!p.bot || !seated(p)) return [];
+      const pending = p === chose ? choice : p.bot.pending;
+      return [{ seat: p.seat, noticed: pending?.intent.k === 'move' ? pending.intent.cardId : null, missed: [...new Set(p.bot.memory.blind.map(blindCard))] }];
+    });
+    for (const c of this.botWatchers) c.send({ t: 'bots', bots });
+  }
+
   /** The bot's plan came to nothing before it acted on it: it picks another and acts on that after a short pause, not a whole one. */
   private rethink(player: Player): void {
     const bot = player.bot!;
-    bot.pending = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, this.botNow(bot).observance);
-    if (bot.timer) clearTimeout(bot.timer);
+    bot.pending = this.choose(player);
+    this.cancel(bot.timer);
     bot.timer = this.later(RETHINK_MS * (0.6 + 0.8 * this.rng()), () => this.look(player));
   }
 
   private stopBots(): void {
     for (const p of this.players) {
-      if (p.bot?.timer) clearTimeout(p.bot.timer);
+      this.cancel(p.bot?.timer);
       if (p.bot) p.bot.timer = null;
     }
   }
@@ -1688,8 +1836,8 @@ export class Room {
       seats: this.seats,
       unlisted: this.unlisted,
       game,
-      timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - Date.now()) : null,
-      clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null },
+      timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - this.tableMs()) : null,
+      clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null, ...((this.pace.frozen || this.pace.speed !== 1) && { pace: { ...this.pace } }) },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
