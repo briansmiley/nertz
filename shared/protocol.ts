@@ -261,6 +261,9 @@ export type ClientMsg =
   | { t: 'reset' }
   /** For trying things out, refused by a server in production: make a bot go out now (its nertz pile is put under its stock, and it calls). */
   | { t: 'debugBotOut' }
+  /** For trying things out (testing only): the table's time is frozen or let go (Shift+F), or made slower, round 1, ½, ¼ (Shift+S). */
+  | { t: 'freeze' }
+  | { t: 'slower' }
   /** Whoever deals, during a round: deal it over. Nothing of it is scored, and everyone who is at the table now is dealt in. */
   | { t: 'redeal' }
   /** Pause the round for everyone (on), or unpause it (off). */
@@ -593,6 +596,10 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'reset' };
     case 'debugBotOut':
       return { t: 'debugBotOut' };
+    case 'freeze':
+      return { t: 'freeze' };
+    case 'slower':
+      return { t: 'slower' };
     case 'redeal':
       return { t: 'redeal' };
     case 'ping':
