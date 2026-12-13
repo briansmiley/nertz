@@ -353,8 +353,9 @@
   opacity: 0.45;
 }
 
-/* Whoever deals: someone's name at the table is a button; pressed, the eye and the × beside it. */
-.tag .hosting {
+/* Someone's name at the table, with something to do about them, is a button; pressed, beside it: follow them, and for
+   whoever deals, the eye and the ×. */
+.tag .deeds {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -362,7 +363,7 @@
   min-width: 0;
 }
 
-.tag .hosting .who {
+.tag .deeds .who {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -376,8 +377,9 @@
   cursor: pointer;
 }
 
-.tag .hosting .standup,
-.tag .hosting .unseat {
+.tag .deeds .follow.small,
+.tag .deeds .standup,
+.tag .deeds .unseat {
   display: inline-grid;
   place-items: center;
   width: 30px;
@@ -388,13 +390,14 @@
   opacity: 0.9;
 }
 
-.tag .hosting .unseat {
+.tag .deeds .unseat {
   font-size: 22px;
 }
 
 @media (hover: hover) {
-  .tag .hosting .standup:hover,
-  .tag .hosting .unseat:hover {
+  .tag .deeds .follow.small:hover,
+  .tag .deeds .standup:hover,
+  .tag .deeds .unseat:hover {
     opacity: 1;
     color: var(--marigold);
   }
