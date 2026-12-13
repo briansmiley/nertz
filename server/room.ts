@@ -13,7 +13,7 @@ import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOp
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, startSetUp, testing, type Aided } from './aids';
-import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
+import { botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
@@ -1396,7 +1396,7 @@ export class Room {
   // ------------------------------------------------------------ bots
 
   /** What a bot is at this table just now: its level, at the number of players dealt in. */
-  private botNow(bot: NonNullable<Player['bot']>): { delayMs: number; observance: number } {
+  private botNow(bot: NonNullable<Player['bot']>): BotLevelOf {
     return botAt(bot.level, this.state?.players.length ?? 2);
   }
 
@@ -1538,7 +1538,7 @@ export class Room {
       return;
     }
     this.state = landed(this.state, this.playedMs());
-    bot.pending = chooseIntent(viewFor(this.state, at(player)), at(player), bot.memory, this.rng, this.botNow(bot).observance);
+    bot.pending = this.choose(player);
     this.wake(player, false, spent);
   }
 
@@ -1628,10 +1628,22 @@ export class Room {
     };
   }
 
+  /**
+   * The bot looks the table over and picks what to do. What it overlooked on this look stays overlooked whether or not
+   * what it picked goes through (the rest of its memory is kept only if it does).
+   */
+  private choose(player: Player): { intent: Intent; memory: BotMemory } | null {
+    const bot = player.bot!;
+    const { observance, release } = this.botNow(bot);
+    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
+    if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
+    return choice;
+  }
+
   /** The bot's plan came to nothing before it acted on it: it picks another and acts on that after a short pause, not a whole one. */
   private rethink(player: Player): void {
     const bot = player.bot!;
-    bot.pending = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, this.botNow(bot).observance);
+    bot.pending = this.choose(player);
     if (bot.timer) clearTimeout(bot.timer);
     bot.timer = this.later(RETHINK_MS * (0.6 + 0.8 * this.rng()), () => this.look(player));
   }
