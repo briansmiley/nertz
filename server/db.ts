@@ -164,6 +164,17 @@ const MIGRATIONS: string[] = [
   // What a report's sender had set, and how their line and their screen were going (shared/feedback.ts `FeedbackSetup`),
   // as JSON; null where they said nothing of it (a browser from before this).
   `alter table report add column setup text;`,
+  // A round as it was played, to play back (server/roundlog.ts `RoundLog`, as JSON): `header`, who played it and every
+  // card as play opened; `events`, everything done since, in order. Every measure of how anyone plays is taken from
+  // these afterwards (scripts/notice.ts), so none is kept (`notice`, which kept one, was only ever in
+  // a preview of this, and goes where it is). A round played offline has none, nor one the server was started anew in
+  // the middle of. An account deleted is taken out of its headers (server/rounds.ts `forget`).
+  `drop table if exists notice;
+   create table round_log (
+     round integer primary key references round (id) on delete cascade,
+     header text not null,
+     events text not null
+   ) strict;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

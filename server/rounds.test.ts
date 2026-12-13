@@ -320,6 +320,17 @@ describe('rounds kept', () => {
     expect(rounds.sitting('SOLO', 'bots')).toHaveLength(1);
   });
 
+  it("keeps a round's log, to play back: who played it and its cards as play opened, and all that was done; an account deleted is taken out of it, and the log stays", () => {
+    const rounds = openRounds(db);
+    const log: RoundRecord['log'] = { size: 2, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: null, bot: 'slow' }], dealt: deal([0, 1], () => 0.5), events: [[700, 0, { k: 'draw' }], [900, 1, { k: 'nertz' }, 'Your nertz pile is not empty']] };
+    rounds.keep({ ...round([hand(0, 'ada', 4), hand(1, null, 2, 'slow')]), log });
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, 'bob', 2)], undefined, 2)); // (one with none: played offline)
+    const kept = () => (db.prepare('select header, events from round_log').all() as { header: string; events: string }[]).map((k) => ({ ...JSON.parse(k.header), events: JSON.parse(k.events) }));
+    expect(kept()).toEqual([{ engine: null, ...log }]);
+    rounds.forget('ada');
+    expect(kept()).toEqual([{ engine: null, ...log, seats: [{ seat: 0, account: null, bot: null }, log.seats[1]] }]);
+  });
+
   it('the tables are made once: a database opened again has what it had', () => {
     const dir = mkdtempSync(join(tmpdir(), 'nertz-rounds-'));
     try {

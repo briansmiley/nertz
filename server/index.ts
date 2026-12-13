@@ -282,6 +282,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   const alive = new WeakSet<WebSocket>();
+  /** When the heartbeat's ping went out to each socket that has not answered it yet (ms, this process's clock). */
+  const pinged = new WeakMap<WebSocket, number>();
   /** Stopping for an update (`update`): no socket is taken any more, so a window that tries again at once waits for the server that starts next. */
   let updating = false;
 
@@ -332,7 +334,13 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
     const seat = seatAt(conn, tables, () => signed.get(ws) ?? null);
 
-    ws.on('pong', () => alive.add(ws));
+    ws.on('pong', () => {
+      alive.add(ws);
+      // (The round trip of the heartbeat's ping, for the log of a round they are playing: server/roundlog.ts `lag`.)
+      const at = pinged.get(ws);
+      pinged.delete(ws);
+      if (at !== undefined) guard('a pong', () => seat.room?.lagged(conn, Math.round(performance.now() - at)));
+    });
     ws.on('error', () => {}); // e.g. an oversized frame; 'close' follows and does the cleanup
     ws.on('close', () => (signed.delete(ws), guard("a socket's close", seat.detach)));
     ws.on('message', (data, isBinary) => {
@@ -351,6 +359,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       guard('the heartbeat', () => {
         if (!alive.has(ws)) return ws.terminate();
         alive.delete(ws);
+        pinged.set(ws, performance.now());
         ws.ping();
       });
     }

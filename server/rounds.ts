@@ -3,6 +3,7 @@
 // in is theirs; every hand, theirs or not, is kept with the name it was played under.
 import type { Among, BotLevel, Played, RoundEnd, RoundLine, RoundResult, RoundScore, Stats, Usage, Versus } from '../shared/types';
 import { transaction, type Db } from './db';
+import type { RoundLog } from './roundlog';
 
 /** A round as it ended, as a room tells it (server/room.ts, `settle`). */
 export interface RoundRecord {
@@ -21,6 +22,8 @@ export interface RoundRecord {
   hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
   /** Each snipe in it: the seat that sniped, the seat sniped, and the card. */
   snipes: { by: number; of: number; card: string }[];
+  /** The round to play back (server/roundlog.ts), where the room has all of it: not of one played offline (server/stats.ts). Which build played it is said where it is kept. */
+  log?: Omit<RoundLog, 'engine'>;
 }
 
 /** How many days `usage` counts day by day: a window of them, the latest ending today. */
@@ -81,7 +84,7 @@ export interface Rounds {
   total(among?: Among): Played;
   /** The score sheet of the sitting `game`, round by round as at its table, from what was kept of them: none for a sitting not kept, or not among those `among` picks. */
   sitting(game: string, among?: Among): RoundResult[];
-  /** Leaves `account`'s hands as they were played, but nobody's and with no name: the rounds stay whole for everyone else who played them. */
+  /** Leaves `account`'s hands as they were played, but nobody's and with no name: the rounds stay whole for everyone else who played them. The logs of those rounds stay too, with their hand nobody's. */
   forget(account: string): void;
 }
 
@@ -98,6 +101,7 @@ export function openRounds(db: Db): Rounds {
   const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
   const hand = db.prepare('insert into hand (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const snipe = db.prepare('insert into snipe (round, by_seat, of_seat, card) values (?, ?, ?, ?)');
+  const log = db.prepare('insert into round_log (round, header, events) values (?, ?, ?)');
   // A round is won by the best score in it, by everyone who has it; a round of one hand is nobody's to win, and has no
   // one else to be ahead of. How far ahead someone finished is the share of the others in the round who scored less
   // than they did, a tie counting half: 1 for first, 0 for last, ½ for the middle of the table, whatever its size.
@@ -180,6 +184,8 @@ export function openRounds(db: Db): Rounds {
   /** Whether the sitting `game` is among those `$among` picks. */
   const picked = db.prepare(`select $among = 'all' or exists (select 1 from round k where k.game = $game and ${counted('k.id')}) as picked`);
   const count = (p: Played): Played => ({ games: p.games, rounds: p.rounds, players: p.players, guests: p.guests, bots: p.bots });
+  const logsOf = db.prepare('select round, header from round_log where round in (select round from hand where account = ?)');
+  const relog = db.prepare('update round_log set header = ? where round = ?');
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
   const sat = db.prepare('select 1 from round r join hand h on h.round = r.id where r.game = ? and h.account = ? limit 1');
   const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
@@ -193,6 +199,10 @@ export function openRounds(db: Db): Rounds {
         if (!made.changes) return;
         const id = made.lastInsertRowid;
         for (const h of r.hands) hand.run(id, h.seat, h.player, h.name, h.account, h.bot, h.out, h.played, h.nertzLeft, h.delta, r.end.by === 'nertz' && r.end.out.includes(h.seat) ? 1 : 0);
+        if (r.log) {
+          const { events, ...header } = r.log;
+          log.run(id, JSON.stringify({ engine: process.env.FLY_IMAGE_REF ?? null, ...header }), JSON.stringify(events));
+        }
         for (const s of r.snipes) snipe.run(id, s.by, s.of, s.card);
       });
     },
@@ -260,6 +270,13 @@ export function openRounds(db: Db): Rounds {
         return { round: r.number, ms: r.ms, end, scores, ...(sniped.length ? { snipes: sniped } : {}) };
       });
     },
-    forget: (account) => void forget.run(account),
+    // (The logs first: after, the hands are nobody's, and it could not be told which rounds were theirs.)
+    forget(account) {
+      for (const { round, header } of logsOf.all(account) as { round: number; header: string }[]) {
+        const h = JSON.parse(header) as Omit<RoundLog, 'events'>;
+        relog.run(JSON.stringify({ ...h, seats: h.seats.map((s) => (s.account === account ? { ...s, account: null } : s)) }), round);
+      }
+      forget.run(account);
+    },
   };
 }
