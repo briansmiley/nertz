@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed, resolveStuck, SUITS, viewFor, type Rng } from '../shared/engine';
-import { DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
+import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent, Suit } from '../shared/types';
 import { BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
@@ -507,7 +507,7 @@ describe('Room with bots', () => {
 
   it("a bot decides at its level's pace (half to one and a half times the mean), and after a draw waits out its group's time, as everyone must", () => {
     vi.useFakeTimers();
-    for (const level of ['slow', 'medium', 'fast'] as const) {
+    for (const level of BOT_LEVELS) {
       const { room, host } = hosted(3);
       room.handle(host, { t: 'addBot', level });
       room.handle(host, { t: 'start' });
@@ -608,7 +608,7 @@ describe('bots on the real server', () => {
 describe('a bot at a crowded table', () => {
   it('is exactly its level at two players, and slower and less observant for every player more: a careful bot loses less', async () => {
     const { botAt, BOTS } = await import('./bot');
-    for (const level of ['slow', 'medium', 'fast'] as const) {
+    for (const level of BOT_LEVELS) {
       expect(botAt(level, 2)).toEqual(BOTS[level]);
       expect(botAt(level, 1)).toEqual(BOTS[level]);
       for (let n = 3; n <= 10; n++) {
