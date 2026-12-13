@@ -1,35 +1,49 @@
 // How people notice their moves, beside the bots: `npx tsx scripts/notice.ts [rounds] [nertz.db] [who]`.
-// The one measure (server/notice.ts) taken two ways: of people, as the server kept it with their rounds (`nertz.db`: a
-// copy of the database, only read; everyone's hands together, guests' too, and `who` alone, by handle or account id);
-// and of each bot level, run here over `rounds` simulated rounds of four of that level (default 50; scripts/botsim.ts).
-// For tuning `BOTS` (server/bot.ts) against people: a level plays like them where its line reads like theirs.
+// The one measure (server/notice.ts), taken of rounds played back from their logs (server/roundlog.ts): of people, the
+// rounds the server kept the logs of (`nertz.db`: a copy of the database, only read; everyone's hands together,
+// guests' too, and `who` alone, by handle or account id); and of each bot level, `rounds` rounds of four of that
+// level simulated here (default 50; scripts/botsim.ts). For tuning `BOTS` (server/bot.ts) against people: a level
+// plays like them where its line reads like theirs.
 import { DatabaseSync } from 'node:sqlite';
 import { MOVE_KINDS, type MoveKind } from '../server/bot';
-import { noticing, pooled, summary, type Notice, type Spread } from '../server/notice';
+import { noticed, pooled, summary, type Notice, type Spread } from '../server/notice';
+import type { RoundLog } from '../server/roundlog';
 import { LEVELS, round } from './botsim';
 
 const [rounds = '50', file, who] = process.argv.slice(2);
 
-/** What the server kept of people's hands in `file`: everyone's, or only `of`'s. */
+/**
+ * People's hands in the rounds `file` has the logs of: everyone's, or only `of`'s. A hand its player did something
+ * with and stayed at: not one they got up from for good, nobody being there to notice. A log this engine no longer
+ * plays back as it went (the game's rules have changed since) is left out, and counted.
+ */
 function kept(of?: string): Notice[] {
   const db = new DatabaseSync(file!, { readOnly: true });
-  const rows = db
-    .prepare(
-      `select n.times from notice n join hand h on h.round = n.round and h.seat = n.seat
-        where $of is null or h.account = $of or h.account = (select account from profile where handle = $of)`,
-    )
-    .all({ $of: of ?? null }) as { times: string }[];
+  const account = of === undefined ? null : ((db.prepare('select account from profile where handle = ?').get(of) as { account: string } | undefined)?.account ?? of);
+  const rows = db.prepare('select header, events from round_log order by round').all() as { header: string; events: string }[];
   db.close();
-  return rows.map((r) => JSON.parse(r.times) as Notice);
+  let stale = 0;
+  const hands = rows.flatMap((row) => {
+    const log: RoundLog = { ...JSON.parse(row.header), events: JSON.parse(row.events) };
+    const played = (seat: number) => log.events.some(([, s, did, refused]) => s === seat && refused === undefined && ['move', 'draw', 'clear', 'hold', 'release', 'nertz'].includes(did.k));
+    const left = (seat: number) => log.events.some(([, s, did]) => s === seat && did.k === 'up' && did.how !== 'standing');
+    const theirs = log.seats.filter((s) => s.bot === null && (account === null || s.account === account) && played(s.seat) && !left(s.seat));
+    if (!theirs.length) return [];
+    try {
+      const all = noticed(log);
+      return theirs.map((s) => all.get(s.seat)!);
+    } catch {
+      stale++;
+      return [];
+    }
+  });
+  if (stale && of === undefined) console.error(`${stale} of ${rows.length} logs no longer play back as they went, and are left out`);
+  return hands;
 }
 
 /** Every hand of `n` rounds of four bots of `level`. */
 function simulated(level: (typeof LEVELS)[number], n: number): Notice[] {
-  return Array.from({ length: n }, (_, i) => {
-    const watch = noticing();
-    const { ms } = round([level, level, level, level], 1000 + i, watch.saw);
-    return [0, 1, 2, 3].map((seat) => watch.of(seat, ms)!);
-  }).flat();
+  return Array.from({ length: n }, (_, i) => [...noticed(round([level, level, level, level], 1000 + i).log).values()]).flat();
 }
 
 const lines: [string, Notice[]][] = [

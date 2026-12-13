@@ -1,9 +1,11 @@
 // How a hand notices its moves, measured the way a bot is modelled (server/bot.ts): for every move it could make
-// (`candidates`), how long the move was there before it was made, or before it went away unmade; and its tempo. Kept
-// with a person's rounds (server/rounds.ts) for tuning the bots against people (scripts/notice.ts), and shown nowhere.
+// (`candidates`), how long the move was there before it was made, or before it went away unmade; and its tempo. Taken
+// of a round played back from its log (`noticed`; server/roundlog.ts), and kept nowhere: for tuning the bots against
+// people (scripts/notice.ts), and shown nowhere.
 import { isLive, landed, landsAt, mustClear } from '../shared/engine';
 import type { GameState, PlayerState } from '../shared/types';
 import { candidates, MOVE_KINDS, type MoveKind } from './bot';
+import { replay, type RoundLog } from './roundlog';
 
 /**
  * How long a move it could make was there (ms), and how many other actions of its own it took meanwhile (`busy`): a
@@ -252,4 +254,12 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
       return pooled([hand.notice, left]);
     },
   };
+}
+
+/** What a round's log shows of each hand in it, by seat: the round played back (server/roundlog.ts `replay`), and watched. */
+export function noticed(log: Pick<RoundLog, 'dealt' | 'events'>): Map<number, Notice> {
+  const watch = noticing();
+  const states = replay(log);
+  for (const { t, state } of states) watch.saw(state, t);
+  return new Map(log.dealt.players.map((p) => [p.seat, watch.of(p.seat, states.at(-1)!.t)!]));
 }

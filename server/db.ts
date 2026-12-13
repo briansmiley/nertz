@@ -174,6 +174,17 @@ const MIGRATIONS: string[] = [
      primary key (round, seat),
      foreign key (round, seat) references hand (round, seat) on delete cascade
    ) strict;`,
+  // A round as it was played, to play back (server/roundlog.ts `RoundLog`, as JSON): `header`, who played it and every
+  // card as play opened; `events`, everything done since, in order. Every measure of how anyone plays is taken from
+  // these afterwards (scripts/notice.ts), so none is kept: `notice`, which kept one, goes (made and dropped
+  // between two releases: it held nothing of anyone's but a preview's). A round played offline has none, nor one the server was started anew in
+  // the middle of. An account deleted is taken out of its headers (server/rounds.ts `forget`).
+  `drop table notice;
+   create table round_log (
+     round integer primary key references round (id) on delete cascade,
+     header text not null,
+     events text not null
+   ) strict;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
