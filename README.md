@@ -473,18 +473,19 @@ the first of these that applies:
 
 Note 3 before 4: given the choice, it puts its nertz card on a work pile rather than in the middle.
 
-**Two numbers per level.**
+**Three numbers per level.**
 
-| Level | Mean pause between looks | Observance |
-| --- | --- | --- |
-| slow | 3.2 s | 0.6 |
-| medium | 2.2 s | 0.75 |
-| fast | 1.4 s | 0.9 |
+| Level | Mean pause between looks | Observance | Release |
+| --- | --- | --- | --- |
+| slow | 3.2 s | 0.6 | 0.2 |
+| medium | 2.2 s | 0.75 | 0.25 |
+| fast | 1.4 s | 0.9 | 0.3 |
+| faster | 0.9 s | 0.96 | 0.35 |
 
 The pause is jittered between half and one and a half times the mean, and a draw costs a look and the half second
 its group takes, whatever the level. *Observance* is how human it is: on each look, every
 move it could make is noticed, independently, with that probability, and it takes the first one in the list above that it
-noticed. A move it missed gets a fresh chance at the next look, so it finds things late rather than never. Moves with its own
+noticed. A move it missed stays missed, as a person's blind spot does: on each later look it comes to see it with chance *release*, and at once if the pile it would go to changes, so it finds things late rather than never. Moves with its own
 nertz card are noticed more reliably (probability `observance ^ 0.5`, which about halves the misses) and plays to the middle
 from the waste or a work pile a little less (`observance ^ 1.25`). Clearing its finished pile, calling Nertz and drawing
 from the stock are never missed. A bot never deals and never presses Start: it wakes when play opens, on the word, like everyone.
