@@ -2,7 +2,7 @@
 // button while the table waits, "1, 2, 3" while the server counts, and the word
 // as play opens. It decides nothing: the button sends `go`, the numbers are
 // read off `timerMs`, and the word appears when the snapshot that opens play does.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { hasSay, plays } from '../shared/engine';
 import { MIN_PLAYERS, START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
 import type { PlayerView, RoomView } from '../shared/types';
@@ -10,6 +10,7 @@ import { backColour } from './cards/Face';
 import { Dots } from './Dots';
 import { Unplugged } from './icons';
 import { Name } from './Host';
+import type { Rect } from './layout';
 import { go, ready } from './net';
 
 /** How long the word stays up once play is open. It lets every click through. */
@@ -54,6 +55,19 @@ export const readyCount = (waiting: readonly PlayerView[]): { ready: number; of:
   return { ready: here.filter((p) => p.ready).length, of: here.length };
 };
 
+/** How far the line over the dealer's Start keeps from the top of the window, and from the chat's buttons where it would stand over them. */
+const CLEAR = 8;
+
+/**
+ * How far the dealer's Start and the names under it go down, so the line over Start (`line`, where it stands with them in
+ * the middle of the table) keeps clear of the top of the window and of the chat's buttons (`chat`). 0 where there is
+ * room above it, which is everywhere but a short window: a phone on its side.
+ */
+export const dropFor = (line: Pick<Rect, 'x' | 'y' | 'w'>, chat: Rect): number => {
+  const under = line.x < chat.x + chat.w && line.x + line.w > chat.x ? chat.y + chat.h : 0;
+  return Math.max(0, Math.ceil(under + CLEAR - line.y));
+};
+
 /** The number being said when `startMs` of the count are left: 1, 2, 3. */
 export const beatAt = (startMs: number): number => Math.min(START_BEATS, Math.max(1, Math.floor((START_MS - startMs) / START_BEAT_MS) + 1));
 
@@ -71,10 +85,11 @@ function useBeat(startMs: number | null): number {
 }
 
 /**
- * `at` is the middle of the table (the centre of the felt), in the table's own coordinates. `onSeats`: for whoever deals,
- * to lay the table's sheet over it; absent while it is up (and Start's keys are the sheet's).
+ * `at` is the middle of the table (the centre of the felt), in the table's own coordinates; `chat`, where the chat's
+ * buttons stand (`corners`). `onSeats`: for whoever deals, to lay the table's sheet over it; absent while it is up (and
+ * Start's keys are the sheet's).
  */
-export function Opening({ room, at, onSeats }: { room: RoomView; at: { x: number; y: number }; onSeats?: () => void }) {
+export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: number; y: number }; chat: Rect; onSeats?: () => void }) {
   const stage = room.game?.status.at;
   const dealer = room.players.find((p) => p.isHost);
   const mine = stage === 'ready' && dealer?.id === room.me;
@@ -121,6 +136,15 @@ export function Opening({ room, at, onSeats }: { room: RoomView; at: { x: number
     else if (does === 'ask') setAsk({ at: now, on: late.map((p) => p.id) });
   };
 
+  // Where there is no room for the line over Start, Start and the names stand lower (`dropFor`): from the deal, not
+  // when the line comes, so nothing jumps then. (The line is there unseen until it is wanted, to be measured.)
+  const line = useRef<HTMLParagraphElement>(null);
+  const [drop, setDrop] = useState(0);
+  useLayoutEffect(() => {
+    const r = line.current?.getBoundingClientRect();
+    setDrop(r ? dropFor({ x: r.x, y: r.y - drop, w: r.width }, chat) : 0);
+  });
+
   // Space or Enter is the dealer's Start. (A focused button or the chat box keeps its own keys.)
   useEffect(() => {
     if (!mine || !onSeats) return;
@@ -140,18 +164,16 @@ export function Opening({ room, at, onSeats }: { room: RoomView; at: { x: number
           <>
             {/* How many it waits on (the names say who), and Cancel, which takes the ask back: nothing goes when the rest say
                 ready, and the button is plain Start again. Out of the flow, over the button, so nothing moves up into its
-                place when it goes (a second tap on Cancel lands on bare felt, not on Start or the names). */}
-            {warned && (
-              <p className="waitfor">
-                <span>
-                  Waiting for {late.length} {late.length === 1 ? 'player' : 'players'}
-                  <Dots />
-                </span>
-                <button type="button" className="unask" onClick={() => setAsk(null)}>
-                  Cancel
-                </button>
-              </p>
-            )}
+                place when it goes (a second tap on Cancel lands on bare felt, not on Start or the names); unseen until then. */}
+            <p ref={line} className={`waitfor${warned ? '' : ' unseen'}`} aria-hidden={!warned}>
+              <span>
+                Waiting for {late.length} {late.length === 1 ? 'player' : 'players'}
+                <Dots />
+              </span>
+              <button type="button" className="unask" onClick={() => setAsk(null)}>
+                Cancel
+              </button>
+            </p>
             <button type="button" className={`kickoff${warned ? ' warned' : late.length === 0 ? ' all' : ''}`} onClick={press}>
               {warned ? 'Start anyway' : 'Start'}
             </button>
@@ -213,7 +235,7 @@ export function Opening({ room, at, onSeats }: { room: RoomView; at: { x: number
       <b className="beat word">Nertz!</b>
     ) : null;
   return inner ? (
-    <div className="opening" role="status" style={{ left: at.x, top: at.y }}>
+    <div className="opening" role="status" style={{ left: at.x, top: at.y + drop }}>
       {inner}
     </div>
   ) : null;

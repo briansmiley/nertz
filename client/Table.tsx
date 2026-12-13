@@ -1309,7 +1309,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       })}
 
       {/* (Not while the pile is in hand, on its way: that is what the notice asks for.) */}
-      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
+      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.at.chat} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
 
       {/* And for everyone, across the middle of the table: who it was, or that the round was ended by agreement or the table jammed. It comes, stands a moment, and is gone before the piles are washed. */}
       {(called || ended) && stage !== 'sheet' && !dimming && (

@@ -3,7 +3,7 @@ import { START_BEAT_MS, START_MS } from '../shared/protocol';
 import { deal, finishDeal } from '../shared/engine';
 import { lcg, roomOf } from '../shared/testkit';
 import type { RoomView } from '../shared/types';
-import { type Ask, askAfter, beatAt, notReady, pressStart, readyCount } from './Opening';
+import { type Ask, askAfter, beatAt, dropFor, notReady, pressStart, readyCount } from './Opening';
 
 describe('the opening count', () => {
   it('says 1, 2, 3, one beat each, from the duration left; a window that arrives late starts on the right number', () => {
@@ -105,5 +105,20 @@ describe('a Start the dealer has asked for, as the ones not ready change', () =>
     const left = askAfter(ask, [3]) as Ask;
     expect(askAfter(left, [2, 3])).toBeNull();
     expect(askAfter(left, [2])).toBeNull();
+  });
+});
+
+describe("the line over the dealer's Start", () => {
+  const chat = { x: 10, y: 10, w: 134, h: 28 };
+  it('leaves Start where it is wherever there is room above the line', () => {
+    expect(dropFor({ x: 289, y: 31, w: 275 }, chat)).toBe(0);
+    expect(dropFor({ x: 69, y: 282, w: 255 }, { x: 8, y: 7, w: 158, h: 36 })).toBe(0);
+  });
+  it('takes Start and the names down so the line stays on the screen (a phone on its side)', () => {
+    expect(dropFor({ x: 235, y: -24, w: 255 }, chat)).toBe(32);
+  });
+  it('and clear of the chat\'s buttons where it would stand over them', () => {
+    expect(dropFor({ x: 120, y: -24, w: 255 }, chat)).toBe(70);
+    expect(dropFor({ x: 120, y: 46, w: 255 }, chat)).toBe(0);
   });
 });
