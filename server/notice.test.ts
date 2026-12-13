@@ -4,7 +4,7 @@ import { applyIntent, legalDrops } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { card, hold, pile, slot, table, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
-import { MISS_MS, noticing, pooled, summary, type Notice } from './notice';
+import { noticing, pooled, summary, type Notice } from './notice';
 
 const id = (owner: number, face: string) => card(face, owner).id;
 /** Work piles with nowhere to go and nothing to take. */
@@ -123,18 +123,15 @@ describe('summary', () => {
   const none = { made: [], drew: [], elsewhere: [], gone: [] };
   const hand = (run: Notice['moves']['run'], gaps: number[] = []): Notice => ({ moves: { 'nertz-middle': none, 'nertz-work': none, 'top-middle': none, run, 'waste-work': none }, gaps, idle: [] });
 
-  it('counts a move that lay over MISS_MS, made in the end or not, missed if nothing else was done meanwhile, else busy; and apart those drawn past and played elsewhere', () => {
+  it('times the moves made apart by whether it went straight to them or made others first, and the rest by how they went', () => {
     const s = summary(
-      hand(
-        { made: [[500, 0], [1000, 0], [MISS_MS + 1000, 0]], drew: [[300, 0]], elsewhere: [[400, 1]], gone: [[MISS_MS, 0], [MISS_MS + 3000, 2]] },
-        [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
-      ),
+      hand({ made: [[500, 0], [1000, 0], [4000, 0], [3000, 2]], drew: [[300, 0]], elsewhere: [[400, 1]], gone: [[2000, 0], [5000, 2]] }, [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]),
     );
     expect(s.moves.run).toEqual({
-      seen: 7,
-      made: { n: 3, p50: 1000, p90: MISS_MS + 1000 },
-      missed: { n: 1, p50: MISS_MS + 1000, p90: MISS_MS + 1000 },
-      busy: { n: 1, p50: MISS_MS + 3000, p90: MISS_MS + 3000 },
+      seen: 8,
+      made: { n: 3, p50: 1000, p90: 4000 },
+      after: { n: 1, p50: 3000, p90: 3000 },
+      gone: { n: 2, p50: 2000, p90: 5000 },
       drew: { n: 1, p50: 300, p90: 300 },
       elsewhere: { n: 1, p50: 400, p90: 400 },
     });

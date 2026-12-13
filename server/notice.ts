@@ -6,15 +6,8 @@ import type { GameState, PlayerState } from '../shared/types';
 import { candidates, MOVE_KINDS, type MoveKind } from './bot';
 
 /**
- * A move left unmade this long (ms) is counted missed, whether it was made in the end or went away. A guess at where
- * "had not got to it yet" ends and "did not see it" begins; every time is kept as measured (`Notice`), so another cut
- * can be taken of the rounds already played.
- */
-export const MISS_MS = 2000;
-
-/**
  * How long a move it could make was there (ms), and how many other actions of its own it took meanwhile (`busy`): a
- * move that lay while it was busy with others was not necessarily missed.
+ * move that lay while it was busy with others was not necessarily overlooked.
  */
 export type Waited = [ms: number, busy: number];
 
@@ -42,13 +35,13 @@ export interface Spread {
 }
 
 /**
- * A `Notice` in a few numbers. Of each kind of move: how many there were to make (`seen`), how quickly the ones made
- * were (`made`); those that lay over MISS_MS (made late, or gone), with how long they lay, apart by whether it did
- * nothing else meanwhile (`missed`) or was busy with other moves (`busy`); and those drawn past (`drew`) and played
- * somewhere else (`elsewhere`).
+ * A `Notice` in a few numbers, with no line drawn between quick and slow (every time is kept, to draw one later). Of
+ * each kind of move: how many there were to make (`seen`); how long the ones made took, apart by whether it went
+ * straight to them (`made`) or made other moves first (`after`); and how long the rest lay, gone unmade (`gone`),
+ * drawn past (`drew`) or played somewhere else (`elsewhere`).
  */
 export interface Summary {
-  moves: Record<MoveKind, { seen: number; made: Spread; missed: Spread; busy: Spread; drew: Spread; elsewhere: Spread }>;
+  moves: Record<MoveKind, { seen: number; made: Spread; after: Spread; gone: Spread; drew: Spread; elsewhere: Spread }>;
   gap: Spread;
   idle: Spread;
 }
@@ -76,14 +69,13 @@ export function summary(n: Notice): Summary {
   const ms = (all: readonly Waited[]) => all.map(([t]) => t);
   const moves = MOVE_KINDS.map((k) => {
     const { made, drew, elsewhere, gone } = n.moves[k];
-    const late = [...made, ...gone].filter(([t]) => t > MISS_MS);
     return [
       k,
       {
         seen: made.length + drew.length + elsewhere.length + gone.length,
-        made: spread(ms(made)),
-        missed: spread(ms(late.filter(([, busy]) => busy === 0))),
-        busy: spread(ms(late.filter(([, busy]) => busy > 0))),
+        made: spread(ms(made.filter(([, busy]) => busy === 0))),
+        after: spread(ms(made.filter(([, busy]) => busy > 0))),
+        gone: spread(ms(gone)),
         drew: spread(ms(drew)),
         elsewhere: spread(ms(elsewhere)),
       },
