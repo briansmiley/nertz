@@ -199,13 +199,22 @@ const FILES = new Set<Deck>(['classic']);
 const CODE = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K'];
 const picture = (deck: Deck, suit: Suit, rank: number): string => `/cards/${deck}/${CODE[rank]}${suit}.svg`;
 
-// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table), so that no card is
-// blank the first time it is turned up.
-const warmed = new Set<Deck>();
+// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table), and kept loaded and
+// decoded, so that no card is blank when its picture is put up: the first time it is turned up, and every time a card
+// of it is drawn anew (out of large print as it grows, into the middle from someone's hand), when a browser that had
+// let the picture go (Safari) would paint nothing until it had it back.
+const warmed = new Map<Deck, HTMLImageElement[]>();
 export function warm(deck: Deck = getPrefs().deck): void {
   if (warmed.has(deck) || !FILES.has(deck) || typeof Image === 'undefined') return;
-  warmed.add(deck);
-  for (const suit of ['C', 'D', 'H', 'S'] as const) for (let rank = 1; rank <= 13; rank++) new Image().src = picture(deck, suit, rank);
+  const kept: HTMLImageElement[] = [];
+  warmed.set(deck, kept);
+  for (const suit of ['C', 'D', 'H', 'S'] as const)
+    for (let rank = 1; rank <= 13; rank++) {
+      const img = new Image();
+      img.src = picture(deck, suit, rank);
+      img.decode().catch(() => {});
+      kept.push(img);
+    }
 }
 warm();
 watchPrefs(() => warm());
@@ -293,7 +302,7 @@ function Cute({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour:
  */
 export const Face = memo(function Face({ suit, rank, mini, deck, night }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean }) {
   // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back.)
-  if (FILES.has(deck)) return mini ? <ClassicLarge suit={suit} rank={rank} night={night} /> : <img className={`art${night ? ' night' : ''}`} src={picture(deck, suit, rank)} alt="" draggable={false} />;
+  if (FILES.has(deck)) return mini ? <ClassicLarge suit={suit} rank={rank} night={night} /> : <img className={`art${night ? ' night' : ''}`} src={picture(deck, suit, rank)} decoding="sync" alt="" draggable={false} />;
   if (deck === 'pixel') return <Pixel suit={suit} rank={rank} mini={mini} ink={night ? PIXEL_NIGHT : PIXEL} />;
   const theme = (night ? NIGHT : THEMES)[deck === 'cute' ? 'cute' : 'modern'];
   const red = suit === 'H' || suit === 'D';
