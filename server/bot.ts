@@ -27,7 +27,7 @@ export const BOTS: Record<BotLevel, BotLevelOf> = {
  * grows (`miss`: added to an exponent on the observance, so a careful bot loses less than a careless one). At two
  * players a bot is exactly its level. (The piles out in the middle it has to search are counted as they are: `BUSY`.)
  */
-export const CROWD = { delay: 0.05, miss: 0.035 } as const;
+export const CROWD = { delay: 0.05, miss: 0.07 } as const;
 
 /**
  * A busy middle is harder to search, for a bot as for a person. For every centre pile out, a play to the middle (but
