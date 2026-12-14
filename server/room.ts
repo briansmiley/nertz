@@ -435,7 +435,7 @@ export class Room {
       // A second socket as them (another tab or device, or a reconnect racing the old socket's close): newest wins.
       const old = player.conn;
       this.conns.delete(old);
-      old.close(player.token === token ? 'This seat was opened in another tab.' : 'This seat was opened somewhere else.');
+      old.close(player.token === token ? 'Joined the table in another tab.' : 'Joined the table on another device.');
       this.letGo(player); // whatever the old socket was dragging is not in this one's hand
     }
     // Whoever this window was before it was signed in as them, only watching, was them all along: there is one of them.
@@ -443,7 +443,7 @@ export class Room {
     if (was) {
       if (was.conn) {
         this.conns.delete(was.conn);
-        was.conn.close('This seat was opened somewhere else.');
+        was.conn.close('Joined the table in another tab.');
       }
       this.remove(was);
     }
