@@ -454,9 +454,10 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   /**
    * Passes a report on from wherever it had got to (`done`): named, filed in Linear, posted to Discord (linking the
    * issue), and the post noted on the issue. Each step is `noted` as soon as it is taken, so that none is taken twice.
-   * True once every place it goes has it. Never fails: what goes wrong is logged. Stopped, it posts nothing new: the next server does.
+   * True once every place it goes has it. Never fails: what goes wrong is logged. Stopped, it posts nothing new of what is `kept`:
+   * the next server does. (What is not kept has no next server, so it is posted all the same.)
    */
-  const deliver = async (id: string, report: Report, sender: Sender | null, done: Progress, noted: (step: Partial<Progress>) => void): Promise<boolean> => {
+  const deliver = async (id: string, report: Report, sender: Sender | null, done: Progress, noted: (step: Partial<Progress>) => void, kept: boolean): Promise<boolean> => {
     const note = (step: Partial<Progress>): void => void attempt(id, 'noting how far it got', () => noted(step));
     // Named while Linear is readied; Linear before Discord, so that the post can point at the issue. If Linear fails, Discord still gets the report.
     const heading = done.heading ? Promise.resolve(done.heading) : head(id, report).then((h) => (note({ heading: h }), h));
@@ -469,7 +470,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       if (issue) note({ issue: { id: issue.id, url: issue.url } });
     }
     const named = await heading;
-    const posted = webhook ? (done.post ?? (stopped ? null : await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
+    const posted = webhook ? (done.post ?? (stopped && kept ? null : await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
     if (posted && posted !== done.post) note({ post: posted });
     // The issue says where the post is, however it got here: filed with the line, noted just now, or (the server stopped, or
     // Linear failed, between the post and the note) not yet, and noted now. Not passed on until it does.
@@ -511,7 +512,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
           // Counted against the hour as its first try starts (nothing of it done yet), whether or not it gets anywhere: tries again are free.
           const { heading, issue, post } = waiting.progress;
           if (!heading && !issue && !post) passings.count('all');
-          if (await tracked(deliver(id, waiting.report, waiting.sender, waiting.progress, (step) => reports.note(id, step)))) {
+          if (await tracked(deliver(id, waiting.report, waiting.sender, waiting.progress, (step) => reports.note(id, step), true))) {
             if (!stopped) attempt(id, 'noting it passed on', () => reports.passedOn(id));
           }
         }
@@ -574,7 +575,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (spent()) return answer(503, 'Too many reports just now. Try again later.');
     passings.count('all', now);
     answer(200);
-    void tracked(deliver(id, report, sender, { heading: null, issue: null, post: null }, () => {}))
+    void tracked(deliver(id, report, sender, { heading: null, issue: null, post: null }, () => {}, false))
       .then((passed) => {
         if (!passed) console.error('feedback', id, 'not passed on everywhere; the report was', JSON.stringify({ ...report, images: undefined }));
       })
@@ -589,7 +590,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       stopped = true;
       clearInterval(sweeper);
       let waited: NodeJS.Timeout | undefined;
-      await Promise.race([Promise.all(underWay), new Promise((done) => (waited = setTimeout(done, STOP_WAIT_MS)))]);
+      await Promise.race([Promise.allSettled(underWay), new Promise((done) => (waited = setTimeout(done, STOP_WAIT_MS)))]);
       clearTimeout(waited);
     },
   };

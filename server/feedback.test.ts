@@ -858,6 +858,34 @@ describe('feedback', () => {
     }
   });
 
+  it('a report not kept (no database) is posted all the same by a server stopped while filing it: there is no next server to', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: inner } = services();
+    Object.assign(up, { linear: true, discord: true });
+    let reached = false;
+    let open!: () => void;
+    const opened = new Promise<void>((done) => (open = done));
+    const fake = (async (url: unknown, init?: RequestInit) => {
+      if (String(init?.body).includes('issueCreate')) {
+        reached = true;
+        await opened;
+      }
+      return inner(url as RequestInfo, init);
+    }) as typeof fetch;
+    try {
+      server = await startServer({ port: 0, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      await vi.waitFor(() => expect(reached).toBe(true));
+      const stopping = server.close();
+      server = undefined;
+      open();
+      await stopping;
+      expect(calls.filter((c) => c.url.startsWith(HOOK))).toHaveLength(1);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
   it('a report that gets nowhere still counts against the hour: with Linear failing, Discord is not posted to past the budget', async () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
