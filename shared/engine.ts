@@ -5,7 +5,7 @@
 // Pile convention: the TOP of every pile is the LAST array element.
 import { CALL_OFF_MS, MAX_PLAYERS, parseIntent, SLOTS_PER_PLAYER, STOCK_CARD_MS, WORK_PILES } from './protocol';
 import { faceDown } from './settings';
-import { openPlace, roomAt, tiltAt, type Pt } from './table';
+import { openPlace, roomAt, staysRoomy, tiltAt, type Pt } from './table';
 import type { AnyCard, Card, CentrePile, GameState, HiddenCard, Intent, PileRef, PlayerState, PlayerView, RoomView, RoundEnd, RoundScore, Suit, WorkPile } from './types';
 
 export { DEAL_MS, GRACE_MS, SLOTS_PER_PLAYER, START_BEAT_MS, START_BEATS, START_MS, WORK_PILES } from './protocol';
@@ -333,8 +333,8 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
         const slot = state.slots.indexOf(null);
         const pile: CentrePile = { cards: [cards[0]!], at: { x: to.x, y: to.y, r: tiltAt(to) } };
         const slots = state.slots.map((s, i) => (i === slot ? pile : s));
-        // The one place the middle's cards step down: this pile has left no place for another of the larger size.
-        next = { ...state, slots, roomy: state.roomy && openPlace(piled(slots), state.players.length, true) !== null };
+        // The one place the middle's cards step down: this pile has left too few places for more of the larger size.
+        next = { ...state, slots, roomy: state.roomy && staysRoomy(piled(slots), state.players.length) };
       }
       break;
     }
