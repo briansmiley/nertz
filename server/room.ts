@@ -865,13 +865,12 @@ export class Room {
     this.playingSince = Date.now();
     // Rule 2 (see `who is where`): whoever is still away as play opens is stood up; they watch, their score kept, and
     // may take a seat again once back. (Not the first time after a restart: everyone came back away, and their windows
-    // may not have found it yet. Nor with nobody here at all: then the round waits for them, `unattended`.)
+    // may not have found it yet. Nor with nobody here at all: then the round waits for them, `settle`.)
     const away = this.table.filter((q) => taking(q) && !q.conn);
     if (!this.back && this.table.some((q) => !q.bot && q.conn)) for (const p of away) this.up(p, 'stood');
     this.back = false;
     // Play is open: the bots start looking at their cards now, like everyone else.
     for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p, true);
-    this.unattended();
     this.settle();
     this.changed();
   }
@@ -1066,6 +1065,14 @@ export class Room {
    */
   private settle(quiet = false): void {
     if (this.phase !== 'playing' || !this.state) return;
+    // A round being played that none of its people is here for, however the last of them went (a line lost, left,
+    // sent away, stood up) or play opened on nobody, waits for them: paused, in the name of one who is away. Nor is any
+    // vote of it complete without one of them. Otherwise its bots would play it out, or turn its stocks over, against
+    // hands nobody holds, and it would be scored and recorded so. It is a pause like one of theirs: back, they unpause
+    // it, as anyone in the round does. A round with someone of its own still here goes on.
+    const ours = this.players.filter((p) => !p.bot && this.inRound(p));
+    const waitsFor = ours.some((p) => p.conn) ? undefined : ours[0];
+    if (waitsFor && !this.pausedBy && isLive(this.state)) this.stopPlay({ by: 'player', player: waitsFor });
     // Who has a say in its votes: whoever plays it and is here (not anyone away, standing, or up from their cards). A
     // bot goes along with ending it. And the table is jammed when no hand that is played (here or away) can get
     // anywhere: cards lying where someone got up from them will never be moved, nor will a standing player's be unless
@@ -1074,7 +1081,7 @@ export class Room {
     // nobody holds.)
     const people = this.table.filter((p) => !p.bot && this.holds(p));
     const played = people.length > 0 && !people.some(taking) ? [] : this.table.filter(playing);
-    const here = played.filter((p) => p.conn);
+    const here = waitsFor ? [] : played.filter((p) => p.conn);
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
     const now = this.playedMs();
@@ -1148,19 +1155,6 @@ export class Room {
       for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p);
     }
     this.changed();
-  }
-
-  /**
-   * A round being played that none of its people is here for waits for them: paused, in the name of one who is away,
-   * the moment the last of them goes (`drop`) or play opens on nobody (`opened`). Otherwise its bots would play it out
-   * against hands nobody holds, and it would be scored and recorded so. It is a pause like one of theirs: back, they
-   * unpause it, as anyone in the round does. A round with someone of its own still here goes on.
-   */
-  private unattended(): void {
-    if (this.pausedBy || !this.state || !isLive(this.state)) return;
-    const people = this.players.filter((p) => !p.bot && this.inRound(p));
-    const away = people.find((p) => !p.conn);
-    if (away && !people.some((p) => p.conn)) this.stopPlay({ by: 'player', player: away });
   }
 
   /** Written in the round's log (server/roundlog.ts), at what its clock reads: something of `whose` (their seat's; the table's, with nobody), which is not an intent the engine was just given (`intent` writes those, at the time it gave it). */
@@ -1254,7 +1248,6 @@ export class Room {
     this.letGo(player);
     this.dealIn();
     this.social.away(player, this.players);
-    this.unattended();
     this.settle(); // the remaining connected players may now all be stuck
     this.changed();
   }

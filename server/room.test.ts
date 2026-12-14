@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
-import { setUpDeal } from '../shared/setups';
+import { setUpDeal, setUpStuck } from '../shared/setups';
 import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
 import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
@@ -1397,6 +1397,74 @@ describe('Room', () => {
     alone.room.join(back, 'P0', 'tok-0000');
     alone.room.flush();
     expect(back.room.paused).toEqual({ by: 'player', id: 0 });
+    vi.useRealTimers();
+  });
+
+  // SMI-536: with one line already lost, the other person left (or was sent away, or stood up), and the bot played the round out.
+  it('a round waits once the last of its people has gone, however they went: left, sent away, or stood up by whoever deals', () => {
+    vi.useFakeTimers();
+    for (const how of ['left', 'kicked', 'stood'] as const) {
+      const kept: unknown[] = [];
+      // Whoever deals watches, to send someone away or stand them up; to leave, they play.
+      const { room, conns } = roomWith(how === 'left' ? 2 : 3, { record: (r) => kept.push(r) });
+      const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn | undefined];
+      if (c) standUp(room, a);
+      room.handle(a, { t: 'addBot', level: 'fast' });
+      startRound(room, a);
+      const [goes, gone, drops] = c ? [1, 2, c] : [0, 1, b];
+      room.disconnect(drops); // a phone sleeps: the other plays on
+      room.flush();
+      expect(a.last.room.paused).toBeNull();
+      if (how === 'left') room.handle(a, { t: 'leave' });
+      else if (how === 'kicked') room.handle(a, { t: 'kick', id: goes });
+      else standUp(room, a, goes);
+      const lying = JSON.stringify(room.game);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(JSON.stringify(room.game)).toBe(lying); // the bot has played no card
+      expect([room.phase, kept]).toEqual(['playing', []]);
+      const back = new FakeConn();
+      room.join(back, `P${gone}`, `tok-000${gone}`);
+      room.flush();
+      expect(back.room.paused).toEqual({ by: 'player', id: gone }); // in the name of the one away
+    }
+    vi.useRealTimers();
+  });
+
+  // SMI-536: the bots had said they were stuck, and the one person's line dropping for a moment turned the stocks over.
+  it('a lost line is never a say in the stuck vote: with nobody of the round here, the bots alone turn no stock over', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { testing: () => true });
+    const me = conns[0]!;
+    expect(send(room, me, { t: 'screen', screen: 'stuck', seated: 3 })).toBe(true);
+    expect(room.game!.players.map((p) => p.stuck)).toEqual([false, true, true]);
+    sendIntent(room, me, 0, { k: 'draw' });
+    vi.advanceTimersByTime(10 * STOCK_CARD_MS);
+    const mine = () => room.game!.players[0]!;
+    const before = { waste: mine().waste.length, stock: mine().stock.length };
+    expect(before.waste).toBeGreaterThan(0);
+    room.disconnect(me);
+    expect([room.game!.reshuffles, mine().waste.length, mine().stock.length]).toEqual([0, before.waste, before.stock]);
+    const back = new FakeConn();
+    room.join(back, 'You', 'tok-0000');
+    room.flush();
+    expect(back.room.paused).toEqual({ by: 'player', id: 0 });
+    expect([room.game!.reshuffles, mine().waste.length]).toEqual([0, before.waste]);
+    vi.useRealTimers();
+  });
+
+  // SMI-536 review: the dealer watching a round of bots alone, the bots stuck, and the stocks never turned over.
+  it('a round of bots alone, the dealer watching, is no round waiting for anyone: stuck, the bots turn the stocks over', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { deal: (seats, rng) => setUpStuck(deal(seats, rng), seats[0]!, 'stuck', []) });
+    const a = conns[0]!;
+    standUp(room, a);
+    room.handle(a, { t: 'addBot', level: 'fast' });
+    room.handle(a, { t: 'addBot', level: 'fast' });
+    startRound(room, a);
+    vi.advanceTimersByTime(60_000);
+    room.flush();
+    expect(a.last.room.paused).toBeNull();
+    expect(room.game!.reshuffles).toBeGreaterThan(0);
     vi.useRealTimers();
   });
 
