@@ -6,7 +6,6 @@ import { startPerf } from './perf';
 import { startRecord } from './record';
 import { startTips } from './tip';
 import './styles/index.css';
-import { insetsReadout } from './insetsReadout';
 
 // The built game is kept by a service worker (public/sw.js): it loads, and plays offline, with no network.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -16,4 +15,3 @@ startRecord(); // so do rounds played offline, to the record of whoever played t
 startTips(); // the game's own tooltips, for every data-tip
 startPerf(); // the frame-rate readout, with ?fps only
 createRoot(document.getElementById('root')!).render(<App />);
-insetsReadout();
