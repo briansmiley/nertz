@@ -1400,6 +1400,58 @@ describe('Room', () => {
     vi.useRealTimers();
   });
 
+  // SMI-536: with one line already lost, the other person left (or was sent away, or stood up), and the bot played the round out.
+  it('a round waits once the last of its people has gone, however they went: left, sent away, or stood up by whoever deals', () => {
+    vi.useFakeTimers();
+    for (const how of ['left', 'kicked', 'stood'] as const) {
+      const kept: unknown[] = [];
+      // Whoever deals watches, to send someone away or stand them up; to leave, they play.
+      const { room, conns } = roomWith(how === 'left' ? 2 : 3, { record: (r) => kept.push(r) });
+      const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn | undefined];
+      if (c) standUp(room, a);
+      room.handle(a, { t: 'addBot', level: 'fast' });
+      startRound(room, a);
+      const [goes, drops] = c ? [1, c] : [0, b];
+      room.disconnect(drops); // a phone sleeps: the other plays on
+      room.flush();
+      expect(a.last.room.paused).toBeNull();
+      if (how === 'left') room.handle(a, { t: 'leave' });
+      else if (how === 'kicked') room.handle(a, { t: 'kick', id: goes });
+      else standUp(room, a, goes);
+      const lying = JSON.stringify(room.game);
+      vi.advanceTimersByTime(10 * 60_000);
+      expect(JSON.stringify(room.game)).toBe(lying); // the bot has played no card
+      expect([room.phase, kept]).toEqual(['playing', []]);
+      const back = new FakeConn();
+      room.join(back, `P${goes + 1}`, `tok-000${goes + 1}`);
+      room.flush();
+      expect(back.room.paused).toEqual({ by: 'player', id: goes + 1 }); // in the name of the one away
+    }
+    vi.useRealTimers();
+  });
+
+  // SMI-536: the bots had said they were stuck, and the one person's line dropping for a moment turned the stocks over.
+  it('a lost line is never a say in the stuck vote: with nobody of the round here, the bots alone turn no stock over', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { testing: () => true });
+    const me = conns[0]!;
+    expect(send(room, me, { t: 'screen', screen: 'stuck', seated: 3 })).toBe(true);
+    expect(room.game!.players.map((p) => p.stuck)).toEqual([false, true, true]);
+    sendIntent(room, me, 0, { k: 'draw' });
+    vi.advanceTimersByTime(10 * STOCK_CARD_MS);
+    const mine = () => room.game!.players[0]!;
+    const before = { waste: mine().waste.length, stock: mine().stock.length };
+    expect(before.waste).toBeGreaterThan(0);
+    room.disconnect(me);
+    expect([room.game!.reshuffles, mine().waste.length, mine().stock.length]).toEqual([0, before.waste, before.stock]);
+    const back = new FakeConn();
+    room.join(back, 'You', 'tok-0000');
+    room.flush();
+    expect(back.room.paused).toEqual({ by: 'player', id: 0 });
+    expect([room.game!.reshuffles, mine().waste.length]).toEqual([0, before.waste]);
+    vi.useRealTimers();
+  });
+
   it('someone may stand up from their cards for now: as good as away, back by saying so or by playing; watching once the round is over', () => {
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
