@@ -25,7 +25,7 @@ import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
 import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, fromWire, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
 import { perfMessage, perfOn, perfStatus } from './perf';
@@ -549,7 +549,7 @@ function connect(carried?: Carried): void {
       heard = Date.now();
       let msg: ServerMsg;
       try {
-        msg = JSON.parse(text) as ServerMsg;
+        msg = fromWire(text);
       } catch {
         return;
       }
