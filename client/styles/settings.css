@@ -58,7 +58,7 @@
   font-size: 16px;
 }
 
-/* The time to the server and back (Settings: Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
+/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
 .ping {
   position: fixed;
   right: 10px;
@@ -74,6 +74,13 @@
 /* (Where feedback has its own button in that corner, the time stands to the left of it.) */
 body:has(.corner.right) .ping {
   right: 56px;
+}
+
+/* (The frames a second, a tap away from the full readout: only its own words take the tap.) */
+.ping button {
+  all: unset;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .clock.stopped {
@@ -339,11 +346,20 @@ label.check {
   background: rgb(28, 148, 104);
 }
 
-/* The switches: as many to a line as fit, each as wide as its words. */
+/* The switches: two to a line, in two columns as wide as their words; a long name wraps within its column rather than pushing the other off the edge. */
 .checks {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
   gap: 0.55rem 1.4rem;
+}
+
+/* (Under Show ping, or where it would be offline; beside them both, a name long enough to take two lines.) */
+.checks .right {
+  grid-column: 2;
+}
+
+.checks .tall {
+  grid-row: span 2;
 }
 
 /* Your cards: your back at the start of the line, its name wrapping if long, and at the end whose faces (the word over the choices). */

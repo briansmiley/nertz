@@ -1,5 +1,5 @@
 // The app's shell: the home page or the table, and over either the corner, the chat and the line's card.
-import { Activity } from 'react';
+import { Activity, useEffect, useState } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
 import { BACKS } from './cards/Face';
@@ -17,15 +17,71 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
+import { perfOn, turnOnPerf } from './perf';
 
-/** The time to the server and back, small in the corner, if you asked for it (Settings) and there is a line. */
-function Ping() {
-  const { ping } = usePrefs();
+/**
+ * Frames a second, counted over each second while `on` (none counted while off). A gap of over a second between two
+ * frames (the page out of sight) starts the count again rather than showing it.
+ */
+function useFps(on: boolean): number | null {
+  const [fps, setFps] = useState<number | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let first = 0;
+    let last = 0;
+    let n = 0;
+    let id = requestAnimationFrame(function tick(t) {
+      if (t - last > 1000) {
+        first = t;
+        n = 0;
+      } else if (++n && t - first >= 1000) {
+        setFps(Math.round((n * 1000) / (t - first)));
+        first = t;
+        n = 0;
+      }
+      last = t;
+      id = requestAnimationFrame(tick);
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      setFps(null);
+    };
+  }, [on]);
+  return fps;
+}
+
+/**
+ * A press on the corner's frame rate over a card (your waste pile, on a phone held upright, comes under it) is the
+ * card's: handed on to it, so it can be dragged from there as from anywhere else, and the frame rate takes no tap.
+ */
+function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
+  const card = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !e.currentTarget.contains(el) && el.closest('.card'));
+  if (!card) return;
+  e.preventDefault();
+  card.dispatchEvent(new PointerEvent('pointerdown', e.nativeEvent));
+}
+
+/**
+ * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
+ * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
+ * shows them instead.
+ */
+function Ping({ others }: { others: boolean }) {
+  const prefs = usePrefs();
   const rtt = useRtt();
-  if (!ping || rtt === null) return null;
+  const [full, setFull] = useState(perfOn);
+  const fps = useFps(prefs.fps && !full);
+  const ms = prefs.ping && others && rtt !== null;
+  if (fps === null && !ms) return null;
   return (
     <span className="ping">
-      {Math.round(rtt)} ms
+      {fps !== null && (
+        <button type="button" data-tip="Frame-rate log" onPointerDown={passToCard} onClick={() => (turnOnPerf(), setFull(true))}>
+          {fps} fps
+        </button>
+      )}
+      {fps !== null && ms && ' · '}
+      {ms && `${Math.round(rtt)} ms`}
     </span>
   );
 }
@@ -84,7 +140,7 @@ export function App() {
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
-      {reach.others && <Ping />}
+      <Ping others={reach.others} />
       {card || (
         spectating && (
           <p className="banner low">
