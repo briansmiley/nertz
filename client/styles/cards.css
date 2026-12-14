@@ -70,6 +70,13 @@
   pointer-events: none;
 }
 
+/* A picture rimmed, light or dark: drawn a little smaller, so that the rim lies over the picture's own outline and
+   clear of its corner index, which is printed close to the edge. */
+.front:has(> .rim) > svg.art,
+.front:has(> .rim) > svg.art.night {
+  transform: scale(0.95);
+}
+
 /* A deck of picture files: the drawing is the whole card, and takes no pointer (the card under it is what is dragged). */
 .front svg.art {
   border-radius: inherit;
