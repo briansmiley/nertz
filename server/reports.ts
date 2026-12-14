@@ -2,6 +2,7 @@
 // `report` (server/db.ts) as it came, and how far it has got on its way. Each screenshot is a file in the reports
 // directory beside the database, `<id>.jpg` and then `<id>-2.jpg` and on, named by the report's id and its place alone:
 // nothing a sender says goes into a path, and nothing serves these files. They are there until the report is passed on.
+// The row is kept a few weeks after it came (`KEEP_MS`), then deleted.
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,6 +19,9 @@ export const MAX_WAITING_IMAGE_BYTES = 200 << 20;
 
 /** How long a report is tried before it is given up on (its Linear issue deleted by hand, say): said in the log, and its pictures let go. */
 export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
+
+/** How long a report passed on, or given up on, is kept after it came: then its row is deleted. */
+export const KEEP_MS = 28 * 24 * 60 * 60 * 1000;
 
 /** A report's id, as the server makes it (and nothing else does): twelve hex digits. */
 export const REPORT_ID = /^[0-9a-f]{12}$/;
@@ -69,6 +73,8 @@ export interface Reports {
   waiting(): string[];
   /** Gives up on those still waiting that were kept before `before`, and lets their pictures go: their ids. */
   giveUp(before: number): string[];
+  /** Deletes those passed on or given up on that were kept before `before`. */
+  clear(before: number): void;
   /** Lets go of every picture in the directory that is not a waiting report's (those of reports passed on before pictures were let go). */
   tidy(): Promise<void>;
   /** One of them, its pictures read back; null if it is not waiting. */
@@ -111,6 +117,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
   const passedOn = db.prepare(`update report set status = 'passed on' where id = ? and status = 'kept' returning image_bytes`);
   const waiting = db.prepare(`select id from report where status = 'kept' order by created_at, id`);
   const giveUp = db.prepare(`update report set status = 'given up' where status = 'kept' and created_at < ? returning id, image_bytes`);
+  const clear = db.prepare(`delete from report where status <> 'kept' and created_at < ?`);
   const row = db.prepare(`select * from report where id = ? and status = 'kept'`);
   const forget = db.prepare('update report set account = null, admin = 0, name = null where account = ?');
   const files = (id: string, n: number): string[] => (dir ? Array.from({ length: n }, (_, i) => imageFile(dir, id, i)) : []);
@@ -156,6 +163,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       for (const r of gone) if (r.image_bytes) void drop(files(r.id, FEEDBACK_MAX_IMAGES));
       return gone.map((r) => r.id);
     },
+    clear: (before) => void clear.run(before),
     async tidy() {
       if (!dir) return;
       const kept = new Set((waiting.all() as { id: string }[]).map((r) => r.id));
