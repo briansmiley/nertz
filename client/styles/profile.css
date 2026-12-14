@@ -637,11 +637,11 @@
   letter-spacing: 0.3em;
 }
 
-/* The browser's autofill (the email, the one-time code) paints the field blue-grey; keep it the pad's plain line. */
+/* The browser's autofill (the email, the one-time code) paints the field blue-grey; keep it the pad's plain line. A
+   transition too long to arrive holds the colour off, so the ruling shows through as on a typed field (a paper-coloured
+   shadow would hide it). */
 .signin .mail input:-webkit-autofill,
 .signin .mail input:autofill {
-  -webkit-box-shadow: 0 0 0 100rem var(--paper) inset;
-  box-shadow: 0 0 0 100rem var(--paper) inset;
   -webkit-text-fill-color: var(--ink);
   transition: background-color 600000s 0s;
 }
