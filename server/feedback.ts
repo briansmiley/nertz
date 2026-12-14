@@ -28,7 +28,7 @@ import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, F
 import type { Account } from '../shared/types';
 import { clientIp, json, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
-import { GIVE_UP_MS, KEEP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
+import { GIVE_UP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
 
 /**
  * Who sent a report, as the auto-fanout counts them: their account if they were signed in (whatever name they gave), else the
@@ -501,7 +501,6 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     passing = true;
     try {
       for (const id of attempt('waiting', 'giving up on old reports', () => reports.giveUp(Date.now() - GIVE_UP_MS)) ?? []) console.error(`feedback ${id}: given up on, not passed on after a day`);
-      attempt('waiting', 'clearing old reports', () => reports.clear(Date.now() - KEEP_MS));
       const tried = new Set<string>();
       while (!stopped && !spent()) {
         const id = attempt('waiting', 'looking for reports to pass on', () => reports.waiting().find((w) => !tried.has(w)));

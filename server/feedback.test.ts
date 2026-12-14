@@ -8,7 +8,7 @@ import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, type FeedbackSetup } f
 import { addressKey, MAX_WAITING, parseReport, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
-import { GIVE_UP_MS, imageFile, KEEP_MS, openReports } from './reports';
+import { imageFile, openReports } from './reports';
 import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows } from './testkit';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
@@ -991,20 +991,4 @@ describe('a report that cannot be passed on', () => {
     expect(readdirSync(dir).sort()).toEqual(['ba9876543210.jpg', 'notes.txt']);
   });
 
-  it('is deleted some weeks after it came, once passed on or given up on; one still waiting is not', async () => {
-    const db = openDb(':memory:');
-    const reports = openReports(db, { dir: null });
-    const now = Date.now();
-    const old = now - KEEP_MS - 1;
-    await reports.add('00000000000a', old, { text: 'passed on' }, null);
-    await reports.add('00000000000b', old - 1, { text: 'given up on' }, null);
-    await reports.add('00000000000c', old, { text: 'waiting' }, null);
-    await reports.add('00000000000d', now - GIVE_UP_MS, { text: 'passed on lately' }, null);
-    reports.passedOn('00000000000a');
-    reports.passedOn('00000000000d');
-    expect(reports.giveUp(old)).toEqual(['00000000000b']);
-    reports.clear(now - KEEP_MS);
-    expect((db.prepare('select id from report order by id').all() as { id: string }[]).map((r) => r.id)).toEqual(['00000000000c', '00000000000d']);
-    db.close();
-  });
 });
