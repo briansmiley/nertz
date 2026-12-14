@@ -637,9 +637,9 @@
   letter-spacing: 0.3em;
 }
 
-/* The browser's one-time-code autofill paints the field blue-grey; keep it the pad's plain line. */
-.signin .mail .code:-webkit-autofill,
-.signin .mail .code:autofill {
+/* The browser's autofill (the email, the one-time code) paints the field blue-grey; keep it the pad's plain line. */
+.signin .mail input:-webkit-autofill,
+.signin .mail input:autofill {
   -webkit-box-shadow: 0 0 0 100rem var(--paper) inset;
   box-shadow: 0 0 0 100rem var(--paper) inset;
   -webkit-text-fill-color: var(--ink);
