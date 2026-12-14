@@ -476,7 +476,7 @@ describe('tap to move', () => {
 
   it('tapped just beside a pile that would take it, a card goes back: a tap has no reach, only what is under the finger', () => {
     const t = seatAt(game(), phone);
-    const hit = t.L.slots[0]!;
+    const hit = t.L.slotHit[0]!;
     const beside = { x: hit.x - 4, y: hit.y + hit.h / 2 };
     t.tap(t.at('0:S2'));
     t.tap(beside);

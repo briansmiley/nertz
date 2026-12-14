@@ -319,10 +319,10 @@ function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { h
 /**
  * Puts down what is in hand. Only the pile `at` points to counts: one that takes the card (failing the pointer and
  * the card's centre, the one that lies mostly under it; the nearest, if it is a little off), or for an Ace the
- * spot of the felt `feltUnder` shows; for a finished pile, the tray. A tap (no card in `at`) has no reach: it means
- * exactly what is under the finger, as a drag's outline does. Anywhere else, and with
- * no `at`, it is put back. If the move is refused by the server a moment later (someone got there first) the card
- * goes home just the same, and the server takes it out of the hand by itself.
+ * spot of the felt `feltUnder` shows; for a finished pile, the tray. A tap (no card in `at`) shows no outline, so it
+ * has no reach: it means exactly what is under the finger. Anywhere else, and with no `at`, it is put back. If the
+ * move is refused by the server a moment later (someone got there first) the card goes home just the same, and the
+ * server takes it out of the hand by itself.
  */
 function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const { L } = scene;
