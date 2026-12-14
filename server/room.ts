@@ -150,7 +150,7 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 const told = (you: Player) => {
   const tell = (handle: string, id: number): boolean => !!you.account && id !== you.id && handle !== you.account.handle;
   return (r: RoundResult): RoundResult =>
-    r.scores.some((l) => l.handle && !tell(l.handle, l.id)) ? { ...r, scores: r.scores.map(({ handle, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
+    r.scores.some((l) => l.handle) ? { ...r, scores: r.scores.map(({ handle, account, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
 };
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
@@ -285,6 +285,12 @@ export const HOLD_LAG_MS = 1000;
  * question is cheap; the wait is so that a dead table does not snap shut the instant its last card lands.
  */
 export const QUIET_MS = 2000;
+/**
+ * The most a round's log (server/roundlog.ts) may come to, as it is kept (its events as JSON, about bytes): an ordinary
+ * round's are some 50 KB, a full table of the fastest bots runs up about 45 KB a minute. Past it the log is dropped, and
+ * the round kept without one: a log that long is someone sending what they can, not a round being played.
+ */
+export const LOG_BYTES = 2_000_000;
 
 /** A timer the room has set (`Room.later`): when it is due on the table's time, what it does, and the timeout that runs it (none while the table is frozen). */
 interface Later {
@@ -329,8 +335,8 @@ export class Room {
   private past: ReturnType<typeof pastTops> | null = null;
   /** For each seat, the middle's tops from before it took up the card it last did (`past`): how far back its snipes go. */
   private took = new Map<number, Tops>();
-  /** The round being played, to play back (server/roundlog.ts): the cards as play opened, and each thing done since. None for a round come back to after the server was started anew, or rearranged by the aids: it could not be played back whole. */
-  private log: { dealt: GameState; events: Entry[] } | null = null;
+  /** The round being played, to play back (server/roundlog.ts): the cards as play opened, each thing done since, and how much that comes to (`logged`). None for a round come back to after the server was started anew, or rearranged by the aids: it could not be played back whole. Nor for one whose log ran past LOG_BYTES. */
+  private log: { dealt: GameState; events: Entry[]; bytes: number } | null = null;
   /** This sitting at the table (see `RoundRecord.game`): made when the table opens, and again when it starts over. */
   private sitting: string = uuid();
   /** The last number given out to someone who began to wait for a seat (`Player.queued`), and the last `Player.id`. */
@@ -852,20 +858,19 @@ export class Room {
   private opened(): void {
     if (this.phase !== 'playing' || !this.state) return;
     this.state = openPlay(this.state);
-    this.log = { dealt: this.state, events: [] };
+    this.log = { dealt: this.state, events: [], bytes: 0 };
     // Told once a round, where the chat is: not again if the round is dealt over and started anew.
     if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
     this.playingSince = Date.now();
     // Rule 2 (see `who is where`): whoever is still away as play opens is stood up; they watch, their score kept, and
     // may take a seat again once back. (Not the first time after a restart: everyone came back away, and their windows
-    // may not have found it yet. Nor with nobody here at all: then the round waits for them, `unattended`.)
+    // may not have found it yet. Nor with nobody here at all: then the round waits for them, `settle`.)
     const away = this.table.filter((q) => taking(q) && !q.conn);
     if (!this.back && this.table.some((q) => !q.bot && q.conn)) for (const p of away) this.up(p, 'stood');
     this.back = false;
     // Play is open: the bots start looking at their cards now, like everyone else.
     for (const p of this.players) if (p.bot && this.inRound(p)) this.wake(p, true);
-    this.unattended();
     this.settle();
     this.changed();
   }
@@ -878,11 +883,11 @@ export class Room {
    * did it, shown with the round's scores, and told to everyone in the room at once, and where the chat is.
    */
   private sniped(victim: Player, card: string, seen: (string | null)[], at?: number): void {
-    if (at === undefined) this.note(victim, { k: 'tried', card, seen });
     if (this.phase !== 'playing' || !this.state || !taking(victim)) return;
     const { state } = this;
     const took = this.took.get(victim.seat);
     if (!took || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
+    if (at === undefined) this.note(victim, { k: 'tried', card, seen });
     // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
     const since = (i: number): string | null => {
       const cards = state.slots[i]?.cards ?? [];
@@ -1008,12 +1013,12 @@ export class Room {
   private intent(player: Player, seq: number, sent: Extract<ClientMsg, { t: 'intent' }>['intent']): boolean {
     if (seq <= player.ack) return false; // duplicate or out of order: already answered
     player.ack = seq;
-    if (this.phase !== 'playing' || !this.state || (this.pausedBy && sent.k !== 'end')) return this.note(player, sent, 'Paused'), this.changed(player), false; // while paused, only the vote to end the round
+    if (this.phase !== 'playing' || !this.state || (this.pausedBy && sent.k !== 'end')) return this.changed(player), false; // while paused, only the vote to end the round
     // Who a call has yet to reach is the room's to say, whoever sent it.
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
-    this.log?.events.push(result.ok ? [now, at(player), intent] : [now, at(player), intent, result.reason]);
+    if (taking(player)) this.logged(result.ok ? [now, at(player), intent] : [now, at(player), intent, result.reason]); // (someone with no hand: nothing of theirs is the round's)
     if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
@@ -1060,6 +1065,14 @@ export class Room {
    */
   private settle(quiet = false): void {
     if (this.phase !== 'playing' || !this.state) return;
+    // A round being played that none of its people is here for, however the last of them went (a line lost, left,
+    // sent away, stood up) or play opened on nobody, waits for them: paused, in the name of one who is away. Nor is any
+    // vote of it complete without one of them. Otherwise its bots would play it out, or turn its stocks over, against
+    // hands nobody holds, and it would be scored and recorded so. It is a pause like one of theirs: back, they unpause
+    // it, as anyone in the round does. A round with someone of its own still here goes on.
+    const ours = this.players.filter((p) => !p.bot && this.inRound(p));
+    const waitsFor = ours.some((p) => p.conn) ? undefined : ours[0];
+    if (waitsFor && !this.pausedBy && isLive(this.state)) this.stopPlay({ by: 'player', player: waitsFor });
     // Who has a say in its votes: whoever plays it and is here (not anyone away, standing, or up from their cards). A
     // bot goes along with ending it. And the table is jammed when no hand that is played (here or away) can get
     // anywhere: cards lying where someone got up from them will never be moved, nor will a standing player's be unless
@@ -1068,7 +1081,7 @@ export class Room {
     // nobody holds.)
     const people = this.table.filter((p) => !p.bot && this.holds(p));
     const played = people.length > 0 && !people.some(taking) ? [] : this.table.filter(playing);
-    const here = played.filter((p) => p.conn);
+    const here = waitsFor ? [] : played.filter((p) => p.conn);
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
     const now = this.playedMs();
@@ -1078,7 +1091,7 @@ export class Room {
     const calling = emptied(landing);
     const how = { k: 'settled' as const, jam: quiet && !played.some((p) => calling.includes(p.seat)), played: played.map((p) => p.seat), here: here.map((p) => p.seat), people: here.filter((p) => !p.bot).map((p) => p.seat) };
     this.state = settled(landing, how);
-    if (this.state !== landing) this.log?.events.push([now, null, how]);
+    if (this.state !== landing) this.logged([now, null, how]);
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)
     if (status.at !== 'over') return;
@@ -1096,7 +1109,7 @@ export class Room {
       p.score += s.delta;
       p.rounds = (p.rounds ?? 0) + 1;
       p.calls = (p.calls ?? 0) + called;
-      return { ...s, id: p.id, name: p.name, ...(p.account && !p.account.private ? { handle: p.account.handle } : {}), total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
+      return { ...s, id: p.id, name: p.name, ...(p.account && !p.account.private ? { handle: p.account.handle, account: p.account.id } : {}), total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
     });
     const inScore = new Set(scored.map(({ s }) => s.seat));
     const sniped = this.snipes.filter((s) => inScore.has(s.by) && inScore.has(s.of)); // (a snipe is between two hands scored)
@@ -1116,7 +1129,7 @@ export class Room {
     // (With none played, the round is told all the same, and kept nowhere: see `RoundRecord.hands`.)
     const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }));
     const whose = (seat: number) => this.players.find((p) => p.seat === seat);
-    const log = this.log && { ...this.log, size: this.log.dealt.players.length, seats: this.log.dealt.players.map(({ seat }) => ({ seat, account: whose(seat)?.account?.id ?? null, bot: whose(seat)?.bot?.level ?? null })) };
+    const log = this.log && { dealt: this.log.dealt, events: this.log.events, size: this.log.dealt.players.length, seats: this.log.dealt.players.map(({ seat }) => ({ seat, account: whose(seat)?.account?.id ?? null, bot: whose(seat)?.bot?.level ?? null })) };
     this.log = null;
     this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped, ...(log ? { log } : {}) });
     this.sendOff();
@@ -1144,23 +1157,18 @@ export class Room {
     this.changed();
   }
 
-  /**
-   * A round being played that none of its people is here for waits for them: paused, in the name of one who is away,
-   * the moment the last of them goes (`drop`) or play opens on nobody (`opened`). Otherwise its bots would play it out
-   * against hands nobody holds, and it would be scored and recorded so. It is a pause like one of theirs: back, they
-   * unpause it, as anyone in the round does. A round with someone of its own still here goes on.
-   */
-  private unattended(): void {
-    if (this.pausedBy || !this.state || !isLive(this.state)) return;
-    const people = this.players.filter((p) => !p.bot && this.inRound(p));
-    const away = people.find((p) => !p.conn);
-    if (away && !people.some((p) => p.conn)) this.stopPlay({ by: 'player', player: away });
+  /** Written in the round's log (server/roundlog.ts), at what its clock reads: something of `whose` (their seat's; the table's, with nobody), which is not an intent the engine was just given (`intent` writes those, at the time it gave it). */
+  private note(whose: Player | null, did: Entry[2]): void {
+    if (whose && !seated(whose)) return; // (someone watching: nothing of theirs is the round's)
+    this.logged([this.playedMs(), whose?.seat ?? null, did]);
   }
 
-  /** Written in the round's log (server/roundlog.ts), at what its clock reads: something of `whose` (their seat's; the table's, with nobody), which is not an intent the engine was just given (`intent` writes those, at the time it gave it). */
-  private note(whose: Player | null, did: Entry[2], refused?: string): void {
-    if (whose && !seated(whose)) return; // (someone watching: nothing of theirs is the round's)
-    this.log?.events.push([this.playedMs(), whose?.seat ?? null, did, ...(refused === undefined ? [] : [refused])] as Entry);
+  /** The one way the round's log is written: `entry` goes at its end, unless that takes the log past LOG_BYTES, when the log is dropped. */
+  private logged(entry: Entry): void {
+    if (!this.log) return;
+    this.log.bytes += JSON.stringify(entry).length;
+    if (this.log.bytes > LOG_BYTES) this.log = null;
+    else this.log.events.push(entry);
   }
 
   /** A round trip to `conn`'s window and back took `ms` (server/index.ts): noted in the round being played, of whoever sits there. */
@@ -1213,7 +1221,7 @@ export class Room {
     const result = applyIntent(this.state!, seat, { k: 'heard' });
     if (!result.ok) return;
     this.state = result.state;
-    this.log?.events.push([this.playedMs(), seat, { k: 'heard' }]);
+    this.logged([this.playedMs(), seat, { k: 'heard' }]);
   }
 
   /**
@@ -1240,7 +1248,6 @@ export class Room {
     this.letGo(player);
     this.dealIn();
     this.social.away(player, this.players);
-    this.unattended();
     this.settle(); // the remaining connected players may now all be stuck
     this.changed();
   }
@@ -1338,14 +1345,25 @@ export class Room {
   forgetAccount(account: string): void {
     const theirs = this.players.filter((p) => p.account?.id === account);
     for (const p of theirs) p.account = null;
-    if (theirs.length) this.changed();
+    if (this.scrub(account) || theirs.length) this.changed();
   }
 
   /** `account` has changed (server/profile.ts): whoever here is signed in as it is it as it now is. */
   reaccount(account: SignedAs): void {
     const theirs = this.players.filter((p) => p.account?.id === account.id);
     for (const p of theirs) p.account = kept(account);
-    if (theirs.length) this.changed();
+    if ((account.private && this.scrub(account.id)) || theirs.length) this.changed();
+  }
+
+  /** The score sheet's lines of `account` (their players may have left) lose the page they were scored with: it is no longer told, even to those who join later. True if there were any. */
+  private scrub(account: string): boolean {
+    let any = false;
+    this.rounds = this.rounds.map((r) => {
+      if (!r.scores.some((l) => l.account === account)) return r;
+      any = true;
+      return { ...r, scores: r.scores.map((l) => (l.account === account ? (({ handle, account: _, ...rest }) => rest)(l) : l)) };
+    });
+    return any;
   }
 
   /** Someone other than `but` seated as `account` (and never anyone, for nobody's). */

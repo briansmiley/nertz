@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startServer, type NertzServer } from './index';
-import type { PerfLog } from '../shared/perf';
+import { PERF_LOG_MAX_BYTES, type PerfLog } from '../shared/perf';
 import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle } from './testkit';
 
 let server: NertzServer | undefined;
@@ -54,6 +54,32 @@ describe('perf logs', () => {
     expect((await at('/perf-logs', { method: 'POST', body: 'not json' })).status).toBe(400);
     expect((await at('/perf-logs/../nertz.db')).status).toBe(404);
     expect((await at('/perf-logs/1795800000000-deadbeef')).status).toBe(404);
+  });
+
+  it('the list carries only what it shows, clipped; one too big is heard as such; a post counts toward the rate before it is read', async () => {
+    vi.stubEnv('PERF_LOGS_KEY', KEY);
+    dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db') });
+    const at = (p: string, init?: RequestInit) => fetch(`http://localhost:${server!.port}${p}`, { ...KEYED, ...init });
+    const post = (body: string) => at('/perf-logs', { method: 'POST', body });
+    const long = 'x'.repeat(5000);
+
+    expect((await post(JSON.stringify({ ...LOG, host: long, device: { ...LOG.device, ua: long }, summary: { ...LOG.summary, more: long } }))).status).toBe(200);
+    expect((await post(JSON.stringify({ ...LOG, device: { ua: { more: long } } }))).status).toBe(200);
+    const list = (await (await at('/perf-logs')).json()) as unknown[];
+    expect(list).toHaveLength(2);
+    expect(list).toEqual(
+      expect.arrayContaining([
+        { id: expect.any(String), received: expect.any(Number), host: 'x'.repeat(300), ms: LOG.ms, summary: LOG.summary, device: 'x'.repeat(300) },
+        { id: expect.any(String), received: expect.any(Number), host: LOG.host, ms: LOG.ms, summary: LOG.summary, device: '' },
+      ]),
+    );
+    expect((await post(JSON.stringify({ ...LOG, summary: { fps: 60, low: 60 } }))).status).toBe(400);
+
+    expect((await post('x'.repeat(PERF_LOG_MAX_BYTES + 1))).status).toBe(413);
+    // (Twenty in ten minutes, whatever they were: what was refused counts as much as what was kept.)
+    for (let i = 4; i < 20; i++) expect((await post('{}')).status).toBe(400);
+    expect((await post(JSON.stringify(LOG))).status).toBe(429);
   });
 
   it('anyone may post one; only the key, or an admin signed in, reads them back: to anyone else there are none', async () => {

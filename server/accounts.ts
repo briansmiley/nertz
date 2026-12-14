@@ -358,8 +358,8 @@ function sendCode({ resend, from }: NonNullable<AccountsOptions['email']>) {
         from,
         to: [email],
         subject: `${otp} is your Nertz code`,
-        text: `${otp}\n\nType it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.`,
-        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Type it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.</p>`,
+        text: `${otp}\n\nUse it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.`,
+        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Use it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.</p>`,
       }),
       signal: AbortSignal.timeout(10_000),
     });

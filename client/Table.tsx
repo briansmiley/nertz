@@ -11,11 +11,11 @@ import { animate, motion, useMotionValue, useMotionValueEvent, type MotionValue 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
-import { offFelt, TABLE, type Pt } from '../shared/table';
+import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { clearedAt, Finale, finaleSteps, planFinale, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -36,7 +36,7 @@ import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
 import { Follow } from './Profile';
 import { useFollowing } from './account';
-import { calm, lookOf, seenLook, usePrefs } from './prefs';
+import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
 import { pastTops } from '../shared/tops';
@@ -419,6 +419,85 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
   );
 });
 
+interface CardsProps {
+  cards: readonly Placed[];
+  game: GameState;
+  byId: ReadonlyMap<string, Placed>;
+  /** The table as it was drawn before this game came, for the cards reburied since (`REBURY`). */
+  before: { game: GameState; byId: ReadonlyMap<string, Placed> } | null;
+  reburied: ReadonlyMap<string, number>;
+  deck: ReadonlyMap<string, Dealt>;
+  /** Each seat's faces and backs (Table's `dress`). */
+  looks: ReadonlyMap<number, Look>;
+  prefs: Prefs;
+  replay: number;
+  replaying: boolean;
+  results: boolean;
+  stage: Stage;
+  tray: Tray;
+  cardClass: (c: Placed) => string;
+  handles: Handles;
+}
+
+/**
+ * Every card on the table, a layer of its own: whatever else the table is drawn again for (the voice, the chat's
+ * buttons, a setting) does not go through every card, only a change to something the cards go by.
+ */
+const Cards = memo(function Cards({ cards, game, byId, before, reburied, deck, looks, prefs, replay, replaying, results, stage, tray, cardClass, handles }: CardsProps) {
+  /** How far the hand at `seat` has moved round the table since `before` (px): by its nertz pile, which nothing reburies. */
+  const handMoved = (seat: number): number => {
+    const id = game.players.find((p) => p.seat === seat)?.nertz.at(-1)?.id ?? '';
+    const [a, b] = [before?.byId.get(id), byId.get(id)];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+  /**
+   * How a seat's cards are drawn where they lie (`seenLook`): worked out once for each seat and place, not for every
+   * card. Its props are passed one by one: spread among the others, they make every card's props slower to build and compare.
+   */
+  const seen = new Map<string, ReturnType<typeof drawn>>();
+  const lookAt = (owner: number, whose: Whose) => {
+    const key = `${owner} ${whose}`;
+    let d = seen.get(key);
+    if (!d) seen.set(key, (d = drawn(seenLook(prefs, looks.get(owner) ?? PLAIN_LOOK, whose))));
+    return d;
+  };
+  return cards.map((c) => {
+    const known = isHidden(c.card) ? null : c.card;
+    const whose = whoseOf(c);
+    const look = lookAt(c.card.owner, whose);
+    return (
+      <CardView
+        key={replay ? `${c.card.id}:${replay}` : c.card.id}
+        id={c.card.id}
+        owner={c.card.owner}
+        suit={known?.suit}
+        rank={known?.rank}
+        x={c.x}
+        y={c.y}
+        s={c.s}
+        z={c.z}
+        rot={c.rot}
+        whose={whose}
+        face={replaying ? 'down' : c.face}
+        deck={look.deck}
+        night={look.night}
+        back={look.back}
+        bare={look.bare}
+        four={prefs.fourColour}
+        slow={results && (c.pile === 'slot' || c.pile === 'tray')}
+        ruffle={stage === 'ruffle' && c.pile === 'slot'}
+        slide={c.pile === 'tray' && tray !== 'out'}
+        pile={`${c.pile} ${c.at}`}
+        cls={cardClass(c)}
+        handles={handles}
+        deal={deck.get(c.card.id)}
+        rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
+        from={c.from}
+      />
+    );
+  });
+});
+
 // ---------------------------------------------------------------- end of round
 
 /** How long a round is played before the hands nobody has touched yet fade (`idle`): long enough that nobody starts out faded. */
@@ -683,12 +762,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     });
     if (gone.length) setGhosts((g) => [...g, ...gone]);
   }, [reburied]);
-  /** How far the hand at `seat` has moved round the table since `before` (px): by its nertz pile, which nothing reburies. */
-  const handMoved = (seat: number): number => {
-    const id = game.players.find((p) => p.seat === seat)?.nertz.at(-1)?.id ?? '';
-    const [a, b] = [before?.byId.get(id), byId.get(id)];
-    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-  };
   const ghostGone = useCallback((key: string) => setGhosts((g) => g.filter((x) => x.key !== key)), []);
   const handles = useRef<Handles>(new Map()).current;
   /** What the pointer has hold of: hand.ts decides, `act` below carries it out. */
@@ -837,7 +910,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
    * the faint name).
    */
   const playedAWhile = usePlayedPast(room.clock, IDLE_MS);
-  const idle = new Set(playedAWhile && stage === 'live' && !frozen ? room.players.flatMap((p) => (p.seat !== null && p.seat !== you && !p.acted ? [p.seat] : [])) : []);
+  const idle = useMemo(() => new Set(playedAWhile && stage === 'live' && !frozen ? room.players.flatMap((p) => (p.seat !== null && p.seat !== you && !p.acted ? [p.seat] : [])) : []), [playedAWhile, stage, frozen, room.players, you]);
   // The tray rustles as it slides out and back, whatever slid it; not at the end of the round.
   useTraySound(tray !== 'rest', stage === 'live' && !frozen);
   // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
@@ -898,6 +971,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     const p = info(seat);
     return (seat === you ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
+  /** Each seat's look (`dress`), worked out once, not for each of its cards. */
+  const looks = useMemo(() => new Map(game.players.map((p) => [p.seat, dress(p.seat)])), [room, prefs]);
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
   const placed = (seat: number) => (hands.some((g) => g.seat === seat) ? line(seat) : undefined);
   const name = (seat: number) => placed(seat)?.name ?? info(seat)?.name ?? `Seat ${seat + 1}`;
@@ -1066,7 +1141,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => void act({ k: 'up', pointer: e.pointerId, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' });
   const onPointerCancel = (e: PointerEvent<HTMLDivElement>) => void act({ k: 'cancel', pointer: e.pointerId });
 
-  const cardClass = (c: Placed): string => {
+  const cardClass = useCallback((c: Placed): string => {
     let cls = dealing && calm() ? 'card dealt' : 'card';
     // Of a finished pile only its King and its Ace are drawn while the round is played (layout.ts): the King stands for
     // the cards between them (cards.css `.card.heap`), and in the middle the Ace under the pile for none (`.card.under`).
@@ -1081,7 +1156,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       else if (c.face === 'up') cls += ' grab';
     }
     return cls;
-  };
+  }, [dealing, stage, ended, idle, game, must.slot, must.cls, must.blocked, aloft, frozen]);
 
   const me = L.me;
   const say = new Set(room.players.filter(hasSay).map((p) => p.seat));
@@ -1136,7 +1211,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       onPointerCancel={onPointerCancel}
       onPointerLeave={(e) => { if (e.pointerType !== 'mouse') return; mouseAt.current = null; if (!grasp.current.hand) stopPeek(); }}
     >
-      <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px` } as CSSProperties} />
+      <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px`, '--tilt-room': `${tiltRoom(game.players.length, game.roomy) * L.felt.u}px` } as CSSProperties} />
       {L.slots.map((slot, i) => {
         if (!slot) return null;
         const full = finished(i) && stage === 'live' && !(held?.k === 'pile' && held.slot === i);
@@ -1286,38 +1361,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <div ref={preview} className="landing" hidden />
 
       {ghosts.map((g) => (
-        <Ghost key={g.key} c={g.c} off={g.off} look={dress(g.c.card.owner)} gone={() => ghostGone(g.key)} />
+        <Ghost key={g.key} c={g.c} off={g.off} look={looks.get(g.c.card.owner) ?? PLAIN_LOOK} gone={() => ghostGone(g.key)} />
       ))}
-      {L.cards.map((c) => {
-        const known = isHidden(c.card) ? null : c.card;
-        return (
-          <CardView
-            key={replay ? `${c.card.id}:${replay}` : c.card.id}
-            id={c.card.id}
-            owner={c.card.owner}
-            suit={known?.suit}
-            rank={known?.rank}
-            x={c.x}
-            y={c.y}
-            s={c.s}
-            z={c.z}
-            rot={c.rot}
-            whose={whoseOf(c)}
-            face={replaying ? 'down' : c.face}
-            {...drawn(seenLook(prefs, dress(c.card.owner), whoseOf(c)))}
-            four={prefs.fourColour}
-            slow={results && (c.pile === 'slot' || c.pile === 'tray')}
-            ruffle={stage === 'ruffle' && c.pile === 'slot'}
-            slide={c.pile === 'tray' && tray !== 'out'}
-            pile={`${c.pile} ${c.at}`}
-            cls={cardClass(c)}
-            handles={handles}
-            deal={deck.get(c.card.id)}
-            rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
-            from={c.from}
-          />
-        );
-      })}
+      <Cards cards={L.cards} game={game} byId={byId} before={before} reburied={reburied} deck={deck} looks={looks} prefs={prefs} replay={replay} replaying={replaying} results={results} stage={stage} tray={tray} cardClass={cardClass} handles={handles} />
 
       {/* (Not while the pile is in hand, on its way: that is what the notice asks for.) */}
       <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.at.chat} onSeats={seatsOpen ? undefined : () => setSeating(true)} />

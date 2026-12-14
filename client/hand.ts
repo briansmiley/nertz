@@ -319,9 +319,10 @@ function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { h
 /**
  * Puts down what is in hand. Only the pile `at` points to counts: one that takes the card (failing the pointer and
  * the card's centre, the one that lies mostly under it; the nearest, if it is a little off), or for an Ace the
- * spot of the felt `feltUnder` shows; for a finished pile, the tray. Anywhere else, and with
- * no `at`, it is put back. If the move is refused by the server a moment later (someone got there first) the card
- * goes home just the same, and the server takes it out of the hand by itself.
+ * spot of the felt `feltUnder` shows; for a finished pile, the tray. A tap (no card in `at`) shows no outline, so it
+ * has no reach: it means exactly what is under the finger. Anywhere else, and with no `at`, it is put back. If the
+ * move is refused by the server a moment later (someone got there first) the card goes home just the same, and the
+ * server takes it out of the hand by itself.
  */
 function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const { L } = scene;
@@ -330,7 +331,7 @@ function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const back: Effect[] = [...(d.ids.length === 1 ? [{ k: 'tried' as const, card: d.held.id, seen: d.tops.map((top) => top ?? null) }] : []), send({ k: 'release' })];
   if (!at) return back;
   const felt = feltUnder(d, at.card ? middle(at.card) : at.pointer, scene);
-  const to = pileUnder(d, at, pilesFor(d.held.id, scene), felt?.ok ? 0 : reachOf(d, L))?.to ?? (felt?.ok ? felt.to : undefined);
+  const to = pileUnder(d, at, pilesFor(d.held.id, scene), felt?.ok || !at.card ? 0 : reachOf(d, L))?.to ?? (felt?.ok ? felt.to : undefined);
   const move: Intent | undefined = to && { k: 'move', cardId: d.held.id, count: d.ids.length, to };
   return move && scene.plays(move) ? [send(move)] : back;
 }

@@ -52,10 +52,11 @@
     linear-gradient(#000 0 0);
 }
 
-/* While an Ace is in hand that may start a pile anywhere: the edge it has to stay within, drawn up. */
+/* While an Ace is in hand that may start a pile anywhere: the edge it has to stay within, drawn up (--tilt-room in
+   from the felt's, set by Table.tsx from shared/table.ts: room for the pile's tilt). */
 .felt.placing {
   outline: 1.5px dashed rgba(241, 234, 216, 0.5);
-  outline-offset: -1.5px;
+  outline-offset: calc(-1.5px - var(--tilt-room));
 }
 
 /* ...and around every pile, the room it keeps: the Ace's outline may come up to this line and no nearer. */

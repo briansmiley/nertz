@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyIntent, canDrop, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, type Spot } from '../shared/table';
+import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
@@ -462,14 +462,16 @@ describe('table layout', () => {
   });
 
   it('the picture is the rule: an Ace has room exactly where its outline is clear of every drawn keep-out and inside the drawn felt, on every screen', () => {
-    // What Table.tsx draws while an Ace is in hand (`landingAt`, `keepOut`, the felt with its rounded corners) held
-    // against what the engine accepts (`canDrop` on a point of the felt), in px, for every table size and window.
+    // What Table.tsx draws while an Ace is in hand (`landingAt`, `keepOut`, the felt's dashed edge `tiltRoom` in from it,
+    // with its rounded corners) held against what the engine accepts (`canDrop` on a point of the felt), in px, for
+    // every table size and window.
     // Random places, and places on purpose just either side of every line.
     const next = lcg(77);
     let [yes, no, close] = [0, 0, 0];
     for (let n = 2; n <= 6; n++) {
       const { w, h } = cardSize(n, true);
       const gap = pileGap(n, true);
+      const m = tiltRoom(n, true);
       for (const [W, H] of WINDOWS) {
         // A table with a good few piles on it, put down wherever the engine lets them go.
         let game = inPlay(seats(n), lcg(n * 100 + W));
@@ -496,18 +498,19 @@ describe('table layout', () => {
         }
         for (let i = 0; i < 60; i++) {
           const e = next() < 0.5 ? -eps : eps;
-          points.push({ x: (next() < 0.5 ? -1 : 1) * (feltHw(n) - w / 2 + e), y: (next() * 2 - 1) * (1 - TABLE.corner) }, { x: (next() * 2 - 1) * (feltHw(n) - TABLE.corner), y: (next() < 0.5 ? -1 : 1) * (1 - h / 2 + e) });
+          points.push({ x: (next() < 0.5 ? -1 : 1) * (feltHw(n) - m - w / 2 + e), y: (next() * 2 - 1) * (1 - TABLE.corner) }, { x: (next() * 2 - 1) * (feltHw(n) - TABLE.corner), y: (next() < 0.5 ? -1 : 1) * (1 - m - h / 2 + e) });
           points.push({ x: (next() * 2 - 1) * feltHw(n), y: next() * 2 - 1 });
         }
         for (let you = 0; you < n; you += Math.max(1, n - 1)) {
           const L = computeLayout(W, H, game, you);
           const keep = L.slots.flatMap((r) => (r ? [keepOut(L, r, n, true)] : []));
           const r = L.felt.u * TABLE.corner;
-          /** How far outside the felt as drawn (a box with corners of radius r) a point of the screen is, in px. */
+          const k = L.felt.u * m; // (table.css: the dashed edge drawn this far in, its corners that much tighter)
+          /** How far outside the felt's dashed edge as drawn (a box with corners of radius r, k in) a point of the screen is, in px. */
           const outside = (x: number, y: number) => {
             const dx = Math.abs(x - L.felt.cx) - (L.middle.w / 2 - r);
             const dy = Math.abs(y - L.felt.cy) - (L.middle.h / 2 - r);
-            return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r;
+            return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r + k;
           };
           for (const p of points) {
             // As Table.tsx does it: the outline about the card's centre on screen, the place sent to the thousandth.
@@ -520,8 +523,9 @@ describe('table layout', () => {
             const off = Math.max(...cornersOf(box).map(([x, y]) => outside(x, y)));
             const worst = Math.max(into, off);
             const ok = canDrop(game, 0, 'mine', to);
-            // (Within a tenth of a px of a line the thousandth the place is sent to can tip it either way.)
-            if (Math.abs(worst) < 0.1) continue;
+            // (Near a line the thousandth the place is sent to can tip it either way: rounding moves it up to half a
+            // thousandth each way, a tenth of a px or two on a large felt.)
+            if (Math.abs(worst) < Math.max(0.1, 0.0008 * L.felt.u)) continue;
             if (Math.abs(worst) < 1) close++;
             expect([n, W, H, you, to.x, to.y, ok]).toEqual([n, W, H, you, to.x, to.y, worst < 0]);
             ok ? yes++ : no++;
@@ -1571,7 +1575,7 @@ describe('a group dealt off the stock', () => {
       const start = inPlay(seats(6), lcg(6));
       // A pile as near your edge of the felt as the rules allow, straight above your stock.
       const stock = computeLayout(W, H, start, 0).me!.stock;
-      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - cardSize(6, true).h / 2 - 1e-6, r: 0 };
+      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - tiltRoom(6, true) - cardSize(6, true).h / 2 - 1e-6, r: 0 };
       expect(roomAt(spot, [], 6, true)).toBe(true);
       const club = (rank: number): Card => ({ id: `club${rank}`, owner: 1, suit: 'C', rank });
       const g: GameState = { ...start, slots: start.slots.map((s, i) => (i === 0 ? { cards: [club(1), club(2)], at: spot } : s)) };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SLOTS_PER_PLAYER } from './protocol';
-import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, roomNear, staysRoomy, TABLE, tiltAt, type Pt, ontoTable } from './table';
+import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, roomNear, staysRoomy, TABLE, tiltAt, tiltRoom, type Pt, ontoTable } from './table';
 import { lcg } from './testkit';
 
 const COUNTS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -19,13 +19,21 @@ const corners = (p: Pt, n: number, roomy: boolean): Pt[] => {
   const c = rect(p, n, roomy);
   return [{ x: c.l, y: c.t }, { x: c.r, y: c.t }, { x: c.l, y: c.b }, { x: c.r, y: c.b }];
 };
-/** Is `p` on the felt, worked out the long way: in the cross of the two plain rectangles, or within the radius of a corner's centre. */
-const onFelt = (p: Pt, n: number): boolean => {
+/**
+ * Is `p` on the felt (at least `m` in from its edge), worked out the long way: in the cross of the two plain
+ * rectangles, or within the radius of a corner's centre.
+ */
+const onFelt = (p: Pt, n: number, m = 0): boolean => {
   const [x, y] = [Math.abs(p.x), Math.abs(p.y)];
   const hw = feltHw(n);
-  if (x > hw || y > 1) return false;
+  if (x > hw - m || y > 1 - m) return false;
   if (x <= hw - TABLE.corner || y <= 1 - TABLE.corner) return true;
-  return Math.hypot(x - (hw - TABLE.corner), y - (1 - TABLE.corner)) <= TABLE.corner;
+  return Math.hypot(x - (hw - TABLE.corner), y - (1 - TABLE.corner)) <= TABLE.corner - m;
+};
+/** The four corners of a card at `p` turned by `deg` degrees about its middle. */
+const turned = (p: Pt, n: number, roomy: boolean, deg: number): Pt[] => {
+  const [cos, sin] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+  return corners(p, n, roomy).map((c) => ({ x: p.x + (c.x - p.x) * cos - (c.y - p.y) * sin, y: p.y + (c.x - p.x) * sin + (c.y - p.y) * cos }));
 };
 
 describe('the felt', () => {
@@ -112,25 +120,29 @@ describe('where piles may go', () => {
     }
   });
 
-  it('a pile is on the table exactly when all four corners of its card are on the felt', () => {
+  it('a pile is on the table exactly when all four corners of its card are on the felt, the room for its tilt in from the edge', () => {
     for (const roomy of [true, false]) for (const n of COUNTS) {
       const { w, h } = cardSize(n, roomy);
+      const m = tiltRoom(n, roomy);
       const r = lcg(50 + n);
       let on = 0;
       for (let k = 0; k < 4000; k++) {
         const p = anywhere(r, 1.1, n);
-        const inside = corners(p, n, roomy).every((c) => onFelt(c, n));
+        const inside = corners(p, n, roomy).every((c) => onFelt(c, n, m));
         if (inside) on++;
         expect(onTable(p, n, roomy), `${n}: ${p.x}, ${p.y}`).toBe(inside);
       }
       expect(on).toBeGreaterThan(1000);
       expect(onTable({ x: 0, y: 0 }, n, roomy)).toBe(true);
-      // Right up to the edge, and not over it.
-      expect(onTable({ x: 0, y: 1 - h / 2 }, n, roomy)).toBe(true);
-      expect(onTable({ x: 0, y: 1 - h / 2 + 0.002 }, n, roomy)).toBe(false);
-      expect(onTable({ x: -(feltHw(n) - w / 2), y: 0 }, n, roomy)).toBe(true);
-      expect(onTable({ x: -(feltHw(n) - w / 2) - 0.002, y: 0 }, n, roomy)).toBe(false);
-      expect(onTable({ x: feltHw(n) - w / 2, y: 1 - h / 2 }, n, roomy)).toBe(false); // the corner of the box is rounded off
+      // Right up to that line, and not over it.
+      expect(onTable({ x: 0, y: 1 - m - h / 2 }, n, roomy)).toBe(true);
+      expect(onTable({ x: 0, y: 1 - m - h / 2 + 0.002 }, n, roomy)).toBe(false);
+      expect(onTable({ x: -(feltHw(n) - m - w / 2), y: 0 }, n, roomy)).toBe(true);
+      expect(onTable({ x: -(feltHw(n) - m - w / 2) - 0.002, y: 0 }, n, roomy)).toBe(false);
+      expect(onTable({ x: feltHw(n) - m - w / 2, y: 1 - m - h / 2 }, n, roomy)).toBe(false); // the corner of the box is rounded off
+      // The room is a few thousandths of the felt: a degree or two's worth of a card, no more.
+      expect(m).toBeGreaterThan(0.005);
+      expect(m).toBeLessThan(0.02);
       for (const bad of [NaN, Infinity, -Infinity]) {
         expect(onTable({ x: bad, y: 0 }, n, roomy)).toBe(false);
         expect(onTable({ x: 0, y: bad }, n, roomy)).toBe(false);
@@ -154,12 +166,12 @@ describe('where piles may go', () => {
           if (tries.some((p) => roomAt(p, [], n, roomy))) covered++;
         }
       }
-      expect(covered / felt, `${n} players`).toBeGreaterThan(0.97); // (asked for: more than 0.85)
-      // And the rule is exactly the shape: no place where a card fits on the felt is refused, none where it does not is allowed.
+      expect(covered / felt, `${n} players`).toBeGreaterThan(0.95); // (asked for: more than 0.85; the room kept round the edge for a pile's tilt is a row or two of this grid)
+      // And the rule is exactly the shape: no place where a card fits on the felt (tilt and all) is refused, none where it does not is allowed.
       const r = lcg(70 + n);
       for (let k = 0; k < 2000; k++) {
         const p = anywhere(r, 1, n);
-        expect(roomAt(p, [], n, roomy)).toBe(corners(p, n, roomy).every((c) => onFelt(c, n)));
+        expect(roomAt(p, [], n, roomy)).toBe(corners(p, n, roomy).every((c) => onFelt(c, n, tiltRoom(n, roomy))));
       }
     }
   });
@@ -394,6 +406,22 @@ describe('where piles may go', () => {
     for (const t of tilts) expect(Math.abs(t)).toBeLessThanOrEqual(2.5);
     // Tilted as far as it ever is, a card still keeps clear of its neighbours and on the felt.
     for (const roomy of [true, false]) for (const n of COUNTS) expect(Math.sin((2.5 * Math.PI) / 180) * (cardSize(n, roomy).h / 2)).toBeLessThan(pileGap(n, roomy) / 2);
+  });
+
+  it('a pile pushed hard against the edge of the felt, tilted as far as a pile ever is either way, keeps every corner of its card on the felt', () => {
+    // Regression: the rule held the upright card on the felt, and a pile started right at the edge had a tilted corner
+    // over the walnut rim round it.
+    for (const roomy of [true, false]) for (const n of COUNTS) {
+      // Off the felt on every side and round every corner, brought onto it as far out as the rule allows.
+      const edge = Array.from({ length: 72 }, (_, i) => ontoTable({ x: (feltHw(n) + 1) * Math.cos((i * Math.PI) / 36), y: 2 * Math.sin((i * Math.PI) / 36) }, n, roomy)!);
+      for (const p of edge) {
+        expect(onTable(p, n, roomy)).toBe(true);
+        for (const deg of [-2.5, -1.25, 1.25, 2.5, tiltAt(p)]) for (const c of turned(p, n, roomy, deg)) expect(onFelt(c, n), `${n}: ${p.x}, ${p.y} at ${deg}`).toBe(true);
+      }
+      // And it is really out at the edge: a hair further out, tilted, and a corner would be off the felt.
+      const further = edge.map((p) => ({ x: p.x * 1.01, y: p.y * 1.01 }));
+      expect(further.some((p) => [-2.5, 2.5].some((deg) => turned(p, n, roomy, deg).some((c) => !onFelt(c, n))))).toBe(true);
+    }
   });
 
   it('brings a place off the table to the nearest one on it, smoothly round a corner, so an Ace there does not flick between two', () => {
