@@ -246,6 +246,18 @@ export function WholeScreenIcon({ full }: { full: boolean }) {
   );
 }
 
+/** The round's best (the finale's label, the score sheet): a crown, set on their score for the round. */
+export function Crown() {
+  return (
+    <svg className="crown" viewBox="0 0 24 18" role="img" aria-label="wins the round">
+      <path d="M4 15.5 2.6 6.2l5.2 4L12 3.6l4.2 6.6 5.2-4L20 15.5Z" />
+      <circle cx="2.6" cy="5.4" r="1.9" />
+      <circle cx="12" cy="3" r="1.9" />
+      <circle cx="21.4" cy="5.4" r="1.9" />
+    </svg>
+  );
+}
+
 /** The menu's icons (public/icons), kept loaded and decoded: the slip is mounted only while open, so its first opening would paint them late. */
 const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart', 'turn-portrait', 'turn-portrait-on', 'turn-landscape', 'turn-landscape-on', 'screen-whole', 'screen-leave'];
 const warm: HTMLImageElement[] = [];
