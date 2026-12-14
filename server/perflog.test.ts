@@ -1,17 +1,23 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startServer, type NertzServer } from './index';
 import type { PerfLog } from '../shared/perf';
+import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle } from './testkit';
 
 let server: NertzServer | undefined;
 let dir: string | undefined;
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   await server?.close();
   if (dir) rmSync(dir, { recursive: true, force: true });
   server = dir = undefined;
 });
+
+const KEY = 'a-key-to-read-the-logs';
+const KEYED = { headers: { authorization: `Bearer ${KEY}` } };
 
 const LOG: PerfLog = {
   host: 'nertz-pr-246.fly.dev',
@@ -25,9 +31,10 @@ const LOG: PerfLog = {
 
 describe('perf logs', () => {
   it('a log posted is kept and read back, listed newest first by its summary; what is not a log is refused', async () => {
+    vi.stubEnv('PERF_LOGS_KEY', KEY);
     dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
     server = await startServer({ port: 0, data: join(dir, 'nertz.db') });
-    const at = (p: string, init?: RequestInit) => fetch(`http://localhost:${server!.port}${p}`, init);
+    const at = (p: string, init?: RequestInit) => fetch(`http://localhost:${server!.port}${p}`, { ...KEYED, ...init });
     const post = (body: unknown) => at('/perf-logs', { method: 'POST', body: JSON.stringify(body) });
 
     const first = (await (await post(LOG)).json()) as { ok: boolean; id: string };
@@ -47,5 +54,44 @@ describe('perf logs', () => {
     expect((await at('/perf-logs', { method: 'POST', body: 'not json' })).status).toBe(400);
     expect((await at('/perf-logs/../nertz.db')).status).toBe(404);
     expect((await at('/perf-logs/1795800000000-deadbeef')).status).toBe(404);
+  });
+
+  it('anyone may post one; only the key, or an admin signed in, reads them back: to anyone else there are none', async () => {
+    fakeGoogle();
+    vi.stubEnv('PERF_LOGS_KEY', KEY);
+    dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db'), accounts: { ...ACCOUNTS, admins: [ADA.email] } });
+    const at = (p: string, init?: RequestInit) => fetch(`http://localhost:${server!.port}${p}`, init);
+    const posted = await at('/perf-logs', { method: 'POST', body: JSON.stringify(LOG) });
+    expect(posted.status).toBe(200);
+    const { id } = (await posted.json()) as { id: string };
+    const paths = ['/perf-logs', `/perf-logs/${id}`];
+
+    for (const p of paths) {
+      expect((await at(p)).status).toBe(404);
+      expect((await at(p, { method: 'HEAD' })).status).toBe(404);
+      expect((await at(p, { headers: { authorization: 'Bearer wrong' } })).status).toBe(404);
+      expect((await at(p, { headers: { authorization: `Bearer ${KEY}x` } })).status).toBe(404);
+      expect((await at(p, { headers: { authorization: KEY } })).status).toBe(404);
+      expect((await at(p, KEYED)).status).toBe(200);
+    }
+    const [ada, bob] = [new Browser(server.port), new Browser(server.port)];
+    await ada.signIn(ADA);
+    await bob.signIn(BOB);
+    for (const p of paths) {
+      expect((await ada.ask(p)).status).toBe(200);
+      expect((await bob.ask(p)).status).toBe(404);
+    }
+    expect(((await (await ada.ask('/perf-logs')).json()) as { id: string }[]).map((l) => l.id)).toEqual([id]);
+  });
+
+  it('with no key set, no key reads them', async () => {
+    vi.stubEnv('PERF_LOGS_KEY', '');
+    dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
+    server = await startServer({ port: 0, data: join(dir, 'nertz.db') });
+    const at = (p: string, init?: RequestInit) => fetch(`http://localhost:${server!.port}${p}`, init);
+    expect((await at('/perf-logs', { method: 'POST', body: JSON.stringify(LOG) })).status).toBe(200);
+    expect((await at('/perf-logs', { headers: { authorization: 'Bearer ' } })).status).toBe(404);
+    expect((await at('/perf-logs', { headers: { authorization: 'Bearer undefined' } })).status).toBe(404);
   });
 });
