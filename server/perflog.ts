@@ -5,10 +5,13 @@
 //   POST /perf-logs        a log; answered with its id
 //   GET  /perf-logs        the ids kept, newest first, each with when it came and its summary
 //   GET  /perf-logs/<id>   one log, as it came, with what the server adds (`received`, `image`)
+//
+// Anyone may post one; only those who run the game read them back: someone signed in as an admin (ADMIN_EMAILS), or a
+// request with `Authorization: Bearer <PERF_LOGS_KEY>`. To anyone else there are none (404).
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { PERF_LOGS_PATH } from '../shared/paths';
 import { PERF_LOG_MAX_BYTES, type PerfLog } from '../shared/perf';
 import { clientIp, json, readJson, TOO_BIG } from './http';
@@ -38,8 +41,15 @@ export function isPerfLog(v: unknown): v is PerfLog {
   );
 }
 
-/** The handler for `/perf-logs` and below, keeping logs in `dir` (made if it is not there). */
-export function perfLogHandler(dir: string, image: string | null): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<void> {
+/** Whether `req` carries `Authorization: Bearer <key>`: never, with no key. */
+export function keyed(req: IncomingMessage, key: string | undefined): boolean {
+  if (!key) return false;
+  const [want, got] = [Buffer.from(`Bearer ${key}`), Buffer.from(req.headers.authorization ?? '')];
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+/** The handler for `/perf-logs` and below, keeping logs in `dir` (made if it is not there), read back only by a request `mayRead` lets. */
+export function perfLogHandler(dir: string, image: string | null, mayRead: (req: IncomingMessage) => Promise<boolean>): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<void> {
   mkdirSync(dir, { recursive: true });
   const sent = windowed<string>(RATE_MAX, RATE_WINDOW_MS);
   const ids = (): string[] =>
@@ -65,6 +75,7 @@ export function perfLogHandler(dir: string, image: string | null): (req: Incomin
       for (const old of ids().slice(KEPT)) for (const ext of ['json', 'meta']) rmSync(join(dir, `${old}.${ext}`), { force: true });
       return json(res, 200, { ok: true, id });
     }
+    if (!(await mayRead(req))) return json(res, 404, null);
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { ok: false });
     if (path === PERF_LOGS_PATH) {
       const list = ids().map((id) => {
