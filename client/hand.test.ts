@@ -474,6 +474,18 @@ describe('tap to move', () => {
     expect(t.sent).toEqual([hold('0:S5'), release]);
   });
 
+  it('tapped just beside a pile that would take it, a card goes back: a tap has no reach, only what is under the finger', () => {
+    const t = seatAt(game(), phone);
+    const hit = t.L.slotHit[0]!;
+    const beside = { x: hit.x - 4, y: hit.y + hit.h / 2 };
+    t.tap(t.at('0:S2'));
+    t.tap(beside);
+    expect(t.sent).toEqual([hold('0:S2'), release]);
+    t.tap(t.at('0:S2'));
+    t.tap(t.slot(0));
+    expect(t.sent.at(-1)).toEqual(move('0:S2', slot(0)));
+  });
+
   it('a tapped card may still be put down once Nertz is called', () => {
     const t = seatAt(game());
     t.tap(t.at('0:H4'));

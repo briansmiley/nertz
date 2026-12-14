@@ -444,16 +444,30 @@ const BUILD = (typeof document !== 'undefined' && document.querySelector<HTMLMet
 const RENEWED_KEY = 'nertz.renewed';
 /** The build the server serves, as it last said (`welcome` to every socket, `peek` at no table); null until it has, or with none to say. */
 let serving: string | null = null;
+/** How many things (a feedback report being written or sent) are keeping the page from being loaded again. */
+let holds = 0;
+/** Keeps the page from being loaded for a new build until the returned release is called; which then loads it, if by then it is not the server's build. */
+export function holdReload(): () => void {
+  holds++;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holds--;
+    if (!session?.local) renew(); // (as at a first snapshot: a table of this window's own would be gone with the page)
+  };
+}
 /**
  * A page that is not the server's build draws and plays by another's rules, and says what the server may no longer
  * take: a window left open over a deploy, a phone asleep through one, or a page the service worker gave its kept copy
  * of while the server was down (public/sw.js). So it is loaded again: at no table as soon as the server has said
  * (`peek`, or the session ending: `stop`), and at a table with the first snapshot of a connection, when the seat is
  * kept for the reload to sit back down at (`resume`). Once for each build of the server's, which sessionStorage says: a
- * page that comes back the same is not loaded over and over. Whether it is being loaded again.
+ * page that comes back the same is not loaded over and over. Whether it is being loaded again. Not while something is
+ * being written that the page would lose (`holdReload`): it is loaded when that is let go.
  */
 function renew(): boolean {
-  if (!BUILD || !serving || serving === BUILD) return false;
+  if (!BUILD || !serving || serving === BUILD || holds) return false;
   try {
     if (sessionStorage.getItem(RENEWED_KEY) === serving) return false;
     sessionStorage.setItem(RENEWED_KEY, serving);

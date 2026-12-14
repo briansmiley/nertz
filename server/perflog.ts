@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { PERF_LOGS_PATH } from '../shared/paths';
 import { PERF_LOG_MAX_BYTES, type PerfLog } from '../shared/perf';
-import { clientIp, json, readJson, TOO_BIG } from './http';
+import { clientIp, json, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
 
 /** This many are kept: a new one beyond it puts out the oldest (at most about 90 MB). */
@@ -23,6 +23,8 @@ const KEPT = 30;
 const RATE_MAX = 20;
 const RATE_WINDOW_MS = 10 * 60_000;
 const ID = /^\d{13}-[0-9a-f]{8}$/;
+/** The most of the host, or of the device's name, that the list shows. */
+const SAID_MAX = 300;
 
 /** Whether `v` is a log as a window sends one: checked as far as reading it back relies on. */
 export function isPerfLog(v: unknown): v is PerfLog {
@@ -37,7 +39,8 @@ export function isPerfLog(v: unknown): v is PerfLog {
     Array.isArray(l.events) &&
     !!l.summary &&
     typeof l.summary.fps === 'number' &&
-    typeof l.summary.low === 'number'
+    typeof l.summary.low === 'number' &&
+    typeof l.summary.frames === 'number'
   );
 }
 
@@ -64,14 +67,20 @@ export function perfLogHandler(dir: string, image: string | null, mayRead: (req:
       const from = clientIp(req);
       const now = Date.now();
       if (sent.full(from, now)) return json(res, 429, { ok: false });
-      const log = await readJson(req, PERF_LOG_MAX_BYTES);
-      if (log === TOO_BIG) return json(res, 413, { ok: false });
+      sent.count(from, now);
+      const bytes = await readUpTo(req, PERF_LOG_MAX_BYTES);
+      if (bytes === TOO_BIG) return json(res, 413, { ok: false });
+      let log: unknown = null;
+      try {
+        log = JSON.parse(bytes.toString('utf8'));
+      } catch {}
       if (!isPerfLog(log)) return json(res, 400, { ok: false });
-      sent.count(from, now); // (only a log that is one counts toward the sender's rate)
       const id = `${now}-${randomBytes(4).toString('hex')}`;
       writeFileSync(join(dir, `${id}.json`), JSON.stringify({ ...log, received: now, image }));
-      // What the list shows, beside it, so listing them never reads every log through.
-      writeFileSync(join(dir, `${id}.meta`), JSON.stringify({ id, received: now, host: log.host, ms: log.ms, summary: log.summary, device: log.device?.ua ?? '' }));
+      // What the list shows, beside it, so listing them never reads every log through: small, whatever the log carries.
+      const { fps, low, frames } = log.summary;
+      const ua: unknown = log.device?.ua;
+      writeFileSync(join(dir, `${id}.meta`), JSON.stringify({ id, received: now, host: log.host.slice(0, SAID_MAX), ms: log.ms, summary: { fps, low, frames }, device: typeof ua === 'string' ? ua.slice(0, SAID_MAX) : '' }));
       for (const old of ids().slice(KEPT)) for (const ext of ['json', 'meta']) rmSync(join(dir, `${old}.${ext}`), { force: true });
       return json(res, 200, { ok: true, id });
     }

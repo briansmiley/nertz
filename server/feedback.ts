@@ -66,6 +66,11 @@ const MAX_BODY_BYTES = 9 << 20;
  * table plays in: past it a report is put off (503), and the browser keeps it and tries again.
  */
 const MAX_READING = 3;
+/**
+ * How many reports may wait to be passed on (a few hours of `PASS_ON_PER_HOUR`). Past it a report is put off (503), and
+ * the browser keeps it and tries again: a flood is not to queue real reports behind it until they are given up on.
+ */
+export const MAX_WAITING = 100;
 /** Per address (an IPv6 one by its /64): this many reports in this long. */
 const RATE_MAX = 10;
 const RATE_WINDOW_MS = 60_000;
@@ -74,6 +79,12 @@ const PASS_ON_PER_HOUR = 30;
 const HOUR_MS = 3_600_000;
 /** How often what is kept and not yet passed on is tried again. */
 const SWEEP_MS = 10 * 60_000;
+/**
+ * How long a server stopped waits for a report being passed on: fly.toml's kill_timeout (15 s), less what the windows
+ * are given to hear why (server/index.ts), and more than any one call out (`PATIENCE_MS`), so that a post to Discord
+ * under way is heard and noted, not posted again by the next server.
+ */
+const STOP_WAIT_MS = 12_000;
 const IMAGE_RE = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/;
 /** How every JPEG starts. */
 const JPEG_START = Buffer.from([0xff, 0xd8, 0xff]);
@@ -234,6 +245,14 @@ export interface Heading {
 const TITLE_MAX = 80;
 /** How long any one call to another service is waited for. */
 const PATIENCE_MS = 10_000;
+/**
+ * The id the issue for report `id` is filed under (Linear takes one of ours, a UUID v4 in form: IssueCreateInput.id). The
+ * same each time it is tried, so that an issue filed by a try cut off before it was noted (a deploy) is not filed again.
+ */
+const issueUuid = (id: string): string => {
+  const h = createHash('sha256').update(`nertz report ${id}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
 /** At most `max` characters (not UTF-16 halves), with an ellipsis where it was cut. */
 const clip = (s: string, max: number): string => {
   const chars = Array.from(s);
@@ -374,8 +393,16 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
     const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
-    const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
-    return { ...made.issueCreate.issue, description };
+    const uuid = issueUuid(id);
+    try {
+      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
+      return { ...made.issueCreate.issue, description };
+    } catch (e) {
+      // (Filed already, perhaps, by a try that never heard it was, and so refused: then that one is it.)
+      const filed = await reopen(uuid).catch(() => null);
+      if (filed) return filed;
+      throw e;
+    }
   };
 
   /**
@@ -423,12 +450,14 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     return made.id;
   };
 
+  let stopped = false;
   /**
    * Passes a report on from wherever it had got to (`done`): named, filed in Linear, posted to Discord (linking the
    * issue), and the post noted on the issue. Each step is `noted` as soon as it is taken, so that none is taken twice.
-   * True once every place it goes has it. Never fails: what goes wrong is logged.
+   * True once every place it goes has it. Never fails: what goes wrong is logged. Stopped, it posts nothing new of what is `kept`:
+   * the next server does. (What is not kept has no next server, so it is posted all the same.)
    */
-  const deliver = async (id: string, report: Report, sender: Sender | null, done: Progress, noted: (step: Partial<Progress>) => void): Promise<boolean> => {
+  const deliver = async (id: string, report: Report, sender: Sender | null, done: Progress, noted: (step: Partial<Progress>) => void, kept: boolean): Promise<boolean> => {
     const note = (step: Partial<Progress>): void => void attempt(id, 'noting how far it got', () => noted(step));
     // Named while Linear is readied; Linear before Discord, so that the post can point at the issue. If Linear fails, Discord still gets the report.
     const heading = done.heading ? Promise.resolve(done.heading) : head(id, report).then((h) => (note({ heading: h }), h));
@@ -441,7 +470,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       if (issue) note({ issue: { id: issue.id, url: issue.url } });
     }
     const named = await heading;
-    const posted = webhook ? (done.post ?? (await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
+    const posted = webhook ? (done.post ?? (stopped && kept ? null : await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
     if (posted && posted !== done.post) note({ post: posted });
     // The issue says where the post is, however it got here: filed with the line, noted just now, or (the server stopped, or
     // Linear failed, between the post and the note) not yet, and noted now. Not passed on until it does.
@@ -454,8 +483,15 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   /** Reports whose passing on started in the last hour, from everyone. */
   const passings = windowed<'all'>(options.perHour ?? PASS_ON_PER_HOUR, HOUR_MS);
   const spent = (): boolean => passings.full('all');
+  /** Reports being passed on just now, for a server stopped to wait on. */
+  const underWay = new Set<Promise<boolean>>();
+  const tracked = (delivery: Promise<boolean>): Promise<boolean> => {
+    underWay.add(delivery);
+    const done = (): boolean => underWay.delete(delivery);
+    void delivery.then(done, done);
+    return delivery;
+  };
   let passing = false;
-  let stopped = false;
   /**
    * Passes on what is kept and not yet passed on, one at a time and the oldest first (a report just kept among them),
    * each tried once, for as long as the hour's budget lasts. What is left waits for the next time.
@@ -475,7 +511,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
           // Counted against the hour as its first try starts (nothing of it done yet), whether or not it gets anywhere: tries again are free.
           const { heading, issue, post } = waiting.progress;
           if (!heading && !issue && !post) passings.count('all');
-          if (await deliver(id, waiting.report, waiting.sender, waiting.progress, (step) => reports.note(id, step))) {
+          if (await tracked(deliver(id, waiting.report, waiting.sender, waiting.progress, (step) => reports.note(id, step), true))) {
             if (!stopped) attempt(id, 'noting it passed on', () => reports.passedOn(id));
           }
         }
@@ -510,6 +546,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (recent.full(from, now)) return refuse(429, 'That is a lot of reports. Try again in a minute.');
     // (Put off before it counts toward the sender's rate: it was not taken.)
     if (reading >= MAX_READING) return refuse(503, 'Too many reports at once. Try again in a moment.');
+    if (reports && (attempt('waiting', 'counting the reports waiting', () => reports.waiting().length) ?? 0) >= MAX_WAITING) return refuse(503, 'Too many reports just now. Try again later.');
     recent.count(from, now);
 
     // Kept first, then the sender is answered: received is all they hear. Naming it and passing it on are this server's
@@ -537,7 +574,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (spent()) return answer(503, 'Too many reports just now. Try again later.');
     passings.count('all', now);
     answer(200);
-    void deliver(id, report, sender, { heading: null, issue: null, post: null }, () => {})
+    void tracked(deliver(id, report, sender, { heading: null, issue: null, post: null }, () => {}, false))
       .then((passed) => {
         if (!passed) console.error('feedback', id, 'not passed on everywhere; the report was', JSON.stringify({ ...report, images: undefined }));
       })
@@ -547,10 +584,13 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
 
   return {
     handle,
-    /** Stops trying again what is kept. */
-    close: (): void => {
+    /** Stops trying again what is kept; once what is being passed on just now has got as far as it goes (`STOP_WAIT_MS` at most). */
+    close: async (): Promise<void> => {
       stopped = true;
       clearInterval(sweeper);
+      let waited: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.allSettled(underWay), new Promise((done) => (waited = setTimeout(done, STOP_WAIT_MS)))]);
+      clearTimeout(waited);
     },
   };
 }
