@@ -462,8 +462,9 @@ describe('table layout', () => {
   });
 
   it('the picture is the rule: an Ace has room exactly where its outline is clear of every drawn keep-out and inside the drawn felt, on every screen', () => {
-    // What Table.tsx draws while an Ace is in hand (`landingAt`, `keepOut`, the felt's dashed edge, `tiltRoom` in from it, with its rounded corners) held
-    // against what the engine accepts (`canDrop` on a point of the felt), in px, for every table size and window.
+    // What Table.tsx draws while an Ace is in hand (`landingAt`, `keepOut`, the felt's dashed edge `tiltRoom` in from it,
+    // with its rounded corners) held against what the engine accepts (`canDrop` on a point of the felt), in px, for
+    // every table size and window.
     // Random places, and places on purpose just either side of every line.
     const next = lcg(77);
     let [yes, no, close] = [0, 0, 0];
