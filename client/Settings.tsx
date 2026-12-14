@@ -379,21 +379,24 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           <span>Four-colour suits</span>
         </label>
         {others && (
-          <>
-            <label className="check">
-              <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
-              <span>Show chat over the table</span>
-            </label>
+          <label className="check">
+            <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
+            <span>Show chat over the table</span>
+          </label>
+        )}
+        {/* (The two numbers in the corner, kept to one line together.) */}
+        <span className="pair">
+          {others && (
             <label className="check">
               <input type="checkbox" checked={prefs.ping} onChange={(e) => setPrefs({ ping: e.target.checked })} />
               <span>Show ping</span>
             </label>
-          </>
-        )}
-        <label className="check">
-          <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
-          <span>Show frame rate</span>
-        </label>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
+            <span>Show FPS</span>
+          </label>
+        </span>
         {!server && remembered && (
           <label className="check">
             <input type="checkbox" checked={prefs.saveStats} onChange={(e) => setPrefs({ saveStats: e.target.checked })} />

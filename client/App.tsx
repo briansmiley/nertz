@@ -17,6 +17,7 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
+import { perfOn, turnOnPerf } from './perf';
 
 /**
  * Frames a second, counted over each second while `on` (none counted while off). A gap of over a second between two
@@ -49,16 +50,36 @@ function useFps(on: boolean): number | null {
   return fps;
 }
 
-/** Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if there is a line. */
+/**
+ * A press on the corner's frame rate over a card (your waste pile, on a phone held upright, comes under it) is the
+ * card's: handed on to it, so it can be dragged from there as from anywhere else, and the frame rate takes no tap.
+ */
+function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
+  const card = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !e.currentTarget.contains(el) && el.closest('.card'));
+  if (!card) return;
+  e.preventDefault();
+  card.dispatchEvent(new PointerEvent('pointerdown', e.nativeEvent));
+}
+
+/**
+ * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
+ * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
+ * shows them instead.
+ */
 function Ping({ others }: { others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
-  const fps = useFps(prefs.fps);
+  const [full, setFull] = useState(perfOn);
+  const fps = useFps(prefs.fps && !full);
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
   return (
     <span className="ping">
-      {fps !== null && `${fps} fps`}
+      {fps !== null && (
+        <button type="button" data-tip="Frame-rate log" onPointerDown={passToCard} onClick={() => (turnOnPerf(), setFull(true))}>
+          {fps} fps
+        </button>
+      )}
       {fps !== null && ms && ' · '}
       {ms && `${Math.round(rtt)} ms`}
     </span>

@@ -58,7 +58,7 @@
   font-size: 16px;
 }
 
-/* The frames a second and the time to the server and back (Settings: Show frame rate, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
+/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
 .ping {
   position: fixed;
   right: 10px;
@@ -74,6 +74,13 @@
 /* (Where feedback has its own button in that corner, the time stands to the left of it.) */
 body:has(.corner.right) .ping {
   right: 56px;
+}
+
+/* (The frames a second, a tap away from the full readout: only its own words take the tap.) */
+.ping button {
+  all: unset;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .clock.stopped {
@@ -344,6 +351,11 @@ label.check {
   display: flex;
   flex-wrap: wrap;
   gap: 0.55rem 1.4rem;
+}
+
+.checks .pair {
+  display: flex;
+  gap: inherit;
 }
 
 /* Your cards: your back at the start of the line, its name wrapping if long, and at the end whose faces (the word over the choices). */
