@@ -170,9 +170,9 @@
 .heap .crown {
   position: absolute;
   left: 50%;
-  bottom: calc(100% - 8px);
-  width: 20px;
-  height: 15px;
+  bottom: calc(100% - 9px);
+  width: 16px;
+  height: 12px;
   translate: -50% 0;
   rotate: -8deg;
   overflow: visible;
