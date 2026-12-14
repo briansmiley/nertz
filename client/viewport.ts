@@ -83,6 +83,21 @@ export function keptInsets(found: Insets, W: number, H: number, long: number): I
   return { l: under ? found.l : 0, r: under ? found.r : 0, b: 0 };
 }
 
+/**
+ * Whether a phone has left the page scrolled under the window. The page never scrolls (base.css: what scrolls is the
+ * body), but an iPhone scrolls it all the same, to keep a field clear of its keyboard or as it is turned, and does not
+ * always scroll it back: left scrolled, all that is fixed to the window (the table, the score sheet, the menu) is
+ * pressed somewhere other than where it shows. `scrollX`, `scrollY`: how far the page is scrolled; `seen`: what is seen
+ * of the window, where the browser says. Not while a field is `typing` or the page is pinched in: it is meant to be
+ * scrolled then. (What is seen being off the window with the page itself at 0 is not counted: `scrollTo(0, 0)` does
+ * nothing for a page already at 0.)
+ */
+export function moved(scrollX: number, scrollY: number, seen: Seen | null, typing: boolean): boolean {
+  if (typing || (seen && Math.abs(seen.scale - 1) > 0.01)) return false;
+  // (By more than a phone's part of a pixel.)
+  return Math.abs(scrollX) > 1 || Math.abs(scrollY) > 1;
+}
+
 let probe: HTMLElement | null = null;
 /**
  * What the screen keeps for itself at its edges, in px (`viewport-fit=cover`: the page runs under a phone's notch and
@@ -108,8 +123,10 @@ const same = (a: Viewport, b: Viewport): boolean => a.W === b.W && a.H === b.H &
 /** The window as last looked at: the same object for as long as nothing of it changes. */
 let now: Viewport | null = null;
 const readers = new Set<() => void>();
-/** The window read again (told to every reader if it changed). */
+/** The page put back under the window if a phone left it moved, and the window read again (told to every reader if it changed). */
 function look(): void {
+  const typing = !!document.activeElement?.matches('input:not([type=range]):not([type=checkbox]),textarea'); // (a slider or a checkbox brings no keyboard)
+  if (moved(window.scrollX, window.scrollY, window.visualViewport ?? null, typing)) window.scrollTo(0, 0);
   const seen = read();
   if (now && same(now, seen)) return;
   now = seen;
@@ -121,7 +138,8 @@ let later: ReturnType<typeof setTimeout> | undefined;
 /**
  * A phone that is turned can say so (`resize`, `orientationchange`, the visual viewport's own `resize`) before
  * `innerWidth`, `innerHeight` and the insets have their new values: so after each, the window is looked at again a
- * frame and a moment later.
+ * frame and a moment later. It is looked at as well whenever the page scrolls (`scroll`): that is when there is a page
+ * to put back (`moved`).
  */
 function soon(): void {
   look();
@@ -130,7 +148,7 @@ function soon(): void {
   clearTimeout(later);
   later = setTimeout(look, 350);
 }
-const EVENTS = ['resize', 'orientationchange'] as const;
+const EVENTS = ['resize', 'orientationchange', 'scroll'] as const;
 function subscribe(reader: () => void): () => void {
   if (!readers.size) {
     for (const e of EVENTS) window.addEventListener(e, soon);
