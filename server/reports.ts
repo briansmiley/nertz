@@ -2,6 +2,7 @@
 // `report` (server/db.ts) as it came, and how far it has got on its way. Each screenshot is a file in the reports
 // directory beside the database, `<id>.jpg` and then `<id>-2.jpg` and on, named by the report's id and its place alone:
 // nothing a sender says goes into a path, and nothing serves these files. They are there until the report is passed on.
+// The row is kept for good.
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

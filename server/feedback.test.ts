@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, type FeedbackSetup } from '../shared/feedback';
-import { addressKey, parseReport, senderKey } from './feedback';
+import { addressKey, MAX_WAITING, parseReport, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
 import { imageFile, openReports } from './reports';
@@ -565,6 +565,25 @@ describe('feedback', () => {
     await settled(1);
   });
 
+  it('past so many reports waiting to be passed on, the next is put off, for the browser to send again', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+      const db = openDb(join(dir, 'nertz.db'));
+      const reports = openReports(db, { dir: null });
+      for (let i = 1; i < MAX_WAITING; i++) await reports.add(i.toString(16).padStart(12, '0'), Date.now(), { text: 'a flood' }, null);
+      db.close();
+      // (Discord down: none of them gets anywhere.)
+      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => new Response(null, { status: 502 })) as typeof fetch } });
+      const send = (text: string) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text }) });
+      expect((await send('one more')).status).toBe(200);
+      expect((await send('and another')).status).toBe(503);
+      expect(kept().filter((r) => r.status === 'kept')).toHaveLength(MAX_WAITING);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
   it('a report sent twice (the browser did not hear it was taken) is kept and passed on once, and taken both times', async () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const sent: unknown[] = [];
@@ -739,6 +758,134 @@ describe('feedback', () => {
     }
   });
 
+  it('an issue filed by a try that never heard so (a deploy cut it off) is not filed again: tried under the same id, refused, and the one there taken', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, fetch: inner, asked } = services();
+    /** The id each issue was asked to be filed under, in turn. */
+    const tried: string[] = [];
+    const fake = (async (url: unknown, init?: RequestInit) => {
+      const id = String(init?.body).includes('issueCreate') ? (JSON.parse(String(init!.body)) as { variables: { input: { id: string } } }).variables.input.id : null;
+      if (id) tried.push(id);
+      if (id && tried.indexOf(id) < tried.length - 1) return Response.json({ errors: [{ message: 'Entity already exists' }] });
+      const res = await inner(url as RequestInfo, init);
+      if (id) {
+        up.linear = false; // filed; and then nothing more is heard
+        throw new Error('no answer');
+      }
+      return res;
+    }) as typeof fetch;
+    const start = async () => {
+      await server?.close();
+      up.linear = true;
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    try {
+      await start();
+      expect((await fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      await settled(1);
+      expect(kept()).toMatchObject([{ status: 'kept', issue_id: null }]);
+
+      await start();
+      await settled(2);
+      expect(tried).toHaveLength(2);
+      expect(tried[1]).toBe(tried[0]);
+      expect(tried[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(asked('{ issue(id').at(-1)!.variables).toEqual({ id: tried[0] });
+      expect(kept()).toMatchObject([{ status: 'passed on', issue_id: 'issue9' }]);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('a server stopped waits for a post to Discord under way, and notes it; one not yet begun is left to the next server, and posted once', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: inner } = services();
+    Object.assign(up, { linear: true, discord: true });
+    /** A step held until it is let go: the post to Discord, or the filing of the issue. */
+    let gate: { at: 'discord' | 'linear'; reached: boolean; open: () => void; opened: Promise<void> } | null = null;
+    const hold = (at: 'discord' | 'linear'): void => {
+      let open!: () => void;
+      const opened = new Promise<void>((done) => (open = done));
+      gate = { at, reached: false, open, opened };
+    };
+    const fake = (async (url: unknown, init?: RequestInit) => {
+      const at = String(url).startsWith(HOOK) ? 'discord' : String(init?.body).includes('issueCreate') ? 'linear' : null;
+      if (gate && at === gate.at) {
+        gate.reached = true;
+        await gate.opened;
+      }
+      return inner(url as RequestInfo, init);
+    }) as typeof fetch;
+    const start = async () => {
+      server = await startServer({ port: 0, data: join(dir!, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+    };
+    const send = (text: string) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text }) });
+    /** Stops the server while the held step is under way, then lets it go: once the server has stopped, so has every step. */
+    const stopMidway = async () => {
+      await vi.waitFor(() => expect(gate?.reached).toBe(true));
+      let stopped = false;
+      const stopping = server!.close().then(() => void (stopped = true));
+      server = undefined;
+      await new Promise((r) => setTimeout(r, 30));
+      expect(stopped).toBe(false);
+      gate!.open();
+      await stopping;
+    };
+    const posts = () => calls.filter((c) => c.url.startsWith(HOOK)).length;
+    try {
+      hold('discord');
+      await start();
+      expect((await send('one')).status).toBe(200);
+      await stopMidway();
+      expect(posts()).toBe(1);
+      expect(kept()).toMatchObject([{ text: 'one', issue_id: 'issue9', post: '1500000000000000003' }]);
+
+      hold('linear');
+      await start();
+      expect((await send('two')).status).toBe(200);
+      await stopMidway();
+      expect(posts()).toBe(1);
+      expect(kept()).toMatchObject([{ text: 'one', status: 'passed on' }, { text: 'two', status: 'kept', issue_id: 'issue9', post: null }]);
+
+      gate = null;
+      await start();
+      await vi.waitFor(() => expect(kept()).toMatchObject([{ status: 'passed on' }, { status: 'passed on' }]));
+      expect(posts()).toBe(2);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('a report not kept (no database) is posted all the same by a server stopped while filing it: there is no next server to', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { up, calls, fetch: inner } = services();
+    Object.assign(up, { linear: true, discord: true });
+    let reached = false;
+    let open!: () => void;
+    const opened = new Promise<void>((done) => (open = done));
+    const fake = (async (url: unknown, init?: RequestInit) => {
+      if (String(init?.body).includes('issueCreate')) {
+        reached = true;
+        await opened;
+      }
+      return inner(url as RequestInfo, init);
+    }) as typeof fetch;
+    try {
+      server = await startServer({ port: 0, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'it broke' }) })).status).toBe(200);
+      await vi.waitFor(() => expect(reached).toBe(true));
+      const stopping = server.close();
+      server = undefined;
+      open();
+      await stopping;
+      expect(calls.filter((c) => c.url.startsWith(HOOK))).toHaveLength(1);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
   it('a report that gets nowhere still counts against the hour: with Linear failing, Discord is not posted to past the budget', async () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -843,4 +990,5 @@ describe('a report that cannot be passed on', () => {
     await reports.tidy();
     expect(readdirSync(dir).sort()).toEqual(['ba9876543210.jpg', 'notes.txt']);
   });
+
 });
