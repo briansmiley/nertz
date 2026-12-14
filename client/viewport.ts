@@ -80,20 +80,19 @@ const CHROME_BAR_MAX = 100;
  * (Safari keeping a private window from being told apart says the screen is one of a few sizes, larger than it is: 896
  * for an 852 or an 874 one. That is more by less than the notch reaches, so the sides are still kept there.)
  * Chrome at times drops its band and runs the page under the notch, short of the screen by its bar alone (783 of 852):
- * then the notch is kept, on the side `angle` (the screen's turn) puts it, since Chrome goes on saying the side the notch
- * was on when the page loaded, however the phone has been turned since.
+ * then the notch is kept. Wherever a notch on one side is kept, it goes on the side `angle` (the screen's turn) puts it:
+ * an iPhone, in Chrome and as an app on the home screen alike, goes on saying the side the notch was on when the page
+ * loaded, however the phone has been turned since. (Insets on both sides are kept as they are.)
  */
 export function keptInsets(found: Insets, W: number, H: number, long: number, angle = 0): Insets {
   if (W <= H) return found;
   const reach = Math.max(found.l, found.r);
-  if (W + reach > long) return { l: found.l, r: found.r, b: 0 };
-  if (reach > 0 && long - W < CHROME_BAR_MAX) {
-    const a = ((angle % 360) + 360) % 360;
-    if (a === 90) return { l: reach, r: 0, b: 0 };
-    if (a === 270) return { l: 0, r: reach, b: 0 };
-    return { l: found.l, r: found.r, b: 0 };
-  }
-  return { l: 0, r: 0, b: 0 };
+  if (reach === 0 || (W + reach <= long && long - W >= CHROME_BAR_MAX)) return { l: 0, r: 0, b: 0 };
+  if (found.l > 0 && found.r > 0) return { l: found.l, r: found.r, b: 0 };
+  const a = ((angle % 360) + 360) % 360;
+  if (a === 90) return { l: reach, r: 0, b: 0 };
+  if (a === 270) return { l: 0, r: reach, b: 0 };
+  return { l: found.l, r: found.r, b: 0 };
 }
 
 /**

@@ -87,6 +87,12 @@ describe('keptInsets', () => {
     expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 361, 852)).toEqual({ l: 59, r: 59, b: 0 });
   });
 
+  it('as an app on the home screen, puts a notch on one side where the turn says, not where the phone said at load', () => {
+    expect(keptInsets(NOTCH_LEFT, 852, 393, 852, 270)).toEqual({ l: 0, r: 59, b: 0 });
+    expect(keptInsets({ l: 0, r: 59, b: 21 }, 852, 393, 852, 90)).toEqual({ l: 59, r: 0, b: 0 });
+    expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 361, 852, 270)).toEqual({ l: 59, r: 59, b: 0 });
+  });
+
   it('keeps the sides in a window a rounding short of the screen', () => {
     expect(keptInsets(NOTCH_LEFT, 851, 393, 852)).toEqual({ l: 59, r: 0, b: 0 });
   });
