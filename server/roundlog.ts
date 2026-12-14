@@ -28,7 +28,8 @@ export interface Settled {
  * `paused` (by the seat it is told of; by nobody, the server stopping) and `resumed`. Of who is at their cards: `up`
  * from them (for good: stood up, left, sent away; or `standing` for now) and `back`; `away`, their window gone (a
  * `release` and `heard` after any of these are the server's, for them), and `here` again.
- * `tried`: what a window said of a card it put back, as it came (`seen`: the middle's tops as it took the card up).
+ * `tried`: what a window said of the card in its hand as it put it back, as it came (`seen`: the middle's tops as it
+ * took the card up); of any other card, nothing.
  * `judged`: the server's verdict on whether the card in that seat's hand was sniped, of a `tried` or of a move refused
  * on arrival at the pile `at`: `took`, the tops as the server had them from before the card was taken up, and
  * `snipe`, by whom and with which card, or none. `lag`: a round trip to that seat's window and back, ms, as the

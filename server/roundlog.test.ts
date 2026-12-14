@@ -6,6 +6,7 @@ import { deal, type Rng } from '../shared/engine';
 import { rig } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { noticed, noticing } from './notice';
+import { LOG_BYTES } from './room';
 import { replay } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { FakeConn, roomWith, signedAs, startRound } from './testkit';
@@ -92,6 +93,47 @@ describe("a round's log", () => {
     expect(replay(log).at(-1)!.state).toEqual(last);
     const again = noticed(log);
     for (const { seat } of log.seats) expect(again.get(seat)).toEqual(live.of(seat, ms));
+  });
+
+  /** Two people at a table, play open, and someone come to watch: every round kept. */
+  const table = () => {
+    const kept: RoundRecord[] = [];
+    const { room, conns } = roomWith(2, { record: (r) => kept.push(r) });
+    startRound(room, conns[0]!);
+    const watcher = new FakeConn();
+    room.join(watcher, 'Watcher', 'tok-000w');
+    /** Both people vote to end it, which ends it. */
+    const end = () => conns.forEach((c, i) => room.handle(c, { t: 'intent', seq: 100 + i, intent: { k: 'end', on: true } }));
+    return { room, conns: conns as [FakeConn, FakeConn], watcher, kept, end };
+  };
+
+  it("has nothing of anyone with no hand, nothing refused for a pause, and nothing said of a card not in hand", () => {
+    const { room, conns: [a, b], watcher, kept, end } = table();
+    const top = room.game!.players[1]!.work[0]!.cards.at(-1)!.id;
+    room.handle(watcher, { t: 'intent', seq: 0, intent: { k: 'hold', cardId: top } });
+    room.handle(b, { t: 'tried', card: top, seen: [] }); // (not in their hand)
+    room.handle(b, { t: 'pause', on: true });
+    room.handle(a, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    end();
+    expect(room.phase).toBe('results');
+    expect(kept[0]!.log!.events.map(([, seat, did, refused]) => [seat, did.k, refused])).toEqual([
+      [1, 'paused', undefined],
+      [0, 'end', undefined],
+      [1, 'end', undefined],
+      [null, 'settled', undefined],
+    ]);
+  });
+
+  it('past LOG_BYTES is dropped: the round is kept without one', () => {
+    const { room, conns: [, b], kept, end } = table();
+    const top = room.game!.players[1]!.work[0]!.cards.at(-1)!.id;
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'hold', cardId: top } });
+    const seen = Array.from({ length: 40 }, () => 'x'.repeat(64)); // (as much as a window may say)
+    for (let i = 0; i * 40 * 64 < LOG_BYTES; i++) room.handle(b, { t: 'tried', card: top, seen });
+    end();
+    expect(room.phase).toBe('results');
+    expect(kept[0]!.hands).toHaveLength(1);
+    expect(kept[0]!.log).toBeUndefined();
   });
 
   it('an intent the log says was taken, and is not when played back, stops it: the log is not of these rules', () => {

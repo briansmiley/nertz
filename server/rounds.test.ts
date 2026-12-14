@@ -9,7 +9,7 @@ import { rig } from '../shared/testkit';
 import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
-import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
+import { LOG_DAYS, openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
 
 /** A hand of a round, said shortly: who (an account, a bot, or with neither a guest), and what they scored. */
@@ -329,6 +329,17 @@ describe('rounds kept', () => {
     expect(kept()).toEqual([{ engine: null, ...log }]);
     rounds.forget('ada');
     expect(kept()).toEqual([{ engine: null, ...log, seats: [{ seat: 0, account: null, bot: null }, log.seats[1]] }]);
+  });
+
+  it('keeps a log LOG_DAYS, and the round for good', () => {
+    const rounds = openRounds(db);
+    const now = Date.parse('2026-12-14T12:00:00Z');
+    const log: RoundRecord['log'] = { size: 1, seats: [{ seat: 0, account: null, bot: null }], dealt: deal([0], () => 0.5), events: [] };
+    rounds.keep({ ...round([hand(0, null, 1)], undefined, 1), log }, now - LOG_DAYS * 24 * 60 * 60_000);
+    rounds.keep({ ...round([hand(0, null, 1)], undefined, 2), log }, now - LOG_DAYS * 24 * 60 * 60_000 + 1);
+    rounds.sweep(now);
+    expect(db.prepare('select r.number from round_log l join round r on r.id = l.round').all()).toEqual([{ number: 2 }]);
+    expect(rounds.sitting('g1')).toHaveLength(2);
   });
 
   it('the tables are made once: a database opened again has what it had', () => {
