@@ -205,7 +205,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   specific pile it extends, up by suit to the King, one card at a time. An Ace starts a pile at the very point of the
   felt where it is let go (see [The table](#the-table)), or, if there is no room right there (it is let go on top of a
   pile, or too near one), at the nearest point no more than two cards' widths away that has room. The whole card must
-  lie on the felt, and clear of every other pile by a small gap (0.14 of a card's width): exactly what you see, and the
+  lie on the felt, however the pile is tilted, and clear of every other pile by a small gap (0.14 of a card's width): exactly what you see, and the
   same on everyone's screen. While you carry the Ace over the felt it is the size of a pile in the middle, with an
   outline that shows where it would land (a gold ring and a tick) or that there is no room near enough (a broken red
   ring, struck through, and a cross), and every pile shows the room it keeps round itself. Let go with no room near
@@ -339,9 +339,10 @@ hands and gives a card `w * u` pixels.
 
 **So the rules for putting a pile down are what you see.** Two piles clash if their cards would overlap or leave
 less than a gap of 0.14 of a card's width (`clash`: two rectangles); a pile is on the table if all four corners of
-its card are on the felt (`onTable`). Nothing else. The engine uses exactly these to accept or refuse an Ace, and
-the client draws exactly these while an Ace is in hand: the outline of the card, the same card grown by the gap
-round every pile, and the edge of the felt. Wherever there is visibly room for a card, a pile may go: every point of
+its card are on the felt, far enough in from its edge (`tiltRoom`, a few px) that the card tilted as far as a pile
+ever is (2.5°) still lies on it (`onTable`). Nothing else. The engine uses exactly these to accept or refuse an Ace,
+and the client draws exactly these while an Ace is in hand: the outline of the card, the same card grown by the gap
+round every pile, and the edge of the felt, drawn that far in. Wherever there is visibly room for a card, a pile may go: every point of
 the felt can be covered by some pile, one pile shuts off four cards' worth of places and no more (9% of them with six
 players, 16% with two), and the next pile can lie 6 px beside it.
 

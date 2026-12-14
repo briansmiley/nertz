@@ -14,7 +14,7 @@
 // (`cardSize`). So what a pile covers is the same rectangle on every screen,
 // and the rules for putting one down are simply what everyone sees:
 //  - two piles CLASH if their cards, with a small gap between, would overlap;
-//  - a pile is ON THE TABLE if its whole card lies on the felt.
+//  - a pile is ON THE TABLE if its whole card lies on the felt, tilted as far as a pile ever is (`tiltRoom`).
 // A pile lies wherever its Ace was put down, as long as it keeps to those rules.
 import { clamp, round3 } from './numbers';
 
@@ -96,12 +96,24 @@ export function clash(a: Pt, b: Pt, n: number, roomy: boolean): boolean {
   return Math.abs(b.x - a.x) < w + gap && Math.abs(b.y - a.y) < h + gap;
 }
 
-/** Does a pile at `p` lie on the table: all four corners of its card on the felt? */
+/** The most a pile is ever tilted, either way, in degrees (`tiltAt`). */
+const TILT = 2.5;
+
+/**
+ * How far in from the edge of the felt the corners of an upright card are kept, so that the card, tilted as far as a
+ * pile ever is, still lies on the felt: as far as that tilt moves its corners, the points of it farthest from its middle.
+ */
+export function tiltRoom(n: number, roomy: boolean): number {
+  const { w, h } = cardSize(n, roomy);
+  return Math.hypot(w, h) * Math.sin((TILT * Math.PI) / 360);
+}
+
+/** Does a pile at `p` lie on the table: all four corners of its card on the felt, `tiltRoom` in from its edge? */
 export function onTable(p: Pt, n: number, roomy: boolean): boolean {
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
   const { w, h } = cardSize(n, roomy);
   // The felt is convex and the same in all four quarters: the corner farthest from the middle decides.
-  return offFelt({ x: Math.abs(p.x) + w / 2, y: Math.abs(p.y) + h / 2 }, n) <= 1e-9;
+  return offFelt({ x: Math.abs(p.x) + w / 2, y: Math.abs(p.y) + h / 2 }, n) <= 1e-9 - tiltRoom(n, roomy);
 }
 
 /** Repeatable noise in [-1, 1) from two integers. */
@@ -113,7 +125,7 @@ function noise(i: number, salt: number): number {
 }
 
 /** The tilt of a pile started at `p`: a degree or two, the same for everyone. */
-export const tiltAt = (p: Pt): number => round3(noise(Math.round(p.x * 1000), Math.round(p.y * 1000)) * 2.5);
+export const tiltAt = (p: Pt): number => round3(noise(Math.round(p.x * 1000), Math.round(p.y * 1000)) * TILT);
 
 /** Candidate places for a new pile, the middle of the table first. */
 const scanOf = (n: number): readonly Pt[] => {
@@ -153,13 +165,14 @@ export function roundedEdge(p: Pt, hw: number, hh: number, r: number): Pt {
 
 /**
  * The nearest place to `p` where a pile lies on the table (`onTable`), or null if `p` is one already. Where a card's
- * middle may be is the felt drawn in by half a card each way, with the felt's corners (`roundedEdge`). (A thousandth
- * in from that edge, so that rounding to thousandths keeps it on.)
+ * middle may be is the felt drawn in by `tiltRoom` and then half a card each way, with the felt's corners, that much
+ * tighter (`roundedEdge`). (A thousandth in from that edge, so that rounding to thousandths keeps it on.)
  */
 export function ontoTable(p: Pt, n: number, roomy: boolean): Pt | null {
   if (onTable(p, n, roomy)) return null;
   const { w, h } = cardSize(n, roomy);
-  const q = roundedEdge(p, feltHw(n) - w / 2 - 0.002, 1 - h / 2 - 0.002, TABLE.corner - 0.002);
+  const m = tiltRoom(n, roomy) + 0.002;
+  const q = roundedEdge(p, feltHw(n) - m - w / 2, 1 - m - h / 2, TABLE.corner - m);
   return { x: round3(q.x), y: round3(q.y) };
 }
 
