@@ -522,8 +522,9 @@ describe('table layout', () => {
             const off = Math.max(...cornersOf(box).map(([x, y]) => outside(x, y)));
             const worst = Math.max(into, off);
             const ok = canDrop(game, 0, 'mine', to);
-            // (Within a tenth of a px of a line the thousandth the place is sent to can tip it either way.)
-            if (Math.abs(worst) < 0.1) continue;
+            // (Near a line the thousandth the place is sent to can tip it either way: rounding moves it up to half a
+            // thousandth each way, a tenth of a px or two on a large felt.)
+            if (Math.abs(worst) < 0.0008 * L.felt.u) continue;
             if (Math.abs(worst) < 1) close++;
             expect([n, W, H, you, to.x, to.y, ok]).toEqual([n, W, H, you, to.x, to.y, worst < 0]);
             ok ? yes++ : no++;
