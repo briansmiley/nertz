@@ -155,6 +155,8 @@ const told = (you: Player) => {
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
 const BOT_CONN: Conn = { send: () => {}, close: () => {} };
+/** Why a window goes home when its player opens the table again elsewhere: in another tab or on another device, which the server cannot tell apart (a token is a tab's; an account is wherever it is signed in). */
+const ELSEWHERE = 'Joined the table in another window.';
 /** What a new bot may be called: one of these not already at the table, drawn at random (`addBot`). Short (a name of at most six letters), to fit beside cards on a phone. */
 export const BOT_NAMES = [
   '🤖 Abe', '🤖 Ada', '🤖 Amy', '🤖 Ari', '🤖 Archie', '🤖 Astrid',
@@ -435,7 +437,7 @@ export class Room {
       // A second socket as them (another tab or device, or a reconnect racing the old socket's close): newest wins.
       const old = player.conn;
       this.conns.delete(old);
-      old.close(player.token === token ? 'This seat was opened in another tab.' : 'This seat was opened somewhere else.');
+      old.close(ELSEWHERE);
       this.letGo(player); // whatever the old socket was dragging is not in this one's hand
     }
     // Whoever this window was before it was signed in as them, only watching, was them all along: there is one of them.
@@ -443,7 +445,7 @@ export class Room {
     if (was) {
       if (was.conn) {
         this.conns.delete(was.conn);
-        was.conn.close('This seat was opened somewhere else.');
+        was.conn.close(ELSEWHERE);
       }
       this.remove(was);
     }
