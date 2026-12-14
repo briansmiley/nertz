@@ -207,6 +207,28 @@ describe('chooseIntent', () => {
     expect(w).toBeLessThan(2000 * 0.74); // 0.75 ** 1.25 = 0.70
   });
 
+  it('a play to the middle is missed more the more centre piles are out; an Ace, and a move among its own piles, no more', () => {
+    // The H3 (where its H4 goes) alone in the middle, or with six more piles that take nothing it has.
+    const few: Centre[] = [{ owner: 1, suit: 'H', upTo: 3 }];
+    const many: Centre[] = [...few, { owner: 1, suit: 'S', upTo: 5 }, { owner: 1, suit: 'D', upTo: 5 }, { owner: 1, suit: 'C', upTo: 5 }, { owner: 0, suit: 'S', upTo: 3 }, { owner: 0, suit: 'D', upTo: 5 }, { owner: 0, suit: 'C', upTo: 5 }];
+    const k = (state: GameState, dice: number) => look(state, freshMemory(), BOTS.slow.observance, () => dice)?.intent.k;
+    // From the waste: 0.6 ** (1.25 * 1.04) = 0.51 with one pile out, 0.6 ** (1.25 * 1.28) = 0.44 with seven.
+    const waste = (centre: Centre[]) => table({ nertz: ['S9'], work: DEAD, waste: ['H4'] }, centre);
+    expect(k(waste(few), 0.48)).toBe('move');
+    expect(k(waste(many), 0.48)).toBe('draw');
+    // Its nertz card: 0.6 ** (0.5 * 1.04) = 0.77, 0.6 ** (0.5 * 1.28) = 0.72.
+    const nertz = (centre: Centre[]) => table({ nertz: ['H4'], work: DEAD }, centre);
+    expect(k(nertz(few), 0.74)).toBe('move');
+    expect(k(nertz(many), 0.74)).toBe('draw');
+    // Onto its own work pile: 0.6 ** 0.5 = 0.77 however many piles are out.
+    const home = (centre: Centre[]) => table({ nertz: ['S5'], work: [['H6'], ['C13'], ['H13'], ['D13']] }, centre);
+    expect(look(home(few), freshMemory(), BOTS.slow.observance, () => 0.76)?.intent).toEqual(move('S5', { k: 'work', i: 0 }));
+    expect(look(home(many), freshMemory(), BOTS.slow.observance, () => 0.76)?.intent).toEqual(move('S5', { k: 'work', i: 0 }));
+    // An Ace is never missed, however busy the middle.
+    const ace = look(table({ nertz: ['S9'], work: DEAD, waste: ['H1'] }, many), freshMemory(), 0)?.intent;
+    expect(ace).toMatchObject({ k: 'move', cardId: id(0, 'H1'), to: { k: 'felt' } });
+  });
+
   it('a move it overlooks stays overlooked: until it comes to see it, the pile it goes on changes, or it is stuck', () => {
     const lookAt = (state: GameState, memory: BotMemory, observance: number, release: number, rng: Rng = always) =>
       chooseIntent(viewFor(state, 0), 0, memory, rng, observance, release);
