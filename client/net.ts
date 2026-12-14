@@ -446,7 +446,7 @@ const RENEWED_KEY = 'nertz.renewed';
 let serving: string | null = null;
 /** How many things (a feedback report being written or sent) are keeping the page from being loaded again. */
 let holds = 0;
-/** Keeps the page from being loaded for a new build until the returned release is called; which then loads it, if it was put off. */
+/** Keeps the page from being loaded for a new build until the returned release is called; which then loads it, if by then it is not the server's build. */
 export function holdReload(): () => void {
   holds++;
   let held = true;
