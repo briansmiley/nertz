@@ -31,8 +31,6 @@ export const USAGE_DAYS = 14;
 /** The most sittings `usage` lists, the latest: its days count every one. */
 export const USAGE_LISTED = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** How long a round's log is kept, days (`sweep`): the round itself is kept for good. */
-export const LOG_DAYS = 30;
 
 /** A date (`2026-11-22`) as UTC has it at `t`. */
 const date = (t: number): string => new Date(t).toISOString().slice(0, 10);
@@ -88,8 +86,6 @@ export interface Rounds {
   sitting(game: string, among?: Among): RoundResult[];
   /** Leaves `account`'s hands as they were played, but nobody's and with no name: the rounds stay whole for everyone else who played them. The logs of those rounds stay too, with their hand nobody's. */
   forget(account: string): void;
-  /** Deletes the logs of the rounds kept LOG_DAYS before `now` or earlier: the rounds stay. */
-  sweep(now?: number): void;
 }
 
 /**
@@ -191,7 +187,6 @@ export function openRounds(db: Db): Rounds {
   const logsOf = db.prepare('select round, header from round_log where round in (select round from hand where account = ?)');
   const relog = db.prepare('update round_log set header = ? where round = ?');
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
-  const unlog = db.prepare('delete from round_log where round in (select id from round where created_at <= ?)');
   const sat = db.prepare('select 1 from round r join hand h on h.round = r.id where r.game = ? and h.account = ? limit 1');
   const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
   const hands = db.prepare('select seat, player, name, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
@@ -283,6 +278,5 @@ export function openRounds(db: Db): Rounds {
       }
       forget.run(account);
     },
-    sweep: (now = Date.now()) => void unlog.run(now - LOG_DAYS * DAY_MS),
   };
 }

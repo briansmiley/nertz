@@ -69,7 +69,7 @@ export interface NertzServer {
   /** Whether anyone can sign in: accounts were asked for, and opened. */
   accounts: boolean;
   rooms: Map<string, Room>;
-  /** Deletes rooms that have had no connections for their TTL (shorter for a table that never dealt), and rounds' logs past LOG_DAYS (server/rounds.ts). Runs on a timer; exposed for tests. */
+  /** Deletes rooms that have had no connections for their TTL (shorter for a table that never dealt). Runs on a timer; exposed for tests. */
   sweep(now?: number): void;
   /** Keeps every table with a round on that has changed since it was last kept, as it is now. Runs on a timer; exposed for tests. */
   keep(): void;
@@ -142,7 +142,6 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       if (now - since < (room.phase === 'lobby' ? LOBBY_TTL_MS : ROOM_TTL_MS)) continue;
       forget(room);
     }
-    rounds?.sweep(now);
   };
 
   // ---------------------------------------------------------------- http
