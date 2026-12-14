@@ -10,6 +10,8 @@ import { Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
 import { Pad } from './Pad';
+import { Crown } from './icons';
+import { scoredMost } from '../shared/engine';
 import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
 
 /** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
@@ -179,6 +181,8 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
   const { sheetSort: sort } = usePrefs();
   // The sheet goes by the round's own lines (name and total included), so it stays right when someone has left since.
   const rows = sheetOrder(round?.scores ?? [], sort);
+  /** The round's best, each tied one too: a crown on their score for it, as in the finale. */
+  const best = scoredMost(rows);
   /** A column's heading, which sorts the sheet by it. (Where it is drawn, or cut short, `tip` is the word for it.) */
   const heading = (by: Column, label: ReactNode, span?: { rowSpan: number }, tip?: string) => {
     // The names go up (A first); every other column's best is its largest figure (or, of cards left, its smallest), so down.
@@ -282,7 +286,12 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
                     signed(-2 * s.nertzLeft)
                   )}
                 </td>
-                <td className="round">{signed(s.delta)}</td>
+                <td className="round">
+                  <span>
+                    {signed(s.delta)}
+                    {best.includes(s) && <Crown />}
+                  </span>
+                </td>
                 {total(s.total, s.rounds, s.calls)}
               </tr>
               );

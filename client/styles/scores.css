@@ -287,6 +287,22 @@
   font-weight: 700;
 }
 
+/* The round's best: the crown (finale.css) on its figure, as in the finale, but cocked at its shoulder: a line has no
+   room above the figure, under the paper's rule. It hangs off the number into the space before the totals' rule, so
+   the sheet's lines and columns don't move for it. */
+.scores td.round span {
+  position: relative;
+}
+
+.scores td.round .crown {
+  position: absolute;
+  left: calc(100% + 1px);
+  top: 7px;
+  width: 16px;
+  height: 12px;
+  rotate: 14deg;
+}
+
 .scores td.total {
   position: relative; /* (the count of rounds stands after the average, outside the column: the totals stay in line) */
   color: var(--ink-soft);
@@ -348,6 +364,14 @@
   .scores td.round {
     font-size: 1.25rem;
     padding-right: 0.5rem;
+  }
+
+  /* (No room beside the figure here: the crown, smaller, sits on its top corner.) */
+  .scores td.round .crown {
+    left: calc(100% - 6px);
+    top: 1px;
+    width: 12px;
+    height: 9px;
   }
 
   .scores thead tr + tr th,

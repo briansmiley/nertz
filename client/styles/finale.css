@@ -165,8 +165,8 @@
   text-shadow: 0 0 10px rgba(244, 180, 40, 0.7), 0 0 24px rgba(244, 180, 40, 0.45);
 }
 
-/* ...and wears a crown, set a little askew on its top edge: drawn like the icons, an off-white shape in a slate outline
-   with marigold on its points. It hangs off the number, so the label's layout doesn't move for it. */
+/* ...and wears a crown (icons.tsx), set a little askew on its top edge. It hangs off the number, so the label's layout
+   doesn't move for it. */
 .heap .crown {
   position: absolute;
   left: 50%;
@@ -175,18 +175,23 @@
   height: 12px;
   translate: -50% 0;
   rotate: -8deg;
+  animation: crown-on 0.35s both;
+}
+
+/* The crown, here and on the score sheet: drawn like the icons, an off-white shape in a slate outline with marigold on
+   its points. */
+.crown {
   overflow: visible;
   stroke: #4a525b;
   stroke-width: 1.6;
   stroke-linejoin: round;
-  animation: crown-on 0.35s both;
 }
 
-.heap .crown path {
+.crown path {
   fill: #fbf8f0;
 }
 
-.heap .crown circle {
+.crown circle {
   fill: var(--marigold);
 }
 
