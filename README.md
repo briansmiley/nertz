@@ -77,7 +77,7 @@ Controls:
 | Take the card on your waste while a group is being dealt onto it | call the draw off: the group goes back on the stock, and the card is in your hand |
 | **I'm stuck** | vote to reshuffle (see rules) |
 | **NERTZ!** (appears in your nertz pile's place once it is empty) | end the round |
-| The menu (☰) bottom left | **Mute**; during a round what can be done to the table: **Pause** (or P; then **Resume game**: anyone in the round, or whoever deals), **End round** (the vote, with its tally), **Stand up** (from Start, for now; before it, to watch: see table management), **Restart round** (whoever deals: the round is dealt over from the start, nothing of it scored) and **Leave table**, the last two asking again before they do it; **Settings** (volume, and under it your cards, other players' cards and voice chat each on their own; reduce motion); and **Feedback** (a bug or an idea: a few words and, if you like, up to four screenshots, picked with the picture beside Send (then under it, after those there are) or dropped or pasted onto the slip; Tab from the words goes to Send) |
+| The menu (☰) bottom left | **Mute**; during a round what can be done to the table: **Pause** (or P; then **Resume game**: anyone in the round, or whoever deals), **End round** (the vote, with its tally), **Stand up** (from Start, for now; before it, to watch: see table management), **Restart round** (whoever deals: the round is dealt over from the start, nothing of it scored) and **Leave table**, the last two asking again before they do it; **Settings** (volume, and under it your cards, other players' cards and voice chat each on their own); and **Feedback** (a bug or an idea: a few words and, if you like, up to four screenshots, picked with the picture beside Send (then under it, after those there are) or dropped or pasted onto the slip; Tab from the words goes to Send) |
 | Press M (or the key you set under Hotkeys in the settings) | mute or unmute. While the sound is off a small amber speaker sits at the end of the chat bar, top left: press it to turn the sound back on |
 
 There is no auto-play and no "throw it at the middle": a card lands only where it is released, and only if it fits there.
@@ -526,7 +526,7 @@ else's quieter by default (Others at 40%, and under a lower ceiling than yours).
   refused sounds as the card going home; and nothing is compared across a reconnect or reload, so nothing is replayed.
 
 **Your settings** (from the menu, bottom left on every screen, and the gear on the score sheet, which opens the same
-slip): sound on or off, the levels, reduce motion, tap to play, middle card faces. Whoever hosts has the table's own settings at the bottom of theirs:
+slip): sound on or off, the levels, tap to play, middle card faces. Whoever hosts has the table's own settings at the bottom of theirs:
 text and voice chat, and between rounds the table rules. Nobody else sees them there.
 They stand under **Sound**, a heading that opens and closes them (closed each time the menu opens), as **Output** (what you hear) and **Input** (your microphone; offline there is none, and no Output heading either). In one row **Volume**, for everything, then
 **Yours** (your cards and the table's own sounds: the count, the call of Nertz, a bot's spoken "Nertz", the reshuffle), **Others** (other players' cards) and **Voice** (voice chat) each show their level; the one slider under them is
@@ -535,7 +535,7 @@ Then **Bots say "Nertz"** (the bots' spoken call), and your microphone, as voice
 quieter is not sent; off at first). Each opens its slider the same way, and while you are in voice the gate's has how loud
 you are now under it, green where it would be sent. Mic at 0 is muting yourself in voice: while you are muted it shows 0
 and "Muted", the level you had is kept, and unmuting (or drawing the slider up) brings it back. The same row is at the foot of the voice slip (Chat.tsx).
-Reduce motion follows the system setting until you touch it, then overrules it either way.
+Reduced motion follows the system setting; there is no switch for it here.
 **Tap to play** (`Prefs.tapToMove`, off by default) lets a tap or a click take a card up and the next put it down, on
 every screen alike; off, every card is dragged. Dragging always works. Anyone can tick it, host or not, in a room or
 offline: the table is not told, and the server cannot tell such a move from a drag (the same `hold` and `move`).
@@ -798,7 +798,7 @@ client/   Vite + React
   Home.tsx      the home page
   Lobby.tsx     the table's sheet before a round
   Sheet.tsx     the score sheet
-  prefs.ts      your settings, reduced motion (`calm`) among them
+  prefs.ts      your settings, and reduced motion (`calm`, the system's)
   styles/       the stylesheet, one file per screen or part
 ```
 
