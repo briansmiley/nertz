@@ -1081,8 +1081,7 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
           >
             <span className="who">
               <i className="chip" style={{ background: backColour(p.seat) }} />
-              <span>{won ? `★ ${name(p.seat)}` : name(p.seat)}</span>
-              {won && !plan.label.short && <em>wins the round</em>}
+              <span>{name(p.seat)}</span>
             </span>
             <span className="line got">
               <b>{signed(landed[i] ?? 0)}</b> played
@@ -1090,7 +1089,18 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
             <span className={`line fine${left ? '' : ' none'}`}>
               <b>{signed(-2 * left)}</b> {plan.label.short ? (left ? `${left} left` : 'none left') : left ? `${left} nertz left` : 'no nertz left'}
             </span>
-            <b className="net">{signed(delta(p.seat))}</b>
+            <b className="net">
+              {signed(delta(p.seat))}
+              {won && (
+                // The round's best wears a crown, set on its score.
+                <svg className="crown" viewBox="0 0 24 18" aria-hidden="true">
+                  <path d="M4 15.5 2.6 6.2l5.2 4L12 3.6l4.2 6.6 5.2-4L20 15.5Z" />
+                  <circle cx="2.6" cy="5.4" r="1.9" />
+                  <circle cx="12" cy="3" r="1.9" />
+                  <circle cx="21.4" cy="5.4" r="1.9" />
+                </svg>
+              )}
+            </b>
           </div>
         );
       })}
