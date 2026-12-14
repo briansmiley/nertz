@@ -8,7 +8,7 @@ import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
 import { thisDevice, thisNetwork } from './device';
 import { rememberedName } from './name';
-import { lineNow, pingNow, useReach } from './net';
+import { holdReload, lineNow, pingNow, useReach } from './net';
 import { post, type Posted } from './outbox';
 import { sampleFps } from './perf';
 import { calm, getPrefs, touchOnly } from './prefs';
@@ -119,6 +119,9 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     void foldAway(form.current).catch(() => {}).then(() => here && close()); // (folded or not, it goes)
     return () => void (here = false);
   }, [done]);
+  // A page loaded anew for a new build would lose the words and pictures, or a report on its way before it is kept.
+  const unsent = !done && (!!text.trim() || images.length > 0 || state.k === 'sending');
+  useEffect(() => (unsent ? holdReload() : undefined), [unsent]);
   /** The words have the focus. */
   const [focused, setFocused] = useState(false);
   /** Writing with a phone's keyboard up: the slip is laid over what of the screen the keyboard leaves. */

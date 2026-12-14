@@ -1349,6 +1349,31 @@ describe("a page that is not the server's build", () => {
     expect(page.reload).toHaveBeenCalledTimes(2);
   });
 
+  it('is not loaded while a feedback report is being written or sent: at home or at a table, it is loaded once that is let go', async () => {
+    vi.useFakeTimers();
+    const net = await home(OLD);
+    const release = net.holdReload();
+    front();
+    await asked.at(-1)!.answer({ build: NEW });
+    expect(page.reload).not.toHaveBeenCalled();
+    release();
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    release(); // (twice is once)
+    expect(page.reload).toHaveBeenCalledTimes(1);
+
+    storage.clear();
+    const seated = await table(OLD);
+    const again = seated.holdReload();
+    last().closed(CLOSE_UPDATE);
+    await vi.advanceTimersByTimeAsync(300);
+    welcome(last(), NEW);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    again();
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
   it('is loaded at home when its table is gone with the server it was at', async () => {
     vi.useFakeTimers();
     await table(OLD);
