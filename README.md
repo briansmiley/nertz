@@ -343,7 +343,7 @@ its card are on the felt, far enough in from its edge (`tiltRoom`, a few px) tha
 ever is (2.5°) still lies on it (`onTable`). Nothing else. The engine uses exactly these to accept or refuse an Ace,
 and the client draws exactly these while an Ace is in hand: the outline of the card, the same card grown by the gap
 round every pile, and the edge of the felt, drawn that far in. Wherever there is visibly room for a card, a pile may go: every point of
-the felt can be covered by some pile, one pile shuts off four cards' worth of places and no more (9% of them with six
+the felt but that few px round its edge can be covered by some pile, one pile shuts off four cards' worth of places and no more (9% of them with six
 players, 16% with two), and the next pile can lie 6 px beside it.
 
 **The size of a card** is chosen so that all four piles per player (every Ace in the round) together cover 30% of
