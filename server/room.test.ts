@@ -1142,6 +1142,38 @@ describe('Room', () => {
     expect(room.carried(d)!.rounds.at(-1)!.scores.map((s) => s.handle)).toEqual([undefined, undefined, undefined, undefined]); // nor taken offline by one
   });
 
+  it('a line of the sheet loses its handle once the account goes private or is deleted, whether or not its player is still here, and a newcomer is not told it', () => {
+    const room = new Room('TEST', { rng: seeded(1), schedule: () => {}, deal: rigged([0]) });
+    const [a, b, c] = [new FakeConn(), new FakeConn(), new FakeConn()];
+    const as = (handle: string, hidden = false) => ({ id: `account-${handle}`, handle, picture: null, private: hidden });
+    room.join(a, 'Ann', 'tok-aaaa', true, as('ann'));
+    room.join(b, 'Bo', 'tok-bbbb', true, as('bo'));
+    room.join(c, 'Cy', 'tok-cccc', false, as('cy'));
+    startRound(room, a);
+    sendIntent(room, b, 0, { k: 'draw' });
+    sendIntent(room, a, 0, { k: 'nertz' });
+    room.handle(b, { t: 'leave' });
+    room.flush();
+    const handles = (conn: FakeConn) => conn.last.room.rounds.at(-1)!.scores.map((s) => s.handle);
+    expect(handles(c)).toEqual(['ann', 'bo']);
+    room.reaccount(as('bo', true)); // Bo, long gone from the table, makes their page private
+    room.flush();
+    expect(handles(c)).toEqual(['ann', undefined]);
+    const d = new FakeConn();
+    room.join(d, 'Di', 'tok-dddd', false, as('di'));
+    room.flush();
+    expect(handles(d)).toEqual(['ann', undefined]);
+    room.forgetAccount('account-ann'); // Ann deletes their account
+    room.flush();
+    expect(handles(c)).toEqual([undefined, undefined]);
+    const e = new FakeConn();
+    room.join(e, 'Ed', 'tok-eeee', false, as('ed'));
+    room.flush();
+    expect(handles(e)).toEqual([undefined, undefined]);
+    expect(room.kept().rounds.at(-1)!.scores.map((s) => [s.handle, s.account])).toEqual([[undefined, undefined], [undefined, undefined]]);
+    expect(JSON.stringify(e.last.room.rounds)).not.toContain('account-'); // (and the account of a line that has one is never told)
+  });
+
   it('whoever deals may stand someone up in the middle of a round: their cards lie there, the votes go on without them, and they watch once it is over', () => {
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];

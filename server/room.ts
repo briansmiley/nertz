@@ -150,7 +150,7 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 const told = (you: Player) => {
   const tell = (handle: string, id: number): boolean => !!you.account && id !== you.id && handle !== you.account.handle;
   return (r: RoundResult): RoundResult =>
-    r.scores.some((l) => l.handle && !tell(l.handle, l.id)) ? { ...r, scores: r.scores.map(({ handle, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
+    r.scores.some((l) => l.handle || l.account) ? { ...r, scores: r.scores.map(({ handle, account, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
 };
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
@@ -1096,7 +1096,7 @@ export class Room {
       p.score += s.delta;
       p.rounds = (p.rounds ?? 0) + 1;
       p.calls = (p.calls ?? 0) + called;
-      return { ...s, id: p.id, name: p.name, ...(p.account && !p.account.private ? { handle: p.account.handle } : {}), total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
+      return { ...s, id: p.id, name: p.name, ...(p.account && !p.account.private ? { handle: p.account.handle, account: p.account.id } : {}), total: p.score, rounds: p.rounds, calls: p.calls, look: p.look };
     });
     const inScore = new Set(scored.map(({ s }) => s.seat));
     const sniped = this.snipes.filter((s) => inScore.has(s.by) && inScore.has(s.of)); // (a snipe is between two hands scored)
@@ -1338,14 +1338,22 @@ export class Room {
   forgetAccount(account: string): void {
     const theirs = this.players.filter((p) => p.account?.id === account);
     for (const p of theirs) p.account = null;
-    if (theirs.length) this.changed();
+    if (this.scrub(account) || theirs.length) this.changed();
   }
 
   /** `account` has changed (server/profile.ts): whoever here is signed in as it is it as it now is. */
   reaccount(account: SignedAs): void {
     const theirs = this.players.filter((p) => p.account?.id === account.id);
     for (const p of theirs) p.account = kept(account);
-    if (theirs.length) this.changed();
+    if ((account.private && this.scrub(account.id)) || theirs.length) this.changed();
+  }
+
+  /** The score sheet's lines of `account` (their players may have left) lose the page they were scored with: it is no longer told, even to those who join later. True if there were any. */
+  private scrub(account: string): boolean {
+    const has = (r: RoundResult): boolean => r.scores.some((l) => l.account === account);
+    if (!this.rounds.some(has)) return false;
+    this.rounds = this.rounds.map((r) => (has(r) ? { ...r, scores: r.scores.map(({ handle, account: a, ...l }) => (a === account ? l : { ...l, handle, account: a })) } : r));
+    return true;
   }
 
   /** Someone other than `but` seated as `account` (and never anyone, for nobody's). */
