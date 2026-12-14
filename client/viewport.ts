@@ -66,6 +66,35 @@ export function useAboveKeyboard(on: boolean): Rect | null {
   return on ? area : null;
 }
 
+/** Short of the screen by less than this, Chrome's band is not over the notch (its bar is 68 wide, bar and band 127). */
+const CHROME_BAR_MAX = 100;
+
+/**
+ * Of the insets the screen gives (`found`), those the page keeps, for a window `W` by `H` on a screen whose long side is
+ * `long`. On its side the home bar's strip is not kept: the line is thin and a tap there still lands, and keeping it
+ * left a gap under the menu's button and your cards on top of the table's own margin. Nor, on its side, are the sides
+ * kept where the window and the notch's reach together fit in the screen: the browser has something of its own beside
+ * the page (Chrome on an iPhone draws a band of its own over the notch, and its bar down the other side), so the notch is
+ * not under the page, though the browser still says how far it reaches; keeping it too left a second gap as wide inside
+ * the page. Safari and an installed app run the page the full width of the screen, under the notch, and keep the sides.
+ * (Safari keeping a private window from being told apart says the screen is one of a few sizes, larger than it is: 896
+ * for an 852 or an 874 one. That is more by less than the notch reaches, so the sides are still kept there.)
+ * Chrome at times drops its band and runs the page under the notch, short of the screen by its bar alone (783 of 852):
+ * then the notch is kept. Wherever a notch on one side is kept, it goes on the side `angle` (the screen's turn) puts it:
+ * an iPhone, in Chrome and as an app on the home screen alike, goes on saying the side the notch was on when the page
+ * loaded, however the phone has been turned since. (Insets on both sides are kept as they are.)
+ */
+export function keptInsets(found: Insets, W: number, H: number, long: number, angle = 0): Insets {
+  if (W <= H) return found;
+  const reach = Math.max(found.l, found.r);
+  if (reach === 0 || (W + reach <= long && long - W >= CHROME_BAR_MAX)) return { l: 0, r: 0, b: 0 };
+  if (found.l > 0 && found.r > 0) return { l: found.l, r: found.r, b: 0 };
+  const a = ((angle % 360) + 360) % 360;
+  if (a === 90) return { l: reach, r: 0, b: 0 };
+  if (a === 270) return { l: 0, r: reach, b: 0 };
+  return { l: found.l, r: found.r, b: 0 };
+}
+
 /**
  * Whether a phone has left the page scrolled under the window. The page never scrolls (base.css: what scrolls is the
  * body), but an iPhone scrolls it all the same, to keep a field clear of its keyboard or as it is turned, and does not
@@ -84,9 +113,8 @@ export function moved(scrollX: number, scrollY: number, seen: Seen | null, typin
 let probe: HTMLElement | null = null;
 /**
  * What the screen keeps for itself at its edges, in px (`viewport-fit=cover`: the page runs under a phone's notch and
- * its bottom bar, and says here how far they reach). Read off an unseen element whose padding is those insets.
- * On its side the home bar's strip is not kept: the line is thin and a tap there still lands, and keeping it left a
- * gap under the menu's button and your cards on top of the table's own margin.
+ * its bottom bar, and says here how far they reach), less what the page does not reach (`keptInsets`). Read off an unseen
+ * element whose padding is those insets.
  */
 function insets(): Insets {
   if (!probe) {
@@ -96,8 +124,9 @@ function insets(): Insets {
   }
   const c = getComputedStyle(probe);
   const px = (v: string) => Math.round(parseFloat(v) || 0);
-  const sideways = width() > height();
-  return { l: px(c.paddingLeft), r: px(c.paddingRight), b: sideways ? 0 : px(c.paddingBottom) };
+  const found = { l: px(c.paddingLeft), r: px(c.paddingRight), b: px(c.paddingBottom) };
+  const angle = screen.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0;
+  return keptInsets(found, width(), height(), Math.max(screen.width, screen.height), angle);
 }
 
 /** The window as it is now: a keyboard coming up leaves it as it was, so nothing laid out in it moves for one. */
