@@ -150,7 +150,7 @@ const named = (p: Player): Named => ({ who: p.id, name: p.name });
 const told = (you: Player) => {
   const tell = (handle: string, id: number): boolean => !!you.account && id !== you.id && handle !== you.account.handle;
   return (r: RoundResult): RoundResult =>
-    r.scores.some((l) => l.handle || l.account) ? { ...r, scores: r.scores.map(({ handle, account, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
+    r.scores.some((l) => l.handle) ? { ...r, scores: r.scores.map(({ handle, account, ...l }) => (handle && tell(handle, l.id) ? { ...l, handle } : l)) } : r;
 };
 
 /** What a bot has for a connection: it counts as connected and is told nothing (it looks for itself, on its timer). */
@@ -1350,10 +1350,13 @@ export class Room {
 
   /** The score sheet's lines of `account` (their players may have left) lose the page they were scored with: it is no longer told, even to those who join later. True if there were any. */
   private scrub(account: string): boolean {
-    const has = (r: RoundResult): boolean => r.scores.some((l) => l.account === account);
-    if (!this.rounds.some(has)) return false;
-    this.rounds = this.rounds.map((r) => (has(r) ? { ...r, scores: r.scores.map(({ handle, account: a, ...l }) => (a === account ? l : { ...l, handle, account: a })) } : r));
-    return true;
+    let any = false;
+    this.rounds = this.rounds.map((r) => {
+      if (!r.scores.some((l) => l.account === account)) return r;
+      any = true;
+      return { ...r, scores: r.scores.map((l) => (l.account === account ? (({ handle, account: _, ...rest }) => rest)(l) : l)) };
+    });
+    return any;
   }
 
   /** Someone other than `but` seated as `account` (and never anyone, for nobody's). */

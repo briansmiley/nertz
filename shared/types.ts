@@ -201,7 +201,7 @@ export interface RoundLine extends RoundScore {
    * account (server/room.ts). None for a guest or a bot, nor on a round kept before there were any, so `KEPT` stands.
    */
   handle?: string;
-  /** Whose account `handle` is (`Account.id`), to take it back when they go private or delete it. Kept with the table, never told (server/room.ts). */
+  /** Whose account `handle` is (`Account.id`), to take it back when they go private or delete it. Kept with the table, never told (server/room.ts). None where `handle` is none, nor on a round kept before there were any, so `KEPT` stands. */
   account?: string;
   /** Running total including this round. */
   total: number;
