@@ -333,12 +333,15 @@ export const Face = memo(function Face(props: FaceProps) {
   return (
     <>
       {face}
-      <i className="rim" style={{ '--rim': suitInk(inksOf(props.deck, props.night), props.suit, false) } as CSSProperties} />
+      <i className="rim" style={{ '--rim': rimInk(props.deck, props.night, props.suit) } as CSSProperties} />
     </>
   );
 });
 
 type FaceProps = { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean; four: boolean };
+
+/** A card's rim in four colours: its deck's red or black, light or dark, the colour the card counts as. */
+export const rimInk = (deck: Deck, night: boolean, suit: Suit): string => suitInk(inksOf(deck, night), suit, false);
 
 /** A deck's inks, light or dark. */
 function inksOf(deck: Deck, night: boolean): SuitInks {

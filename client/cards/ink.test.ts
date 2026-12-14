@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BACKS, nameColour } from './Face';
+import { DECKS, type Deck } from '../../shared/protocol';
+import { BACKS, nameColour, rimInk } from './Face';
 import { atLeastLight, lightness, suitInk } from './ink';
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -40,5 +41,16 @@ describe('suitInk', () => {
   it('prints red and black suits in two colours, and each suit its own in four', () => {
     expect((['S', 'H', 'D', 'C'] as const).map((s) => suitInk(ink, s, false))).toEqual(['k', 'r', 'r', 'k']);
     expect((['S', 'H', 'D', 'C'] as const).map((s) => suitInk(ink, s, true))).toEqual(['k', 'r', 'o', 'b']);
+  });
+});
+
+describe('rimInk', () => {
+  it("rims a deck's diamonds as its hearts and its clubs as its spades, light or dark, whatever their own four colours", () => {
+    for (const deck of Object.keys(DECKS) as Deck[])
+      for (const night of [false, true]) {
+        expect(rimInk(deck, night, 'D')).toBe(rimInk(deck, night, 'H'));
+        expect(rimInk(deck, night, 'C')).toBe(rimInk(deck, night, 'S'));
+        expect(rimInk(deck, night, 'D')).not.toBe(rimInk(deck, night, 'C'));
+      }
   });
 });

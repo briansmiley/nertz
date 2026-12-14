@@ -61,20 +61,30 @@
 
 /* In four colours, a rim just inside the card's edge in its deck's red or black (Face.tsx), whatever its suit's own
    ink: with diamonds gold and clubs blue, it still says which colour the card counts as for building down a work pile.
-   Over the face (a picture deck's recolouring filter never reaches it), inside the card's dark hairline, taking no pointer. */
+   Over the face (a picture deck's recolouring filter never reaches it), inside the card's dark hairline, taking no pointer.
+   3 across of the card's 90, however large the card is laid out (all 52 on the page of your cards are laid out smaller). */
+.front:has(> .rim) {
+  container-type: inline-size;
+}
+
 .front > .rim {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 3px var(--rim);
+  box-shadow: inset 0 0 0 calc(100cqw * 3 / 90) var(--rim);
   pointer-events: none;
 }
 
-/* A picture rimmed, light or dark: drawn a little smaller, so that the rim lies over the picture's own outline and
-   clear of its corner index, which is printed close to the edge. */
+/* A rimmed face that prints close to its edge, drawn a little smaller to clear the rim: a picture, so that the rim lies
+   over the picture's own outline (no hairline of it inside the rim, light or dark) and clear of its corner index; Pixel,
+   whose corner figures start a square or less from the edge, more. */
 .front:has(> .rim) > svg.art,
 .front:has(> .rim) > svg.art.night {
-  transform: scale(0.95);
+  transform: scale(0.96);
+}
+
+.front:has(> .rim) > svg.pixel {
+  transform: scale(0.93);
 }
 
 /* A deck of picture files: the drawing is the whole card, and takes no pointer (the card under it is what is dragged). */
