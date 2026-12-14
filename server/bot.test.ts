@@ -207,28 +207,6 @@ describe('chooseIntent', () => {
     expect(w).toBeLessThan(2000 * 0.74); // 0.75 ** 1.25 = 0.70
   });
 
-  it('a play to the middle is missed more the more centre piles are out; an Ace, and a move among its own piles, no more', () => {
-    // The H3 (where its H4 goes) alone in the middle, or with six more piles that take nothing it has.
-    const few: Centre[] = [{ owner: 1, suit: 'H', upTo: 3 }];
-    const many: Centre[] = [...few, { owner: 1, suit: 'S', upTo: 5 }, { owner: 1, suit: 'D', upTo: 5 }, { owner: 1, suit: 'C', upTo: 5 }, { owner: 0, suit: 'S', upTo: 3 }, { owner: 0, suit: 'D', upTo: 5 }, { owner: 0, suit: 'C', upTo: 5 }];
-    const k = (state: GameState, dice: number) => look(state, freshMemory(), BOTS.slow.observance, () => dice)?.intent.k;
-    // From the waste: 0.6 ** (1.25 * 1.04) = 0.51 with one pile out, 0.6 ** (1.25 * 1.28) = 0.44 with seven.
-    const waste = (centre: Centre[]) => table({ nertz: ['S9'], work: DEAD, waste: ['H4'] }, centre);
-    expect(k(waste(few), 0.48)).toBe('move');
-    expect(k(waste(many), 0.48)).toBe('draw');
-    // Its nertz card: 0.6 ** (0.5 * 1.04) = 0.77, 0.6 ** (0.5 * 1.28) = 0.72.
-    const nertz = (centre: Centre[]) => table({ nertz: ['H4'], work: DEAD }, centre);
-    expect(k(nertz(few), 0.74)).toBe('move');
-    expect(k(nertz(many), 0.74)).toBe('draw');
-    // Onto its own work pile: 0.6 ** 0.5 = 0.77 however many piles are out.
-    const home = (centre: Centre[]) => table({ nertz: ['S5'], work: [['H6'], ['C13'], ['H13'], ['D13']] }, centre);
-    expect(look(home(few), freshMemory(), BOTS.slow.observance, () => 0.76)?.intent).toEqual(move('S5', { k: 'work', i: 0 }));
-    expect(look(home(many), freshMemory(), BOTS.slow.observance, () => 0.76)?.intent).toEqual(move('S5', { k: 'work', i: 0 }));
-    // An Ace is never missed, however busy the middle.
-    const ace = look(table({ nertz: ['S9'], work: DEAD, waste: ['H1'] }, many), freshMemory(), 0)?.intent;
-    expect(ace).toMatchObject({ k: 'move', cardId: id(0, 'H1'), to: { k: 'felt' } });
-  });
-
   it('a move it overlooks stays overlooked: until it comes to see it, the pile it goes on changes, or it is stuck', () => {
     const lookAt = (state: GameState, memory: BotMemory, observance: number, release: number, rng: Rng = always) =>
       chooseIntent(viewFor(state, 0), 0, memory, rng, observance, release);
@@ -483,6 +461,7 @@ describe('Room with bots', () => {
         expect(checkInvariants(room.game!)).toBeNull();
         if (Date.now() - t0 > 30 * 60_000) return room.close(); // jammed
       }
+      if (room.lastRound!.end.by === 'jam') return room.close(); // jammed, and the room saw it
       reached('played out');
       expect(vi.getTimerCount()).toBe(0); // round over: no bot timer left, and no grace timer (nobody held a card)
       const round = room.lastRound!;
@@ -743,6 +722,21 @@ describe('a bot at a crowded table', () => {
     expect(botAt('fast', 10).delayMs / BOTS.fast.delayMs).toBeCloseTo(1.4);
     expect(botAt('fast', 10).observance / BOTS.fast.observance).toBeGreaterThan(botAt('slow', 10).observance / BOTS.slow.observance);
     expect(botAt('slow', 10).observance).toBeGreaterThan(0.4);
+  });
+
+  it('pauses longer the more centre piles are out, every level by the same share, and sees as well as ever', async () => {
+    const { botAt } = await import('./bot');
+    for (const level of BOT_LEVELS)
+      for (const players of [2, 4, 6]) {
+        const at = (piles: number) => botAt(level, players, piles);
+        // A nearly empty middle changes nothing.
+        expect(at(3)).toEqual(botAt(level, players));
+        for (let piles = 4; piles <= 24; piles++) expect(at(piles).delayMs).toBeGreaterThan(at(piles - 1).delayMs);
+        expect(at(10).delayMs / at(0).delayMs).toBeCloseTo(1.315);
+        expect(at(15).delayMs / at(0).delayMs).toBeCloseTo(1.54);
+        expect(at(15).observance).toBe(at(0).observance);
+        expect(at(15).release).toBe(at(0).release);
+      }
   });
 });
 

@@ -1515,9 +1515,9 @@ export class Room {
 
   // ------------------------------------------------------------ bots
 
-  /** What a bot is at this table just now: its level, at the number of players dealt in. */
+  /** What a bot is at this table just now: its level, at the number of players dealt in and the piles out in the middle. */
   private botNow(bot: NonNullable<Player['bot']>): BotLevelOf {
-    return botAt(bot.level, this.state?.players.length ?? 2);
+    return botAt(bot.level, this.state?.players.length ?? 2, this.state?.slots.filter((pile) => pile !== null).length ?? 0);
   }
 
   /**

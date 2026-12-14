@@ -25,23 +25,30 @@ export const BOTS: Record<BotLevel, BotLevelOf> = {
  * A bigger table is harder to keep an eye on, for a bot as for a person: there are more hands moving. For every player
  * beyond two, a bot's pause between looks is this much longer (`delay`, as a share of its level's), and its miss rate
  * grows (`miss`: added to an exponent on the observance, so a careful bot loses less than a careless one). At two
- * players a bot is exactly its level. (The piles out in the middle it has to search are counted as they are: `BUSY`.)
+ * players, with a quiet middle, a bot is exactly its level (a busy middle slows it too: `BUSY`).
  */
 export const CROWD = { delay: 0.05, miss: 0.07 } as const;
 
 /**
- * A busy middle is harder to search, for a bot as for a person. For every centre pile out, a play to the middle (but
- * an Ace, which needs no pile) is missed more: this much more of the move's own exponent on the observance, so a
- * careful bot loses less than a careless one, and every one loses some. Moves among its own piles do not need the
- * middle searched, and are not touched.
+ * A busy middle takes longer to search, for a bot as for a person: for every centre pile out beyond the first `quiet`,
+ * a bot's pause between looks is this much longer (`delay`, as a share of its level's). Pace, not observance, so every
+ * level slows by the same share: about a fifth fewer plays a minute with ten piles out, a third with fifteen.
  */
-export const BUSY = 0.04;
+export const BUSY = { quiet: 3, delay: 0.045 } as const;
 
-/** A bot of `level` at a table where `players` were dealt in: its mean pause and its chance of noticing a move. */
-export function botAt(level: BotLevel, players: number): BotLevelOf {
+/**
+ * A bot of `level` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its
+ * chance of noticing a move.
+ */
+export function botAt(level: BotLevel, players: number, piles = 0): BotLevelOf {
   const extra = Math.max(0, players - 2);
+  const busy = Math.max(0, piles - BUSY.quiet);
   const base = BOTS[level];
-  return { delayMs: base.delayMs * (1 + CROWD.delay * extra), observance: base.observance ** (1 + CROWD.miss * extra), release: base.release };
+  return {
+    delayMs: base.delayMs * (1 + CROWD.delay * extra) * (1 + BUSY.delay * busy),
+    observance: base.observance ** (1 + CROWD.miss * extra),
+    release: base.release,
+  };
 }
 
 /** Moves with its own nertz card are noticed more reliably (at these levels the miss chance is about halved)... */
@@ -153,8 +160,7 @@ export function candidates(view: GameState, seat: number): Candidate[] {
  *   c. nertz top to the middle (it scores there, and is off the nertz pile all the same)
  *   d. nertz top to a work pile (an empty pile only if it builds down nowhere)
  *   e. waste top or a work pile's top to the middle
- *      (an Ace, in c or e, is always noticed: nobody deals past an Ace; anything else there is missed more the more
- *      centre piles are out: `BUSY`)
+ *      (an Ace, in c or e, is always noticed: nobody deals past an Ace)
  *   f. a work pile's whole face-up run onto another pile, if that turns over a face-down card or empties the pile
  *   g. waste top onto a work pile it builds down on
  *   h. draw off the stock (always noticed); after a whole fruitless cycle, say "stuck" instead
@@ -216,14 +222,13 @@ export function chooseIntent(
   // the ones below it are not looked at, so not overlooked either. One it overlooked before stays overlooked unless it
   // comes to see it now (`release`); one it looks at and does not notice is overlooked from now on.
   type Option = { key: string; always: boolean; focus: number; take: () => { intent: Intent; memory: BotMemory } };
-  const busy = 1 + BUSY * view.slots.filter((pile) => pile !== null).length;
   const options = candidates(view, seat)
     .filter((c) => !(c.kind === 'run' && memory.last?.cardId === c.card.id && memory.last.from === c.to!.i)) // never undo its own last move
     .map(
       (c): Option => ({
         key: c.key,
         always: !c.to && ace(c.card),
-        focus: c.to ? FOCUS[c.kind] : FOCUS[c.kind] * busy,
+        focus: FOCUS[c.kind],
         take: () => acted(c.to ? move(c.card, c.to, c.count) : move(c.card, slotFor(c.card)!), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
       }),
     );
