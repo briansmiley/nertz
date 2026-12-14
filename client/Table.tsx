@@ -34,6 +34,8 @@ import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
+import { Follow } from './Profile';
+import { useFollowing } from './account';
 import { calm, lookOf, seenLook, usePrefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
@@ -518,11 +520,13 @@ function PictureBy({ picture, seat }: { picture: string | undefined; seat: numbe
 }
 
 /**
- * For whoever deals, someone else's name at the table, in the middle of a round too: pressed, the eye and the × beside
- * it, as on the score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they
- * watch): not someone already up from them for good, for whom there is only the ×, which sends them away.
+ * Someone else's name at the table, in the middle of a round too, when there is something to do about them: pressed,
+ * what there is, in a row just under it (beside it, the name would have no room left on a phone). Following them
+ * (`Follow`), for you signed in and their page anyone's. And for whoever deals (`hosts`), the eye and the ×, as on the
+ * score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they watch): not
+ * someone already up from them for good, for whom there is only the ×, which sends them away.
  */
-function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
+function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   /** Which of the two is being asked about. */
   const [asking, setAsking] = useState<'up' | 'away' | null>(null);
@@ -530,21 +534,24 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
   const shut = () => (setOpen(false), setAsking(null));
   useDismiss(root, open, shut);
   return (
-    <span className="hosting" ref={root} onPointerDown={(e) => e.stopPropagation()}>
+    <span className="deeds" ref={root} onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" className="who" aria-expanded={open} onClick={() => (open ? shut() : setOpen(true))}>
         {children}
       </button>
       {open && (
-        <>
-          {plays(who) && (
+        <span className="acts">
+          {who.handle && <Follow handle={who.handle} name={who.name} small />}
+          {hosts && plays(who) && (
             <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
               <Chair />
             </button>
           )}
-          <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
-            ×
-          </button>
-        </>
+          {hosts && (
+            <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
+              ×
+            </button>
+          )}
+        </span>
       )}
       {asking === 'up' && <AskStandUp who={who} done={shut} no={() => setAsking(null)} />}
       {asking === 'away' && <AskKick who={who} done={shut} no={() => setAsking(null)} />}
@@ -572,6 +579,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** Your seat; or, watching without one, a seat that nobody has. */
   const you = room.seat ?? -1;
   const results = room.phase === 'results';
+  /** Who you follow: null unless you are signed in (and it is known), when nobody's name offers it. */
+  const following = useFollowing();
   const { W, H, pad } = useWindow();
   const prefs = usePrefs();
   // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
@@ -1134,19 +1143,22 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         const p = info(o.seat);
         const st = hands.find((g) => g.seat === o.seat);
         const where = p && whereabouts(p);
+        const hosts = dealer && !!p && !p.bot && where !== 'left' && where !== 'kicked' && !results;
+        /** Not on the finished table under the name of someone who has left since, whose seat this is now. */
+        const follows = !!following && !!p?.handle && (placed(o.seat)?.id ?? p.id) === p.id;
         return (
           <div key={o.seat} className={st ? undefined : 'vacant'}>
             <div
-              className={`tag${where ? ' away' : ''}`}
+              className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
               style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
-              {dealer && p && !p.bot && where !== 'left' && where !== 'kicked' && !results ? (
-                <Hosting key={p.id} who={p}>
+              {p && (hosts || follows) ? (
+                <Deeds key={p.id} who={p} hosts={hosts}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
                   </Name>
-                </Hosting>
+                </Deeds>
               ) : (
                 <Name host={p?.isHost} className="name">
                   {name(o.seat)}
