@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { aboveKeyboard, KEYBOARD_MIN, width, type Seen } from './viewport';
+import { aboveKeyboard, KEYBOARD_MIN, moved, width, type Seen } from './viewport';
 
 /** What is seen of a window, unmoved and not pinched in, unless said otherwise. */
 const seen = (width: number, height: number, more: Partial<Seen> = {}): Seen => ({ offsetLeft: 0, offsetTop: 0, width, height, scale: 1, ...more });
@@ -28,6 +28,30 @@ describe('aboveKeyboard', () => {
 
   it('is what is seen above a keyboard while pinched in too', () => {
     expect(aboveKeyboard(793, seen(393 / 2, 210, { scale: 2, offsetTop: 300 }))).toEqual({ x: 0, y: 300, w: 393 / 2, h: 210 });
+  });
+});
+
+describe('moved', () => {
+  it('is not, while the page lies under the window', () => {
+    expect(moved(0, 0, seen(393, 793), false)).toBe(false);
+    expect(moved(0, 0.6, seen(393, 793, { offsetTop: 0.4 }), false)).toBe(false); // (a phone's part of a pixel)
+    expect(moved(0, 0, null, false)).toBe(false); // (a browser that does not say what is seen)
+    expect(moved(0, 0, seen(393, 793, { offsetTop: 59 }), false)).toBe(false); // (only what is seen is off: `scrollTo(0, 0)` would do nothing)
+  });
+
+  it('is, once a turned phone has left the page scrolled', () => {
+    expect(moved(0, 59, seen(393, 793), false)).toBe(true);
+    expect(moved(0, -59, seen(393, 793), false)).toBe(true);
+    expect(moved(47, 0, seen(852, 393, { offsetLeft: 47 }), false)).toBe(true);
+    expect(moved(0, 59, null, false)).toBe(true);
+  });
+
+  it('is not, while a field is typed into: the keyboard moved the page to show it', () => {
+    expect(moved(0, 214, seen(393, 420, { offsetTop: 214 }), true)).toBe(false);
+  });
+
+  it('is not, while the page is pinched in: what is seen is only a part of it', () => {
+    expect(moved(80, 200, seen(393 / 2, 793 / 2, { scale: 2, offsetLeft: 80, offsetTop: 200 }), false)).toBe(false);
   });
 });
 
