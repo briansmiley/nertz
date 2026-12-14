@@ -25,6 +25,7 @@ import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
 import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
+import { receiver, type StateMsg } from '../shared/delta';
 import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
@@ -496,27 +497,42 @@ if (typeof document !== 'undefined')
     else rest();
   });
 
+/** A snapshot has come, whole or as a patch put back on the last. */
+function snapshotted(msg: StateMsg): void {
+  attempts = 0;
+  const first = !sync.synced; // (of this connection)
+  if (session && !sync.server) {
+    const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
+    session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
+    if (!session.local) keep({ room: session.room, name: session.name });
+    // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
+    const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
+    if (asked) post({ t: 'screen', ...asked });
+  }
+  sync = onSnapshot(sync, msg);
+  perfStatus(msg.room.game?.status.at ?? 'lobby');
+  show({ status: 'online', error: null });
+  // Nertz has been called, and this window has it now: the table is told at once, for the round waits to hear it
+  // (a card taken up before this went is in hand at the call; one after it, too late).
+  if (hearsCall(state.get().room)) send({ k: 'heard' });
+  rest();
+  if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
+}
+
+/** The snapshots of the connection this window is on, each put back together from what came (shared/delta.ts); and whether it has asked for one whole again, and not had it yet. */
+let snapshot = receiver();
+let resyncing = false;
+
 /** What each message from the server does, by its type: one that is in `ServerMsg` and not here does not compile. */
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
   state: (msg) => {
-    attempts = 0;
-    const first = !sync.synced; // (of this connection)
-    if (session && !sync.server) {
-      const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
-      session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
-      if (!session.local) keep({ room: session.room, name: session.name });
-      // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
-      const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
-      if (asked) post({ t: 'screen', ...asked });
-    }
-    sync = onSnapshot(sync, msg);
-    perfStatus(msg.room.game?.status.at ?? 'lobby');
-    show({ status: 'online', error: null });
-    // Nertz has been called, and this window has it now: the table is told at once, for the round waits to hear it
-    // (a card taken up before this went is in hand at the call; one after it, too late).
-    if (hearsCall(state.get().room)) send({ k: 'heard' });
-    rest();
-    if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
+    resyncing = false;
+    snapshotted(snapshot(msg)!);
+  },
+  patch: (msg) => {
+    const whole = snapshot(msg);
+    if (whole) snapshotted(whole);
+    else if (!resyncing) resyncing = post({ t: 'resync' }); // (asked once: the patches still on their way fit no better)
   },
   welcome: (msg) => void (serving = msg.build),
   carried: (msg) => carry(msg.kept),
@@ -566,6 +582,8 @@ function connect(carried?: Carried): void {
   socket = line;
   heard = Date.now();
   sync = { ...sync, ...freshLink }; // (the table and its clock are the session's: they stay)
+  snapshot = receiver();
+  resyncing = false;
   dealing = { ...dealing, looking: false };
 }
 

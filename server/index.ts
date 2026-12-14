@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
 import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, randomRoomCode, type ServerMsg } from '../shared/protocol';
+import { sender } from '../shared/delta';
+import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, PATCHES, randomRoomCode, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
@@ -289,7 +290,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
 
   http.on('upgrade', (req, socket, head) => {
     if (updating || req.url?.split('?')[0] !== WS_PATH) return socket.destroy();
-    const open = (account: Account | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, account));
+    const open = (account: Account | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, account, req.url?.endsWith(PATCHES)));
     // Who a socket is signed in as is what its cookie says as it opens, and stays so for as long as it is open (`signed`).
     if (!accounts || !req.headers.cookie || req.headers.origin !== home) return open(null);
     const gone = (): void => void socket.destroy(); // (a socket that fails while we ask must not be an error nobody listens for)
@@ -311,17 +312,24 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     released,
   };
 
-  wss.on('connection', (ws: WebSocket, account: Account | null) => {
+  wss.on('connection', (ws: WebSocket, account: Account | null, patches: boolean) => {
     alive.add(ws);
     if (account) signed.set(ws, account);
     // A few seconds of burst, then `rate` messages per second. One that floods is closed, and nothing more it says is heard.
     const allowance = bucket(rate * RATE_BURST_SECONDS, rate);
     let flooded = false;
 
-    const send = (msg: ServerMsg): void => {
+    const put = (msg: ServerMsg): void => {
       if (ws.readyState !== WebSocket.OPEN) return;
       if (ws.bufferedAmount > MAX_BUFFERED_BYTES) return ws.terminate();
       ws.send(JSON.stringify(msg));
+    };
+    /** To a window that asked for them, each snapshot after the first goes as what changed since the last (shared/delta.ts). */
+    const snapshots = patches ? sender() : null;
+    const send = (msg: ServerMsg): void => put(snapshots && msg.t === 'state' ? snapshots.state(msg) : msg);
+    const whole = (): void => {
+      const last = snapshots?.again();
+      if (last) put(last);
     };
     /** ws.close throws on a reason over 123 bytes, so the reason is cut to fit (whole characters only). */
     const over = (reason: string): void => {
@@ -329,7 +337,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       while (Buffer.byteLength(fit) > 123) fit = [...fit].slice(0, -1).join('');
       ws.close(CLOSE_OVER, fit);
     };
-    const conn: Conn = { send, close: over };
+    const conn: Conn = { send, close: over, whole };
     send({ t: 'welcome', build });
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
     const seat = seatAt(conn, tables, () => signed.get(ws) ?? null);

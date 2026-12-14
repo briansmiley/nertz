@@ -38,6 +38,8 @@ export interface Conn {
   send(msg: ServerMsg): void;
   /** The server is done with this connection for good (`CLOSE_OVER`): `reason` is what the player is told. */
   close(reason: string): void;
+  /** Its window says a patch did not fit: the latest snapshot goes to it whole again. Only on a connection whose snapshots go as patches (shared/delta.ts). */
+  whole?(): void;
 }
 
 /**
@@ -462,7 +464,7 @@ export class Room {
   }
 
   /** Any message other than `join`/`create` from a connection that has joined. Unknown connections are ignored. */
-  handle(conn: Conn, msg: Exclude<ClientMsg, { t: 'join' | 'create' | 'ping' | 'carry' }>): void {
+  handle(conn: Conn, msg: Exclude<ClientMsg, { t: 'join' | 'create' | 'ping' | 'resync' | 'carry' }>): void {
     const player = this.conns.get(conn);
     if (!player) return;
     switch (msg.t) {

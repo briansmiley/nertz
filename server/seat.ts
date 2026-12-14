@@ -61,6 +61,7 @@ export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null
     hear(text) {
       const msg = text === null ? null : parseClientMsg(text);
       if (msg?.t === 'ping') return conn.send(msg.at === undefined ? { t: 'pong' } : { t: 'pong', at: msg.at });
+      if (msg?.t === 'resync') return conn.whole?.();
       if (!msg) return room ? conn.send({ t: 'error', message: 'Malformed message' }) : conn.close('Malformed message');
       if (msg.t === 'create' || msg.t === 'join') {
         if (!(msg.t === 'join' && room?.code === msg.room)) moveOn(); // a repeated join to the same table just re-seats

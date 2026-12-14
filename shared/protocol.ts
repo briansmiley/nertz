@@ -2,8 +2,9 @@
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
 import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
-import type { BotLevel, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
+import type { BotLevel, Intent, PileRef, PlayerView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
+import type { PatchMsg, StateMsg } from './delta';
 import type { Kept } from '../server/room'; // (only its shape: the table as the server hands it over, `carried`)
 
 /**
@@ -300,6 +301,8 @@ export type ClientMsg =
    * asked, handed back in the pong: the asker's time for the round trip.
    */
   | { t: 'ping'; at?: number }
+  /** A `patch` did not fit the snapshot this window has: send the whole of the latest again (shared/delta.ts). */
+  | { t: 'resync' }
   /** Text chat, the host's chat switches, voice presence and WebRTC signalling: see chat.ts. */
   | SocialClientMsg;
 
@@ -307,7 +310,9 @@ export type ServerMsg =
   /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built. A page of another build is loaded again (client/net.ts `renew`). */
   | { t: 'welcome'; build: string | null }
   /** Full snapshot. `rev` rises on every room change; `ack` is the highest intent seq processed from this client. */
-  | { t: 'state'; rev: number; ack: number; room: RoomView }
+  | StateMsg
+  /** A snapshot, as what changed since the last this connection was sent: only to a window that asked for them (`PATCHES`), and never the first (shared/delta.ts). */
+  | PatchMsg
   /** A complaint about something this connection sent. It changes nothing: the connection goes on. */
   | { t: 'error'; message: string }
   /** To everyone in the room: seat `by` has just beaten seat `of` to a pile with the very card `of` was about to put there. */
@@ -321,6 +326,9 @@ export type ServerMsg =
   /** To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), and the cards of the moves it is overlooking. */
   | { t: 'bots'; bots: { seat: number; noticed: string | null; missed: string[] }[] }
   | SocialServerMsg;
+
+/** What a window adds to the address of its socket to be sent snapshots as patches (`PatchMsg`): one that does not is sent every snapshot whole, as a page of an older build expects. */
+export const PATCHES = '?patches';
 
 /** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
 const withoutLooks = (r: RoundResult): RoundResult => (r.scores.some((l) => l.look) ? { ...r, scores: r.scores.map(({ look: _, ...l }) => l) } : r);
@@ -620,6 +628,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
     }
     case 'redeal':
       return { t: 'redeal' };
+    case 'resync':
+      return { t: 'resync' };
     case 'ping':
       return typeof v.at === 'number' && Number.isFinite(v.at) ? { t: 'ping', at: v.at } : { t: 'ping' };
     case 'ready':

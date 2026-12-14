@@ -1,6 +1,7 @@
 // The store (client/net.ts) over a fake socket: the connection, the retry, this window's session and how it ends, what
 // a reload makes of it afterwards, and the page put up anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sender, type StateMsg } from '../shared/delta';
 import { CLOSE_OVER, CLOSE_UPDATE } from '../shared/protocol';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 import type { GameState, Health, RoomView } from '../shared/types';
@@ -98,7 +99,7 @@ describe('the connection', () => {
     const net = await reload();
     net.create('Ada');
     expect(sockets()).toBe(1);
-    expect(last().url).toBe('wss://nertz.example/ws');
+    expect(last().url).toBe('wss://nertz.example/ws?patches');
     expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     expect(last().sent).toEqual([]); // nothing goes before it is open
 
@@ -1431,5 +1432,45 @@ describe("a page that is not the server's build", () => {
     last().deliver(at('ABCD'));
     expect(net.current()).toMatchObject({ status: 'online', down: null, room: { code: 'ABCD' } });
     expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('snapshots sent as patches', () => {
+  /** The table in round `round`, as snapshot `rev`. */
+  const round = (rev: number, n: number): StateMsg => ({ t: 'state', rev, ack: -1, room: { ...at('ABCD').room, round: n } });
+  const resyncs = () => last().sent.filter((m) => m.t === 'resync').length;
+
+  it('are the snapshots they stand for; one that does not fit changes nothing, and the whole is asked for once', async () => {
+    const net = await seated();
+    const server = sender();
+    server.state(at('ABCD') as StateMsg); // (what `seated` was sent)
+    last().deliver(server.state(round(1, 5)));
+    expect(last().sent.at(-1)).not.toMatchObject({ t: 'resync' });
+    expect(net.current().room!.round).toBe(5);
+
+    server.state(round(2, 6)); // (never arrives)
+    last().deliver(server.state(round(3, 7)));
+    last().deliver(server.state(round(4, 8)));
+    expect(net.current().room!.round).toBe(5);
+    expect(resyncs()).toBe(1);
+
+    last().deliver(server.again());
+    expect(net.current().room!.round).toBe(8);
+    last().deliver(server.state(round(5, 9)));
+    expect(net.current().room!.round).toBe(9);
+    expect(resyncs()).toBe(1);
+  });
+
+  it('start over with each connection: a patch on a snapshot from the line before is not put on', async () => {
+    const net = await seated();
+    const server = sender();
+    server.state(at('ABCD') as StateMsg);
+    vi.useFakeTimers();
+    last().closed();
+    vi.advanceTimersByTime(5000);
+    last().open();
+    last().deliver(server.state(round(1, 5)));
+    expect(net.current().room!.round).not.toBe(5);
+    expect(resyncs()).toBe(1);
   });
 });
