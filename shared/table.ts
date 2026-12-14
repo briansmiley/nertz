@@ -69,9 +69,9 @@ const WIDEST = 0.4;
  * carelessly (shared/table.test.ts measures it).
  *
  * That is the size of a table that has filled up. A round seldom gets that far, so it starts out `roomy`
- * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until there is no place left for a pile that size. The
- * cards are the smaller size from then on: every pile still lies clear of the others and on the felt (smaller cards only
- * leave more room), and there is room again for the rest.
+ * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until places for piles that size run short
+ * (`staysRoomy`). The cards are the smaller size from then on: every pile still lies clear of the others and on the
+ * felt (smaller cards only leave more room), and there is room again for the rest.
  */
 export function cardSize(n: number, roomy: boolean): { w: number; h: number } {
   const full = Math.sqrt((COVER * area(n)) / (4 * seatsOf(n) * CARD_RATIO));
@@ -139,6 +139,22 @@ export function openPlace(placed: readonly Pt[], n: number, roomy: boolean): Pt 
   return scan(n).find((p) => roomAt(p, placed, n, roomy)) ?? null;
 }
 
+/** How many more piles of the larger size per player a roomy table keeps places for (`staysRoomy`). */
+const SPARE = 2;
+
+/**
+ * Do the middle's cards stay the larger size with the piles `placed`? While the felt still has places for SPARE more
+ * piles per player of that size, counted as if put down tidily (each the clear one nearest the middle, as `openPlace`
+ * has them). With fewer, what room is left is in a few gaps far apart, and an Ace let go would often find none near:
+ * the cards step down while there is still room, not once there is none. Deterministic, and it stops counting as
+ * soon as it has counted enough.
+ */
+export function staysRoomy(placed: readonly Pt[], n: number): boolean {
+  const all = [...placed];
+  for (const p of scan(n)) if (roomAt(p, all, n, true) && all.push(p) - placed.length >= SPARE * seatsOf(n)) return true;
+  return false;
+}
+
 /**
  * The nearest point to `p` of the edge of a rectangle round the middle of the table, `hw` and `hh` its half width and
  * height, with corners `r` round: `p` brought in to its straight sides, then out by the corner's radius. (`p` itself if
@@ -163,32 +179,45 @@ export function ontoTable(p: Pt, n: number, roomy: boolean): Pt | null {
   return { x: round3(q.x), y: round3(q.y) };
 }
 
-/** Points of a disc of radius 1 on a fine grid, its middle first and then outwards: where `roomNear` looks. */
-const NEAR: readonly Pt[] = (() => {
-  const k = 20; // a tenth of a card apart, out to the two cards an Ace looks for room within (client/hand.ts)
-  const pts: Pt[] = [];
-  for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) if (Math.hypot(i, j) <= k) pts.push({ x: i / k, y: j / k });
-  return pts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
-})();
-
 /**
- * The place nearest `p`, no further than `reach` from it, where a new pile may go given the piles already `placed`
- * (`p` itself if it is clear), or null when there is none that near: the nearest of `NEAR` that is clear, brought
- * back towards `p` until it is up against whatever is in the way. Deterministic.
+ * The place nearest `p` where a new pile may go given the piles already `placed` (`p` itself if it is clear), however
+ * far, or null when there is none: the table is full. Exact, not a search of a grid, so that a gap barely wider than a
+ * card is found from wherever it is aimed at. Deterministic.
  */
-export function roomNear(p: Pt, placed: readonly Pt[], n: number, roomy: boolean, reach: number): Pt | null {
-  // Off the table and clear of every pile: the nearest place on the table, exactly, so that it follows `p` smoothly
-  // round a corner (the grid below has directions nearly as near as each other there, and would flick between them).
-  const edge = ontoTable(p, n, roomy);
-  if (edge && Math.hypot(edge.x - p.x, edge.y - p.y) <= reach && roomAt(edge, placed, n, roomy)) return edge;
-  const out = (d: Pt, t: number): Pt => ({ x: round3(p.x + d.x * reach * t), y: round3(p.y + d.y * reach * t) });
-  const d = NEAR.find((d) => roomAt(out(d, 1), placed, n, roomy));
-  if (!d) return null;
-  let [lo, hi] = [0, 1]; // there is room `hi` of the way out along `d`, and none at `lo`
-  for (let i = 0; i < 10; i++) {
-    const mid = (lo + hi) / 2;
-    if (roomAt(out(d, mid), placed, n, roomy)) hi = mid;
-    else lo = mid;
+export function roomNear(p: Pt, placed: readonly Pt[], n: number, roomy: boolean): Pt | null {
+  // A pile's middle may be anywhere within the edge `ontoTable` brings it to, and outside every pile's card grown by a
+  // card and the gap. So the nearest such point is `p`, or lies on one of those lines: straight across from `p`, or
+  // where two of them meet. (A thousandth further out from each pile, so that rounding to thousandths keeps it clear.)
+  const { w, h } = cardSize(n, roomy);
+  const [dx, dy] = [w + GAP * w + 0.001, h + GAP * w + 0.001];
+  const [X, Y, r] = [feltHw(n) - w / 2 - 0.002, 1 - h / 2 - 0.002, TABLE.corner - 0.002];
+  const xs = [p.x, -X, X, ...placed.flatMap((q) => [q.x - dx, q.x + dx])];
+  const ys = [p.y, -Y, Y, ...placed.flatMap((q) => [q.y - dy, q.y + dy])];
+  // (Within that edge, corners and all, even where the felt would let a card a hair further out: so that the place
+  // follows `p` smoothly round a corner, as `ontoTable`'s does.)
+  const inside = (q: Pt): boolean => Math.hypot(Math.max(0, Math.abs(q.x) - X + r), Math.max(0, Math.abs(q.y) - Y + r)) <= r + 1e-9;
+  let [best, least]: [Pt | null, number] = [null, Infinity];
+  const consider = (t: Pt): void => {
+    const q = { x: round3(t.x), y: round3(t.y) };
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < least && inside(t) && roomAt(q, placed, n, roomy)) [best, least] = [q, d];
+  };
+  // The edge's round corners: straight out from `p`, and where each line meets them. (`a` along one axis, the corner's
+  // middle `c` along it and `k` across: how far across the corner reaches there.)
+  consider(roundedEdge(p, X, Y, r));
+  const arc = (a: number, c: number, k: number): number[] => (Math.abs(a) > c && Math.abs(a) - c <= r ? [k + Math.sqrt(r ** 2 - (Math.abs(a) - c) ** 2)] : []);
+  for (const x of xs) for (const y of arc(x, X - r, Y - r)) [y, -y].forEach((y) => consider({ x, y }));
+  for (const y of ys) for (const x of arc(y, Y - r, X - r)) [x, -x].forEach((x) => consider({ x, y }));
+  // Where two lines cross, nearest `p` first along each, no further than the nearest found so far.
+  const out = (c: number) => (a: number, b: number) => Math.abs(a - c) - Math.abs(b - c);
+  xs.sort(out(p.x));
+  ys.sort(out(p.y));
+  for (const x of xs) {
+    if (Math.abs(x - p.x) > least + 0.001) break;
+    for (const y of ys) {
+      if (Math.abs(y - p.y) > least + 0.001) break;
+      consider({ x, y });
+    }
   }
-  return out(d, hi);
+  return best;
 }

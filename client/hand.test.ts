@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { legalDrops } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
-import { cardSize, offFelt, pileGap, type Pt } from '../shared/table';
+import { cardSize, offFelt, pileGap, roomNear, type Pt } from '../shared/table';
 import { hold, move, pile, slot, table, work } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
@@ -191,7 +191,7 @@ describe('carrying a card (a mouse)', () => {
     expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
   });
 
-  it('an Ace let go in a crowd, with no room within two cards of it, still goes home', () => {
+  it('an Ace let go in a crowd, with no room within two cards of it, starts a pile at the nearest room there is, where its outline showed it would', () => {
     const { w, h } = cardSize(3, true);
     const [sx, sy] = [w + pileGap(3, true) + 0.01, h + pileGap(3, true) + 0.01]; // three rows of three piles, just clear of each other
     const aces = ['S1', 'H1', 'C1', 'D1'].flatMap((a) => [pile(a, 1), pile(a, 2)]).concat([pile('C1', 0)]);
@@ -200,10 +200,19 @@ describe('carrying a card (a mouse)', () => {
     });
     const t = seatAt(crowd);
     t.down(t.at('0:DA'));
-    bring(t, toScreen(t.L.felt, { x: 0, y: 0 }));
-    expect(t.sight?.felt?.ok).toBe(false);
+    const aim = { x: 0, y: 0 };
+    bring(t, toScreen(t.L.felt, aim));
+    const felt = t.sight?.felt;
+    expect(felt?.ok).toBe(true);
+    const placed = crowd.slots.flatMap((p) => (p ? [p.at] : []));
+    const there = roomNear(aim, placed, 3, true)!;
     t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
-    expect(t.sent).toEqual([hold('0:DA'), release]);
+    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', ...there })]);
+    expect(t.game.slots.some((p) => p?.cards[0]?.id === '0:DA')).toBe(true); // the engine took it
+    expect(Math.hypot(there.x - aim.x, there.y - aim.y)).toBeGreaterThan(2 * w); // (no room within two cards of it)
+    const c = toScreen(t.L.felt, there);
+    expect(felt!.rect.x + felt!.rect.w / 2).toBeCloseTo(c.x);
+    expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
   });
 
   it('one card let go anywhere it is not played, far from the pile that was taken meanwhile: the server is asked whether that was a snipe all the same', () => {
