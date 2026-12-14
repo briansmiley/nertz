@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
-import { setUpDeal } from '../shared/setups';
+import { setUpDeal, setUpStuck } from '../shared/setups';
 import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
 import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
@@ -1411,7 +1411,7 @@ describe('Room', () => {
       if (c) standUp(room, a);
       room.handle(a, { t: 'addBot', level: 'fast' });
       startRound(room, a);
-      const [goes, drops] = c ? [1, c] : [0, b];
+      const [goes, gone, drops] = c ? [1, 2, c] : [0, 1, b];
       room.disconnect(drops); // a phone sleeps: the other plays on
       room.flush();
       expect(a.last.room.paused).toBeNull();
@@ -1423,9 +1423,9 @@ describe('Room', () => {
       expect(JSON.stringify(room.game)).toBe(lying); // the bot has played no card
       expect([room.phase, kept]).toEqual(['playing', []]);
       const back = new FakeConn();
-      room.join(back, `P${goes + 1}`, `tok-000${goes + 1}`);
+      room.join(back, `P${gone}`, `tok-000${gone}`);
       room.flush();
-      expect(back.room.paused).toEqual({ by: 'player', id: goes + 1 }); // in the name of the one away
+      expect(back.room.paused).toEqual({ by: 'player', id: gone }); // in the name of the one away
     }
     vi.useRealTimers();
   });
@@ -1449,6 +1449,22 @@ describe('Room', () => {
     room.flush();
     expect(back.room.paused).toEqual({ by: 'player', id: 0 });
     expect([room.game!.reshuffles, mine().waste.length]).toEqual([0, before.waste]);
+    vi.useRealTimers();
+  });
+
+  // SMI-536 review: the dealer watching a round of bots alone, the bots stuck, and the stocks never turned over.
+  it('a round of bots alone, the dealer watching, is no round waiting for anyone: stuck, the bots turn the stocks over', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { deal: (seats, rng) => setUpStuck(deal(seats, rng), seats[0]!, 'stuck', []) });
+    const a = conns[0]!;
+    standUp(room, a);
+    room.handle(a, { t: 'addBot', level: 'fast' });
+    room.handle(a, { t: 'addBot', level: 'fast' });
+    startRound(room, a);
+    vi.advanceTimersByTime(60_000);
+    room.flush();
+    expect(a.last.room.paused).toBeNull();
+    expect(room.game!.reshuffles).toBeGreaterThan(0);
     vi.useRealTimers();
   });
 

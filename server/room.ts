@@ -1065,9 +1065,8 @@ export class Room {
     // hands nobody holds, and it would be scored and recorded so. It is a pause like one of theirs: back, they unpause
     // it, as anyone in the round does. A round with someone of its own still here goes on.
     const ours = this.players.filter((p) => !p.bot && this.inRound(p));
-    const attended = ours.some((p) => p.conn);
-    const away = ours.find((p) => !p.conn);
-    if (!attended && away && !this.pausedBy && isLive(this.state)) this.stopPlay({ by: 'player', player: away });
+    const waitsFor = ours.some((p) => p.conn) ? undefined : ours[0];
+    if (waitsFor && !this.pausedBy && isLive(this.state)) this.stopPlay({ by: 'player', player: waitsFor });
     // Who has a say in its votes: whoever plays it and is here (not anyone away, standing, or up from their cards). A
     // bot goes along with ending it. And the table is jammed when no hand that is played (here or away) can get
     // anywhere: cards lying where someone got up from them will never be moved, nor will a standing player's be unless
@@ -1076,7 +1075,7 @@ export class Room {
     // nobody holds.)
     const people = this.table.filter((p) => !p.bot && this.holds(p));
     const played = people.length > 0 && !people.some(taking) ? [] : this.table.filter(playing);
-    const here = attended ? played.filter((p) => p.conn) : [];
+    const here = waitsFor ? [] : played.filter((p) => p.conn);
     // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
     // of the round puts back on the stock only what is still in flight.
     const now = this.playedMs();
