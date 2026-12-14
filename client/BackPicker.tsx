@@ -67,7 +67,7 @@ export function BackPicker({ title, whose, colour, bare, back, random, onPick, o
             </>
           ) : (
             <>
-              <button type="button" className={`edge${prefs.fourColour ? ' on' : ''}`} aria-pressed={prefs.fourColour} aria-label="Four colours" data-tip="Diamonds and clubs in colours of their own, on every card you see" onClick={() => setPrefs({ fourColour: !prefs.fourColour })}>
+              <button type="button" className={`edge${prefs.fourColour ? ' on' : ''}`} aria-pressed={prefs.fourColour} aria-label="Four colours" data-tip="Diamonds and clubs in colours of their own, on every card you see, each card rimmed in red or black" onClick={() => setPrefs({ fourColour: !prefs.fourColour })}>
                 <span className="lever" />
                 <span>
                   <span className="suits" aria-hidden>

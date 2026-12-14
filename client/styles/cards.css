@@ -59,6 +59,17 @@
   background: #27213f;
 }
 
+/* In four colours, a rim just inside the card's edge in its deck's red or black (Face.tsx), whatever its suit's own
+   ink: with diamonds gold and clubs blue, it still says which colour the card counts as for building down a work pile.
+   Over the face (a picture deck's recolouring filter never reaches it), inside the card's dark hairline, taking no pointer. */
+.front > .rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--rim);
+  pointer-events: none;
+}
+
 /* A deck of picture files: the drawing is the whole card, and takes no pointer (the card under it is what is dragged). */
 .front svg.art {
   border-radius: inherit;

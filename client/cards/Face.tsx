@@ -323,9 +323,31 @@ function Cute({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour:
  * The face of one card. `mini` picks the large-print rendition. A card belongs to its owner's deck, and is drawn as
  * they chose for everyone, or, in the middle, as you chose (yours or Big print) (`deck` and `night`: whoever draws the
  * card says which, client/prefs.ts `seenLook`, so that a change to your other settings does not draw every card on
- * the table again). `four`: in four colours (prefs.ts `fourColour`), passed down likewise.
+ * the table again). `four`: in four colours (prefs.ts `fourColour`), passed down likewise; then the card has a rim
+ * inside its edge in the deck's red or its black (styles/cards.css `.rim`), so that with diamonds gold and clubs blue
+ * it still says at a glance which colour it counts as, for building down a work pile in alternate colours.
  */
-export const Face = memo(function Face({ suit, rank, mini, deck, night, four }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean; four: boolean }) {
+export const Face = memo(function Face(props: FaceProps) {
+  const face = <Drawn {...props} />;
+  if (!props.four) return face;
+  return (
+    <>
+      {face}
+      <i className="rim" style={{ '--rim': suitInk(inksOf(props.deck, props.night), props.suit, false) } as CSSProperties} />
+    </>
+  );
+});
+
+type FaceProps = { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean; four: boolean };
+
+/** A deck's inks, light or dark. */
+function inksOf(deck: Deck, night: boolean): SuitInks {
+  if (FILES.has(deck)) return night ? CLASSIC_NIGHT : CLASSIC_INK;
+  if (deck === 'pixel') return night ? PIXEL_NIGHT : PIXEL;
+  return (night ? NIGHT : THEMES)[deck === 'cute' ? 'cute' : 'modern'];
+}
+
+function Drawn({ suit, rank, mini, deck, night, four }: FaceProps) {
   // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back. In
   // four colours, a diamond's or a club's is recoloured first, by a filter in index.html.)
   const drawn = useSyncExternalStore(watchSheets, () => sheets.get(deck) === true);
@@ -359,4 +381,4 @@ export const Face = memo(function Face({ suit, rank, mini, deck, night, four }: 
       )}
     </svg>
   );
-});
+}
