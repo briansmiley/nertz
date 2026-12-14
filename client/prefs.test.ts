@@ -235,12 +235,15 @@ describe("seenLook: someone's cards on your screen", () => {
     expect(cleanPrefs({ myFaces: 'yes' }).middleFaces).toBeNull();
   });
 
-  it("is Big print in the middle on a small screen and the owners' on a large one, when not chosen", () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  it("is Big print in the middle on a small screen and the owners' on a large one, when not chosen", async () => {
+    const small = { matches: true };
+    vi.stubGlobal('matchMedia', () => small);
+    vi.resetModules(); // (the screen's size is asked of one query, made as the module loads)
+    const { seenLook } = await import('./prefs');
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'theirs')).toBe(theirs);
     expect(seenLook({ ...mine, middleFaces: 'owner' }, theirs, 'table')).toBe(theirs);
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    small.matches = false;
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toBe(theirs);
     expect(seenLook({ ...mine, middleFaces: 'big' }, theirs, 'table').deck).toBe('big');
     vi.unstubAllGlobals();
