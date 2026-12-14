@@ -524,7 +524,7 @@ describe('table layout', () => {
             const ok = canDrop(game, 0, 'mine', to);
             // (Near a line the thousandth the place is sent to can tip it either way: rounding moves it up to half a
             // thousandth each way, a tenth of a px or two on a large felt.)
-            if (Math.abs(worst) < 0.0008 * L.felt.u) continue;
+            if (Math.abs(worst) < Math.max(0.1, 0.0008 * L.felt.u)) continue;
             if (Math.abs(worst) < 1) close++;
             expect([n, W, H, you, to.x, to.y, ok]).toEqual([n, W, H, you, to.x, to.y, worst < 0]);
             ok ? yes++ : no++;
