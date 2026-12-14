@@ -637,9 +637,15 @@
   letter-spacing: 0.3em;
 }
 
+/* Chrome on iOS colours a field it fills (or offers to) from a script, in the field's own style, which neither
+   `:autofill` nor a transition reaches: only an important rule of ours outranks it. */
+.signin .mail input {
+  background-color: transparent !important;
+}
+
 /* The browser's autofill (the email, the one-time code) paints the field blue-grey; keep it the pad's plain line. Its
    colour is clipped to the letters, under the ink, so none shows and the ruling shows through as on a typed field (a
-   paper-coloured shadow would hide it). iOS ignores the long transition; Chrome on a computer is held by it too. */
+   paper-coloured shadow would hide it). A long transition holds it off as well, in Chrome on a computer. */
 .signin .mail input:-webkit-autofill,
 .signin .mail input:autofill {
   -webkit-text-fill-color: var(--ink);
