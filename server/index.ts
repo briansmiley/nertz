@@ -18,7 +18,7 @@ import { openReports } from './reports';
 import { openRounds } from './rounds';
 import { statsHandler, usageHandler } from './stats';
 import { feedbackHandler, type FeedbackOptions } from './feedback';
-import { perfLogHandler } from './perflog';
+import { keyed, perfLogHandler } from './perflog';
 import { guard } from './guard';
 import { failed, json, route } from './http';
 import { bucket } from './limit';
@@ -161,8 +161,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   /** Pictures people put up of themselves, likewise (server/pictures.ts). */
   const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });
-  /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database. */
-  const perfLogs = reportDir ? perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null) : null;
+  /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. */
+  const perfLogs = reportDir ? perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null, async (req) => keyed(req, process.env.PERF_LOGS_KEY) || !!(await accounts?.who(req.headers))?.admin) : null;
   const stats = accounts && rounds && statsHandler({ accounts, rounds, home });
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
   /** Who each open socket is signed in as: what its cookie said as it opened, for as long as it is open and the account is there. */
