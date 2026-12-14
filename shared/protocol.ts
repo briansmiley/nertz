@@ -2,7 +2,7 @@
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
 import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
-import type { BotLevel, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
+import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
 import type { Kept } from '../server/room'; // (only its shape: the table as the server hands it over, `carried`)
 
@@ -321,6 +321,49 @@ export type ServerMsg =
   /** To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), and the cards of the moves it is overlooking. */
   | { t: 'bots'; bots: { seat: number; noticed: string | null; missed: string[] }[] }
   | SocialServerMsg;
+
+/**
+ * In the socket's address (`/ws?packed`): this window reads a snapshot's piles packed (`fromWire`). A page from before
+ * there was such a thing asks without it, and is sent them as they are until it is loaded again (client/net.ts `renew`).
+ */
+export const PACKED = 'packed';
+
+/** A pile as it goes down the line: its cards in order, a space between, each `<id>.<owner>` and, face up, its suit and rank (`k3x9a2bq.0H12`). A third of the size of the cards themselves. */
+const packPile = (cards: readonly AnyCard[]): string => cards.map((c) => `${c.id}.${c.owner}${'hidden' in c ? '' : `${c.suit}${c.rank}`}`).join(' ');
+
+/** The pile `packPile` made of it; one that was never packed is itself. */
+function unpackPile<C extends AnyCard>(pile: string | C[]): C[] {
+  if (typeof pile !== 'string') return pile;
+  return (pile ? pile.split(' ') : []).map((text) => {
+    const dot = text.lastIndexOf('.');
+    const [, owner, suit, rank] = /^(\d+)(?:([SHDC])(\d+))?$/.exec(text.slice(dot + 1))!;
+    const card = { id: text.slice(0, dot), owner: Number(owner) };
+    return (suit ? { ...card, suit, rank: Number(rank) } : { ...card, hidden: true }) as C;
+  });
+}
+
+/** Every pile of a round, each through `pile`: its packing, or its unpacking. Nothing else of the round is touched. */
+function withPiles(game: GameState, pile: (cards: never) => unknown): GameState {
+  const of = pile as <T>(cards: T) => T;
+  return {
+    ...game,
+    players: game.players.map((p) => ({ ...p, nertz: of(p.nertz), work: p.work.map((w) => ({ ...w, cards: of(w.cards) })), stock: of(p.stock), waste: of(p.waste) })),
+    slots: game.slots.map((s) => s && { ...s, cards: of(s.cards) }),
+    tray: game.tray.map(of),
+  };
+}
+
+/** A message as the server sends it. `packed`: to a window that asked for a snapshot's piles so (`PACKED`). */
+export function toWire(msg: ServerMsg, packed: boolean): string {
+  const game = packed && msg.t === 'state' && msg.room.game;
+  return JSON.stringify(game ? { ...msg, room: { ...msg.room, game: withPiles(game, packPile) } } : msg);
+}
+
+/** The message a window was sent (`toWire`), its piles packed or not. Throws on what is not JSON. */
+export function fromWire(text: string): ServerMsg {
+  const msg = JSON.parse(text) as ServerMsg;
+  return msg.t === 'state' && msg.room.game ? { ...msg, room: { ...msg.room, game: withPiles(msg.room.game, unpackPile) } } : msg;
+}
 
 /** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
 const withoutLooks = (r: RoundResult): RoundResult => (r.scores.some((l) => l.look) ? { ...r, scores: r.scores.map(({ look: _, ...l }) => l) } : r);

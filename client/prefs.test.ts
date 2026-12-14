@@ -12,6 +12,15 @@ describe('cleanPrefs: Tap to play', () => {
   });
 });
 
+describe('cleanPrefs: Show frame rate', () => {
+  it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
+    expect(DEFAULT_PREFS.fps).toBe(false);
+    expect(cleanPrefs({ ping: true }).fps).toBe(false);
+    expect(cleanPrefs({ fps: true }).fps).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ fps: bad }).fps).toBe(false);
+  });
+});
+
 describe('cleanPrefs: four-colour suits', () => {
   it('is off unless you ticked it', () => {
     expect(DEFAULT_PREFS.fourColour).toBe(false);

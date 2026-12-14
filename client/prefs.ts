@@ -31,8 +31,6 @@ export interface Prefs {
   levels: Levels;
   /** Your own microphone, as it goes out to voice chat. */
   mic: Mic;
-  /** Reduced motion: true or false overrides the system setting; null follows it. */
-  calm: boolean | null;
   /** Which card faces your own deck has (client/cards/Face.tsx): the table is told, and everyone sees your cards so (but as `middleFaces` says). */
   deck: Deck;
   /** The backs of your cards, likewise. */
@@ -54,6 +52,8 @@ export interface Prefs {
   tapToMove: boolean;
   /** The time a message takes to the server and back, in a corner of the screen (client/net.ts measures it while this is on). */
   ping: boolean;
+  /** Frames a second, beside the ping (client/App.tsx counts them while this is on). */
+  fps: boolean;
   /** Play offline: tables of this window's own, with bots, and nothing asked of the game server (client/net.ts `NetState.offline`, which is what to go by). */
   offline: boolean;
   /** Rounds played offline count toward the record of whoever was last signed in here, once they are back (client/record.ts). */
@@ -134,7 +134,7 @@ function fromOne(volume?: unknown, others?: unknown): Levels {
   return { master: 1, mine, others: mine * Math.sqrt(unit(others, 0.25)), voice: 1 };
 }
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, calm: null, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -197,7 +197,6 @@ export function cleanPrefs(raw: unknown): Prefs {
     muted: typeof v.muted === 'boolean' ? v.muted : DEFAULT_PREFS.muted,
     levels: cleanLevels(v),
     mic: cleanMic(v.mic),
-    calm: typeof v.calm === 'boolean' ? v.calm : null,
     deck: isDeck(v.deck) ? v.deck : DEFAULT_PREFS.deck,
     night: typeof v.night === 'boolean' ? v.night : v.deck === 'night', // ("night" was once a deck of its own)
     // (Stored as `faces` before, with Owner's saved along with everything else, chosen or not: so that counts as never
@@ -210,6 +209,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     chatOver: v.chatOver !== false,
     tapToMove: v.tapToMove === true,
     ping: v.ping === true,
+    fps: v.fps === true,
     offline: v.offline === true,
     saveStats: v.saveStats !== false,
     random: isLot(v.random) ? v.random : null,
@@ -244,10 +244,10 @@ function load(): Prefs {
 const prefs = store(load());
 const system = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
-/** Reduced motion as it applies right now: the player's choice if they made one, else the system's. */
-export const calm = (): boolean => prefs.get().calm ?? system?.matches ?? false;
+/** Reduced motion as it applies right now: the system's setting. (A choice once saved here as `calm` is no longer read.) */
+export const calm = (): boolean => system?.matches ?? false;
 
-/** The stylesheet goes by a class on the root element, so that the choice here can overrule the system either way. */
+/** The stylesheet goes by a class on the root element, `calm` as above. */
 function apply(): void {
   if (typeof document !== 'undefined') document.documentElement.classList.toggle('calm', calm());
 }

@@ -98,7 +98,7 @@ describe('the connection', () => {
     const net = await reload();
     net.create('Ada');
     expect(sockets()).toBe(1);
-    expect(last().url).toBe('wss://nertz.example/ws');
+    expect(last().url).toBe('wss://nertz.example/ws?packed');
     expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     expect(last().sent).toEqual([]); // nothing goes before it is open
 

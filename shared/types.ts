@@ -108,8 +108,8 @@ export interface GameState {
   reshuffles: number;
   /**
    * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
-   * is put down that leaves no place for another of that size: from then on they are the smaller, for the rest of the
-   * round.
+   * is put down that leaves too few places for more of that size (`staysRoomy`): from then on they are the smaller,
+   * for the rest of the round.
    */
   roomy: boolean;
 }
@@ -274,6 +274,8 @@ export interface PlayerView {
   isHost: boolean;
   /** Once the cards are dealt, until play opens: has said they are ready for the dealer's Start (a bot always is). */
   ready?: boolean;
+  /** Has done something with their cards in the round now dealt (a move, a draw, a hold; not a vote): the room's word for whether the round counts for them (server/room.ts `Player.acted`, rule 3). Cleared at each deal. */
+  acted?: true;
   /** Without a seat, and waiting for one: it is theirs when one is free and no round is being played, in the order they asked (the order of the list). Without a seat and without this: watching by choice. */
   queued?: boolean;
   /** Set for a bot the host added (it always counts as connected); absent for a person. */

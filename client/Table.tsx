@@ -28,7 +28,7 @@ import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
 import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
 import { openCorner } from './Menu';
-import { Clock } from './Clock';
+import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
@@ -420,6 +420,9 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
 });
 
 // ---------------------------------------------------------------- end of round
+
+/** How long a round is played before the hands nobody has touched yet fade (`idle`): long enough that nobody starts out faded. */
+const IDLE_MS = 10_000;
 
 /** How long a table that jammed stands dimming, to its low sound (sound.ts `jam`), before its end is shown (the banner, then the sequence). */
 const JAM_MS = 1100;
@@ -827,6 +830,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const { others } = useReach();
   /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace.) */
   const frozen = replaying || !isLive(game) || paused;
+  /**
+   * The seats of everyone else whose player has done nothing with their cards yet (`PlayerView.acted`), once the round
+   * has been played `IDLE_MS`: so far the round is not theirs (rule 3), and their hand fades. Only while it is played.
+   * Their tag fades with it, but not the tag of anyone up from their cards, which has a look of its own (the flag and
+   * the faint name).
+   */
+  const playedAWhile = usePlayedPast(room.clock, IDLE_MS);
+  const idle = new Set(playedAWhile && stage === 'live' && !frozen ? room.players.flatMap((p) => (p.seat !== null && p.seat !== you && !p.acted ? [p.seat] : [])) : []);
   // The tray rustles as it slides out and back, whatever slid it; not at the end of the round.
   useTraySound(tray !== 'rest', stage === 'live' && !frozen);
   // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
@@ -1061,7 +1072,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     // the cards between them (cards.css `.card.heap`), and in the middle the Ace under the pile for none (`.card.under`).
     const rank = 'rank' in c.card ? c.card.rank : 0;
     if (c.pile === 'tray') cls += stage === 'live' && rank === 13 ? ' aside heap' : ' aside';
-    else if (c.pile !== 'slot') cls += ended === 'jam' && stage !== 'sheet' ? ' hand jammed' : ' hand';
+    else if (c.pile !== 'slot') cls += ended === 'jam' && stage !== 'sheet' ? ' hand jammed' : idle.has(c.card.owner) ? ' hand idle' : ' hand';
     else if (stage === 'live' && rank === 1 && finished(c.at)) cls += ' under';
     if (c.pile === 'slot' && finished(c.at)) cls += toClear(c.at) ? ` grab${must.cls}` : stage === 'live' ? ' done' : '';
     if (aloft.has(c.card.id)) cls += ' aloft';
@@ -1147,7 +1158,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         /** Not on the finished table under the name of someone who has left since, whose seat this is now. */
         const follows = !!following && !!p?.handle && (placed(o.seat)?.id ?? p.id) === p.id;
         return (
-          <div key={o.seat} className={st ? undefined : 'vacant'}>
+          <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
               className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
               style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
@@ -1309,7 +1320,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       })}
 
       {/* (Not while the pile is in hand, on its way: that is what the notice asks for.) */}
-      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
+      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.at.chat} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
 
       {/* And for everyone, across the middle of the table: who it was, or that the round was ended by agreement or the table jammed. It comes, stands a moment, and is gone before the piles are washed. */}
       {(called || ended) && stage !== 'sheet' && !dimming && (
