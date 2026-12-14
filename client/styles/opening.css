@@ -313,7 +313,8 @@
 }
 
 /* How many the asked-for Start waits on, and Cancel, on one line over the button. Out of the flow (the stack is
-   centred without it), so the button and the names stay put when it comes and goes. */
+   centred without it, lower only where there is no room above for it), so the button and the names stay put when it
+   comes and goes. */
 .opening .waitfor {
   position: absolute;
   bottom: 100%;
@@ -327,6 +328,11 @@
   white-space: nowrap;
   color: var(--chalk);
   text-shadow: 0 1px 3px rgba(4, 18, 22, 0.9);
+}
+
+/* (There all along, to be measured: Opening.tsx, `dropFor`.) */
+.opening .waitfor.unseen {
+  visibility: hidden;
 }
 
 /* The dealer takes the ask back: quiet chalk, not a second slab; tall enough for a thumb. */

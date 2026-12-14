@@ -108,8 +108,8 @@ export interface GameState {
   reshuffles: number;
   /**
    * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
-   * is put down that leaves no place for another of that size: from then on they are the smaller, for the rest of the
-   * round.
+   * is put down that leaves too few places for more of that size (`staysRoomy`): from then on they are the smaller,
+   * for the rest of the round.
    */
   roomy: boolean;
 }
