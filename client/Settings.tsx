@@ -390,6 +390,10 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
             </label>
           </>
         )}
+        <label className="check">
+          <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
+          <span>Show frame rate</span>
+        </label>
         {!server && remembered && (
           <label className="check">
             <input type="checkbox" checked={prefs.saveStats} onChange={(e) => setPrefs({ saveStats: e.target.checked })} />
