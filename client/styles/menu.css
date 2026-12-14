@@ -89,8 +89,18 @@
   }
 }
 
-/* (A phone on its side is low: the two lines are closer, to leave the settings what height there is.) */
+/* (A phone on its side is low: the two lines are closer, and the whole slip scrolls, the settings and the lines of what
+   to do and the testing row with them, so that the settings are not squeezed to a sliver between them.) */
 @media (orientation: landscape) and (max-height: 499px) {
+  .slip.menu {
+    overflow-y: auto;
+  }
+
+  .menu .yours {
+    flex: none;
+    overflow: visible;
+  }
+
   .acts .line {
     padding: 0.4rem 0 0.45rem;
   }
