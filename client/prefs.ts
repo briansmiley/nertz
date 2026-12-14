@@ -13,11 +13,15 @@ export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/p
 export const FACES = ['owner', 'mine', 'big'] as const;
 export type Faces = (typeof FACES)[number];
 
-/** Tablet-sized and down: the widths where the middle's cards are small enough to want Big print unless the player chose otherwise. */
-const SMALL_SCREEN = '(max-width: 1024px)';
+/**
+ * Tablet-sized and down: the widths where the middle's cards are small enough to want Big print unless the player chose
+ * otherwise. One query for the page, which answers as the window is now: asked for every card in the middle, a new one
+ * each time cost a table's render dearly.
+ */
+const SMALL_SCREEN = typeof matchMedia === 'function' ? matchMedia('(max-width: 1024px)') : null;
 
 /** The faces the middle's cards have on your screen: the player's choice, else (`null`, never chosen) Big print on a small screen and the owners' on a large one. */
-export const facesOf = (chosen: Faces | null): Faces => chosen ?? (typeof matchMedia === 'function' && matchMedia(SMALL_SCREEN).matches ? 'big' : 'owner');
+export const facesOf = (chosen: Faces | null): Faces => chosen ?? (SMALL_SCREEN?.matches ? 'big' : 'owner');
 
 /** The columns of the score sheet, each of which its lines can be sorted by: `calls` and `total` are the two kept across rounds. */
 export const COLUMNS = ['name', 'played', 'nertz', 'round', 'calls', 'total', 'average'] as const;
