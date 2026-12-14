@@ -98,7 +98,7 @@ describe('the connection', () => {
     const net = await reload();
     net.create('Ada');
     expect(sockets()).toBe(1);
-    expect(last().url).toBe('wss://nertz.example/ws');
+    expect(last().url).toBe('wss://nertz.example/ws?packed');
     expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     expect(last().sent).toEqual([]); // nothing goes before it is open
 
@@ -497,7 +497,7 @@ describe("this window's session", () => {
 
   it.each([
     ['sent away by whoever deals', 'You were removed from the table by whoever deals.'],
-    ['its seat opened in another tab', 'This seat was opened in another tab.'],
+    ['the table joined in another window', 'Joined the table in another window.'],
   ])('%s: the window goes home, says why, does not come back by itself, and a reload stays at home', async (_, reason) => {
     vi.useFakeTimers();
     const net = await seated();

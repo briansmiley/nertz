@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyIntent, canDrop, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
+import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
@@ -26,7 +26,7 @@ function aced(game: GameState): GameState {
   const slots = aces.map((c): CentrePile => {
     const at = openPlace(placed, n, roomy)!;
     placed.push({ ...at, r: tiltAt(at) });
-    roomy &&= openPlace(placed, n, true) !== null; // (the cards step down as the engine has them do)
+    roomy &&= staysRoomy(placed, n); // (the cards step down as the engine has them do)
     return { cards: [c], at: placed.at(-1)! };
   });
   return { ...game, players, slots, roomy };
@@ -120,7 +120,7 @@ describe('table layout', () => {
           expect(piles, at).toHaveLength(4 * n);
           for (const [i, a] of piles.entries()) {
             expect(a.w, at).toBeGreaterThan(W >= 1280 ? 43 : 31); // (the small laptop: its side hands leave the felt less width)
-            expect(a.w, at).toBeCloseTo(cardSize(n, true).w * L.felt.u);
+            expect(a.w, at).toBeCloseTo(cardSize(n, game.roomy).w * L.felt.u);
             expect(a.h / a.w, at).toBeCloseTo(CARD_H / CARD_W);
             for (const [x, y] of cornersOf(a)) expect(offFelt(toTable(L.felt, x, y), nOf(L)), at).toBeLessThanOrEqual(1e-9);
             for (const b of piles.slice(i + 1)) expect(overlap({ x: a.x - 2, y: a.y - 2, w: a.w + 4, h: a.h + 4 }, b), at).toBe(false);
