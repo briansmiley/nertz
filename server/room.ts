@@ -1828,6 +1828,7 @@ export class Room {
         calls: p.calls ?? 0,
         isHost: p === dealer,
         ...(dealt && (p.bot || p.ready) && hand(p) ? { ready: true } : {}),
+        ...(p.acted ? { acted: true as const } : {}),
         bot: p.bot?.level,
         ...(p.queued !== null ? { queued: true } : {}),
         look: p.look,
