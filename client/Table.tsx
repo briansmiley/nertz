@@ -11,7 +11,7 @@ import { animate, motion, useMotionValue, useMotionValueEvent, type MotionValue 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
-import { offFelt, TABLE, type Pt } from '../shared/table';
+import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { clearedAt, Finale, finaleSteps, planFinale, sortings } from './Finale';
@@ -1136,7 +1136,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       onPointerCancel={onPointerCancel}
       onPointerLeave={(e) => { if (e.pointerType !== 'mouse') return; mouseAt.current = null; if (!grasp.current.hand) stopPeek(); }}
     >
-      <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px` } as CSSProperties} />
+      <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px`, '--tilt-room': `${tiltRoom(game.players.length, game.roomy) * L.felt.u}px` } as CSSProperties} />
       {L.slots.map((slot, i) => {
         if (!slot) return null;
         const full = finished(i) && stage === 'live' && !(held?.k === 'pile' && held.slot === i);
