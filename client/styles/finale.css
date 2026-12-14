@@ -364,7 +364,8 @@
 }
 
 /* Reduced motion. A class rather than a media query: the player's own setting (prefs.ts) overrules the system's either way. */
-.calm .restamp span {
+.calm .restamp span,
+.calm .heap .crown {
   animation: none;
 }
 

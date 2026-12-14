@@ -1093,7 +1093,7 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
               {signed(delta(p.seat))}
               {won && (
                 // The round's best wears a crown, set on its score.
-                <svg className="crown" viewBox="0 0 24 18" aria-hidden="true">
+                <svg className="crown" viewBox="0 0 24 18" role="img" aria-label="wins the round">
                   <path d="M4 15.5 2.6 6.2l5.2 4L12 3.6l4.2 6.6 5.2-4L20 15.5Z" />
                   <circle cx="2.6" cy="5.4" r="1.9" />
                   <circle cx="12" cy="3" r="1.9" />
