@@ -66,6 +66,9 @@ export function useAboveKeyboard(on: boolean): Rect | null {
   return on ? area : null;
 }
 
+/** Short of the screen by less than this, Chrome's band is not over the notch (its bar is 68 wide, bar and band 127). */
+const CHROME_BAR_MAX = 100;
+
 /**
  * Of the insets the screen gives (`found`), those the page keeps, for a window `W` by `H` on a screen whose long side is
  * `long`. On its side the home bar's strip is not kept: the line is thin and a tap there still lands, and keeping it
@@ -76,11 +79,21 @@ export function useAboveKeyboard(on: boolean): Rect | null {
  * the page. Safari and an installed app run the page the full width of the screen, under the notch, and keep the sides.
  * (Safari keeping a private window from being told apart says the screen is one of a few sizes, larger than it is: 896
  * for an 852 or an 874 one. That is more by less than the notch reaches, so the sides are still kept there.)
+ * Chrome at times drops its band and runs the page under the notch, short of the screen by its bar alone (783 of 852):
+ * then the notch is kept, on the side `angle` (the screen's turn) puts it, since Chrome goes on saying the side the notch
+ * was on when the page loaded, however the phone has been turned since.
  */
-export function keptInsets(found: Insets, W: number, H: number, long: number): Insets {
+export function keptInsets(found: Insets, W: number, H: number, long: number, angle = 0): Insets {
   if (W <= H) return found;
-  const under = W + Math.max(found.l, found.r) > long;
-  return { l: under ? found.l : 0, r: under ? found.r : 0, b: 0 };
+  const reach = Math.max(found.l, found.r);
+  if (W + reach > long) return { l: found.l, r: found.r, b: 0 };
+  if (reach > 0 && long - W < CHROME_BAR_MAX) {
+    const a = ((angle % 360) + 360) % 360;
+    if (a === 90) return { l: reach, r: 0, b: 0 };
+    if (a === 270) return { l: 0, r: reach, b: 0 };
+    return { l: found.l, r: found.r, b: 0 };
+  }
+  return { l: 0, r: 0, b: 0 };
 }
 
 /**
@@ -113,7 +126,8 @@ function insets(): Insets {
   const c = getComputedStyle(probe);
   const px = (v: string) => Math.round(parseFloat(v) || 0);
   const found = { l: px(c.paddingLeft), r: px(c.paddingRight), b: px(c.paddingBottom) };
-  return keptInsets(found, width(), height(), Math.max(screen.width, screen.height));
+  const angle = screen.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0;
+  return keptInsets(found, width(), height(), Math.max(screen.width, screen.height), angle);
 }
 
 /** The window as it is now: a keyboard coming up leaves it as it was, so nothing laid out in it moves for one. */

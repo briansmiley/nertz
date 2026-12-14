@@ -100,6 +100,17 @@ describe('keptInsets', () => {
     expect(keptInsets(NOTCH_LEFT, 725, 331, 896)).toEqual({ l: 0, r: 0, b: 0 });
   });
 
+  it('in Chrome with the page under the notch (short of the screen by its bar alone), keeps the notch where the turn puts it', () => {
+    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, 90)).toEqual({ l: 59, r: 0, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, 270)).toEqual({ l: 0, r: 59, b: 0 }); // Chrome still says left, from load
+    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, -90)).toEqual({ l: 0, r: 59, b: 0 });
+  });
+
+  it('in Chrome with its band over the notch, keeps no sides whichever way it is turned', () => {
+    expect(keptInsets(NOTCH_LEFT, 725, 331, 852, 90)).toEqual({ l: 0, r: 0, b: 0 });
+    expect(keptInsets({ l: 0, r: 59, b: 20 }, 725, 331, 852, 270)).toEqual({ l: 0, r: 0, b: 0 });
+  });
+
   it('upright, keeps all it is given, the bottom bar too', () => {
     const upright = { l: 0, r: 0, b: 34 };
     expect(keptInsets(upright, 393, 852, 852)).toEqual(upright);
