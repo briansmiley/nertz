@@ -21,8 +21,8 @@ function asked(): boolean {
   }
 }
 
-/** Whether the readout is on in this tab. */
-export const perfOn = typeof window !== 'undefined' && asked();
+/** Whether the readout is on in this tab: from the start with `?fps`, or since the corner's frame rate was tapped (`turnOnPerf`). */
+export let perfOn = typeof window !== 'undefined' && asked();
 
 /** The log being kept: from `t0` (performance clock) and `at` (wall clock). */
 let t0 = 0;
@@ -141,7 +141,19 @@ export function sampleFps(ms = 1000): Promise<number | null> {
   });
 }
 
-/** Puts the readout in its corner and starts the log. Called once, at start, if `perfOn`. */
+/** Turns the readout on now, and for the rest of the tab's life, as `?fps` would have (the corner's frame rate, tapped: client/App.tsx). */
+export function turnOnPerf(): void {
+  if (perfOn) return;
+  try {
+    sessionStorage.setItem(KEY, '1');
+  } catch {
+    // (Then only until the page is loaded again.)
+  }
+  perfOn = true;
+  startPerf();
+}
+
+/** Puts the readout in its corner and starts the log. Called once: at start if `perfOn`, or on `turnOnPerf`. */
 export function startPerf(): void {
   if (!perfOn) return;
   reset();

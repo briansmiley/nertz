@@ -802,6 +802,21 @@ describe('Room', () => {
     expect(a.last.room.players.map((p) => [p.name, p.score, p.rounds])).toEqual([['P0', 0, 0], ['P1', -26, 1], ['P2', 0, 0], [expect.stringMatching(/^🤖 /u), 0, 0]]);
   });
 
+  it('tells everyone who has done something with their cards in the round (`acted`): not for a vote, and nobody again once the next is dealt', () => {
+    const { room, conns } = roomWith(3);
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    const acted = () => (room.flush(), c.last.room.players.map((p) => [p.name, !!p.acted]));
+    startRound(room, a);
+    expect(acted()).toEqual([['P0', false], ['P1', false], ['P2', false]]);
+    sendIntent(room, b, 0, { k: 'draw' });
+    sendIntent(room, a, 0, { k: 'end', on: true }); // (a vote is not playing)
+    expect(acted()).toEqual([['P0', false], ['P1', true], ['P2', false]]);
+    for (const [x, seq] of [[b, 1], [c, 0]] as const) sendIntent(room, x, seq, { k: 'end', on: true });
+    expect(room.phase).toBe('results');
+    startRound(room, a);
+    expect(acted()).toEqual([['P0', false], ['P1', false], ['P2', false]]);
+  });
+
   it('whoever is away as play opens is stood up, the host too, who still hosts and deals once back; not with nobody here, nor the first time after a restart', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(3);
