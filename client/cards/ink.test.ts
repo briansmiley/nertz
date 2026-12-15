@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DECKS, type Deck } from '../../shared/protocol';
-import { BACKS, nameColour, rimInk } from './Face';
-import { atLeastLight, lightness, suitInk } from './ink';
+import { BACKS, CLASSIC_INK, CLASSIC_NIGHT, NIGHT, THEMES, nameColour } from './Face';
+import { atLeastLight, lightness, suitInk, type SuitInks } from './ink';
+import { PIXEL, PIXEL_NIGHT } from './pixel';
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -44,13 +44,20 @@ describe('suitInk', () => {
   });
 });
 
-describe('rimInk', () => {
-  it("rims a deck's diamonds as its hearts and its clubs as its spades, light or dark, whatever their own four colours", () => {
-    for (const deck of Object.keys(DECKS) as Deck[])
-      for (const night of [false, true]) {
-        expect(rimInk(deck, night, 'D')).toBe(rimInk(deck, night, 'H'));
-        expect(rimInk(deck, night, 'C')).toBe(rimInk(deck, night, 'S'));
-        expect(rimInk(deck, night, 'D')).not.toBe(rimInk(deck, night, 'C'));
-      }
+describe('four-colour inks', () => {
+  const decks: Record<string, SuitInks> = {
+    modern: THEMES.modern,
+    cute: THEMES.cute,
+    classic: CLASSIC_INK,
+    pixel: PIXEL,
+    'modern night': NIGHT.modern,
+    'cute night': NIGHT.cute,
+    'classic night': CLASSIC_NIGHT,
+    'pixel night': PIXEL_NIGHT,
+  };
+  const far = (a: string, b: string) => Math.abs(lightness(a) - lightness(b));
+  it.each(Object.entries(decks))('%s: clubs are as light as a black suit, diamonds as a red one', (_, ink) => {
+    expect(far(ink.four.C, ink.black)).toBeLessThan(far(ink.four.C, ink.red));
+    expect(far(ink.four.D, ink.red)).toBeLessThan(far(ink.four.D, ink.black));
   });
 });
