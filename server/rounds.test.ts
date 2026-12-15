@@ -332,6 +332,37 @@ describe('rounds kept', () => {
     expect(kept()).toEqual([{ engine: null, ...log, seats: [{ seat: 0, account: null, bot: null }, log.seats[1]] }]);
   });
 
+  it("gives a round back as a line to look over: how it came out and its log, whose hands they are said only of whoever is shown", () => {
+    const rounds = openRounds(db);
+    const log: RoundRecord['log'] = { size: 2, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: 'bob', bot: null }], dealt: deal([0, 1], () => 0.5), events: [[700, 0, { k: 'draw' }]] };
+    rounds.keep({ ...round([hand(0, 'ada', 4), hand(1, 'bob', 2)], { by: 'nertz', seat: 0, out: [0] }, 1, [{ by: 0, of: 1, card: 'p1:AS' }]), log }, 5000);
+    rounds.keep(round([hand(0, 'bob', 1), hand(1, null, 2, 'slow')], undefined, 2)); // (one with no log: played offline)
+    expect([rounds.logs('ada'), rounds.logs('bob'), rounds.logs(null), rounds.logs('cy')]).toEqual([[1], [1, 2], [1, 2], []]);
+    const line = (id: number, shown: string) => JSON.parse(rounds.logged(id, shown)!);
+    expect(line(1, 'all')).toEqual({
+      round: 1,
+      at: 5000,
+      game: 'g1',
+      code: 'TEST',
+      number: 1,
+      ending: 'nertz',
+      ms: 60_000,
+      hands: [
+        { seat: 0, name: 'ada', account: 'ada', bot: null, out: null, played: 4, nertzLeft: 0, delta: 4, nertz: true },
+        { seat: 1, name: 'bob', account: 'bob', bot: null, out: null, played: 2, nertzLeft: 0, delta: 2, nertz: false },
+      ],
+      snipes: [{ by: 0, of: 1, sniperCard: 'p1:AS' }],
+      log: { engine: null, ...log },
+    });
+    const adas = line(1, 'ada');
+    expect(adas.hands.map((h: { account: string | null }) => h.account)).toEqual(['ada', null]);
+    expect(adas.log.seats).toEqual([log.seats[0], { seat: 1, account: null, bot: null }]);
+    expect(line(2, 'bob')).toMatchObject({ round: 2, log: null });
+    expect(rounds.logged(3, 'all')).toBeNull();
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, 'bob', 2)], undefined, 3), 1000); // (played before the others, kept after: offline)
+    expect([rounds.logs(null), rounds.logs('ada')]).toEqual([[3, 1, 2], [3, 1]]);
+  });
+
   it('keeps a round with a bot of any speed there is, its snipes and its hands as they were', () => {
     const rounds = openRounds(db);
     BOT_LEVELS.forEach((level, i) => rounds.keep({ ...round([hand(0, 'ada', 5), { ...hand(1, null, 3), name: 'Bot', bot: level }], undefined, i + 1, [{ by: 1, of: 0, card: 'c' }]) }));
@@ -575,6 +606,15 @@ describe('over the wire', () => {
     const line = room.lastRound!.scores.find((s) => s.id === a.last.room.me)!;
     expect(mine).toMatchObject({ rounds: 1, nertz: 0, points: line.delta, bestPoints: line.delta, cards: line.played, bestCards: line.played, nertzLeft: line.nertzLeft });
     expect(await (await bob.ask('/stats')).json()).toMatchObject({ rounds: 0 });
+    // And theirs to look over as it was played (`/logs`): a round a line, with its log; to nobody else.
+    const logs = (await (await ada.ask('/logs')).text()).split('\n');
+    expect(logs).toHaveLength(2); // (the round's line, ended)
+    const played = JSON.parse(logs[0]!) as { hands: { account: string | null }[]; log: { events: [number, number | null, { k: string }][] } };
+    expect(played.hands.filter((h) => h.account !== null)).toHaveLength(1);
+    expect(played.log.events.filter(([, , did]) => did.k === 'draw')).toHaveLength(2);
+    expect(await (await bob.ask('/logs')).text()).toBe('');
+    expect((await bob.ask('/logs/everyone')).status).toBe(404);
+    expect((await guest.ask('/logs')).status).toBe(401);
     a.ws.terminate();
     g.ws.terminate();
   });
