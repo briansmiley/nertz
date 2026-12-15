@@ -7,7 +7,7 @@ import type { GameState, Intent, Suit } from '../shared/types';
 import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
-import { Client, FakeConn, opening, roomWith } from './testkit';
+import { Client, FakeConn, opening, roomWith, signedAs } from './testkit';
 
 // ---------------------------------------------------------------- helpers
 
@@ -316,10 +316,11 @@ describe('chooseIntent', () => {
 
 // ---------------------------------------------------------------- Room
 
-function hosted(seed = 1): { room: Room; host: FakeConn } {
+/** A table and whoever deals at it: `admin`, signed in as one, who alone may seat a bot of every level (`levelsFor`). */
+function hosted(seed = 1, admin = false): { room: Room; host: FakeConn } {
   const { room } = roomWith(0, { rng: seeded(seed) });
   const host = new FakeConn();
-  expect(room.join(host, 'Ann', 'tok-host', true)).toBeNull();
+  expect(room.join(host, 'Ann', 'tok-host', true, admin ? { ...signedAs('ann'), admin: true } : null)).toBeNull();
   return { room, host };
 }
 const names = (room: Room, conn: FakeConn) => {
@@ -630,7 +631,7 @@ describe('Room with bots', () => {
   it("a bot decides at its level's pace (half to one and a half times the mean), and after a draw waits out its group's time, as everyone must", () => {
     vi.useFakeTimers();
     for (const level of BOT_LEVELS) {
-      const { room, host } = hosted(3);
+      const { room, host } = hosted(3, true);
       room.handle(host, { t: 'addBot', level });
       room.handle(host, { t: 'start' });
       opening(room, host); // the deal and the count: bots wake when play opens

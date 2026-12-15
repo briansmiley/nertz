@@ -457,7 +457,7 @@ card in hand is over everything.
 
 Whoever deals can seat bots, so that one person has something to play against. In the lobby, on the score sheet between
 rounds, and after the deal while the table waits for Start (whoever deals presses the names under the Start button for the
-lobby's sheet, over the table, and Done puts it away), pick a speed, from **slow** to **insane**, and press **Add bot**; **Remove 🤖 Ada** sends one away. Before Start a
+lobby's sheet, over the table, and Done puts it away), pick a speed, from **slow** to **faster** (and for an admin, for now, **insane**), and press **Add bot**; **Remove 🤖 Ada** sends one away. Before Start a
 bot sits down and gets up as a person does: it is dealt its seat's hand, and taken off, that hand is put aside; nobody
 else's face-up cards change. A bot takes a seat
 with its own back colour and a name picked at random ("🤖 Ada", "🤖 Wren", ...) that nobody at the table has, its letter one no other bot there has, is marked "bot" in the lobby list and beside its name on

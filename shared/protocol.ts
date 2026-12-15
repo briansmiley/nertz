@@ -488,6 +488,8 @@ export const START_BEAT_MS = 700;
 export const START_BEATS = 3;
 export const START_MS = START_BEAT_MS * START_BEATS;
 export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
+/** The levels whoever deals may seat a bot of: every one for an admin (server/accounts.ts), and for anyone else all but `insane`, for now. */
+export const levelsFor = (admin: boolean): readonly BotLevel[] => (admin ? BOT_LEVELS : BOT_LEVELS.filter((level) => level !== 'insane'));
 
 /** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
 export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;

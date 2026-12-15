@@ -10,7 +10,7 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
 import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
@@ -30,9 +30,9 @@ import type { RoundRecord } from './rounds';
  * Who someone at a table is signed in as, as far as a room cares: who (never sent to anyone), where their page is and
  * whether it is theirs alone, and the picture they put up. As it was when they joined, or since changed (`reaccount`).
  */
-export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private'>;
+export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private' | 'admin'>;
 /** Only what a room keeps, of whatever it is handed. */
-const kept = ({ id, handle, picture, private: hidden }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden });
+const kept = ({ id, handle, picture, private: hidden, admin }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden, ...(admin && { admin }) });
 
 /** A live client connection, as far as a room cares. */
 export interface Conn {
@@ -561,6 +561,8 @@ export class Room {
         return;
       }
       case 'addBot':
+        // (A level they are not offered: asked for by hand, and not given.)
+        if (!levelsFor(!!player.account?.admin).includes(msg.level)) return;
         return this.addBot(player, msg.level, msg.name, msg.backs);
       case 'removeBot':
         return this.removeBot(player, msg.seat);
