@@ -65,7 +65,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
   nertz pile topped by its four Aces (40 Aces to go down). The code:
   - parts separated by `_`: first, if a number, how many sit at the table (2 to 10; if not said, one per hand given,
-    at least two); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
+    at least two), with a letter after it for how fast the bots play (`s` Slow if none, `m` Medium, `f` Fast, `x`
+    Faster: `10f_nA`); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
     own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
   - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
     piles from the left, `w` the waste, `s` the stock, `m` the middle (each card the top of a pile of that deck's
