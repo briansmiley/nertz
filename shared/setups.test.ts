@@ -46,6 +46,10 @@ describe('a set-up code (`?setup=`)', () => {
     }
     expect(setupCode(table('10_nA*'))).toBe('10_nASAHADAC');
     expect(table('10_nA')).toEqual(table('10_nA*'));
+    expect(table('10f_nA')).toEqual({ ...table('10_nA'), level: 'fast' });
+    expect(table('3X')).toEqual({ seated: 3, hands: [], level: 'faster' });
+    expect(table('3_nA').level).toBeUndefined();
+    expect(setupCode(table('4m_nKS'))).toBe('4m_nKS');
     expect(table('n2A')).toEqual(table('n2*A*'));
   });
 
@@ -53,6 +57,7 @@ describe('a set-up code (`?setup=`)', () => {
     const bad = (code: string) => (parseSetup(code) as { error: string }).error;
     expect(bad('nZZ')).toMatch(/not a card/);
     expect(bad('nAX')).toMatch(/not a card/);
+    expect(bad('3q_nA')).toMatch(/speed is s, m, f or x/);
     expect(bad('xAS')).toMatch(/a pile is/);
     expect(bad('nAS.1AS')).toMatch(/AS twice in one deck/);
     expect(bad('n3S.m5S')).toMatch(/3S twice/); // the middle's pile holds the 3 too

@@ -6,7 +6,7 @@
 import { isLive, type Rng } from '../shared/engine';
 import { MIN_PLAYERS, type ScreenAsked, type SetUp } from '../shared/protocol';
 import { parseSetup, setUpBusy, setUpCoded, setUpDeal, setUpFinished, setUpStuck } from '../shared/setups';
-import type { GameState, Phase } from '../shared/types';
+import type { BotLevel, GameState, Phase } from '../shared/types';
 
 /**
  * Whether the aids for trying things out are on: set-up deals (`?deal=`), tables built into a screen (`?screen=`) and a
@@ -36,8 +36,8 @@ export interface Aided {
   /** The seats of the bots dealt into the round, in the order they came to the table. */
   bots(): number[];
 
-  /** A slow bot sits down. */
-  addBot(): void;
+  /** A bot sits down: slow if not said. */
+  addBot(level?: BotLevel): void;
   /** Start: the round is dealt, by `rng` if given (the room's own if not). `rig`: the hands as dealt are rearranged by it. */
   start(rng?: Rng, rig?: (dealt: GameState) => GameState): void;
   /** The dealer's "1, 2, 3...". */
@@ -151,7 +151,7 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
 
 /**
  * A table just opened, laid out as a set-up code says (`?setup=10_nA`, shared/setups.ts `parseSetup`): only where the
- * aids are on, for whoever deals. Bots sit down until as many are at it as the code says, and the round is dealt (the
+ * aids are on, for whoever deals. Bots sit down until as many are at it as the code says (as fast as it says), and the round is dealt (the
  * same every time, `screenRng`) and opened at once, as a screen's is, then laid out. A bad code is said why in the
  * server's log, and the table dealt as usual.
  */
@@ -160,7 +160,7 @@ export function setup(room: Aided, code: string): void {
   const table = parseSetup(code);
   if ('error' in table) console.warn(`?setup=${code}: ${table.error}. Dealt as usual.`);
   const want = Math.min('error' in table ? MIN_PLAYERS : table.seated, room.capacity());
-  while (room.seated() < want && room.free()) room.addBot();
+  while (room.seated() < want && room.free()) room.addBot('error' in table ? undefined : table.level);
   room.start(screenRng());
   room.hurry(); // dealt
   room.go();
