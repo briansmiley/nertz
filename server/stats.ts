@@ -101,7 +101,7 @@ function playedBack(v: unknown, round: RoundRecord): RoundRecord['log'] | null {
   // A seat with no hand in the round is a bot's that never played: of the level the browser says, if it is one.
   const said = log.seats as ({ seat?: unknown; bot?: unknown } | null)[];
   const seats = dealt.players.map(({ seat }) => {
-    const h = round.hands.find((h) => h.seat === seat);
+    const h = round.hands.find((o) => o.seat === seat);
     return { seat, account: h ? h.account : null, bot: h ? h.bot : (BOT_LEVELS.find((l) => l === said.find((s) => s?.seat === seat)?.bot) ?? null) };
   });
   return { size: dealt.players.length, seats, dealt, events };
