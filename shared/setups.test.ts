@@ -58,7 +58,7 @@ describe('a set-up code (`?setup=`)', () => {
     const bad = (code: string) => (parseSetup(code) as { error: string }).error;
     expect(bad('nZZ')).toMatch(/not a card/);
     expect(bad('nAX')).toMatch(/not a card/);
-    expect(bad('3q_nA')).toMatch(/speed is s, m, f or x/);
+    expect(bad('3q_nA')).toMatch(/speed is s, m, f, x or i/);
     expect(bad('xAS')).toMatch(/a pile is/);
     expect(bad('nAS.1AS')).toMatch(/AS twice in one deck/);
     expect(bad('n3S.m5S')).toMatch(/3S twice/); // the middle's pile holds the 3 too

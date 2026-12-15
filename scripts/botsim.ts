@@ -66,7 +66,7 @@ export function round(levels: readonly BotLevel[], seed: number, saw: (state: Ga
     const k = b.pending?.intent.k;
     const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * rng());
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
-    const jitter = 0.5 + rng();
+    const jitter = reflex === null ? 0.5 + rng() : 0; // (drawn only when it is used, as before there was a `pageMs`: the same seed, the same round)
     b.next = now + Math.max(FLIGHT_STEP_MS, reflex ?? delayMs * jitter - spent) + (k === 'draw' ? pageMs * jitter : 0);
   };
 

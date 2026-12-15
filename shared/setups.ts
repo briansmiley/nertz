@@ -178,7 +178,7 @@ export function parseSetup(code: string): CodedTable | { error: string } {
   const count = head ? Number(head[1]) : null;
   const letter = head?.[2]?.toLowerCase();
   const level = letter ? LEVELS[letter] : undefined;
-  if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f or x` };
+  if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f, x or i` };
   const hands: CodedHand[] = [];
   for (const part of parts) {
     const hand: CodedHand = {};

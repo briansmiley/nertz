@@ -674,7 +674,7 @@ describe('Room with bots', () => {
       expect(groups).toBeGreaterThan(5); // one draw each, its time waited out
       expect(flights).toBeGreaterThan(3); // it did carry cards over
       expect(mean(gaps.look)).toBeGreaterThan(delay * 0.7);
-      expect(mean(gaps.look)).toBeLessThan(Math.max(delay * 1.3, most));
+      expect(mean(gaps.look)).toBeLessThan(delay > 0 ? delay * 1.3 : most); // (with no pause there is no mean to hold to: only the most a look takes)
       room.close();
     }
   });
