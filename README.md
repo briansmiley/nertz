@@ -1102,7 +1102,9 @@ that same account is signed in again: another account's wait for theirs. **Sign 
 account there (nothing more is kept; what was waits for it) and signs the browser out once the server is back. `POST /stats {id, account, at, round}` takes
 one, for the cookie's account: 401 for nobody signed in and 409 for someone signed in who is not `account` (it keeps
 waiting), 400 for anything but a round of one person and bots that holds together (it is dropped), and the person's
-hand is the account's whatever was sent. A round sent twice is kept once (`round.offline`, the browser's id for it),
+hand is the account's whatever was sent. Its log goes with it only if it plays back on the server's engine to the end
+and the scores sent; any other, the round is kept without it (and in the browser, short of room, the oldest logs give
+way, never a round). A round sent twice is kept once (`round.offline`, the browser's id for it),
 and both times answered 200. Played with nobody but bots, they count as such: in All and Bots, never in Humans or
 Humans and bots. A table carried offline mid-sitting is still that one sitting, if the account sat at it online; any
 other sitting named is kept as one of the account's own, so nobody's rounds go into someone else's.

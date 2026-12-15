@@ -114,10 +114,20 @@ export function heard(account: Remembered | null | undefined): void {
   if (account) void flush();
 }
 
-/** A round played offline, kept for whoever was last signed in here: for nobody, if nobody was. */
+/**
+ * A round played offline, kept for whoever was last signed in here: for nobody, if nobody was. Where the browser has no
+ * room for every round kept with its log, the oldest log there is gives way, and the next, until there is: a round
+ * itself never does.
+ */
 export function keep(round: RoundRecord, at = Date.now()): void {
   const account = remembered()?.id;
-  if (account) write([...kept().slice(-(MOST - 1)), { id: newId(), account, at, round }]);
+  if (!account) return;
+  const all = [...kept().slice(-(MOST - 1)), { id: newId(), account, at, round }];
+  for (let i = 0; !write(all); i++) {
+    i = all.findIndex((w, j) => j >= i && w.round.log);
+    if (i < 0) return; // (no storage at all)
+    all[i] = { ...all[i]!, round: { ...all[i]!.round, log: undefined } };
+  }
 }
 
 /**

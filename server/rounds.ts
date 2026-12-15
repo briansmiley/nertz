@@ -22,7 +22,7 @@ export interface RoundRecord {
   hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
   /** Each snipe in it: the seat that sniped, the seat sniped, and the card. */
   snipes: { by: number; of: number; card: string }[];
-  /** The round to play back (server/roundlog.ts), where the room has all of it: not of one played offline (server/stats.ts). Which build played it is said where it is kept. */
+  /** The round to play back (server/roundlog.ts), where the room has all of it: of one played offline, only if it plays back here (server/stats.ts). Which build played it is said where it is kept. */
   log?: Omit<RoundLog, 'engine'>;
 }
 

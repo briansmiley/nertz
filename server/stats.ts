@@ -5,22 +5,26 @@
 // `POST /stats` adds to one's own record a round played offline (client/record.ts): sent by the browser it was played
 // in, once that browser is back, by the account it was played signed in as. It is taken only as a round of one person
 // and bots, and the person is whoever the cookie says; a round sent twice (by the id its browser gave it) is kept once.
+// Its log is kept with it only if it plays back here to the round sent (`playedBack`): otherwise the round goes without.
 // `GET /usage` is how much the game is played (`Usage`), for an admin alone (server/accounts.ts): to anyone else signed
 // in it is not there. `?zone=` is the asker's time zone, as their browser names it (UTC unless said); `?among=` picks
 // the sittings of one kind, as for a record; `?back=` is how many windows of days before the latest one (0 unless said);
 // `?total` asks for the figures all told too. `GET /usage/<game>` is the score sheet of a sitting it listed
 // (`RoundResult[]`), to an admin alone: not there for one `?among=` does not pick.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { NERTZ_SIZE } from '../shared/engine';
+import { isDeepStrictEqual } from 'node:util';
+import { NERTZ_SIZE, scoreRound } from '../shared/engine';
 import { STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
-import { AMONG, type Page, type RoundEnd } from '../shared/types';
+import { AMONG, type GameState, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, readJson, TOO_BIG } from './http';
+import { LOG_BYTES } from './room';
+import { replay, type Entry, type RoundLog } from './roundlog';
 import { isZone, type RoundRecord, type Rounds } from './rounds';
 
-/** A round played offline, as its browser sends it: plenty for ten hands and every snipe there could be in a round. */
-const MAX_OFFLINE_BYTES = 64 * 1024;
+/** A round played offline, as its browser sends it: its log as long as a room lets one be, and plenty besides for ten hands, the cards they were dealt and every snipe there could be in a round. */
+const MAX_OFFLINE_BYTES = LOG_BYTES + 64 * 1024;
 /** The most a round can have of anything: cards one hand plays, snipes in it, how long it is played (ms), its number at the table. */
 const MOST_PLAYED = 52;
 const MOST_SNIPES = 52 * MAX_PLAYERS;
@@ -69,7 +73,38 @@ export function offlineRound(v: unknown, account: string, sat: (game: string) =>
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
   // (A sitting's id is the browser's to make: one not the account's own already goes under the account's, so it can be no sitting of anyone else's.)
-  return { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes };
+  const round: RoundRecord = { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes };
+  const log = playedBack(r.log, round);
+  return log ? { ...round, log } : round;
+}
+
+/**
+ * The log a browser sent with `round` (server/roundlog.ts), as it is kept: only if it plays back on this engine from
+ * play opening to the end the round says, each hand scored as the round says. Whose each seat is goes by the round's
+ * hands (the person's is the account's), not by what the browser says. Null for any other: the round is kept without it.
+ * (How long it takes to play back is bounded by how much a browser may send: MAX_OFFLINE_BYTES.)
+ */
+function playedBack(v: unknown, round: RoundRecord): RoundRecord['log'] | null {
+  const log = v as Partial<Record<keyof RoundLog, unknown>> | null;
+  if (!log || typeof log !== 'object' || !Array.isArray(log.events) || !Array.isArray(log.seats)) return null;
+  const dealt = log.dealt as GameState;
+  const events = log.events as Entry[];
+  try {
+    if (dealt.status.at !== 'play') return null;
+    const last = replay({ dealt, events }).at(-1)!.state;
+    if (last.status.at !== 'over' || !isDeepStrictEqual(last.status.end, round.end)) return null;
+    const scores = scoreRound(last);
+    if (!round.hands.every((h) => scores.some((s) => s.seat === h.seat && s.played === h.played && s.nertzLeft === h.nertzLeft))) return null;
+  } catch {
+    return null; // (not a log at all, or not of this engine's rules)
+  }
+  // A seat with no hand in the round is a bot's that never played: of the level the browser says, if it is one.
+  const said = log.seats as ({ seat?: unknown; bot?: unknown } | null)[];
+  const seats = dealt.players.map(({ seat }) => {
+    const h = round.hands.find((h) => h.seat === seat);
+    return { seat, account: h ? h.account : null, bot: h ? h.bot : (BOT_LEVELS.find((l) => l === said.find((s) => s?.seat === seat)?.bot) ?? null) };
+  });
+  return { size: dealt.players.length, seats, dealt, events };
 }
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
