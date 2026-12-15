@@ -15,6 +15,7 @@ import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot'
 import { count, decide, encode, freshTally, stats, turn, type Tally } from '../server/llm';
 import { llmFromEnv } from '../server/models';
 import { BOT_REACT_MS } from '../server/room';
+import { settled, type Settled } from '../server/roundlog';
 import { seeded } from './botsim';
 
 /** A round still going after this long (of the table's time) is called off. */
@@ -52,6 +53,8 @@ async function round(order: readonly string[], seed: number, tallies: Map<string
   const at = (b: Bot) => botAt(b.level, order.length, state.slots.filter((pile) => pile !== null).length);
   const bots: Bot[] = order.map((kind) => ({ kind, level: isLevel(kind) ? kind : LLM_LEVEL, memory: freshMemory(), pending: null, plan: [], next: 0 }));
   for (const b of bots) b.next = at(b).delayMs * (0.5 + rng());
+  /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it; as scripts/botsim.ts has it.) */
+  const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [] };
 
   /** Its look (server/room.ts `decide`, `consult`): what it will do next, and when. */
   const look = async (seat: number, now: number, spent: number): Promise<void> => {
@@ -106,6 +109,7 @@ async function round(order: readonly string[], seed: number, tallies: Map<string
         b.memory = memory;
         if (intent.k === 'move') spent = intent.to.k === 'work' ? FLIGHT_MS.row : FLIGHT_MS.centre;
       } else b.plan = [];
+      state = settled(state, how);
     }
     if (!isLive(state)) break;
     await look(seat, now + spent, spent);

@@ -760,7 +760,9 @@ export class Room {
     room.ids = kept.ids;
     room.state = kept.state;
     room.aside = kept.aside;
-    room.players = kept.players.map(({ bot, model, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: newBot(bot, model) } : {}) }));
+    // (A bot whose model is not to be had here, as at a table taken offline, plays on as the built-in bot of its pace.)
+    const asked = (model: string | undefined) => (model !== undefined && options.llm?.models().includes(model) ? model : undefined);
+    room.players = kept.players.map(({ bot, model, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: newBot(bot, asked(model)) } : {}) }));
     room.host = room.players.find((p) => p.id === kept.host) ?? null;
     room.startTold = kept.startTold;
     room.played = kept.played;

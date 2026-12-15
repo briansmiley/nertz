@@ -6,6 +6,7 @@ import type { GameState } from '../shared/types';
 import { freshMemory } from './bot';
 import { count, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
 import { llmFromEnv } from './models';
+import { Room } from './room';
 import { roomWith, startRound } from './testkit';
 
 /** Seat 0 with one move to make (its nertz 5 of spades onto the 6 of hearts) and a stock to draw from. */
@@ -66,6 +67,7 @@ describe('what it answers', () => {
 
   it('is no move at all when its first number is not on the list, or it has none', () => {
     expect(parse('3', 3)).toBeNull();
+    expect(parse('-1', 3)).toBeNull();
     expect(parse('pass', 3)).toBeNull();
     expect(parse('', 3)).toBeNull();
   });
@@ -193,6 +195,10 @@ describe('at a table', () => {
     expect(me.room.players.filter((p) => p.bot).map((p) => [p.bot, p.model])).toEqual([[LLM_LEVEL, 'stub:first'], ['slow', undefined]]);
     // A table kept for the next server keeps which model plays it.
     expect(room.kept().players.map((p) => p.model)).toEqual([undefined, 'stub:first', undefined]);
+    // Brought back where its model is not to be had (a table taken offline), it plays on as the built-in bot of its pace.
+    const back = (llm?: Llm) => Room.restored(room.kept(), { schedule: () => {}, ...(llm && { llm }) })!.kept().players.map((p) => [p.bot, p.model]);
+    expect(back(offering(async () => ({ text: '0' })))[1]).toEqual([LLM_LEVEL, 'stub:first']);
+    expect(back()[1]).toEqual([LLM_LEVEL, undefined]);
   });
 
   it('offers no model, and seats no such bot, where the server has none', () => {

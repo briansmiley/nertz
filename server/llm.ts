@@ -96,12 +96,12 @@ export function encode(view: GameState, seat: number, choices: readonly Choice[]
   return { system: SYSTEM, user: lines.join('\n'), choices: choices.map((c) => c.says) };
 }
 
-/** The moves an answer picks, of `n` listed: its numbers in order, up to `PLAN`, stopping at one that is not on the list. Null if the first is not: nothing to go by. */
+/** The moves an answer picks, of `n` listed: its numbers in order, up to `PLAN`, stopping at one that is not on the list (`-1` is not `1`). Null if the first is not: nothing to go by. */
 export function parse(text: string, n: number): number[] | null {
   const picks: number[] = [];
-  for (const [digits] of text.matchAll(/\d+/g)) {
+  for (const [digits] of text.matchAll(/-?\d+/g)) {
     const i = Number(digits);
-    if (i >= n || picks.length >= PLAN) break;
+    if (i < 0 || i >= n || picks.length >= PLAN) break;
     picks.push(i);
   }
   return picks.length ? picks : null;

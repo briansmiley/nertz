@@ -566,7 +566,8 @@ titles the feedback):
 
 A provider is a line of `PROVIDERS` in `server/models.ts`. With `BOTS_MODELS` not set, a server with the aids for
 trying things out on (locally, previews, staging) offers the two stand-ins, so the whole path can be played with no
-key; production offers none until `BOTS_MODELS` says. A table played offline, in the browser, has no models.
+key; production offers none until `BOTS_MODELS` says. A table played offline, in the browser, has no models: a bot
+played by one plays on there as the built-in bot of its pace, as it does at a server that no longer offers its model.
 
 **Comparing them.** Each round a model plays is kept with what it did: the round's log (`round_log`, its header's
 `seats`) has, beside the seat's bot, `llm`: the model, its decisions, how many were illegal, late or errors, the mean

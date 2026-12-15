@@ -329,9 +329,6 @@ button.code.copy small {
 
 .botnote svg {
   flex: none;
-}
-
-.botnote svg {
   width: 1.05em;
   height: 1.15em;
   fill: none;

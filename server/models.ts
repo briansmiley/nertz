@@ -50,7 +50,12 @@ const google: Provider = async (model, key, prompt, signal, fetch) => {
     signal,
   );
   const parts: { text?: string }[] = got.candidates?.[0]?.content?.parts ?? [];
-  return { text: parts.map((p) => p.text ?? '').join(''), tokensIn: got.usageMetadata?.promptTokenCount, tokensOut: got.usageMetadata?.candidatesTokenCount };
+  return {
+    text: parts.map((p) => p.text ?? '').join(''),
+    tokensIn: got.usageMetadata?.promptTokenCount,
+    // (A model that thinks first is billed for its thoughts too, which are not counted with the answer.)
+    tokensOut: got.usageMetadata && (got.usageMetadata.candidatesTokenCount ?? 0) + (got.usageMetadata.thoughtsTokenCount ?? 0),
+  };
 };
 
 /**
