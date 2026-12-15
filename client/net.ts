@@ -12,7 +12,7 @@
 // What is on screen deals it out card by card on this window's own clock
 // (`dealOut`, `dealtBy`): no snapshot sets the pace.
 import { roomInUrl, setRoom } from './address';
-import { screenInUrl, setUpInUrl, testing } from './aids';
+import { askSetup, screenInUrl, setupInUrl, setUpInUrl, testing } from './aids';
 import { calm, getPrefs, lookOf, setPrefs, watchPrefs } from './prefs';
 import { wire, type Line } from './line';
 import { local, type Carried } from './local';
@@ -414,7 +414,7 @@ export function resume(): void {
   }
   const room = roomInUrl();
   if (room && seat?.room === room && typeof seat.name === 'string') open(room, seat.name, 'rejoining');
-  else peek(!room && !!screenInUrl());
+  else peek(!room && (!!screenInUrl() || setupInUrl() !== undefined));
 }
 
 /** The one way out of a session but another taking its place (`open`): leaving, sent away, refused. Home at once. */
@@ -444,16 +444,30 @@ const BUILD = (typeof document !== 'undefined' && document.querySelector<HTMLMet
 const RENEWED_KEY = 'nertz.renewed';
 /** The build the server serves, as it last said (`welcome` to every socket, `peek` at no table); null until it has, or with none to say. */
 let serving: string | null = null;
+/** How many things (a feedback report being written or sent) are keeping the page from being loaded again. */
+let holds = 0;
+/** Keeps the page from being loaded for a new build until the returned release is called; which then loads it, if by then it is not the server's build. */
+export function holdReload(): () => void {
+  holds++;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holds--;
+    if (!session?.local) renew(); // (as at a first snapshot: a table of this window's own would be gone with the page)
+  };
+}
 /**
  * A page that is not the server's build draws and plays by another's rules, and says what the server may no longer
  * take: a window left open over a deploy, a phone asleep through one, or a page the service worker gave its kept copy
  * of while the server was down (public/sw.js). So it is loaded again: at no table as soon as the server has said
  * (`peek`, or the session ending: `stop`), and at a table with the first snapshot of a connection, when the seat is
  * kept for the reload to sit back down at (`resume`). Once for each build of the server's, which sessionStorage says: a
- * page that comes back the same is not loaded over and over. Whether it is being loaded again.
+ * page that comes back the same is not loaded over and over. Whether it is being loaded again. Not while something is
+ * being written that the page would lose (`holdReload`): it is loaded when that is let go.
  */
 function renew(): boolean {
-  if (!BUILD || !serving || serving === BUILD) return false;
+  if (!BUILD || !serving || serving === BUILD || holds) return false;
   try {
     if (sessionStorage.getItem(RENEWED_KEY) === serving) return false;
     sessionStorage.setItem(RENEWED_KEY, serving);
@@ -508,6 +522,9 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
       // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
       const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
       if (asked) post({ t: 'screen', ...asked });
+      // Or a set-up code to lay it out by (`?setup=`).
+      const code = opened && testing(msg.room) ? setupInUrl() : undefined;
+      if (code !== undefined) askSetup(code, post);
     }
     sync = onSnapshot(sync, msg);
     perfStatus(msg.room.game?.status.at ?? 'lobby');

@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clientIp, failed, json, readBytes, readJson, readUpTo, route, TOO_BIG } from './http';
@@ -88,6 +88,15 @@ describe('what a request carries', () => {
     const res = await fetch(at, chunked('hel', 'lo!', ' and a good deal more'));
     expect([res.status, await res.text()]).toEqual([200, 'ok']);
     expect(got).toEqual([TOO_BIG]);
+  });
+
+  it('readUpTo: a body that does not all come in time is cut off, and the read fails', async () => {
+    const { at, got } = await reading((req) => readUpTo(req, 100, 50).catch((e: Error) => e.message));
+    const r = request(at, { method: 'POST', headers: { 'content-length': 10 } });
+    const cut = new Promise((done) => r.once('error', done));
+    r.write('hel'); // (and the rest never)
+    await cut;
+    await vi.waitFor(() => expect(got).toEqual(['the sender was too slow']));
   });
 });
 

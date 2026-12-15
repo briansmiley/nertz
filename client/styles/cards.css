@@ -104,7 +104,8 @@
   border: 4.5px solid var(--card);
 }
 
-/* A card on the table: drawn at 90x126 and moved/scaled by transforms only. */
+/* A card on the table: drawn at 90x126 and moved/scaled by transforms only. Not a layer of its own (no `will-change`):
+   130-odd layers cost more to put together every frame than drawing again the few cards that move. */
 .card {
   position: absolute;
   left: 0;
@@ -112,7 +113,6 @@
   width: 90px;
   height: 126px;
   transform-origin: 0 0;
-  will-change: transform;
   opacity: var(--o, 1); /* set by Table.tsx: a card in the air over the middle lets the piles show through */
 }
 

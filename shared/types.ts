@@ -108,8 +108,7 @@ export interface GameState {
   reshuffles: number;
   /**
    * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
-   * is put down that leaves too few places for more of that size (`staysRoomy`): from then on they are the smaller,
-   * for the rest of the round.
+   * is put down after which `staysRoomy` says no: from then on they are the smaller, for the rest of the round.
    */
   roomy: boolean;
 }
@@ -201,6 +200,8 @@ export interface RoundLine extends RoundScore {
    * account (server/room.ts). None for a guest or a bot, nor on a round kept before there were any, so `KEPT` stands.
    */
   handle?: string;
+  /** Whose account `handle` is (`Account.id`), to take it back when they go private or delete it. Kept with the table, never told (server/room.ts). None where `handle` is none, nor on a round kept before there were any, so `KEPT` stands. */
+  account?: string;
   /** Running total including this round. */
   total: number;
   /** How many rounds that is the total of, this one included. */

@@ -387,11 +387,11 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       clearInterval(heartbeat);
       clearInterval(sweeper);
       clearInterval(keeper);
-      feedback.close();
+      const delivered = feedback.close();
       for (const ws of wss.clients) ws.terminate();
       for (const room of rooms.values()) room.close();
       wss.close();
-      http.close(() => (db?.close(), done()));
+      http.close(() => void delivered.then(() => (db?.close(), done())));
       http.closeAllConnections();
     });
 

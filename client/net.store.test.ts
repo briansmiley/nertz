@@ -330,6 +330,17 @@ describe('the connection', () => {
     last().deliver(testingAt('ABCD'));
     expect(screens()).toEqual([]);
   });
+
+  it('a page loaded with a set-up code in the address (`?setup=`) opens a new table and asks it to be laid out so, where testing is on', async () => {
+    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
+    page.search = '?setup=10_nA*';
+    await reload();
+    await asked.at(-1)!.answer({ build: null, testing: true });
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
+    last().deliver({ ...at('ABCD'), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code: 'ABCD', testing: true }) });
+    expect(last().sent.filter((m) => m.t === 'setup')).toEqual([{ t: 'setup', code: '10_nA*' }]);
+  });
 });
 
 describe('a line that dies without a word', () => {
@@ -1346,6 +1357,31 @@ describe("a page that is not the server's build", () => {
     welcome(last(), 'aaaaaaaaaaaaaaaa');
     last().open();
     last().deliver(at('ABCD'));
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not loaded while a feedback report is being written or sent: at home or at a table, it is loaded once that is let go', async () => {
+    vi.useFakeTimers();
+    const net = await home(OLD);
+    const release = net.holdReload();
+    front();
+    await asked.at(-1)!.answer({ build: NEW });
+    expect(page.reload).not.toHaveBeenCalled();
+    release();
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    release(); // (twice is once)
+    expect(page.reload).toHaveBeenCalledTimes(1);
+
+    storage.clear();
+    const seated = await table(OLD);
+    const again = seated.holdReload();
+    last().closed(CLOSE_UPDATE);
+    await vi.advanceTimersByTimeAsync(300);
+    welcome(last(), NEW);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    again();
     expect(page.reload).toHaveBeenCalledTimes(2);
   });
 

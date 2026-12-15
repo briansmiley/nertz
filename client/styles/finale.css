@@ -73,14 +73,6 @@
   line-height: 1.25;
 }
 
-.heap .who em {
-  flex: none;
-  font-style: normal;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--marigold);
-}
-
 .heap .line {
   grid-column: 1;
   min-width: 0;
@@ -117,6 +109,7 @@
 /* The score for the round is the biggest thing beside a pile, a bare number on the block, shown as soon as that pile is
    in; once every pile is, the best of them is picked out. */
 .heap .net {
+  position: relative; /* for the winner's crown */
   grid-column: 2;
   grid-row: 2 / 4;
   justify-self: end;
@@ -170,6 +163,43 @@
   scale: 1.1;
   color: var(--marigold);
   text-shadow: 0 0 10px rgba(244, 180, 40, 0.7), 0 0 24px rgba(244, 180, 40, 0.45);
+}
+
+/* ...and wears a crown (icons.tsx), set a little askew on its top edge. It hangs off the number, so the label's layout
+   doesn't move for it. */
+.heap .crown {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 9px);
+  width: 16px;
+  height: 12px;
+  translate: -50% 0;
+  rotate: -8deg;
+  animation: crown-on 0.35s both;
+}
+
+/* The crown, here and on the score sheet: drawn like the icons, an off-white shape in a slate outline with marigold on
+   its points. */
+.crown {
+  overflow: visible;
+  stroke: #4a525b;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.crown path {
+  fill: #fbf8f0;
+}
+
+.crown circle {
+  fill: var(--marigold);
+}
+
+@keyframes crown-on {
+  from {
+    opacity: 0;
+    translate: -50% -6px;
+  }
 }
 
 .heap.all:not(.best) .line,
@@ -339,7 +369,8 @@
 }
 
 /* Reduced motion. A class rather than a media query: the player's own setting (prefs.ts) overrules the system's either way. */
-.calm .restamp span {
+.calm .restamp span,
+.calm .heap .crown {
   animation: none;
 }
 
