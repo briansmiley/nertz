@@ -15,16 +15,18 @@ if (!file || !existsSync(file)) {
 }
 
 const db = openDb(file); // (brought up to date first: `round.reshuffles` is one of its migrations)
-const logs = db.prepare('select l.round, l.header, l.events, r.reshuffles from round_log l join round r on r.id = l.round order by l.round').all() as { round: number; header: string; events: string; reshuffles: number | null }[];
+const kept = db.prepare('select l.round, l.header, l.events, r.reshuffles from round_log l join round r on r.id = l.round order by l.round');
 const relog = db.prepare('update round_log set header = ?, events = ? where round = ?');
 const reshuffled = db.prepare('update round set reshuffles = ? where id = ?');
 const snipes = db.prepare('select of_seat as of, card from snipe where round = ?');
 const renamed = db.prepare('update snipe set card = ? where round = ? and of_seat = ? and card = ?');
-const unlogged = (db.prepare('select count(*) as n from round where id not in (select round from round_log)').get() as { n: number }).n;
+const counted = db.prepare('select count(*) as n from round where id not in (select round from round_log)');
 
 let filled = 0;
 let stale = 0;
-transaction(db, () => {
+// (Read in the same transaction it is written in: a header an account deleted meanwhile took itself out of is not put back.)
+const { logs, unlogged } = transaction(db, () => {
+  const logs = kept.all() as { round: number; header: string; events: string; reshuffles: number | null }[];
   for (const row of logs) {
     const header = JSON.parse(row.header) as Omit<RoundLog, 'events'>;
     const now = asKeptNow({ dealt: header.dealt, events: JSON.parse(row.events) as Entry[] });
@@ -44,6 +46,7 @@ transaction(db, () => {
     }
     if (changed) filled++;
   }
+  return { logs, unlogged: (counted.get() as { n: number }).n };
 });
 db.close();
 
