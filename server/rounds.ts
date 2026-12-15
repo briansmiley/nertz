@@ -3,6 +3,7 @@
 // in is theirs; every hand, theirs or not, is kept with the name it was played under.
 import type { Among, BotLevel, Played, RoundEnd, RoundLine, RoundResult, RoundScore, Stats, Usage, Versus } from '../shared/types';
 import { transaction, type Db } from './db';
+import type { LlmStats } from './llm';
 import type { RoundLog } from './roundlog';
 
 /** A round as it ended, as a room tells it (server/room.ts, `settle`). */
@@ -17,9 +18,9 @@ export interface RoundRecord {
   ms: number;
   /**
    * Each hand someone played (server/room.ts `acted`): its score, with who played it if they were signed in (`account`),
-   * and for a bot's hand how quick it was. A hand nobody played is not here; a round with none is not kept (`keep`).
+   * and for a bot's hand how quick it was (`llm`: and, played by a language model, which and how its asking went). A hand nobody played is not here; a round with none is not kept (`keep`).
    */
-  hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
+  hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; llm?: LlmStats; out: 'stood' | 'left' | 'kicked' | null })[];
   /** Each snipe in it: the seat that sniped, the seat sniped, and the card. */
   snipes: { by: number; of: number; card: string }[];
   /** The round to play back (server/roundlog.ts), where the room has all of it: not of one played offline (server/stats.ts). Which build played it is said where it is kept. */

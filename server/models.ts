@@ -1,0 +1,125 @@
+// The models a bot can be played by (server/llm.ts has the harness), each a code `provider:model`, and how each
+// provider is asked. A provider is a line of `PROVIDERS`: its key's name in the environment and the request it takes.
+// Which models a server offers is `BOTS_MODELS` (codes, comma-separated), less those whose provider has no key.
+import Anthropic from '@anthropic-ai/sdk';
+import { testing } from './aids';
+import type { Ask, Asked, Llm, Prompt } from './llm';
+
+/** The most a model may write in answer: a few numbers, with room for one that thinks first. */
+const MAX_TOKENS = 1024;
+
+type Fetch = typeof fetch;
+/** Asks the model `model` of one provider, with its `key`. */
+type Provider = (model: string, key: string, prompt: Prompt, signal: AbortSignal, fetch: Fetch) => Promise<Asked>;
+
+/** POSTs `body` as JSON and reads the answer as JSON; throws on anything but a 2xx. */
+async function post(fetch: Fetch, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal): Promise<any> {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
+  if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
+  return res.json();
+}
+
+/** A provider with OpenAI's chat completions API, at `base`. */
+const openAiLike =
+  (base: string): Provider =>
+  async (model, key, prompt, signal, fetch) => {
+    const got = await post(
+      fetch,
+      `${base}/chat/completions`,
+      { authorization: `Bearer ${key}` },
+      { model, max_completion_tokens: MAX_TOKENS, messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }] },
+      signal,
+    );
+    return { text: String(got.choices?.[0]?.message?.content ?? ''), tokensIn: got.usage?.prompt_tokens, tokensOut: got.usage?.completion_tokens };
+  };
+
+/** Claude, by Anthropic's own SDK (the server has it already, for server/feedback.ts; the key here is another, for bot play alone). */
+const anthropic: Provider = async (model, key, prompt, signal, fetch) => {
+  const client = new Anthropic({ apiKey: key, fetch, maxRetries: 0 });
+  const got = await client.messages.create({ model, max_tokens: MAX_TOKENS, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] }, { signal });
+  const text = got.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
+  return { text, tokensIn: got.usage.input_tokens, tokensOut: got.usage.output_tokens };
+};
+
+const google: Provider = async (model, key, prompt, signal, fetch) => {
+  const got = await post(
+    fetch,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    { 'x-goog-api-key': key },
+    { systemInstruction: { parts: [{ text: prompt.system }] }, contents: [{ role: 'user', parts: [{ text: prompt.user }] }], generationConfig: { maxOutputTokens: MAX_TOKENS } },
+    signal,
+  );
+  const parts: { text?: string }[] = got.candidates?.[0]?.content?.parts ?? [];
+  return { text: parts.map((p) => p.text ?? '').join(''), tokensIn: got.usageMetadata?.promptTokenCount, tokensOut: got.usageMetadata?.candidatesTokenCount };
+};
+
+/**
+ * TypeSafe AI's Jev: a "System One" model, which is not written to but asked typed questions of a state. Here one
+ * question, a choice, its options the moves (named `m0`, `m1`, … and described in words): the option it names is the
+ * move. It picks one move, never a few. (Written from https://docs.typesafe.ai; not yet tried against the API.)
+ */
+const typesafe: Provider = async (model, key, prompt, signal, fetch) => {
+  const lines = prompt.user.split('\n');
+  const got = await post(
+    fetch,
+    'https://api.typesafe.ai/v1/systemone',
+    { authorization: `Bearer ${key}` },
+    {
+      model,
+      state: lines.slice(0, lines.indexOf('moves')).join('\n'),
+      questions: { move: { type: 'choice', instructions: `${prompt.system} Which move do you make?`, criteria: Object.fromEntries(prompt.choices.map((says, i) => [`m${i}`, says])) } },
+    },
+    signal,
+  );
+  return { text: String(got.answers?.move?.choice ?? ''), tokensIn: got.usage?.input_tokens, tokensOut: got.usage?.output_tokens };
+};
+
+/**
+ * Stand-ins that ask nobody, for tests and for trying the harness with no key: `stub:first` always takes the first
+ * move listed (the built-in bot's first choice, were it to miss nothing), `stub:random` any of them, `stub:wrong`
+ * answers with no move at all, and `stub:slow` never in time.
+ */
+const stub: Provider = async (model, _key, prompt, signal) => {
+  if (model === 'first') return { text: '0' };
+  if (model === 'random') return { text: String(Math.floor(Math.random() * prompt.choices.length)) };
+  if (model === 'slow') return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('called off'))));
+  return { text: 'pass' };
+};
+
+/** Every provider: the name of its key in the environment (none: it needs no key) and how it is asked. */
+export const PROVIDERS: Record<string, { key: string | null; ask: Provider }> = {
+  openai: { key: 'BOTS_OPENAI_KEY', ask: openAiLike('https://api.openai.com/v1') },
+  groq: { key: 'BOTS_GROQ_KEY', ask: openAiLike('https://api.groq.com/openai/v1') },
+  cerebras: { key: 'BOTS_CEREBRAS_KEY', ask: openAiLike('https://api.cerebras.ai/v1') },
+  anthropic: { key: 'BOTS_ANTHROPIC_KEY', ask: anthropic },
+  google: { key: 'BOTS_GOOGLE_KEY', ask: google },
+  typesafe: { key: 'BOTS_TYPESAFE_KEY', ask: typesafe },
+  stub: { key: null, ask: stub },
+};
+
+/** The stand-ins offered where nothing is said (`BOTS_MODELS` unset) and the aids for trying things out are on. */
+const STUBS = ['stub:first', 'stub:random'];
+
+/** A code's provider and the model's name with it (`openai:gpt-x` is `openai`, `gpt-x`). */
+const split = (code: string): [provider: string, model: string] => [code.slice(0, code.indexOf(':')), code.slice(code.indexOf(':') + 1)];
+
+/**
+ * The models this server's bots can be played by, going by its environment: those `BOTS_MODELS` lists (the stand-ins,
+ * if it is not set and testing is on) whose provider is known and has its key. A model whose key is missing is not
+ * offered, and cannot be asked.
+ */
+export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = globalThis.fetch): Llm {
+  const listed = env.BOTS_MODELS === undefined ? (testing(env) ? STUBS : []) : env.BOTS_MODELS.split(',').map((code) => code.trim());
+  const keyOf = (code: string): string | null | undefined => {
+    const provider = PROVIDERS[split(code)[0]];
+    return provider && split(code)[1] ? (provider.key === null ? null : env[provider.key] || undefined) : undefined;
+  };
+  const models = [...new Set(listed)].filter((code) => keyOf(code) !== undefined);
+  const ask: Ask = (code, prompt, signal) => {
+    const [provider, model] = split(code);
+    const key = keyOf(code);
+    if (!models.includes(code) || key === undefined) return Promise.reject(new Error(`no model ${code} here`));
+    return PROVIDERS[provider]!.ask(model, key ?? '', prompt, signal, fetch);
+  };
+  return { models: () => models, ask };
+}

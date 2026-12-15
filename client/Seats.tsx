@@ -1,8 +1,8 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
 import { Fragment, useRef, useState, type ReactNode } from 'react';
-import { BOT_LEVELS, cleanName, freeSeats, hasSeat, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
-import type { BotLevel, PlayerView, RoomView } from '../shared/types';
+import { BOT_LEVELS, cleanName, freeSeats, hasSeat, LLM_LEVEL, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
+import type { PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
@@ -35,7 +35,10 @@ export const enoughToDeal = (room: RoomView): boolean => room.players.filter((p)
 
 /** For whoever deals, between rounds and before their Start: a robot's head and a plus, bare, a button that opens a slip for seating a bot. */
 export function AddBot({ room }: { room: RoomView }) {
-  const [level, setLevel] = useState<BotLevel>('medium');
+  // What plays it: a built-in bot of a level, or a language model the server offers (its code, which has a colon; a level has none).
+  const [kind, setKind] = useState<string>('medium');
+  const kinds = [...BOT_LEVELS, ...(room.models ?? [])];
+  const level = BOT_LEVELS.find((l) => l === kind);
   // A full table has no slip to open: the robot is there, faded, and says why.
   if (freeSeats(room.seats) === 0) {
     return (
@@ -50,8 +53,8 @@ export function AddBot({ room }: { room: RoomView }) {
     <Pop icon={<RobotPlus />} label="Add a bot" bare>
       <h3>Add a bot</h3>
       <div className="bots">
-        <Dropdown value={level} options={BOT_LEVELS} choose={setLevel} label="Bot speed" />
-        <button type="button" className="plain" onClick={() => addBot(level)}>
+        <Dropdown value={kinds.includes(kind) ? kind : 'medium'} options={kinds} choose={setKind} label={room.models ? 'Bot' : 'Bot speed'} said={(k) => (k.includes(':') ? `LLM: ${k}` : k)} />
+        <button type="button" className="plain" onClick={() => (level || !room.models?.includes(kind) ? addBot(level ?? 'medium') : addBot(LLM_LEVEL, kind))}>
           Add
         </button>
       </div>

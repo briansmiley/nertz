@@ -6,7 +6,7 @@
 import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops, type Rng } from '../shared/engine';
 import { SLOTS_PER_PLAYER } from '../shared/protocol';
 import { feltHw, type Pt } from '../shared/table';
-import type { AnyCard, BotLevel, GameState, Intent, PileRef } from '../shared/types';
+import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerState } from '../shared/types';
 
 /**
  * A level is three numbers: the mean pause between looks, the chance of noticing a move on a look, and the chance,
@@ -153,6 +153,46 @@ export function candidates(view: GameState, seat: number): Candidate[] {
 }
 
 /**
+ * A place in the middle that takes the card: any of them, if several do. An
+ * Ace starts its pile anywhere there is room: of a handful of places it
+ * glances at all over the felt, the clear one nearest the middle; and if none
+ * of those is clear, wherever the engine says there is room.
+ */
+function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng): PileRef | undefined {
+  const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
+  const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
+  if (any?.k !== 'felt') return any;
+  let best: Pt = any;
+  let nearest = Infinity;
+  for (let look = 0; look < 5; look++) {
+    // (To the thousandth, as it goes over the wire: the place that is checked is the very place that is asked for.)
+    const at = { x: Math.round((rng() * 2 - 1) * feltHw(view.players.length) * 1000) / 1000, y: Math.round((rng() * 2 - 1) * 1000) / 1000 };
+    const d = Math.hypot(at.x / feltHw(view.players.length), at.y);
+    if (d < nearest && feltFree(view, at)) [best, nearest] = [at, d];
+  }
+  return { k: 'felt', x: best.x, y: best.y };
+}
+
+/** The intent that makes the move `c` (one of `candidates(view, seat)`): onto its work pile, or out to a place in the middle that takes it (`slotFor`). */
+export function candidateIntent(view: GameState, seat: number, c: Candidate, rng: Rng): Intent {
+  return { k: 'move', cardId: c.card.id, count: c.count, to: c.to ?? slotFor(view, seat, c.card, rng)! };
+}
+
+/**
+ * Rule h of `chooseIntent`, for a hand with no move to make (or none it noticed): draw off the stock, or, once it has
+ * drawn all the way round without a move, say "stuck". With the memory to keep if the intent is accepted; null when
+ * it is stuck with nothing left to draw.
+ */
+export function drawOn(me: PlayerState, memory: BotMemory): { intent: Intent; memory: BotMemory } | null {
+  if (me.stuck) return me.stock.length + me.waste.length > 0 ? { intent: { k: 'draw' }, memory } : null;
+  // From any point, this many draws (one per group, and one to turn the waste over) bring the stock and waste back to
+  // the same state: every waste top has been seen.
+  const cycle = Math.ceil(me.stock.length / DRAW_COUNT) + Math.ceil(me.waste.length / DRAW_COUNT) + 1;
+  if (memory.draws >= cycle || cycle === 1) return { intent: { k: 'stuck', on: true }, memory: { ...memory, draws: 0 } };
+  return { intent: { k: 'draw' }, memory: { ...memory, draws: memory.draws + 1 } };
+}
+
+/**
  * One look at the table. Rules in priority order; every candidate move is
  * noticed with a probability, and the highest-priority noticed one is taken. While its draw is in flight it does
  * nothing but a and b: it waits to see what comes up (the Room has it look again when the group is down).
@@ -192,27 +232,6 @@ export function chooseIntent(
   const ace = (card: AnyCard): boolean => !isHidden(card) && card.rank === 1;
   const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last, blind: memory.blind } });
   const withBlind = (choice: { intent: Intent; memory: BotMemory }, blind: string[]) => ({ ...choice, memory: { ...choice.memory, blind } });
-  const move = (card: AnyCard, to: PileRef, count = 1): Intent => ({ k: 'move', cardId: card.id, count, to });
-  /**
-   * A place in the middle that takes the card: any of them, if several do. An
-   * Ace starts its pile anywhere there is room: of a handful of places it
-   * glances at all over the felt, the clear one nearest the middle; and if none
-   * of those is clear, wherever the engine says there is room.
-   */
-  const slotFor = (card: AnyCard): PileRef | undefined => {
-    const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
-    const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
-    if (any?.k !== 'felt') return any;
-    let best: Pt = any;
-    let nearest = Infinity;
-    for (let look = 0; look < 5; look++) {
-      // (To the thousandth, as it goes over the wire: the place that is checked is the very place that is asked for.)
-      const at = { x: Math.round((rng() * 2 - 1) * feltHw(view.players.length) * 1000) / 1000, y: Math.round((rng() * 2 - 1) * 1000) / 1000 };
-      const d = Math.hypot(at.x / feltHw(view.players.length), at.y);
-      if (d < nearest && feltFree(view, at)) [best, nearest] = [at, d];
-    }
-    return { k: 'felt', x: best.x, y: best.y };
-  };
 
   // a
   if (!nertz) return acted({ k: 'nertz' });
@@ -231,7 +250,7 @@ export function chooseIntent(
         key: c.key,
         always: !c.to && ace(c.card),
         focus: FOCUS[c.kind],
-        take: () => acted(c.to ? move(c.card, c.to, c.count) : move(c.card, slotFor(c.card)!), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
+        take: () => acted(candidateIntent(view, seat, c, rng), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
       }),
     );
 
@@ -252,14 +271,8 @@ export function chooseIntent(
   }
   memory = { ...memory, blind: keep() };
   // h
-  if (me.stuck) return me.stock.length + me.waste.length > 0 ? { intent: { k: 'draw' }, memory } : null;
-  // From any point, this many draws (one per group, and one to turn the waste over) bring the stock and waste back to
-  // the same state: every waste top has been seen.
-  const cycle = Math.ceil(me.stock.length / DRAW_COUNT) + Math.ceil(me.waste.length / DRAW_COUNT) + 1;
-  if (memory.draws >= cycle || cycle === 1) {
-    // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
-    if (!fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, true);
-    return { intent: { k: 'stuck', on: true }, memory: { ...memory, draws: 0 } };
-  }
-  return { intent: { k: 'draw' }, memory: { ...memory, draws: memory.draws + 1 } };
+  const pass = drawOn(me, memory);
+  // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
+  if (pass?.intent.k === 'stuck' && !fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, true);
+  return pass;
 }

@@ -23,6 +23,8 @@ import { guard } from './guard';
 import { failed, json, route } from './http';
 import { bucket } from './limit';
 import { testing } from './aids';
+import type { Llm } from './llm';
+import { llmFromEnv } from './models';
 import { KEPT, Room, type Conn, type Kept, type RoomOptions } from './room';
 import { seatAt, type Tables } from './seat';
 
@@ -93,6 +95,8 @@ export interface ServerOptions {
   hearMs?: number;
   /** How every table deals a round (see `RoomOptions.deal`): the engine's, unless a test rigs the hands. */
   deal?: RoomOptions['deal'];
+  /** The language models a bot can be played by (server/models.ts). Without it, none: every bot is the built-in one. */
+  llm?: Llm;
   /** Where bug reports are passed on to (server/feedback.ts): defaults to what the environment says. They are kept in the database, if there is one. */
   feedback?: FeedbackOptions;
   /** The database's file (server/db.ts), or ':memory:': what outlives the process is kept there. Without one, nothing is kept. */
@@ -202,13 +206,14 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     );
   };
   /** What every table is told to do with a round that has ended. */
-  const record: RoomOptions['record'] = rounds
-    ? (round) => {
-        guard('keeping a round', () => rounds.keep(round));
-        unkeep(round.code);
-      }
-    : undefined;
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record };
+  const record: RoomOptions['record'] = (round) => {
+    // A hand a language model played, as a line of the server's log: which model, how its asking went, what it scored.
+    for (const h of round.hands) if (h.llm) console.log(`llm-bot ${JSON.stringify({ game: round.game, round: round.number, seat: h.seat, ...h.llm, played: h.played, score: h.delta })}`);
+    if (!rounds) return;
+    guard('keeping a round', () => rounds.keep(round));
+    unkeep(round.code);
+  };
+  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer.
@@ -415,16 +420,17 @@ async function attempt<T>(what: string, open: () => T | Promise<T>): Promise<T |
 }
 
 /** What the environment asks to be kept, and how people are to sign in: said in the log where it asks for half of it. */
-function fromEnv(): Pick<ServerOptions, 'data' | 'accounts'> {
+function fromEnv(): Pick<ServerOptions, 'data' | 'accounts' | 'llm'> {
   const data = dataFromEnv();
+  const llm = llmFromEnv();
   const accounts = accountsFromEnv();
   if (!('missing' in accounts)) {
     if (!data) console.warn('accounts are off: DATA_DIR not set');
-    return { data, accounts };
+    return { data, accounts, llm };
   }
   // Some of it set and some not: somebody meant to. (None of it: nobody did, and there is nothing to say.)
   if (accounts.asked) console.warn(`accounts are off: ${accounts.missing.join(', ')} not set`);
-  return { data, accounts: null };
+  return { data, accounts: null, llm };
 }
 
 /** The build whose page is in `dist` (as the server starts: a build is not changed under one that runs), or null with no page there. */

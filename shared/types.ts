@@ -281,6 +281,8 @@ export interface PlayerView {
   queued?: boolean;
   /** Set for a bot the host added (it always counts as connected); absent for a person. */
   bot?: BotLevel;
+  /** For a bot played by a language model: which (its code, `provider:model`, one of `RoomView.models` when it sat down). Absent for a built-in bot. */
+  model?: string;
   /** The faces and backs this player chose: the cards of their deck are drawn so for everyone. A bot's, and anyone's who has not said yet, are the plain ones. */
   look: Look;
 }
@@ -352,6 +354,8 @@ export interface RoomView {
   rounds: RoundResult[];
   /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */
   testing: boolean;
+  /** The language models a bot can be played by here (`addBot` with `model`), by their codes; absent where there are none. */
+  models?: string[];
 }
 
 /**
