@@ -85,12 +85,14 @@ export function botLike(p: Profile): BotPlay {
   const [quiet, busy] = [pause(p.full.low), pause(p.full.high)];
   // (A third of the way to full is taken at its middle: a sixth full, and five sixths.)
   const slower = quiet && busy && busy < 5 * quiet ? Math.max(0, (busy / quiet - 1) / (5 / 6 - busy / quiet / 6)) : BUSY_FULL - 1;
-  const observance = share(sum((k) => moves[k].made.n), sum(looked), BOTS.medium.observance) ** (1 / (1 + CROWD.miss * extra));
+  // (As they noticed at the tables they played at; a kind's `focus` is taken against this, as `botAt` puts it back there.)
+  const seen = share(sum((k) => moves[k].made.n), sum(looked), BOTS.medium.observance);
+  const observance = seen ** (1 / (1 + CROWD.miss * extra));
   return {
     delayMs: (quiet ? quiet / (1 + slower / 6) : (p.notice.gap.p50 ?? BOTS.medium.delayMs)) / (1 + CROWD.delay * extra),
     observance,
     release: share(sum((k) => moves[k].after.n), sum((k) => looked(k) - moves[k].made.n) + sum((k) => moves[k].gone.n), BOTS.medium.release),
-    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, Math.log(share(moves[k].made.n, looked(k), observance ** FOCUS[k])) / Math.log(observance)])) as Record<MoveKind, number>,
+    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, Math.log(share(moves[k].made.n, looked(k), seen ** FOCUS[k])) / Math.log(seen)])) as Record<MoveKind, number>,
     crowd: CROWD,
     busyFull: 1 + slower,
   };

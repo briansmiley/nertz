@@ -5,7 +5,7 @@ import { round as simulated } from '../scripts/botsim';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { card, hold, move, pile, slot, table, work, type Hand } from '../shared/testkit';
 import type { GameState } from '../shared/types';
-import { botLike, BOTS, MOVE_KINDS } from './bot';
+import { botAt, botLike, BOTS, MOVE_KINDS } from './bot';
 import { noticed, pooled, summary } from './notice';
 import { profiling, type Profile } from './playing';
 import type { Entry } from './roundlog';
@@ -33,6 +33,7 @@ describe('a profile', () => {
       [0, 0, { k: 'lag', ms: lag }],
       [4000, 1, move(id(1, 'H2'), slot(0))],
       [4600, 0, hold(id(0, 'H3'))],
+      [4850, 1, { k: 'lag', ms: lag }], // (seen by nobody: their clock goes on as it was)
       [4900, 0, move(id(0, 'H3'), slot(0))],
       [5500, 0, move(id(0, 'H4'), slot(0))],
     ];
@@ -58,6 +59,17 @@ describe('a profile', () => {
     ]);
     expect(p.follow).toEqual({ ready: NONE, unready: one(1500), then: NONE });
     expect(p.carry.nertz.middle).toEqual(NONE); // (no card taken up first: no carrying to time)
+  });
+
+  it('a card turned up by a draw has lain there since its group came down, not since the draw', () => {
+    // The draw turns up the 3 of hearts at 1000 + 3 × 170 ms; the 2 goes out 3200 ms after the draw, 2690 after it landed.
+    const dealt = table([{ nertz: ['C2'], work: DEAD, stock: ['H3', 'S9', 'S8'] }, { nertz: ['H2'], work: DEAD }], { slots: [pile('H1', 1)] });
+    const p = profile(dealt, [
+      [1000, 0, { k: 'draw' }],
+      [4200, 1, move(id(1, 'H2'), slot(0))],
+      [4700, 0, move(id(0, 'H3'), slot(0))],
+    ]);
+    expect(p.follow).toEqual({ ready: NONE, unready: one(500), then: NONE });
   });
 
   it('counts a move refused, the race the server judged, and a card put back', () => {
@@ -139,5 +151,18 @@ describe('a profile', () => {
     const played = simulated([bot, bot], 7);
     expect(played.timeout).toBe(false);
     expect(played.log.events.length).toBeGreaterThan(0);
+  });
+
+  it('a bot read off a profile notices each kind of move as often as they did, at the size of table they played at', () => {
+    const hands = profiling();
+    for (const seed of [1, 2, 3]) hands.saw(simulated(['fast', 'fast', 'fast', 'fast'], seed).log, [0, 1, 2, 3]);
+    const p = hands.profile();
+    const bot = botLike(p);
+    const { observance } = botAt(bot, 4);
+    for (const kind of MOVE_KINDS) {
+      const { made, after, drew } = p.notice.moves[kind];
+      const looked = made.n + after.n + drew.n;
+      if (looked > 0) expect(observance ** bot.focus[kind]).toBeCloseTo(Math.min(0.99, Math.max(0.01, made.n / looked)));
+    }
   });
 });

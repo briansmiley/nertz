@@ -136,7 +136,7 @@ interface Hand {
  * half of one before it saw anyone else's. Never back in time: a thing it did before it could have seen another is
  * taken to be done as it saw it. With no lag told (a bot's hand), the log's own times.
  */
-function clock(events: readonly Entry[], seat: number): number[] {
+function clock(events: readonly Entry[], states: readonly GameState[], seat: number): number[] {
   let lag = 0;
   for (const [, s, what] of events) {
     if (s !== seat || what.k !== 'lag') continue;
@@ -144,10 +144,12 @@ function clock(events: readonly Entry[], seat: number): number[] {
     break;
   }
   const at = [0];
-  for (const [t, s, what] of events) {
+  events.forEach(([t, s, what], i) => {
     if (s === seat && what.k === 'lag') lag = what.ms;
-    at.push(Math.max(at[at.length - 1]!, t + (s === seat ? -lag : lag) / 2));
-  }
+    // (Someone else's that left the table as it was, their lag told, say, is seen by nobody: it puts nothing forward.)
+    if (s !== seat && states[i + 1] === states[i]) at.push(at.at(-1)!);
+    else at.push(Math.max(at.at(-1)!, t + (s === seat ? -lag : lag) / 2));
+  });
   return at;
 }
 
@@ -261,8 +263,11 @@ function followed(h: Hand, into: Taken['follow']): void {
     const there = (state: GameState): boolean => tops(handOf(state, h.seat)!).some((c) => c.id === next.id);
     let since = i;
     while (since > 0 && there(h.states[since - 1]!)) since--;
+    // (One turned up by a draw lay there from when its group came down.)
+    const group = h.events[since - 1]?.[2].k === 'draw' ? handOf(h.states[since]!, h.seat)?.draw : null;
+    const up = h.at[since]! + (group ? landsAt(group) - group.at : 0);
     const now = h.at[i + 1]!;
-    const times = seat === h.seat ? into.then : now - h.at[since]! >= READY_MS ? into.ready : into.unready;
+    const times = seat === h.seat ? into.then : now - up >= READY_MS ? into.ready : into.unready;
     let took: number | null = null;
     for (let k = i + 1; k < h.events.length; k++) {
       const [, , then] = h.events[k]!;
@@ -290,7 +295,7 @@ export function profiling(): { saw(log: Pick<RoundLog, 'dealt' | 'events'>, seat
       const states = replay(log).map((s) => s.state);
       const dealt = log.dealt.players.length;
       for (const seat of seats) {
-        const h: Hand = { seat, events: log.events, states, at: clock(log.events, seat) };
+        const h: Hand = { seat, events: log.events, states, at: clock(log.events, states, seat) };
         taken.notices.push(noticedOf(states, h.at, seat));
         const table = (taken.seats[dealt] ??= tempo());
         paced(h, (state) => [taken.full[fillOf(state)], table, taken.nertz[(handOf(state, seat)?.nertz.length ?? 0) > NERTZ_LOW ? 'high' : 'low']]);
