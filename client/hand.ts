@@ -4,9 +4,10 @@
 // that out (it sends the intents and moves the card elements); it decides nothing.
 //
 // Placement is exact. A card lands only if it is put down on one specific pile (the one under the pointer, else the
-// one under the card's centre, else the one that lies mostly under the card) and fits there; nothing is rerouted. Only
-// an Ace let go on the felt where there is no room for a pile right there (on top of a pile, or up against one) starts
-// one at the nearest place that has room, however far that is.
+// one under the card's centre, else the one that lies mostly under the card) and fits there; nothing is rerouted. The
+// pile it was taken from is aimed at the same way: let go there, it is put back. Only an Ace let go on the felt where
+// there is no room for a pile right there (on top of a pile, or up against one) starts one at the nearest place that
+// has room, however far that is.
 import { canDrop, grab, piled } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
 import { cardSize, offFelt, roomNear, type Pt } from '../shared/table';
@@ -192,6 +193,18 @@ function pilesFor(id: string, { game, you, L }: Scene): Target[] {
   return out;
 }
 
+/**
+ * Where what is in hand was taken from, as one more place to aim at, last: let go over it, or nearer it than any pile
+ * that takes the card, it is put back, not put on a pile beside it. (A work pile's whole column; the waste or the
+ * nertz pile, the card as it lay.) It has no pile to go on, and no outline.
+ */
+function homeOf(d: Grip, { byId, L }: Scene): { hit: Rect; to?: undefined; rect?: undefined }[] {
+  const c = byId.get(d.lead);
+  const b = leadBase(d);
+  const hit = c?.pile === 'work' ? L.me?.workHit[c.at] : c && { x: b.x, y: b.y, w: d.home * CARD_W, h: d.home * CARD_H };
+  return hit ? [{ hit }] : [];
+}
+
 /** Where the hand points to put down: the pointer, and the card it carried there, where it is drawn (none for one that stood tapped: it goes where the tap is). */
 interface Aim {
   pointer: Pt;
@@ -294,7 +307,7 @@ export function sight(d: InHand, scene: Scene): Sight {
   if (d.held.k === 'pile') return { over, tray: !!at && !!pileUnder(d, at, [{ hit: scene.L.trayHit }], 0), felt: undefined, pile: undefined, report: null };
   const piles = pilesFor(d.held.id, scene);
   const room = at ? feltUnder(d, centre, scene) : undefined;
-  const pile = at ? pileUnder(d, at, piles, room?.ok ? 0 : reachOf(d, scene.L)) : undefined;
+  const pile = at ? pileUnder(d, at, [...piles, ...homeOf(d, scene)], room?.ok ? 0 : reachOf(d, scene.L)) : undefined;
   const felt = pile ? undefined : room;
   return { over, tray: false, felt, pile: pile?.rect, report: whereabouts(d, piles.filter((t) => t.to.k === 'slot'), scene) };
 }
@@ -318,11 +331,11 @@ function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { h
 
 /**
  * Puts down what is in hand. Only the pile `at` points to counts: one that takes the card (failing the pointer and
- * the card's centre, the one that lies mostly under it; the nearest, if it is a little off), or for an Ace the
- * spot of the felt `feltUnder` shows; for a finished pile, the tray. A tap (no card in `at`) shows no outline, so it
- * has no reach: it means exactly what is under the finger. Anywhere else, and with no `at`, it is put back. If the
- * move is refused by the server a moment later (someone got there first) the card goes home just the same, and the
- * server takes it out of the hand by itself.
+ * the card's centre, the one that lies mostly under it; the nearest, if it is a little off, unless the pile it came
+ * from is nearer: `homeOf`), or for an Ace the spot of the felt `feltUnder` shows; for a finished pile, the tray. A
+ * tap (no card in `at`) shows no outline, so it has no reach: it means exactly what is under the finger. Anywhere
+ * else, over the pile it came from, and with no `at`, it is put back. If the move is refused by the server a moment
+ * later (someone got there first) the card goes home just the same, and the server takes it out of the hand by itself.
  */
 function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const { L } = scene;
@@ -331,7 +344,8 @@ function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const back: Effect[] = [...(d.ids.length === 1 ? [{ k: 'tried' as const, card: d.held.id, seen: d.tops.map((top) => top ?? null) }] : []), send({ k: 'release' })];
   if (!at) return back;
   const felt = feltUnder(d, at.card ? middle(at.card) : at.pointer, scene);
-  const to = pileUnder(d, at, pilesFor(d.held.id, scene), felt?.ok || !at.card ? 0 : reachOf(d, L))?.to ?? (felt?.ok ? felt.to : undefined);
+  const aimed = pileUnder(d, at, [...pilesFor(d.held.id, scene), ...homeOf(d, scene)], felt?.ok || !at.card ? 0 : reachOf(d, L));
+  const to = aimed ? aimed.to : felt?.ok ? felt.to : undefined;
   const move: Intent | undefined = to && { k: 'move', cardId: d.held.id, count: d.ids.length, to };
   return move && scene.plays(move) ? [send(move)] : back;
 }

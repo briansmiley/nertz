@@ -629,6 +629,60 @@ describe('a finger', () => {
     }
   });
 
+  describe('let go back where it came from, a card is put back, not put on a pile beside it that takes it', () => {
+    /** Under a finger, carries the card taken up at `from` until its middle is at `c`, the finger well off `from` (the card risen all it will above it). */
+    const aim = (t: Seated, from: Pt, c: Pt) => {
+      t.down(from);
+      t.move(by(from, 0, -150));
+      const d = t.hand?.phase === 'carried' ? t.hand : null;
+      t.move(by(c, d!.px - centre(t).x, d!.py - centre(t).y));
+      expect(centre(t).x).toBeCloseTo(c.x);
+      expect(centre(t).y).toBeCloseTo(c.y);
+    };
+    const letGo = (t: Seated) => t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
+
+    it('a card off the waste, which on a phone lies just below the last work pile: over the waste it goes back; nearer the King that takes it, or on it, it goes there', () => {
+      const queen = () => table([{ nertz: 'C3', work: ['S5', 'H4', 'DA', 'CK'], waste: 'HQ' }, {}]);
+      const back = seatAt(queen(), phone);
+      const [waste, column] = [back.L.me!.waste, back.L.me!.workHit[3]!];
+      const from = { x: waste.x + waste.w / 2, y: waste.y + 2 };
+      const home = { x: from.x, y: waste.y + 4 }; // just inside the top of the waste
+      expect(home.y - (column.y + column.h)).toBeLessThan(Math.max(26, back.L.fs * CARD_W)); // the King's column is within reach all the same
+      aim(back, from, home);
+      expect(back.sight?.pile).toBeUndefined();
+      letGo(back);
+      expect(back.sent).toEqual([hold('0:HQ'), release]);
+
+      const between = seatAt(queen(), phone);
+      aim(between, from, { x: from.x, y: column.y + column.h + 1 }); // just below the column, the waste a few px further
+      expect(between.sight?.pile).toEqual(between.L.me!.work[3]);
+      letGo(between);
+      expect(between.sent).toEqual([hold('0:HQ'), move('0:HQ', work(3))]);
+
+      const on = seatAt(queen(), phone);
+      aim(on, from, on.work(3));
+      letGo(on);
+      expect(on.sent).toEqual([hold('0:HQ'), move('0:HQ', work(3))]);
+    });
+
+    it('a card off a work pile, let go just inside its own column with the Five that takes it a few px off, goes back; on the Five, it goes there', () => {
+      const four = () => table([{ nertz: 'C3', work: ['S5', 'D4', 'CK', 'H9'] }, {}]);
+      const back = seatAt(four(), phone);
+      const own = back.L.me!.workHit[1]!;
+      const from = back.at('0:D4');
+      aim(back, from, { x: own.x + 2, y: from.y });
+      expect(back.sight?.pile).toBeUndefined();
+      letGo(back);
+      expect(back.sent).toEqual([hold('0:D4'), release]);
+
+      const on = seatAt(four(), phone);
+      aim(on, from, on.work(0));
+      expect(on.sight?.pile).toEqual(on.L.me!.work[0]);
+      letGo(on);
+      expect(on.sent).toEqual([hold('0:D4'), move('0:D4', work(0))]);
+    });
+  });
+
   it('a tap that takes nothing up fans out the pile under it (or closes the one that is); the tap that takes a card up does not, nor the one that puts it down', () => {
     const t = seatAt(game(), phone);
     t.tap(t.at('0:H4'));

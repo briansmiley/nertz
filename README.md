@@ -89,7 +89,9 @@ where the pointer is when you let go; only if the pointer is over no pile at all
 decide, and failing both, the pile that lies mostly under the card (at a big table a card of your hand is twice the size
 of a pile in the middle). Each pile's drop area is the pile plus a small margin (a whole column, for a work pile),
 neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes to the
-nearer one that takes it if that is within reach, and otherwise back where it came from.
+nearer one that takes it if that is within reach, and otherwise back where it came from. The pile it was taken from
+counts as one of those piles: a card let go over it, or nearer it than any pile that takes it, goes back, never onto a
+pile beside it (on a phone the waste lies just below the last work pile).
 
 At a table that moves without dragging (the table rule "Move without dragging", on by default) a tap or a click also
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile
