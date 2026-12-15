@@ -449,6 +449,17 @@ describe('a line that dies without a word', () => {
     expect(rtt()).toBeNull();
   });
 
+  it('with the frame-rate readout on (client/perf.ts), the window asks even a busy line: the readout shows the time too', async () => {
+    vi.useFakeTimers();
+    page.search = '?fps';
+    await seated();
+    for (let i = 0; i < 15; i++) {
+      vi.advanceTimersByTime(1_000);
+      last().deliver({ t: 'drag', seat: 1, id: 'S1', w: 0.5, h: [1, 1], p: [0.1, 0.2] });
+    }
+    expect(pings()).toBe(3); // (one at each look, as with the time shown: a busy line is otherwise never asked)
+  });
+
   it('for a report: one ping when asked, the pings of the last minute, and each time the line went down, however many tries it took to get back', async () => {
     vi.useFakeTimers();
     const net = await seated();
@@ -610,6 +621,15 @@ describe('a window that plays offline', () => {
     expect(net.current().offline).toBe(true);
     expect(sockets()).toBe(0);
     expect(asked).toEqual([]);
+  });
+
+  it('times no ping at a table of its own, the time shown or not: there is no line to the server', async () => {
+    const { net, prefs } = await offline();
+    prefs.setPrefs({ ping: true });
+    net.create('Ada');
+    await told();
+    expect(net.current().status).toBe('online');
+    expect(net.rttNow()).toBeNull();
   });
 
   it('is offline as its settings say while it is at no table', async () => {

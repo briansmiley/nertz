@@ -870,8 +870,9 @@ const timed = (ms: number | null): void => (rtt.set(ms), perfPing(ms));
 const known = { pings: [] as { at: number; ms: number }[], drops: 0 };
 const MINUTE_MS = 60_000;
 
+/** A ping, if there is a line to the server: a table of this window's own has none to time, though it answers. */
 function ping(): void {
-  post({ t: 'ping', at: performance.now() });
+  if (session && !session.local) post({ t: 'ping', at: performance.now() });
 }
 
 /** A pong came back with the `at` of its ping. */
@@ -884,9 +885,7 @@ function heardBack(at: number): void {
 }
 
 /** One ping now, if there is a line to the server: a report sent soon after has the time it takes, whether or not the time is shown. */
-export function pingNow(): void {
-  if (session && !session.local && socket?.open) ping();
-}
+export const pingNow = ping;
 
 /** The line, as a report says it (`now` by `performance.now`). */
 export function lineNow(now = performance.now()): Pick<FeedbackSetup, 'ping' | 'pings' | 'reconnects'> {
