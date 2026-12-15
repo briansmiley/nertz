@@ -490,6 +490,23 @@ describe('a line that dies without a word', () => {
     expect(log().summary.net).toEqual({ ping: { min: 40, avg: 40, max: 40 }, reconnects: 1, silentMs: 7_000 });
   });
 
+  it('with the frame-rate readout on, a line that was never up is not back from anything: its log has no drop, and no back', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('devicePixelRatio', 1);
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    page.search = '?fps';
+    const net = await reload();
+    const { log } = await import('./perf');
+    net.create('Ada');
+    last().closed(); // (its first try fails)
+    vi.advanceTimersByTime(300);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(net.current().status).toBe('online');
+    expect(log().events.filter((e) => e.k === 'drop' || e.k === 'back')).toEqual([]);
+  });
+
   it('for a report: one ping when asked, the pings of the last minute, and each time the line went down, however many tries it took to get back', async () => {
     vi.useFakeTimers();
     const net = await seated();

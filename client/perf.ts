@@ -51,6 +51,8 @@ let lastStatus = '';
 /** The round trip to the server now (null: no line), and how many times the line has dropped in this log. */
 let ping: number | null = null;
 let drops = 0;
+/** A drop is noted and its `back` not yet: a line that was never up (its first try failed) is not back from anything. */
+let out = false;
 
 const now = (): number => Math.round((performance.now() - t0) * 10) / 10;
 const note = (e: PerfEvent): void => void (events.length < MOST_FRAMES && events.push(e));
@@ -102,12 +104,13 @@ export function perfPing(ms: number | null): void {
 /** The line to the server dropped (net.ts), `why`: counted in the readout until the log is sent. */
 export function perfDrop(why: 'lost' | 'update'): void {
   drops++;
-  if (perfOn) note({ t: now(), k: 'drop', why });
+  if (perfOn) (note({ t: now(), k: 'drop', why }), (out = true));
 }
 
-/** The line is back after a drop, its table on screen again, after `ms` down (net.ts). */
+/** The line is back after a drop (one noted: `perfDrop`), its table on screen again, after `ms` down (net.ts). */
 export function perfBack(ms: number): void {
-  if (perfOn) note({ t: now(), k: 'back', ms: Math.round(ms) });
+  if (out) note({ t: now(), k: 'back', ms: Math.round(ms) });
+  out = false;
 }
 
 /** The server has spoken after `ms` of quiet, on a line that stayed up (net.ts): noted if it was long, and mid-round. */

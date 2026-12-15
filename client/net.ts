@@ -565,7 +565,8 @@ function connect(carried?: Carried): void {
     },
     message: (text) => {
       if (socket !== line) return;
-      if (perfOn && state.get().status === 'online') perfQuiet(Date.now() - heard); // (not counting the wait for a new line's first word)
+      // (Not counting the wait for a new line's first word, nor a table of this window's own: it has no line to go quiet.)
+      if (perfOn && state.get().status === 'online' && !session?.local) perfQuiet(Date.now() - heard);
       heard = Date.now();
       let msg: ServerMsg;
       try {
