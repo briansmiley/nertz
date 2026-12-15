@@ -26,6 +26,15 @@ const ID = /^\d{13}-[0-9a-f]{8}$/;
 /** The most of the host, or of the device's name, that the list shows. */
 const SAID_MAX = 300;
 
+/** A log's line to the server, as the list shows it: its numbers only, whatever else it carries (none, from a window before it was kept). */
+function netSaid(net: unknown): PerfLog['summary']['net'] | undefined {
+  if (!net || typeof net !== 'object') return undefined;
+  const { ping, reconnects, silentMs } = net as Record<string, unknown>;
+  const n = (v: unknown): number => (typeof v === 'number' ? v : 0);
+  const p = ping && typeof ping === 'object' ? (ping as Record<string, unknown>) : null;
+  return { ping: p && { min: n(p.min), avg: n(p.avg), max: n(p.max) }, reconnects: n(reconnects), silentMs: n(silentMs) };
+}
+
 /** Whether `v` is a log as a window sends one: checked as far as reading it back relies on. */
 export function isPerfLog(v: unknown): v is PerfLog {
   if (!v || typeof v !== 'object') return false;
@@ -79,8 +88,9 @@ export function perfLogHandler(dir: string, image: string | null, mayRead: (req:
       writeFileSync(join(dir, `${id}.json`), JSON.stringify({ ...log, received: now, image }));
       // What the list shows, beside it, so listing them never reads every log through: small, whatever the log carries.
       const { fps, low, frames } = log.summary;
+      const net = netSaid(log.summary.net);
       const ua: unknown = log.device?.ua;
-      writeFileSync(join(dir, `${id}.meta`), JSON.stringify({ id, received: now, host: log.host.slice(0, SAID_MAX), ms: log.ms, summary: { fps, low, frames }, device: typeof ua === 'string' ? ua.slice(0, SAID_MAX) : '' }));
+      writeFileSync(join(dir, `${id}.meta`), JSON.stringify({ id, received: now, host: log.host.slice(0, SAID_MAX), ms: log.ms, summary: { fps, low, frames, ...(net && { net }) }, device: typeof ua === 'string' ? ua.slice(0, SAID_MAX) : '' }));
       for (const old of ids().slice(KEPT)) for (const ext of ['json', 'meta']) rmSync(join(dir, `${old}.${ext}`), { force: true });
       return json(res, 200, { ok: true, id });
     }
