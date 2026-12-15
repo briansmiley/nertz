@@ -11,7 +11,7 @@ import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot'
 import { BOT_REACT_MS } from '../server/room';
 import { intentEntry, settled, type RoundLog, type Settled } from '../server/roundlog';
 
-export const LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster'];
+export const LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
 /** A round still going after this long is called off (and counted). */
 const LIMIT_MS = 20 * 60_000;
 
@@ -60,13 +60,14 @@ export function round(levels: readonly BotLevel[], seed: number, saw: (state: Ga
       return;
     }
     // (Only its look is ahead of the table's clock, by the flight of the card it just put down: the table is not.)
-    const { observance, release, delayMs } = level(b);
-    b.pending = chooseIntent(viewFor(landed(state, now), seat), seat, b.memory, rng, observance, release);
+    const { observance, release, delayMs, hand, pageMs, plans } = level(b);
+    b.pending = chooseIntent(viewFor(landed(state, now), seat), seat, b.memory, rng, observance, release, plans);
     if (b.pending) b.memory = { ...b.memory, blind: b.pending.memory.blind }; // (as Room.choose)
     const k = b.pending?.intent.k;
-    const react = BOT_REACT_MS * (0.75 + 0.5 * rng());
-    const reflex = k === 'clear' ? react + FLIGHT_MS.centre : k === 'nertz' ? react : null;
-    b.next = now + (reflex ?? Math.max(FLIGHT_STEP_MS, delayMs * (0.5 + rng()) - spent));
+    const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * rng());
+    const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
+    const jitter = reflex === null ? 0.5 + rng() : 0; // (drawn only when it is used, as before there was a `pageMs`: the same seed, the same round)
+    b.next = now + Math.max(FLIGHT_STEP_MS, reflex ?? delayMs * jitter - spent) + (k === 'draw' ? pageMs * jitter : 0);
   };
 
   let now = 0;
@@ -84,7 +85,7 @@ export function round(levels: readonly BotLevel[], seed: number, saw: (state: Ga
       if (done.ok) {
         state = done.state;
         b.memory = memory;
-        if (intent.k === 'move') spent = intent.to.k === 'work' ? FLIGHT_MS.row : FLIGHT_MS.centre;
+        if (intent.k === 'move') spent = (intent.to.k === 'work' ? FLIGHT_MS.row : FLIGHT_MS.centre) * level(b).hand;
       }
       const was = state;
       state = settled(state, how);
