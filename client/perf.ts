@@ -4,7 +4,7 @@
 // While on, every frame is noted (when it began), and so is what happened meanwhile (shared/perf.ts): each message
 // from the server and what handling it took, the round's status, how many cards are on the table, long tasks, and the
 // page going out of sight. The top of the screen shows the frame rate now, the average, and the lowest in any one
-// second. A tap on it sends the log so far to the server (server/perflog.ts) and starts a new one.
+// second, then the ping and the line's drops (net.ts) when there are any. A tap on it sends the log so far to the server (server/perflog.ts) and starts a new one.
 import { PERF_LOGS_PATH } from '../shared/paths';
 import type { PerfEvent, PerfLog } from '../shared/perf';
 
@@ -41,6 +41,9 @@ let low = Infinity;
 let shown = true;
 let lastCards = -1;
 let lastStatus = '';
+/** The round trip to the server now (null: no line), and how many times the line has dropped in this log. */
+let ping: number | null = null;
+let drops = 0;
 
 const now = (): number => Math.round((performance.now() - t0) * 10) / 10;
 const note = (e: PerfEvent): void => void (events.length < MOST_FRAMES && events.push(e));
@@ -59,6 +62,7 @@ function reset(): void {
   low = Infinity;
   lastCards = -1;
   lastStatus = '';
+  drops = 0;
 }
 
 /** A message from the server, `bytes` long, of type `type`, that took `ms` to handle (net.ts). */
@@ -71,6 +75,16 @@ export function perfStatus(status: string): void {
   if (!perfOn || status === lastStatus) return;
   lastStatus = status;
   note({ t: now(), k: 'status', at: status });
+}
+
+/** The round trip to the server, in ms, as the readout shows it (null: no line): from net.ts. */
+export function perfPing(ms: number | null): void {
+  ping = ms;
+}
+
+/** The line to the server dropped (net.ts): counted in the readout until the log is sent. */
+export function perfDrop(): void {
+  drops++;
 }
 
 const average = (): number => {
@@ -167,7 +181,11 @@ export function startPerf(): void {
     'font-variant-numeric:tabular-nums;pointer-events:auto;-webkit-tap-highlight-color:transparent';
   let said: string | null = null;
   const show = (): void => {
-    box.textContent = said ?? `${current()} · avg ${Math.round(average())} · low ${Number.isFinite(low) ? low : '–'}`;
+    box.textContent =
+      said ??
+      `${current()} · avg ${Math.round(average())} · low ${Number.isFinite(low) ? low : '–'}` +
+        (ping !== null ? ` · ${Math.round(ping)} ms` : '') +
+        (drops ? ` · ${drops} drop${drops > 1 ? 's' : ''}` : '');
   };
   box.addEventListener('click', () => {
     if (said) return;

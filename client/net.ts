@@ -28,7 +28,7 @@ import { HEALTHZ_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, fromWire, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
-import { perfMessage, perfOn, perfStatus } from './perf';
+import { perfDrop, perfMessage, perfOn, perfPing, perfStatus } from './perf';
 
 // ---------------------------------------------------------------- pure reconciliation
 
@@ -596,7 +596,7 @@ function dropped(update = false): void {
   const old = socket;
   socket = null;
   old?.close();
-  if (state.get().status === 'online') known.drops++; // (a failed reconnect drops here again: it is the same outage)
+  if (state.get().status === 'online') (known.drops++, perfDrop()); // (a failed reconnect drops here again: it is the same outage)
   if (carrying && carrying === old && unanswered()) return;
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
@@ -701,7 +701,7 @@ function check(): void {
   if (session.local) return; // (a table of this window's own has no line to die: quiet for however long, a window frozen in the background, it is there)
   const quiet = Date.now() - heard;
   if (quiet > SILENT_MS) return dropped();
-  if (quiet >= PING_MS || getPrefs().ping) ping();
+  if (quiet >= PING_MS || getPrefs().ping || perfOn) ping(); // (the frame-rate readout shows the time too)
 }
 
 /**
@@ -857,10 +857,10 @@ export const useConnected = linked.use;
 /**
  * The time the last ping took to the server and back, in ms; null when there is no line (or no answer yet). Every ping
  * carries this window's clock as it went (`at`), and the pong hands it back: a pong times its own ping, whichever that
- * was. Pings go every `PING_MS` while the time is shown (`Prefs.ping`), and otherwise only to a quiet line.
+ * was. Pings go every `PING_MS` while the time is shown (`Prefs.ping`, or the frame-rate readout), and otherwise only to a quiet line.
  */
 const rtt = store<number | null>(null);
-const timed = rtt.set;
+const timed = (ms: number | null): void => (rtt.set(ms), perfPing(ms));
 
 /**
  * The line as this window has known it, for a report (client/Feedback.tsx): each ping answered in the last minute (when
