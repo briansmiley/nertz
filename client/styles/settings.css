@@ -61,20 +61,15 @@
 /* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
 .ping {
   position: fixed;
-  /* In from the screen's side as the menu's button is on the left (layout.ts `corners`), and level with that row, so a phone's rounded corner does not eat it. */
-  right: max(12px, env(safe-area-inset-right));
-  bottom: max(21px, env(safe-area-inset-bottom));
+  /* (On a phone held upright. Elsewhere it stands level with the menu's button: App.tsx, `Ping`.) */
+  right: 10px;
+  bottom: 6px;
   z-index: 45000;
   font: 600 13px/1 var(--num);
   font-variant-numeric: tabular-nums;
   color: var(--chalk);
   opacity: 0.55;
   pointer-events: none;
-}
-
-/* (Where feedback has its own button in that corner, the time stands to the left of it.) */
-body:has(.corner.right) .ping {
-  right: calc(max(12px, env(safe-area-inset-right)) + 44px);
 }
 
 /* (The frames a second, a tap away from the full readout: only its own words take the tap.) */
