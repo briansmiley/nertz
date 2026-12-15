@@ -3,7 +3,7 @@ import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent, Suit } from '../shared/types';
-import { blindCard, BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
+import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
 import { Client, FakeConn, opening, roomWith } from './testkit';
@@ -461,6 +461,7 @@ describe('Room with bots', () => {
         expect(checkInvariants(room.game!)).toBeNull();
         if (Date.now() - t0 > 30 * 60_000) return room.close(); // jammed
       }
+      if (room.lastRound!.end.by === 'jam') return room.close(); // jammed, and the room saw it
       reached('played out');
       expect(vi.getTimerCount()).toBe(0); // round over: no bot timer left, and no grace timer (nobody held a card)
       const round = room.lastRound!;
@@ -642,7 +643,7 @@ describe('Room with bots', () => {
           gaps.step.push(gap);
         } else {
           expect(gap).toBeGreaterThanOrEqual(delay * 0.5);
-          expect(gap).toBeLessThanOrEqual(delay * 1.5);
+          expect(gap).toBeLessThanOrEqual(delay * 1.5 * BUSY_FULL); // (the busier the middle, the longer: `BUSY_FULL`)
           gaps.look.push(gap);
         }
       }
@@ -721,6 +722,22 @@ describe('a bot at a crowded table', () => {
     expect(botAt('fast', 10).delayMs / BOTS.fast.delayMs).toBeCloseTo(1.4);
     expect(botAt('fast', 10).observance / BOTS.fast.observance).toBeGreaterThan(botAt('slow', 10).observance / BOTS.slow.observance);
     expect(botAt('slow', 10).observance).toBeGreaterThan(0.4);
+  });
+
+  it('pauses longer the more centre piles are out, every level by the same share, and sees as well as ever', async () => {
+    const { botAt } = await import('./bot');
+    for (const level of BOT_LEVELS)
+      for (const players of [2, 4, 6]) {
+        const at = (piles: number) => botAt(level, players, piles);
+        const slots = 4 * players;
+        expect(at(0)).toEqual(botAt(level, players));
+        for (let piles = 1; piles <= slots; piles++) expect(at(piles).delayMs).toBeGreaterThan(at(piles - 1).delayMs);
+        // Half again as long with the middle full, a quarter with it half full, whatever the size of the table.
+        expect(at(slots).delayMs / at(0).delayMs).toBeCloseTo(1.5);
+        expect(at(slots / 2).delayMs / at(0).delayMs).toBeCloseTo(1.25);
+        expect(at(15).observance).toBe(at(0).observance);
+        expect(at(15).release).toBe(at(0).release);
+      }
   });
 });
 
