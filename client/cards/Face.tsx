@@ -327,7 +327,7 @@ function Cute({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour:
  */
 export const Face = memo(function Face({ suit, rank, mini, deck, night, four }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean; four: boolean }) {
   // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back. In
-  // four colours, a diamond's or a club's is recoloured first, by a filter in index.html.)
+  // four colours, a diamond's or a club's is recoloured too, by a filter in index.html; styles/cards.css says when.)
   const drawn = useSyncExternalStore(watchSheets, () => sheets.get(deck) === true);
   if (FILES.has(deck))
     return mini || !drawn ? (
