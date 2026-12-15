@@ -3,16 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, calledBy, canProgress, feltFree, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
 import { setUpDeal, setUpStuck } from '../shared/setups';
 import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
-import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
+import { card, checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
-import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, QUIET_MS, Room, type Conn, type Kept } from './room';
+import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
@@ -3850,3 +3850,22 @@ describe('a table kept over a restart of the server', () => {
     });
   });
 });
+
+describe('landing', () => {
+  it("a bot's Ace beaten to its place goes down at the clear place nearest it; where it was aimed if that is clear, or if there is no room anywhere", () => {
+    const aim = { k: 'felt' as const, x: 0, y: 0 };
+    const ace = { k: 'move' as const, cardId: '0:SA', count: 1, to: aim };
+    const hands = [{ work: ['SA', 'C5', 'C6', 'C7'] }, {}];
+    expect(landing(table(hands), ace)).toBe(ace);
+    const taken = table(hands, { slots: [{ cards: [card('HA', 1)], x: 0, y: 0 }] });
+    const moved = landing(taken, ace);
+    expect(moved.k === 'move' && moved.to).not.toEqual(aim);
+    expect(moved.k === 'move' && moved.to.k === 'felt' && feltFree(taken, moved.to)).toBe(true);
+    expect(applyIntent(taken, 0, ace).ok).toBe(false); // as aimed, it would have been refused
+    const put = applyIntent(taken, 0, moved);
+    expect(put.ok && checkInvariants(put.state)).toBeNull();
+    const onAPile = { ...ace, to: { k: 'slot' as const, i: 0 } };
+    expect(landing(taken, onAPile)).toBe(onAPile);
+  });
+});
+
