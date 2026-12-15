@@ -150,7 +150,7 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
 }
 
 /**
- * A table just opened, laid out as a set-up code says (`?setup=10_nA*`, shared/setups.ts `parseSetup`): only where the
+ * A table just opened, laid out as a set-up code says (`?setup=10_nA`, shared/setups.ts `parseSetup`): only where the
  * aids are on, for whoever deals. Bots sit down until as many are at it as the code says, and the round is dealt (the
  * same every time, `screenRng`) and opened at once, as a screen's is, then laid out. A bad code is said why in the
  * server's log, and the table dealt as usual.

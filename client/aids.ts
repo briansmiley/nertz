@@ -58,16 +58,16 @@ export function screenInUrl(): ScreenAsked | undefined {
   return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }) };
 }
 
-/** The set-up code the address lays a new table out by (`?setup=10_nA*`; shared/setups.ts `parseSetup`), which this window asks of the table it has just opened, where `testing` is on. */
+/** The set-up code the address lays a new table out by (`?setup=10_nA`; shared/setups.ts `parseSetup`), which this window asks of the table it has just opened, where `testing` is on. */
 export function setupInUrl(): string | undefined {
   if (typeof location === 'undefined') return undefined;
   return new URLSearchParams(location.search).get('setup') ?? undefined;
 }
 
-/** The table just opened is asked to be laid out by `code` (`setupInUrl`). A bad one is said why in the console: the server deals the table as usual. */
+/** The table just opened is asked to be laid out by `code` (`setupInUrl`). A bad one is said why on screen: the server deals the table as usual. */
 export function askSetup(code: string, post: (msg: ClientMsg) => unknown): void {
   const table = parseSetup(code);
-  if ('error' in table) console.warn(`?setup=${code}: ${table.error}. The table is dealt as usual.`);
+  if ('error' in table) alert(`?setup=${code}: ${table.error}. The table is dealt as usual.`);
   post({ t: 'setup', code });
 }
 

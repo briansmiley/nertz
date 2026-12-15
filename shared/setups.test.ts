@@ -45,6 +45,8 @@ describe('a set-up code (`?setup=`)', () => {
       expect(table(setupCode(table(code)))).toEqual(table(code));
     }
     expect(setupCode(table('10_nA*'))).toBe('10_nASAHADAC');
+    expect(table('10_nA')).toEqual(table('10_nA*'));
+    expect(table('n2A')).toEqual(table('n2*A*'));
   });
 
   it('says what is wrong with a bad code', () => {

@@ -62,16 +62,16 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
 - `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
-  at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA*`: ten at the table, every
+  at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
   nertz pile topped by its four Aces (40 Aces to go down). The code:
   - parts separated by `_`: first, if a number, how many sit at the table (2 to 10; if not said, one per hand given,
     at least two); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
-    own, and a hand left empty or not given is dealt as usual (`3_nA*_`: three at the table, only yours set up).
+    own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
   - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
     piles from the left, `w` the waste, `s` the stock, `m` the middle (each card the top of a pile of that deck's
     from its Ace: `m5H` puts A♥-5♥ down).
-  - a card is a rank (`A`, `2`-`9`, `T` or `10`, `J`, `Q`, `K`) and a suit (`S`, `H`, `D`, `C`), or `*` for all four
-    suits (`A*` = `ASAHADAC`).
+  - a card is a rank (`A`, `2`-`9`, `T` or `10`, `J`, `Q`, `K`) and a suit (`S`, `H`, `D`, `C`); a rank alone
+    is all four suits (`A` = `ASAHADAC`; `A*` works too).
   - under the cards named, as many of the deal's own lie as would have been dealt there (face down, on a work pile);
     `-` after the cards, none: `nADAC-` is a nertz pile of just two Aces, `n-` an empty one. A work pile's cards must
     go down a rank at a time in alternate colours (`1QHKS`). The stock takes every card left, under any it names.

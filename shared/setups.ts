@@ -157,13 +157,14 @@ export type CodedHand = Partial<Record<PileKey, CodedPile>>;
 export type CodedTable = { seated: number; hands: CodedHand[] };
 
 const RANKS = 'A23456789TJQK';
-const CARD = /^(10|[A2-9TJQK])([SHDC*])/;
+// A rank with no suit (or with *) is all four suits: a link often loses a trailing *.
+const CARD = /^(10|[A2-9TJQK])([SHDC*]?)/;
 
 /**
- * For trying things out (README, "Trying things out"): a table set up from a code in the address, `?setup=10_nA*`.
+ * For trying things out (README, "Trying things out"): a table set up from a code in the address, `?setup=10_nA`.
  * Parts are separated by `_`: first, if a number, how many sit at the table (two if not said, or one per hand given);
  * then the hands. A hand is its piles separated by `.`, each a letter (`PILE_KEYS`) and its cards, top first: a rank
- * (A 2-9 T or 10 J Q K) and a suit (S H D C, or `*` for all four). The deal's own cards lie under them, as many as are
+ * (A 2-9 T or 10 J Q K) and a suit (S H D C; none, or `*`, for all four). The deal's own cards lie under them, as many as are
  * dealt there; `-` after the cards, none. Whatever a hand does not name is dealt as usual from the rest of its deck.
  * A bad code is said why (`error`).
  */
@@ -185,9 +186,9 @@ export function parseSetup(code: string): CodedTable | { error: string } {
       const cards: CodedPile['cards'] = [];
       while (left) {
         const m = CARD.exec(left);
-        if (!m) return { error: `"${left}" in "${field}": not a card (a rank A 2-9 T J Q K, then a suit S H D C, or * for all four)` };
+        if (!m) return { error: `"${left}" in "${field}": not a card (a rank A 2-9 T J Q K, then a suit S H D C, or none for all four)` };
         const rank = m[1] === '10' ? 10 : RANKS.indexOf(m[1]!) + 1;
-        cards.push(...(m[2] === '*' ? SUITS : [m[2] as Suit]).map((suit) => ({ suit, rank })));
+        cards.push(...(m[2] === '*' || m[2] === '' ? SUITS : [m[2] as Suit]).map((suit) => ({ suit, rank })));
         left = left.slice(m[0].length);
       }
       // (A card in the middle stands for its pile: every card of its suit from the Ace up.)
