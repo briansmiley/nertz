@@ -7,6 +7,8 @@ export const AUTH_PATH = '/api/auth';
 export const STATS_PATH = '/stats';
 /** How much the game is played, for an admin, and `/usage/<game>` a sitting's score sheet (server/stats.ts). */
 export const USAGE_PATH = '/usage';
+/** The rounds one played, as they were played, and `/logs/<handle>` someone's or `/logs/everyone` everybody's (server/stats.ts). */
+export const LOGS_PATH = '/logs';
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
@@ -25,4 +27,4 @@ export const HEALTHZ_PATH = '/healthz';
 export const WS_PATH = '/ws';
 
 /** The paths the server answers over HTTP, each with everything under it. */
-export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, PROFILE_PATH, PICTURES_PATH, PERF_LOGS_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH];
+export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, LOGS_PATH, PROFILE_PATH, PICTURES_PATH, PERF_LOGS_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH];

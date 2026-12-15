@@ -175,6 +175,33 @@ const MIGRATIONS: string[] = [
      header text not null,
      events text not null
    ) strict;`,
+  // A bot's speed is whatever the game says one can be (shared/protocol.ts `BOT_LEVELS`), and no longer listed here:
+  // the list was three speeds long when a fourth came, and every round with a bot of it failed to be kept. So `hand`
+  // is made again without it, every row as it was.
+  `create table hand_new (
+     round integer not null references round (id) on delete cascade,
+     seat integer not null,
+     player integer not null,
+     name text not null,
+     account text,
+     bot text,
+     out text check (out in ('stood', 'left', 'kicked')),
+     played integer not null,
+     nertz_left integer not null,
+     delta integer not null,
+     nertz integer not null check (nertz in (0, 1)),
+     primary key (round, seat),
+     unique (round, player),
+     check (bot is null or account is null)
+   ) strict, without rowid;
+   insert into hand_new select round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz from hand;
+   drop table hand;
+   alter table hand_new rename to hand;
+   create unique index hand_account on hand (account, round) where account is not null;`,
+  // How many times a round's table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended). Null
+  // where it is not known: a round from before this, until scripts/fill-logs.ts plays its log back (one with no log, or
+  // one that no longer plays back, stays so), or one played offline in a browser from before this.
+  `alter table round add column reshuffles integer;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
@@ -186,9 +213,10 @@ export function dataFromEnv(env: NodeJS.ProcessEnv = process.env): string | null
 /**
  * Runs `does` in a transaction of its own: committed if it returns, undone if it throws. Only what it began is undone
  * (Better Auth runs transactions of its own on this connection), and a failure to begin is a throw like any other.
+ * `writing`: it holds the file to write from its first word (BEGIN IMMEDIATE), so what it reads is what it writes over.
  */
-export function transaction<T>(db: Db, does: () => T): T {
-  db.exec('BEGIN');
+export function transaction<T>(db: Db, does: () => T, writing = false): T {
+  db.exec(writing ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const done = does();
     db.exec('COMMIT');
