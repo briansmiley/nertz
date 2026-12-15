@@ -38,13 +38,16 @@ export const CROWD = { delay: 0.05, miss: 0.07 } as const;
  */
 export const BUSY_FULL = 1.5;
 
+/** How full the middle is with `piles` out at a table where `players` were dealt in: the share of its slots holding one. */
+export const fullness = (players: number, piles: number): number => Math.min(1, piles / (SLOTS_PER_PLAYER * players));
+
 /**
  * A bot of `level` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its
  * chance of noticing a move.
  */
 export function botAt(level: BotLevel, players: number, piles = 0): BotLevelOf {
   const extra = Math.max(0, players - 2);
-  const full = Math.min(1, piles / (SLOTS_PER_PLAYER * players));
+  const full = fullness(players, piles);
   const base = BOTS[level];
   return {
     delayMs: base.delayMs * (1 + CROWD.delay * extra) * (1 + (BUSY_FULL - 1) * full),

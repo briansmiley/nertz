@@ -1,7 +1,8 @@
 // How a hand notices its moves, measured the way a bot is modelled (server/bot.ts): for every move it could make
 // (`candidates`), how long the move was there before it was made, or before it went away unmade; and its tempo. Taken
-// of a round played back from its log (`noticed`; server/roundlog.ts), and kept nowhere: for tuning the bots against
-// people (scripts/notice.ts), and shown nowhere.
+// of a round played back from its log (`noticed`; server/roundlog.ts), and kept nowhere: one part of how a hand plays
+// (server/playing.ts, which takes the rest and makes a `Profile` of it), for tuning the bots against people
+// (scripts/notice.ts), and shown nowhere.
 import { isLive, landed, landsAt, mustClear } from '../shared/engine';
 import type { GameState, PlayerState } from '../shared/types';
 import { candidates, MOVE_KINDS, type MoveKind } from './bot';
@@ -89,7 +90,7 @@ export function pooled(all: readonly Notice[]): Notice {
   return sum;
 }
 
-function spread(ms: readonly number[]): Spread {
+export function spread(ms: readonly number[]): Spread {
   const sorted = ms.toSorted((a, b) => a - b);
   const at = (share: number): number | null => sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)] ?? null;
   return { n: sorted.length, p50: at(0.5), p90: at(0.9) };
@@ -256,10 +257,19 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
   };
 }
 
-/** What a round's log shows of each hand in it, by seat: the round played back (server/roundlog.ts `replay`), and watched. */
+/**
+ * What a round played back shows of `seat`'s hand, watched: each of its `states` at the time `at` gives it (the log's
+ * own, or as that hand's window had them: server/playing.ts).
+ */
+export function noticedOf(states: readonly GameState[], at: readonly number[], seat: number): Notice {
+  const watch = noticing((s) => s === seat);
+  states.forEach((state, i) => watch.saw(state, at[i]!));
+  return watch.of(seat, at.at(-1)!)!;
+}
+
+/** What a round's log shows of each hand in it, by seat: the round played back (server/roundlog.ts `replay`), and watched, on the log's own times. */
 export function noticed(log: Pick<RoundLog, 'dealt' | 'events'>): Map<number, Notice> {
-  const watch = noticing();
-  const states = replay(log);
-  for (const { t, state } of states) watch.saw(state, t);
-  return new Map(log.dealt.players.map((p) => [p.seat, watch.of(p.seat, states.at(-1)!.t)!]));
+  const played = replay(log);
+  const [states, at] = [played.map((s) => s.state), played.map((s) => s.t)];
+  return new Map(log.dealt.players.map((p) => [p.seat, noticedOf(states, at, p.seat)]));
 }
