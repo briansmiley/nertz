@@ -84,7 +84,7 @@ export interface Rounds {
   total(among?: Among): Played;
   /** The score sheet of the sitting `game`, round by round as at its table, from what was kept of them: none for a sitting not kept, or not among those `among` picks. */
   sitting(game: string, among?: Among): RoundResult[];
-  /** The rounds kept, by id, oldest first: those `account` has a hand in, or every one (null). */
+  /** The rounds kept, by id, oldest first (by when each was played: one played offline is kept later than it was played): those `account` has a hand in, or every one (null). */
   logs(account: string | null): number[];
   /**
    * The round `id` as one line of JSON, for whoever wants to look over how it was played (server/stats.ts, `/logs`):
@@ -200,8 +200,8 @@ export function openRounds(db: Db): Rounds {
   const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
   const hands = db.prepare('select seat, player, name, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const snipes = db.prepare('select by_seat as by, of_seat as of, count(*) as n from snipe where round = ? group by by_seat, of_seat order by n desc, by_seat, of_seat');
-  const logsOfAll = db.prepare('select id from round order by id');
-  const logsOfOne = db.prepare('select id from round where id in (select round from hand where account = ?) order by id');
+  const logsOfAll = db.prepare('select id from round order by created_at, id');
+  const logsOfOne = db.prepare('select id from round where id in (select round from hand where account = ?) order by created_at, id');
   const loggedRound = db.prepare('select id as round, created_at as at, game, code, number, ending, ms from round where id = ?');
   const loggedHands = db.prepare('select seat, name, account, bot, out, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const loggedSnipes = db.prepare('select by_seat as by, of_seat as of, card from snipe where round = ? order by by_seat, of_seat, card');

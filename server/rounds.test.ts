@@ -359,6 +359,8 @@ describe('rounds kept', () => {
     expect(adas.log.seats).toEqual([log.seats[0], { seat: 1, account: null, bot: null }]);
     expect(line(2, 'bob')).toMatchObject({ round: 2, log: null });
     expect(rounds.logged(3, 'all')).toBeNull();
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, 'bob', 2)], undefined, 3), 1000); // (played before the others, kept after: offline)
+    expect([rounds.logs(null), rounds.logs('ada')]).toEqual([[3, 1, 2], [3, 1]]);
   });
 
   it('keeps a round with a bot of any speed there is, its snipes and its hands as they were', () => {

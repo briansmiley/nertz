@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { describe, expect, it, vi } from 'vitest';
 import type { Accounts } from './accounts';
 import type { Rounds } from './rounds';
 import { logsHandler, usageHandler } from './stats';
@@ -34,29 +35,45 @@ describe('usage', () => {
   });
 });
 
-/** `/logs`, asked by `me` of a handler whose rounds are 1 (ada's and bob's) and 2 (bob's): the status, what was sent, and who each line was shown to. */
-async function logs(url: string, me: { id: string; admin?: true } | null): Promise<{ status: number; sent: string; type?: unknown }> {
+/**
+ * `/logs`, asked by `me` of a handler whose rounds are 1 (ada's and bob's), 2 (bob's) and 3 (nobody's signed in): the
+ * status, what was sent, how it ended, and how many were left listening on the answer. `full`: the answer has no room
+ * after any write, and makes some a moment later. Round 9 cannot be read.
+ */
+async function logs(url: string, me: { id: string; admin?: true } | null, { full = false, of = (account: string | null): number[] => (account === null ? [1, 2, 3] : account === 'ada' ? [1] : [1, 2]) } = {}): Promise<{ status: number; sent: string; type?: unknown; ended: string; listening: number }> {
   const accounts = { who: async () => me, whose: (handle: string) => (['ada', 'bob'].includes(handle) ? { id: handle } : null) } as unknown as Accounts;
   const rounds = {
-    logs: (account: string | null) => (account === 'ada' ? [1] : [1, 2]),
-    logged: (id: number, shown: string) => (id === 2 && shown === 'gone' ? null : `{"round":${id},"shown":"${shown}"}`),
+    logs: of,
+    logged: (id: number, shown: string) => {
+      if (id === 9) throw new Error('unreadable');
+      return id === 8 ? null : `{"round":${id},"shown":"${shown}"}`;
+    },
   } as unknown as Rounds;
   let status = 0;
   let type: unknown;
   let sent = '';
-  const res = {
+  let ended = 'open';
+  const heard = new EventEmitter();
+  const res = Object.assign(heard, {
     destroyed: false,
     writeHead: (s: number, headers: Record<string, unknown>) => ((status = s), (type = headers['content-type']), res),
-    write: (chunk: string) => ((sent += chunk), true),
-    end: (chunk?: string) => ((sent += chunk ?? ''), res),
-  } as unknown as ServerResponse;
+    write: (chunk: string) => {
+      sent += chunk;
+      if (full) setImmediate(() => heard.emit('drain'));
+      return !full;
+    },
+    end: (chunk?: string) => ((sent += chunk ?? ''), (ended = 'ended'), res),
+    destroy: () => ((ended = 'cut off'), res),
+  }) as unknown as ServerResponse;
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {});
   await logsHandler({ accounts, rounds })({ method: 'GET', url, headers: {} } as IncomingMessage, res);
-  return { status, sent, type };
+  said.mockRestore();
+  return { status, sent, type, ended, listening: heard.listenerCount('close') + heard.listenerCount('drain') };
 }
 
 describe('logs', () => {
   it("one's own rounds, a round a line, to whoever is signed in: by no handle, or by their own", async () => {
-    expect(await logs('/logs', { id: 'ada' })).toEqual({ status: 200, sent: '{"round":1,"shown":"ada"}\n', type: 'application/x-ndjson' });
+    expect(await logs('/logs', { id: 'ada' })).toEqual({ status: 200, sent: '{"round":1,"shown":"ada"}\n', type: 'application/x-ndjson', ended: 'ended', listening: 0 });
     expect(await logs('/logs/Bob', { id: 'bob' })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"bob"}\n{"round":2,"shown":"bob"}\n' });
     expect(await logs('/logs', null)).toMatchObject({ status: 401, sent: 'null' });
   });
@@ -71,8 +88,15 @@ describe('logs', () => {
     expect(await logs('/logs/ada', { id: 'bob' })).toMatchObject({ status: 404 });
     expect(await logs('/logs/everyone', { id: 'bob' })).toMatchObject({ status: 404 });
     expect(await logs('/logs/ada', { id: 'bob', admin: true })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"all"}\n' });
-    expect(await logs('/logs/everyone', { id: 'cy', admin: true })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"all"}\n{"round":2,"shown":"all"}\n' });
+    expect(await logs('/logs/everyone', { id: 'cy', admin: true })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"all"}\n{"round":2,"shown":"all"}\n{"round":3,"shown":"all"}\n' });
     expect(await logs('/logs/nobody-here', { id: 'cy', admin: true })).toMatchObject({ status: 404 });
     expect(await logs('/logs/not a handle', { id: 'cy', admin: true })).toMatchObject({ status: 404 });
+  });
+
+  it('waits for room on a slow line, leaving nothing listening; passes over a round gone since it was listed; and is cut off, not ended, by one that cannot be read', async () => {
+    const many = (): number[] => Array.from({ length: 30 }, () => 1);
+    expect(await logs('/logs', { id: 'ada' }, { full: true, of: many })).toMatchObject({ status: 200, ended: 'ended', listening: 0, sent: '{"round":1,"shown":"ada"}\n'.repeat(30) });
+    expect(await logs('/logs', { id: 'ada' }, { of: () => [1, 8, 2] })).toMatchObject({ ended: 'ended', sent: '{"round":1,"shown":"ada"}\n{"round":2,"shown":"ada"}\n' });
+    expect(await logs('/logs', { id: 'ada' }, { of: () => [1, 9, 2] })).toMatchObject({ status: 200, ended: 'cut off', sent: '{"round":1,"shown":"ada"}\n' });
   });
 });

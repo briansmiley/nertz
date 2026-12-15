@@ -11,7 +11,7 @@ Sign in at the site, then ask with that session's cookie:
 - `GET /logs/everyone`: every round kept. Admins only.
 - `GET /logs/readme.md`: this page. Needs no sign-in.
 
-The answer is NDJSON: one round a line, each a JSON object, oldest first. All of it comes every time.
+The answer is NDJSON: one round a line, each a JSON object, oldest first. All of it comes every time. If the connection is cut before the end, the server failed part way: what came is not all there is.
 
 ## A round
 
@@ -25,12 +25,12 @@ The answer is NDJSON: one round a line, each a JSON object, oldest first. All of
 - `ms`: how long it was played, pauses left out.
 - `hands`: one per seat that played:
   `{ seat, name, account, bot, out, played, nertzLeft, delta, nertz }`
-  - `account`: the player's id. Null for a guest or a bot, and for anyone but you unless you are an admin. Your hand is the one whose `account` is not null.
+  - `account`: the player's id. Null for a guest or a bot. Unless you are an admin, null for everyone but you, so your hand is the one whose `account` is not null. An admin is shown every account's id, and tells hands apart by `name`.
   - `bot`: `slow`, `medium`, `fast`, `faster`, or null for a person.
   - `out`: `stood`, `left` or `kicked` if they gave the hand up mid-round, else null.
-  - `played`: cards they got to the middle. `nertzLeft`: cards left in their nertz pile. `delta`: the score, `played - 2 * nertzLeft`. `nertz`: their nertz pile was empty at the end.
-- `snipes`: `{ by, of, card }`: seat `by` put a card on a pile just before seat `of` got there with `card`.
-- `log`: the round to play back (below), or null where none was kept (a round played offline, or one the server restarted during).
+  - `played`: cards they got to the middle. `nertzLeft`: cards left in their nertz pile. `delta`: the score, `played - 2 * nertzLeft`. `nertz`: the round ended on a Nertz call and their nertz pile was empty.
+- `snipes`: `{ by, of, card }`: seat `of` went for a pile and seat `by` had got there first. `card` is the card `by` put there (its `owner` is `by`), not the one `of` was holding.
+- `log`: the round to play back (below), or null where none was kept (a round played offline, one the server restarted during, or one whose log grew past 2 MB).
 
 ## The log
 
@@ -51,14 +51,15 @@ A card is `{ id, owner, suit, rank }`. `suit` is `S`, `H`, `D` or `C`; `rank` is
 
 `dealt` is `{ players, status, slots, tray, reshuffles, roomy }`:
 
-- `players[seat]`: `{ seat, nertz, work, stock, waste, draw, stuck, holding }`
+- `players`: one per hand dealt, each `{ seat, nertz, work, stock, waste, draw, stuck, holding }`. Find a hand by its `seat`, not its place in the array.
   - `nertz`: the nertz pile, 13 cards, only the top face-up.
   - `work`: four piles, each `{ cards, down }`; the bottom `down` cards are face-down, the rest a face-up run going down in rank, colours alternating.
   - `stock`: face-down. `waste`: face-up, only the top playable.
-  - `draw`: a group of three on its way from stock to waste, or null. `holding`: the id of a card in their hand, or null.
+  - `draw`: null, or `{ n, at }` while a drawn group is still landing: its `n` cards are already on top of `waste`, drawn at `at` (ms), and are down and playable at `at + n * 170`. `holding`: the id of a card in their hand, or null.
 - `slots`: the middle. Four slots a player, each a pile `{ cards, at }` or null. A pile is one suit, Ace up to King, and keeps its slot's index until it is cleared. `at` is where it lies on the table.
 - `tray`: finished piles cleared off the middle. They still score.
 - `reshuffles`: times the whole table was stuck and had its stocks turned over.
+- `status`: where the round is: `{ at: 'play' }` as it opens. `roomy`: only how large the middle is drawn.
 
 How full the middle is at any moment: the share of `slots` that are not null.
 
@@ -82,10 +83,10 @@ What a player did:
 | `clear` | Carried the finished pile in `slot` to the tray. |
 | `stuck` | Said they were stuck (`on`), or not. |
 | `end` | Voted to end the round (`on`), or took it back. |
-| `nertz` | Called Nertz. |
+| `nertz` | Called Nertz. `unheard`: the seats whose windows had not got the call yet. |
 | `heard` | Their window got the call. |
 
-`callsOff` on a `hold` or `move`: the card was under a group still landing, and taking it sent that draw back.
+`callsOff` on a `hold` or `move` (a number, that draw's `at`): the card was under a group still landing on the player's screen, and taking it sent that draw back to the stock.
 
 What the server noted:
 
@@ -93,8 +94,8 @@ What the server noted:
 |---|---|
 | `lag` | A round trip to that seat's window and back took `ms`. |
 | `tried` | A window gave up a play to the middle: its `card`, and the tops of the middle (`seen`) as it took the card up. |
-| `judged` | Whether that card was sniped: `took` (the tops as the server had them when it was taken up), `at` (the slot), and `snipe` `{ by, card }` or null. |
-| `settled` | The table was checked for a jam, for everyone being stuck, or for a vote to end. |
+| `judged` | Whether that seat's `card` (the one in its hand) was sniped: `took` (the tops as the server had them when it was taken up), `at` (the slot), and `snipe`: null, or `{ by, card }`, the seat that got there first and the card it put down. |
+| `settled` | The table was checked, and something came of it: a jam (asked only if `jam`), everyone `here` being stuck (the stocks are turned over), or a vote to end by all the `people` with a say. `played`: the seats still playing. |
 | `expired`, `unheard` | After a Nertz call: the last moves' time ran out; the wait for every window to hear it did. |
 | `paused`, `resumed` | The round's clock stopped and started. |
 | `up` | That seat got up: `how` is `stood`, `left`, `kicked`, or `standing` (for now). `back`: they sat again. |
@@ -102,7 +103,14 @@ What the server noted:
 
 ## Reading one
 
-Start from `dealt` and apply each event that was not refused. There is no state between events in the log: what was playable at any moment has to be worked out by playing it through. The middle takes a card that is one rank above the top of a pile of its suit; a work pile takes one a rank below its top and of the other colour, or anything when empty.
+There is no state between events in the log: what was playable at any moment has to be worked out by playing it through from `dealt`.
+
+- An event that was not refused is applied as it says.
+- A refused `move` still ends the hold: the card stays where it was and `holding` is null again. Any other refused event changes nothing.
+- Before each event, a draw whose time has come (`t >= at + n * 170`) is down: `draw` is null.
+- `settled` can turn every stock over or end the round.
+
+This is enough to study play. To get every card exactly as the server had it, use the game's own `replay` (`server/roundlog.ts`) at the build `engine` names. The middle takes a card that is one rank above the top of a pile of its suit; a work pile takes one a rank below its top and of the other colour, or anything when empty.
 
 Useful measures, all of them derivable:
 
