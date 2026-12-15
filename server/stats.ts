@@ -23,8 +23,12 @@ import { LOG_BYTES } from './room';
 import { replay, type Entry, type RoundLog } from './roundlog';
 import { isZone, type RoundRecord, type Rounds } from './rounds';
 
-/** A round played offline, as its browser sends it: its log as long as a room lets one be, and plenty besides for ten hands, the cards they were dealt and every snipe there could be in a round. */
-const MAX_OFFLINE_BYTES = LOG_BYTES + 64 * 1024;
+/**
+ * A round played offline, as its browser sends it: its log as long as a room lets one be, and plenty besides for ten
+ * hands, the cards they were dealt and every snipe there could be in a round. (A room counts its log entry by entry,
+ * without the commas between them: a log of the shortest entries comes to some 5% past LOG_BYTES as it is sent.)
+ */
+const MAX_OFFLINE_BYTES = 2 * LOG_BYTES;
 /** The most a round can have of anything: cards one hand plays, snipes in it, how long it is played (ms), its number at the table. */
 const MOST_PLAYED = 52;
 const MOST_SNIPES = 52 * MAX_PLAYERS;
