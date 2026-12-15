@@ -10,9 +10,15 @@
 // the sittings of one kind, as for a record; `?back=` is how many windows of days before the latest one (0 unless said);
 // `?total` asks for the figures all told too. `GET /usage/<game>` is the score sheet of a sitting it listed
 // (`RoundResult[]`), to an admin alone: not there for one `?among=` does not pick.
+// `GET /logs` is every round the asker played, as it was played, to look over (or hand to something that will): one
+// round a line, each a JSON object (`Rounds.logged`: how it came out, and its log to play back, server/roundlog.ts),
+// oldest first. `GET /logs/<handle>` is that person's rounds, for themselves or an admin; `GET /logs/everyone` every
+// round kept, for an admin alone: to anyone else signed in neither is there. Whose a hand is, is said to an admin of
+// every hand, and to anyone else of their own alone. `GET /logs/readme.md` says what is in them (server/logs.md), to anyone.
+import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NERTZ_SIZE } from '../shared/engine';
-import { STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
 import { AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
@@ -26,6 +32,8 @@ const MOST_PLAYED = 52;
 const MOST_SNIPES = 52 * MAX_PLAYERS;
 const MOST_MS = 24 * 60 * 60 * 1000;
 const MOST_ROUNDS = 100_000;
+/** The most times a round's stocks could be turned over: one a second, all day. */
+const MOST_RESHUFFLES = MOST_MS / 1000;
 /** The furthest back usage is asked for, in windows of USAGE_DAYS: about five years. */
 const MOST_BACK = 130;
 
@@ -69,7 +77,9 @@ export function offlineRound(v: unknown, account: string, sat: (game: string) =>
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
   // (A sitting's id is the browser's to make: one not the account's own already goes under the account's, so it can be no sitting of anyone else's.)
-  return { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes };
+  // (How many reshuffles it had is not known from a browser from before it said: nor kept, for anything that is not a count.)
+  const reshuffles = whole(r.reshuffles, 0, MOST_RESHUFFLES) ? r.reshuffles : null;
+  return { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
 }
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
@@ -138,5 +148,57 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
     const back = Number(asked.get('back') ?? 0);
     if (!isZone(zone) || !among || !whole(back, 0, MOST_BACK)) return json(res, 400, null);
     json(res, 200, { ...rounds.usage(zone, among, Date.now(), back), ...(asked.has('total') ? { total: rounds.total(among) } : {}) });
+  };
+}
+
+/** `/logs/<this>`: every round kept. (No handle of anyone's: server/accounts.ts keeps the word.) */
+const EVERYONE = 'everyone';
+/** What a log is made of, for whoever reads one: under a name that is no handle's. */
+const README_PATH = `${LOGS_PATH}/readme.md`;
+
+export function logsHandler({ accounts, rounds }: { accounts: Accounts; rounds: Rounds }) {
+  const readme = readFileSync(new URL('./logs.md', import.meta.url));
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'GET') return json(res, 405, null);
+    const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+    if (pathname === README_PATH) return void res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' }).end(readme);
+    const handle = pathname === LOGS_PATH ? null : handleOf(pathname.slice(LOGS_PATH.length + 1));
+    if (handle === null && pathname !== LOGS_PATH) return json(res, 404, null);
+    const me = await accounts.who(req.headers);
+    if (!me) return json(res, 401, null);
+    /** Whose rounds: the asker's own, someone's by their handle, or (null) everyone's. */
+    const whose = handle === null ? me.id : handle === EVERYONE ? null : accounts.whose(handle)?.id;
+    if (whose === undefined || (whose !== me.id && !me.admin)) return json(res, 404, null);
+    // (Listed before anything is said: if that fails, it is an answer that failed, and says so.)
+    const ids = rounds.logs(whose);
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+    /** Until `res` has room for more, or is closed: whichever comes, nothing is left listening for the other. */
+    const room = (): Promise<void> =>
+      new Promise((next) => {
+        const done = (): void => {
+          res.off('drain', done);
+          res.off('close', done);
+          next();
+        };
+        res.once('drain', done);
+        res.once('close', done);
+      });
+    // A round at a time, each as the one before has gone out and the game has had its turn: however many there are, they
+    // are neither all held at once nor in the way of anyone playing. Each is its own: one that cannot be read has a line
+    // saying so (`{ round, error }`), and the rest come all the same.
+    for (const id of ids) {
+      if (res.destroyed) return;
+      let line: string | null;
+      try {
+        line = rounds.logged(id, me.admin ? 'all' : me.id);
+      } catch (err) {
+        console.error('logs', id, err);
+        line = JSON.stringify({ round: id, error: 'this round could not be read' });
+      }
+      if (line === null) continue;
+      if (res.write(`${line}\n`)) await new Promise<void>((next) => setImmediate(next));
+      else await room();
+    }
+    res.end();
   };
 }

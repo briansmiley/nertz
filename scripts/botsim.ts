@@ -9,7 +9,7 @@ import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import type { BotLevel, GameState, Intent } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot';
 import { BOT_REACT_MS } from '../server/room';
-import { settled, type RoundLog, type Settled } from '../server/roundlog';
+import { intentEntry, settled, type RoundLog, type Settled } from '../server/roundlog';
 
 export const LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
 /** A round still going after this long is called off (and counted). */
@@ -81,7 +81,7 @@ export function round(levels: readonly BotLevel[], seed: number, saw: (state: Ga
       const { intent, memory } = b.pending;
       b.pending = null;
       const done = applyIntent(state, seat, intent, now);
-      log.events.push(done.ok ? [now, seat, intent] : [now, seat, intent, done.reason]);
+      log.events.push(intentEntry(state, now, seat, intent, done));
       if (done.ok) {
         state = done.state;
         b.memory = memory;

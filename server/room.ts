@@ -23,7 +23,7 @@ import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
 import { bucket, type Bucket } from './limit';
-import { settled, type Entry } from './roundlog';
+import { faces, intentEntry, renamed, settled, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 
 /**
@@ -902,7 +902,7 @@ export class Room {
     const { state } = this;
     const took = this.took.get(victim.seat);
     if (!took || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
-    if (at === undefined) this.note(victim, { k: 'tried', card, seen });
+    if (at === undefined) this.note(victim, { k: 'tried', held: card, seen });
     // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
     const since = (i: number): string | null => {
       const cards = state.slots[i]?.cards ?? [];
@@ -913,7 +913,7 @@ export class Room {
     const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i));
     const slot = at ?? state.slots.findIndex((_, i) => judge(i));
     const snipe = slot < 0 ? null : judge(slot);
-    this.note(victim, { k: 'judged', card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe });
+    this.note(victim, { k: 'judged', held: card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe: snipe && { by: snipe.by, sniperCard: snipe.card } });
     if (!snipe || this.snipes.some((s) => s.of === victim.seat && s.card === snipe.card)) return;
     this.snipes.push({ by: snipe.by, of: victim.seat, card: snipe.card });
     const msg: ServerMsg = { t: 'snipe', by: snipe.by, of: victim.seat };
@@ -1033,7 +1033,7 @@ export class Room {
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
-    if (taking(player)) this.logged(result.ok ? [now, at(player), intent] : [now, at(player), intent, result.reason]); // (someone with no hand: nothing of theirs is the round's)
+    if (taking(player)) this.logged(intentEntry(this.state, now, at(player), intent, result)); // (someone with no hand: nothing of theirs is the round's)
     if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
@@ -1146,7 +1146,9 @@ export class Room {
     const whose = (seat: number) => this.players.find((p) => p.seat === seat);
     const log = this.log && { dealt: this.log.dealt, events: this.log.events, size: this.log.dealt.players.length, seats: this.log.dealt.players.map(({ seat }) => ({ seat, account: whose(seat)?.account?.id ?? null, bot: whose(seat)?.bot?.level ?? null })) };
     this.log = null;
-    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped, ...(log ? { log } : {}) });
+    // (Handed over with each card named by its face, in the log and the snipes alike: play is over, and nothing is hidden.)
+    const names = faces(this.state);
+    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: renamed(sniped, names), reshuffles: this.state.reshuffles, ...(log ? { log: renamed(log, names) } : {}) });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound!));

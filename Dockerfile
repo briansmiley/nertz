@@ -13,6 +13,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY shared shared
 COPY server server
+# (Run by hand on the machine, against its database: scripts/fill-logs.ts says how. They import only shared and server.)
+COPY scripts scripts
 COPY --from=build /app/dist dist
 # (The start below needs setpriv: better the build fails than the boot.)
 RUN command -v setpriv
