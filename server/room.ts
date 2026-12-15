@@ -1635,14 +1635,15 @@ export class Room {
     const k = bot.pending?.intent.k;
     const react = BOT_REACT_MS * (0.75 + 0.5 * this.rng());
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre : k === 'nertz' ? react : null;
-    this.nap(player, reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), reflex === null);
+    // (The time spent carrying a card counts towards the pause: its wheel starts part run down, not full.)
+    this.nap(player, reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), reflex === null, Math.max(think, FLIGHT_STEP_MS));
   }
 
-  /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots), or not. */
-  private nap(player: Player, ms: number, thinks: boolean): void {
+  /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots; `of` the whole pause, if some of it is gone already), or not. */
+  private nap(player: Player, ms: number, thinks: boolean, of = ms): void {
     const bot = player.bot!;
     bot.timer = this.later(ms, () => this.look(player));
-    bot.thinks = thinks ? { timer: bot.timer, ms } : undefined;
+    bot.thinks = thinks ? { timer: bot.timer, ms: of } : undefined;
     this.showBots();
   }
 
