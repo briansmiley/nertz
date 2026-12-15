@@ -15,7 +15,7 @@ import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { clearedAt, Finale, finaleSteps, planFinale, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -586,11 +586,6 @@ type Said = { k: 'snipe'; by: number; of: number } | { k: 'reshuffle' };
 
 /** A running total, with a real minus sign. */
 const points = (n: number) => (n < 0 ? `−${-n}` : `${n}`);
-/**
- * How wide the name line of a neighbour whose hand runs down the side may be. It is wider than the turned hand under
- * it, so the line is only as long as what is on it, from the hand's outer edge: nothing on it stands off by itself.
- */
-const TAG_SIDE_W = 210;
 /** A plain place: just where and how large. */
 const box0 = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
 const box = (r: Rect & { rot?: number }): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: Math.min(r.w, r.h) * 0.08, rotate: r.rot ? `${r.rot}deg` : undefined });

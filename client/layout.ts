@@ -294,6 +294,11 @@ export const turnedOver = <T>(pile: readonly T[]): T[] => [...pile].reverse();
 export const COUNTDOWN = { w: 168, h: 44, right: 14 };
 /** Height of the name line above an opponent's hand. */
 export const TAG_H = 26;
+/**
+ * How wide the name line of a neighbour whose hand runs down the side may be. It is wider than the turned hand under
+ * it, so the line is only as long as what is on it, from the hand's outer edge: nothing on it stands off by itself.
+ */
+export const TAG_SIDE_W = 210;
 
 /**
  * Where the grace countdown goes: the top-right corner, or if an opponent
@@ -1168,7 +1173,15 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // The felt: centred in the band, as large as fits in it and between the hands at the sides, but no larger than
   // makes its cards the size of your own.
   const room = tall ? feltRoom : W - 2 * (cols ? Math.max(sideL, sideR) + handW + CLEAR : sides ? edge + handH + CLEAR : edge);
-  const u = low ? col.u : Math.max(40, Math.min(room / (2 * hw), (bandBottom - bandTop) / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
+  const band = bandBottom - bandTop;
+  const fits = (across: number, high: number) => Math.max(40, Math.min(across / (2 * hw), high / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
+  // A hand at each side keeps its name line off the felt (SMI-552), where that costs the felt least: beside it (the
+  // felt keeps clear of the line's width), or above it (the felt keeps a line's height clear over it, and the hand
+  // comes up beside its top).
+  const nameBeside = fits(W - 2 * (edge + Math.max(handH + CLEAR, TAG_SIDE_W + RIM.full + 4)), band);
+  const nameOver = fits(room, band - 2 * (TAG_H + RIM.full + 1));
+  const over = sides && nameOver > nameBeside;
+  const u = low ? col.u : sides ? Math.max(nameBeside, nameOver) : fits(room, band);
   const felt: Felt = { cx: W / 2, cy, u };
   const fw = cardSize(n, game.roomy).w * u;
   const fh = fw * RATIO;
@@ -1222,7 +1235,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const out = game.tray.map((_, k): Rect => ({ x: W / 2 - (outStep * (trays - 1) + fw) / 2 + k * outStep, y: middle.y + (middle.h - fh) / 2, w: fw, h: fh }));
 
   const span = OPP_UNITS * mw; // a side hand, turned, runs this far down the window
-  const opponents = seats.map(({ p, dir, nth, where, x }, i) => {
+  const opponents = seats.map(({ p, nth, where, x }, i) => {
     const spec: HandSpec = {
       x: 0,
       y: 0,
@@ -1241,11 +1254,10 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       open,
     };
     if (sides && (where === 'left' || where === 'right')) {
-      // A neighbour sits beside the felt, their hand turned to face it: level with its middle if they are straight to
-      // one side, lower down the nearer they are to you, but by the felt's own height, not the band's: in a tall window
-      // the band runs far below the felt, and the hand stays beside the felt all the same (SMI-552). Clear of the chat
-      // button above and your hand below (and on the right, of the tray).
-      const y = clamp(cy + dir.y * middle.h * 0.8 - span / 2, Math.max(bandTop, 48) + TAG_H, (where === 'right' ? Math.min(ownTop, tray.y) : ownTop) - 8 - span);
+      // A neighbour sits beside the felt, their hand turned to face it, level with its middle (SMI-552); or, with their
+      // name over the felt, no lower than keeps the name above its rim. Clear of the chat button above and your hand
+      // below (and on the right, of the tray).
+      const y = clamp(over ? Math.min(cy - span / 2, middle.y - RIM.full - 1) : cy - span / 2, Math.max(bandTop, 48) + TAG_H, (where === 'right' ? Math.min(ownTop, tray.y) : ownTop) - 8 - span);
       const local: Placed[] = [];
       const seat = placeHand(p, spec, local);
       const turned = turnHand(seat, local, where === 'left' ? 90 : -90, where === 'left' ? edge : W - edge - handH, y);

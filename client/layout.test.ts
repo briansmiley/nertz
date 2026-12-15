@@ -5,7 +5,7 @@ import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, stay
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -358,16 +358,23 @@ describe('table layout', () => {
     }
   });
 
-  it('sits a neighbour\'s hand beside the felt, its middle level with the felt, in a tall window as in a wide one (SMI-552)', () => {
-    for (const [W, H] of [...WINDOWS, [900, 1043] as [number, number]]) {
+  it('sits a neighbour\'s hand beside the felt, level with its middle, and their name off the felt, in a tall window as in a wide one (SMI-552)', () => {
+    for (const [W, H] of [...WINDOWS, [1280, 800], [1600, 900], [900, 1043]] as [number, number][]) {
       for (let n = 4; n <= 6; n++) {
+        const at = `${W}x${H}, ${n} players`;
         const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
         const sides = L.opponents.filter((o) => o.turn);
-        expect(sides, `${W}x${H}, ${n} players`).toHaveLength(2);
+        expect(sides, at).toHaveLength(2);
+        const felt = grow(L.middle, L.rim + 1); // (with its rim)
         for (const o of sides) {
           const mid = o.box.y + o.box.h / 2;
-          expect(mid, `${W}x${H}, ${n} players`).toBeGreaterThan(L.middle.y);
-          expect(mid, `${W}x${H}, ${n} players`).toBeLessThan(L.middle.y + L.middle.h);
+          expect(mid, at).toBeGreaterThan(L.middle.y);
+          expect(mid, at).toBeLessThan(L.middle.y + L.middle.h);
+          // The name line as wide as it may be, from the window's edge.
+          const name: Rect = { x: o.turn === 90 ? o.box.x : o.box.x + o.box.w - TAG_SIDE_W, y: o.box.y - TAG_H, w: TAG_SIDE_W, h: TAG_H };
+          expect(overlap(name, felt), at).toBe(false);
+          // Beside the felt it is level with the felt's middle (over it, above the felt's top).
+          if (name.x + name.w <= felt.x || name.x >= felt.x + felt.w) expect(Math.abs(mid - (L.middle.y + L.middle.h / 2)), at).toBeLessThan(1);
         }
       }
     }
