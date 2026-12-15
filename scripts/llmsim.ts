@@ -1,7 +1,7 @@
 // Bots played by language models against each other and against the built-in bots, headless, to compare them:
 //   npx tsx --env-file-if-exists=.env scripts/llmsim.ts [rounds] <seat> <seat> [...]
 // Each seat is a built-in level (slow, medium, fast, faster) or a model's code (openai:<model>, stub:first, ...; see
-// server/models.ts: its provider's BOTS_*_KEY must be set, and BOTS_MODELS need not list it here). Default: 10 rounds of
+// server/models.ts: its provider's BOTS_*_KEY must be set). Default: 10 rounds of
 // `stub:first stub:random fast medium`. Seats are rotated round by round. Prints, per seat kind, what it scored and, for
 // a model, how its asking went (server/llm.ts `LlmStats`).
 // Straight on the engine, as scripts/botsim.ts is, and in the table's own time: a model's answer is waited for, and
@@ -37,9 +37,8 @@ const N = /^\d+$/.test(args[0] ?? '') ? Number(args.shift()) : 10;
 const kinds = args.length ? args : ['stub:first', 'stub:random', 'fast', 'medium'];
 const isLevel = (kind: string): kind is BotLevel => BOT_LEVELS.some((l) => l === kind);
 const models = kinds.filter((k) => !isLevel(k));
-// (Whatever is asked for here is offered, if its key is there: the list is the command line's.)
-const llm = llmFromEnv({ ...process.env, BOTS_MODELS: models.join(',') });
-const missing = models.filter((m) => !llm.models().includes(m));
+const llm = llmFromEnv();
+const missing = models.filter((m) => !llm.can(m));
 if (missing.length) {
   console.error(`not to be had (no such provider, or its BOTS_*_KEY is not set): ${missing.join(', ')}`);
   process.exit(1);

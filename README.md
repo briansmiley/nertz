@@ -528,9 +528,10 @@ If you and the bot are both truly stuck, see "A round nobody ends" under [Known 
 
 ### LLM bots
 
-A bot can be played by a language model instead, so that models can be compared at a real table. Where the server has
-any to offer, the Add-bot slip lists them after the levels as **LLM: `<provider>:<model>`**, and a bot seated so is
-marked with its model's name in the lobby list. Only an admin (`ADMIN_EMAILS`) is offered them: the server's
+A bot can be played by a language model instead, so that models can be compared at a real table. Where the server has a
+provider's key, the Add-bot slip has **Built-in** and **Language model**: the second takes a provider and any model of
+theirs, typed in or picked from those suggested (with a word on each one's pace and price) and those seated lately on
+that device. A bot seated so is marked with its model's name in the lobby list. Only an admin (`ADMIN_EMAILS`) is offered them: the server's
 owner pays for every answer. Several can sit at one table, with built-in bots and people.
 
 **The same contract.** It is the same seat and the same fairness: at each look the harness (`server/llm.ts`) shows
@@ -550,11 +551,11 @@ While it waits, the bot does nothing. Its pace is the **faster** level's (`LLM_L
 towards its pause, so a quick model plays no quicker than the quickest built-in bot, and a slow one plays as slowly
 as it answers. An answer that comes once the round is over or paused, or the bot taken off, is dropped.
 
-**Models and keys.** A model is a code, `provider:model`. The ones offered are listed in the code, `MODELS` in
-`server/models.ts`, each timed answering within the 5 s; one whose provider has no key is simply not offered, so the
-keys a server has decide what it offers. `BOTS_MODELS`, codes separated by commas, takes the list's place on a server
-where it is set, to try a model out (`BOTS_MODELS=openai:gpt-x,groq:llama-y`). The keys are the server's secrets, one per provider and for this use alone (never `ANTHROPIC_API_KEY`, which
-titles the feedback):
+**Models and keys.** A model is a code, `provider:model`, and the model's name is the provider's own, sent as it is:
+a new model is seated by typing its name, with no deploy. A server asks any model of a provider whose key it has; one
+the provider does not have fails, each turn a pass counted as an error, and the server's log says why. The suggestions
+are `SUGGESTED` in `server/models.ts`, each timed answering within the 5 s. The keys are the server's secrets, one per
+provider and for this use alone (never `ANTHROPIC_API_KEY`, which titles the feedback):
 
 | Provider | Key | Asked by |
 | --- | --- | --- |
@@ -566,9 +567,9 @@ titles the feedback):
 | `typesafe` | `BOTS_TYPESAFE_KEY` | TypeSafe AI's System One (`https://api.typesafe.ai/v1/systemone`): Jev is asked one choice question, its options the moves, and picks one move at a time |
 | `stub` | none | nobody: `stub:first` takes the first move listed (the built-in bot's first choice, missing nothing), `stub:random` any of them |
 
-A provider is a line of `PROVIDERS` in `server/models.ts`. With `BOTS_MODELS` not set, a server with the aids for
-trying things out on (locally, previews, staging) offers the two stand-ins as well, so the whole path can be played
-with no key; production offers none until it has a provider's key. A table played offline, in the browser, has no models: a bot
+A provider is a line of `PROVIDERS` in `server/models.ts`. A server with the aids for trying things out on (locally,
+previews, staging) offers the stand-ins as well, so the whole path can be played with no key; production offers no
+model until it has a provider's key. A table played offline, in the browser, has no models: a bot
 played by one plays on there as the built-in bot of its pace, as it does at a server that no longer offers its model.
 
 **Comparing them.** Each round a model plays is kept with what it did: the round's log (`round_log`, its header's
@@ -865,7 +866,7 @@ server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
   bot.ts        the bot's whole brain: chooseIntent, a pure function from its redacted view to one intent
   llm.ts        a bot played by a language model: what the model is shown, what it may answer, how that is read and counted. No IO.
-  models.ts     the models such a bot can be played by: each provider's request, its key, and which are offered (MODELS)
+  models.ts     the models such a bot can be played by: each provider's request, its key, and which are suggested (SUGGESTED)
   chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it

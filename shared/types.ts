@@ -281,7 +281,7 @@ export interface PlayerView {
   queued?: boolean;
   /** Set for a bot the host added (it always counts as connected); absent for a person. */
   bot?: BotLevel;
-  /** For a bot played by a language model: which (its code, `provider:model`, one of `RoomView.models` when it sat down). Absent for a built-in bot. */
+  /** For a bot played by a language model: which (its code, `provider:model`, of one of `RoomView.models`' providers when it sat down). Absent for a built-in bot. */
   model?: string;
   /** The faces and backs this player chose: the cards of their deck are drawn so for everyone. A bot's, and anyone's who has not said yet, are the plain ones. */
   look: Look;
@@ -354,8 +354,12 @@ export interface RoomView {
   rounds: RoundResult[];
   /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */
   testing: boolean;
-  /** The language models you can seat a bot played by here (`addBot` with `model`), by their codes; absent where there are none, or you may not: only an admin may (server/room.ts `models`). */
-  models?: string[];
+  /**
+   * The language models you can seat a bot played by here (`addBot` with `model`): any model of these `providers`
+   * (its code `provider:model`, typed in), and a few `suggested`, each with a word on its pace and price. Absent where
+   * there are none, or you may not: only an admin may (server/room.ts `models`).
+   */
+  models?: { providers: string[]; suggested: { code: string; note: string }[] };
 }
 
 /**

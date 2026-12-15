@@ -9,7 +9,7 @@ import type { AnyCard, GameState } from '../shared/types';
 import { freshMemory } from './bot';
 import { startServer } from './index';
 import { backoff, BACKOFF_MOST_MS, BACKOFF_MS, count, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
-import { MODELS, PROVIDERS, llmFromEnv } from './models';
+import { PROVIDERS, SUGGESTED, llmFromEnv } from './models';
 import { Room, type RoomOptions, type SignedAs } from './room';
 import type { RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, FakeConn, fakeGoogle, roomWith, signedAs, startRound } from './testkit';
@@ -131,40 +131,44 @@ describe('one decision', () => {
 describe('the models a server offers', () => {
   const production = { NODE_ENV: 'production' };
 
-  it('are those BOTS_MODELS lists whose provider has its key: a missing key hides a model', () => {
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'openai:gpt-x, anthropic:claude-y,groq:llama-z,stub:first,nobody:model,openai:', BOTS_OPENAI_KEY: 'k1', BOTS_GROQ_KEY: '' });
-    expect(llm.models()).toEqual(['openai:gpt-x', 'stub:first']);
+  it('are any of a provider whose key it has, typed in: a missing key leaves its provider out', () => {
+    const llm = llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'k1', BOTS_GROQ_KEY: '' });
+    expect(llm.providers()).toEqual(['openai']);
+    expect(llm.can('openai:gpt-anything-new')).toBe(true);
+    expect(llm.can('groq:llama-z')).toBe(false);
+    expect(llm.can('nobody:model')).toBe(false);
+    expect(llm.can('openai:')).toBe(false);
   });
 
-  it('are the listed ones whose provider has its key where nothing is said (and the stand-ins where the aids for trying things out are on)', () => {
-    expect(llmFromEnv(production).models()).toEqual([]);
-    expect(llmFromEnv({ ...production, TESTING: '1' }).models()).toEqual(['stub:first', 'stub:random']);
-    expect(llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'k1' }).models()).toEqual(MODELS.filter((code) => code.startsWith('openai:')));
-    expect(llmFromEnv({ ...production, TESTING: '1', BOTS_MODELS: '' }).models()).toEqual([]);
+  it('suggest those of SUGGESTED whose provider it has, and the stand-ins only where the aids for trying things out are on', () => {
+    expect(llmFromEnv(production).providers()).toEqual([]);
+    expect(llmFromEnv(production).suggested()).toEqual([]);
+    expect(llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'k1' }).suggested()).toEqual(SUGGESTED.filter((s) => s.code.startsWith('openai:')));
+    const testing = llmFromEnv({ ...production, TESTING: '1' });
+    expect(testing.providers()).toEqual(['stub']);
+    expect(testing.suggested().map((s) => s.code)).toEqual(['stub:first', 'stub:random']);
   });
 
-  it('listed are each a code a table takes from a window, of a known provider', () => {
-    for (const code of MODELS) {
+  it('suggest each a code a table takes from a window, of a known provider', () => {
+    for (const { code } of SUGGESTED) {
       expect(isModelCode(code)).toBe(true);
-      expect(PROVIDERS[code.slice(0, code.indexOf(':'))]?.key).toBeTruthy();
+      expect(PROVIDERS[code.slice(0, code.indexOf(':'))]).toBeDefined();
     }
   });
 
-  it('are not those a table would not take from a window (a code of another shape, or too long), which the log says', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const long = `stub:${'x'.repeat(80)}`;
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: `stub:first,stub:a+b,${long}` });
-    expect(llm.models()).toEqual(['stub:first']);
-    for (const code of llm.models()) expect(parseClientMsg(JSON.stringify({ t: 'addBot', level: 'faster', model: code }))).not.toBeNull();
-    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('stub:a+b'), expect.stringContaining('stub:xxx')]);
+  it('are not those a table would not take from a window (a code of another shape, or too long)', () => {
+    const llm = llmFromEnv({ ...production, TESTING: '1' });
+    expect(llm.can('stub:first')).toBe(true);
+    expect(llm.can('stub:a+b')).toBe(false);
+    expect(llm.can(`stub:${'x'.repeat(80)}`)).toBe(false);
   });
 
   it('never go by the key the feedback is titled with', () => {
-    expect(llmFromEnv({ ...production, BOTS_MODELS: 'anthropic:claude-y', ANTHROPIC_API_KEY: 'k' }).models()).toEqual([]);
+    expect(llmFromEnv({ ...production, ANTHROPIC_API_KEY: 'k' }).can('anthropic:claude-y')).toBe(false);
   });
 
-  it('cannot be asked for a model that is not offered', async () => {
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'stub:first' });
+  it('cannot be asked for a model of a provider it has no key of', async () => {
+    const llm = llmFromEnv({ ...production, TESTING: '1' });
     await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow();
     expect(await llm.ask('stub:first', prompt(2), never)).toEqual({ text: '0' });
   });
@@ -175,7 +179,7 @@ describe('the models a server offers', () => {
       calls.push({ url, init });
       return new Response(JSON.stringify({ choices: [{ message: { content: '1' } }], usage: { prompt_tokens: 50, completion_tokens: 2 } }));
     }) as typeof globalThis.fetch;
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'groq:llama-z', BOTS_GROQ_KEY: 'k2' }, fetch);
+    const llm = llmFromEnv({ ...production, BOTS_GROQ_KEY: 'k2' }, fetch);
     expect(await llm.ask('groq:llama-z', prompt(2), never)).toEqual({ text: '1', tokensIn: 50, tokensOut: 2 });
     expect(calls[0]!.url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect(new Headers(calls[0]!.init.headers).get('authorization')).toBe('Bearer k2');
@@ -184,7 +188,7 @@ describe('the models a server offers', () => {
 
   it('rejects when the provider refuses', async () => {
     const fetch = (async () => new Response('no', { status: 401 })) as typeof globalThis.fetch;
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'openai:gpt-x', BOTS_OPENAI_KEY: 'bad' }, fetch);
+    const llm = llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'bad' }, fetch);
     await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow('401');
   });
 
@@ -192,7 +196,7 @@ describe('the models a server offers', () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetch = (async () => new Response('no', { status: 429 })) as typeof globalThis.fetch;
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'openai:gpt-x,groq:llama-z', BOTS_OPENAI_KEY: 'sk-secret', BOTS_GROQ_KEY: 'gk-secret' }, fetch);
+    const llm = llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'sk-secret', BOTS_GROQ_KEY: 'gk-secret' }, fetch);
     for (let i = 0; i < 5; i++) await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/openai:gpt-x .*429/);
@@ -206,7 +210,7 @@ describe('the models a server offers', () => {
 
   it('says nothing of a question that was called off', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'stub:slow' });
+    const llm = llmFromEnv({ ...production, TESTING: '1' });
     const off = new AbortController();
     const asked = llm.ask('stub:slow', prompt(2), off.signal);
     off.abort();
@@ -221,7 +225,7 @@ describe('the models a server offers', () => {
       body = JSON.parse(String(init.body));
       return new Response(JSON.stringify({ model: 'jev-latest', answers: { move: { type: 'choice', choice: 'm1', confidence: 0.7, probabilities: { m0: 0.3, m1: 0.7 } } }, usage: { input_tokens: 120, output_tokens: 12 } }));
     }) as typeof globalThis.fetch;
-    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'typesafe:jev-latest', BOTS_TYPESAFE_KEY: 'k3' }, fetch);
+    const llm = llmFromEnv({ ...production, BOTS_TYPESAFE_KEY: 'k3' }, fetch);
     const state = oneMove();
     const asked = await llm.ask('typesafe:jev-latest', encode(viewFor(state, 0), 0, choicesOf(state)), never);
     expect(asked).toEqual({ text: '1', tokensIn: 120, tokensOut: 12 });
@@ -235,7 +239,8 @@ describe('the models a server offers', () => {
 
 describe('at a table', () => {
   /** A server's models: `stub:first` and `stub:mute`, asked through `ask`. */
-  const offering = (ask: Ask): Llm => ({ models: () => ['stub:first', 'stub:mute'], ask });
+  const OFFER = { providers: ['stub'], suggested: [{ code: 'stub:first', note: 'n' }] };
+  const offering = (ask: Ask): Llm => ({ providers: () => OFFER.providers, suggested: () => OFFER.suggested, can: (code) => isModelCode(code) && code.startsWith('stub:'), ask });
   const ADMIN = { ...signedAs('ann'), admin: true as const };
   /** A table opened by an admin (only they may seat a bot played by a model), or by `as`, who sits at it. */
   const tableOf = (options: RoomOptions, as: SignedAs = ADMIN): { room: Room; me: FakeConn } => {
@@ -255,13 +260,13 @@ describe('at a table', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'addBot', level: 'faster', model: 7 }))).toBeNull();
   });
 
-  it('seats a bot played by a model the server offers, and none by one it does not', () => {
+  it('seats a bot played by any model of a provider the server has, and none of one it has not', () => {
     const { room, me } = tableOf({ llm: offering(first) });
-    room.handle(me, { t: 'addBot', level: 'slow', model: 'openai:gpt-x' }); // (not offered here)
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'openai:gpt-x' }); // (no key for it here)
     room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
     room.handle(me, { t: 'addBot', level: 'slow' });
     room.flush();
-    expect(me.room.models).toEqual(['stub:first', 'stub:mute']);
+    expect(me.room.models).toEqual(OFFER);
     expect(models(me)).toEqual([[LLM_LEVEL, 'stub:first'], ['slow', undefined]]);
     // A table kept for the next server keeps which model plays it.
     expect(room.kept().players.map((p) => p.model)).toEqual([undefined, 'stub:first', undefined]);
@@ -296,7 +301,7 @@ describe('at a table', () => {
     for (let i = 0; i < 3; i++) room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
     room.flush();
     expect(models(me).map(([, model]) => model)).toEqual(['stub:mute', 'stub:mute', 'stub:mute']);
-    expect(me.room.models).toEqual(['stub:first', 'stub:mute']);
+    expect(me.room.models).toEqual(OFFER);
     expect(other.room.models).toBeUndefined();
   });
 
@@ -317,7 +322,7 @@ describe('at a table', () => {
         return client;
       };
       const [ada, bob] = [await at(ADA), await at(BOB)];
-      expect(ada.last.room.models).toEqual(['stub:first', 'stub:mute']);
+      expect(ada.last.room.models).toEqual(OFFER);
       expect(ada.last.room.players.map((p) => p.model)).toEqual([undefined, 'stub:first']);
       expect(bob.last.room.models).toBeUndefined();
       expect(bob.last.room.players).toHaveLength(1);

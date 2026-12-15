@@ -763,7 +763,7 @@ export class Room {
     room.state = kept.state;
     room.aside = kept.aside;
     // (A bot whose model is not to be had here, as at a table taken offline, plays on as the built-in bot of its pace.)
-    const asked = (model: string | undefined) => (model !== undefined && options.llm?.models().includes(model) ? model : undefined);
+    const asked = (model: string | undefined) => (model !== undefined && options.llm?.can(model) ? model : undefined);
     // (What it had run up in a round being played is that round's still: it goes on, and is kept with it whole.)
     const again = (level: BotLevel, model?: string, tally?: Tally) => {
       const bot = newBot(level, model);
@@ -1599,11 +1599,11 @@ export class Room {
    * Start, never once it is pressed. A bot sits down and gets up the way a person does: before Start it is dealt its
    * seat's hand (`fill`), and taken off it puts that hand aside (`up`). Nobody else's face-up cards change.
    * `as` and `backs`: what it was called and played with at the table it comes from (client/net.ts `playOnline`).
-   * `model`: it is played by that language model (one of `llm.models()`, or nobody sits down), not by the built-in bot of `level`.
+   * `model`: it is played by that language model (any `llm.can` ask, seated by an admin, or nobody sits down), not by the built-in bot of `level`.
    */
   private addBot(by: Player, level: BotLevel, as?: string, backs?: Backs, model?: string): void {
     if (by !== this.dealer || (this.phase === 'playing' && !this.unplayed)) return;
-    if (model !== undefined && !this.models(by).includes(model)) return; // (not a model this server can ask, or not theirs to seat)
+    if (model !== undefined && !(this.models(by) && this.llm!.can(model))) return; // (not a model this server can ask, or not theirs to seat)
     const seat = this.seatFor();
     if (seat === null) return;
     const free = (n: string): boolean => !this.players.some((p) => p.name === n);
@@ -1668,12 +1668,14 @@ export class Room {
   }
 
   /**
-   * The models `by` may seat a bot played by: the server's, for an admin (server/accounts.ts), and none for anyone
-   * else, signed in or not. Whoever runs the server pays for every question a model is asked, and a bot asks about
-   * once a second. Their snapshot offers them these (`view`), and `addBot` takes no other.
+   * What `by` may seat a bot played by a language model of: for an admin (server/accounts.ts), any model of the
+   * providers this server has the key of, and a few suggested; for anyone else, signed in or not, nothing. Whoever runs
+   * the server pays for every question a model is asked, and a bot asks about once a second. Their snapshot has this
+   * (`view`), and `addBot` takes a model from nobody else.
    */
-  private models(by: Player): string[] {
-    return by.account?.admin ? (this.llm?.models() ?? []) : [];
+  private models(by: Player): RoomView['models'] {
+    if (!by.account?.admin || !this.llm?.providers().length) return undefined;
+    return { providers: [...this.llm.providers()], suggested: [...this.llm.suggested()] };
   }
 
   private removeBot(by: Player, seat: number): void {
@@ -1996,7 +1998,7 @@ export class Room {
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
-      ...(this.models(you).length ? { models: this.models(you) } : {}),
+      ...(this.models(you) && { models: this.models(you) }),
     };
   }
 }

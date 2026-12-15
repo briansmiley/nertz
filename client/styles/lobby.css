@@ -98,11 +98,128 @@
   justify-content: space-between;
 }
 
-/* A language model's code can be long: the one chosen is cut short, so Add stays beside it (the list has it whole). */
-.bots .dropdown > button .kind {
+/* Built-in or played by a language model (an admin's slip): two words, the one chosen underlined. */
+.bot-by {
+  display: flex;
+  gap: 0.9rem;
+}
+
+.bot-by button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.bot-by button.on {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* A language model: provider, a colon, and the model's name typed in, on one line; what to pick from under it, then Add. */
+.bots.by-model {
+  display: grid;
+  gap: 0.55rem;
+  width: min(18rem, calc(100vw - 64px));
+}
+
+.by-model .code {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.by-model .code .dropdown > button {
+  min-width: 0;
+}
+
+.by-model .colon {
+  margin: 0 0.15rem;
+  color: var(--ink-soft);
+}
+
+.by-model input {
+  flex: 1;
+  min-width: 0;
+  height: 2rem;
+  padding: 0 0.1rem;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink-soft);
+  border-radius: 0;
+  color: var(--ink);
+  background: none;
+}
+
+.by-model input:focus {
+  outline: none;
+  border-bottom-color: var(--marigold);
+}
+
+/* (No zooming in on a phone as it is typed in: iOS does below 16px.) */
+@media (pointer: coarse) {
+  .by-model input {
+    font-size: 16px;
+  }
+}
+
+.by-model .picks {
+  display: grid;
+  max-height: 11rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.by-model .picks button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.3rem 0.35rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.by-model .picks .name {
   overflow: hidden;
-  max-width: 10rem;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92rem;
+}
+
+.by-model .picks .note {
+  flex: none;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.by-model .picks button.on {
+  background: rgba(0, 0, 0, 0.07);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .by-model .picks button:hover {
+    background: rgba(0, 0, 0, 0.05);
+  }
+}
+
+.by-model .fine {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.by-model button[type='submit'] {
+  justify-self: end;
 }
 
 .seats .away .name {

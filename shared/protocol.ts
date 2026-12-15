@@ -490,7 +490,7 @@ export const START_MS = START_BEAT_MS * START_BEATS;
 export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster'];
 /** The pace of a bot played by a language model: the quickest built-in bot's, so that it is never quicker than one, however fast its model answers. */
 export const LLM_LEVEL: BotLevel = 'faster';
-/** Whether `v` is shaped like a language model's code: `provider:model` (`openai:gpt-x`). Which codes a server takes is its own to say (`RoomView.models`). */
+/** Whether `v` is shaped like a language model's code: `provider:model` (`openai:gpt-x`). Which providers a server asks is its own to say (`RoomView.models`). */
 export const isModelCode = (v: unknown): v is string => typeof v === 'string' && v.length <= 80 && /^[a-z]+:[\w.:/@-]+$/.test(v);
 
 /** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */

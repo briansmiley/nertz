@@ -1,7 +1,7 @@
 // The models a bot can be played by (server/llm.ts has the harness), each a code `provider:model`, and how each
 // provider is asked. A provider is a line of `PROVIDERS`: its key's name in the environment and the request it takes.
-// Which models a server offers is `MODELS` (or `BOTS_MODELS`, codes comma-separated, where it is set), less those whose
-// provider has no key: the keys are the server's, the list is the code's.
+// A server asks any model of a provider whose key it has: an admin types the code at the seat, and `SUGGESTED` is only
+// what the seat picker offers to fill it in with. The keys are the server's; the model is the seat's.
 import Anthropic from '@anthropic-ai/sdk';
 import { isModelCode } from '../shared/protocol';
 import { testing } from './aids';
@@ -105,23 +105,32 @@ export const PROVIDERS: Record<string, { key: string | null; ask: Provider }> = 
   stub: { key: null, ask: stub },
 };
 
-/**
- * The models offered, of those whose provider has its key, where `BOTS_MODELS` does not say otherwise. Each was timed
- * answering a table's question within `LLM_TIMEOUT_MS` (December 2026). Left out for answering late every time:
- * google:gemini-3.5-flash, google:gemini-flash-latest, openai:gpt-5.5. (gemini-2.5-flash is refused to new accounts.)
- */
-export const MODELS = [
-  'google:gemini-3.5-flash-lite',
-  'openai:gpt-5.4-mini',
-  'openai:gpt-5.4-nano',
-  'anthropic:claude-sonnet-5-5',
-  // (It thinks first, and answered in 3.9 to 4.7 s: some of its answers will be late.)
-  'anthropic:claude-haiku-5-5',
-  'typesafe:jev-latest',
-];
+/** A model the seat picker suggests: its code, and a word on its pace and price, as measured. */
+export interface Suggestion {
+  code: string;
+  note: string;
+}
 
-/** The stand-ins offered as well where `BOTS_MODELS` is not set and the aids for trying things out are on. */
-const STUBS = ['stub:first', 'stub:random'];
+/**
+ * What the seat picker suggests, for the providers that have their key (any other model of theirs can be typed in).
+ * Each was timed answering a table's question three times (December 2026), well within `LLM_TIMEOUT_MS`; the price
+ * is per hour of one bot at its pace, from the provider's price per token and the tokens it used. Left out for
+ * answering late: google:gemini-3.5-flash, gemini-4-neon, gemini-4-carbon, openai:gpt-5.5, gpt-6.1-terra, gpt-5.6-luna.
+ */
+export const SUGGESTED: readonly Suggestion[] = [
+  { code: 'google:gemini-3.5-flash-lite', note: '~1 s, ~$0.25/h' },
+  { code: 'google:gemini-3.8-flash', note: '~3 s, sometimes late' },
+  { code: 'openai:gpt-5.4-mini', note: '~1 s, ~$0.65/h' },
+  { code: 'openai:gpt-6.2-sol', note: '~2 s, ~$1.70/h' },
+  { code: 'openai:gpt-6.3-astra', note: '~2 s, ~$4.35/h' },
+  { code: 'anthropic:claude-haiku-5-5', note: '~4 s, ~$0.35/h, sometimes late' },
+  { code: 'anthropic:claude-sonnet-5-5', note: '~2 s, ~$3.15/h' },
+  { code: 'anthropic:claude-opus-5-5', note: '~3 s, ~$6/h' },
+  { code: 'anthropic:claude-fable-5-2', note: '~4 s, ~$13/h, sometimes late' },
+  { code: 'typesafe:jev-latest', note: '~0.1 s, ~$0.09/h' },
+  { code: 'stub:first', note: 'asks nobody: the first move' },
+  { code: 'stub:random', note: 'asks nobody: any move' },
+];
 
 /** A code's provider and the model's name with it (`openai:gpt-x` is `openai`, `gpt-x`). */
 const split = (code: string): [provider: string, model: string] => [code.slice(0, code.indexOf(':')), code.slice(code.indexOf(':') + 1)];
@@ -130,29 +139,22 @@ const split = (code: string): [provider: string, model: string] => [code.slice(0
 const SAID_EVERY_MS = 60_000;
 
 /**
- * The models this server's bots can be played by, going by its environment: those `MODELS` lists (and the stand-ins,
- * where testing is on), or `BOTS_MODELS` in its place where it is set, whose provider is known and has its key. A model whose key is missing is not
- * offered, and cannot be asked; nor is one whose code a table would not take from a window (`isModelCode`), which is
- * said in the log. A model that fails when asked is said there too (`SAID_EVERY_MS`): what the provider answered, never the key.
+ * The language models this server can ask, going by its environment: any model of a provider whose key it has (the
+ * stand-ins, which need none, only where testing is on), and the `SUGGESTED` of those providers for the seat picker.
+ * Never the key the feedback is titled with (`ANTHROPIC_API_KEY`). A model that fails when asked is said in the log
+ * (`SAID_EVERY_MS`): what the provider answered, never the key. A model the provider does not have fails so.
  */
 export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = globalThis.fetch): Llm {
-  const listed = env.BOTS_MODELS === undefined ? [...MODELS, ...(testing(env) ? STUBS : [])] : env.BOTS_MODELS.split(',').map((code) => code.trim());
-  const keyOf = (code: string): string | null | undefined => {
-    const provider = PROVIDERS[split(code)[0]];
-    return provider && split(code)[1] ? (provider.key === null ? null : env[provider.key] || undefined) : undefined;
-  };
-  const taken = (code: string): boolean => {
-    const shaped: boolean = isModelCode(code);
-    if (!shaped && code) console.warn(`llm-bot: BOTS_MODELS has ${JSON.stringify(code.slice(0, 100))}, which is no model's code (provider:model, 80 characters at most): not offered`);
-    return shaped;
-  };
-  const models = [...new Set(listed)].filter((code) => keyOf(code) !== undefined && taken(code));
+  const keyed = (name: string): boolean => (PROVIDERS[name]!.key === null ? testing(env) : Boolean(env[PROVIDERS[name]!.key!]));
+  const providers = Object.keys(PROVIDERS).filter(keyed);
+  const can = (code: string): boolean => isModelCode(code) && providers.includes(split(code)[0]);
+  const suggested = SUGGESTED.filter((s) => can(s.code));
   const said = new Map<string, number>();
   const ask: Ask = (code, prompt, signal) => {
+    if (!can(code)) return Promise.reject(new Error(`no model ${code} here`));
     const [provider, model] = split(code);
-    const key = keyOf(code);
-    if (!models.includes(code) || key === undefined) return Promise.reject(new Error(`no model ${code} here`));
-    return PROVIDERS[provider]!.ask(model, key ?? '', prompt, signal, fetch).catch((err: unknown) => {
+    const key = PROVIDERS[provider]!.key === null ? '' : env[PROVIDERS[provider]!.key!]!;
+    return PROVIDERS[provider]!.ask(model, key, prompt, signal, fetch).catch((err: unknown) => {
       // (Called off, it did not fail. Only the error's message is written, which has the status the provider answered
       // with (`post`, and the SDK's errors): never the error itself, which may hold the request and its key.)
       if (!signal.aborted && Date.now() - (said.get(code) ?? -Infinity) >= SAID_EVERY_MS) {
@@ -163,5 +165,5 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = 
       throw err;
     });
   };
-  return { models: () => models, ask };
+  return { providers: () => providers, suggested: () => suggested, can, ask };
 }

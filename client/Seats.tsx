@@ -1,8 +1,8 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
 import { Fragment, useRef, useState, type ReactNode } from 'react';
-import { BOT_LEVELS, cleanName, freeSeats, hasSeat, LLM_LEVEL, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
-import type { PlayerView, RoomView } from '../shared/types';
+import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isModelCode, LLM_LEVEL, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
+import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
@@ -33,13 +33,55 @@ export function Short() {
 /** The server deals only to players who are connected, and needs two of them. */
 export const enoughToDeal = (room: RoomView): boolean => room.players.filter((p) => p.connected && hasSeat(p)).length >= MIN_PLAYERS;
 
-/** For whoever deals, between rounds and before their Start: a robot's head and a plus, bare, a button that opens a slip for seating a bot. */
+/** The models you seated bots of lately, the latest first (localStorage): the slip offers them again. */
+const RECENT_KEY = 'nertz.models.recent';
+const recentModels = (): string[] => {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(kept) ? kept.filter(isModelCode).slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+};
+const rememberModel = (code: string): void => {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([code, ...recentModels().filter((c) => c !== code)].slice(0, 6)));
+  } catch {
+    // storage unavailable: the model just is not offered again
+  }
+};
+/** A code's provider and its model's name (`openai:gpt-x` is `openai`, `gpt-x`). */
+const providerOf = (code: string): string => code.slice(0, code.indexOf(':'));
+const nameOf = (code: string): string => code.slice(code.indexOf(':') + 1);
+
+/**
+ * For whoever deals, between rounds and before their Start: a robot's head and a plus, bare, a button that opens a slip
+ * for seating a bot. A built-in one, of a speed; or, for an admin where the server has a provider's key
+ * (`RoomView.models`), one played by a language model: its provider, and any model of theirs, typed in or picked from
+ * those suggested and those seated lately.
+ */
 export function AddBot({ room }: { room: RoomView }) {
-  // What plays it: a built-in bot of a level, or a language model the server offers (its code, which has a colon; a level has none).
-  const [kind, setKind] = useState<string>('medium');
-  const kinds = [...BOT_LEVELS, ...(room.models ?? [])];
-  const level = BOT_LEVELS.find((l) => l === kind);
-  const said = (k: string): string => (k.includes(':') ? `LLM: ${k}` : k);
+  const offer = room.models;
+  const [recent] = useState(recentModels);
+  // (The model last seated, where its provider is still to be had here; else the first suggested.)
+  const start = recent.find((c) => offer?.providers.includes(providerOf(c))) ?? offer?.suggested[0]?.code ?? `${offer?.providers[0] ?? ''}:`;
+  const [byModel, setByModel] = useState(offer !== undefined && recent.length > 0);
+  const [level, setLevel] = useState<BotLevel>('medium');
+  const [provider, setProvider] = useState(providerOf(start));
+  const [model, setModel] = useState(nameOf(start));
+  const code = `${provider}:${model.trim()}`;
+  const ready = isModelCode(code) && !!offer?.providers.includes(provider);
+  // What to pick from, for the provider chosen: those seated lately first, then the suggested.
+  const picks = [
+    ...recent.filter((c) => providerOf(c) === provider && !offer?.suggested.some((s) => s.code === c)).map((c) => ({ code: c, note: 'used lately' })),
+    ...(offer?.suggested.filter((s) => providerOf(s.code) === provider) ?? []),
+  ];
+  const add = (): void => {
+    if (!byModel || !offer) return addBot(level);
+    if (!ready) return;
+    rememberModel(code);
+    addBot(LLM_LEVEL, code);
+  };
   // A full table has no slip to open: the robot is there, faded, and says why.
   if (freeSeats(room.seats) === 0) {
     return (
@@ -53,12 +95,58 @@ export function AddBot({ room }: { room: RoomView }) {
   return (
     <Pop icon={<RobotPlus />} label="Add a bot" bare>
       <h3>Add a bot</h3>
-      <div className="bots">
-        <Dropdown value={kinds.includes(kind) ? kind : 'medium'} options={kinds} choose={setKind} label={room.models ? 'Bot' : 'Bot speed'} said={said} show={(k) => <span className="kind">{said(k)}</span>} />
-        <button type="button" className="plain" onClick={() => (level || !room.models?.includes(kind) ? addBot(level ?? 'medium') : addBot(LLM_LEVEL, kind))}>
-          Add
-        </button>
-      </div>
+      {offer && (
+        <span className="bot-by" role="radiogroup" aria-label="Played by">
+          {[false, true].map((m) => (
+            <button key={String(m)} type="button" role="radio" aria-checked={byModel === m} className={byModel === m ? 'on' : ''} onClick={() => setByModel(m)}>
+              {m ? 'Language model' : 'Built-in'}
+            </button>
+          ))}
+        </span>
+      )}
+      {!byModel || !offer ? (
+        <div className="bots">
+          <Dropdown value={level} options={BOT_LEVELS} choose={setLevel} label="Bot speed" />
+          <button type="button" className="plain" onClick={add}>
+            Add
+          </button>
+        </div>
+      ) : (
+        <form className="bots by-model" onSubmit={(e) => (e.preventDefault(), add())}>
+          <div className="code">
+            <Dropdown
+              value={provider}
+              options={offer.providers}
+              label="Provider"
+              choose={(p) => {
+                setProvider(p);
+                const first = recent.find((c) => providerOf(c) === p) ?? offer.suggested.find((s) => providerOf(s.code) === p)?.code;
+                setModel(first ? nameOf(first) : '');
+              }}
+            />
+            <span className="colon" aria-hidden="true">
+              :
+            </span>
+            <input aria-label="Model" placeholder="model name" value={model} onChange={(e) => setModel(e.target.value)} spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" />
+          </div>
+          {picks.length > 0 && (
+            <ul className="picks" aria-label="Models to pick from">
+              {picks.map((s) => (
+                <li key={s.code}>
+                  <button type="button" className={s.code === code ? 'on' : ''} aria-pressed={s.code === code} onClick={() => setModel(nameOf(s.code))}>
+                    <span className="name">{nameOf(s.code)}</span>
+                    <span className="note">{s.note}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="fine">Any of {provider}'s models: one it does not have passes every turn, and the server's log says why.</p>
+          <button type="submit" className="plain" disabled={!ready}>
+            Add
+          </button>
+        </form>
+      )}
     </Pop>
   );
 }

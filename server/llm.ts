@@ -23,9 +23,14 @@ export interface Asked {
 }
 /** Asks the model `model` (a code, `provider:name`). Rejects if it cannot be asked or `signal` aborts. */
 export type Ask = (model: string, prompt: Prompt, signal: AbortSignal) => Promise<Asked>;
-/** The models a server can seat bots of (their codes, as the seat picker lists them), and the way to ask one. */
+/**
+ * The language models a server can ask: any of a provider it has the key of (`can`), which is whatever an admin types
+ * at the seat; those `providers`; a few `suggested` to fill the code in with; and the way to ask one.
+ */
 export interface Llm {
-  models(): string[];
+  providers(): string[];
+  suggested(): readonly { code: string; note: string }[];
+  can(code: string): boolean;
   ask: Ask;
 }
 
