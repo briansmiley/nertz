@@ -358,6 +358,21 @@ describe('table layout', () => {
     }
   });
 
+  it('sits a neighbour\'s hand beside the felt, its middle level with the felt, in a tall window as in a wide one (SMI-552)', () => {
+    for (const [W, H] of [...WINDOWS, [900, 1043] as [number, number]]) {
+      for (let n = 4; n <= 6; n++) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        const sides = L.opponents.filter((o) => o.turn);
+        expect(sides, `${W}x${H}, ${n} players`).toHaveLength(2);
+        for (const o of sides) {
+          const mid = o.box.y + o.box.h / 2;
+          expect(mid, `${W}x${H}, ${n} players`).toBeGreaterThan(L.middle.y);
+          expect(mid, `${W}x${H}, ${n} players`).toBeLessThan(L.middle.y + L.middle.h);
+        }
+      }
+    }
+  });
+
   it('someone who is not in the round watches from the first player\'s chair, with that player\'s hand small at the bottom', () => {
     for (let n = 2; n <= 6; n++) {
       const L = computeLayout(1280, 720, aced(inPlay(seats(n), lcg(n))), 99);

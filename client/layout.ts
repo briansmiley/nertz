@@ -1242,9 +1242,10 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     };
     if (sides && (where === 'left' || where === 'right')) {
       // A neighbour sits beside the felt, their hand turned to face it: level with its middle if they are straight to
-      // one side, lower down the nearer they are to you. Clear of the chat button above and your hand below (and on
-      // the right, of the tray).
-      const y = clamp(cy + dir.y * (bandBottom - bandTop) * 0.8 - span / 2, Math.max(bandTop, 48) + TAG_H, (where === 'right' ? Math.min(ownTop, tray.y) : ownTop) - 8 - span);
+      // one side, lower down the nearer they are to you, but by the felt's own height, not the band's: in a tall window
+      // the band runs far below the felt, and the hand stays beside the felt all the same (SMI-552). Clear of the chat
+      // button above and your hand below (and on the right, of the tray).
+      const y = clamp(cy + dir.y * middle.h * 0.8 - span / 2, Math.max(bandTop, 48) + TAG_H, (where === 'right' ? Math.min(ownTop, tray.y) : ownTop) - 8 - span);
       const local: Placed[] = [];
       const seat = placeHand(p, spec, local);
       const turned = turnHand(seat, local, where === 'left' ? 90 : -90, where === 'left' ? edge : W - edge - handH, y);
