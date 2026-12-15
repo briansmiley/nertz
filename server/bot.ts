@@ -4,6 +4,7 @@
 // the same path as a human's, so the engine may still refuse it (a lost race):
 // the bot then simply looks again later.
 import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops, type Rng } from '../shared/engine';
+import { SLOTS_PER_PLAYER } from '../shared/protocol';
 import { feltHw, type Pt } from '../shared/table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef } from '../shared/types';
 
@@ -25,16 +26,17 @@ export const BOTS: Record<BotLevel, BotLevelOf> = {
  * A bigger table is harder to keep an eye on, for a bot as for a person: there are more hands moving. For every player
  * beyond two, a bot's pause between looks is this much longer (`delay`, as a share of its level's), and its miss rate
  * grows (`miss`: added to an exponent on the observance, so a careful bot loses less than a careless one). At two
- * players, with a quiet middle, a bot is exactly its level (a busy middle slows it too: `BUSY`).
+ * players, with an empty middle, a bot is exactly its level (a busy middle slows it too: `BUSY_FULL`).
  */
 export const CROWD = { delay: 0.05, miss: 0.07 } as const;
 
 /**
- * A busy middle takes longer to search, for a bot as for a person: for every centre pile out beyond the first `quiet`,
- * a bot's pause between looks is this much longer (`delay`, as a share of its level's). Pace, not observance, so every
- * level slows by the same share: about a fifth fewer plays a minute with ten piles out, a third with fifteen.
+ * A busy middle takes longer to search, for a bot as for a person: with the middle full, a bot's pause between looks
+ * is this many times its level's, and in proportion to how full it is short of that (half full, half as much more).
+ * By how full, not how many piles, so a big table is slowed no more than a small one; and pace, not observance, so
+ * every level slows by the same share.
  */
-export const BUSY = { quiet: 3, delay: 0.045 } as const;
+export const BUSY_FULL = 1.5;
 
 /**
  * A bot of `level` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its
@@ -42,10 +44,10 @@ export const BUSY = { quiet: 3, delay: 0.045 } as const;
  */
 export function botAt(level: BotLevel, players: number, piles = 0): BotLevelOf {
   const extra = Math.max(0, players - 2);
-  const busy = Math.max(0, piles - BUSY.quiet);
+  const full = Math.min(1, piles / (SLOTS_PER_PLAYER * players));
   const base = BOTS[level];
   return {
-    delayMs: base.delayMs * (1 + CROWD.delay * extra) * (1 + BUSY.delay * busy),
+    delayMs: base.delayMs * (1 + CROWD.delay * extra) * (1 + (BUSY_FULL - 1) * full),
     observance: base.observance ** (1 + CROWD.miss * extra),
     release: base.release,
   };

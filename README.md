@@ -509,9 +509,8 @@ Note 3 before 4: given the choice, it puts its nertz card on a work pile rather 
 | faster | 0.9 s | 0.96 | 0.35 |
 
 The pause is jittered between half and one and a half times the mean, and a draw costs a look and the half second
-its group takes, whatever the level. A busy middle takes longer to search, for a bot as for a person: for every centre
-pile out beyond three, the pause is 4.5% longer, at every level alike (with ten piles out, about a fifth fewer plays a
-minute; with fifteen, about a third). *Observance* is how human it is: on each look, every
+its group takes, whatever the level. A busy middle takes longer to search, for a bot as for a person: the pause grows with how full
+the middle is, up to half again as long when it is full, at every level and table size alike. *Observance* is how human it is: on each look, every
 move it could make is noticed, independently, with that probability, and it takes the first one in the list above that it
 noticed. A move it missed stays missed, as a person's blind spot does: on each later look it comes to see it with chance *release*, and at once if the pile it would go to changes, so it finds things late rather than never. Moves with its own
 nertz card are noticed more reliably (probability `observance ^ 0.5`, which about halves the misses) and plays to the middle

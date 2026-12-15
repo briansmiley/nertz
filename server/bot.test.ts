@@ -3,7 +3,7 @@ import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent, Suit } from '../shared/types';
-import { blindCard, BOTS, chooseIntent, freshMemory, type BotMemory } from './bot';
+import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
 import { Client, FakeConn, opening, roomWith } from './testkit';
@@ -643,7 +643,7 @@ describe('Room with bots', () => {
           gaps.step.push(gap);
         } else {
           expect(gap).toBeGreaterThanOrEqual(delay * 0.5);
-          expect(gap).toBeLessThanOrEqual(delay * 1.5);
+          expect(gap).toBeLessThanOrEqual(delay * 1.5 * BUSY_FULL); // (the busier the middle, the longer: `BUSY_FULL`)
           gaps.look.push(gap);
         }
       }
@@ -729,11 +729,12 @@ describe('a bot at a crowded table', () => {
     for (const level of BOT_LEVELS)
       for (const players of [2, 4, 6]) {
         const at = (piles: number) => botAt(level, players, piles);
-        // A nearly empty middle changes nothing.
-        expect(at(3)).toEqual(botAt(level, players));
-        for (let piles = 4; piles <= 24; piles++) expect(at(piles).delayMs).toBeGreaterThan(at(piles - 1).delayMs);
-        expect(at(10).delayMs / at(0).delayMs).toBeCloseTo(1.315);
-        expect(at(15).delayMs / at(0).delayMs).toBeCloseTo(1.54);
+        const slots = 4 * players;
+        expect(at(0)).toEqual(botAt(level, players));
+        for (let piles = 1; piles <= slots; piles++) expect(at(piles).delayMs).toBeGreaterThan(at(piles - 1).delayMs);
+        // Half again as long with the middle full, a quarter with it half full, whatever the size of the table.
+        expect(at(slots).delayMs / at(0).delayMs).toBeCloseTo(1.5);
+        expect(at(slots / 2).delayMs / at(0).delayMs).toBeCloseTo(1.25);
         expect(at(15).observance).toBe(at(0).observance);
         expect(at(15).release).toBe(at(0).release);
       }
