@@ -34,6 +34,10 @@ as MP3 (which every browser's Web Audio decoder reads, Safari included). About
 | `leather-open.mp3` | RPG Audio `handleSmallLeather.ogg` | 0.07 - 0.34 | the tray sliding out |
 | `leather-close.mp3` | RPG Audio `handleSmallLeather2.ogg` | 0.11 - 0.31 | the tray sliding back |
 
+`zarvox-nertz.mp3` is not from a pack: it is macOS's Zarvox voice saying "Nertz"
+(`say -v Zarvox -o nertz.aiff "Nertz"`), trimmed of silence, faded at both ends,
+normalised to -3 dBFS and encoded as mono MP3. A bot plays it when it goes out.
+
 The tones (the ding for a card played to the middle, the King's chime, the
 Nertz chord, the countdown tick) are not recordings: `../sound.ts` synthesises
 them with the Web Audio API.
