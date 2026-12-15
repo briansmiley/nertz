@@ -174,8 +174,8 @@ export interface PixelInk extends SuitInks {
   /** The class the drawing carries when the card is dark (see `.front:has(> svg.dark)` in the stylesheet). */
   dark?: string;
 }
-export const PIXEL: PixelInk = { paper: '#fbfaf4', red: '#e6304e', black: '#2c3040', four: { D: '#e0a010', C: '#2f78e0' }, gold: '#eaa91c' };
-export const PIXEL_NIGHT: PixelInk = { paper: '#1b2132', red: '#ff6481', black: '#e6eaf5', four: { D: '#ffc447', C: '#6cb4ff' }, gold: '#f2b320', dark: 'dark' };
+export const PIXEL: PixelInk = { paper: '#fbfaf4', red: '#e6304e', black: '#2c3040', four: { D: '#f5b010', C: '#1a3aa8' }, gold: '#eaa91c' };
+export const PIXEL_NIGHT: PixelInk = { paper: '#1b2132', red: '#ff6481', black: '#e6eaf5', four: { D: '#e8960a', C: '#b0d6ff' }, gold: '#f2b320', dark: 'dark' };
 
 /** A court card's bust, the right way up: its top-left corner at (17, 7), 56 across and 56 high. */
 function Bust({ suit, rank, ink, four }: { suit: Suit; rank: number; ink: PixelInk; four: boolean }): ReactElement {

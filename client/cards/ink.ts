@@ -5,7 +5,8 @@ import type { Suit } from '../../shared/types';
 /**
  * A deck's inks for its suits: red for hearts and diamonds, black for spades and clubs; and, for the four-colour deck
  * (prefs.ts `fourColour`), diamonds' and clubs' own (gold and blue, or the like), so that all four are told apart at a
- * glance. Hearts stay red and spades black.
+ * glance. Hearts stay red and spades black; and clubs' is about as light as the black, diamonds' as the red (or lighter
+ * than it, where the black is the dark one), so lightness alone still tells red suits from black ones.
  */
 export interface SuitInks {
   red: string;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BACKS, nameColour } from './Face';
-import { atLeastLight, lightness, suitInk } from './ink';
+import { BACKS, CLASSIC_INK, CLASSIC_NIGHT, NIGHT, THEMES, nameColour } from './Face';
+import { atLeastLight, lightness, suitInk, type SuitInks } from './ink';
+import { PIXEL, PIXEL_NIGHT } from './pixel';
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -40,5 +41,23 @@ describe('suitInk', () => {
   it('prints red and black suits in two colours, and each suit its own in four', () => {
     expect((['S', 'H', 'D', 'C'] as const).map((s) => suitInk(ink, s, false))).toEqual(['k', 'r', 'r', 'k']);
     expect((['S', 'H', 'D', 'C'] as const).map((s) => suitInk(ink, s, true))).toEqual(['k', 'r', 'o', 'b']);
+  });
+});
+
+describe('four-colour inks', () => {
+  const decks: Record<string, SuitInks> = {
+    modern: THEMES.modern,
+    cute: THEMES.cute,
+    classic: CLASSIC_INK,
+    pixel: PIXEL,
+    'modern night': NIGHT.modern,
+    'cute night': NIGHT.cute,
+    'classic night': CLASSIC_NIGHT,
+    'pixel night': PIXEL_NIGHT,
+  };
+  const far = (a: string, b: string) => Math.abs(lightness(a) - lightness(b));
+  it.each(Object.entries(decks))('%s: clubs are as light as a black suit, diamonds as a red one', (_, ink) => {
+    expect(far(ink.four.C, ink.black)).toBeLessThan(far(ink.four.C, ink.red));
+    expect(far(ink.four.D, ink.red)).toBeLessThan(far(ink.four.D, ink.black));
   });
 });

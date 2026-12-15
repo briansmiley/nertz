@@ -183,14 +183,14 @@ interface Theme extends SuitInks {
   cute?: boolean;
 }
 const CUTE_FONT = "'Fredoka', 'Baloo 2', 'Arial Rounded MT Bold', 'Helvetica Rounded', Arial, sans-serif";
-const THEMES: Record<'modern' | 'cute', Theme> = {
-  modern: { red: RED, black: BLACK, four: { D: '#d99a00', C: '#1f6bd1' }, font: INDEX_FONT },
-  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', four: { D: '#e0a31a', C: '#3a7fdc' }, font: CUTE_FONT, cute: true },
+export const THEMES: Record<'modern' | 'cute', Theme> = {
+  modern: { red: RED, black: BLACK, four: { D: '#f5b000', C: '#0f2c94' }, font: INDEX_FONT },
+  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', four: { D: '#f5b51a', C: '#2a5bd0' }, font: CUTE_FONT, cute: true },
 };
 /** The same decks dark: light on a dark card. */
-const NIGHT: Record<'modern' | 'cute', Theme> = {
-  modern: { paper: '#1b2132', dark: 'dark', red: '#ff6f86', black: '#e9edf7', four: { D: '#ffc447', C: '#6cb0ff' }, font: INDEX_FONT, tint: ['#3b2433', '#2b334b'] },
-  cute: { paper: '#27213f', dark: 'dark dark-cute', red: '#ff7fa8', black: '#cfc8ff', four: { D: '#ffcc66', C: '#6ab8ff' }, font: CUTE_FONT, cute: true },
+export const NIGHT: Record<'modern' | 'cute', Theme> = {
+  modern: { paper: '#1b2132', dark: 'dark', red: '#ff6f86', black: '#e9edf7', four: { D: '#e8960a', C: '#b0d6ff' }, font: INDEX_FONT, tint: ['#3b2433', '#2b334b'] },
+  cute: { paper: '#27213f', dark: 'dark dark-cute', red: '#ff7fa8', black: '#cfc8ff', four: { D: '#f0a020', C: '#b0d6ff' }, font: CUTE_FONT, cute: true },
 };
 const FILES = new Set<Deck>(['classic']);
 
@@ -282,9 +282,12 @@ function Large({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour
   );
 }
 
-/** The Classic deck's inks, light and dark: in four colours, its diamonds and clubs as the filters in index.html print the pictures. */
-const CLASSIC_INK: SuitInks = { red: 'red', black: 'black', four: { D: '#d99a00', C: '#0059cc' } };
-const CLASSIC_NIGHT: SuitInks = { red: '#ff5d6c', black: '#f2f2f2', four: { D: '#ffc447', C: '#5aa8ff' } };
+/**
+ * The Classic deck's inks, light and dark: in four colours, light, its diamonds and clubs as the filters in index.html
+ * print the pictures; dark, as the other decks' dark inks.
+ */
+export const CLASSIC_INK: SuitInks = { red: '#ff0000', black: '#000000', four: { D: '#ffb500', C: '#002070' } };
+export const CLASSIC_NIGHT: SuitInks = { red: '#ff5d6c', black: '#f2f2f2', four: { D: '#e8960a', C: '#b0d6ff' } };
 
 /** A deck of pictures in large print: a white card with the Classic deck's index figure and suit marks. */
 function ClassicLarge({ suit, rank, night, four }: { suit: Suit; rank: number; night: boolean; four: boolean }) {
