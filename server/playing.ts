@@ -198,7 +198,7 @@ function carried(h: Hand, into: Pick<Taken, 'carry' | 'held'>): void {
     } else if (what.k === 'release') {
       if (held && refused === undefined) into.held.back++;
       held = null;
-    }
+    } else if (what.k === 'away' || what.k === 'up') held = null; // (the `release` after it is the server's, for them)
   });
 }
 
