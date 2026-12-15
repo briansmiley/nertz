@@ -92,6 +92,9 @@ describe('Room', () => {
     expect([aces.room.phase, aces.room.game!.status.at, aces.view.players.length]).toEqual(['playing', 'play', 10]);
     expect(checkInvariants(aces.room.game!)).toBeNull();
     for (const p of aces.room.game!.players) expect(p.nertz.slice(-4).map((c) => (isHidden(c) ? '?' : `${c.suit}${c.rank}`))).toEqual(['C1', 'D1', 'H1', 'S1']);
+    expect(aces.view.players.filter((p) => p.bot).map((p) => p.bot)).toEqual(Array(9).fill('slow'));
+    const fast = open('4f_nA');
+    expect(fast.view.players.filter((p) => p.bot).map((p) => p.bot)).toEqual(['fast', 'fast', 'fast']);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const bad = open('10_nZZ');
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/not a card.*Dealt as usual/));

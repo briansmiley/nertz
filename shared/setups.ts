@@ -5,7 +5,7 @@ import { isHidden, isRed, KING, NERTZ_SIZE, piled, SUITS } from './engine';
 import { MAX_PLAYERS, MIN_PLAYERS, type SetUp } from './protocol';
 import { faceDown } from './settings';
 import { openPlace, tiltAt } from './table';
-import type { AnyCard, Card, CentrePile, GameState, PlayerState, Suit } from './types';
+import type { AnyCard, BotLevel, Card, CentrePile, GameState, PlayerState, Suit } from './types';
 
 /**
  * For trying things out (never in production): what each set-up puts on top of each hand's piles (`nertz`, or a work
@@ -154,7 +154,10 @@ const PILE_KEYS = ['n', '1', '2', '3', '4', 'w', 's', 'm'] as const;
 type PileKey = (typeof PILE_KEYS)[number];
 export type CodedHand = Partial<Record<PileKey, CodedPile>>;
 /** For trying things out (`?setup=`): a table as a set-up code gives it. One hand is everyone's; several, one each in seat order. */
-export type CodedTable = { seated: number; hands: CodedHand[] };
+export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel };
+
+/** The letter after the seat count that says how fast the bots it seats play (`10f`): Slow if none. */
+const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster' };
 
 const RANKS = 'A23456789TJQK';
 // A rank with no suit (or with *) is all four suits: a link often loses a trailing *.
@@ -163,14 +166,19 @@ const CARD = /^(10|[A2-9TJQK])([SHDC*]?)/;
 /**
  * For trying things out (README, "Trying things out"): a table set up from a code in the address, `?setup=10_nA`.
  * Parts are separated by `_`: first, if a number, how many sit at the table (two if not said, or one per hand given);
- * then the hands. A hand is its piles separated by `.`, each a letter (`PILE_KEYS`) and its cards, top first: a rank
+ * then the hands. The number may have a letter after it for how fast the bots it seats play (`LEVELS`). A hand is its piles separated by `.`, each a letter (`PILE_KEYS`) and its cards, top first: a rank
  * (A 2-9 T or 10 J Q K) and a suit (S H D C; none, or `*`, for all four). The deal's own cards lie under them, as many as are
  * dealt there; `-` after the cards, none. Whatever a hand does not name is dealt as usual from the rest of its deck.
  * A bad code is said why (`error`).
  */
 export function parseSetup(code: string): CodedTable | { error: string } {
   const parts = code.trim().split('_');
-  const count = /^\d+$/.test(parts[0]!) ? Number(parts.shift()) : null;
+  const head = /^(\d+)([a-z])?$/i.exec(parts[0]!);
+  if (head) parts.shift();
+  const count = head ? Number(head[1]) : null;
+  const letter = head?.[2]?.toLowerCase();
+  const level = letter ? LEVELS[letter] : undefined;
+  if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f or x` };
   const hands: CodedHand[] = [];
   for (const part of parts) {
     const hand: CodedHand = {};
@@ -207,13 +215,13 @@ export function parseSetup(code: string): CodedTable | { error: string } {
   const seated = count ?? Math.max(MIN_PLAYERS, hands.length > 1 ? hands.length : 0);
   if (seated < MIN_PLAYERS || seated > MAX_PLAYERS) return { error: `${seated} at the table: from ${MIN_PLAYERS} to ${MAX_PLAYERS}` };
   if (hands.length > seated) return { error: `${hands.length} hands for ${seated} at the table` };
-  return { seated, hands };
+  return { seated, hands, ...(level && { level }) };
 }
 
 /** A table as its set-up code (`parseSetup`), written out in full: how many at the table, and each card by itself (`T` for 10). */
-export const setupCode = ({ seated, hands }: CodedTable): string =>
+export const setupCode = ({ seated, hands, level }: CodedTable): string =>
   [
-    seated,
+    `${seated}${level ? Object.keys(LEVELS).find((k) => LEVELS[k] === level) : ''}`,
     ...hands.map((hand) =>
       PILE_KEYS.flatMap((k) => {
         const pile = hand[k];
