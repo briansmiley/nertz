@@ -693,8 +693,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const level = v.level === undefined ? 'medium' : BOT_LEVELS.find((l) => l === v.level);
       const name = typeof v.name === 'string' && v.name.length <= 200 ? cleanName(v.name) : '';
       const backs = parseBacks(v.backs);
-      if (v.model !== undefined && !isModelCode(v.model)) return null;
-      return level ? { t: 'addBot', level, ...(v.model !== undefined && { model: v.model }), ...(name && { name }), ...(backs && { backs }) } : null;
+      const model = v.model === undefined ? undefined : isModelCode(v.model) ? v.model : null;
+      return level && model !== null ? { t: 'addBot', level, ...(model && { model }), ...(name && { name }), ...(backs && { backs }) } : null;
     }
     case 'removeBot':
       return isIndex(v.seat, MAX_PLAYERS) ? { t: 'removeBot', seat: v.seat } : null;

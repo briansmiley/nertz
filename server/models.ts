@@ -82,7 +82,7 @@ const typesafe: Provider = async (model, key, prompt, signal, fetch) => {
 const stub: Provider = async (model, _key, prompt, signal) => {
   if (model === 'first') return { text: '0' };
   if (model === 'random') return { text: String(Math.floor(Math.random() * prompt.choices.length)) };
-  if (model === 'slow') return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('called off'))));
+  if (model === 'slow') return new Promise<Asked>((_, reject) => signal.addEventListener('abort', () => reject(new Error('called off'))));
   return { text: 'pass' };
 };
 

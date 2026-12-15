@@ -526,6 +526,62 @@ at four to a table, but three get stuck for good in about one deal in three and 
 on cards the others need, and reshuffling the stocks does not help. A person who plays well opens the middle for it.
 If you and the bot are both truly stuck, see "A round nobody ends" under [Known limits](#known-limits).
 
+### LLM bots
+
+A bot can be played by a language model instead, so that models can be compared at a real table. Where the server has
+any to offer, the Add-bot slip lists them after the levels as **LLM: `<provider>:<model>`**, and a bot seated so is
+marked with its model's name in the lobby list. Several can sit at one table, with built-in bots and people.
+
+**The same contract.** It is the same seat and the same fairness: at each look the harness (`server/llm.ts`) shows
+the model `viewFor(state, itsSeat)` and nothing else, and what it picks is submitted as an ordinary intent, which the
+engine may refuse. The room only swaps who decides: the built-in bot looks for itself (`chooseIntent`), this one asks.
+
+**What it is shown and answers.** A few short lines, not prose: its nertz top and how many lie under it, its waste top
+and stock, its work piles, the tops of the middle, and the moves its hand could make, numbered (the built-in bot's own
+list, `candidates`, and last the pass: a draw). It answers with a number, and may add up to two more to be made right
+after, in order, each as long as it is still there: one request, a few moves. A table with only the pass to make is
+not asked about; calling Nertz and carrying off a finished pile need no deciding, and are done as the built-in bot
+does them. It says "stuck" as the built-in bot does, once it has drawn all the way round without a move.
+
+**Slow, wrong or silent.** An answer that is no move on the list (*illegal*), one that has not come in 5 s (*late*)
+and one that never comes (*error*: the provider refused, or was not reached) are each a pass, and each is counted.
+While it waits, the bot does nothing. Its pace is the **faster** level's (`LLM_LEVEL`): the answer's time counts
+towards its pause, so a quick model plays no quicker than the quickest built-in bot, and a slow one plays as slowly
+as it answers. An answer that comes once the round is over or paused, or the bot taken off, is dropped.
+
+**Models and keys.** A model is a code, `provider:model`. `BOTS_MODELS` lists the ones a server offers, separated by
+commas (`BOTS_MODELS=openai:gpt-x,groq:llama-y,typesafe:jev-latest`); one whose provider has no key is simply not
+offered. The keys are the server's secrets, one per provider and for this use alone (never `ANTHROPIC_API_KEY`, which
+titles the feedback):
+
+| Provider | Key | Asked by |
+| --- | --- | --- |
+| `openai` | `BOTS_OPENAI_KEY` | chat completions |
+| `groq` | `BOTS_GROQ_KEY` | chat completions (OpenAI's shape) |
+| `cerebras` | `BOTS_CEREBRAS_KEY` | chat completions (OpenAI's shape) |
+| `anthropic` | `BOTS_ANTHROPIC_KEY` | the Messages API |
+| `google` | `BOTS_GOOGLE_KEY` | `generateContent` |
+| `typesafe` | `BOTS_TYPESAFE_KEY` | TypeSafe AI's System One (`https://api.typesafe.ai/v1/systemone`): Jev is asked one choice question, its options the moves, and picks one move at a time |
+| `stub` | none | nobody: `stub:first` takes the first move listed (the built-in bot's first choice, missing nothing), `stub:random` any of them |
+
+A provider is a line of `PROVIDERS` in `server/models.ts`. With `BOTS_MODELS` not set, a server with the aids for
+trying things out on (locally, previews, staging) offers the two stand-ins, so the whole path can be played with no
+key; production offers none until `BOTS_MODELS` says. A table played offline, in the browser, has no models.
+
+**Comparing them.** Each round a model plays is kept with what it did: the round's log (`round_log`, its header's
+`seats`) has, beside the seat's bot, `llm`: the model, its decisions, how many were illegal, late or errors, the mean
+and 95th-percentile time to answer (ms), and the tokens in and out. The hand's score and cards played are in `hand` as
+for anyone. The server also prints one line per such hand as the round is scored (`llm-bot {...}`, with its score), to
+read off its log. To set models against each other and the built-in bots without a browser:
+
+```sh
+npx tsx --env-file-if-exists=.env scripts/llmsim.ts 20 openai:gpt-x groq:llama-y stub:first fast
+```
+
+plays that many rounds with the seats rotated and prints, per seat, its mean score, cards played, share of Nertz calls
+and the same counts. It waits for each answer in turn, and the time an answer really took is how much later that bot
+acts, as at a table.
+
 ## Sound and settings
 
 **Sound.** Every card makes a noise: a flick as each card of the deal lands (for exactly the cards that leave your
@@ -805,6 +861,8 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
 server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
   bot.ts        the bot's whole brain: chooseIntent, a pure function from its redacted view to one intent
+  llm.ts        a bot played by a language model: what the model is shown, what it may answer, how that is read and counted. No IO.
+  models.ts     the models such a bot can be played by: each provider's request, its key, and which are offered (BOTS_MODELS)
   chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it

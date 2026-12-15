@@ -1972,7 +1972,7 @@ export class Room {
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
-      ...(this.llm?.models().length && { models: this.llm.models() }),
+      ...(this.llm?.models().length ? { models: this.llm.models() } : {}),
     };
   }
 }
