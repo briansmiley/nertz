@@ -115,7 +115,7 @@ export function faces(state: GameState): Map<string, string> {
 }
 
 /** `v` (as JSON has it: as it is kept) with every card id `names` has, wherever in it, put as that card's name. */
-export function named<T>(v: T, names: Map<string, string>): T {
+export function renamed<T>(v: T, names: Map<string, string>): T {
   return JSON.parse(JSON.stringify(v), (_, x: unknown) => (typeof x === 'string' ? (names.get(x) ?? x) : x)) as T;
 }
 
@@ -127,8 +127,8 @@ export function named<T>(v: T, names: Map<string, string>): T {
  */
 export function asKeptNow(log: Pick<RoundLog, 'dealt' | 'events'>): { dealt: GameState; events: Entry[]; reshuffles: number | null; names: Map<string, string> } {
   const names = faces(log.dealt);
-  const dealt = named(log.dealt, names);
-  const events = named(log.events, names);
+  const dealt = renamed(log.dealt, names);
+  const events = renamed(log.events, names);
   let states: ReturnType<typeof replay>;
   try {
     states = replay({ dealt, events });

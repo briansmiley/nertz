@@ -7,7 +7,7 @@ import { rig } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { noticed, noticing } from './notice';
 import { LOG_BYTES } from './room';
-import { asKeptNow, faces, named, replay, type Entry } from './roundlog';
+import { asKeptNow, faces, renamed, replay, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { FakeConn, roomWith, signedAs, startRound } from './testkit';
 
@@ -92,7 +92,7 @@ describe("a round's log", () => {
 
     const states = replay(log!);
     expect(states).toHaveLength(log!.events.length + 1);
-    expect(states.at(-1)!.state).toEqual(named(room.game, faces(room.game!))); // (play itself keeps the random ids)
+    expect(states.at(-1)!.state).toEqual(renamed(room.game, faces(room.game!))); // (play itself keeps the random ids)
     expect(room.game!.status).toMatchObject({ at: 'over', end: { by: 'nertz', seat: 0 } });
     const again = noticed(log!);
     for (const seat of [0, 1, 2]) expect(again.get(seat)).toEqual(live.of(seat, ms));
@@ -162,8 +162,8 @@ describe("a round's log", () => {
     const { log } = simulated(['faster', 'faster', 'faster'], 7);
     const names = faces(log.dealt);
     const now = asKeptNow({ dealt: log.dealt, events: old(log.events) });
-    expect(now.events).toEqual(named(log.events, names)); // (`from` as the room would have written it)
-    expect(now.dealt).toEqual(named(log.dealt, names));
+    expect(now.events).toEqual(renamed(log.events, names)); // (`from` as the room would have written it)
+    expect(now.dealt).toEqual(renamed(log.dealt, names));
     expect(now.reshuffles).toBe(replay(log).at(-1)!.state.reshuffles);
     expect(asKeptNow(now)).toEqual({ ...now, names: new Map([...names.values()].map((n) => [n, n])) });
   });
@@ -173,7 +173,7 @@ describe("a round's log", () => {
     const i = log.events.findIndex(([, , d]) => d.k === 'move');
     const events = old(log.events.toSpliced(i, 0, log.events[i]!));
     const now = asKeptNow({ dealt: log.dealt, events });
-    expect(now.events).toEqual(named(events, faces(log.dealt)));
+    expect(now.events).toEqual(renamed(events, faces(log.dealt)));
     expect(now.reshuffles).toBeNull();
   });
 
