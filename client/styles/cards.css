@@ -31,7 +31,8 @@
   transform: scale(1.035);
 }
 
-/* In four colours (index.html's filters), recoloured first; dark, then turned as above. */
+/* In four colours (index.html's filters), recoloured first; dark, then turned as above (diamonds: turned, then
+   recoloured, so that they come out amber rather than brown). */
 .front svg.art.four-D {
   filter: url(#four-D);
 }
@@ -39,7 +40,7 @@
   filter: url(#four-C);
 }
 .front svg.art.night.four-D {
-  filter: url(#four-D) invert(1) hue-rotate(180deg);
+  filter: invert(1) hue-rotate(180deg) url(#four-D-night);
 }
 .front svg.art.night.four-C {
   filter: url(#four-C) invert(1) hue-rotate(180deg);

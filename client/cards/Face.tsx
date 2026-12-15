@@ -282,12 +282,9 @@ function Large({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour
   );
 }
 
-/**
- * The Classic deck's inks, light and dark: in four colours, light, its diamonds and clubs as the filters in index.html
- * print the pictures; dark, as the other decks' dark inks.
- */
+/** The Classic deck's inks, light and dark: in four colours, its diamonds and clubs as the filters in index.html print the pictures. */
 export const CLASSIC_INK: SuitInks = { red: '#ff0000', black: '#000000', four: { D: '#ffb500', C: '#002070' } };
-export const CLASSIC_NIGHT: SuitInks = { red: '#ff5d6c', black: '#f2f2f2', four: { D: '#e8960a', C: '#b0d6ff' } };
+export const CLASSIC_NIGHT: SuitInks = { red: '#ff5d6c', black: '#f2f2f2', four: { D: '#ff920d', C: '#c1e1ff' } };
 
 /** A deck of pictures in large print: a white card with the Classic deck's index figure and suit marks. */
 function ClassicLarge({ suit, rank, night, four }: { suit: Suit; rank: number; night: boolean; four: boolean }) {
