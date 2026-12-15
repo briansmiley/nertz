@@ -63,7 +63,6 @@ async function logs(url: string, me: { id: string; admin?: true } | null, { full
       return !full;
     },
     end: (chunk?: string) => ((sent += chunk ?? ''), (ended = 'ended'), res),
-    destroy: () => ((ended = 'cut off'), res),
   }) as unknown as ServerResponse;
   const said = vi.spyOn(console, 'error').mockImplementation(() => {});
   await logsHandler({ accounts, rounds })({ method: 'GET', url, headers: {} } as IncomingMessage, res);
@@ -93,10 +92,10 @@ describe('logs', () => {
     expect(await logs('/logs/not a handle', { id: 'cy', admin: true })).toMatchObject({ status: 404 });
   });
 
-  it('waits for room on a slow line, leaving nothing listening; passes over a round gone since it was listed; and is cut off, not ended, by one that cannot be read', async () => {
+  it('waits for room on a slow line, leaving nothing listening; passes over a round gone since it was listed; and says so of one that cannot be read, the rest coming all the same', async () => {
     const many = (): number[] => Array.from({ length: 30 }, () => 1);
     expect(await logs('/logs', { id: 'ada' }, { full: true, of: many })).toMatchObject({ status: 200, ended: 'ended', listening: 0, sent: '{"round":1,"shown":"ada"}\n'.repeat(30) });
     expect(await logs('/logs', { id: 'ada' }, { of: () => [1, 8, 2] })).toMatchObject({ ended: 'ended', sent: '{"round":1,"shown":"ada"}\n{"round":2,"shown":"ada"}\n' });
-    expect(await logs('/logs', { id: 'ada' }, { of: () => [1, 9, 2] })).toMatchObject({ status: 200, ended: 'cut off', sent: '{"round":1,"shown":"ada"}\n' });
+    expect(await logs('/logs', { id: 'ada' }, { of: () => [1, 9, 2] })).toMatchObject({ status: 200, ended: 'ended', sent: '{"round":1,"shown":"ada"}\n{"round":9,"error":"this round could not be read"}\n{"round":2,"shown":"ada"}\n' });
   });
 });

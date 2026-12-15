@@ -11,7 +11,7 @@ Sign in at the site, then ask with that session's cookie:
 - `GET /logs/everyone`: every round kept. Admins only.
 - `GET /logs/readme.md`: this page. Needs no sign-in.
 
-The answer is NDJSON: one round a line, each a JSON object, oldest first. All of it comes every time. If the connection is cut before the end, the server failed part way: what came is not all there is.
+The answer is NDJSON: one round a line, each a JSON object, oldest first. All of it comes every time. Each line stands alone. A round the server could not read is a line `{ round, error }` in its place, and the rest follow.
 
 ## A round
 

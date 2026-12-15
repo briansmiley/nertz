@@ -165,6 +165,8 @@ export function logsHandler({ accounts, rounds }: { accounts: Accounts; rounds: 
     /** Whose rounds: the asker's own, someone's by their handle, or (null) everyone's. */
     const whose = handle === null ? me.id : handle === EVERYONE ? null : accounts.whose(handle)?.id;
     if (whose === undefined || (whose !== me.id && !me.admin)) return json(res, 404, null);
+    // (Listed before anything is said: if that fails, it is an answer that failed, and says so.)
+    const ids = rounds.logs(whose);
     res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
     /** Until `res` has room for more, or is closed: whichever comes, nothing is left listening for the other. */
     const room = (): Promise<void> =>
@@ -178,19 +180,20 @@ export function logsHandler({ accounts, rounds }: { accounts: Accounts; rounds: 
         res.once('close', done);
       });
     // A round at a time, each as the one before has gone out and the game has had its turn: however many there are, they
-    // are neither all held at once nor in the way of anyone playing. One that cannot be read (the database gone wrong)
-    // cuts the answer off, so that what came is not taken for all there is: the status has gone out already.
-    try {
-      for (const id of rounds.logs(whose)) {
-        if (res.destroyed) return;
-        const line = rounds.logged(id, me.admin ? 'all' : me.id);
-        if (line === null) continue;
-        if (res.write(`${line}\n`)) await new Promise<void>((next) => setImmediate(next));
-        else await room();
+    // are neither all held at once nor in the way of anyone playing. Each is its own: one that cannot be read has a line
+    // saying so (`{ round, error }`), and the rest come all the same.
+    for (const id of ids) {
+      if (res.destroyed) return;
+      let line: string | null;
+      try {
+        line = rounds.logged(id, me.admin ? 'all' : me.id);
+      } catch (err) {
+        console.error('logs', id, err);
+        line = JSON.stringify({ round: id, error: 'this round could not be read' });
       }
-    } catch (err) {
-      console.error('logs', err);
-      return void res.destroy();
+      if (line === null) continue;
+      if (res.write(`${line}\n`)) await new Promise<void>((next) => setImmediate(next));
+      else await room();
     }
     res.end();
   };
