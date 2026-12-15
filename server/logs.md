@@ -29,7 +29,7 @@ The answer is NDJSON: one round a line, each a JSON object, oldest first. All of
   - `bot`: `slow`, `medium`, `fast`, `faster`, or null for a person.
   - `out`: `stood`, `left` or `kicked` if they gave the hand up mid-round, else null.
   - `played`: cards they got to the middle. `nertzLeft`: cards left in their nertz pile. `delta`: the score, `played - 2 * nertzLeft`. `nertz`: the round ended on a Nertz call and their nertz pile was empty.
-- `snipes`: `{ by, of, card }`: seat `of` went for a pile and seat `by` had got there first. `card` is the card `by` put there (its `owner` is `by`), not the one `of` was holding.
+- `snipes`: `{ by, of, sniperCard }`: seat `of` went for a pile and seat `by` had got there first, with `sniperCard`.
 - `log`: the round to play back (below), or null where none was kept (a round played offline, one the server restarted during, or one whose log grew past 2 MB).
 
 ## The log

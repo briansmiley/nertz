@@ -204,7 +204,7 @@ export function openRounds(db: Db): Rounds {
   const logsOfOne = db.prepare('select id from round where id in (select round from hand where account = ?) order by created_at, id');
   const loggedRound = db.prepare('select id as round, created_at as at, game, code, number, ending, ms from round where id = ?');
   const loggedHands = db.prepare('select seat, name, account, bot, out, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
-  const loggedSnipes = db.prepare('select by_seat as by, of_seat as of, card from snipe where round = ? order by by_seat, of_seat, card');
+  const loggedSnipes = db.prepare('select by_seat as by, of_seat as of, card as sniperCard from snipe where round = ? order by by_seat, of_seat, card');
   const loggedLog = db.prepare('select header, events from round_log where round = ?');
   return {
     logs: (account) => (account === null ? logsOfAll.all() : logsOfOne.all(account)).map((r) => (r as { id: number }).id),

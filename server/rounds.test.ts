@@ -351,7 +351,7 @@ describe('rounds kept', () => {
         { seat: 0, name: 'ada', account: 'ada', bot: null, out: null, played: 4, nertzLeft: 0, delta: 4, nertz: true },
         { seat: 1, name: 'bob', account: 'bob', bot: null, out: null, played: 2, nertzLeft: 0, delta: 2, nertz: false },
       ],
-      snipes: [{ by: 0, of: 1, card: 'p1:AS' }],
+      snipes: [{ by: 0, of: 1, sniperCard: 'p1:AS' }],
       log: { engine: null, ...log },
     });
     const adas = line(1, 'ada');
