@@ -5,7 +5,7 @@ import { round as simulated } from '../scripts/botsim';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { card, hold, move, pile, slot, table, work, type Hand } from '../shared/testkit';
 import type { GameState } from '../shared/types';
-import { botLike, MOVE_KINDS } from './bot';
+import { botLike, BOTS, MOVE_KINDS } from './bot';
 import { noticed, pooled, summary } from './notice';
 import { profiling, type Profile } from './playing';
 import type { Entry } from './roundlog';
@@ -127,7 +127,10 @@ describe('a profile', () => {
     expect(p.held.taken).toBe(0); // (a bot's moves have no taking up)
 
     const bot = botLike(p);
-    expect(bot.delayMs).toBe(p.full.low.gap.p50 ?? p.notice.gap.p50);
+    // Read off fast bots, it pauses about as a fast bot does.
+    expect(bot.delayMs).toBeGreaterThan(0.8 * BOTS.fast.delayMs);
+    expect(bot.delayMs).toBeLessThan(1.25 * BOTS.fast.delayMs);
+    expect(bot.busyFull).toBeGreaterThanOrEqual(1);
     expect(bot.observance).toBeGreaterThan(0);
     expect(bot.observance).toBeLessThan(1);
     expect(bot.release).toBeGreaterThan(0);

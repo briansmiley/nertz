@@ -99,41 +99,45 @@ for (const t of table) console.log(`${t.name.padEnd(wide)} ${String(t.gap.n).pad
 // ---------------------------------------------------------------- the rest of a profile (server/playing.ts)
 
 const count = (n: number) => String(n).padStart(6);
+/** How many, and the middle and the slow end of them: 22 wide. */
 const timed = (x: Spread) => `${count(x.n)} ${times(x)}`;
-const pace = (x: Pace | undefined) => (x ? `${timed(x.gap)} ${share(x.past, x.draws)}` : ''.padStart(28));
+/** A pace: the times between actions, and the share of the draws made past a card that could have gone out: 28 wide. */
+const pace = (x: Pace | undefined) => (x ? `${timed(x.gap)} ${share(x.past, x.draws)}` : '').padStart(28);
+/** Over columns of either: each one's name, over how many there were. */
+const timings = (names: readonly string[], more = '') => names.map((n) => `${n.padStart(6)}     p50     p90${more}`).join(' ');
+const paces = (names: readonly string[]) => timings(names, '  past');
 const each = (title: string, head: string, row: (p: Profile) => string) => {
   console.log(`\n== ${title}`);
   console.log(`${''.padEnd(wide)} ${head}`);
   for (const t of table) console.log(`${t.name.padEnd(wide)} ${row(t.p)}`);
 };
-const cols = (names: readonly string[], sub: string) => names.map((n) => `${n}: ${sub}`.padStart(28)).join(' ');
 
 each(
   `by how full the middle was (the share of its slots holding a pile, in thirds): the time between actions, and of the draws, the\nshare made past a card that could have gone out to the middle`,
-  cols(FILLS, 'n  p50  p90 past'),
+  paces(FILLS),
   (p) => FILLS.map((f) => pace(p.full[f])).join(' '),
 );
 const sizes = [...new Set(table.flatMap((t) => Object.keys(t.p.seats).map(Number)))].sort((a, b) => a - b);
-each(`by how many hands were dealt: the same`, cols(sizes.map(String), 'n  p50  p90 past'), (p) => sizes.map((n) => pace(p.seats[n])).join(' '));
-each(`by its nertz pile: the same, with more cards left on it, and with few (running low)`, cols(['high', 'low'], 'n  p50  p90 past'), (p) => `${pace(p.nertz.high)} ${pace(p.nertz.low)}`);
-const ways = SOURCES.flatMap((from) => PLACES.map((to) => [from, to] as const));
-each(
-  `hand speed: from taking a card up to putting it down, by where from and where to (a bot's moves have no taking up)`,
-  ways.map(([from, to]) => `${from} to ${to}: n  p50  p90`.padStart(22)).join(' '),
-  (p) => ways.map(([from, to]) => timed(p.carry[from][to])).join(' '),
-);
+each(`by how many hands were dealt: the same`, paces(sizes.map(String)), (p) => sizes.map((n) => pace(p.seats[n])).join(' '));
+each(`by its nertz pile: the same, with more cards left on it (high), and with few (low)`, paces(['high', 'low']), (p) => `${pace(p.nertz.high)} ${pace(p.nertz.low)}`);
+for (const from of SOURCES)
+  each(
+    `hand speed, a card off the ${from}${from === 'work' ? ' piles' : from === 'nertz' ? ' pile' : ''}: from taking it up to putting it down, by where (a bot's moves have no taking up)`,
+    timings(PLACES),
+    (p) => PLACES.map((to) => timed(p.carry[from][to])).join(' '),
+  );
 each(
   `drawing, from a group coming down: to the next draw with nothing to play (bare), and to the next thing done when its top card had a play (play)`,
-  ['bare', 'play'].map((n) => `${n}: n  p50  p90`.padStart(22)).join(' '),
+  timings(['bare', 'play']),
   (p) => `${timed(p.draws.bare)} ${timed(p.draws.play)}`,
 );
 each(
-  `following a run: a card went out and the next of its suit was on top of a pile of theirs: how long till it was taken up to play. After\nsomeone else's card, theirs having waited for it (ready) or not (unready); and after a card of their own (then)`,
-  ['ready', 'unready', 'then'].map((n) => `${n}: n  p50  p90`.padStart(22)).join(' '),
+  `following a run: a card went out and the next of its suit was on top of a pile of theirs: how long till it was taken up to play. After\nsomeone else's card, theirs having waited for it (ready) or not (not); and after a card of their own (then)`,
+  timings(['ready', 'not', 'then']),
   (p) => `${timed(p.follow.ready)} ${timed(p.follow.unready)} ${timed(p.follow.then)}`,
 );
 each(
   `and: cards taken up, and the share put back; moves to the middle tried, and the share refused (someone got there first); races the\nserver judged, won and lost; and how soon stuck is said, since the last card played`,
-  ` taken  back   tried refused   won   lost   stuck     p50     p90`,
+  ` taken  back   tried refused    won   lost   stuck     p50     p90`,
   (p) => `${count(p.held.taken)} ${share(p.held.back, p.held.taken)}  ${count(p.middle.tried)}   ${share(p.middle.refused, p.middle.tried)} ${count(p.middle.won)} ${count(p.middle.lost)}  ${timed(p.stuck)}`,
 );

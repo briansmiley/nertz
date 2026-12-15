@@ -4,10 +4,10 @@
 // the same path as a human's, so the engine may still refuse it (a lost race):
 // the bot then simply looks again later.
 import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops, type Rng } from '../shared/engine';
-import { SLOTS_PER_PLAYER } from '../shared/protocol';
+import { SLOTS_PER_PLAYER, STOCK_CARD_MS } from '../shared/protocol';
 import { feltHw, type Pt } from '../shared/table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef } from '../shared/types';
-import type { Profile } from './playing';
+import type { Pace, Profile } from './playing';
 
 /**
  * A level is three numbers: the mean pause between looks, the chance of noticing a move on a look, and the chance,
@@ -61,27 +61,38 @@ export type BotNow = BotLevelOf & Pick<BotPlay, 'focus'>;
 export const botOf = (level: BotLevel): BotPlay => ({ ...BOTS[level], focus: FOCUS, crowd: CROWD, busyFull: BUSY_FULL });
 
 /**
- * A bot that plays like `p` (server/playing.ts), as far as a bot's numbers go: read straight off the profile, not
- * tuned to come out playing as `p` reads. Its pause is the middle time between their actions with the middle at its
- * emptiest (failing that, at any time), and a full middle slows it by as much as it slowed them. It notices a move as
- * often as they went straight to one there to make (not one they played by another kind of move), kind by kind, and
- * comes to see one overlooked as often as they made one after other moves first. A bigger table slows it as it does a
- * level (`CROWD`). Whatever `p` has too little of to say is a medium bot's.
+ * A bot that plays like `p` (server/playing.ts), as far as a bot's numbers go: read off the profile, not tuned till
+ * the bot's own profile reads as `p` does (read off a level's own bots, its pace comes out close to the level's and
+ * its noticing lower: scripts/notice.ts prints a person and the bots like them side by side).
+ * - Its pause: the middle time between their actions, less the coming down of the draws among them (a bot waits for
+ *   its draw, then pauses), with the middle at its emptiest; and a full middle slows it by as much as theirs did
+ *   (the emptiest third of the way to full against the fullest, each taken at its middle). Brought back to a table of
+ *   two by what a bigger table does to a level (`CROWD`), at the tables they played at.
+ * - It notices a move, kind by kind, as often as they went straight to one of the moves they got a look at (made, at
+ *   once or after others, or drawn past), and comes to see one overlooked as often as they made one after others.
+ * Whatever `p` has too little of to say is a medium bot's.
  */
 export function botLike(p: Profile): BotPlay {
   const share = (n: number, of: number, or: number): number => (of > 0 ? Math.min(0.99, Math.max(0.01, n / of)) : or);
   const moves = p.notice.moves;
-  const there = (k: MoveKind): number => moves[k].seen - moves[k].elsewhere.n;
+  const looked = (k: MoveKind): number => moves[k].made.n + moves[k].after.n + moves[k].drew.n;
   const sum = (of: (k: MoveKind) => number): number => MOVE_KINDS.reduce((n, k) => n + of(k), 0);
-  const observance = share(sum((k) => moves[k].made.n), sum(there), BOTS.medium.observance);
-  const [quiet, busy] = [p.full.low.gap.p50, p.full.high.gap.p50];
+  // How many players beyond two they sat with, on average over their actions.
+  const tables = Object.entries(p.seats).map(([seats, pace]) => [Math.max(0, Number(seats) - 2), pace.gap.n] as const);
+  const acted = tables.reduce((n, [, gaps]) => n + gaps, 0);
+  const extra = acted > 0 ? tables.reduce((n, [more, gaps]) => n + more * gaps, 0) / acted : 0;
+  const pause = ({ gap, draws }: Pace): number | null => (gap.p50 === null ? null : Math.max(0, gap.p50 - (DRAW_COUNT * STOCK_CARD_MS * draws) / (gap.n + 1)));
+  const [quiet, busy] = [pause(p.full.low), pause(p.full.high)];
+  // (A third of the way to full is taken at its middle: a sixth full, and five sixths.)
+  const slower = quiet && busy && busy < 5 * quiet ? Math.max(0, (busy / quiet - 1) / (5 / 6 - busy / quiet / 6)) : BUSY_FULL - 1;
+  const observance = share(sum((k) => moves[k].made.n), sum(looked), BOTS.medium.observance) ** (1 / (1 + CROWD.miss * extra));
   return {
-    delayMs: quiet ?? p.notice.gap.p50 ?? BOTS.medium.delayMs,
+    delayMs: (quiet ? quiet / (1 + slower / 6) : (p.notice.gap.p50 ?? BOTS.medium.delayMs)) / (1 + CROWD.delay * extra),
     observance,
-    release: share(sum((k) => moves[k].after.n), sum((k) => there(k) - moves[k].made.n), BOTS.medium.release),
-    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, Math.log(share(moves[k].made.n, there(k), observance ** FOCUS[k])) / Math.log(observance)])) as Record<MoveKind, number>,
+    release: share(sum((k) => moves[k].after.n), sum((k) => looked(k) - moves[k].made.n) + sum((k) => moves[k].gone.n), BOTS.medium.release),
+    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, Math.log(share(moves[k].made.n, looked(k), observance ** FOCUS[k])) / Math.log(observance)])) as Record<MoveKind, number>,
     crowd: CROWD,
-    busyFull: quiet && busy ? busy / quiet : BUSY_FULL,
+    busyFull: 1 + slower,
   };
 }
 
