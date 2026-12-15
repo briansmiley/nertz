@@ -20,8 +20,16 @@ export interface RoundRecord {
    * and for a bot's hand how quick it was. A hand nobody played is not here; a round with none is not kept (`keep`).
    */
   hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
-  /** Each snipe in it: the seat that sniped, the seat sniped, and the card. */
+  /**
+   * Each snipe in it: the seat that sniped, the seat sniped, and the sniper's card. From a room (server/room.ts), online
+   * or in a browser of today, the card is by its face (`0:7H`: server/roundlog.ts `faces`). Not every one kept is: a
+   * round played offline in a browser from before that still sends the round's random id (server/stats.ts takes any
+   * short text), and so do the snipes of rounds kept before it that have no log to name them from (scripts/fill-logs.ts
+   * counts those).
+   */
   snipes: { by: number; of: number; card: string }[];
+  /** How many times the table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended): null where it is not known (a round played offline in a browser from before this). */
+  reshuffles: number | null;
   /** The round to play back (server/roundlog.ts), where the room has all of it: not of one played offline (server/stats.ts). Which build played it is said where it is kept. */
   log?: Omit<RoundLog, 'engine'>;
 }
@@ -88,7 +96,7 @@ export interface Rounds {
   logs(account: string | null): number[];
   /**
    * The round `id` as one line of JSON, for whoever wants to look over how it was played (server/stats.ts, `/logs`):
-   * `{ round, at, game, code, number, ending, ms, hands, snipes, log }`, with `log` the round to play back
+   * `{ round, at, game, code, number, ending, ms, reshuffles, hands, snipes, log }`, with `log` the round to play back
    * (server/roundlog.ts `RoundLog`), or null where none was kept. Whose a hand is (`account`) is said of `shown` alone,
    * or of everyone ('all'). Null for a round not kept.
    */
@@ -107,7 +115,7 @@ const counted = (id: string): string =>
                                   from hand k where k.round = ${id}))`;
 
 export function openRounds(db: Db): Rounds {
-  const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
+  const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters, reshuffles) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
   const hand = db.prepare('insert into hand (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const snipe = db.prepare('insert into snipe (round, by_seat, of_seat, card) values (?, ?, ?, ?)');
   const log = db.prepare('insert into round_log (round, header, events) values (?, ?, ?)');
@@ -202,7 +210,7 @@ export function openRounds(db: Db): Rounds {
   const snipes = db.prepare('select by_seat as by, of_seat as of, count(*) as n from snipe where round = ? group by by_seat, of_seat order by n desc, by_seat, of_seat');
   const logsOfAll = db.prepare('select id from round order by created_at, id');
   const logsOfOne = db.prepare('select id from round where id in (select round from hand where account = ?) order by created_at, id');
-  const loggedRound = db.prepare('select id as round, created_at as at, game, code, number, ending, ms from round where id = ?');
+  const loggedRound = db.prepare('select id as round, created_at as at, game, code, number, ending, ms, reshuffles from round where id = ?');
   const loggedHands = db.prepare('select seat, name, account, bot, out, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const loggedSnipes = db.prepare('select by_seat as by, of_seat as of, card as sniperCard from snipe where round = ? order by by_seat, of_seat, card');
   const loggedLog = db.prepare('select header, events from round_log where round = ?');
@@ -222,7 +230,7 @@ export function openRounds(db: Db): Rounds {
     keep(r, at = Date.now(), offline) {
       if (!r.hands.length) return; // (nobody played it)
       transaction(db, () => {
-        const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null);
+        const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null, r.reshuffles);
         if (!made.changes) return;
         const id = made.lastInsertRowid;
         for (const h of r.hands) hand.run(id, h.seat, h.player, h.name, h.account, h.bot, h.out, h.played, h.nertzLeft, h.delta, r.end.by === 'nertz' && r.end.out.includes(h.seat) ? 1 : 0);
