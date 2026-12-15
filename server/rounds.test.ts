@@ -540,8 +540,8 @@ describe('a room hands its rounds over', () => {
 
 /**
  * An ordinary round played offline, as the browser plays one (client/local.ts: the room's own, and nobody in it signed
- * in) and keeps it to send: you and five bots of middling speed, some five minutes, you drawing and saying you are stuck
- * now and then. Played once.
+ * in) and keeps it to send: you and five bots of middling speed, some minutes, you drawing every second or so and
+ * saying you are stuck. Played once.
  */
 let offline: RoundRecord | undefined;
 function playedOffline(): RoundRecord {
@@ -556,7 +556,7 @@ function playedOffline(): RoundRecord {
   let seq = 0;
   for (let i = 0; i < 100_000 && room.phase === 'playing'; i++) {
     vi.advanceTimersToNextTimer();
-    if (i % 10 === 0 && room.phase === 'playing') for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }] as const) room.handle(you, { t: 'intent', seq: seq++, intent });
+    if (i % 5 === 0 && room.phase === 'playing') for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }] as const) room.handle(you, { t: 'intent', seq: seq++, intent });
   }
   vi.useRealTimers();
   room.close();
