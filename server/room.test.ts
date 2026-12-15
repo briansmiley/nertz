@@ -172,6 +172,32 @@ describe('Room', () => {
     }
   });
 
+  it('tells a window watching the bots the pause each is thinking through, on the table\'s time: slower at a slower pace, still while frozen', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { testing: () => true });
+    const me = conns[0]!;
+    room.handle(me, { t: 'addBot', level: 'slow' });
+    startRound(room, me);
+    vi.advanceTimersByTime(10_000);
+    /** The bot's pause as the window is told it now (asking again tells it). */
+    const thinks = () => {
+      room.handle(me, { t: 'watchBots', on: true });
+      return me.of('bots').at(-1)!.bots[0]!.thinks;
+    };
+    let now = thinks();
+    while (!now || now.left < 300) {
+      vi.advanceTimersByTime(20);
+      now = thinks();
+    }
+    expect(now.left).toBeLessThanOrEqual(now.ms);
+    room.handle(me, { t: 'pace', speed: 0.5 });
+    vi.advanceTimersByTime(200);
+    expect(thinks()).toEqual({ ms: now.ms, left: now.left - 100 });
+    room.handle(me, { t: 'freeze' });
+    vi.advanceTimersByTime(60_000);
+    expect(thinks()).toEqual({ ms: now.ms, left: now.left - 100 });
+  });
+
   it('opens a screen with a busy middle (`&busy`): every hand\'s piles in it and a few in the tray, the same every time; and `later`\'s three rounds each its own', () => {
     vi.useFakeTimers();
     const open = (screen: string, more: object = {}, rng: Rng = seeded(1)) => {
