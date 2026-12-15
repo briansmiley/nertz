@@ -180,7 +180,7 @@ function Sitters({ room }: { room: RoomView }) {
         {p.bot && (
           <span className="botnote" data-tip={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`} aria-label={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`}>
             <Robot />
-            {p.model ? p.model.slice(p.model.indexOf(':') + 1) : p.bot === 'medium' ? 'med' : p.bot}
+            {p.model ? <span className="model">{p.model.slice(p.model.indexOf(':') + 1)}</span> : p.bot === 'medium' ? 'med' : p.bot}
           </span>
         )}
       </span>

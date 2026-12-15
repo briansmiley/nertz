@@ -98,6 +98,13 @@
   justify-content: space-between;
 }
 
+/* A language model's code can be long: the one chosen is cut short, so Add stays beside it (the list has it whole). */
+.bots .dropdown > button .kind {
+  overflow: hidden;
+  max-width: 10rem;
+  text-overflow: ellipsis;
+}
+
 .seats .away .name {
   opacity: 0.5;
 }
@@ -308,6 +315,20 @@ button.code.copy small {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
+  max-width: 100%;
+}
+
+/* Played by a language model: its name, on one line, cut short where there is no room (the tip has its whole code). */
+.botnote .model {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.botnote svg {
+  flex: none;
 }
 
 .botnote svg {

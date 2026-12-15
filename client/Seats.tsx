@@ -39,6 +39,7 @@ export function AddBot({ room }: { room: RoomView }) {
   const [kind, setKind] = useState<string>('medium');
   const kinds = [...BOT_LEVELS, ...(room.models ?? [])];
   const level = BOT_LEVELS.find((l) => l === kind);
+  const said = (k: string): string => (k.includes(':') ? `LLM: ${k}` : k);
   // A full table has no slip to open: the robot is there, faded, and says why.
   if (freeSeats(room.seats) === 0) {
     return (
@@ -53,7 +54,7 @@ export function AddBot({ room }: { room: RoomView }) {
     <Pop icon={<RobotPlus />} label="Add a bot" bare>
       <h3>Add a bot</h3>
       <div className="bots">
-        <Dropdown value={kinds.includes(kind) ? kind : 'medium'} options={kinds} choose={setKind} label={room.models ? 'Bot' : 'Bot speed'} said={(k) => (k.includes(':') ? `LLM: ${k}` : k)} />
+        <Dropdown value={kinds.includes(kind) ? kind : 'medium'} options={kinds} choose={setKind} label={room.models ? 'Bot' : 'Bot speed'} said={said} show={(k) => <span className="kind">{said(k)}</span>} />
         <button type="button" className="plain" onClick={() => (level || !room.models?.includes(kind) ? addBot(level ?? 'medium') : addBot(LLM_LEVEL, kind))}>
           Add
         </button>
