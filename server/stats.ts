@@ -26,6 +26,8 @@ const MOST_PLAYED = 52;
 const MOST_SNIPES = 52 * MAX_PLAYERS;
 const MOST_MS = 24 * 60 * 60 * 1000;
 const MOST_ROUNDS = 100_000;
+/** The most times a round's stocks could be turned over: one a second, all day. */
+const MOST_RESHUFFLES = MOST_MS / 1000;
 /** The furthest back usage is asked for, in windows of USAGE_DAYS: about five years. */
 const MOST_BACK = 130;
 
@@ -69,7 +71,9 @@ export function offlineRound(v: unknown, account: string, sat: (game: string) =>
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
   // (A sitting's id is the browser's to make: one not the account's own already goes under the account's, so it can be no sitting of anyone else's.)
-  return { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes };
+  // (How many reshuffles it had is not known from a browser from before it said: nor kept, for anything that is not a count.)
+  const reshuffles = whole(r.reshuffles, 0, MOST_RESHUFFLES) ? r.reshuffles : null;
+  return { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
 }
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {

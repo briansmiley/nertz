@@ -175,6 +175,10 @@ const MIGRATIONS: string[] = [
      header text not null,
      events text not null
    ) strict;`,
+  // How many times a round's table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended). Null
+  // where it is not known: a round from before this, until scripts/fill-logs.ts plays its log back (one with no log, or
+  // one that no longer plays back, stays so), or one played offline in a browser from before this.
+  `alter table round add column reshuffles integer;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

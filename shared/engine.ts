@@ -164,6 +164,20 @@ export function grab(state: GameState, seat: number, cardId: string): Grab | nul
 }
 
 /**
+ * Which of `seat`'s piles `cardId` lies in, wherever in it and whether it could be taken up or not: null for a card not
+ * in its nertz pile, waste or work piles (in its stock, or not its at all).
+ */
+export function pileOf(state: GameState, seat: number, cardId: string): Source | null {
+  const p = state.players.find((p) => p.seat === seat);
+  const has = (cards: AnyCard[]) => cards.some((c) => c.id === cardId);
+  if (!p) return null;
+  if (has(p.nertz)) return { k: 'nertz' };
+  if (has(p.waste)) return { k: 'waste' };
+  const i = p.work.findIndex((w) => has(w.cards));
+  return i < 0 ? null : { k: 'work', i };
+}
+
+/**
  * Validates a move against the exact pile it names. There is no fallback of
  * any kind: if that pile does not take the card, the move is illegal. Returns
  * what was grabbed, or the reason it is illegal. `count` is how many cards the

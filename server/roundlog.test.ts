@@ -7,7 +7,7 @@ import { rig } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { noticed, noticing } from './notice';
 import { LOG_BYTES } from './room';
-import { replay } from './roundlog';
+import { asKeptNow, faces, named, replay, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { FakeConn, roomWith, signedAs, startRound } from './testkit';
 
@@ -66,7 +66,7 @@ describe("a round's log", () => {
 
     expect(room.phase).toBe('results');
     const { log, ms } = kept[0]!;
-    const did = (seat: number | null) => log!.events.filter(([, s]) => s === seat).map(([, , d, refused]) => (refused === undefined ? d.k : `${d.k}: refused`));
+    const did = (seat: number | null) => log!.events.filter(([, s]) => s === seat).map(([, , d, refused]) => (typeof refused === 'string' ? `${d.k}: refused` : d.k));
     expect(log).toMatchObject({ size: 3, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: null, bot: null }, { seat: 2, account: null, bot: 'fast' }] });
     expect(log!.dealt.status).toEqual({ at: 'play' });
     expect(did(0)).toEqual(['here', 'hold', 'move', 'stuck', 'nertz'].slice(1));
@@ -76,9 +76,23 @@ describe("a round's log", () => {
     expect(did(null)).toEqual(['resumed', 'settled', 'unheard']);
     expect(log!.events.find(([, , d]) => d.k === 'nertz')![2]).toEqual({ k: 'nertz', unheard: [1] });
 
-    const states = replay(JSON.parse(JSON.stringify(log)) as typeof log & {}); // (as it is kept: server/rounds.ts)
+    // Every move, taken or refused, says where its card was; the round's reshuffles go with it.
+    const moves = log!.events.filter(([, , d]) => d.k === 'move');
+    expect(moves.every((e) => e.length === 5 && e[4] !== null)).toBe(true);
+    expect(moves.filter(([, seat]) => seat !== 2).slice(0, 2).map(([, seat, , refused, from]) => [seat, refused === null, from])).toEqual([
+      [0, true, { k: 'work', i: 0 }],
+      [1, false, { k: 'work', i: 3 }],
+    ]);
+    expect(kept[0]!.reshuffles).toBe(room.game!.reshuffles);
+    // Each card is named by its face, its deck's seat first, everywhere in the log and in the snipes: no random id is left.
+    expect([...faces(log!.dealt).keys()].every((name) => /^[0-2]:(A|[2-9]|10|J|Q|K)[SHDC]$/.test(name))).toBe(true);
+    expect(log!.events.find(([, seat, d]) => seat === 0 && d.k === 'move')![2]).toMatchObject({ cardId: '0:AS' });
+    const kept0 = JSON.stringify(kept[0]);
+    expect([...faces(room.game!).keys()].filter((id) => kept0.includes(`"${id}"`))).toEqual([]);
+
+    const states = replay(log!);
     expect(states).toHaveLength(log!.events.length + 1);
-    expect(states.at(-1)!.state).toEqual(room.game);
+    expect(states.at(-1)!.state).toEqual(named(room.game, faces(room.game!))); // (play itself keeps the random ids)
     expect(room.game!.status).toMatchObject({ at: 'over', end: { by: 'nertz', seat: 0 } });
     const again = noticed(log!);
     for (const seat of [0, 1, 2]) expect(again.get(seat)).toEqual(live.of(seat, ms));
@@ -134,6 +148,33 @@ describe("a round's log", () => {
     expect(room.phase).toBe('results');
     expect(kept[0]!.hands).toHaveLength(1);
     expect(kept[0]!.log).toBeUndefined();
+  });
+
+  /** `log`'s events as a log from before `from` has them. */
+  const old = (events: Entry[]): Entry[] => events.map(([t, seat, did, refused]): Entry => (typeof refused === 'string' ? [t, seat, did, refused] : [t, seat, did]));
+
+  it('plays back the same with `from` on its moves and without', () => {
+    const { log } = simulated(['faster', 'faster'], 7);
+    expect(replay({ ...log, events: old(log.events) })).toEqual(replay(log));
+  });
+
+  it('kept before, it is brought to how it is kept now: named by face, each move given where it came from, and its reshuffles; and again, it stays so', () => {
+    const { log } = simulated(['faster', 'faster', 'faster'], 7);
+    const names = faces(log.dealt);
+    const now = asKeptNow({ dealt: log.dealt, events: old(log.events) });
+    expect(now.events).toEqual(named(log.events, names)); // (`from` as the room would have written it)
+    expect(now.dealt).toEqual(named(log.dealt, names));
+    expect(now.reshuffles).toBe(replay(log).at(-1)!.state.reshuffles);
+    expect(asKeptNow(now)).toEqual({ ...now, names: new Map([...names.values()].map((n) => [n, n])) });
+  });
+
+  it('kept before and no longer played back: named all the same, its moves left as they were, its reshuffles not known', () => {
+    const { log } = simulated(['faster', 'faster'], 7);
+    const i = log.events.findIndex(([, , d]) => d.k === 'move');
+    const events = old(log.events.toSpliced(i, 0, log.events[i]!));
+    const now = asKeptNow({ dealt: log.dealt, events });
+    expect(now.events).toEqual(named(events, faces(log.dealt)));
+    expect(now.reshuffles).toBeNull();
   });
 
   it('an intent the log says was taken, and is not when played back, stops it: the log is not of these rules', () => {

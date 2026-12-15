@@ -14,7 +14,7 @@ import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, ro
 
 /** A hand of a round, said shortly: who (an account, a bot, or with neither a guest), and what they scored. */
 const hand = (seat: number, who: string | null, delta: number, bot: 'slow' | null = null): RoundRecord['hands'][number] => ({ seat, player: seat + 1, name: who ?? (bot ? 'Bot' : 'Guest'), account: who, bot, out: null, played: Math.max(delta, 0), nertzLeft: Math.max(-delta, 0) / 2, delta });
-const round = (hands: RoundRecord['hands'], end: RoundRecord['end'] = { by: 'vote', voters: 1 }, number = 1, snipes: RoundRecord['snipes'] = []): RoundRecord => ({ game: 'g1', code: 'TEST', number, end, ms: 60_000, hands, snipes });
+const round = (hands: RoundRecord['hands'], end: RoundRecord['end'] = { by: 'vote', voters: 1 }, number = 1, snipes: RoundRecord['snipes'] = []): RoundRecord => ({ game: 'g1', code: 'TEST', number, end, ms: 60_000, hands, snipes, reshuffles: 0 });
 
 describe('rounds kept', () => {
   let db: Db;
@@ -575,7 +575,7 @@ describe('over the wire', () => {
     await ada.signIn(ADA);
     const me = ((await (await ada.ask('/profile')).json()) as Account).id;
     // (The browser says the person's hand is someone else's: it is the signed-in account's all the same.)
-    const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'nertz', seat: 0, out: [0] }, ms: 60_000, hands: [{ ...hand(0, 'someone-else', 12), name: 'Ada' }, hand(1, null, -4, 'slow')], snipes: [{ by: 1, of: 0, card: '0:H5' }] };
+    const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'nertz', seat: 0, out: [0] }, ms: 60_000, hands: [{ ...hand(0, 'someone-else', 12), name: 'Ada' }, hand(1, null, -4, 'slow')], snipes: [{ by: 1, of: 0, card: '0:5H' }], reshuffles: 2 };
     const offline = { id: 'ab'.repeat(12), account: me, at: Date.now() - 60_000, round: played };
     expect((await guest.ask('/stats', offline)).status).toBe(401);
     expect((await ada.ask('/stats', offline, { method: 'POST', origin: 'https://evil.example' })).status).toBe(403);
@@ -587,6 +587,9 @@ describe('over the wire', () => {
     expect(await (await ada.ask('/stats?among=bots')).json()).toMatchObject({ rounds: 1 });
     expect(await (await ada.ask('/stats?among=humans')).json()).toMatchObject({ rounds: 0 });
     expect(await (await ada.ask('/stats?among=mixed')).json()).toMatchObject({ rounds: 0 });
+    // How many reshuffles it had is kept with it; from a browser from before it said, it is not known.
+    expect((await ada.ask('/stats', { ...offline, id: 'ef'.repeat(12), round: { ...played, number: 2, reshuffles: undefined } })).status).toBe(200);
+    expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.reshuffles)).toEqual([2, null]);
   });
 
   it('a round played offline at a sitting you sat at online is of that sitting; at anyone else\'s, it is a sitting of its own', async () => {
@@ -606,7 +609,7 @@ describe('over the wire', () => {
     await vi.waitFor(() => expect(room.phase).toBe('results'));
     const sitting = room.kept().sitting;
 
-    const played: RoundRecord = { game: sitting, code: room.code, number: 2, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [] };
+    const played: RoundRecord = { game: sitting, code: room.code, number: 2, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
     expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: adas, at: Date.now(), round: played })).status).toBe(200);
     expect((await bob.ask('/stats', { id: 'cd'.repeat(12), account: bobs, at: Date.now(), round: played })).status).toBe(200);
     expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.game)).toEqual([sitting, sitting, `${bobs}/${sitting}`]);
@@ -619,7 +622,7 @@ describe('over the wire', () => {
     await ada.signIn(ADA);
     const me = ((await (await ada.ask('/profile')).json()) as Account).id;
     const [you, bot] = [hand(0, null, 12), hand(1, null, -4, 'slow')];
-    const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [you, bot], snipes: [] };
+    const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [you, bot], snipes: [], reshuffles: 0 };
     const refused: unknown[] = [
       null,
       { ...played, hands: [you] }, // alone: no bot
@@ -804,7 +807,7 @@ describe('over the wire', () => {
       expect((await guest.ask('/usage/g1')).status).toBe(401);
       // One played offline is kept under its account's (`account/game`): its id, escaped, opens its sheet all the same.
       const me = ((await (await ada.ask('/profile')).json()) as Account).id;
-      const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [{ ...hand(0, me, 5), name: 'Ada' }, hand(1, null, 2, 'slow')], snipes: [] };
+      const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [{ ...hand(0, me, 5), name: 'Ada' }, hand(1, null, 2, 'slow')], snipes: [], reshuffles: 0 };
       expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: me, at: Date.now() - 60_000, round: played })).status).toBe(200);
       const [kept] = ((await (await ada.ask('/usage')).json()) as Usage).games;
       expect(kept!.game).toBe(`${me}/sitting`);

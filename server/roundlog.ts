@@ -6,7 +6,7 @@
 // again (a move made, a draw down, the stocks turned over, the round's end). What the room decided from anything else
 // (who was here, what a window said it saw, the time of day) is never judged again: its verdict is read off the log
 // (an intent refused, with why; who a call had yet to reach; `settled`, with who had a say; `judged`, a snipe or none).
-import { applyIntent, expireGrace, landed, refused, resolveEndVote, resolveJam, resolveStuck } from '../shared/engine';
+import { applyIntent, expireGrace, isHidden, landed, pileOf, refused, resolveEndVote, resolveJam, resolveStuck, type Result, type Source } from '../shared/engine';
 import type { BotLevel, GameState, Intent } from '../shared/types';
 
 /**
@@ -45,10 +45,19 @@ export type Step =
 
 /**
  * One thing that happened: when, on the round's clock (ms played: it stands still through a pause); the seat whose it
- * is (none: the table's); what (an intent exactly as the engine was given it, or a `Step`); and, for an intent that
- * was refused, why (none: it was taken).
+ * is (none: the table's); what (an intent exactly as the engine was given it, or a `Step`); for an intent that was
+ * refused, why (none, or null, it was taken); and for a move, taken or refused, where its card was as it was made
+ * (`from`, in the shape `to` has: the seat's nertz pile, its waste, or work pile `i`; null for a card not in any of
+ * them). The engine is never given `from`, and playing back never reads it: a log from before it has none.
  */
-export type Entry = [t: number, seat: number | null, did: Intent | Step, refused?: string];
+export type Entry = [t: number, seat: number | null, did: Intent | Step, refused?: string | null, from?: Source | null];
+
+/** The entry of `seat` giving `intent` to the round as it lay (`state`) at `t`, which the engine answered `result`. */
+export function intentEntry(state: GameState, t: number, seat: number, intent: Intent, result: Result): Entry {
+  const why = result.ok ? null : result.reason;
+  if (intent.k === 'move') return [t, seat, intent, why, pileOf(state, seat, intent.cardId)];
+  return why === null ? [t, seat, intent] : [t, seat, intent, why];
+}
 
 export interface RoundLog {
   /** The build of the server that played it (the image a deploy made of one commit); null where none is said. */
@@ -81,7 +90,7 @@ export function replay(log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; st
     else if (did.k === 'expired') state = expireGrace(state);
     else if (isIntent(did) && seat !== null) {
       // (A refused drop still empties the hand, and a group whose time has come is down either way: as the room has it.)
-      if (why !== undefined) state = refused(landed(state, t), seat, did);
+      if (typeof why === 'string') state = refused(landed(state, t), seat, did);
       else {
         const result = applyIntent(state, seat, did, t);
         if (!result.ok) throw new Error(`entry ${i} (${did.k}, seat ${seat}, ${t} ms) was taken when played and is refused played back: ${result.reason}`);
@@ -91,4 +100,41 @@ export function replay(log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; st
     states.push({ t, state });
   });
   return states;
+}
+
+const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+
+/**
+ * Each card of `state` (every card of the round is in it, wherever it lies) by its id, and the name it is kept under
+ * once the round is over: whose deck it is, then its rank and suit (`0:7H`, `1:AS`, `2:10D`). The ids are random so that
+ * a window cannot read a face-down card off its id in play; a round over has nothing left to hide.
+ */
+export function faces(state: GameState): Map<string, string> {
+  const cards = [...state.players.flatMap((p) => [...p.nertz, ...p.stock, ...p.waste, ...p.work.flatMap((w) => w.cards)]), ...state.slots.flatMap((s) => s?.cards ?? []), ...state.tray.flat()];
+  return new Map(cards.flatMap((c): [string, string][] => (isHidden(c) ? [] : [[c.id, `${c.owner}:${RANKS[c.rank]}${c.suit}`]])));
+}
+
+/** `v` (as JSON has it: as it is kept) with every card id `names` has, wherever in it, put as that card's name. */
+export function named<T>(v: T, names: Map<string, string>): T {
+  return JSON.parse(JSON.stringify(v), (_, x: unknown) => (typeof x === 'string' ? (names.get(x) ?? x) : x)) as T;
+}
+
+/**
+ * A log kept before its cards were named and its moves said where they came from, as it is kept now: each card named
+ * (`faces` of its deal, so even a log this engine no longer plays back), and, played back, each move given its `from`
+ * where it has none; with the round's reshuffles as it ended, played back (null for a log that no longer plays back).
+ * One kept so already comes back as it was.
+ */
+export function asKeptNow(log: Pick<RoundLog, 'dealt' | 'events'>): { dealt: GameState; events: Entry[]; reshuffles: number | null; names: Map<string, string> } {
+  const names = faces(log.dealt);
+  const dealt = named(log.dealt, names);
+  const events = named(log.events, names);
+  let states: ReturnType<typeof replay>;
+  try {
+    states = replay({ dealt, events });
+  } catch {
+    return { dealt, events, reshuffles: null, names };
+  }
+  const filled = events.map(([t, seat, did, why, from], i): Entry => (did.k === 'move' && seat !== null && from === undefined ? [t, seat, did, why ?? null, pileOf(states[i]!.state, seat, did.cardId)] : events[i]!));
+  return { dealt, events: filled, reshuffles: states.at(-1)!.state.reshuffles, names };
 }

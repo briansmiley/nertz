@@ -20,8 +20,10 @@ export interface RoundRecord {
    * and for a bot's hand how quick it was. A hand nobody played is not here; a round with none is not kept (`keep`).
    */
   hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
-  /** Each snipe in it: the seat that sniped, the seat sniped, and the card. */
+  /** Each snipe in it: the seat that sniped, the seat sniped, and the card, by its face (`0:7H`: server/roundlog.ts `faces`). */
   snipes: { by: number; of: number; card: string }[];
+  /** How many times the table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended): null where it is not known (a round played offline in a browser from before this). */
+  reshuffles: number | null;
   /** The round to play back (server/roundlog.ts), where the room has all of it: not of one played offline (server/stats.ts). Which build played it is said where it is kept. */
   log?: Omit<RoundLog, 'engine'>;
 }
@@ -98,7 +100,7 @@ const counted = (id: string): string =>
                                   from hand k where k.round = ${id}))`;
 
 export function openRounds(db: Db): Rounds {
-  const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
+  const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters, reshuffles) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
   const hand = db.prepare('insert into hand (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const snipe = db.prepare('insert into snipe (round, by_seat, of_seat, card) values (?, ?, ?, ?)');
   const log = db.prepare('insert into round_log (round, header, events) values (?, ?, ?)');
@@ -195,7 +197,7 @@ export function openRounds(db: Db): Rounds {
     keep(r, at = Date.now(), offline) {
       if (!r.hands.length) return; // (nobody played it)
       transaction(db, () => {
-        const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null);
+        const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null, r.reshuffles);
         if (!made.changes) return;
         const id = made.lastInsertRowid;
         for (const h of r.hands) hand.run(id, h.seat, h.player, h.name, h.account, h.bot, h.out, h.played, h.nertzLeft, h.delta, r.end.by === 'nertz' && r.end.out.includes(h.seat) ? 1 : 0);
