@@ -690,7 +690,7 @@ describe('a finger', () => {
     });
 
     it('an Ace off a work pile that has risen up to the felt, let go over the felt with its middle still in that column, starts a pile there all the same', () => {
-      const t = seatAt(table([{ nertz: 'C3', work: ['CK HQ CJ H10 C9 H8 C7 H6 C5 H4 C3 H2 DA', 'S5', 'D9', 'S8'] }, {}]), { W: 844, H: 390, touch: true });
+      const t = seatAt(table([{ nertz: 'S3', work: ['CK HQ CJ H10 C9 H8 C7 H6 C5 H4 C3 H2 DA', 'S5', 'D9', 'S8'] }, {}]), { W: 844, H: 390, touch: true });
       const column = t.L.me!.workHit[0]!;
       expect(column.y).toBeLessThan(t.L.me!.workHit[1]!.y); // it has risen above the row
       t.down(t.at('0:DA'));
