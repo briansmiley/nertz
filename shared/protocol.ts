@@ -228,6 +228,8 @@ export type SetUp = (typeof SET_UPS)[number];
  */
 export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings', 'jam', 'stuck'] as const;
 export type Screen = (typeof SCREENS)[number];
+/** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
+export const MAX_SETUP_CODE = 2000;
 export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
 
 export type ClientMsg =
@@ -239,6 +241,8 @@ export type ClientMsg =
   | { t: 'start'; deal?: SetUp }
   /** For trying things out, refused by a server in production: the table, just opened, is built into a screen at once (`SCREENS`). Whoever deals, in the lobby before the first round. */
   | ({ t: 'screen' } & ScreenAsked)
+  /** For trying things out, refused by a server in production: the table, just opened, is laid out as a set-up code says (`?setup=`, shared/setups.ts `parseSetup`), in play at once. Whoever deals, in the lobby before the first round. */
+  | { t: 'setup'; code: string }
   /** Dealer only, once the cards are dealt and the table is waiting (`game.status` is `ready`): count "1, 2, 3, Nertz!" and open play. */
   | { t: 'go' }
   /** Once the cards are dealt, before Start: I am ready (or, off, not after all). Shown to everyone; the dealer still says when. */
@@ -641,6 +645,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const tray = count(v.tray);
       return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }) } : null;
     }
+    case 'setup':
+      return typeof v.code === 'string' && v.code.length <= MAX_SETUP_CODE ? { t: 'setup', code: v.code } : null;
     case 'go':
       return { t: 'go' };
     case 'leave':

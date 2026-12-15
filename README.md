@@ -61,6 +61,24 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
+- `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
+  at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
+  nertz pile topped by its four Aces (40 Aces to go down). The code:
+  - parts separated by `_`: first, if a number, how many sit at the table (2 to 10; if not said, one per hand given,
+    at least two); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
+    own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
+  - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
+    piles from the left, `w` the waste, `s` the stock, `m` the middle (each card the top of a pile of that deck's
+    from its Ace: `m5H` puts A♥-5♥ down).
+  - a card is a rank (`A`, `2`-`9`, `T` or `10`, `J`, `Q`, `K`) and a suit (`S`, `H`, `D`, `C`); a rank alone
+    is all four suits (`A` = `ASAHADAC`; `A*` works too).
+  - under the cards named, as many of the deal's own lie as would have been dealt there (face down, on a work pile);
+    `-` after the cards, none: `nADAC-` is a nertz pile of just two Aces, `n-` an empty one. A work pile's cards must
+    go down a rank at a time in alternate colours (`1QHKS`). The stock takes every card left, under any it names.
+  - anything not named is dealt as usual from the rest of that deck (the same every time). A bad code (a card named
+    twice in one deck, a card that isn't one) is said why in the console and the server's log, and the table is dealt
+    as usual. Example: `?setup=3_nADAC-.1QHKS.w2S3S.m5H_n-` (yours: two Aces left, a K♠ with the Q♥ on it, the 2♠
+    and 3♠ on your waste, your hearts up to the 5 in the middle; the second seat's nertz pile empty).
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:
@@ -89,7 +107,11 @@ where the pointer is when you let go; only if the pointer is over no pile at all
 decide, and failing both, the pile that lies mostly under the card (at a big table a card of your hand is twice the size
 of a pile in the middle). Each pile's drop area is the pile plus a small margin (a whole column, for a work pile),
 neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes to the
-nearer one that takes it if that is within reach, and otherwise back where it came from.
+nearer one that takes it if that is within reach, and otherwise back where it came from. The pile it was taken from
+counts as one of those piles (but for an Ace over room on the felt): a card let go over it, or nearer it than any pile that takes it, goes back, never onto a
+pile beside it (on a phone the waste lies just below the last work pile, and the nertz pile below the first). So does a
+card let go in a work pile's column but not over its top card (in the room below it to fan into, say) with your finger
+back on the spot it was taken from, or nearer that spot than the top card.
 
 At a table that moves without dragging (the table rule "Move without dragging", on by default) a tap or a click also
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile

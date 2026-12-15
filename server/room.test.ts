@@ -80,6 +80,28 @@ describe('Room', () => {
     }
   });
 
+  it('lays a new table out by a set-up code (`?setup=`) where testing is on, in play at once; a bad code deals as usual; refused where it is off', () => {
+    vi.useFakeTimers();
+    const open = (code: unknown, on = true) => {
+      const { room, conns } = roomWith(1, { testing: () => on });
+      const sent = send(room, conns[0]!, { t: 'setup', code });
+      room.flush();
+      return { sent, room, view: conns[0]!.last.room };
+    };
+    const aces = open('10_nA*');
+    expect([aces.room.phase, aces.room.game!.status.at, aces.view.players.length]).toEqual(['playing', 'play', 10]);
+    expect(checkInvariants(aces.room.game!)).toBeNull();
+    for (const p of aces.room.game!.players) expect(p.nertz.slice(-4).map((c) => (isHidden(c) ? '?' : `${c.suit}${c.rank}`))).toEqual(['C1', 'D1', 'H1', 'S1']);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const bad = open('10_nZZ');
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/not a card.*Dealt as usual/));
+    warn.mockRestore();
+    expect([bad.room.game!.status.at, bad.view.players.length]).toEqual(['play', 2]);
+    expect(open(42).sent).toBe(false);
+    const refused = open('10_nA*', false);
+    expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
+  });
+
   it('opens a new table straight into a screen (`?screen=`) where testing is on, by the room\'s own steps; refused where it is off', () => {
     vi.useFakeTimers();
     const open = (screen: unknown, more: object = {}, on = true) => {
