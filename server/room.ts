@@ -1758,10 +1758,10 @@ export class Room {
     if (!before) return act(null);
     if ('reflex' in before) return act(before.reflex);
     const { choices } = before;
-    const pass = choices[choices.length - 1]!;
+    const pass = choices.find((c) => c.key === 'draw');
     const planned = choices.find((c) => c.key === llm.plan[0]);
     llm.plan = planned ? llm.plan.slice(1) : [];
-    if (planned || choices.length === 1) return act((planned ?? pass).take());
+    if (planned || choices.length === 1) return act((planned ?? choices[0]!).take());
     this.cancel(bot.timer);
     bot.timer = null;
     const asking = (llm.asking = new AbortController());
@@ -1772,7 +1772,7 @@ export class Room {
         count(llm.tally, got);
         const picked = got.picks.map((i) => choices[i]!);
         llm.plan = picked.slice(1).map((c) => c.key);
-        act((picked[0] ?? pass).take(), spent + got.ms);
+        act((picked[0] ?? pass)?.take() ?? null, spent + got.ms);
       }),
     );
   }

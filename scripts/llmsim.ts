@@ -70,16 +70,16 @@ async function round(order: readonly string[], seed: number, tallies: Map<string
       else if ('reflex' in before) b.pending = before.reflex;
       else {
         const { choices } = before;
-        const pass = choices[choices.length - 1]!;
+        const pass = choices.find((c) => c.key === 'draw');
         const planned = choices.find((c) => c.key === b.plan[0]);
         b.plan = planned ? b.plan.slice(1) : [];
-        if (planned || choices.length === 1) b.pending = (planned ?? pass).take();
+        if (planned || choices.length === 1) b.pending = (planned ?? choices[0]!).take();
         else {
           const got = await decide(llm.ask, b.kind, encode(view, seat, choices), new AbortController().signal);
           count(tallies.get(b.kind)!, got);
           const picked = got.picks.map((i) => choices[i]!);
           b.plan = picked.slice(1).map((c) => c.key);
-          b.pending = (picked[0] ?? pass).take();
+          b.pending = (picked[0] ?? pass)?.take() ?? null;
           took = got.ms;
         }
       }

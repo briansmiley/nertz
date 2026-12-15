@@ -56,13 +56,14 @@ export interface Choice {
  * What a bot that asks has before it at a look: nothing to do (null), something that needs no deciding (`reflex`:
  * calling Nertz, carrying its finished pile off, both as the built-in bot does them), or `choices`: every move its hand
  * could make, in the built-in bot's order, and last the pass (draw off the stock; "stuck" once it has drawn all the
- * way round, which is counted for it as for the built-in bot). One choice is the pass alone: nothing to ask.
+ * way round, which is counted for it as for the built-in bot; its key is `draw`, and there is none for a hand that is
+ * stuck with nothing left to draw). One choice is nothing to ask about.
  */
 export function turn(view: GameState, seat: number, memory: BotMemory, rng: Rng): { reflex: { intent: Intent; memory: BotMemory } } | { choices: Choice[] } | null {
-  // (The built-in bot noticing nothing: it says whether there is anything to do at all, and does what is never missed.)
-  const least = chooseIntent(view, seat, freshMemory(), rng, 0, 0);
-  if (!least) return null;
-  if (least.intent.k === 'nertz' || least.intent.k === 'clear') return { reflex: { intent: least.intent, memory: { ...memory, draws: 0, last: null } } };
+  // (The built-in bot missing nothing: it says whether there is anything to do at all, and does first what needs no deciding.)
+  const most = chooseIntent(view, seat, freshMemory(), rng, 1, 1);
+  if (!most) return null;
+  if (most.intent.k === 'nertz' || most.intent.k === 'clear') return { reflex: { intent: most.intent, memory: { ...memory, draws: 0, last: null } } };
   const me = view.players.find((p) => p.seat === seat)!;
   const waste = top(me.waste);
   const moves = candidates(view, seat)

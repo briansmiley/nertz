@@ -42,6 +42,11 @@ describe('what a model is shown', () => {
     expect(system).toContain('number');
   });
 
+  it('has no pass to list when it is stuck with nothing left to draw, but still the moves there are', () => {
+    const state = table([{ nertz: ['S5'], work: [['H6'], ['S13'], ['C13'], ['D13']], stuck: true, rest: 1 }, { nertz: ['C13'] }]);
+    expect(choicesOf(state).map((c) => c.says)).toEqual(['nertz 5S > work 1']);
+  });
+
   it('is not asked what needs no deciding: calling Nertz, and nothing while the table gives it nothing to do', () => {
     const out = table([{ nertz: [], work: [['S1'], ['H2'], [], []] }, { nertz: ['C13'] }]);
     expect(turn(viewFor(out, 0), 0, freshMemory(), () => 0)).toEqual({ reflex: { intent: { k: 'nertz' }, memory: freshMemory() } });
