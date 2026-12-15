@@ -60,13 +60,14 @@ export function round(levels: readonly BotLevel[], seed: number, saw: (state: Ga
       return;
     }
     // (Only its look is ahead of the table's clock, by the flight of the card it just put down: the table is not.)
-    const { observance, release, delayMs, hand, plans } = level(b);
+    const { observance, release, delayMs, hand, pageMs, plans } = level(b);
     b.pending = chooseIntent(viewFor(landed(state, now), seat), seat, b.memory, rng, observance, release, plans);
     if (b.pending) b.memory = { ...b.memory, blind: b.pending.memory.blind }; // (as Room.choose)
     const k = b.pending?.intent.k;
     const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * rng());
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
-    b.next = now + Math.max(FLIGHT_STEP_MS, reflex ?? delayMs * (0.5 + rng()) - spent);
+    const jitter = 0.5 + rng();
+    b.next = now + Math.max(FLIGHT_STEP_MS, reflex ?? delayMs * jitter - spent) + (k === 'draw' ? pageMs * jitter : 0);
   };
 
   let now = 0;

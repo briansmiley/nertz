@@ -518,15 +518,15 @@ from the waste or a work pile a little less (`observance ^ 1.25`). Clearing its 
 from the stock are never missed. A bot never deals and never presses Start: it wakes when play opens, on the word, like everyone.
 
 **Insane** is not a person. It has no pause (it looks again 55 ms after anything it does), misses nothing, clears a
-finished pile and calls Nertz without a moment to react, and its hand is twice as quick: 150 ms along its row, 325 ms
-out to the middle. Only the engine holds it up: a draw takes the half second a draw takes. And it has no list for
+finished pile and calls Nertz without a moment to react, and its hand is a quarter quicker: 225 ms along its row,
+490 ms out to the middle. A draw takes the half second a draw takes, and before each it waits 150 ms or so. And it has no list for
 steps 3 to 7: it plans (`server/plan.ts`). Every sequence of up to three moves of its own hand is tried on a small
 model of it (a run from any of its cards, not only a whole one), each move worth what it gains (2 for a card off the
 nertz pile, 1 for a card in the middle, ½ for a face-down card turned up), sooner being better, and it makes the first
 move of the best sequence, then looks again. So it moves a card out of the way to get at the one under it, or to make
 a place for its nertz card. With nothing to gain it builds the waste's top down on a work pile, and else draws. It
 still goes only by what a person in its seat is shown. In simulation (`scripts/botsim.ts`) four of them play a round
-out in about half a minute, and two up, one beats **faster** more than nine rounds in ten.
+out in about 40 seconds, and two up, one beats **faster** more than nine rounds in ten.
 
 A bot does not drag: its card is placed in the instant it decides. So it never sends `hold`, and can never be in the
 held-card grace window after a call. On screen its card is not teleported: every client glides it from its pile to

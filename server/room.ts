@@ -1641,16 +1641,18 @@ export class Room {
       bot.pending = null;
     }
     this.cancel(bot.timer);
-    const { delayMs, hand } = this.botNow(bot);
-    const think = delayMs * (0.5 + this.rng());
+    const { delayMs, hand, pageMs } = this.botNow(bot);
+    const jitter = 0.5 + this.rng();
+    const think = delayMs * jitter;
     // What needs no thinking takes no thinking time, whatever the bot's level or the size of the table: a pile it has
     // just finished is carried to the tray (a moment to react, and the time a hand takes to carry it there), and
     // Nertz is called as soon as there is nothing left to put down (a moment to react).
     const k = bot.pending?.intent.k;
+    const page = k === 'draw' ? pageMs * jitter : 0; // (before a draw, whatever came before it)
     const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * this.rng()); // (a bot that does not pause to think does not pause to react)
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
     // (The time spent carrying a card counts towards the pause: its wheel starts part run down, not full.)
-    this.nap(player, Math.max(FLIGHT_STEP_MS, reflex ?? think - spent), reflex === null, Math.max(think, FLIGHT_STEP_MS));
+    this.nap(player, Math.max(FLIGHT_STEP_MS, reflex ?? think - spent) + page, reflex === null, Math.max(think, FLIGHT_STEP_MS) + page);
   }
 
   /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots; `of` the whole pause, if some of it is gone already), or not. */

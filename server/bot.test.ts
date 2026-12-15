@@ -635,8 +635,8 @@ describe('Room with bots', () => {
       room.handle(host, { t: 'start' });
       opening(room, host); // the deal and the count: bots wake when play opens
       const delay = BOTS[level].delayMs;
-      // (The busier the middle, the longer: `BUSY_FULL`. A bot with no pause, 'insane', looks again a step after its card is down.)
-      const most = Math.max(delay * 1.5 * BUSY_FULL, FLIGHT_MS.centre * BOTS[level].hand + 2 * FLIGHT_STEP_MS);
+      // (The busier the middle, the longer: `BUSY_FULL`. A bot with no pause, 'insane', looks again a step after its card is down, and waits a moment before a draw.)
+      const most = Math.max(delay * 1.5 * BUSY_FULL, FLIGHT_MS.centre * BOTS[level].hand + 2 * FLIGHT_STEP_MS + BOTS[level].pageMs * 1.5);
       const bot = () => room.game!.players.find((p) => p.seat === 1)!;
       const gaps = { look: [] as number[], step: [] as number[] };
       let last = Date.now();
