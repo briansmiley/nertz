@@ -653,6 +653,13 @@ describe('a finger', () => {
       letGo(back);
       expect(back.sent).toEqual([hold('0:HQ'), release]);
 
+      const above = seatAt(queen(), phone);
+      expect(waste.y - 1).toBeGreaterThan(column.y + column.h + 1);
+      aim(above, from, { x: from.x, y: waste.y - 1 }); // just above the waste, over neither, the King's column a few px further
+      expect(above.sight?.pile).toBeUndefined();
+      letGo(above);
+      expect(above.sent).toEqual([hold('0:HQ'), release]);
+
       const between = seatAt(queen(), phone);
       aim(between, from, { x: from.x, y: column.y + column.h + 1 }); // just below the column, the waste a few px further
       expect(between.sight?.pile).toEqual(between.L.me!.work[3]);
@@ -680,6 +687,17 @@ describe('a finger', () => {
       expect(on.sight?.pile).toEqual(on.L.me!.work[0]);
       letGo(on);
       expect(on.sent).toEqual([hold('0:D4'), move('0:D4', work(0))]);
+    });
+
+    it('an Ace off a work pile that has risen up to the felt, let go over the felt with its middle still in that column, starts a pile there all the same', () => {
+      const t = seatAt(table([{ nertz: 'C3', work: ['CK HQ CJ H10 C9 H8 C7 H6 C5 H4 C3 H2 DA', 'S5', 'D9', 'S8'] }, {}]), { W: 844, H: 390, touch: true });
+      const column = t.L.me!.workHit[0]!;
+      expect(column.y).toBeLessThan(t.L.me!.workHit[1]!.y); // it has risen above the row
+      t.down(t.at('0:DA'));
+      bring(t, { x: column.x + column.w / 2, y: column.y + 1 });
+      expect(t.sight).toMatchObject({ pile: undefined, felt: { ok: true } });
+      letGo(t);
+      expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
     });
   });
 
