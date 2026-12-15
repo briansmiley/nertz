@@ -28,7 +28,7 @@ import { HEALTHZ_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, fromWire, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 import type { Kept } from '../server/room';
-import { perfDrop, perfMessage, perfOn, perfPing, perfStatus } from './perf';
+import { perfBack, perfDrop, perfMessage, perfOn, perfPing, perfQuiet, perfStatus } from './perf';
 
 // ---------------------------------------------------------------- pure reconciliation
 
@@ -528,6 +528,8 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     }
     sync = onSnapshot(sync, msg);
     perfStatus(msg.room.game?.status.at ?? 'lobby');
+    const down = state.get().down;
+    if (down) perfBack(Date.now() - down.since);
     show({ status: 'online', error: null });
     // Nertz has been called, and this window has it now: the table is told at once, for the round waits to hear it
     // (a card taken up before this went is in hand at the call; one after it, too late).
@@ -563,6 +565,7 @@ function connect(carried?: Carried): void {
     },
     message: (text) => {
       if (socket !== line) return;
+      if (perfOn && state.get().status === 'online') perfQuiet(Date.now() - heard); // (not counting the wait for a new line's first word)
       heard = Date.now();
       let msg: ServerMsg;
       try {
@@ -596,7 +599,7 @@ function dropped(update = false): void {
   const old = socket;
   socket = null;
   old?.close();
-  if (state.get().status === 'online') (known.drops++, perfDrop()); // (a failed reconnect drops here again: it is the same outage)
+  if (state.get().status === 'online') (known.drops++, perfDrop(update ? 'update' : 'lost')); // (a failed reconnect drops here again: it is the same outage)
   if (carrying && carrying === old && unanswered()) return;
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.

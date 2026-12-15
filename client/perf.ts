@@ -2,15 +2,22 @@
 // (and then for the rest of the tab's life, so moving between pages keeps it). Off, nothing here runs.
 //
 // While on, every frame is noted (when it began), and so is what happened meanwhile (shared/perf.ts): each message
-// from the server and what handling it took, the round's status, how many cards are on the table, long tasks, and the
-// page going out of sight. The top of the screen shows the frame rate now, the average, and the lowest in any one
-// second, then the ping and the line's drops (net.ts) when there are any. A tap on it sends the log so far to the server (server/perflog.ts) and starts a new one.
+// from the server and what handling it took, the round's status, how many cards are on the table, long tasks, the
+// page going out of sight, and the line to the server: each ping, each drop and how long it lasted, silences
+// mid-round, and the network as the browser says it. The top of the screen shows the frame rate now, the average, and
+// the lowest in any one second, then the ping and the line's drops (net.ts) when there are any. A tap on it sends the log so far to the server (server/perflog.ts) and starts a new one.
 import { PERF_LOGS_PATH } from '../shared/paths';
 import type { PerfEvent, PerfLog } from '../shared/perf';
+import { PING_MS } from '../shared/protocol';
 
 const KEY = 'nertz-fps';
 /** At most this many frames in one log (about eleven minutes at 60 a second): past it, frames are no longer noted. */
 const MOST_FRAMES = 40_000;
+/**
+ * A server quiet this long mid-round is noted (`silent`). With the readout on, the window pings every `PING_MS`, and
+ * the answer is a message: a line that is sound is never quiet much longer than that, however quiet the table.
+ */
+const SILENCE_MS = PING_MS + 1_000;
 
 function asked(): boolean {
   try {
@@ -48,6 +55,14 @@ let drops = 0;
 const now = (): number => Math.round((performance.now() - t0) * 10) / 10;
 const note = (e: PerfEvent): void => void (events.length < MOST_FRAMES && events.push(e));
 
+/** The network as the browser says it, where it does (not Safari). */
+type Connection = EventTarget & { effectiveType?: string; downlink?: number; rtt?: number };
+const connection = (): Connection | undefined => (typeof navigator !== 'undefined' ? (navigator as Navigator & { connection?: Connection }).connection : undefined);
+function noteConnection(): void {
+  const c = connection();
+  if (c) note({ t: now(), k: 'conn', effectiveType: c.effectiveType ?? null, downlink: c.downlink ?? null, rtt: c.rtt ?? null });
+}
+
 function reset(): void {
   t0 = performance.now();
   at = Date.now();
@@ -63,6 +78,7 @@ function reset(): void {
   lastCards = -1;
   lastStatus = '';
   drops = 0;
+  noteConnection();
 }
 
 /** A message from the server, `bytes` long, of type `type`, that took `ms` to handle (net.ts). */
@@ -80,11 +96,23 @@ export function perfStatus(status: string): void {
 /** The round trip to the server, in ms, as the readout shows it (null: no line): from net.ts. */
 export function perfPing(ms: number | null): void {
   ping = ms;
+  if (perfOn && ms !== null) note({ t: now(), k: 'ping', ms: Math.round(ms) });
 }
 
-/** The line to the server dropped (net.ts): counted in the readout until the log is sent. */
-export function perfDrop(): void {
+/** The line to the server dropped (net.ts), `why`: counted in the readout until the log is sent. */
+export function perfDrop(why: 'lost' | 'update'): void {
   drops++;
+  if (perfOn) note({ t: now(), k: 'drop', why });
+}
+
+/** The line is back after a drop, its table on screen again, after `ms` down (net.ts). */
+export function perfBack(ms: number): void {
+  if (perfOn) note({ t: now(), k: 'back', ms: Math.round(ms) });
+}
+
+/** The server has spoken after `ms` of quiet, on a line that stayed up (net.ts): noted if it was long, and mid-round. */
+export function perfQuiet(ms: number): void {
+  if (perfOn && ms >= SILENCE_MS && lastStatus === 'play') note({ t: now(), k: 'silent', ms: Math.round(ms) });
 }
 
 const average = (): number => {
@@ -124,7 +152,10 @@ function sight(): void {
   note({ t, k: visible ? 'shown' : 'hidden' });
 }
 
-function log(): PerfLog {
+/** The log so far (and, to a test, what it would send). */
+export function log(): PerfLog {
+  const pings = events.flatMap((e) => (e.k === 'ping' ? [e.ms] : []));
+  const silences = events.flatMap((e) => (e.k === 'silent' ? [e.ms] : []));
   return {
     host: location.host,
     device: { ua: navigator.userAgent, dpr: devicePixelRatio, w: innerWidth, h: innerHeight, cores: navigator.hardwareConcurrency ?? null },
@@ -132,7 +163,16 @@ function log(): PerfLog {
     ms: now(),
     frames,
     events,
-    summary: { fps: Math.round(average() * 10) / 10, low: Number.isFinite(low) ? low : 0, frames: frames.length },
+    summary: {
+      fps: Math.round(average() * 10) / 10,
+      low: Number.isFinite(low) ? low : 0,
+      frames: frames.length,
+      net: {
+        ping: pings.length ? { min: Math.min(...pings), avg: Math.round(pings.reduce((a, b) => a + b) / pings.length), max: Math.max(...pings) } : null,
+        reconnects: drops,
+        silentMs: Math.max(0, ...silences),
+      },
+    },
   };
 }
 
@@ -211,6 +251,7 @@ export function startPerf(): void {
     if (n !== lastCards) note({ t: now(), k: 'cards', n: (lastCards = n) });
   }, 250);
   document.addEventListener('visibilitychange', sight);
+  connection()?.addEventListener('change', noteConnection);
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) note({ t: Math.round((e.startTime - t0) * 10) / 10, k: 'long', ms: Math.round(e.duration) });
