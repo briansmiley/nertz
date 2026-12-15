@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deal, type Rng } from '../shared/engine';
+import { BOT_LEVELS } from '../shared/protocol';
 import { rig } from '../shared/testkit';
 import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
 import { openDb, type Db } from './db';
@@ -358,6 +359,14 @@ describe('rounds kept', () => {
     expect(adas.log.seats).toEqual([log.seats[0], { seat: 1, account: null, bot: null }]);
     expect(line(2, 'bob')).toMatchObject({ round: 2, log: null });
     expect(rounds.logged(3, 'all')).toBeNull();
+  });
+
+  it('keeps a round with a bot of any speed there is, its snipes and its hands as they were', () => {
+    const rounds = openRounds(db);
+    BOT_LEVELS.forEach((level, i) => rounds.keep({ ...round([hand(0, 'ada', 5), { ...hand(1, null, 3), name: 'Bot', bot: level }], undefined, i + 1, [{ by: 1, of: 0, card: 'c' }]) }));
+    expect(rounds.stats('ada', 'bots').rounds).toBe(BOT_LEVELS.length);
+    expect((db.prepare('select bot from hand where bot is not null order by round').all() as { bot: string }[]).map((h) => h.bot)).toEqual([...BOT_LEVELS]);
+    expect(db.prepare('select count(*) as n from snipe').get()).toEqual({ n: BOT_LEVELS.length });
   });
 
   it('the tables are made once: a database opened again has what it had', () => {
