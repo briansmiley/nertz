@@ -12,7 +12,7 @@
 import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
-import { botOut, screen, startSetUp, testing, type Aided } from './aids';
+import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
 import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
@@ -577,6 +577,8 @@ export class Room {
         return this.setPace({ ...this.pace, speed: msg.speed });
       case 'screen':
         return screen(this.aided(player), msg);
+      case 'setup':
+        return setup(this.aided(player), msg.code);
       case 'botName': {
         // Whoever deals names the bots: any time, like their backs. (Not a name someone at the table has.)
         const bot = this.players.find((p) => p.seat === msg.seat);

@@ -1,11 +1,11 @@
 // The aids for trying things out (README, "Trying things out"; never in production): a set-up deal (`?deal=`), a table
-// opened straight into a screen (`?screen=`) and a bot going out on demand (Shift+N). All of them are here, so that the
+// opened straight into a screen (`?screen=`) or laid out by a code (`?setup=`), and a bot going out on demand (Shift+N). All of them are here, so that the
 // room (server/room.ts) holds only the game: it hands an aid its own steps, as whoever asked takes them (`Aided`), and
 // each aid is a recipe over those. Nothing of Node's own but `testing`'s default: a window that plays offline runs
 // these with its room (client/local.ts).
 import { isLive, type Rng } from '../shared/engine';
 import { MIN_PLAYERS, type ScreenAsked, type SetUp } from '../shared/protocol';
-import { setUpBusy, setUpDeal, setUpFinished, setUpStuck } from '../shared/setups';
+import { parseSetup, setUpBusy, setUpCoded, setUpDeal, setUpFinished, setUpStuck } from '../shared/setups';
 import type { GameState, Phase } from '../shared/types';
 
 /**
@@ -146,5 +146,25 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
   if (screen === 'nertz') room.later(NERTZ_SCREEN_MS, () => botOut(room));
   if (screen === 'paused') room.pause();
   if (screen === 'finished') room.rearrange((game) => setUpFinished(game, room.seat(), tray));
+  room.changed();
+}
+
+/**
+ * A table just opened, laid out as a set-up code says (`?setup=10_nA`, shared/setups.ts `parseSetup`): only where the
+ * aids are on, for whoever deals. Bots sit down until as many are at it as the code says, and the round is dealt (the
+ * same every time, `screenRng`) and opened at once, as a screen's is, then laid out. A bad code is said why in the
+ * server's log, and the table dealt as usual.
+ */
+export function setup(room: Aided, code: string): void {
+  if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
+  const table = parseSetup(code);
+  if ('error' in table) console.warn(`?setup=${code}: ${table.error}. Dealt as usual.`);
+  const want = Math.min('error' in table ? MIN_PLAYERS : table.seated, room.capacity());
+  while (room.seated() < want && room.free()) room.addBot();
+  room.start(screenRng());
+  room.hurry(); // dealt
+  room.go();
+  room.hurry(); // "...NERTZ!"
+  if (!('error' in table)) room.rearrange((game) => setUpCoded(game, table));
   room.changed();
 }
