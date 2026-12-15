@@ -1,9 +1,10 @@
 // The window's side of the aids for trying things out (README, "Trying things out"; the server's: server/aids.ts):
-// what the address asks for (`?deal=`, `?screen=`), which the line asks of the table (client/net.ts), and what the
+// what the address asks for (`?deal=`, `?screen=`, `?setup=`), which the line asks of the table (client/net.ts), and what the
 // window does itself at a table (`useAids`). Nothing of the line's or the table's own is here: they are handed in.
 import { useEffect, useState } from 'react';
 import { store } from './store';
 import { DEAL_MS, SCREENS, SET_UPS, type ClientMsg, type ScreenAsked, type SetUp } from '../shared/protocol';
+import { parseSetup } from '../shared/setups';
 import type { RoomView } from '../shared/types';
 
 /**
@@ -55,6 +56,19 @@ export function screenInUrl(): ScreenAsked | undefined {
   const seated = count('seated');
   const tray = count('tray');
   return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }) };
+}
+
+/** The set-up code the address lays a new table out by (`?setup=10_nA*`; shared/setups.ts `parseSetup`), which this window asks of the table it has just opened, where `testing` is on. */
+export function setupInUrl(): string | undefined {
+  if (typeof location === 'undefined') return undefined;
+  return new URLSearchParams(location.search).get('setup') ?? undefined;
+}
+
+/** The table just opened is asked to be laid out by `code` (`setupInUrl`). A bad one is said why in the console: the server deals the table as usual. */
+export function askSetup(code: string, post: (msg: ClientMsg) => unknown): void {
+  const table = parseSetup(code);
+  if ('error' in table) console.warn(`?setup=${code}: ${table.error}. The table is dealt as usual.`);
+  post({ t: 'setup', code });
 }
 
 /**
