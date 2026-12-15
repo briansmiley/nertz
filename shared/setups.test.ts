@@ -47,6 +47,7 @@ describe('a set-up code (`?setup=`)', () => {
     expect(setupCode(table('10_nA*'))).toBe('10_nASAHADAC');
     expect(table('10_nA')).toEqual(table('10_nA*'));
     expect(table('10f_nA')).toEqual({ ...table('10_nA'), level: 'fast' });
+    expect(table('2i_nA')).toEqual({ ...table('2_nA'), level: 'insane' });
     expect(table('3X')).toEqual({ seated: 3, hands: [], level: 'faster' });
     expect(table('3_nA').level).toBeUndefined();
     expect(setupCode(table('4m_nKS'))).toBe('4m_nKS');

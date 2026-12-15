@@ -157,7 +157,7 @@ export type CodedHand = Partial<Record<PileKey, CodedPile>>;
 export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel };
 
 /** The letter after the seat count that says how fast the bots it seats play (`10f`): Slow if none. */
-const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster' };
+const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster', i: 'insane' };
 
 const RANKS = 'A23456789TJQK';
 // A rank with no suit (or with *) is all four suits: a link often loses a trailing *.

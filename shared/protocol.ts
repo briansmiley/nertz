@@ -487,7 +487,7 @@ export const CALL_OFF_MS = 1000;
 export const START_BEAT_MS = 700;
 export const START_BEATS = 3;
 export const START_MS = START_BEAT_MS * START_BEATS;
-export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster'];
+export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
 
 /** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
 export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;

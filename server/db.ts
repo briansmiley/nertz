@@ -175,6 +175,30 @@ const MIGRATIONS: string[] = [
      header text not null,
      events text not null
    ) strict;`,
+  // A bot's hand says how quick the bot was (`BotLevel`), and `hand` listed the levels there were when it was made:
+  // a round with a bot of a level added since ('faster', 'insane') could not be kept. Any level now: the server only
+  // ever writes one of its own. (SQLite cannot change a check, so the table is made again as it was but for that.)
+  `create table hand_new (
+     round integer not null references round (id) on delete cascade,
+     seat integer not null,
+     player integer not null,
+     name text not null,
+     account text,
+     bot text,
+     out text check (out in ('stood', 'left', 'kicked')),
+     played integer not null,
+     nertz_left integer not null,
+     delta integer not null,
+     nertz integer not null check (nertz in (0, 1)),
+     primary key (round, seat),
+     unique (round, player),
+     check (bot is null or account is null)
+   ) strict, without rowid;
+   insert into hand_new (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz)
+     select round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz from hand;
+   drop table hand;
+   alter table hand_new rename to hand;
+   create unique index hand_account on hand (account, round) where account is not null;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

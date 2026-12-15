@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deal, type Rng } from '../shared/engine';
 import { rig } from '../shared/testkit';
 import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
+import { BOT_LEVELS } from '../shared/protocol';
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
@@ -25,6 +26,12 @@ describe('rounds kept', () => {
 
   it('someone who has played nothing has a record of noughts', () => {
     expect(openRounds(db).stats('ada')).toEqual({ rounds: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 } satisfies Stats);
+  });
+
+  it('keeps a round with a bot of any level', () => {
+    const rounds = openRounds(db);
+    BOT_LEVELS.forEach((level, i) => rounds.keep({ ...round([hand(0, 'ada', 5), { ...hand(1, null, 2, 'slow'), bot: level }]), number: i + 1 }));
+    expect(rounds.stats('ada').rounds).toBe(BOT_LEVELS.length);
   });
 
   it("adds up one person's rounds: how many, their points, cards played and nertz left, the most of each, and the ones they got Nertz in", () => {

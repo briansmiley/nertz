@@ -1641,15 +1641,16 @@ export class Room {
       bot.pending = null;
     }
     this.cancel(bot.timer);
-    const think = this.botNow(bot).delayMs * (0.5 + this.rng());
+    const { delayMs, hand } = this.botNow(bot);
+    const think = delayMs * (0.5 + this.rng());
     // What needs no thinking takes no thinking time, whatever the bot's level or the size of the table: a pile it has
     // just finished is carried to the tray (a moment to react, and the time a hand takes to carry it there), and
     // Nertz is called as soon as there is nothing left to put down (a moment to react).
     const k = bot.pending?.intent.k;
-    const react = BOT_REACT_MS * (0.75 + 0.5 * this.rng());
-    const reflex = k === 'clear' ? react + FLIGHT_MS.centre : k === 'nertz' ? react : null;
+    const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * this.rng()); // (a bot that does not pause to think does not pause to react)
+    const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
     // (The time spent carrying a card counts towards the pause: its wheel starts part run down, not full.)
-    this.nap(player, reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), reflex === null, Math.max(think, FLIGHT_STEP_MS));
+    this.nap(player, Math.max(FLIGHT_STEP_MS, reflex ?? think - spent), reflex === null, Math.max(think, FLIGHT_STEP_MS));
   }
 
   /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots; `of` the whole pause, if some of it is gone already), or not. */
@@ -1680,7 +1681,7 @@ export class Room {
       // The table moved on while it was making up its mind and the move it meant to make is gone (someone took the
       // pile): it does not go through the motions of a move it can see is lost. It thinks again, briefly.
       if (intent.k === 'move' && !applyIntent(before, at(player), intent).ok) return this.rethink(player);
-      if (intent.k === 'move' && flightFrames(before, at(player), intent).length > 0) return this.fly(player);
+      if (intent.k === 'move' && flightFrames(before, at(player), intent, this.botNow(bot).hand).length > 0) return this.fly(player);
       bot.pending = null;
       if (this.intent(player, player.ack + 1, intent)) bot.memory = memory;
     }
@@ -1718,7 +1719,7 @@ export class Room {
       bot.pending = null; // it could not pick that card up any more
       return this.decide(player);
     }
-    const frames = flightFrames(this.state!, at(player), intent);
+    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand);
     let i = 0;
     const step = () => {
       bot.timer = null;
@@ -1798,8 +1799,8 @@ export class Room {
    */
   private choose(player: Player): { intent: Intent; memory: BotMemory } | null {
     const bot = player.bot!;
-    const { observance, release } = this.botNow(bot);
-    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
+    const { observance, release, plans } = this.botNow(bot);
+    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release, plans);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
     return choice;
   }
@@ -1826,7 +1827,7 @@ export class Room {
     const bot = player.bot!;
     bot.pending = this.choose(player);
     this.cancel(bot.timer);
-    this.nap(player, RETHINK_MS * (0.6 + 0.8 * this.rng()), true);
+    this.nap(player, Math.max(FLIGHT_STEP_MS, Math.min(RETHINK_MS, this.botNow(bot).delayMs) * (0.6 + 0.8 * this.rng())), true);
   }
 
   private stopBots(): void {
