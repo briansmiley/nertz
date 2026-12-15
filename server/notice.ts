@@ -123,6 +123,13 @@ export function summary(n: Notice): Summary {
   };
 }
 
+/**
+ * When a group in flight is down, on a clock that had its draw at `drew`: the flight after. On the round's own clock
+ * that is `landsAt`; on a window's (server/playing.ts `clock`) it is when that window saw the group down, which is
+ * what every measure of what a person saw goes by. The one place that says so.
+ */
+export const downAt = (draw: NonNullable<PlayerState['draw']>, drew: number): number => landsAt(draw) + (drew - draw.at);
+
 /** What is being watched of one hand. */
 interface Watch {
   /** The moves it could make at the last look, each since when. One move is a kind and a card: it is the same move while that card has somewhere of that kind to go, whatever changes about where. */
@@ -165,13 +172,18 @@ function lies(p: PlayerState, id: string): number | 'hand' | 'middle' {
  * with what the round's clock read (server/room.ts `playedMs`); `of` a seat is what was measured of its hand, by `now`
  * on that clock: none for a hand never seen in play. Only while the round is live: from a call, or its end, whatever
  * is still there to make has gone away. A group off the stock comes down by the clock alone, between two states: its
- * top is taken to have turned up when it did (`landsAt`), not when next seen.
+ * top is taken to have turned up when it did (`downAt`, a flight after its draw was seen), not when next seen.
  */
 export function noticing(watched: (seat: number) => boolean = () => true): { saw(state: GameState, now: number): void; of(seat: number, now: number): Notice | undefined } {
   const hands = new Map<number, Watch>();
   /** The last state of play seen, and when play was seen to be over. */
   let last: GameState | null = null;
   let over: number | null = null;
+  /** Of each seat's latest group seen in flight (the draw that was `at` on the round's clock): when its draw was seen, on the clock `saw` is told. */
+  const flights = new Map<number, { at: number; seen: number }>();
+  /** The groups in flight in `state` that are down by `now`, in the order they come down: when on the clock `saw` is told, and on the `round`'s. */
+  const down = (state: GameState | null, now: number): { at: number; round: number }[] =>
+    (state?.players ?? []).flatMap((p) => (p.draw && downAt(p.draw, flights.get(p.seat)!.seen) <= now ? [{ at: downAt(p.draw, flights.get(p.seat)!.seen), round: landsAt(p.draw) }] : [])).sort((a, b) => a.at - b.at);
 
   const look = (state: GameState, now: number): void => {
     const was = last;
@@ -242,8 +254,11 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
         if (last) over = now;
         return;
       }
-      const down = (last?.players ?? []).flatMap((p) => (p.draw && landsAt(p.draw) <= now ? [landsAt(p.draw)] : []));
-      for (const at of [...new Set(down)].sort((a, b) => a - b)) look(landed(last!, at), at);
+      for (const { at, round } of down(last, now)) look(landed(last!, round), at);
+      // (A draw first seen under way, the watch starting late, is taken to have been seen when it was made.)
+      for (const p of state.players) if (p.draw && flights.get(p.seat)?.at !== p.draw.at) flights.set(p.seat, { at: p.draw.at, seen: last ? now : p.draw.at });
+      // (On a window's clock a group of its own is down before the round's clock has it so: it stays down, once seen down.)
+      for (const { round } of down(state, now)) state = landed(state, round);
       look(state, now);
     },
     of(seat, now) {

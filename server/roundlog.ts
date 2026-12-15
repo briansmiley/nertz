@@ -81,7 +81,7 @@ export function replay(log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; st
     else if (did.k === 'expired') state = expireGrace(state);
     else if (isIntent(did) && seat !== null) {
       // (A refused drop still empties the hand, and a group whose time has come is down either way: as the room has it.)
-      if (why !== undefined) state = refused(landed(state, t), seat, did);
+      if (typeof why === 'string') state = refused(landed(state, t), seat, did);
       else {
         const result = applyIntent(state, seat, did, t);
         if (!result.ok) throw new Error(`entry ${i} (${did.k}, seat ${seat}, ${t} ms) was taken when played and is refused played back: ${result.reason}`);

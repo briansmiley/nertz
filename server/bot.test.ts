@@ -712,8 +712,9 @@ describe('a bot at a crowded table', () => {
     const { botAt: at, botOf, BOTS } = await import('./bot');
     const botAt = (level: BotLevel, players: number) => at(botOf(level), players);
     for (const level of BOT_LEVELS) {
-      expect(botAt(level, 2)).toMatchObject(BOTS[level]);
-      expect(botAt(level, 1)).toMatchObject(BOTS[level]);
+      // (Exactly its level's three numbers, and the focus every level has: nothing else.)
+      expect(botAt(level, 2)).toEqual({ ...BOTS[level], focus: botOf(level).focus });
+      expect(botAt(level, 1)).toEqual({ ...BOTS[level], focus: botOf(level).focus });
       for (let n = 3; n <= 10; n++) {
         expect(botAt(level, n).delayMs).toBeGreaterThan(botAt(level, n - 1).delayMs);
         expect(botAt(level, n).observance).toBeLessThan(botAt(level, n - 1).observance);
