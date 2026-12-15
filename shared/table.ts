@@ -17,6 +17,7 @@
 //  - a pile is ON THE TABLE if its whole card lies on the felt, tilted as far as a pile ever is (`tiltRoom`).
 // A pile lies wherever its Ace was put down, as long as it keeps to those rules.
 import { clamp, round3 } from './numbers';
+import { SLOTS_PER_PLAYER } from './protocol';
 
 export interface Pt {
   x: number;
@@ -69,9 +70,9 @@ const WIDEST = 0.4;
  * carelessly (shared/table.test.ts measures it).
  *
  * That is the size of a table that has filled up. A round seldom gets that far, so it starts out `roomy`
- * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until places for piles that size run short
- * (`staysRoomy`). The cards are the smaller size from then on: every pile still lies clear of the others and on the
- * felt (smaller cards only leave more room), and there is room again for the rest.
+ * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until `staysRoomy` says otherwise. The cards are the
+ * smaller size from then on: every pile still lies clear of the others and on the felt (smaller cards only leave more
+ * room), and there is room again for the rest.
  */
 export function cardSize(n: number, roomy: boolean): { w: number; h: number } {
   const full = Math.sqrt((COVER * area(n)) / (4 * seatsOf(n) * CARD_RATIO));
@@ -151,20 +152,16 @@ export function openPlace(placed: readonly Pt[], n: number, roomy: boolean): Pt 
   return scan(n).find((p) => roomAt(p, placed, n, roomy)) ?? null;
 }
 
-/** How many more piles of the larger size per player a roomy table keeps places for (`staysRoomy`). */
-const SPARE = 2;
+/** How full of the round's piles the table gets before its cards step down (`staysRoomy`). */
+const FULL = 0.8;
 
 /**
- * Do the middle's cards stay the larger size with the piles `placed`? While the felt still has places for SPARE more
- * piles per player of that size, counted as if put down tidily (each the clear one nearest the middle, as `openPlace`
- * has them). With fewer, what room is left is in a few gaps far apart, and an Ace let go would often find none near:
- * the cards step down while there is still room, not once there is none. Deterministic, and it stops counting as
- * soon as it has counted enough.
+ * Do the middle's cards stay the larger size with the piles `placed` on the table of a round for `n` players? While
+ * those are fewer than FULL of the round's piles (`SLOTS_PER_PLAYER` per player), and there is a place for one more
+ * pile of that size yet (else an Ace could find none). The one place the rule lives.
  */
 export function staysRoomy(placed: readonly Pt[], n: number): boolean {
-  const all = [...placed];
-  for (const p of scan(n)) if (roomAt(p, all, n, true) && all.push(p) - placed.length >= SPARE * seatsOf(n)) return true;
-  return false;
+  return placed.length < FULL * SLOTS_PER_PLAYER * n && openPlace(placed, n, true) !== null;
 }
 
 /**

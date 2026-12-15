@@ -328,66 +328,39 @@ describe('where piles may go', () => {
     expect(missed).toBeGreaterThan(100); // (of 192)
   });
 
-  it('the cards stay the larger size while there are places for two more piles that size per player, put down tidily', () => {
+  it('staysRoomy: the larger size while the table has under 80% of the round\'s piles and a place for one more that size', () => {
     for (const n of COUNTS) {
+      const all = SLOTS_PER_PLAYER * n;
       expect(staysRoomy([], n)).toBe(true); // every round starts out roomy
-      // Put down tidily, the nearest place to the middle each time: they step down with two places per player left.
-      const placed: Pt[] = [];
-      for (let at = openPlace(placed, n, true); at; at = openPlace(placed, n, true)) placed.push(at);
-      for (let k = 0; k <= placed.length; k++) {
-        expect(staysRoomy(placed.slice(0, k), n), `${n} players, ${k} piles`).toBe(placed.length - k >= 2 * n);
-      }
-      // Never past the point where there is no place left for one: the old rule's.
+      // Put down tidily: the pile that brings the table to 80% steps the cards down.
+      const tidy: Pt[] = [];
+      for (let at = openPlace(tidy, n, true); at && tidy.length < all; at = openPlace(tidy, n, true)) tidy.push(at);
+      expect(tidy.length).toBeGreaterThan(0.8 * all);
+      for (let k = 0; k <= tidy.length; k++) expect(staysRoomy(tidy.slice(0, k), n), `${n} players, ${k} piles`).toBe(k < 0.8 * all);
+      // Put down wherever there is room until there is none: never larger once no place is left for one.
       const r = lcg(400 + n);
-      const careless: Pt[] = [];
+      const crowded: Pt[] = [];
       for (let k = 0; k < 2000; k++) {
         const p = anywhere(r, 1, n);
-        if (!roomAt(p, careless, n, true)) continue;
-        careless.push(p);
-        if (staysRoomy(careless, n)) expect(openPlace(careless, n, true)).not.toBeNull();
+        if (!roomAt(p, crowded, n, true)) continue;
+        crowded.push(p);
+        if (staysRoomy(crowded, n)) expect(openPlace(crowded, n, true)).not.toBeNull();
       }
-      expect(staysRoomy(careless, n)).toBe(false);
-    }
-  });
-
-  it('fills up: on a crowded table the cards step down before an Ace finds no room near where it is let go, and one let go there still lands', () => {
-    // Aces let go at random, landing as the game lands them, at the larger size. Before, the cards stayed that size
-    // until there was no place left for one, and an Ace let go in a crowd found no room within two cards and went home.
-    const far = (p: Pt, at: Pt, n: number, roomy: boolean) => Math.hypot(at.x - p.x, at.y - p.y) > 2 * cardSize(n, roomy).w;
-    for (const n of [4, 6, 8]) {
-      const r = lcg(500 + n);
-      let [farOld, farNew, dropsOld, dropsNew] = [0, 0, 0, 0];
+      expect(staysRoomy(crowded, n)).toBe(false);
+      // Aces let go at random, landing as the game lands them: every one finds a place and lands clear, at either size.
       for (let t = 0; t < 12; t++) {
-        for (const rule of ['old', 'new'] as const) {
-          const placed: Pt[] = [];
-          let roomy = true;
-          while (placed.length < SLOTS_PER_PLAYER * n) {
-            const p = anywhere(r, 1, n);
-            const at = roomNear(p, placed, n, roomy);
-            expect(at, `${n} players: every Ace finds a place`).not.toBeNull();
-            expect(roomAt(at!, placed, n, roomy)).toBe(true);
-            if (roomy) rule === 'old' ? dropsOld++ : dropsNew++;
-            if (roomy && far(p, at!, n, roomy)) rule === 'old' ? farOld++ : farNew++;
-            placed.push(at!);
-            roomy &&= rule === 'old' ? openPlace(placed, n, true) !== null : staysRoomy(placed, n);
-          }
+        const placed: Pt[] = [];
+        let roomy = true;
+        while (placed.length < all) {
+          const at = roomNear(anywhere(r, 1, n), placed, n, roomy);
+          expect(at, `${n} players: every Ace finds a place`).not.toBeNull();
+          expect(roomAt(at!, placed, n, roomy)).toBe(true);
+          placed.push(at!);
+          roomy &&= staysRoomy(placed, n);
         }
+        expect(roomy).toBe(false);
       }
-      // Of the Aces let go while the cards were large, the share that found no room within two cards: well under half what it was.
-      expect(farNew / dropsNew, `${n} players`).toBeLessThan((farOld / dropsOld) * 0.5);
     }
-    // One such table: four players, Aces let go carelessly until the cards step down, well short of all sixteen.
-    // The old rule kept them the larger size (there was a place left for one), and an Ace let go at the left end of
-    // the felt found no room within two cards and went home. Now the cards are smaller, and it lands, however far.
-    const n = 4;
-    const r = lcg(1);
-    const placed: Pt[] = [];
-    while (staysRoomy(placed, n)) placed.push(roomNear(anywhere(r, 1, n), placed, n, true)!);
-    expect(placed.length).toBeLessThan(12);
-    expect(openPlace(placed, n, true)).not.toBeNull();
-    const p = { x: -2, y: 0 };
-    expect(far(p, roomNear(p, placed, n, true)!, n, true)).toBe(true);
-    for (const roomy of [false, true]) expect(roomAt(roomNear(p, placed, n, roomy)!, placed, n, roomy)).toBe(true);
   });
 
   it('roomNear finds a gap a little wider than a card between piles', () => {

@@ -375,10 +375,10 @@ middle still leaves room for a pile above and below every one of them.
 
 **Larger while there is room.** A round seldom has all its piles out at once, so it starts out with larger cards
 (`GameState.roomy`): a fifth wider from five players on (with four, 0.4 units, 17% wider; with two or three it is 0.4
-units already). The pile that leaves places on the felt for fewer than two more of that size per player (counted as
-if put down tidily, `staysRoomy`) steps the cards down to the size above, for everyone and for the rest of the round,
-before what room is left is a few gaps far apart: every pile stays where it lies, still clear of the others, and the
-gap round each one widens, which makes room again. The felt itself is sized for the larger cards and does not move.
+units already). The pile that brings the table to 80% of the round's piles (four per player; piles carried off to
+the tray have left it), or that leaves no place for one more of the larger size, steps the cards down to the size
+above, for everyone and for the rest of the round (`staysRoomy`): every pile stays where it lies, still clear of the
+others, and the gap round each one widens, which makes room again. The felt itself is sized for the larger cards and does not move.
 All four piles per player fit, put down tidily, after a careless row, and with every Ace let go anywhere at random and
 landing where the game lands it (`shared/table.test.ts`).
 
