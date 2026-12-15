@@ -35,6 +35,8 @@ interface Pile {
 /** The hand, as far as its own moves change it. `nertz`: the top card while it is known. `mid`: how many piles of each suit stand at each height. */
 interface Hand {
   nertz: Card | null;
+  /** How many cards its nertz pile holds. With none it calls Nertz at once (bot.ts, a), so nothing after that is ever played. */
+  left: number;
   /** The top card of the waste while it is known: what is under it is not, until it is the top. */
   waste: Card | null;
   work: readonly Pile[];
@@ -63,6 +65,7 @@ function handOf(view: GameState, seat: number, room: boolean): Hand | null {
   }
   return {
     nertz: known(top(me.nertz)),
+    left: me.nertz.length,
     // (A group in flight is not there to play yet, and its faces are not shown. Nor is any card under the top one: what
     // lies there is found out when the top is played, as a person finds it out.)
     waste: me.draw ? null : known(top(me.waste)),
@@ -112,8 +115,8 @@ function moves(h: Hand): Tried[] {
   const { nertz } = h;
   const { waste } = h;
   if (nertz) {
-    if (goesOut(h, nertz)) found.push({ step: { card: nertz, count: 1 }, gain: GAIN.nertz + GAIN.middle, ms: FLIGHT_MS.centre, next: { ...h, ...out(h, nertz), nertz: null } });
-    for (const to of homes(nertz)) found.push({ step: { card: nertz, count: 1, to }, gain: GAIN.nertz, ms: FLIGHT_MS.row, next: { ...h, nertz: null, work: put(nertz, to) } });
+    if (goesOut(h, nertz)) found.push({ step: { card: nertz, count: 1 }, gain: GAIN.nertz + GAIN.middle, ms: FLIGHT_MS.centre, next: { ...h, ...out(h, nertz), nertz: null, left: h.left - 1 } });
+    for (const to of homes(nertz)) found.push({ step: { card: nertz, count: 1, to }, gain: GAIN.nertz, ms: FLIGHT_MS.row, next: { ...h, nertz: null, left: h.left - 1, work: put(nertz, to) } });
   }
   if (waste) {
     if (goesOut(h, waste)) found.push({ step: { card: waste, count: 1 }, gain: GAIN.middle, ms: FLIGHT_MS.centre, next: { ...h, ...out(h, waste), waste: null } });
@@ -143,7 +146,7 @@ function moves(h: Hand): Tried[] {
 
 /** The most that can be gained from `h` in `depth` more moves, `ms` from now. */
 function best(h: Hand, depth: number, ms: number): number {
-  if (depth === 0) return 0;
+  if (depth === 0 || h.left === 0) return 0;
   let most = 0;
   for (const m of moves(h)) {
     const at = ms + m.ms;
