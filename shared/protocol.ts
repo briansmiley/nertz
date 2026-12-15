@@ -322,8 +322,12 @@ export type ServerMsg =
   | { t: 'pong'; at?: number }
   /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
   | { t: 'carried'; kept: Kept }
-  /** To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), and the cards of the moves it is overlooking. */
-  | { t: 'bots'; bots: { seat: number; noticed: string | null; missed: string[] }[] }
+  /**
+   * To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), the cards
+   * of the moves it is overlooking, and the pause it is thinking through, if it is (`thinks`): how long, and how much is
+   * left, on the table's time (ms), which runs at the clock's pace (`RoomView.clock`).
+   */
+  | { t: 'bots'; bots: { seat: number; noticed: string | null; missed: string[]; thinks?: { ms: number; left: number } }[] }
   | SocialServerMsg;
 
 /**

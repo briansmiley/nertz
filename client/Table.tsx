@@ -26,6 +26,7 @@ import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
+import { BotWait } from './BotSight';
 import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
 import { openCorner } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
@@ -1253,6 +1254,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               <span className="pts">{points(total(o.seat))}</span>
               {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && <em className="bot">bot</em>}
+              {p?.bot && st && <BotWait room={room} seat={o.seat} />}
               {where ? <em className="flag">{where}</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
             </div>
             {[o.nertz, ...o.workAt, o.stockPad, o.waste].map((r, i) => (

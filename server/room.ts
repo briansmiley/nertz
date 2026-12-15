@@ -116,7 +116,7 @@ interface Player {
    */
   acted?: true;
   /** Set for a bot. A bot is a player like any other, except that its `conn` is `BOT_CONN` and it never hosts. */
-  bot?: { level: BotLevel; memory: BotMemory; timer: Later | null; pending: { intent: Intent; memory: BotMemory } | null };
+  bot?: { level: BotLevel; memory: BotMemory; timer: Later | null; pending: { intent: Intent; memory: BotMemory } | null; thinks?: { timer: Later; ms: number } };
 }
 
 /** The server stopping for an update, or a server back with the table once it is over (`Pause`). */
@@ -1635,7 +1635,15 @@ export class Room {
     const k = bot.pending?.intent.k;
     const react = BOT_REACT_MS * (0.75 + 0.5 * this.rng());
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre : k === 'nertz' ? react : null;
-    bot.timer = this.later(reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), () => this.look(player));
+    this.nap(player, reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), reflex === null);
+  }
+
+  /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots), or not. */
+  private nap(player: Player, ms: number, thinks: boolean): void {
+    const bot = player.bot!;
+    bot.timer = this.later(ms, () => this.look(player));
+    bot.thinks = thinks ? { timer: bot.timer, ms } : undefined;
+    this.showBots();
   }
 
   /**
@@ -1779,21 +1787,22 @@ export class Room {
     const { observance, release } = this.botNow(bot);
     const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
-    this.showBots(player, choice);
     return choice;
   }
 
   /**
-   * Every window watching the bots (`botWatchers`) is told, for each bot at the table, the card it is about to move and
-   * the cards of the moves it is overlooking. `chose`, if given, has just looked: `choice` is about to be its pending move.
+   * Every window watching the bots (`botWatchers`) is told, for each bot at the table, the card it is about to move, the
+   * cards of the moves it is overlooking, and the pause it is thinking through, if it is (`thinks`: on the table's time,
+   * which each window runs at the pace it is shown).
    */
-  private showBots(chose?: Player, choice?: { intent: Intent; memory: BotMemory } | null): void {
+  private showBots(): void {
     for (const c of this.botWatchers) if (!this.conns.has(c)) this.botWatchers.delete(c);
     if (!this.botWatchers.size || !this.testing()) return;
     const bots = this.players.flatMap((p) => {
       if (!p.bot || !seated(p)) return [];
-      const pending = p === chose ? choice : p.bot.pending;
-      return [{ seat: p.seat, noticed: pending?.intent.k === 'move' ? pending.intent.cardId : null, missed: [...new Set(p.bot.memory.blind.map(blindCard))] }];
+      const { pending, thinks } = p.bot;
+      const thinking = thinks && thinks.timer === p.bot.timer ? { ms: thinks.ms, left: Math.max(0, thinks.timer.due - this.tableMs()) } : undefined;
+      return [{ seat: p.seat, noticed: pending?.intent.k === 'move' ? pending.intent.cardId : null, missed: [...new Set(p.bot.memory.blind.map(blindCard))], ...(thinking && { thinks: thinking }) }];
     });
     for (const c of this.botWatchers) c.send({ t: 'bots', bots });
   }
@@ -1803,7 +1812,7 @@ export class Room {
     const bot = player.bot!;
     bot.pending = this.choose(player);
     this.cancel(bot.timer);
-    bot.timer = this.later(RETHINK_MS * (0.6 + 0.8 * this.rng()), () => this.look(player));
+    this.nap(player, RETHINK_MS * (0.6 + 0.8 * this.rng()), true);
   }
 
   private stopBots(): void {

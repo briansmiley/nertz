@@ -1073,3 +1073,27 @@
 .botsight > .missed {
   --seen: #ff4f42;
 }
+
+/* Beside a bot's name: the pause it is thinking through, running down. */
+.tag .thinks {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.tag .thinks svg {
+  display: block;
+  rotate: -90deg;
+}
+
+.tag .thinks circle {
+  fill: rgba(8, 28, 33, 0.55);
+  stroke: rgba(92, 224, 140, 0.45);
+  stroke-width: 1.5;
+}
+
+.tag .thinks circle + circle {
+  fill: none;
+  stroke: #5ce08c;
+  stroke-width: 9;
+}
