@@ -200,7 +200,7 @@ export function Pixel({ suit, rank, mini, ink, four }: { suit: Suit; rank: numbe
   const colour = suitInk(ink, suit, four);
   const figure = FIGURE[rank]!;
   const svg = (body: ReactElement) => (
-    <svg viewBox={`0 0 ${W} ${H}`} fill={colour} shapeRendering="crispEdges" className={ink.dark}>
+    <svg viewBox={`0 0 ${W} ${H}`} fill={colour} shapeRendering="crispEdges" className={ink.dark ? `pixel ${ink.dark}` : 'pixel'}>
       <rect width={W} height={H} rx="7" fill={ink.paper} />
       {body}
     </svg>
