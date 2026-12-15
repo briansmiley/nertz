@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deal, type Rng } from '../shared/engine';
+import { BOT_LEVELS } from '../shared/protocol';
 import { rig } from '../shared/testkit';
 import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
-import { BOT_LEVELS } from '../shared/protocol';
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
@@ -26,12 +26,6 @@ describe('rounds kept', () => {
 
   it('someone who has played nothing has a record of noughts', () => {
     expect(openRounds(db).stats('ada')).toEqual({ rounds: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 } satisfies Stats);
-  });
-
-  it('keeps a round with a bot of any level', () => {
-    const rounds = openRounds(db);
-    BOT_LEVELS.forEach((level, i) => rounds.keep({ ...round([hand(0, 'ada', 5), { ...hand(1, null, 2, 'slow'), bot: level }]), number: i + 1 }));
-    expect(rounds.stats('ada').rounds).toBe(BOT_LEVELS.length);
   });
 
   it("adds up one person's rounds: how many, their points, cards played and nertz left, the most of each, and the ones they got Nertz in", () => {
@@ -336,6 +330,14 @@ describe('rounds kept', () => {
     expect(kept()).toEqual([{ engine: null, ...log }]);
     rounds.forget('ada');
     expect(kept()).toEqual([{ engine: null, ...log, seats: [{ seat: 0, account: null, bot: null }, log.seats[1]] }]);
+  });
+
+  it('keeps a round with a bot of any speed there is, its snipes and its hands as they were', () => {
+    const rounds = openRounds(db);
+    BOT_LEVELS.forEach((level, i) => rounds.keep({ ...round([hand(0, 'ada', 5), { ...hand(1, null, 3), name: 'Bot', bot: level }], undefined, i + 1, [{ by: 1, of: 0, card: 'c' }]) }));
+    expect(rounds.stats('ada', 'bots').rounds).toBe(BOT_LEVELS.length);
+    expect((db.prepare('select bot from hand where bot is not null order by round').all() as { bot: string }[]).map((h) => h.bot)).toEqual([...BOT_LEVELS]);
+    expect(db.prepare('select count(*) as n from snipe').get()).toEqual({ n: BOT_LEVELS.length });
   });
 
   it('the tables are made once: a database opened again has what it had', () => {

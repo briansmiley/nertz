@@ -175,9 +175,9 @@ const MIGRATIONS: string[] = [
      header text not null,
      events text not null
    ) strict;`,
-  // A bot's hand says how quick the bot was (`BotLevel`), and `hand` listed the levels there were when it was made:
-  // a round with a bot of a level added since ('faster', 'insane') could not be kept. Any level now: the server only
-  // ever writes one of its own. (SQLite cannot change a check, so the table is made again as it was but for that.)
+  // A bot's speed is whatever the game says one can be (shared/protocol.ts `BOT_LEVELS`), and no longer listed here:
+  // the list was three speeds long when a fourth came, and every round with a bot of it failed to be kept. So `hand`
+  // is made again without it, every row as it was.
   `create table hand_new (
      round integer not null references round (id) on delete cascade,
      seat integer not null,
@@ -194,8 +194,7 @@ const MIGRATIONS: string[] = [
      unique (round, player),
      check (bot is null or account is null)
    ) strict, without rowid;
-   insert into hand_new (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz)
-     select round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz from hand;
+   insert into hand_new select round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz from hand;
    drop table hand;
    alter table hand_new rename to hand;
    create unique index hand_account on hand (account, round) where account is not null;`,

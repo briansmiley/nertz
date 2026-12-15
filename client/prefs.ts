@@ -43,9 +43,9 @@ export interface Prefs {
   night: boolean;
   /** The faces the middle's cards have on your screen (`seenLook`), or null: never chosen, so by the screen's size (`facesOf`): their owners', yours (`deck`, `night`), or Big print (light or dark as yours are). Cards in hand keep their owners'. Nobody else is told, or sees anything of it. */
   middleFaces: Faces | null;
-  /** Every card on your screen in four colours, a colour to each suit (client/cards/ink.ts `suitInk`), with a rim in red or black to say which it counts as (cards/Face.tsx). Nobody else is told. */
+  /** Every card on your screen in four colours, a colour to each suit (client/cards/ink.ts `suitInk`). Nobody else is told. */
   fourColour: boolean;
-  /** A bot that goes out says "Nertz" aloud, in a machine's voice (the browser's own speech, where it has any). */
+  /** A bot that goes out says "Nertz" aloud, in Zarvox's voice (a recording). */
   botVoice: boolean;
   /** What is said in the chat is shown over the table as it comes, while the chat is closed. */
   chatOver: boolean;
