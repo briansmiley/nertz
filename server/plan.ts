@@ -1,5 +1,5 @@
 // A bot that plans. Pure, like server/bot.ts, and as fair: it goes by the view a person in its seat is sent, and of
-// that only by what a person is shown (its own face-up cards, its whole waste, the middle). The faces the view carries
+// that only by what a person is shown (its own face-up cards, the top card of its waste, the middle). The faces the view carries
 // ahead of time, for the window's own prediction (engine.ts `comingUp`), it does not read.
 //
 // It looks a few moves ahead over its own hand, where nothing is hidden and nobody else can interfere: every sequence
@@ -35,7 +35,8 @@ interface Pile {
 /** The hand, as far as its own moves change it. `nertz`: the top card while it is known. `mid`: how many piles of each suit stand at each height. */
 interface Hand {
   nertz: Card | null;
-  waste: readonly Card[];
+  /** The top card of the waste while it is known: what is under it is not, until it is the top. */
+  waste: Card | null;
   work: readonly Pile[];
   mid: ReadonlyMap<string, number>;
   /** Places left in the middle for a new pile. */
@@ -62,8 +63,9 @@ function handOf(view: GameState, seat: number, room: boolean): Hand | null {
   }
   return {
     nertz: known(top(me.nertz)),
-    // (A group in flight is not there to play yet, and its faces are not shown.)
-    waste: me.draw ? [] : me.waste.filter((c): c is Card => !isHidden(c)),
+    // (A group in flight is not there to play yet, and its faces are not shown. Nor is any card under the top one: what
+    // lies there is found out when the top is played, as a person finds it out.)
+    waste: me.draw ? null : known(top(me.waste)),
     work: me.work.map((w) => ({ down: w.down, up: faceUp(w).filter((c): c is Card => !isHidden(c)), shut: false })),
     mid,
     free: room ? view.slots.filter((s) => s === null).length : 0,
@@ -108,16 +110,15 @@ function moves(h: Hand): Tried[] {
     return builds.length > 0 ? builds : all.slice(0, 1);
   };
   const { nertz } = h;
-  const waste = top(h.waste);
+  const { waste } = h;
   if (nertz) {
     if (goesOut(h, nertz)) found.push({ step: { card: nertz, count: 1 }, gain: GAIN.nertz + GAIN.middle, ms: FLIGHT_MS.centre, next: { ...h, ...out(h, nertz), nertz: null } });
     for (const to of homes(nertz)) found.push({ step: { card: nertz, count: 1, to }, gain: GAIN.nertz, ms: FLIGHT_MS.row, next: { ...h, nertz: null, work: put(nertz, to) } });
   }
   if (waste) {
-    const rest = h.waste.slice(0, -1);
-    if (goesOut(h, waste)) found.push({ step: { card: waste, count: 1 }, gain: GAIN.middle, ms: FLIGHT_MS.centre, next: { ...h, ...out(h, waste), waste: rest } });
+    if (goesOut(h, waste)) found.push({ step: { card: waste, count: 1 }, gain: GAIN.middle, ms: FLIGHT_MS.centre, next: { ...h, ...out(h, waste), waste: null } });
     // (Only where it builds down: an empty pile is the nertz card's.)
-    for (const to of homes(waste)) if (h.work[to]!.up.length > 0) found.push({ step: { card: waste, count: 1, to }, gain: 0, ms: FLIGHT_MS.row, next: { ...h, waste: rest, work: put(waste, to) } });
+    for (const to of homes(waste)) if (h.work[to]!.up.length > 0) found.push({ step: { card: waste, count: 1, to }, gain: 0, ms: FLIGHT_MS.row, next: { ...h, waste: null, work: put(waste, to) } });
   }
   for (const [i, pile] of h.work.entries()) {
     const card = top(pile.up);
