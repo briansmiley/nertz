@@ -9,7 +9,7 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
@@ -17,6 +17,7 @@ import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotM
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
+import { roomNear } from '../shared/table';
 import type { Named } from '../shared/chat';
 import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
@@ -272,6 +273,18 @@ export interface RoomOptions {
 
 /** How long a bot takes to change its mind when the move it had settled on is no longer there, ms (about: 0.6 to 1.4 times this). */
 const RETHINK_MS = 500;
+/**
+ * Where a bot's card carried over to the middle is put down: where it was aimed, or, for a new pile (an Ace) whose
+ * place was taken while it was on its way, the clear place nearest to it, as a person's hand would (client/hand.ts
+ * `homeOf`). With no room left anywhere, where it was aimed: the drop is refused and the card goes home.
+ */
+export function landing(game: GameState, intent: Extract<Intent, { k: 'move' }>): Intent {
+  const to = intent.to;
+  if (to.k !== 'felt' || feltFree(game, to) || !game.slots.includes(null)) return intent;
+  const near = roomNear(to, piled(game.slots), game.players.length, game.roomy);
+  return near ? { ...intent, to: { k: 'felt', x: near.x, y: near.y } } : intent;
+}
+
 /** How long a bot takes to react where there is nothing to decide (its finished pile to the tray; calling Nertz): the same for every level. */
 export const BOT_REACT_MS = 300;
 /**
@@ -1723,7 +1736,7 @@ export class Room {
         return;
       }
       bot.pending = null;
-      if (this.intent(player, player.ack + 1, intent)) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
+      if (this.intent(player, player.ack + 1, landing(game, intent))) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
       this.decide(player, frames.length * FLIGHT_STEP_MS);
     };
     step();
