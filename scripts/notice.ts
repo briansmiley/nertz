@@ -2,10 +2,11 @@
 // A `Profile` each (server/playing.ts; how moves are noticed is server/notice.ts), taken of rounds played back from
 // their logs (server/roundlog.ts): of people, the rounds the server kept the logs of (`nertz.db`: a copy of the
 // database, only read; everyone's hands together, guests' too, and `who` alone, by handle or account id); and of each
-// bot level, `rounds` rounds of four of that level simulated here (default 50; scripts/botsim.ts). For tuning `BOTS`
-// (server/bot.ts) against people: a level plays like them where its line reads like theirs.
+// bot level, `rounds` rounds of four of that level simulated here (default 50; scripts/botsim.ts); and, with a `who`,
+// of four bots given their profile to play from (`botLike`). For tuning `BOTS` (server/bot.ts) against people: a
+// level plays like them where its line reads like theirs.
 import { DatabaseSync } from 'node:sqlite';
-import { MOVE_KINDS, type MoveKind } from '../server/bot';
+import { botLike, MOVE_KINDS, type BotPlay, type MoveKind } from '../server/bot';
 import type { Spread } from '../server/notice';
 import { FILLS, PLACES, profiling, SOURCES, type Pace, type Profile } from '../server/playing';
 import type { RoundLog } from '../server/roundlog';
@@ -41,16 +42,17 @@ function kept(of?: string): Profile {
   return hands.profile();
 }
 
-/** Every hand of `n` rounds of four bots of `level`. */
-function simulated(level: (typeof LEVELS)[number], n: number): Profile {
+/** Every hand of `n` rounds of four bots of a level, or playing as `bot` says. */
+function simulated(bot: (typeof LEVELS)[number] | BotPlay, n: number): Profile {
   const hands = profiling();
-  for (let i = 0; i < n; i++) hands.saw(round([level, level, level, level], 1000 + i).log, [0, 1, 2, 3]);
+  for (let i = 0; i < n; i++) hands.saw(round([bot, bot, bot, bot], 1000 + i).log, [0, 1, 2, 3]);
   return hands.profile();
 }
 
+const theirs = file && who ? kept(who) : null;
 const lines: [string, Profile][] = [
   ...(file ? [['people', kept()] as [string, Profile]] : []),
-  ...(file && who ? [[who, kept(who)] as [string, Profile]] : []),
+  ...(theirs ? [[who!, theirs] as [string, Profile], [`bots like ${who}`, simulated(botLike(theirs), Number(rounds))] as [string, Profile]] : []),
   ...LEVELS.map((l): [string, Profile] => [l, simulated(l, Number(rounds))]),
 ];
 const table = lines.map(([name, p]) => ({ name: `${name} (${p.hands})`, ...p.notice, p }));

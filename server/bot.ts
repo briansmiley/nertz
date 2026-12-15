@@ -7,6 +7,7 @@ import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops
 import { SLOTS_PER_PLAYER } from '../shared/protocol';
 import { feltHw, type Pt } from '../shared/table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef } from '../shared/types';
+import type { Profile } from './playing';
 
 /**
  * A level is three numbers: the mean pause between looks, the chance of noticing a move on a look, and the chance,
@@ -42,17 +43,60 @@ export const BUSY_FULL = 1.5;
 export const fullness = (players: number, piles: number): number => Math.min(1, piles / (SLOTS_PER_PLAYER * players));
 
 /**
- * A bot of `level` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its
- * chance of noticing a move.
+ * What a bot plays from. A level's three numbers, as they are at a table of two with nothing in the middle; `focus`,
+ * for each kind of move an exponent on the observance (under 1, that kind is noticed more reliably; over, less); and
+ * what a bigger table (`crowd`: as `CROWD`) and a full middle (`busyFull`: as `BUSY_FULL`) do to it. A level gives
+ * one (`botOf`), and so does how a person plays (`botLike`): whichever, it is played the same (`botAt`, `chooseIntent`).
  */
-export function botAt(level: BotLevel, players: number, piles = 0): BotLevelOf {
+export interface BotPlay extends BotLevelOf {
+  focus: Record<MoveKind, number>;
+  crowd: { delay: number; miss: number };
+  busyFull: number;
+}
+
+/** A bot as it is at a table just now: its mean pause, its chance of noticing a move and of coming to see one overlooked, and its `focus`. */
+export type BotNow = BotLevelOf & Pick<BotPlay, 'focus'>;
+
+/** A bot of `level`. */
+export const botOf = (level: BotLevel): BotPlay => ({ ...BOTS[level], focus: FOCUS, crowd: CROWD, busyFull: BUSY_FULL });
+
+/**
+ * A bot that plays like `p` (server/playing.ts), as far as a bot's numbers go: read straight off the profile, not
+ * tuned to come out playing as `p` reads. Its pause is the middle time between their actions with the middle at its
+ * emptiest (failing that, at any time), and a full middle slows it by as much as it slowed them. It notices a move as
+ * often as they went straight to one there to make (not one they played by another kind of move), kind by kind, and
+ * comes to see one overlooked as often as they made one after other moves first. A bigger table slows it as it does a
+ * level (`CROWD`). Whatever `p` has too little of to say is a medium bot's.
+ */
+export function botLike(p: Profile): BotPlay {
+  const share = (n: number, of: number, or: number): number => (of > 0 ? Math.min(0.99, Math.max(0.01, n / of)) : or);
+  const moves = p.notice.moves;
+  const there = (k: MoveKind): number => moves[k].seen - moves[k].elsewhere.n;
+  const sum = (of: (k: MoveKind) => number): number => MOVE_KINDS.reduce((n, k) => n + of(k), 0);
+  const observance = share(sum((k) => moves[k].made.n), sum(there), BOTS.medium.observance);
+  const [quiet, busy] = [p.full.low.gap.p50, p.full.high.gap.p50];
+  return {
+    delayMs: quiet ?? p.notice.gap.p50 ?? BOTS.medium.delayMs,
+    observance,
+    release: share(sum((k) => moves[k].after.n), sum((k) => there(k) - moves[k].made.n), BOTS.medium.release),
+    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, Math.log(share(moves[k].made.n, there(k), observance ** FOCUS[k])) / Math.log(observance)])) as Record<MoveKind, number>,
+    crowd: CROWD,
+    busyFull: quiet && busy ? busy / quiet : BUSY_FULL,
+  };
+}
+
+/**
+ * `bot` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its chance of
+ * noticing a move.
+ */
+export function botAt(bot: BotPlay, players: number, piles = 0): BotNow {
   const extra = Math.max(0, players - 2);
   const full = fullness(players, piles);
-  const base = BOTS[level];
   return {
-    delayMs: base.delayMs * (1 + CROWD.delay * extra) * (1 + (BUSY_FULL - 1) * full),
-    observance: base.observance ** (1 + CROWD.miss * extra),
-    release: base.release,
+    delayMs: bot.delayMs * (1 + bot.crowd.delay * extra) * (1 + (bot.busyFull - 1) * full),
+    observance: bot.observance ** (1 + bot.crowd.miss * extra),
+    release: bot.release,
+    focus: bot.focus,
   };
 }
 
@@ -181,6 +225,7 @@ export function chooseIntent(
   rng: Rng,
   observance = 1,
   release = 1,
+  focus: Record<MoveKind, number> = FOCUS,
   fresh = false,
 ): { intent: Intent; memory: BotMemory } | null {
   const me = view.players.find((p) => p.seat === seat);
@@ -190,7 +235,7 @@ export function chooseIntent(
   // Cards that are face-up in play but hidden in this view: the table is not open yet. Look again later.
   if ([nertz, ...(me.draw ? [] : [waste]), ...me.work.map((w) => top(w.cards))].some((c) => c && isHidden(c))) return null;
 
-  const noticed = (focus = 1): boolean => rng() < observance ** focus;
+  const noticed = (by: number): boolean => rng() < observance ** by;
   /** Nobody overlooks an Ace: it always goes out to the middle. */
   const ace = (card: AnyCard): boolean => !isHidden(card) && card.rank === 1;
   const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last, blind: memory.blind } });
@@ -233,7 +278,7 @@ export function chooseIntent(
       (c): Option => ({
         key: c.key,
         always: !c.to && ace(c.card),
-        focus: FOCUS[c.kind],
+        focus: focus[c.kind],
         take: () => acted(c.to ? move(c.card, c.to, c.count) : move(c.card, slotFor(c.card)!), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
       }),
     );
@@ -261,7 +306,7 @@ export function chooseIntent(
   const cycle = Math.ceil(me.stock.length / DRAW_COUNT) + Math.ceil(me.waste.length / DRAW_COUNT) + 1;
   if (memory.draws >= cycle || cycle === 1) {
     // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
-    if (!fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, true);
+    if (!fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, focus, true);
     return { intent: { k: 'stuck', on: true }, memory: { ...memory, draws: 0 } };
   }
   return { intent: { k: 'draw' }, memory: { ...memory, draws: memory.draws + 1 } };

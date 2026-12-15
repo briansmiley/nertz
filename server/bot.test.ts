@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed, resolveStuck, SUITS, viewFor, type Rng } from '../shared/engine';
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
-import type { GameState, Intent, Suit } from '../shared/types';
+import type { BotLevel, GameState, Intent, Suit } from '../shared/types';
 import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
@@ -709,10 +709,11 @@ describe('bots on the real server', () => {
 
 describe('a bot at a crowded table', () => {
   it('is exactly its level at two players, and slower and less observant for every player more: a careful bot loses less', async () => {
-    const { botAt, BOTS } = await import('./bot');
+    const { botAt: at, botOf, BOTS } = await import('./bot');
+    const botAt = (level: BotLevel, players: number) => at(botOf(level), players);
     for (const level of BOT_LEVELS) {
-      expect(botAt(level, 2)).toEqual(BOTS[level]);
-      expect(botAt(level, 1)).toEqual(BOTS[level]);
+      expect(botAt(level, 2)).toMatchObject(BOTS[level]);
+      expect(botAt(level, 1)).toMatchObject(BOTS[level]);
       for (let n = 3; n <= 10; n++) {
         expect(botAt(level, n).delayMs).toBeGreaterThan(botAt(level, n - 1).delayMs);
         expect(botAt(level, n).observance).toBeLessThan(botAt(level, n - 1).observance);
@@ -724,8 +725,21 @@ describe('a bot at a crowded table', () => {
     expect(botAt('slow', 10).observance).toBeGreaterThan(0.4);
   });
 
+  it('a level plays from the numbers it always has, through what any bot plays from', async () => {
+    const { botAt, botOf } = await import('./bot');
+    const focus = { 'nertz-middle': 0.5, 'nertz-work': 0.5, 'top-middle': 1.25, run: 1.5, 'waste-work': 1 };
+    const rest = { focus, crowd: { delay: 0.05, miss: 0.07 }, busyFull: 1.5 };
+    expect(botOf('slow')).toEqual({ delayMs: 3200, observance: 0.6, release: 0.2, ...rest });
+    expect(botOf('medium')).toEqual({ delayMs: 2200, observance: 0.75, release: 0.25, ...rest });
+    expect(botOf('fast')).toEqual({ delayMs: 1400, observance: 0.9, release: 0.3, ...rest });
+    expect(botOf('faster')).toEqual({ delayMs: 900, observance: 0.96, release: 0.35, ...rest });
+    // At a table of ten with the middle half full: eight players more, and half of the slowing of a full middle.
+    expect(botAt(botOf('fast'), 10, 20)).toEqual({ delayMs: 1400 * (1 + 0.05 * 8) * (1 + (1.5 - 1) * 0.5), observance: 0.9 ** (1 + 0.07 * 8), release: 0.3, focus });
+  });
+
   it('pauses longer the more centre piles are out, every level by the same share, and sees as well as ever', async () => {
-    const { botAt } = await import('./bot');
+    const { botAt: bot, botOf } = await import('./bot');
+    const botAt = (level: BotLevel, players: number, piles = 0) => bot(botOf(level), players, piles);
     for (const level of BOT_LEVELS)
       for (const players of [2, 4, 6]) {
         const at = (piles: number) => botAt(level, players, piles);

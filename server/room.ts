@@ -13,7 +13,7 @@ import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishD
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
-import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
+import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
@@ -1549,8 +1549,8 @@ export class Room {
   // ------------------------------------------------------------ bots
 
   /** What a bot is at this table just now: its level, at the number of players dealt in and the piles out in the middle. */
-  private botNow(bot: NonNullable<Player['bot']>): BotLevelOf {
-    return botAt(bot.level, this.state?.players.length ?? 2, this.state?.slots.filter((pile) => pile !== null).length ?? 0);
+  private botNow(bot: NonNullable<Player['bot']>): BotNow {
+    return botAt(botOf(bot.level), this.state?.players.length ?? 2, this.state?.slots.filter((pile) => pile !== null).length ?? 0);
   }
 
   /**
@@ -1798,8 +1798,8 @@ export class Room {
    */
   private choose(player: Player): { intent: Intent; memory: BotMemory } | null {
     const bot = player.bot!;
-    const { observance, release } = this.botNow(bot);
-    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
+    const { observance, release, focus } = this.botNow(bot);
+    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release, focus);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
     return choice;
   }
