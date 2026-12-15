@@ -641,7 +641,14 @@ describe('a finger', () => {
     };
     const letGo = (t: Seated) => t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
 
-    it('a card off the waste, which on a phone lies just below the last work pile: over the waste it goes back; nearer the King that takes it, or on it, it goes there', () => {
+    /** Under a finger, takes up the card at `from`, carries it well off and brings the finger back to `f`: the card is drawn risen above it. */
+    const fingerAt = (t: Seated, from: Pt, f: Pt) => {
+      t.down(from);
+      t.move(by(from, 0, -150));
+      t.move(f);
+    };
+
+    it('a card off the waste, which on a phone lies just below the last work pile: over the waste it goes back; on the King that takes it, it goes there', () => {
       const queen = () => table([{ nertz: 'C3', work: ['S5', 'H4', 'DA', 'CK'], waste: 'HQ' }, {}]);
       const back = seatAt(queen(), phone);
       const [waste, column] = [back.L.me!.waste, back.L.me!.workHit[3]!];
@@ -653,23 +660,59 @@ describe('a finger', () => {
       letGo(back);
       expect(back.sent).toEqual([hold('0:HQ'), release]);
 
-      const above = seatAt(queen(), phone);
-      expect(waste.y - 1).toBeGreaterThan(column.y + column.h + 1);
-      aim(above, from, { x: from.x, y: waste.y - 1 }); // just above the waste, over neither, the King's column a few px further
-      expect(above.sight?.pile).toBeUndefined();
-      letGo(above);
-      expect(above.sent).toEqual([hold('0:HQ'), release]);
-
-      const between = seatAt(queen(), phone);
-      aim(between, from, { x: from.x, y: column.y + column.h + 1 }); // just below the column, the waste a few px further
-      expect(between.sight?.pile).toEqual(between.L.me!.work[3]);
-      letGo(between);
-      expect(between.sent).toEqual([hold('0:HQ'), move('0:HQ', work(3))]);
+      for (const y of [waste.y - 1, column.y + column.h + 1]) {
+        // just above the waste, over neither; just below the King's column, the waste nearer than the King: it goes back
+        const near = seatAt(queen(), phone);
+        aim(near, from, { x: from.x, y });
+        expect(near.sight?.pile).toBeUndefined();
+        letGo(near);
+        expect(near.sent).toEqual([hold('0:HQ'), release]);
+      }
 
       const on = seatAt(queen(), phone);
       aim(on, from, on.work(3));
+      expect(on.sight?.pile).toEqual(on.L.me!.work[3]);
       letGo(on);
       expect(on.sent).toEqual([hold('0:HQ'), move('0:HQ', work(3))]);
+    });
+
+    // Regression (SMI-546, second pass): the work pile's column runs down through the room below its top card, to just
+    // above the waste or the nertz pile, and a card risen above a finger on them is already up in it.
+    it('the finger back on the waste or on the nertz pile, the card risen above it into the column of the work pile beside it, it goes back', () => {
+      const deal = () => table([{ nertz: 'C3 HQ', work: ['SK', 'H4', 'D9', ''], waste: 'H9' }, {}, {}, {}, {}]);
+      for (const [W, H] of [[393, 852], [411, 729]]) {
+        for (const [id, i] of [['0:H9', 3], ['0:HQ', 0]] as const) {
+          for (const k of [0.1, 0.25, 0.5, 0.75]) {
+            const t = seatAt(deal(), { W, H, touch: true });
+            const lay = t.card(id);
+            const [w, h] = [lay.s * CARD_W, lay.s * CARD_H];
+            const f = { x: lay.x + w / 2, y: lay.y + h * k };
+            fingerAt(t, t.at(id), f);
+            if (k <= 0.25 && i === 0) expect(inside(t.L.me!.workHit[i]!, centre(t).x, centre(t).y)).toBe(true); // the card is up in the column
+            expect(t.sight?.pile, `${W}x${H} ${id} finger ${k} down it, middle at ${centre(t).x.toFixed(0)},${centre(t).y.toFixed(0)}`).toBeUndefined();
+            t.up(f);
+            expect(t.sent, `${W}x${H} ${id} finger ${k} down it`).toEqual([hold(id), release]);
+          }
+          const on = seatAt(deal(), { W, H, touch: true });
+          aim(on, on.at(id), on.work(i));
+          expect(on.sight?.pile).toEqual(on.L.me!.work[i]);
+          letGo(on);
+          expect(on.sent).toEqual([hold(id), move(id, work(i))]);
+        }
+      }
+    });
+
+    it('a card carried onto the top card of a long work pile, which comes down near the waste, goes on it, with the finger on the waste', () => {
+      const deal = () => table([{ nertz: 'C3', work: ['S5', 'H4', 'DA', 'CK HQ CJ H10 C9'], waste: 'H8' }, {}]);
+      const t = seatAt(deal(), phone);
+      const top = t.L.me!.work[3]!;
+      const waste = t.L.me!.waste;
+      const f = { x: (waste.x + top.x + top.w) / 2, y: waste.y + 3 }; // over the waste, and below the top card
+      fingerAt(t, t.at('0:H8'), f);
+      expect(inside(top, centre(t).x, centre(t).y)).toBe(true);
+      expect(t.sight?.pile).toEqual(top);
+      t.up(f);
+      expect(t.sent).toEqual([hold('0:H8'), move('0:H8', work(3))]);
     });
 
     it('a card off a work pile, let go just inside its own column with the Five that takes it a few px off, goes back; on the Five, it goes there', () => {
