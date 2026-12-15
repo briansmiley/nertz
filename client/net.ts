@@ -12,7 +12,7 @@
 // What is on screen deals it out card by card on this window's own clock
 // (`dealOut`, `dealtBy`): no snapshot sets the pace.
 import { roomInUrl, setRoom } from './address';
-import { screenInUrl, setUpInUrl, testing } from './aids';
+import { askSetup, screenInUrl, setupInUrl, setUpInUrl, testing } from './aids';
 import { calm, getPrefs, lookOf, setPrefs, watchPrefs } from './prefs';
 import { wire, type Line } from './line';
 import { local, type Carried } from './local';
@@ -414,7 +414,7 @@ export function resume(): void {
   }
   const room = roomInUrl();
   if (room && seat?.room === room && typeof seat.name === 'string') open(room, seat.name, 'rejoining');
-  else peek(!room && !!screenInUrl());
+  else peek(!room && (!!screenInUrl() || setupInUrl() !== undefined));
 }
 
 /** The one way out of a session but another taking its place (`open`): leaving, sent away, refused. Home at once. */
@@ -522,6 +522,9 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
       // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
       const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
       if (asked) post({ t: 'screen', ...asked });
+      // Or a set-up code to lay it out by (`?setup=`).
+      const code = opened && testing(msg.room) ? setupInUrl() : undefined;
+      if (code !== undefined) askSetup(code, post);
     }
     sync = onSnapshot(sync, msg);
     perfStatus(msg.room.game?.status.at ?? 'lobby');

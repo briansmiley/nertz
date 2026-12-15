@@ -45,7 +45,7 @@ export function round(levels: readonly BotLevel[], seed: number, saw: (state: Ga
   const seats = levels.map((_, i) => i);
   let state: GameState = openPlay(startCountdown(finishDeal(deal(seats, rng))));
   const bots: Bot[] = levels.map((level) => ({ level, memory: freshMemory(), pending: null, next: 0 }));
-  const level = (b: Bot) => botAt(b.level, levels.length);
+  const level = (b: Bot) => botAt(b.level, levels.length, state.slots.filter((pile) => pile !== null).length);
   for (const b of bots) b.next = level(b).delayMs * (0.5 + rng());
   const log: RoundLog = { engine: null, size: seats.length, seats: levels.map((bot, seat) => ({ seat, account: null, bot })), dealt: state, events: [] };
   /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it.) */

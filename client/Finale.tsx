@@ -12,6 +12,7 @@ import type { GameState, RoundScore } from '../shared/types';
 import { backArt, backColour, CARD_H, CARD_W } from './cards/Face';
 import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
+import { Crown } from './icons';
 
 /** How long each step of the end-of-round sequence takes (ms). */
 export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
@@ -1081,8 +1082,7 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
           >
             <span className="who">
               <i className="chip" style={{ background: backColour(p.seat) }} />
-              <span>{won ? `★ ${name(p.seat)}` : name(p.seat)}</span>
-              {won && !plan.label.short && <em>wins the round</em>}
+              <span>{name(p.seat)}</span>
             </span>
             <span className="line got">
               <b>{signed(landed[i] ?? 0)}</b> played
@@ -1090,7 +1090,11 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
             <span className={`line fine${left ? '' : ' none'}`}>
               <b>{signed(-2 * left)}</b> {plan.label.short ? (left ? `${left} left` : 'none left') : left ? `${left} nertz left` : 'no nertz left'}
             </span>
-            <b className="net">{signed(delta(p.seat))}</b>
+            <b className="net">
+              {signed(delta(p.seat))}
+              {/* The round's best wears a crown, set on its score. */}
+              {won && <Crown />}
+            </b>
           </div>
         );
       })}

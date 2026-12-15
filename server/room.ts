@@ -9,14 +9,15 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
-import { botOut, screen, startSetUp, testing, type Aided } from './aids';
+import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
 import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
+import { roomNear } from '../shared/table';
 import type { Named } from '../shared/chat';
 import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
@@ -116,7 +117,7 @@ interface Player {
    */
   acted?: true;
   /** Set for a bot. A bot is a player like any other, except that its `conn` is `BOT_CONN` and it never hosts. */
-  bot?: { level: BotLevel; memory: BotMemory; timer: Later | null; pending: { intent: Intent; memory: BotMemory } | null };
+  bot?: { level: BotLevel; memory: BotMemory; timer: Later | null; pending: { intent: Intent; memory: BotMemory } | null; thinks?: { timer: Later; ms: number } };
 }
 
 /** The server stopping for an update, or a server back with the table once it is over (`Pause`). */
@@ -272,6 +273,18 @@ export interface RoomOptions {
 
 /** How long a bot takes to change its mind when the move it had settled on is no longer there, ms (about: 0.6 to 1.4 times this). */
 const RETHINK_MS = 500;
+/**
+ * Where a bot's card carried over to the middle is put down: where it was aimed, or, for a new pile (an Ace) whose
+ * place was taken while it was on its way, the clear place nearest to it, as a person's hand would (client/hand.ts
+ * `homeOf`). With no room left anywhere, where it was aimed: the drop is refused and the card goes home.
+ */
+export function landing(game: GameState, intent: Extract<Intent, { k: 'move' }>): Intent {
+  const to = intent.to;
+  if (to.k !== 'felt' || feltFree(game, to) || !game.slots.includes(null)) return intent;
+  const near = roomNear(to, piled(game.slots), game.players.length, game.roomy);
+  return near ? { ...intent, to: { k: 'felt', x: near.x, y: near.y } } : intent;
+}
+
 /** How long a bot takes to react where there is nothing to decide (its finished pile to the tray; calling Nertz): the same for every level. */
 export const BOT_REACT_MS = 300;
 /**
@@ -577,6 +590,8 @@ export class Room {
         return this.setPace({ ...this.pace, speed: msg.speed });
       case 'screen':
         return screen(this.aided(player), msg);
+      case 'setup':
+        return setup(this.aided(player), msg.code);
       case 'botName': {
         // Whoever deals names the bots: any time, like their backs. (Not a name someone at the table has.)
         const bot = this.players.find((p) => p.seat === msg.seat);
@@ -1533,9 +1548,9 @@ export class Room {
 
   // ------------------------------------------------------------ bots
 
-  /** What a bot is at this table just now: its level, at the number of players dealt in. */
+  /** What a bot is at this table just now: its level, at the number of players dealt in and the piles out in the middle. */
   private botNow(bot: NonNullable<Player['bot']>): BotLevelOf {
-    return botAt(bot.level, this.state?.players.length ?? 2);
+    return botAt(bot.level, this.state?.players.length ?? 2, this.state?.slots.filter((pile) => pile !== null).length ?? 0);
   }
 
   /**
@@ -1633,7 +1648,16 @@ export class Room {
     const k = bot.pending?.intent.k;
     const react = BOT_REACT_MS * (0.75 + 0.5 * this.rng());
     const reflex = k === 'clear' ? react + FLIGHT_MS.centre : k === 'nertz' ? react : null;
-    bot.timer = this.later(reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), () => this.look(player));
+    // (The time spent carrying a card counts towards the pause: its wheel starts part run down, not full.)
+    this.nap(player, reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), reflex === null, Math.max(think, FLIGHT_STEP_MS));
+  }
+
+  /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots; `of` the whole pause, if some of it is gone already), or not. */
+  private nap(player: Player, ms: number, thinks: boolean, of = ms): void {
+    const bot = player.bot!;
+    bot.timer = this.later(ms, () => this.look(player));
+    bot.thinks = thinks ? { timer: bot.timer, ms: of } : undefined;
+    this.showBots();
   }
 
   /**
@@ -1712,7 +1736,7 @@ export class Room {
         return;
       }
       bot.pending = null;
-      if (this.intent(player, player.ack + 1, intent)) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
+      if (this.intent(player, player.ack + 1, landing(game, intent))) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
       this.decide(player, frames.length * FLIGHT_STEP_MS);
     };
     step();
@@ -1734,7 +1758,7 @@ export class Room {
       free: () => this.seatFor() !== null,
       seat: () => at(by),
       bots: () => this.players.filter((p) => p.bot && this.state?.players.some((g) => g.seat === p.seat)).map((p) => p.seat!),
-      addBot: () => this.addBot(by, 'slow'),
+      addBot: (level = 'slow') => this.addBot(by, level),
       start: (rng, rig) => this.start(by, rng, rig),
       go: () => this.go(by),
       pause: () => this.pause(by, true),
@@ -1777,21 +1801,22 @@ export class Room {
     const { observance, release } = this.botNow(bot);
     const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
-    this.showBots(player, choice);
     return choice;
   }
 
   /**
-   * Every window watching the bots (`botWatchers`) is told, for each bot at the table, the card it is about to move and
-   * the cards of the moves it is overlooking. `chose`, if given, has just looked: `choice` is about to be its pending move.
+   * Every window watching the bots (`botWatchers`) is told, for each bot at the table, the card it is about to move, the
+   * cards of the moves it is overlooking, and the pause it is thinking through, if it is (`thinks`: on the table's time,
+   * which each window runs at the pace it is shown).
    */
-  private showBots(chose?: Player, choice?: { intent: Intent; memory: BotMemory } | null): void {
+  private showBots(): void {
     for (const c of this.botWatchers) if (!this.conns.has(c)) this.botWatchers.delete(c);
     if (!this.botWatchers.size || !this.testing()) return;
     const bots = this.players.flatMap((p) => {
       if (!p.bot || !seated(p)) return [];
-      const pending = p === chose ? choice : p.bot.pending;
-      return [{ seat: p.seat, noticed: pending?.intent.k === 'move' ? pending.intent.cardId : null, missed: [...new Set(p.bot.memory.blind.map(blindCard))] }];
+      const { pending, thinks } = p.bot;
+      const thinking = thinks && thinks.timer === p.bot.timer ? { ms: thinks.ms, left: Math.max(0, thinks.timer.due - this.tableMs()) } : undefined;
+      return [{ seat: p.seat, noticed: pending?.intent.k === 'move' ? pending.intent.cardId : null, missed: [...new Set(p.bot.memory.blind.map(blindCard))], ...(thinking && { thinks: thinking }) }];
     });
     for (const c of this.botWatchers) c.send({ t: 'bots', bots });
   }
@@ -1801,7 +1826,7 @@ export class Room {
     const bot = player.bot!;
     bot.pending = this.choose(player);
     this.cancel(bot.timer);
-    bot.timer = this.later(RETHINK_MS * (0.6 + 0.8 * this.rng()), () => this.look(player));
+    this.nap(player, RETHINK_MS * (0.6 + 0.8 * this.rng()), true);
   }
 
   private stopBots(): void {

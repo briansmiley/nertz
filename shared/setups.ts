@@ -1,10 +1,11 @@
 // The set-ups for trying things out (never in production): a deal or a round in play rearranged into one that shows
-// something at once (`?deal=`, `?screen=`: README, "Trying things out"). Pure, like the engine, and no part of the rules:
+// something at once (`?deal=`, `?screen=`, `?setup=`: README, "Trying things out"). Pure, like the engine, and no part of the rules:
 // only the server's aids (server/aids.ts) call them.
-import { isHidden, KING, piled, SUITS } from './engine';
-import type { SetUp } from './protocol';
+import { isHidden, isRed, KING, NERTZ_SIZE, piled, SUITS } from './engine';
+import { MAX_PLAYERS, MIN_PLAYERS, type SetUp } from './protocol';
+import { faceDown } from './settings';
 import { openPlace, tiltAt } from './table';
-import type { AnyCard, Card, CentrePile, GameState, PlayerState, Suit } from './types';
+import type { AnyCard, BotLevel, Card, CentrePile, GameState, PlayerState, Suit } from './types';
 
 /**
  * For trying things out (never in production): what each set-up puts on top of each hand's piles (`nertz`, or a work
@@ -138,4 +139,127 @@ export function setUpStuck(state: GameState, seat: number, ace: 'jam' | 'stuck',
     return { ...p, nertz, work, stock: cards, waste: [] };
   });
   return { ...state, players };
+}
+
+/**
+ * For trying things out (`?setup=`): a pile as a set-up code names it, its cards top first, and whether the deal's own
+ * lie under them as dealt (`rest`), or nothing does (written `-` after the cards).
+ */
+export type CodedPile = { cards: { suit: Suit; rank: number }[]; rest: boolean };
+/**
+ * The piles of a hand a set-up code can name, by the letter it names them with: the nertz pile, the work piles from
+ * the left, the waste, the stock, and the middle (each card the top of a pile of this deck's from its Ace).
+ */
+const PILE_KEYS = ['n', '1', '2', '3', '4', 'w', 's', 'm'] as const;
+type PileKey = (typeof PILE_KEYS)[number];
+export type CodedHand = Partial<Record<PileKey, CodedPile>>;
+/** For trying things out (`?setup=`): a table as a set-up code gives it. One hand is everyone's; several, one each in seat order. */
+export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel };
+
+/** The letter after the seat count that says how fast the bots it seats play (`10f`): Slow if none. */
+const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster' };
+
+const RANKS = 'A23456789TJQK';
+// A rank with no suit (or with *) is all four suits: a link often loses a trailing *.
+const CARD = /^(10|[A2-9TJQK])([SHDC*]?)/;
+
+/**
+ * For trying things out (README, "Trying things out"): a table set up from a code in the address, `?setup=10_nA`.
+ * Parts are separated by `_`: first, if a number, how many sit at the table (two if not said, or one per hand given);
+ * then the hands. The number may have a letter after it for how fast the bots it seats play (`LEVELS`). A hand is its piles separated by `.`, each a letter (`PILE_KEYS`) and its cards, top first: a rank
+ * (A 2-9 T or 10 J Q K) and a suit (S H D C; none, or `*`, for all four). The deal's own cards lie under them, as many as are
+ * dealt there; `-` after the cards, none. Whatever a hand does not name is dealt as usual from the rest of its deck.
+ * A bad code is said why (`error`).
+ */
+export function parseSetup(code: string): CodedTable | { error: string } {
+  const parts = code.trim().split('_');
+  const head = /^(\d+)([a-z])?$/i.exec(parts[0]!);
+  if (head) parts.shift();
+  const count = head ? Number(head[1]) : null;
+  const letter = head?.[2]?.toLowerCase();
+  const level = letter ? LEVELS[letter] : undefined;
+  if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f or x` };
+  const hands: CodedHand[] = [];
+  for (const part of parts) {
+    const hand: CodedHand = {};
+    const seen = new Set<string>();
+    for (const field of part ? part.split('.') : []) {
+      const key = PILE_KEYS.find((k) => k === field[0]);
+      if (!key) return { error: `"${field}": a pile is n, 1 to 4, w, s or m, then its cards` };
+      if (hand[key]) return { error: `"${part}": ${key} named twice` };
+      let left = field.slice(1).toUpperCase();
+      const rest = !left.endsWith('-');
+      if (!rest) left = left.slice(0, -1);
+      if (!rest && key === 's') return { error: `"${field}": the stock takes every card not laid elsewhere, so no "-"` };
+      const cards: CodedPile['cards'] = [];
+      while (left) {
+        const m = CARD.exec(left);
+        if (!m) return { error: `"${left}" in "${field}": not a card (a rank A 2-9 T J Q K, then a suit S H D C, or none for all four)` };
+        const rank = m[1] === '10' ? 10 : RANKS.indexOf(m[1]!) + 1;
+        cards.push(...(m[2] === '*' || m[2] === '' ? SUITS : [m[2] as Suit]).map((suit) => ({ suit, rank })));
+        left = left.slice(m[0].length);
+      }
+      // (A card in the middle stands for its pile: every card of its suit from the Ace up.)
+      for (const { suit, rank } of cards.flatMap((c) => (key === 'm' ? Array.from({ length: c.rank }, (_, r) => ({ ...c, rank: r + 1 })) : [c]))) {
+        const name = `${RANKS[rank - 1]}${suit}`;
+        if (seen.has(name)) return { error: `"${part}": ${name} twice in one deck` };
+        seen.add(name);
+      }
+      if (key === 'n' && cards.length > NERTZ_SIZE) return { error: `"${field}": a nertz pile holds at most ${NERTZ_SIZE}` };
+      const run = cards.every((c, i) => i === 0 || (c.rank === cards[i - 1]!.rank + 1 && isRed(c.suit) !== isRed(cards[i - 1]!.suit)));
+      if ('1234'.includes(key) && !run) return { error: `"${field}": a work pile's cards go down a rank at a time in alternate colours` };
+      hand[key] = { cards, rest };
+    }
+    hands.push(hand);
+  }
+  const seated = count ?? Math.max(MIN_PLAYERS, hands.length > 1 ? hands.length : 0);
+  if (seated < MIN_PLAYERS || seated > MAX_PLAYERS) return { error: `${seated} at the table: from ${MIN_PLAYERS} to ${MAX_PLAYERS}` };
+  if (hands.length > seated) return { error: `${hands.length} hands for ${seated} at the table` };
+  return { seated, hands, ...(level && { level }) };
+}
+
+/** A table as its set-up code (`parseSetup`), written out in full: how many at the table, and each card by itself (`T` for 10). */
+export const setupCode = ({ seated, hands, level }: CodedTable): string =>
+  [
+    `${seated}${level ? Object.keys(LEVELS).find((k) => LEVELS[k] === level) : ''}`,
+    ...hands.map((hand) =>
+      PILE_KEYS.flatMap((k) => {
+        const pile = hand[k];
+        return pile ? [`${k}${pile.cards.map((c) => `${RANKS[c.rank - 1]}${c.suit}`).join('')}${pile.rest ? '' : '-'}`] : [];
+      }).join('.'),
+    ),
+  ].join('_');
+
+/**
+ * For trying things out (server/aids.ts `setUpCoded`): a round just opened, laid out as a set-up code says
+ * (`parseSetup`), hand by hand in seat order (one hand given: every hand). The middle's piles first (`setUpMiddle`),
+ * then each pile named, with as many of the deal's own under it as are dealt there (face down, under a work pile's),
+ * then those not named as dealt; the stock takes whatever is left, under any it names.
+ */
+export function setUpCoded(state: GameState, { hands }: CodedTable): GameState {
+  const handOf = (i: number): CodedHand => (hands.length === 1 ? hands[0]! : (hands[i] ?? {}));
+  const runs = state.players.flatMap((p, i) => (handOf(i).m?.cards ?? []).map((c): Run => ({ seat: p.seat, suit: c.suit, top: c.rank })));
+  const mid = setUpMiddle(state, runs, []);
+  const down = faceDown(state.players.length);
+  const players = mid.players.map((p, i): PlayerState => {
+    const hand = handOf(i);
+    const pool = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.stock, ...p.waste].filter((c): c is Card => !isHidden(c));
+    // Every card named comes out of the pool first (bottom first, as a pile lies), so that none is dealt under another.
+    const named = (key: PileKey): Card[] => (hand[key]?.cards ?? []).map(({ suit, rank }) => pool.splice(pool.findIndex((c) => c.suit === suit && c.rank === rank), 1)[0]!).reverse();
+    const tops = { n: named('n'), w: named('w'), s: named('s'), work: (['1', '2', '3', '4'] as const).map(named) };
+    const under = (key: PileKey, n: number): Card[] => (hand[key]?.rest === false ? [] : pool.splice(0, Math.max(0, n)));
+    const nertz = [...under('n', NERTZ_SIZE - tops.n.length), ...tops.n];
+    const work = p.work.map((_, j) => {
+      const key = (['1', '2', '3', '4'] as const)[j]!;
+      if (!hand[key]) {
+        const cards = under(key, down[j]! + 1);
+        return { cards, down: Math.max(0, cards.length - 1) };
+      }
+      const hidden = under(key, down[j]!);
+      const cards = [...hidden, ...tops.work[j]!];
+      return { cards, down: Math.max(0, Math.min(hidden.length, cards.length - 1)) };
+    });
+    return { ...p, nertz, work, waste: tops.w, stock: [...pool, ...tops.s] };
+  });
+  return { ...mid, players };
 }

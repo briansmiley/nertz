@@ -61,6 +61,25 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
+- `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
+  at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
+  nertz pile topped by its four Aces (40 Aces to go down). The code:
+  - parts separated by `_`: first, if a number, how many sit at the table (2 to 10; if not said, one per hand given,
+    at least two), with a letter after it for how fast the bots play (`s` Slow if none, `m` Medium, `f` Fast, `x`
+    Faster: `10f_nA`); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
+    own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
+  - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
+    piles from the left, `w` the waste, `s` the stock, `m` the middle (each card the top of a pile of that deck's
+    from its Ace: `m5H` puts A♥-5♥ down).
+  - a card is a rank (`A`, `2`-`9`, `T` or `10`, `J`, `Q`, `K`) and a suit (`S`, `H`, `D`, `C`); a rank alone
+    is all four suits (`A` = `ASAHADAC`; `A*` works too).
+  - under the cards named, as many of the deal's own lie as would have been dealt there (face down, on a work pile);
+    `-` after the cards, none: `nADAC-` is a nertz pile of just two Aces, `n-` an empty one. A work pile's cards must
+    go down a rank at a time in alternate colours (`1QHKS`). The stock takes every card left, under any it names.
+  - anything not named is dealt as usual from the rest of that deck (the same every time). A bad code (a card named
+    twice in one deck, a card that isn't one) is said why in the console and the server's log, and the table is dealt
+    as usual. Example: `?setup=3_nADAC-.1QHKS.w2S3S.m5H_n-` (yours: two Aces left, a K♠ with the Q♥ on it, the 2♠
+    and 3♠ on your waste, your hearts up to the 5 in the middle; the second seat's nertz pile empty).
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:
@@ -89,7 +108,11 @@ where the pointer is when you let go; only if the pointer is over no pile at all
 decide, and failing both, the pile that lies mostly under the card (at a big table a card of your hand is twice the size
 of a pile in the middle). Each pile's drop area is the pile plus a small margin (a whole column, for a work pile),
 neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes to the
-nearer one that takes it if that is within reach, and otherwise back where it came from.
+nearer one that takes it if that is within reach, and otherwise back where it came from. The pile it was taken from
+counts as one of those piles (but for an Ace over room on the felt): a card let go over it, or nearer it than any pile that takes it, goes back, never onto a
+pile beside it (on a phone the waste lies just below the last work pile, and the nertz pile below the first). So does a
+card let go in a work pile's column but not over its top card (in the room below it to fan into, say) with your finger
+back on the spot it was taken from, or nearer that spot than the top card.
 
 At a table that moves without dragging (the table rule "Move without dragging", on by default) a tap or a click also
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile
@@ -166,8 +189,8 @@ What you see around a round:
   player's cards go out to a pile **in front of that player's seat**, at the edge of the felt towards their chair as
   your window seats them (yours at the bottom, the player opposite at the top). Beside each pile, on
   whichever side is clear, are its player's colour and name, "+N played" and "−N nertz left" in the same size, and
-  largest the net score for the round; when the last pile is in, the round's best is picked out in gold ("★ ... wins the
-  round") and the others dim. The labels are placed so that they cover no hand, no name, not the tray, not the NERTZ!
+  largest the net score for the round; when the last pile is in, the round's best is picked out in gold, a crown on its
+  score, and the others dim. The labels are placed so that they cover no hand, no name, not the tray, not the NERTZ!
   stamp and not each other. Then the score sheet. The sequence takes about four seconds, a second and a half per
   player, and a pause of three and a quarter seconds to read it; a click skips it, and with "reduce motion" switched on it
   is skipped altogether. The totals beside the names do not change until the sheet is up.
@@ -353,10 +376,10 @@ middle still leaves room for a pile above and below every one of them.
 
 **Larger while there is room.** A round seldom has all its piles out at once, so it starts out with larger cards
 (`GameState.roomy`): a fifth wider from five players on (with four, 0.4 units, 17% wider; with two or three it is 0.4
-units already). The pile that leaves places on the felt for fewer than two more of that size per player (counted as
-if put down tidily, `staysRoomy`) steps the cards down to the size above, for everyone and for the rest of the round,
-before what room is left is a few gaps far apart: every pile stays where it lies, still clear of the others, and the
-gap round each one widens, which makes room again. The felt itself is sized for the larger cards and does not move.
+units already). The pile that brings the table to 80% of the round's piles (four per player; piles carried off to
+the tray have left it), or that leaves no place for one more of the larger size, steps the cards down to the size
+above, for everyone and for the rest of the round (`staysRoomy`): every pile stays where it lies, still clear of the
+others, and the gap round each one widens, which makes room again. The felt itself is sized for the larger cards and does not move.
 All four piles per player fit, put down tidily, after a careless row, and with every Ace let go anywhere at random and
 landing where the game lands it (`shared/table.test.ts`).
 
@@ -486,7 +509,8 @@ Note 3 before 4: given the choice, it puts its nertz card on a work pile rather 
 | faster | 0.9 s | 0.96 | 0.35 |
 
 The pause is jittered between half and one and a half times the mean, and a draw costs a look and the half second
-its group takes, whatever the level. *Observance* is how human it is: on each look, every
+its group takes, whatever the level. A busy middle takes longer to search, for a bot as for a person: the pause grows with how full
+the middle is, up to half again as long when it is full, at every level and table size alike. *Observance* is how human it is: on each look, every
 move it could make is noticed, independently, with that probability, and it takes the first one in the list above that it
 noticed. A move it missed stays missed, as a person's blind spot does: on each later look it comes to see it with chance *release*, and at once if the pile it would go to changes, so it finds things late rather than never. Moves with its own
 nertz card are noticed more reliably (probability `observance ^ 0.5`, which about halves the misses) and plays to the middle

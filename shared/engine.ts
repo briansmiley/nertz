@@ -333,7 +333,7 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
         const slot = state.slots.indexOf(null);
         const pile: CentrePile = { cards: [cards[0]!], at: { x: to.x, y: to.y, r: tiltAt(to) } };
         const slots = state.slots.map((s, i) => (i === slot ? pile : s));
-        // The one place the middle's cards step down: this pile has left too few places for more of the larger size.
+        // The one place the middle's cards step down: when `staysRoomy` says so after this pile.
         next = { ...state, slots, roomy: state.roomy && staysRoomy(piled(slots), state.players.length) };
       }
       break;

@@ -3,16 +3,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, calledBy, canProgress, feltFree, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
 import { setUpDeal, setUpStuck } from '../shared/setups';
 import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
-import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
+import { card, checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
-import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, QUIET_MS, Room, type Conn, type Kept } from './room';
+import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
 
@@ -80,6 +80,31 @@ describe('Room', () => {
     }
   });
 
+  it('lays a new table out by a set-up code (`?setup=`) where testing is on, in play at once; a bad code deals as usual; refused where it is off', () => {
+    vi.useFakeTimers();
+    const open = (code: unknown, on = true) => {
+      const { room, conns } = roomWith(1, { testing: () => on });
+      const sent = send(room, conns[0]!, { t: 'setup', code });
+      room.flush();
+      return { sent, room, view: conns[0]!.last.room };
+    };
+    const aces = open('10_nA*');
+    expect([aces.room.phase, aces.room.game!.status.at, aces.view.players.length]).toEqual(['playing', 'play', 10]);
+    expect(checkInvariants(aces.room.game!)).toBeNull();
+    for (const p of aces.room.game!.players) expect(p.nertz.slice(-4).map((c) => (isHidden(c) ? '?' : `${c.suit}${c.rank}`))).toEqual(['C1', 'D1', 'H1', 'S1']);
+    expect(aces.view.players.filter((p) => p.bot).map((p) => p.bot)).toEqual(Array(9).fill('slow'));
+    const fast = open('4f_nA');
+    expect(fast.view.players.filter((p) => p.bot).map((p) => p.bot)).toEqual(['fast', 'fast', 'fast']);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const bad = open('10_nZZ');
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/not a card.*Dealt as usual/));
+    warn.mockRestore();
+    expect([bad.room.game!.status.at, bad.view.players.length]).toEqual(['play', 2]);
+    expect(open(42).sent).toBe(false);
+    const refused = open('10_nA*', false);
+    expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
+  });
+
   it('opens a new table straight into a screen (`?screen=`) where testing is on, by the room\'s own steps; refused where it is off', () => {
     vi.useFakeTimers();
     const open = (screen: unknown, more: object = {}, on = true) => {
@@ -145,6 +170,32 @@ describe('Room', () => {
       vi.advanceTimersByTime(30_000);
       expect(me.of('bots')).toHaveLength(seen.length);
     }
+  });
+
+  it('tells a window watching the bots the pause each is thinking through, on the table\'s time: slower at a slower pace, still while frozen', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(1, { testing: () => true });
+    const me = conns[0]!;
+    room.handle(me, { t: 'addBot', level: 'slow' });
+    startRound(room, me);
+    vi.advanceTimersByTime(10_000);
+    /** The bot's pause as the window is told it now (asking again tells it). */
+    const thinks = () => {
+      room.handle(me, { t: 'watchBots', on: true });
+      return me.of('bots').at(-1)!.bots[0]!.thinks;
+    };
+    let now = thinks();
+    while (!now || now.left < 300) {
+      vi.advanceTimersByTime(20);
+      now = thinks();
+    }
+    expect(now.left).toBeLessThanOrEqual(now.ms);
+    room.handle(me, { t: 'pace', speed: 0.5 });
+    vi.advanceTimersByTime(200);
+    expect(thinks()).toEqual({ ms: now.ms, left: now.left - 100 });
+    room.handle(me, { t: 'freeze' });
+    vi.advanceTimersByTime(60_000);
+    expect(thinks()).toEqual({ ms: now.ms, left: now.left - 100 });
   });
 
   it('opens a screen with a busy middle (`&busy`): every hand\'s piles in it and a few in the tray, the same every time; and `later`\'s three rounds each its own', () => {
@@ -3825,3 +3876,22 @@ describe('a table kept over a restart of the server', () => {
     });
   });
 });
+
+describe('landing', () => {
+  it("a bot's Ace beaten to its place goes down at the clear place nearest it; where it was aimed if that is clear, or if there is no room anywhere", () => {
+    const aim = { k: 'felt' as const, x: 0, y: 0 };
+    const ace = { k: 'move' as const, cardId: '0:SA', count: 1, to: aim };
+    const hands = [{ work: ['SA', 'C5', 'C6', 'C7'] }, {}];
+    expect(landing(table(hands), ace)).toBe(ace);
+    const taken = table(hands, { slots: [{ cards: [card('HA', 1)], x: 0, y: 0 }] });
+    const moved = landing(taken, ace);
+    expect(moved.k === 'move' && moved.to).not.toEqual(aim);
+    expect(moved.k === 'move' && moved.to.k === 'felt' && feltFree(taken, moved.to)).toBe(true);
+    expect(applyIntent(taken, 0, ace).ok).toBe(false); // as aimed, it would have been refused
+    const put = applyIntent(taken, 0, moved);
+    expect(put.ok && checkInvariants(put.state)).toBeNull();
+    const onAPile = { ...ace, to: { k: 'slot' as const, i: 0 } };
+    expect(landing(taken, onAPile)).toBe(onAPile);
+  });
+});
+
