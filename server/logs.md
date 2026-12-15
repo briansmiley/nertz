@@ -16,13 +16,14 @@ The answer is NDJSON: one round a line, each a JSON object, oldest first. All of
 ## A round
 
 ```
-{ round, at, game, code, number, ending, ms, hands, snipes, log }
+{ round, at, game, code, number, ending, ms, reshuffles, hands, snipes, log }
 ```
 
 - `round`: its id. `at`: when it ended, ms since 1970.
 - `game`: the sitting it was part of (rounds at one table until it starts over). `code`: the table's code. `number`: which round of the sitting, from 1.
 - `ending`: `nertz` (someone called it), `jam` (nobody could play), `vote` (everyone agreed to stop).
 - `ms`: how long it was played, pauses left out.
+- `reshuffles`: how many times the whole table was stuck and had its stocks turned over. Null where it is not known (an old round with no log to count them from).
 - `hands`: one per seat that played:
   `{ seat, name, account, bot, out, played, nertzLeft, delta, nertz }`
   - `account`: the player's id. Null for a guest or a bot. Unless you are an admin, null for everyone but you, so your hand is the one whose `account` is not null. An admin is shown every account's id, and tells hands apart by `name`.
@@ -45,7 +46,7 @@ The answer is NDJSON: one round a line, each a JSON object, oldest first. All of
 
 ### Cards and piles
 
-A card is `{ id, owner, suit, rank }`. `suit` is `S`, `H`, `D` or `C`; `rank` is 1 (Ace) to 13 (King); `owner` is the seat whose deck it is from. `id` is a random string, the same for the whole round: events name cards by id, so look them up in `dealt`.
+A card is `{ id, owner, suit, rank }`. `suit` is `S`, `H`, `D` or `C`; `rank` is 1 (Ace) to 13 (King); `owner` is the seat whose deck it is from. Every seat has a full deck, so `id` says both: `0:7H` is seat 0's 7 of hearts, `2:10D` seat 2's 10 of diamonds, `1:AS`, `0:QC`. Events name cards by that id. (A snipe of an old round that has no log may still name its card by a random string.)
 
 **The top of every pile is the last element of its array.**
 
@@ -65,12 +66,13 @@ How full the middle is at any moment: the share of `slots` that are not null.
 
 ### Events
 
-Each is `[t, seat, did, refused?]`.
+Each is `[t, seat, did, refused?, from?]`.
 
 - `t`: ms on the round's clock, which stops while the round is paused. It is when the thing reached the server, not when it was done: about half that seat's latest `lag` later.
 - `seat`: whose it is, or null for the table's.
 - `did`: what, by its `k` (below).
-- `refused`: present only if the server did not take it: the reason, in words.
+- `refused`: the reason, in words, if the server did not take it. Missing or null: it was taken.
+- `from`: on a `move`, where its card was: `{k:'nertz'}`, `{k:'waste'}` or `{k:'work',i}` (null for a card in none of them, which is always refused).
 
 What a player did:
 
@@ -93,8 +95,8 @@ What the server noted:
 | `k` | Meaning |
 |---|---|
 | `lag` | A round trip to that seat's window and back took `ms`. |
-| `tried` | A window gave up a play to the middle: its `card`, and the tops of the middle (`seen`) as it took the card up. |
-| `judged` | Whether that seat's `card` (the one in its hand) was sniped: `took` (the tops as the server had them when it was taken up), `at` (the slot), and `snipe`: null, or `{ by, card }`, the seat that got there first and the card it put down. |
+| `tried` | A window gave up a play to the middle: the card it `held`, and the tops of the middle (`seen`) as it took the card up. |
+| `judged` | Whether the card that seat `held` was sniped: `took` (the tops as the server had them when it was taken up), `at` (the slot), and `snipe`: null, or `{ by, sniperCard }`, the seat that got there first and the card it put down. |
 | `settled` | The table was checked, and something came of it: a jam (asked only if `jam`), everyone `here` being stuck (the stocks are turned over), or a vote to end by all the `people` with a say. `played`: the seats still playing. |
 | `expired`, `unheard` | After a Nertz call: the last moves' time ran out; the wait for every window to hear it did. |
 | `paused`, `resumed` | The round's clock stopped and started. |

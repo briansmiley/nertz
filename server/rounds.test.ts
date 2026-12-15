@@ -347,6 +347,7 @@ describe('rounds kept', () => {
       number: 1,
       ending: 'nertz',
       ms: 60_000,
+      reshuffles: 0,
       hands: [
         { seat: 0, name: 'ada', account: 'ada', bot: null, out: null, played: 4, nertzLeft: 0, delta: 4, nertz: true },
         { seat: 1, name: 'bob', account: 'bob', bot: null, out: null, played: 2, nertzLeft: 0, delta: 2, nertz: false },

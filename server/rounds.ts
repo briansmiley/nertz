@@ -96,7 +96,7 @@ export interface Rounds {
   logs(account: string | null): number[];
   /**
    * The round `id` as one line of JSON, for whoever wants to look over how it was played (server/stats.ts, `/logs`):
-   * `{ round, at, game, code, number, ending, ms, hands, snipes, log }`, with `log` the round to play back
+   * `{ round, at, game, code, number, ending, ms, reshuffles, hands, snipes, log }`, with `log` the round to play back
    * (server/roundlog.ts `RoundLog`), or null where none was kept. Whose a hand is (`account`) is said of `shown` alone,
    * or of everyone ('all'). Null for a round not kept.
    */
@@ -210,7 +210,7 @@ export function openRounds(db: Db): Rounds {
   const snipes = db.prepare('select by_seat as by, of_seat as of, count(*) as n from snipe where round = ? group by by_seat, of_seat order by n desc, by_seat, of_seat');
   const logsOfAll = db.prepare('select id from round order by created_at, id');
   const logsOfOne = db.prepare('select id from round where id in (select round from hand where account = ?) order by created_at, id');
-  const loggedRound = db.prepare('select id as round, created_at as at, game, code, number, ending, ms from round where id = ?');
+  const loggedRound = db.prepare('select id as round, created_at as at, game, code, number, ending, ms, reshuffles from round where id = ?');
   const loggedHands = db.prepare('select seat, name, account, bot, out, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const loggedSnipes = db.prepare('select by_seat as by, of_seat as of, card as sniperCard from snipe where round = ? order by by_seat, of_seat, card');
   const loggedLog = db.prepare('select header, events from round_log where round = ?');
