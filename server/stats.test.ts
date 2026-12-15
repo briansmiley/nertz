@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import type { Accounts } from './accounts';
 import type { Rounds } from './rounds';
-import { usageHandler } from './stats';
+import { logsHandler, usageHandler } from './stats';
 
 /** `/usage`, asked by an admin of a handler whose rounds hold one sitting, `ada/g1`: the status it answers and the sittings and windows asked of the rounds. */
 async function ask(url: string): Promise<{ status: number; sittings: string[]; backs: number[] }> {
@@ -31,5 +31,42 @@ describe('usage', () => {
     expect(await ask('/usage?back=130')).toMatchObject({ status: 200, backs: [130] });
     expect(await ask('/usage?back=131')).toEqual({ status: 400, sittings: [], backs: [] });
     expect(await ask('/usage?back=99999')).toMatchObject({ status: 400 });
+  });
+});
+
+/** `/logs`, asked by `me` of a handler whose rounds are 1 (ada's and bob's) and 2 (bob's): the status, what was sent, and who each line was shown to. */
+async function logs(url: string, me: { id: string; admin?: true } | null): Promise<{ status: number; sent: string; type?: unknown }> {
+  const accounts = { who: async () => me, whose: (handle: string) => (['ada', 'bob'].includes(handle) ? { id: handle } : null) } as unknown as Accounts;
+  const rounds = {
+    logs: (account: string | null) => (account === 'ada' ? [1] : [1, 2]),
+    logged: (id: number, shown: string) => (id === 2 && shown === 'gone' ? null : `{"round":${id},"shown":"${shown}"}`),
+  } as unknown as Rounds;
+  let status = 0;
+  let type: unknown;
+  let sent = '';
+  const res = {
+    destroyed: false,
+    writeHead: (s: number, headers: Record<string, unknown>) => ((status = s), (type = headers['content-type']), res),
+    write: (chunk: string) => ((sent += chunk), true),
+    end: (chunk?: string) => ((sent += chunk ?? ''), res),
+  } as unknown as ServerResponse;
+  await logsHandler({ accounts, rounds })({ method: 'GET', url, headers: {} } as IncomingMessage, res);
+  return { status, sent, type };
+}
+
+describe('logs', () => {
+  it("one's own rounds, a round a line, to whoever is signed in: by no handle, or by their own", async () => {
+    expect(await logs('/logs', { id: 'ada' })).toEqual({ status: 200, sent: '{"round":1,"shown":"ada"}\n', type: 'application/x-ndjson' });
+    expect(await logs('/logs/Bob', { id: 'bob' })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"bob"}\n{"round":2,"shown":"bob"}\n' });
+    expect(await logs('/logs', null)).toMatchObject({ status: 401, sent: 'null' });
+  });
+
+  it("someone else's, or everyone's, only to an admin, who is shown whose every hand is", async () => {
+    expect(await logs('/logs/ada', { id: 'bob' })).toMatchObject({ status: 404 });
+    expect(await logs('/logs/everyone', { id: 'bob' })).toMatchObject({ status: 404 });
+    expect(await logs('/logs/ada', { id: 'bob', admin: true })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"all"}\n' });
+    expect(await logs('/logs/everyone', { id: 'cy', admin: true })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"all"}\n{"round":2,"shown":"all"}\n' });
+    expect(await logs('/logs/nobody-here', { id: 'cy', admin: true })).toMatchObject({ status: 404 });
+    expect(await logs('/logs/not a handle', { id: 'cy', admin: true })).toMatchObject({ status: 404 });
   });
 });
