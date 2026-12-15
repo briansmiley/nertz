@@ -1,5 +1,5 @@
 // The whole backend: one Node process, every room in memory. HTTP serves the
-// built client (when dist/ exists), /healthz, the home page's list of /tables, signing in (/api/auth: server/accounts.ts), one's own profile and who one follows (/profile: server/profile.ts), records (/stats: server/stats.ts), and for an admin how much the game is played (/usage, the same);
+// built client (when dist/ exists), /healthz, the home page's list of /tables, signing in (/api/auth: server/accounts.ts), one's own profile and who one follows (/profile: server/profile.ts), records (/stats: server/stats.ts), the rounds one played as they were played (/logs, the same), and for an admin how much the game is played (/usage, the same);
 // websockets on /ws carry the game. What outlives the process is in one database (server/db.ts), if there is one: the game runs without.
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -7,7 +7,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, LOGS_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
@@ -16,7 +16,7 @@ import { openPictures } from './pictures';
 import { dataFromEnv, openDb, transaction } from './db';
 import { openReports } from './reports';
 import { openRounds } from './rounds';
-import { statsHandler, usageHandler } from './stats';
+import { logsHandler, statsHandler, usageHandler } from './stats';
 import { feedbackHandler, type FeedbackOptions } from './feedback';
 import { keyed, perfLogHandler } from './perflog';
 import { guard } from './guard';
@@ -169,6 +169,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const perfLogs = reportDir ? perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null, async (req) => keyed(req, process.env.PERF_LOGS_KEY) || !!(await accounts?.who(req.headers))?.admin) : null;
   const stats = accounts && rounds && statsHandler({ accounts, rounds, home });
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
+  const logs = accounts && rounds && logsHandler({ accounts, rounds });
   /** Who each open socket is signed in as: what its cookie said as it opened, for as long as it is open and the account is there. */
   const signed = new Map<WebSocket, Account>();
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
@@ -213,7 +214,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     guard('keeping a round', () => rounds.keep(round));
     unkeep(round.code);
   };
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm, llmBots: () => [...rooms.values()].reduce((n, room) => n + room.llmBots, 0) }) };
+  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer.
@@ -255,6 +256,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         route(res, 'stats', stats ? () => stats(req, res) : null);
       } else if (path === USAGE_PATH || path.startsWith(`${USAGE_PATH}/`)) {
         route(res, 'usage', usage ? () => usage(req, res) : null);
+      } else if (path === LOGS_PATH || path.startsWith(`${LOGS_PATH}/`)) {
+        route(res, 'logs', logs ? () => logs(req, res) : null);
       } else if (path.startsWith(`${PICTURES_PATH}/`)) {
         if (!pictures) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         pictures.serve(path, req, res);

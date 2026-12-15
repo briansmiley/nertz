@@ -182,11 +182,11 @@ describe('what the server really answers (server/rounds.ts), as it comes over th
     try {
       const rounds = openRounds(db);
       const now = Date.parse('2026-11-22T15:00:00Z');
-      rounds.keep({ game: 'g1', code: 'TEST', number: 1, end: { by: 'nertz', seat: 0, out: [0, 2] }, ms: 60_000, hands: [hand(0, 'ada', 5), hand(1, null, -4), hand(2, null, 1, 'slow')], snipes: [{ by: 0, of: 1, card: 'H3' }] }, now - 3000);
-      rounds.keep({ game: 'g1', code: 'TEST', number: 2, end: { by: 'jam' }, ms: 61_500, hands: [hand(0, 'ada', 3), hand(2, null, 2, 'slow')], snipes: [] }, now - 2000);
-      rounds.keep({ game: 'g1', code: 'TEST', number: 3, end: { by: 'vote', voters: 2 }, ms: 62_000, hands: [hand(0, 'ada', -2), hand(2, null, 6, 'slow')], snipes: [] }, now - 1000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 1, end: { by: 'nertz', seat: 0, out: [0, 2] }, ms: 60_000, hands: [hand(0, 'ada', 5), hand(1, null, -4), hand(2, null, 1, 'slow')], snipes: [{ by: 0, of: 1, card: 'H3' }], reshuffles: 0 }, now - 3000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 2, end: { by: 'jam' }, ms: 61_500, hands: [hand(0, 'ada', 3), hand(2, null, 2, 'slow')], snipes: [], reshuffles: 0 }, now - 2000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 3, end: { by: 'vote', voters: 2 }, ms: 62_000, hands: [hand(0, 'ada', -2), hand(2, null, 6, 'slow')], snipes: [], reshuffles: 0 }, now - 1000);
       rounds.forget('ada'); // (an account gone leaves its hands with no name)
-      rounds.keep({ game: 'g2', code: 'NEXT', number: 1, end: { by: 'jam' }, ms: 1000, hands: [hand(0, 'bob', 1)], snipes: [] }, now);
+      rounds.keep({ game: 'g2', code: 'NEXT', number: 1, end: { by: 'jam' }, ms: 1000, hands: [hand(0, 'bob', 1)], snipes: [], reshuffles: 0 }, now);
 
       const usage = rounds.usage('UTC', 'all', now);
       expect(usage.games).toHaveLength(2);

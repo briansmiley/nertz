@@ -287,7 +287,8 @@ describe('Room', () => {
   });
 
   it('counts a snipe: beaten to a pile by the very card one was about to play there, once, and says so with the scores', () => {
-    const { room, conns } = roomWith(2, { deal: rigged([0]) });
+    const kept: RoundRecord[] = [];
+    const { room, conns } = roomWith(2, { deal: rigged([0]), record: (r) => kept.push(r) });
     const [a, b] = conns as [FakeConn, FakeConn];
     startRound(room, a);
     const [aceA, aceB, twoA, twoB] = [workTop(room.game!, 0, 0), workTop(room.game!, 1, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1)]; // spades
@@ -303,6 +304,9 @@ describe('Room', () => {
     sendIntent(room, a, 2, { k: 'nertz' });
     expect(room.phase).toBe('results');
     expect(room.lastRound!.snipes).toEqual([{ by: 0, of: 1, n: 1 }]);
+    expect(kept[0]!.snipes).toEqual([{ by: 0, of: 1, card: '0:2S' }]); // (kept with its card named by its face: server/roundlog.ts `faces`)
+    // (In the log, each card says whose it is: the one in the hand of whoever was sniped, and the sniper's on the pile.)
+    expect(kept[0]!.log!.events.map(([, , d]) => d).filter((d) => d.k === 'judged')[0]).toMatchObject({ held: '1:2S', at: 0, snipe: { by: 0, sniperCard: '0:2S' } });
     expect(b.of('error')).toEqual([]);
   });
 

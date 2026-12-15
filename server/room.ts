@@ -24,16 +24,16 @@ import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
 import { bucket, type Bucket } from './limit';
-import { settled, type Entry } from './roundlog';
+import { faces, intentEntry, renamed, settled, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 
 /**
  * Who someone at a table is signed in as, as far as a room cares: who (never sent to anyone), where their page is and
  * whether it is theirs alone, and the picture they put up. As it was when they joined, or since changed (`reaccount`).
  */
-export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private'>;
+export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private' | 'admin'>;
 /** Only what a room keeps, of whatever it is handed. */
-const kept = ({ id, handle, picture, private: hidden }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden });
+const kept = ({ id, handle, picture, private: hidden, admin }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden, ...(admin && { admin }) });
 
 /** A live client connection, as far as a room cares. */
 export interface Conn {
@@ -288,17 +288,7 @@ export interface RoomOptions {
   testing?: () => boolean;
   /** The language models a bot can be played by, and the way to ask one (server/models.ts). None unless given: every bot is the built-in one. */
   llm?: Llm;
-  /** How many bots are played by language models at all the server's tables, this one among them (`LLM_BOTS_A_SERVER`). Without it, this table's own. */
-  llmBots?: () => number;
 }
-
-// Whoever runs the server pays for every question a model is asked, and a bot asks about once a second. So only
-// someone signed in may seat such a bot, and only so many of them (`Room.noModel`); and one asks nothing while no
-// window is at its table (`consult`).
-/** The most bots played by language models at one table. */
-export const LLM_BOTS_A_TABLE = 2;
-/** The most at all the server's tables at once: with them all asking, about six questions a second, whatever the number of tables opened. */
-export const LLM_BOTS_A_SERVER = 6;
 
 /** A bot as it sits down, with nothing in mind: of `level`, or played by `model` at the pace of `LLM_LEVEL`. */
 const newBot = (level: BotLevel, model?: string): NonNullable<Player['bot']> => ({
@@ -450,7 +440,6 @@ export class Room {
   private readonly record: RoomOptions['record'];
   private readonly testing: () => boolean;
   private readonly llm: Llm | undefined;
-  private readonly llmBotsEverywhere: () => number;
 
   constructor(
     readonly code: string,
@@ -463,17 +452,11 @@ export class Room {
     this.record = options.record;
     this.testing = options.testing ?? testing;
     this.llm = options.llm;
-    this.llmBotsEverywhere = options.llmBots ?? (() => this.llmBots);
   }
 
   /** Number of live connections. */
   get connected(): number {
     return this.conns.size;
-  }
-
-  /** How many bots at this table are played by language models. */
-  get llmBots(): number {
-    return this.players.filter((p) => p.bot?.llm && !gone(p)).length;
   }
 
   /** True when no person is in the room any more. Bots do not count. */
@@ -957,7 +940,7 @@ export class Room {
     const { state } = this;
     const took = this.took.get(victim.seat);
     if (!took || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
-    if (at === undefined) this.note(victim, { k: 'tried', card, seen });
+    if (at === undefined) this.note(victim, { k: 'tried', held: card, seen });
     // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
     const since = (i: number): string | null => {
       const cards = state.slots[i]?.cards ?? [];
@@ -968,7 +951,7 @@ export class Room {
     const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i));
     const slot = at ?? state.slots.findIndex((_, i) => judge(i));
     const snipe = slot < 0 ? null : judge(slot);
-    this.note(victim, { k: 'judged', card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe });
+    this.note(victim, { k: 'judged', held: card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe: snipe && { by: snipe.by, sniperCard: snipe.card } });
     if (!snipe || this.snipes.some((s) => s.of === victim.seat && s.card === snipe.card)) return;
     this.snipes.push({ by: snipe.by, of: victim.seat, card: snipe.card });
     const msg: ServerMsg = { t: 'snipe', by: snipe.by, of: victim.seat };
@@ -1088,7 +1071,7 @@ export class Room {
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
-    if (taking(player)) this.logged(result.ok ? [now, at(player), intent] : [now, at(player), intent, result.reason]); // (someone with no hand: nothing of theirs is the round's)
+    if (taking(player)) this.logged(intentEntry(this.state, now, at(player), intent, result)); // (someone with no hand: nothing of theirs is the round's)
     if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
@@ -1202,7 +1185,9 @@ export class Room {
     const whose = (seat: number) => this.players.find((p) => p.seat === seat);
     const log = this.log && { dealt: this.log.dealt, events: this.log.events, size: this.log.dealt.players.length, seats: this.log.dealt.players.map(({ seat }) => ({ seat, account: whose(seat)?.account?.id ?? null, bot: whose(seat)?.bot?.level ?? null, ...asked(whose(seat)) })) };
     this.log = null;
-    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped, ...(log ? { log } : {}) });
+    // (Handed over with each card named by its face, in the log and the snipes alike: play is over, and nothing is hidden.)
+    const names = faces(this.state);
+    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: renamed(sniped, names), reshuffles: this.state.reshuffles, ...(log ? { log: renamed(log, names) } : {}) });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound!));
@@ -1618,15 +1603,7 @@ export class Room {
    */
   private addBot(by: Player, level: BotLevel, as?: string, backs?: Backs, model?: string): void {
     if (by !== this.dealer || (this.phase === 'playing' && !this.unplayed)) return;
-    if (model !== undefined) {
-      // (Not a model this server can ask: nothing a window of ours sends. One it may not seat just now is told why, and shown what it may.)
-      if (!this.llm?.models().includes(model)) return;
-      const why = this.noModel(by);
-      if (why) {
-        by.conn?.send({ t: 'error', message: why });
-        return this.changed(by);
-      }
-    }
+    if (model !== undefined && !this.models(by).includes(model)) return; // (not a model this server can ask, or not theirs to seat)
     const seat = this.seatFor();
     if (seat === null) return;
     const free = (n: string): boolean => !this.players.some((p) => p.name === n);
@@ -1691,15 +1668,12 @@ export class Room {
   }
 
   /**
-   * Why `by` may not seat a bot played by a language model just now, or null if they may: a table's snapshot offers
-   * `by` the models only then (`view`), and an `addBot` with one is refused otherwise (`LLM_BOTS_A_TABLE`).
+   * The models `by` may seat a bot played by: the server's, for an admin (server/accounts.ts), and none for anyone
+   * else, signed in or not. Whoever runs the server pays for every question a model is asked, and a bot asks about
+   * once a second. Their snapshot offers them these (`view`), and `addBot` takes no other.
    */
-  private noModel(by: Player): string | null {
-    if (!this.llm?.models().length) return 'This server has no LLM bots.';
-    if (!by.account) return 'Sign in to add an LLM bot.';
-    if (this.llmBots >= LLM_BOTS_A_TABLE) return `A table has at most ${LLM_BOTS_A_TABLE} LLM bots.`;
-    if (this.llmBotsEverywhere() >= LLM_BOTS_A_SERVER) return 'All the LLM bots are playing at other tables just now.';
-    return null;
+  private models(by: Player): string[] {
+    return by.account?.admin ? (this.llm?.models() ?? []) : [];
   }
 
   private removeBot(by: Player, seat: number): void {
@@ -2022,7 +1996,7 @@ export class Room {
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
-      ...(this.llm && this.noModel(you) === null ? { models: this.llm.models() } : {}),
+      ...(this.models(you).length ? { models: this.models(you) } : {}),
     };
   }
 }

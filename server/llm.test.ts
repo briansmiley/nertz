@@ -10,8 +10,9 @@ import { freshMemory } from './bot';
 import { startServer } from './index';
 import { backoff, BACKOFF_MOST_MS, BACKOFF_MS, count, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
 import { llmFromEnv } from './models';
-import { LLM_BOTS_A_SERVER, LLM_BOTS_A_TABLE, Room, type RoomOptions } from './room';
-import { ACCOUNTS, Browser, Client, FakeConn, fakeGoogle, roomWith, signedAs, startRound } from './testkit';
+import { Room, type RoomOptions, type SignedAs } from './room';
+import type { RoundRecord } from './rounds';
+import { ACCOUNTS, ADA, BOB, Browser, Client, FakeConn, fakeGoogle, roomWith, signedAs, startRound } from './testkit';
 
 /** Seat 0 with one move to make (its nertz 5 of spades onto the 6 of hearts) and a stock to draw from. */
 const oneMove = (): GameState => table([{ nertz: ['S5'], work: [['H6'], ['S13'], ['C13'], ['D13']] }, { nertz: ['C13'] }]);
@@ -227,11 +228,12 @@ describe('the models a server offers', () => {
 describe('at a table', () => {
   /** A server's models: `stub:first` and `stub:mute`, asked through `ask`. */
   const offering = (ask: Ask): Llm => ({ models: () => ['stub:first', 'stub:mute'], ask });
-  /** A table opened by someone signed in (only they may seat a bot played by a model), who sits at it. */
-  const tableOf = (options: RoomOptions): { room: Room; me: FakeConn } => {
+  const ADMIN = { ...signedAs('ann'), admin: true as const };
+  /** A table opened by an admin (only they may seat a bot played by a model), or by `as`, who sits at it. */
+  const tableOf = (options: RoomOptions, as: SignedAs = ADMIN): { room: Room; me: FakeConn } => {
     const room = new Room('TEST', { rng: seeded(1), schedule: () => {}, ...options });
     const me = new FakeConn();
-    expect(room.join(me, 'P0', 'tok-0000', true, signedAs('ann'))).toBeNull();
+    expect(room.join(me, 'P0', 'tok-0000', true, as)).toBeNull();
     return { room, me };
   };
   const first: Ask = async () => ({ text: '0' });
@@ -269,70 +271,50 @@ describe('at a table', () => {
     expect(me.room.players).toHaveLength(1);
   });
 
-  it('offers a guest no model, and seats none for one: only someone signed in', () => {
-    const { room, conns } = roomWith(1, { llm: offering(first) });
-    const guest = conns[0]!;
-    room.handle(guest, { t: 'addBot', level: 'slow', model: 'stub:first' });
-    room.handle(guest, { t: 'addBot', level: 'slow' });
-    room.flush();
-    expect(guest.room.models).toBeUndefined();
-    expect(models(guest)).toEqual([['slow', undefined]]);
-    expect(guest.of('error')).toEqual([{ t: 'error', message: 'Sign in to add an LLM bot.' }]);
-  });
-
-  it(`seats at most ${LLM_BOTS_A_TABLE} bots played by models at a table, and then offers no more`, () => {
+  it('offers the models to an admin alone, and seats such a bot for nobody else, signed in or not', () => {
+    const guest = roomWith(1, { llm: offering(first) });
+    const member = tableOf({ llm: offering(first) }, signedAs('bob'));
+    for (const [room, conn] of [[guest.room, guest.conns[0]!], [member.room, member.me]] as const) {
+      room.handle(conn, { t: 'addBot', level: 'slow', model: 'stub:first' });
+      room.handle(conn, { t: 'addBot', level: 'slow' });
+      room.flush();
+      expect(conn.room.models).toBeUndefined();
+      expect(models(conn)).toEqual([['slow', undefined]]);
+    }
+    // An admin seats as many as there are seats for; whoever else is at their table is still not offered any.
     const { room, me } = tableOf({ llm: offering(first) });
-    for (let i = 0; i < LLM_BOTS_A_TABLE; i++) room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    const other = new FakeConn();
+    expect(room.join(other, 'P1', 'tok-0001', true, signedAs('bob'))).toBeNull();
+    for (let i = 0; i < 3; i++) room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
     room.flush();
-    expect(models(me)).toHaveLength(LLM_BOTS_A_TABLE);
-    expect(me.room.models).toBeUndefined();
-    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
-    room.handle(me, { t: 'addBot', level: 'slow' }); // (a built-in bot still sits down)
-    room.flush();
-    expect(models(me).map(([, model]) => model)).toEqual([...Array.from({ length: LLM_BOTS_A_TABLE }, () => 'stub:first'), undefined]);
-    expect(me.of('error')).toEqual([{ t: 'error', message: `A table has at most ${LLM_BOTS_A_TABLE} LLM bots.` }]);
-    // One taken off, there is room for another.
-    room.handle(me, { t: 'removeBot', seat: 1 });
-    room.flush();
+    expect(models(me).map(([, model]) => model)).toEqual(['stub:mute', 'stub:mute', 'stub:mute']);
     expect(me.room.models).toEqual(['stub:first', 'stub:mute']);
+    expect(other.room.models).toBeUndefined();
   });
 
-  it(`seats none once ${LLM_BOTS_A_SERVER} are playing at the server's tables`, () => {
-    let elsewhere = LLM_BOTS_A_SERVER - 1;
-    const { room, me } = tableOf({ llm: offering(first), llmBots: () => elsewhere + room.llmBots });
-    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' }); // (the last there is room for)
-    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
-    room.flush();
-    expect(models(me)).toEqual([[LLM_LEVEL, 'stub:first']]);
-    expect(me.room.models).toBeUndefined();
-    expect(me.of('error')).toEqual([{ t: 'error', message: 'All the LLM bots are playing at other tables just now.' }]);
-    elsewhere = 0;
-    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
-    room.flush();
-    expect(models(me)).toHaveLength(2);
-  });
-
-  it('counts them over every table of a real server', async () => {
+  it('knows an admin by the address they signed in with, at a real server', async () => {
     const real = globalThis.fetch;
     fakeGoogle();
     const dir = mkdtempSync(join(tmpdir(), 'nertz-llm-'));
-    const server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), accounts: ACCOUNTS, llm: offering(first) });
-    const tables: Client[] = [];
+    const server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), accounts: { ...ACCOUNTS, admins: [ADA.email] }, llm: offering(first) });
+    const open: Client[] = [];
     try {
-      const browser = new Browser(server.port);
-      await browser.signIn();
-      const full = LLM_BOTS_A_SERVER / LLM_BOTS_A_TABLE;
-      for (let t = 0; t <= full; t++) {
-        const ada = await Client.open(server.port, null, 'Ada', undefined, true, browser.cookie);
-        tables.push(ada);
-        for (let i = 0; i < LLM_BOTS_A_TABLE; i++) ada.send({ t: 'addBot', level: 'slow', model: 'stub:first' });
-        await ada.synced();
-      }
-      const seated = tables.map((ada) => ada.last.room.players.filter((p) => p.model).length);
-      expect(seated).toEqual([...Array.from({ length: full }, () => LLM_BOTS_A_TABLE), 0]);
-      expect(tables.at(-1)!.errors).toContain('All the LLM bots are playing at other tables just now.');
+      const at = async (who: typeof ADA): Promise<Client> => {
+        const browser = new Browser(server.port);
+        await browser.signIn(who);
+        const client = await Client.open(server.port, null, who.name, undefined, true, browser.cookie);
+        open.push(client);
+        client.send({ t: 'addBot', level: 'slow', model: 'stub:first' });
+        await client.synced();
+        return client;
+      };
+      const [ada, bob] = [await at(ADA), await at(BOB)];
+      expect(ada.last.room.models).toEqual(['stub:first', 'stub:mute']);
+      expect(ada.last.room.players.map((p) => p.model)).toEqual([undefined, 'stub:first']);
+      expect(bob.last.room.models).toBeUndefined();
+      expect(bob.last.room.players).toHaveLength(1);
     } finally {
-      for (const ada of tables) await ada.close();
+      for (const client of open) await client.close();
       vi.stubGlobal('fetch', real);
       vi.unstubAllGlobals();
       await server.close();
@@ -365,7 +347,8 @@ describe('at a table', () => {
   it('passes when its model answers with no move, and goes on at its own pace: it draws', async () => {
     vi.useFakeTimers();
     let asks = 0;
-    const { room, me } = tableOf({ llm: offering(async () => (asks++, { text: 'no idea' })) });
+    const kept: RoundRecord[] = [];
+    const { room, me } = tableOf({ llm: offering(async () => (asks++, { text: 'no idea' })), record: (round) => kept.push(round) });
     room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
     startRound(room, me);
     const dealt = room.game!.players[1]!;
@@ -377,6 +360,12 @@ describe('at a table', () => {
     expect(bot.work).toEqual(dealt.work);
     expect(bot.stock.length + bot.waste.length).toBe(dealt.stock.length + dealt.waste.length);
     expect(tally(room)).toMatchObject({ decisions: asks, illegal: asks });
+    // The round ended (I vote to, and a bot goes along), it is kept with which model played the seat and how its asking went.
+    room.handle(me, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
+    const asked = { model: 'stub:mute', decisions: asks, illegal: asks };
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.log!.seats).toMatchObject([{ seat: 0, bot: null }, { seat: 1, bot: LLM_LEVEL, llm: asked }]);
+    expect(kept[0]!.hands.find((h) => h.seat === 1)).toMatchObject({ bot: LLM_LEVEL, llm: asked });
   });
 
   it('drops an answer that comes once the round is paused: it is not counted, and not played when the round goes on', async () => {
@@ -422,7 +411,7 @@ describe('at a table', () => {
     expect(room.game!.status.at).toBe('play');
     expect(room.game!.players.at(-1)).not.toEqual(then.players.at(-1));
     expect(asks).toBe(before);
-    expect(room.join(new FakeConn(), 'P0', 'tok-0000', false, signedAs('ann'))).toBeNull();
+    expect(room.join(new FakeConn(), 'P0', 'tok-0000', false, ADMIN)).toBeNull();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(asks).toBeGreaterThan(before);
   });
