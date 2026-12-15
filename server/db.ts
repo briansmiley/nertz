@@ -213,9 +213,10 @@ export function dataFromEnv(env: NodeJS.ProcessEnv = process.env): string | null
 /**
  * Runs `does` in a transaction of its own: committed if it returns, undone if it throws. Only what it began is undone
  * (Better Auth runs transactions of its own on this connection), and a failure to begin is a throw like any other.
+ * `writing`: it holds the file to write from its first word (BEGIN IMMEDIATE), so what it reads is what it writes over.
  */
-export function transaction<T>(db: Db, does: () => T): T {
-  db.exec('BEGIN');
+export function transaction<T>(db: Db, does: () => T, writing = false): T {
+  db.exec(writing ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const done = does();
     db.exec('COMMIT');

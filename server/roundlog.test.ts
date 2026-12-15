@@ -2,12 +2,12 @@
 // measured of it played back (server/notice.ts) is what was measured of it as it was played.
 import { describe, expect, it, vi } from 'vitest';
 import { round as simulated } from '../scripts/botsim';
-import { deal, type Rng } from '../shared/engine';
+import { deal, scoreRound, type Rng } from '../shared/engine';
 import { rig } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { noticed, noticing } from './notice';
 import { LOG_BYTES } from './room';
-import { asKeptNow, faces, renamed, replay, type Entry } from './roundlog';
+import { asKeptNow, faces, renamed, replay, type Ended, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { FakeConn, roomWith, signedAs, startRound } from './testkit';
 
@@ -97,6 +97,15 @@ describe("a round's log", () => {
     const again = noticed(log!);
     for (const seat of [0, 1, 2]) expect(again.get(seat)).toEqual(live.of(seat, ms));
     expect(again.get(0)!.moves['top-middle'].made).toContainEqual([700, 0]);
+
+    // Had it been kept before all this (no `from`, the steps' cards both `card`), it would be brought to exactly this,
+    // with the one time its stocks were turned over; and brought again, stay so.
+    expect(log!.events.filter(([, , d]) => d.k === 'tried' || d.k === 'judged').map(([, , d]) => d)).toMatchObject([{ k: 'judged', held: '1:5D', at: 0, snipe: null }, { k: 'tried', held: '1:AH' }, { k: 'judged', held: '1:AH', snipe: null }]);
+    const ended: Ended = { ending: 'nertz', reshuffles: null, hands: kept[0]!.hands };
+    const now = asKeptNow({ dealt: log!.dealt, events: old(log!.events) }, ended);
+    expect(now.events).toEqual(log!.events);
+    expect(now.reshuffles).toBe(1);
+    expect(asKeptNow(now, { ...ended, reshuffles: 1 })).toEqual(now);
   });
 
   it.each([2, 4])('of a round of %i bots simulated: the same', (n) => {
@@ -150,31 +159,55 @@ describe("a round's log", () => {
     expect(kept[0]!.log).toBeUndefined();
   });
 
-  /** `log`'s events as a log from before `from` has them. */
-  const old = (events: Entry[]): Entry[] => events.map(([t, seat, did, refused]): Entry => (typeof refused === 'string' ? [t, seat, did, refused] : [t, seat, did]));
+  /** `log`'s events as a log from before `from` has them, and before `tried` and `judged` said whose each card is. */
+  const old = (events: Entry[]): Entry[] =>
+    events.map(([t, seat, did, refused]): Entry => {
+      const was = (did.k === 'tried' ? { k: did.k, card: did.held, seen: did.seen } : did.k === 'judged' ? { ...did, held: undefined, card: did.held, snipe: did.snipe && { by: did.snipe.by, card: did.snipe.sniperCard } } : did) as Entry[2];
+      return typeof refused === 'string' ? [t, seat, JSON.parse(JSON.stringify(was)), refused] : [t, seat, JSON.parse(JSON.stringify(was))];
+    });
 
   it('plays back the same with `from` on its moves and without', () => {
     const { log } = simulated(['faster', 'faster'], 7);
     expect(replay({ ...log, events: old(log.events) })).toEqual(replay(log));
   });
 
+  /** A round of bots simulated (one that ends by a call), and how a room would have kept it to have ended. */
+  const over = (n: number) => {
+    const { dealt, events } = simulated(Array.from({ length: n }, () => 'faster' as const), 7).log;
+    const { state } = replay({ dealt, events }).at(-1)!;
+    const ended: Ended = { ending: 'nertz', reshuffles: null, hands: scoreRound(state) };
+    return { dealt, events, state, ended };
+  };
+
   it('kept before, it is brought to how it is kept now: named by face, each move given where it came from, and its reshuffles; and again, it stays so', () => {
-    const { log } = simulated(['faster', 'faster', 'faster'], 7);
-    const names = faces(log.dealt);
-    const now = asKeptNow({ dealt: log.dealt, events: old(log.events) });
-    expect(now.events).toEqual(renamed(log.events, names)); // (`from` as the room would have written it)
-    expect(now.dealt).toEqual(renamed(log.dealt, names));
-    expect(now.reshuffles).toBe(replay(log).at(-1)!.state.reshuffles);
-    expect(asKeptNow(now)).toEqual({ ...now, names: new Map([...names.values()].map((n) => [n, n])) });
+    const { dealt, events, state, ended } = over(3);
+    const names = faces(dealt);
+    const now = asKeptNow({ dealt, events: old(events) }, ended);
+    expect(now.events).toEqual(renamed(events, names)); // (`from` as the room would have written it)
+    expect(now.dealt).toEqual(renamed(dealt, names));
+    expect(now.reshuffles).toBe(state.reshuffles);
+    expect(asKeptNow(now, ended)).toEqual({ ...now, names: new Map([...names.values()].map((n) => [n, n])) });
   });
 
   it('kept before and no longer played back: named all the same, its moves left as they were, its reshuffles not known', () => {
-    const { log } = simulated(['faster', 'faster'], 7);
-    const i = log.events.findIndex(([, , d]) => d.k === 'move');
-    const events = old(log.events.toSpliced(i, 0, log.events[i]!));
-    const now = asKeptNow({ dealt: log.dealt, events });
-    expect(now.events).toEqual(renamed(events, faces(log.dealt)));
+    const { dealt, events: whole, ended } = over(2);
+    const i = whole.findIndex(([, , d]) => d.k === 'move');
+    const events = old(whole.toSpliced(i, 0, whole[i]!));
+    const now = asKeptNow({ dealt, events }, ended);
+    expect(now.events).toEqual(renamed(events, faces(dealt)));
     expect(now.reshuffles).toBeNull();
+  });
+
+  it('kept before and played back to another round than was kept (its end, a score, its reshuffles): as one not played back', () => {
+    const { dealt, events, ended } = over(2);
+    const left = { events: renamed(old(events), faces(dealt)), reshuffles: null };
+    const [first, ...rest] = ended.hands;
+    expect(asKeptNow({ dealt, events: old(events) }, ended).reshuffles).not.toBeNull();
+    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, ending: 'jam' })).toMatchObject(left);
+    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, hands: [{ ...first!, played: first!.played + 1 }, ...rest] })).toMatchObject(left);
+    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, hands: [{ ...first!, nertzLeft: first!.nertzLeft + 1 }, ...rest] })).toMatchObject(left);
+    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, reshuffles: 99 })).toMatchObject(left);
+    expect(asKeptNow({ dealt, events: old(events.slice(0, -1)) }, ended)).toMatchObject({ reshuffles: null }); // (not over: its last word is missing)
   });
 
   it('an intent the log says was taken, and is not when played back, stops it: the log is not of these rules', () => {

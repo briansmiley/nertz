@@ -305,6 +305,8 @@ describe('Room', () => {
     expect(room.phase).toBe('results');
     expect(room.lastRound!.snipes).toEqual([{ by: 0, of: 1, n: 1 }]);
     expect(kept[0]!.snipes).toEqual([{ by: 0, of: 1, card: '0:2S' }]); // (kept with its card named by its face: server/roundlog.ts `faces`)
+    // (In the log, each card says whose it is: the one in the hand of whoever was sniped, and the sniper's on the pile.)
+    expect(kept[0]!.log!.events.map(([, , d]) => d).filter((d) => d.k === 'judged')[0]).toMatchObject({ held: '1:2S', at: 0, snipe: { by: 0, sniperCard: '0:2S' } });
     expect(b.of('error')).toEqual([]);
   });
 

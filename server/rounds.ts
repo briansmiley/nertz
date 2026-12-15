@@ -20,7 +20,13 @@ export interface RoundRecord {
    * and for a bot's hand how quick it was. A hand nobody played is not here; a round with none is not kept (`keep`).
    */
   hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
-  /** Each snipe in it: the seat that sniped, the seat sniped, and the card, by its face (`0:7H`: server/roundlog.ts `faces`). */
+  /**
+   * Each snipe in it: the seat that sniped, the seat sniped, and the sniper's card. From a room (server/room.ts), online
+   * or in a browser of today, the card is by its face (`0:7H`: server/roundlog.ts `faces`). Not every one kept is: a
+   * round played offline in a browser from before that still sends the round's random id (server/stats.ts takes any
+   * short text), and so do the snipes of rounds kept before it that have no log to name them from (scripts/fill-logs.ts
+   * counts those).
+   */
   snipes: { by: number; of: number; card: string }[];
   /** How many times the table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended): null where it is not known (a round played offline in a browser from before this). */
   reshuffles: number | null;
