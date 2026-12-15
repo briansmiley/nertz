@@ -14,7 +14,8 @@
 // round a line, each a JSON object (`Rounds.logged`: how it came out, and its log to play back, server/roundlog.ts),
 // oldest first. `GET /logs/<handle>` is that person's rounds, for themselves or an admin; `GET /logs/everyone` every
 // round kept, for an admin alone: to anyone else signed in neither is there. Whose a hand is, is said to an admin of
-// every hand, and to anyone else of their own alone.
+// every hand, and to anyone else of their own alone. `GET /logs/readme.md` says what is in them (server/logs.md), to anyone.
+import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NERTZ_SIZE } from '../shared/engine';
 import { LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
@@ -148,11 +149,15 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
 
 /** `/logs/<this>`: every round kept. (No handle of anyone's: server/accounts.ts keeps the word.) */
 const EVERYONE = 'everyone';
+/** What a log is made of, for whoever reads one: under a name that is no handle's. */
+const README_PATH = `${LOGS_PATH}/readme.md`;
 
 export function logsHandler({ accounts, rounds }: { accounts: Accounts; rounds: Rounds }) {
+  const readme = readFileSync(new URL('./logs.md', import.meta.url));
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'GET') return json(res, 405, null);
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+    if (pathname === README_PATH) return void res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' }).end(readme);
     const handle = pathname === LOGS_PATH ? null : handleOf(pathname.slice(LOGS_PATH.length + 1));
     if (handle === null && pathname !== LOGS_PATH) return json(res, 404, null);
     const me = await accounts.who(req.headers);

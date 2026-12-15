@@ -61,6 +61,12 @@ describe('logs', () => {
     expect(await logs('/logs', null)).toMatchObject({ status: 401, sent: 'null' });
   });
 
+  it('what is in them is told to anyone, signed in or not, and names every kind of thing a log holds', async () => {
+    const { status, sent, type } = await logs('/logs/readme.md', null);
+    expect([status, type]).toEqual([200, 'text/markdown; charset=utf-8']);
+    for (const k of ['move', 'draw', 'stuck', 'end', 'nertz', 'heard', 'clear', 'hold', 'release', 'settled', 'expired', 'unheard', 'paused', 'resumed', 'back', 'away', 'here', 'up', 'tried', 'judged', 'lag']) expect(sent).toContain(`\`${k}\``);
+  });
+
   it("someone else's, or everyone's, only to an admin, who is shown whose every hand is", async () => {
     expect(await logs('/logs/ada', { id: 'bob' })).toMatchObject({ status: 404 });
     expect(await logs('/logs/everyone', { id: 'bob' })).toMatchObject({ status: 404 });
