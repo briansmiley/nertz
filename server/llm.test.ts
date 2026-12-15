@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyIntent, deal, viewFor } from '../shared/engine';
-import { LLM_LEVEL, parseClientMsg } from '../shared/protocol';
+import { isModelCode, LLM_LEVEL, parseClientMsg } from '../shared/protocol';
 import { card, rig, seeded, table } from '../shared/testkit';
 import type { AnyCard, GameState } from '../shared/types';
 import { freshMemory } from './bot';
 import { startServer } from './index';
 import { backoff, BACKOFF_MOST_MS, BACKOFF_MS, count, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
-import { llmFromEnv } from './models';
+import { MODELS, PROVIDERS, llmFromEnv } from './models';
 import { Room, type RoomOptions, type SignedAs } from './room';
 import type { RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, FakeConn, fakeGoogle, roomWith, signedAs, startRound } from './testkit';
@@ -136,10 +136,18 @@ describe('the models a server offers', () => {
     expect(llm.models()).toEqual(['openai:gpt-x', 'stub:first']);
   });
 
-  it('are none where nothing is said, but the stand-ins where the aids for trying things out are on', () => {
+  it('are the listed ones whose provider has its key where nothing is said (and the stand-ins where the aids for trying things out are on)', () => {
     expect(llmFromEnv(production).models()).toEqual([]);
     expect(llmFromEnv({ ...production, TESTING: '1' }).models()).toEqual(['stub:first', 'stub:random']);
+    expect(llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'k1' }).models()).toEqual(MODELS.filter((code) => code.startsWith('openai:')));
     expect(llmFromEnv({ ...production, TESTING: '1', BOTS_MODELS: '' }).models()).toEqual([]);
+  });
+
+  it('listed are each a code a table takes from a window, of a known provider', () => {
+    for (const code of MODELS) {
+      expect(isModelCode(code)).toBe(true);
+      expect(PROVIDERS[code.slice(0, code.indexOf(':'))]?.key).toBeTruthy();
+    }
   });
 
   it('are not those a table would not take from a window (a code of another shape, or too long), which the log says', () => {

@@ -1,6 +1,7 @@
 // The models a bot can be played by (server/llm.ts has the harness), each a code `provider:model`, and how each
 // provider is asked. A provider is a line of `PROVIDERS`: its key's name in the environment and the request it takes.
-// Which models a server offers is `BOTS_MODELS` (codes, comma-separated), less those whose provider has no key.
+// Which models a server offers is `MODELS` (or `BOTS_MODELS`, codes comma-separated, where it is set), less those whose
+// provider has no key: the keys are the server's, the list is the code's.
 import Anthropic from '@anthropic-ai/sdk';
 import { isModelCode } from '../shared/protocol';
 import { testing } from './aids';
@@ -104,7 +105,22 @@ export const PROVIDERS: Record<string, { key: string | null; ask: Provider }> = 
   stub: { key: null, ask: stub },
 };
 
-/** The stand-ins offered where nothing is said (`BOTS_MODELS` unset) and the aids for trying things out are on. */
+/**
+ * The models offered, of those whose provider has its key, where `BOTS_MODELS` does not say otherwise. Each was timed
+ * answering a table's question within `LLM_TIMEOUT_MS` (December 2026). Left out for answering late every time:
+ * google:gemini-3.5-flash, google:gemini-flash-latest, openai:gpt-5.5. (gemini-2.5-flash is refused to new accounts.)
+ */
+export const MODELS = [
+  'google:gemini-3.5-flash-lite',
+  'openai:gpt-5.4-mini',
+  'openai:gpt-5.4-nano',
+  'anthropic:claude-sonnet-5-5',
+  // (It thinks first, and answered in 3.9 to 4.7 s: some of its answers will be late.)
+  'anthropic:claude-haiku-5-5',
+  'typesafe:jev-latest',
+];
+
+/** The stand-ins offered as well where `BOTS_MODELS` is not set and the aids for trying things out are on. */
 const STUBS = ['stub:first', 'stub:random'];
 
 /** A code's provider and the model's name with it (`openai:gpt-x` is `openai`, `gpt-x`). */
@@ -114,13 +130,13 @@ const split = (code: string): [provider: string, model: string] => [code.slice(0
 const SAID_EVERY_MS = 60_000;
 
 /**
- * The models this server's bots can be played by, going by its environment: those `BOTS_MODELS` lists (the stand-ins,
- * if it is not set and testing is on) whose provider is known and has its key. A model whose key is missing is not
+ * The models this server's bots can be played by, going by its environment: those `MODELS` lists (and the stand-ins,
+ * where testing is on), or `BOTS_MODELS` in its place where it is set, whose provider is known and has its key. A model whose key is missing is not
  * offered, and cannot be asked; nor is one whose code a table would not take from a window (`isModelCode`), which is
  * said in the log. A model that fails when asked is said there too (`SAID_EVERY_MS`): what the provider answered, never the key.
  */
 export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = globalThis.fetch): Llm {
-  const listed = env.BOTS_MODELS === undefined ? (testing(env) ? STUBS : []) : env.BOTS_MODELS.split(',').map((code) => code.trim());
+  const listed = env.BOTS_MODELS === undefined ? [...MODELS, ...(testing(env) ? STUBS : [])] : env.BOTS_MODELS.split(',').map((code) => code.trim());
   const keyOf = (code: string): string | null | undefined => {
     const provider = PROVIDERS[split(code)[0]];
     return provider && split(code)[1] ? (provider.key === null ? null : env[provider.key] || undefined) : undefined;

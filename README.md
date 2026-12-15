@@ -550,9 +550,10 @@ While it waits, the bot does nothing. Its pace is the **faster** level's (`LLM_L
 towards its pause, so a quick model plays no quicker than the quickest built-in bot, and a slow one plays as slowly
 as it answers. An answer that comes once the round is over or paused, or the bot taken off, is dropped.
 
-**Models and keys.** A model is a code, `provider:model`. `BOTS_MODELS` lists the ones a server offers, separated by
-commas (`BOTS_MODELS=openai:gpt-x,groq:llama-y,typesafe:jev-latest`); one whose provider has no key is simply not
-offered. The keys are the server's secrets, one per provider and for this use alone (never `ANTHROPIC_API_KEY`, which
+**Models and keys.** A model is a code, `provider:model`. The ones offered are listed in the code, `MODELS` in
+`server/models.ts`, each timed answering within the 5 s; one whose provider has no key is simply not offered, so the
+keys a server has decide what it offers. `BOTS_MODELS`, codes separated by commas, takes the list's place on a server
+where it is set, to try a model out (`BOTS_MODELS=openai:gpt-x,groq:llama-y`). The keys are the server's secrets, one per provider and for this use alone (never `ANTHROPIC_API_KEY`, which
 titles the feedback):
 
 | Provider | Key | Asked by |
@@ -566,8 +567,8 @@ titles the feedback):
 | `stub` | none | nobody: `stub:first` takes the first move listed (the built-in bot's first choice, missing nothing), `stub:random` any of them |
 
 A provider is a line of `PROVIDERS` in `server/models.ts`. With `BOTS_MODELS` not set, a server with the aids for
-trying things out on (locally, previews, staging) offers the two stand-ins, so the whole path can be played with no
-key; production offers none until `BOTS_MODELS` says. A table played offline, in the browser, has no models: a bot
+trying things out on (locally, previews, staging) offers the two stand-ins as well, so the whole path can be played
+with no key; production offers none until it has a provider's key. A table played offline, in the browser, has no models: a bot
 played by one plays on there as the built-in bot of its pace, as it does at a server that no longer offers its model.
 
 **Comparing them.** Each round a model plays is kept with what it did: the round's log (`round_log`, its header's
@@ -864,7 +865,7 @@ server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
   bot.ts        the bot's whole brain: chooseIntent, a pure function from its redacted view to one intent
   llm.ts        a bot played by a language model: what the model is shown, what it may answer, how that is read and counted. No IO.
-  models.ts     the models such a bot can be played by: each provider's request, its key, and which are offered (BOTS_MODELS)
+  models.ts     the models such a bot can be played by: each provider's request, its key, and which are offered (MODELS)
   chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
