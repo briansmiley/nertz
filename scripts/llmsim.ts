@@ -45,8 +45,8 @@ if (missing.length) {
   process.exit(1);
 }
 
-/** One round, `order[i]` in seat i: each seat's score, cards played, whether it called Nertz; each model's asking is added to `tallies`. */
-async function round(order: readonly string[], seed: number, tallies: Map<string, Tally>) {
+/** One round, `order[i]` in seat i: each seat's score, cards played, whether it called Nertz; the asking of a model in seat i is added to `tallies[i]`. */
+async function round(order: readonly string[], seed: number, tallies: readonly Tally[]) {
   const rng = seeded(seed);
   const seats = order.map((_, i) => i);
   let state: GameState = openPlay(startCountdown(finishDeal(deal(seats, rng))));
@@ -79,7 +79,7 @@ async function round(order: readonly string[], seed: number, tallies: Map<string
         if (planned || choices.length === 1) b.pending = (planned ?? choices[0]!).take();
         else {
           const got = await decide(llm.ask, b.kind, encode(view, seat, choices), new AbortController().signal);
-          count(tallies.get(b.kind)!, got);
+          count(tallies[seat]!, got);
           const picked = got.picks.map((i) => choices[i]!);
           b.plan = picked.slice(1).map((c) => c.key);
           b.pending = (picked[0] ?? pass)?.take() ?? null;
@@ -118,11 +118,12 @@ async function round(order: readonly string[], seed: number, tallies: Map<string
   return seats.map((s) => ({ played: played(s), score: played(s) - 2 * state.players[s]!.nertz.length, called: calledBy(state) === s }));
 }
 
-const tallies = new Map(models.map((m) => [m, freshTally()]));
+// (One to each of `kinds`, as `totals`: the same model named twice is two bots, each with its own.)
+const tallies = kinds.map(() => freshTally());
 const totals = kinds.map(() => ({ score: 0, played: 0, calls: 0 }));
 for (let i = 0; i < N; i++) {
   const order = kinds.map((_, j) => (j + i) % kinds.length); // (which of `kinds` sits in seat j this round)
-  const hands = await round(order.map((k) => kinds[k]!), 7000 + i, tallies);
+  const hands = await round(order.map((k) => kinds[k]!), 7000 + i, order.map((k) => tallies[k]!));
   hands.forEach((h, seat) => {
     const t = totals[order[seat]!]!;
     t.score += h.score;
@@ -140,7 +141,7 @@ console.table(
       const t = totals[k]!;
       const line = { score: f1(t.score / N), played: f1(t.played / N), 'nertz %': f1((100 * t.calls) / N) };
       if (isLevel(kind)) return [`${k} ${kind}`, line];
-      const { model: _, ...asked } = stats(kind, tallies.get(kind)!);
+      const { model: _, ...asked } = stats(kind, tallies[k]!);
       return [`${k} ${kind}`, { ...line, ...asked }];
     }),
   ),

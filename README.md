@@ -530,7 +530,8 @@ If you and the bot are both truly stuck, see "A round nobody ends" under [Known 
 
 A bot can be played by a language model instead, so that models can be compared at a real table. Where the server has
 any to offer, the Add-bot slip lists them after the levels as **LLM: `<provider>:<model>`**, and a bot seated so is
-marked with its model's name in the lobby list. Several can sit at one table, with built-in bots and people.
+marked with its model's name in the lobby list. Only someone signed in is offered them (the server's owner pays for
+every answer): up to two at one table, with built-in bots and people, and six at all the server's tables at once.
 
 **The same contract.** It is the same seat and the same fairness: at each look the harness (`server/llm.ts`) shows
 the model `viewFor(state, itsSeat)` and nothing else, and what it picks is submitted as an ordinary intent, which the

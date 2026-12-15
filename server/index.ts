@@ -213,7 +213,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     guard('keeping a round', () => rounds.keep(round));
     unkeep(round.code);
   };
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm }) };
+  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm, llmBots: () => [...rooms.values()].reduce((n, room) => n + room.llmBots, 0) }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer.

@@ -96,12 +96,18 @@ export function encode(view: GameState, seat: number, choices: readonly Choice[]
   return { system: SYSTEM, user: lines.join('\n'), choices: choices.map((c) => c.says) };
 }
 
-/** The moves an answer picks, of `n` listed: its numbers in order, up to `PLAN`, stopping at one that is not on the list (`-1` is not `1`). Null if the first is not: nothing to go by. */
+/**
+ * The moves an answer picks, of `n` listed. Only an answer as `SYSTEM` asks for it is read: whole numbers and nothing
+ * else, with spaces or commas between ("There are 3 moves; I play 1" picks nothing, nor does "0.5" or "-1"). Its
+ * numbers in order, up to `PLAN`, stopping at one that is not on the list. Null if it is anything else, or its first
+ * number is not on the list: nothing to go by.
+ */
 export function parse(text: string, n: number): number[] | null {
+  if (!/^\s*\d+(?:[\s,]+\d+)*\s*$/.test(text)) return null;
   const picks: number[] = [];
-  for (const [digits] of text.matchAll(/-?\d+/g)) {
+  for (const [digits] of text.matchAll(/\d+/g)) {
     const i = Number(digits);
-    if (i < 0 || i >= n || picks.length >= PLAN) break;
+    if (i >= n || picks.length >= PLAN) break;
     picks.push(i);
   }
   return picks.length ? picks : null;
@@ -158,6 +164,13 @@ export interface Tally {
   tokensIn: number;
   tokensOut: number;
 }
+/** How long a bot whose model could not be asked waits before it asks again, ms: doubled with each failure in a row, so that a key revoked or a provider's limit reached is not asked about every second. */
+export const BACKOFF_MS = 2000;
+/** The longest it waits, ms: once a minute is as slow as it gets. */
+export const BACKOFF_MOST_MS = 60_000;
+/** The wait after `failures` in a row (1 or more). */
+export const backoff = (failures: number): number => Math.min(BACKOFF_MOST_MS, BACKOFF_MS * 2 ** (failures - 1));
+
 export const freshTally = (): Tally => ({ decisions: 0, illegal: 0, late: 0, errors: 0, ms: [], tokensIn: 0, tokensOut: 0 });
 
 export function count(tally: Tally, d: Decision): void {

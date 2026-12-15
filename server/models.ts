@@ -2,6 +2,7 @@
 // provider is asked. A provider is a line of `PROVIDERS`: its key's name in the environment and the request it takes.
 // Which models a server offers is `BOTS_MODELS` (codes, comma-separated), less those whose provider has no key.
 import Anthropic from '@anthropic-ai/sdk';
+import { isModelCode } from '../shared/protocol';
 import { testing } from './aids';
 import type { Ask, Asked, Llm, Prompt } from './llm';
 
@@ -76,7 +77,8 @@ const typesafe: Provider = async (model, key, prompt, signal, fetch) => {
     },
     signal,
   );
-  return { text: String(got.answers?.move?.choice ?? ''), tokensIn: got.usage?.input_tokens, tokensOut: got.usage?.output_tokens };
+  // (The option's name is `m` and the move's number: the number is the answer, as server/llm.ts `parse` reads one.)
+  return { text: String(got.answers?.move?.choice ?? '').replace(/^m/, ''), tokensIn: got.usage?.input_tokens, tokensOut: got.usage?.output_tokens };
 };
 
 /**
@@ -108,10 +110,14 @@ const STUBS = ['stub:first', 'stub:random'];
 /** A code's provider and the model's name with it (`openai:gpt-x` is `openai`, `gpt-x`). */
 const split = (code: string): [provider: string, model: string] => [code.slice(0, code.indexOf(':')), code.slice(code.indexOf(':') + 1)];
 
+/** A model that cannot be asked is said in the log no oftener than this, ms: a key revoked fails every bot's every question. */
+const SAID_EVERY_MS = 60_000;
+
 /**
  * The models this server's bots can be played by, going by its environment: those `BOTS_MODELS` lists (the stand-ins,
  * if it is not set and testing is on) whose provider is known and has its key. A model whose key is missing is not
- * offered, and cannot be asked.
+ * offered, and cannot be asked; nor is one whose code a table would not take from a window (`isModelCode`), which is
+ * said in the log. A model that fails when asked is said there too (`SAID_EVERY_MS`): what the provider answered, never the key.
  */
 export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = globalThis.fetch): Llm {
   const listed = env.BOTS_MODELS === undefined ? (testing(env) ? STUBS : []) : env.BOTS_MODELS.split(',').map((code) => code.trim());
@@ -119,12 +125,27 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = 
     const provider = PROVIDERS[split(code)[0]];
     return provider && split(code)[1] ? (provider.key === null ? null : env[provider.key] || undefined) : undefined;
   };
-  const models = [...new Set(listed)].filter((code) => keyOf(code) !== undefined);
+  const taken = (code: string): boolean => {
+    const shaped: boolean = isModelCode(code);
+    if (!shaped && code) console.warn(`llm-bot: BOTS_MODELS has ${JSON.stringify(code.slice(0, 100))}, which is no model's code (provider:model, 80 characters at most): not offered`);
+    return shaped;
+  };
+  const models = [...new Set(listed)].filter((code) => keyOf(code) !== undefined && taken(code));
+  const said = new Map<string, number>();
   const ask: Ask = (code, prompt, signal) => {
     const [provider, model] = split(code);
     const key = keyOf(code);
     if (!models.includes(code) || key === undefined) return Promise.reject(new Error(`no model ${code} here`));
-    return PROVIDERS[provider]!.ask(model, key ?? '', prompt, signal, fetch);
+    return PROVIDERS[provider]!.ask(model, key ?? '', prompt, signal, fetch).catch((err: unknown) => {
+      // (Called off, it did not fail. Only the error's message is written, which has the status the provider answered
+      // with (`post`, and the SDK's errors): never the error itself, which may hold the request and its key.)
+      if (!signal.aborted && Date.now() - (said.get(code) ?? -Infinity) >= SAID_EVERY_MS) {
+        said.set(code, Date.now());
+        const message = String((err as { message?: unknown } | null)?.message ?? err);
+        console.warn(`llm-bot: ${code} could not be asked: ${(key ? message.split(key).join('***') : message).slice(0, 300)}`);
+      }
+      throw err;
+    });
   };
   return { models: () => models, ask };
 }

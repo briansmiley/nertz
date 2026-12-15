@@ -1,13 +1,17 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyIntent, viewFor } from '../shared/engine';
+import { applyIntent, deal, viewFor } from '../shared/engine';
 import { LLM_LEVEL, parseClientMsg } from '../shared/protocol';
-import { card, table } from '../shared/testkit';
-import type { GameState } from '../shared/types';
+import { card, rig, seeded, table } from '../shared/testkit';
+import type { AnyCard, GameState } from '../shared/types';
 import { freshMemory } from './bot';
-import { count, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
+import { startServer } from './index';
+import { backoff, BACKOFF_MOST_MS, BACKOFF_MS, count, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
 import { llmFromEnv } from './models';
-import { Room } from './room';
-import { roomWith, startRound } from './testkit';
+import { LLM_BOTS_A_SERVER, LLM_BOTS_A_TABLE, Room, type RoomOptions } from './room';
+import { ACCOUNTS, Browser, Client, FakeConn, fakeGoogle, roomWith, signedAs, startRound } from './testkit';
 
 /** Seat 0 with one move to make (its nertz 5 of spades onto the 6 of hearts) and a stock to draw from. */
 const oneMove = (): GameState => table([{ nertz: ['S5'], work: [['H6'], ['S13'], ['C13'], ['D13']] }, { nertz: ['C13'] }]);
@@ -19,7 +23,10 @@ const choicesOf = (state: GameState): Choice[] => {
 const prompt = (n: number): Prompt => ({ system: 's', user: 'u', choices: Array.from({ length: n }, (_, i) => `move ${i}`) });
 const never = new AbortController().signal;
 
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('what a model is shown', () => {
   it('lists the moves its hand could make, as the built-in bot looks for them, and the pass last', () => {
@@ -59,8 +66,7 @@ describe('what it answers', () => {
   it('is read as the numbers of its moves, the first to make and a few to make after', () => {
     expect(parse('1', 3)).toEqual([1]);
     expect(parse(' 2 0\n', 3)).toEqual([2, 0]);
-    expect(parse('Move 1, then 0.', 3)).toEqual([1, 0]);
-    expect(parse('m1', 3)).toEqual([1]);
+    expect(parse('2, 0', 3)).toEqual([2, 0]);
     expect(parse('0 1 2 0 1', 3)).toHaveLength(PLAN);
     expect(parse('1 7 0', 3)).toEqual([1]); // (stops at one that is not on the list)
   });
@@ -70,6 +76,13 @@ describe('what it answers', () => {
     expect(parse('-1', 3)).toBeNull();
     expect(parse('pass', 3)).toBeNull();
     expect(parse('', 3)).toBeNull();
+  });
+
+  it('is no move at all unless it is numbers and nothing else: a number in a sentence is not a pick', () => {
+    expect(parse('There are 3 moves; I play 1', 4)).toBeNull();
+    expect(parse('0.5', 3)).toBeNull();
+    expect(parse('Move 1, then 0.', 3)).toBeNull();
+    expect(parse('m1', 3)).toBeNull();
   });
 });
 
@@ -82,6 +95,8 @@ describe('one decision', () => {
   it('is illegal when the answer is no move on the list', async () => {
     expect(await decide(async () => ({ text: 'the queen' }), 'stub:x', prompt(2), never)).toMatchObject({ how: 'illegal', picks: [] });
     expect(await decide(async () => ({ text: '2' }), 'stub:x', prompt(2), never)).toMatchObject({ how: 'illegal', picks: [] });
+    expect(await decide(async () => ({ text: 'There are 3 moves; I play 1' }), 'stub:x', prompt(4), never)).toMatchObject({ how: 'illegal', picks: [] });
+    expect(await decide(async () => ({ text: '0.5' }), 'stub:x', prompt(4), never)).toMatchObject({ how: 'illegal', picks: [] });
   });
 
   it('is late when no answer comes in time, and the model is told to stop', async () => {
@@ -126,6 +141,15 @@ describe('the models a server offers', () => {
     expect(llmFromEnv({ ...production, TESTING: '1', BOTS_MODELS: '' }).models()).toEqual([]);
   });
 
+  it('are not those a table would not take from a window (a code of another shape, or too long), which the log says', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const long = `stub:${'x'.repeat(80)}`;
+    const llm = llmFromEnv({ ...production, BOTS_MODELS: `stub:first,stub:a+b,${long}` });
+    expect(llm.models()).toEqual(['stub:first']);
+    for (const code of llm.models()) expect(parseClientMsg(JSON.stringify({ t: 'addBot', level: 'faster', model: code }))).not.toBeNull();
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('stub:a+b'), expect.stringContaining('stub:xxx')]);
+  });
+
   it('never go by the key the feedback is titled with', () => {
     expect(llmFromEnv({ ...production, BOTS_MODELS: 'anthropic:claude-y', ANTHROPIC_API_KEY: 'k' }).models()).toEqual([]);
   });
@@ -155,6 +179,32 @@ describe('the models a server offers', () => {
     await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow('401');
   });
 
+  it('says in the log why a model could not be asked, once a minute at most to a model, and never the key', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetch = (async () => new Response('no', { status: 429 })) as typeof globalThis.fetch;
+    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'openai:gpt-x,groq:llama-z', BOTS_OPENAI_KEY: 'sk-secret', BOTS_GROQ_KEY: 'gk-secret' }, fetch);
+    for (let i = 0; i < 5; i++) await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/openai:gpt-x .*429/);
+    await expect(llm.ask('groq:llama-z', prompt(2), never)).rejects.toThrow(); // (another model has its own say)
+    expect(warn).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(60_000);
+    await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow();
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+  });
+
+  it('says nothing of a question that was called off', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const llm = llmFromEnv({ ...production, BOTS_MODELS: 'stub:slow' });
+    const off = new AbortController();
+    const asked = llm.ask('stub:slow', prompt(2), off.signal);
+    off.abort();
+    await expect(asked).rejects.toThrow();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('asks Jev one choice question, its options the moves, and reads the option it names as the move', async () => {
     let body: any;
     const fetch = (async (url: string, init: RequestInit) => {
@@ -165,7 +215,7 @@ describe('the models a server offers', () => {
     const llm = llmFromEnv({ ...production, BOTS_MODELS: 'typesafe:jev-latest', BOTS_TYPESAFE_KEY: 'k3' }, fetch);
     const state = oneMove();
     const asked = await llm.ask('typesafe:jev-latest', encode(viewFor(state, 0), 0, choicesOf(state)), never);
-    expect(asked).toEqual({ text: 'm1', tokensIn: 120, tokensOut: 12 });
+    expect(asked).toEqual({ text: '1', tokensIn: 120, tokensOut: 12 });
     expect(parse(asked.text, 2)).toEqual([1]);
     expect(body.model).toBe('jev-latest');
     expect(body.state).toContain('nertz 5S');
@@ -177,6 +227,17 @@ describe('the models a server offers', () => {
 describe('at a table', () => {
   /** A server's models: `stub:first` and `stub:mute`, asked through `ask`. */
   const offering = (ask: Ask): Llm => ({ models: () => ['stub:first', 'stub:mute'], ask });
+  /** A table opened by someone signed in (only they may seat a bot played by a model), who sits at it. */
+  const tableOf = (options: RoomOptions): { room: Room; me: FakeConn } => {
+    const room = new Room('TEST', { rng: seeded(1), schedule: () => {}, ...options });
+    const me = new FakeConn();
+    expect(room.join(me, 'P0', 'tok-0000', true, signedAs('ann'))).toBeNull();
+    return { room, me };
+  };
+  const first: Ask = async () => ({ text: '0' });
+  const models = (conn: FakeConn) => conn.room.players.filter((p) => p.bot).map((p) => [p.bot, p.model]);
+  /** What the bot in seat 1 has run up this round, as the table is kept. */
+  const tally = (room: Room) => room.kept().players[1]!.tally!;
 
   it('takes a model\'s code with addBot, and nothing that is not one', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'addBot', level: 'faster', model: 'openai:gpt-x' }))).toEqual({ t: 'addBot', level: 'faster', model: 'openai:gpt-x' });
@@ -185,51 +246,128 @@ describe('at a table', () => {
   });
 
   it('seats a bot played by a model the server offers, and none by one it does not', () => {
-    const { room, conns } = roomWith(1, { llm: offering(async () => ({ text: '0' })) });
-    const me = conns[0]!;
+    const { room, me } = tableOf({ llm: offering(first) });
     room.handle(me, { t: 'addBot', level: 'slow', model: 'openai:gpt-x' }); // (not offered here)
     room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
     room.handle(me, { t: 'addBot', level: 'slow' });
     room.flush();
     expect(me.room.models).toEqual(['stub:first', 'stub:mute']);
-    expect(me.room.players.filter((p) => p.bot).map((p) => [p.bot, p.model])).toEqual([[LLM_LEVEL, 'stub:first'], ['slow', undefined]]);
+    expect(models(me)).toEqual([[LLM_LEVEL, 'stub:first'], ['slow', undefined]]);
     // A table kept for the next server keeps which model plays it.
     expect(room.kept().players.map((p) => p.model)).toEqual([undefined, 'stub:first', undefined]);
     // Brought back where its model is not to be had (a table taken offline), it plays on as the built-in bot of its pace.
     const back = (llm?: Llm) => Room.restored(room.kept(), { schedule: () => {}, ...(llm && { llm }) })!.kept().players.map((p) => [p.bot, p.model]);
-    expect(back(offering(async () => ({ text: '0' })))[1]).toEqual([LLM_LEVEL, 'stub:first']);
+    expect(back(offering(first))[1]).toEqual([LLM_LEVEL, 'stub:first']);
     expect(back()[1]).toEqual([LLM_LEVEL, undefined]);
   });
 
   it('offers no model, and seats no such bot, where the server has none', () => {
-    const { room, conns } = roomWith(1);
-    room.handle(conns[0]!, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    const { room, me } = tableOf({});
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
     room.flush();
-    expect(conns[0]!.room.models).toBeUndefined();
-    expect(conns[0]!.room.players).toHaveLength(1);
+    expect(me.room.models).toBeUndefined();
+    expect(me.room.players).toHaveLength(1);
   });
 
-  it('plays by what its model answers: shown only its own seat\'s view, its moves made as anyone\'s are', async () => {
+  it('offers a guest no model, and seats none for one: only someone signed in', () => {
+    const { room, conns } = roomWith(1, { llm: offering(first) });
+    const guest = conns[0]!;
+    room.handle(guest, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    room.handle(guest, { t: 'addBot', level: 'slow' });
+    room.flush();
+    expect(guest.room.models).toBeUndefined();
+    expect(models(guest)).toEqual([['slow', undefined]]);
+    expect(guest.of('error')).toEqual([{ t: 'error', message: 'Sign in to add an LLM bot.' }]);
+  });
+
+  it(`seats at most ${LLM_BOTS_A_TABLE} bots played by models at a table, and then offers no more`, () => {
+    const { room, me } = tableOf({ llm: offering(first) });
+    for (let i = 0; i < LLM_BOTS_A_TABLE; i++) room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    room.flush();
+    expect(models(me)).toHaveLength(LLM_BOTS_A_TABLE);
+    expect(me.room.models).toBeUndefined();
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
+    room.handle(me, { t: 'addBot', level: 'slow' }); // (a built-in bot still sits down)
+    room.flush();
+    expect(models(me).map(([, model]) => model)).toEqual([...Array.from({ length: LLM_BOTS_A_TABLE }, () => 'stub:first'), undefined]);
+    expect(me.of('error')).toEqual([{ t: 'error', message: `A table has at most ${LLM_BOTS_A_TABLE} LLM bots.` }]);
+    // One taken off, there is room for another.
+    room.handle(me, { t: 'removeBot', seat: 1 });
+    room.flush();
+    expect(me.room.models).toEqual(['stub:first', 'stub:mute']);
+  });
+
+  it(`seats none once ${LLM_BOTS_A_SERVER} are playing at the server's tables`, () => {
+    let elsewhere = LLM_BOTS_A_SERVER - 1;
+    const { room, me } = tableOf({ llm: offering(first), llmBots: () => elsewhere + room.llmBots });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' }); // (the last there is room for)
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    room.flush();
+    expect(models(me)).toEqual([[LLM_LEVEL, 'stub:first']]);
+    expect(me.room.models).toBeUndefined();
+    expect(me.of('error')).toEqual([{ t: 'error', message: 'All the LLM bots are playing at other tables just now.' }]);
+    elsewhere = 0;
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    room.flush();
+    expect(models(me)).toHaveLength(2);
+  });
+
+  it('counts them over every table of a real server', async () => {
+    const real = globalThis.fetch;
+    fakeGoogle();
+    const dir = mkdtempSync(join(tmpdir(), 'nertz-llm-'));
+    const server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), accounts: ACCOUNTS, llm: offering(first) });
+    const tables: Client[] = [];
+    try {
+      const browser = new Browser(server.port);
+      await browser.signIn();
+      const full = LLM_BOTS_A_SERVER / LLM_BOTS_A_TABLE;
+      for (let t = 0; t <= full; t++) {
+        const ada = await Client.open(server.port, null, 'Ada', undefined, true, browser.cookie);
+        tables.push(ada);
+        for (let i = 0; i < LLM_BOTS_A_TABLE; i++) ada.send({ t: 'addBot', level: 'slow', model: 'stub:first' });
+        await ada.synced();
+      }
+      const seated = tables.map((ada) => ada.last.room.players.filter((p) => p.model).length);
+      expect(seated).toEqual([...Array.from({ length: full }, () => LLM_BOTS_A_TABLE), 0]);
+      expect(tables.at(-1)!.errors).toContain('All the LLM bots are playing at other tables just now.');
+    } finally {
+      for (const ada of tables) await ada.close();
+      vi.stubGlobal('fetch', real);
+      vi.unstubAllGlobals();
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('plays by what its model answers: shown only its own seat\'s view, the move it picked made as anyone\'s is', async () => {
     vi.useFakeTimers();
     const asked: Prompt[] = [];
-    const { room, conns } = roomWith(1, { llm: offering(async (_model, prompt) => (asked.push(prompt), { text: '0' })) });
-    room.handle(conns[0]!, { t: 'addBot', level: 'slow', model: 'stub:first' });
-    startRound(room, conns[0]!);
+    // Its first answer is the last move listed before the pass; after that it only passes.
+    const { room, me } = tableOf({ llm: offering(async (_model, prompt) => ({ text: String(prompt.choices.length - (asked.push(prompt) === 1 ? 2 : 1)) })) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    startRound(room, me);
     const dealt = room.game!.players[1]!;
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.length).toBeGreaterThan(1);
     expect(asked[0]!.user).toMatch(/^nertz \S+ \(\+12 under\)\nwaste /);
     expect(asked[0]!.choices.length).toBeGreaterThan(1);
-    // It has played: its cards are not where they were dealt.
-    expect(room.game!.players[1]).not.toEqual(dealt);
+    // The move it picked is the one that was made: that card of its own lies where the move said, and was not there as dealt.
+    const [, rank, suit, work] = /^\w+ (\w+)([SHDC])(?: \(run of \d+\))? > (?:work (\d)|middle)$/.exec(asked[0]!.choices.at(-2)!)!;
+    const picked = (c: AnyCard): boolean => 'suit' in c && c.owner === 1 && c.suit === suit && c.rank === ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'].indexOf(rank!) + 1;
+    const there = (g: GameState): boolean => (work ? g.players[1]!.work[Number(work) - 1]!.cards.some(picked) : g.slots.some((pile) => pile?.cards.some(picked)));
+    expect(there({ ...room.game!, players: [room.game!.players[0]!, dealt], slots: [] })).toBe(false);
+    expect(there(room.game!)).toBe(true);
+    // And nothing else of its hand was played: it passed from then on.
+    expect(room.game!.slots.flatMap((pile) => pile?.cards ?? []).filter((c) => c.owner === 1).length).toBe(work ? 0 : 1);
   });
 
   it('passes when its model answers with no move, and goes on at its own pace: it draws', async () => {
     vi.useFakeTimers();
     let asks = 0;
-    const { room, conns } = roomWith(1, { llm: offering(async () => (asks++, { text: 'no idea' })) });
-    room.handle(conns[0]!, { t: 'addBot', level: 'slow', model: 'stub:mute' });
-    startRound(room, conns[0]!);
+    const { room, me } = tableOf({ llm: offering(async () => (asks++, { text: 'no idea' })) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
+    startRound(room, me);
     const dealt = room.game!.players[1]!;
     await vi.advanceTimersByTimeAsync(30_000);
     const bot = room.game!.players[1]!;
@@ -238,20 +376,113 @@ describe('at a table', () => {
     expect(bot.nertz).toEqual(dealt.nertz);
     expect(bot.work).toEqual(dealt.work);
     expect(bot.stock.length + bot.waste.length).toBe(dealt.stock.length + dealt.waste.length);
+    expect(tally(room)).toMatchObject({ decisions: asks, illegal: asks });
   });
 
-  it('drops an answer that comes once the round is paused: nothing is done with it', async () => {
+  it('drops an answer that comes once the round is paused: it is not counted, and not played when the round goes on', async () => {
     vi.useFakeTimers();
     const waiting: ((answer: { text: string }) => void)[] = [];
-    const { room, conns } = roomWith(1, { llm: offering(() => new Promise((resolve) => waiting.push(resolve))) });
-    room.handle(conns[0]!, { t: 'addBot', level: 'slow', model: 'stub:first' });
-    startRound(room, conns[0]!);
+    const { room, me } = tableOf({ llm: offering(() => new Promise((resolve) => waiting.push(resolve))) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    startRound(room, me);
     await vi.advanceTimersByTimeAsync(3000);
-    if (!waiting.length) return; // (it had nothing to ask yet at this deal)
-    room.handle(conns[0]!, { t: 'pause', on: true });
-    const paused = room.game;
-    waiting[0]!({ text: '0' });
+    expect(waiting).toHaveLength(1);
+    room.handle(me, { t: 'pause', on: true });
+    const paused = room.game!;
+    waiting[0]!({ text: '0' }); // (a move, and one its hand could still make)
     await vi.advanceTimersByTimeAsync(30_000);
     expect(room.game).toEqual(paused);
+    expect(tally(room).decisions).toBe(0);
+    // The round goes on: it asks again, with nothing done on the word of the answer that came too late.
+    room.handle(me, { t: 'pause', on: false });
+    for (let ms = 0; waiting.length < 2 && ms < 5000; ms += 50) await vi.advanceTimersByTimeAsync(50);
+    expect(waiting).toHaveLength(2);
+    expect(room.game!.players[1]).toEqual(paused.players[1]);
+    expect(tally(room).decisions).toBe(0);
+  });
+
+  it('asks nothing while no window is at its table, and asks again when one is back', async () => {
+    vi.useFakeTimers();
+    let asks = 0;
+    // Whoever opened the table watches two bots play (so the round is nobody's to wait for), and then closes the tab.
+    const { room, me } = tableOf({ llm: offering(async () => (asks++, { text: 'no idea' })) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
+    room.handle(me, { t: 'addBot', level: 'slow' });
+    room.handle(me, { t: 'sit', on: false });
+    startRound(room, me);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asks).toBeGreaterThan(0);
+    room.disconnect(me);
+    expect(room.connected).toBe(0);
+    await vi.advanceTimersByTimeAsync(2000); // (an answer it was waiting on is its last)
+    const before = asks;
+    const then = room.game!;
+    await vi.advanceTimersByTimeAsync(60_000);
+    // (The round is not paused, nor over: the built-in bot plays on.)
+    expect(room.game!.status.at).toBe('play');
+    expect(room.game!.players.at(-1)).not.toEqual(then.players.at(-1));
+    expect(asks).toBe(before);
+    expect(room.join(new FakeConn(), 'P0', 'tok-0000', false, signedAs('ann'))).toBeNull();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asks).toBeGreaterThan(before);
+  });
+
+  it('waits longer, and longer again, to ask a model that cannot be asked, and as usual once it answers', async () => {
+    expect([1, 2, 3, 4].map(backoff)).toEqual([BACKOFF_MS, 2 * BACKOFF_MS, 4 * BACKOFF_MS, 8 * BACKOFF_MS]);
+    expect(backoff(30)).toBe(BACKOFF_MOST_MS);
+    vi.useFakeTimers();
+    const at: number[] = [];
+    // It fails three times, answers once (a pass), and fails from then on.
+    const { room, me } = tableOf({ llm: offering(async () => (at.push(Date.now()) === 4 ? { text: 'no idea' } : Promise.reject(new Error('api.example answered 429')))) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
+    startRound(room, me);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    expect(gaps[0]).toBeGreaterThanOrEqual(BACKOFF_MS);
+    expect(gaps[1]).toBeGreaterThanOrEqual(2 * BACKOFF_MS);
+    expect(gaps[2]).toBeGreaterThanOrEqual(4 * BACKOFF_MS);
+    expect(gaps[3]).toBeLessThan(BACKOFF_MS); // (it answered: the next question at its own pace)
+    // The failures in a row are counted from nothing again.
+    expect(gaps[4]).toBeGreaterThanOrEqual(BACKOFF_MS);
+    expect(gaps[4]).toBeLessThan(2 * BACKOFF_MS);
+    expect(gaps[5]).toBeGreaterThanOrEqual(2 * BACKOFF_MS);
+    expect(tally(room)).toMatchObject({ decisions: at.length, errors: at.length - 1, illegal: 1 });
+  });
+
+  it('thinks again for a moment, as a built-in bot does, before it asks about a move that is gone', async () => {
+    vi.useFakeTimers();
+    const asked: Prompt[] = [];
+    // Everyone has an Ace and a 2 of hearts to play. The bot is told to put its 2 on my Ace.
+    const ask: Ask = async (_model, prompt) => (asked.push(prompt), { text: String(prompt.choices.indexOf('work 2H > middle')) });
+    const { room, me } = tableOf({ llm: offering(ask), deal: (seats, rng) => rig(deal(seats, rng), { work: ['H1', 'H2', 'S13', 'C13'] }) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    startRound(room, me);
+    const mine = (i: number) => room.game!.players[0]!.work[i]!.cards[0]!.id;
+    room.handle(me, { t: 'intent', seq: 0, intent: { k: 'move', cardId: mine(0), count: 1, to: { k: 'felt', x: 0, y: 0 } } });
+    const pile = () => room.game!.slots.findIndex((p) => p !== null);
+    expect(room.game!.slots[pile()]?.cards).toHaveLength(1);
+    for (let ms = 0; !asked.length && ms < 5000; ms += 10) await vi.advanceTimersByTimeAsync(10);
+    expect(asked[0]!.choices).toContain('work 2H > middle');
+    await vi.advanceTimersByTimeAsync(0); // (its answer is in: the move is what it will do at its next look)
+    // I get there first. At its next look the bot's move is gone.
+    room.handle(me, { t: 'intent', seq: 1, intent: { k: 'move', cardId: mine(1), count: 1, to: { k: 'slot', i: pile() } } });
+    expect(room.game!.slots[pile()]?.cards).toHaveLength(2);
+    await vi.advanceTimersToNextTimerAsync();
+    expect(asked).toHaveLength(1); // (it has looked, and not asked on the spot)
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.choices).not.toContain('work 2H > middle');
+  });
+
+  it('keeps what its bot has run up in a round when the table is kept for the next server', async () => {
+    vi.useFakeTimers();
+    const { room, me } = tableOf({ llm: offering(async () => ({ text: 'no idea', tokensIn: 30, tokensOut: 2 })) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:mute' });
+    startRound(room, me);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const sofar = tally(room);
+    expect(sofar.decisions).toBeGreaterThan(0);
+    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())), { schedule: () => {}, llm: offering(first) })!;
+    expect(tally(back)).toEqual(sofar);
   });
 });

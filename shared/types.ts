@@ -354,7 +354,7 @@ export interface RoomView {
   rounds: RoundResult[];
   /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */
   testing: boolean;
-  /** The language models a bot can be played by here (`addBot` with `model`), by their codes; absent where there are none. */
+  /** The language models you can seat a bot played by here (`addBot` with `model`), by their codes; absent where there are none, or you may not just now (not signed in, or as many such bots are playing as may: server/room.ts `noModel`). */
   models?: string[];
 }
 
