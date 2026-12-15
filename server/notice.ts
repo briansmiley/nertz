@@ -62,9 +62,15 @@ export interface Spread {
  * each kind of move: how many there were to make (`seen`); how long the ones made took, apart by whether it went
  * straight to them (`made`) or made other moves first (`after`); and how long the rest lay, gone unmade (`gone`),
  * drawn past (`drew`) or played somewhere else (`elsewhere`).
+ *
+ * `back`: coming back to a move overlooked, counted in actions of its own, which is all a log has of where a hand
+ * looked. A move is taken to be overlooked once two actions have gone by with it lying there (the first may have been
+ * under way before the move was there to see: a bot has chosen its next action a pause before it makes it). Every
+ * action after that is a chance to come back to it (`chances`), the last of them taken if the move was made (`came`:
+ * how many were); for a move never made, none taken, and it had only the chances it had before it went.
  */
 export interface Summary {
-  moves: Record<MoveKind, { seen: number; made: Spread; after: Spread; gone: Spread; drew: Spread; elsewhere: Spread }>;
+  moves: Record<MoveKind, { seen: number; made: Spread; after: Spread; gone: Spread; drew: Spread; elsewhere: Spread; back: { came: number; chances: number } }>;
   /**
    * How many of its cards were waiting on a move at any moment, on average (`Notice.waiting`), and how long each card
    * waited, on average (ms: `perCard`). The first grows with how quickly moves turn up (a quicker hand draws more), so
@@ -109,6 +115,10 @@ export function summary(n: Notice): Summary {
         gone: spread(ms(gone)),
         drew: spread(ms(drew)),
         elsewhere: spread(ms(elsewhere)),
+        back: {
+          came: made.filter(([, busy]) => busy >= 2).length,
+          chances: made.reduce((n, [, busy]) => n + Math.max(0, busy - 1), 0) + [...gone, ...drew, ...elsewhere].reduce((n, [, busy]) => n + Math.max(0, busy - 2), 0),
+        },
       },
     ];
   });

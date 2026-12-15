@@ -115,7 +115,7 @@ describe('a profile', () => {
       [500, 0, hold(id(0, 'H2'))],
       [1500, 1, move(id(1, 'H2'), slot(0))],
       [1600, 0, move(id(0, 'H2'), slot(0)), 'someone got there first'],
-      [1600, 0, { k: 'judged', card: id(0, 'H2'), took: [id(1, 'H1')], at: 0, snipe: { by: 1, card: id(1, 'H2') } }],
+      [1600, 0, { k: 'judged', held: id(0, 'H2'), took: [id(1, 'H1')], at: 0, snipe: { by: 1, sniperCard: id(1, 'H2') } }],
       [2000, 0, hold(id(0, 'H2'))],
       [2400, 0, { k: 'release' }],
     ];
@@ -228,16 +228,17 @@ describe('a profile', () => {
     expect(hands.profile().hands).toBe(0);
   });
 
-  /** Three rounds of four fast bots, every hand. */
-  const fast = (() => {
+  /** Three rounds of four bots of a level, every hand. */
+  const read = (level: 'slow' | 'fast') => {
     let p: Profile | undefined;
     return (): Profile => {
       if (p) return p;
       const hands = profiling();
-      for (const seed of [1, 2, 3]) hands.saw(simulated(['fast', 'fast', 'fast', 'fast'], seed).log, [0, 1, 2, 3]);
+      for (const seed of [1, 2, 3]) hands.saw(simulated([level, level, level, level], seed).log, [0, 1, 2, 3]);
       return (p = hands.profile());
     };
-  })();
+  };
+  const [slow, fast] = [read('slow'), read('fast')];
 
   it('of bots simulated: how their moves are noticed is the one measure of it, and their pace is counted as it counts it', () => {
     const { log } = simulated(['fast', 'fast'], 7);
@@ -260,8 +261,9 @@ describe('a profile', () => {
       // (Read off, noticing comes out low: a move made after a likelier one was not overlooked, and reads as if it were.)
       expect(bot.observance).toBeLessThanOrEqual(BOTS.fast.observance);
       expect(bot.observance).toBeGreaterThan(BOTS.fast.observance - 0.2);
-      // A chance on each look is not in a profile: a medium bot's, which is within 0.1 of every level's.
-      expect(bot.release).toBe(BOTS.medium.release);
+      // Coming to see a move overlooked reads high off a hand that overlooks little: up to 0.2 over, and no more than a bot may.
+      expect(bot.release).toBeGreaterThanOrEqual(BOTS.fast.release);
+      expect(bot.release).toBeLessThanOrEqual(0.5);
       for (const kind of MOVE_KINDS) {
         expect(bot.focus[kind]).toBeGreaterThanOrEqual(0.25);
         expect(bot.focus[kind]).toBeLessThanOrEqual(4);
@@ -290,6 +292,17 @@ describe('a profile', () => {
     30_000,
   );
 
+  it(
+    "a bot read off a level's bots comes to see a move it overlooked about as that level does: a slow level's within 0.1, and less readily than a fast one's",
+    () => {
+      const [off, quick] = [botLike(slow()), botLike(fast())];
+      expect(Math.abs(off.release - BOTS.slow.release)).toBeLessThan(0.1);
+      expect(off.release).toBeLessThan(quick.release);
+      expect(Math.abs(off.delayMs / BOTS.slow.delayMs - 1)).toBeLessThan(0.1);
+    },
+    60_000,
+  );
+
   it('a bot read off too little is a medium bot in whatever there was too little of', () => {
     // Two draws say nothing.
     const little = profile(table([IDLE, IDLE]), drawing(0, 2, 2000));
@@ -311,12 +324,23 @@ describe('a profile', () => {
     expect(botLike({ ...p, full: { ...p.full, high: spreadOf(ENOUGH, 0.5) } }).busyFull).toBe(1);
 
     // One nertz card they could have put on a work pile and drew past: that kind is noticed as a level notices it.
-    const blank = { made: NONE, after: NONE, gone: NONE, drew: NONE, elsewhere: NONE };
+    const blank = { made: NONE, after: NONE, gone: NONE, drew: NONE, elsewhere: NONE, back: { came: 0, chances: 0 } };
     const missed = botLike({ ...p, notice: { ...p.notice, moves: { ...p.notice.moves, 'nertz-work': { ...blank, seen: 1, drew: one(900) } } } });
     expect(missed.focus['nertz-work']).toBe(botOf('medium').focus['nertz-work']);
     // And with every such card missed, of enough: seldom, but no less than a bot may.
     const never = botLike({ ...p, notice: { ...p.notice, moves: { ...p.notice.moves, 'nertz-work': { ...blank, seen: ENOUGH, drew: spreadOf(ENOUGH, 900) } } } });
     expect(never.focus['nertz-work']).toBe(4);
+
+    // Coming back to a move overlooked: one chance, taken, says nothing; of enough, it is the share taken over the share
+    // of moves they notice, and never more than a bot may.
+    const moves = (came: number, chances: number) => Object.fromEntries(MOVE_KINDS.map((kind, i) => [kind, { ...p.notice.moves[kind], back: i ? { came: 0, chances: 0 } : { came, chances } }])) as Profile['notice']['moves'];
+    const back = (came: number, chances: number) => botLike({ ...p, notice: { ...p.notice, moves: moves(came, chances) } });
+    expect(back(1, 1).release).toBe(BOTS.medium.release);
+    const noticed = (kind: (typeof MOVE_KINDS)[number]) => p.notice.moves[kind].made.n + p.notice.moves[kind].after.n + p.notice.moves[kind].drew.n;
+    const seen = MOVE_KINDS.reduce((n, kind) => n + p.notice.moves[kind].made.n, 0) / MOVE_KINDS.reduce((n, kind) => n + noticed(kind), 0);
+    expect(back(ENOUGH / 5, ENOUGH).release).toBeCloseTo(0.2 / seen);
+    expect(back(ENOUGH, ENOUGH).release).toBe(0.5);
+    expect(back(0, ENOUGH).release).toBe(0.05);
 
     // No pause at all between their actions is still a pause for a bot.
     const quiet = { ...p.seats[4]!, full: { ...p.seats[4]!.full, low: { ...p.seats[4]!.full.low, pause: spreadOf(ENOUGH, 0) } } };

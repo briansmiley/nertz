@@ -71,9 +71,10 @@ export const ENOUGH = 20;
 /**
  * What a bot read off a profile is kept within, however the profile reads: a pause no shorter than a person can
  * react in nor longer than a few of a slow bot's, a full middle that slows it from not at all to four times as much
- * as it does a level (`BUSY_FULL`), and a focus from half the keenest of a level's to more than twice the dullest.
+ * as it does a level (`BUSY_FULL`), a focus from half the keenest of a level's to more than twice the dullest, and a
+ * chance of coming to see a move overlooked from a quarter of the slow level's to half again the fastest's.
  */
-const SANE = { delayMs: [250, 15_000], busyFull: [1, 3], focus: [0.25, 4] } as const;
+const SANE = { delayMs: [250, 15_000], busyFull: [1, 3], focus: [0.25, 4], release: [0.05, 0.5] } as const;
 const within = (x: number, [least, most]: readonly [number, number]): number => Math.min(most, Math.max(least, x));
 
 /**
@@ -88,9 +89,16 @@ const within = (x: number, [least, most]: readonly [number, number]): number => 
  *   the emptiest, their pause however full the middle was, taken as at a middle half full.
  * - It notices a move, kind by kind, as often as they went straight to one of the moves they got a look at (made, at
  *   once or after others, or drawn past).
- * - It comes to see a move it overlooked as a medium bot does (`release`). That is a chance on each look, and a
- *   profile has no looks in it: the share of overlooked moves made in the end, which it does have, is a share of a
- *   lifetime of looks, well above any level's chance per look, and says nothing of how many looks it took.
+ * - It comes to see a move it overlooked (`release`) as soon as they came back to one, counted in looks. A profile has
+ *   no looks in it, so a look is taken to be an action of theirs (a bot acts on every look), and a move to be
+ *   overlooked once two of their actions have gone by with it lying there (`Summary.back`, which says why two). Of all
+ *   the chances they then had, the share at which they made the move is their chance per look of coming back to it
+ *   AND then noticing it; a move never made (drawn past, gone) counts for the chances it had and no more, not as one
+ *   they would never have made. That share over their chance of noticing a move is `release`. (In times instead: with
+ *   a look every d ms and overlooked moves made after a middle T ms, it is about 1 - 0.5^(d/T), over the same.)
+ *   An approximation, of every kind of move together: a move made late because likelier ones were made first was not
+ *   overlooked, and reads as one come back to at once, so a hand that seldom overlooks anything reads high (read off
+ *   the levels' own bots, a few rounds of four: slow and medium within 0.1, fast and faster up to 0.2 over).
  * Whatever `p` has too little of to say (`ENOUGH`) is a medium bot's, and every number is kept within `SANE`.
  */
 export function botLike(p: Profile): BotPlay {
@@ -118,10 +126,11 @@ export function botLike(p: Profile): BotPlay {
     const made = seen === null ? null : share(moves[k].made.n, looked(k));
     return made === null ? FOCUS[k] : within(Math.log(made) / Math.log(seen!), SANE.focus);
   };
+  const [came, chances] = [sum((k) => moves[k].back.came), sum((k) => moves[k].back.chances)];
   return {
     delayMs: within(paused((table) => table.full.low, 1 / 6) ?? paused((table) => table, 1 / 2) ?? BOTS.medium.delayMs, SANE.delayMs),
     observance: seen === null ? BOTS.medium.observance : seen ** (1 / (1 + CROWD.miss * extra)),
-    release: BOTS.medium.release,
+    release: seen === null || chances < ENOUGH ? BOTS.medium.release : within(came / chances / seen, SANE.release),
     focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, focus(k)])) as Record<MoveKind, number>,
     crowd: CROWD,
     busyFull,

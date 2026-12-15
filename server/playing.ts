@@ -4,7 +4,7 @@
 // what is `Taken` of every hand so far, and `Profile` is all of it in a few numbers. Kept nowhere: worked out from the
 // logs when asked for (scripts/notice.ts prints one beside each bot level's). A bot can be given one to play from
 // (server/bot.ts `botLike`), and reads nothing of this file but the `Profile` type.
-import { isHidden, isLive, landed, landsAt } from '../shared/engine';
+import { isHidden, isLive, landed, landsAt, pileOf } from '../shared/engine';
 import type { Card, GameState, PlayerState } from '../shared/types';
 import { candidates, ENOUGH, fullness, type Candidate } from './bot';
 import { downAt, noticedOf, pooled, spread, summary, type Notice, type Spread, type Summary } from './notice';
@@ -223,15 +223,16 @@ function paced(h: Hand, buckets: (state: GameState) => Tempo[]): void {
 
 /** Hand speed (`Profile.carry`), and the cards taken up and put back (`Profile.held`). */
 function carried(h: Hand, into: Pick<Taken, 'carry' | 'held'>): void {
-  let held: { card: string; at: number; from: Source } | null = null;
-  h.events.forEach(([, seat, what, refused], i) => {
+  let held: { card: string; at: number } | null = null;
+  h.events.forEach(([, seat, what, refused, from], i) => {
     if (seat !== h.seat) return;
     if (what.k === 'hold' && typeof refused !== 'string') {
-      const p = handOf(h.states[i]!, h.seat)!;
-      held = { card: what.cardId, at: h.at[i + 1]!, from: p.nertz.at(-1)?.id === what.cardId ? 'nertz' : p.waste.some((c) => c.id === what.cardId) ? 'waste' : 'work' };
+      held = { card: what.cardId, at: h.at[i + 1]! };
       into.held.taken++;
     } else if (what.k === 'move') {
-      if (held?.card === what.cardId && typeof refused !== 'string') into.carry[held.from][what.to.k === 'work' ? 'work' : 'middle'].push(h.at[i + 1]! - held.at);
+      // (Where its card was is in the entry; a log from before it said so has it worked out, the same way.)
+      const source = (from ?? pileOf(h.states[i]!, h.seat, what.cardId))?.k;
+      if (held?.card === what.cardId && typeof refused !== 'string' && source) into.carry[source][what.to.k === 'work' ? 'work' : 'middle'].push(h.at[i + 1]! - held.at);
       held = null;
     } else if (what.k === 'release') {
       if (held && typeof refused !== 'string') into.held.back++;

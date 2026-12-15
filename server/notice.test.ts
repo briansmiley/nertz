@@ -85,6 +85,12 @@ describe('noticing', () => {
     t.does(0, move(0, 'C8', work(1)), 3500);
     expect(t.of(0).moves['nertz-work'].made).toEqual([[1000, 0]]);
     expect(t.of(0).moves['waste-work'].made).toEqual([[3500, 1]]);
+    // One action gone by is not yet a move overlooked: no chance to come back to it has been counted.
+    expect(summary(t.of(0)).moves['waste-work'].back).toEqual({ came: 0, chances: 0 });
+    // Made after three actions, it was overlooked from the second, and come back to at the second chance after; one that
+    // went unmade after three had one chance, not taken.
+    const late: Notice = { ...t.of(0), moves: { ...t.of(0).moves, run: { made: [[9000, 3]], drew: [], elsewhere: [], gone: [[7000, 3], [500, 0]] } } };
+    expect(summary(late).moves.run.back).toEqual({ came: 1, chances: 3 });
   });
 
   it('is the same move while the card has somewhere of that kind to go, whatever changes about where', () => {
@@ -148,6 +154,8 @@ describe('summary', () => {
       gone: { n: 2, p50: 2000, p90: 5000 },
       drew: { n: 1, p50: 300, p90: 300 },
       elsewhere: { n: 1, p50: 400, p90: 400 },
+      // The move made after two actions was overlooked from the second, and come back to at the one chance after.
+      back: { came: 1, chances: 1 },
     });
     expect(s.gap).toEqual({ n: 10, p50: 500, p90: 900 });
     expect(s.idle).toEqual({ n: 0, p50: null, p90: null });
