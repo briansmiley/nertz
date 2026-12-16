@@ -60,11 +60,11 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
     const b = bots[seat]!;
     const draw = state.players[seat]!.draw;
     if (draw && landsAt(draw) > now) return void (b.next = landsAt(draw));
-    const { observance, release, delayMs } = at(b);
+    const { observance, release, delayMs, plans } = at(b);
     const view = viewFor(landed(state, now), seat);
     let took = 0;
     if (isLevel(b.kind)) {
-      b.pending = chooseIntent(view, seat, b.memory, rng, observance, release);
+      b.pending = chooseIntent(view, seat, b.memory, rng, observance, release, plans);
       if (b.pending) b.memory = { ...b.memory, blind: b.pending.memory.blind };
     } else {
       const before = turn(view, seat, b.memory, rng);

@@ -83,7 +83,8 @@ const isIntent = (did: Intent | Step): did is Intent => ['move', 'draw', 'stuck'
 
 /**
  * The round played back: the cards as play opened, then as they lay after each entry of the log, one for one, with its
- * time. Throws if an intent the log says was taken is not: the log is not this engine's.
+ * time. Throws if an intent the log says was taken is not: the log is not this engine's. (But for where a pile may be
+ * started, which is how the table was laid out when it was played, and is taken on the log's word: `applyIntent`.)
  */
 export function replay(log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; state: GameState }[] {
   let state = log.dealt;
@@ -95,7 +96,8 @@ export function replay(log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; st
       // (A refused drop still empties the hand, and a group whose time has come is down either way: as the room has it.)
       if (typeof why === 'string') state = refused(landed(state, t), seat, did);
       else {
-        const result = applyIntent(state, seat, did, t);
+        // (Taken then: where its pile may lie is not judged again, see `applyIntent`.)
+        const result = applyIntent(state, seat, did, t, true);
         if (!result.ok) throw new Error(`entry ${i} (${did.k}, seat ${seat}, ${t} ms) was taken when played and is refused played back: ${result.reason}`);
         state = result.state;
       }

@@ -1,7 +1,8 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
 import { Fragment, useRef, useState, type ReactNode } from 'react';
-import { BOT_LEVELS, cleanName, freeSeats, hasSeat, isModelCode, LLM_LEVEL, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
+import { signedIn, useAccount } from './account';
+import { cleanName, freeSeats, hasSeat, isModelCode, levelsFor, LLM_LEVEL, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
 import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
@@ -67,6 +68,7 @@ export function AddBot({ room }: { room: RoomView }) {
   const start = recent.find((c) => offer?.providers.includes(providerOf(c))) ?? offer?.suggested[0]?.code ?? `${offer?.providers[0] ?? ''}:`;
   const [byModel, setByModel] = useState(offer !== undefined && recent.length > 0);
   const [level, setLevel] = useState<BotLevel>('medium');
+  const levels = levelsFor(!!signedIn(useAccount())?.admin);
   const [provider, setProvider] = useState(providerOf(start));
   const [model, setModel] = useState(nameOf(start));
   const code = `${provider}:${model.trim()}`;
@@ -106,7 +108,7 @@ export function AddBot({ room }: { room: RoomView }) {
       )}
       {!byModel || !offer ? (
         <div className="bots">
-          <Dropdown value={level} options={BOT_LEVELS} choose={setLevel} label="Bot speed" />
+          <Dropdown value={level} options={levels} choose={setLevel} label="Bot speed" />
           <button type="button" className="plain" onClick={add}>
             Add
           </button>
