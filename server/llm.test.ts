@@ -6,9 +6,9 @@ import { applyIntent, deal, viewFor } from '../shared/engine';
 import { isModelCode, LLM_LEVEL, parseClientMsg } from '../shared/protocol';
 import { card, rig, seeded, table } from '../shared/testkit';
 import type { AnyCard, GameState } from '../shared/types';
-import { freshMemory } from './bot';
+import { chooseIntent, freshMemory } from './bot';
 import { startServer } from './index';
-import { backoff, BACKOFF_MOST_MS, BACKOFF_MS, count, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
+import { backoff, BACKOFF_MOST_MS, BACKOFF_MS, count, LLM_TIMEOUT_MS, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
 import { PROVIDERS, SUGGESTED, llmFromEnv } from './models';
 import { Room, type RoomOptions, type SignedAs } from './room';
 import type { RoundRecord } from './rounds';
@@ -67,6 +67,18 @@ describe('what a model is shown', () => {
     const choices = choicesOf(state);
     expect(choices.map((c) => c.key)).not.toContain('d');
     expect(choices.filter((c) => c.legal).map((c) => c.key)).toEqual(['5S w1']);
+  });
+
+  it('is asked about part of a run when that is the only move its hand has left, which the built-in bot never looks for', () => {
+    const state = table([{ nertz: ['D2'], work: [['S8', 'H7', 'C6'], ['C8'], ['H13'], ['D13']], stuck: true, rest: 1 }, { nertz: ['C13'] }]);
+    expect(chooseIntent(viewFor(state, 0), 0, freshMemory(), () => 0, 1, 1)).toBeNull();
+    expect(choicesOf(state).filter((c) => c.legal).map((c) => c.key)).toEqual(['7H w2']);
+    expect(choicesOf(state).find((c) => c.key === '7H w2')!.take().intent).toMatchObject({ count: 2, to: { k: 'work', i: 1 } });
+  });
+
+  it('is not asked, nor paid for, where none of the moves it could be asked about is legal', () => {
+    const state = table([{ nertz: ['D2'], work: [['S8'], ['C8'], ['H13'], ['D13']], stuck: true, rest: 1 }, { nertz: ['C13'] }]);
+    expect(turn(viewFor(state, 0), 0, freshMemory(), () => 0)).toBeNull();
   });
 
   it('is not asked what needs no deciding: calling Nertz, and nothing while the table gives it nothing to do', () => {
@@ -475,6 +487,20 @@ describe('at a table', () => {
     expect(gaps[4]).toBeLessThan(2 * BACKOFF_MS);
     expect(gaps[5]).toBeGreaterThanOrEqual(2 * BACKOFF_MS);
     expect(tally(room)).toMatchObject({ decisions: at.length, errors: at.length - 1, illegal: 1 });
+  });
+
+  it('waits longer, and longer again, to ask a model that keeps answering too late', async () => {
+    vi.useFakeTimers();
+    const at: number[] = [];
+    const { room, me } = tableOf({ llm: offering((_model, _prompt, signal) => (at.push(Date.now()), new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('called off')))))) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:slow' });
+    startRound(room, me);
+    await vi.advanceTimersByTimeAsync(120_000);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    expect(gaps[0]).toBeGreaterThanOrEqual(LLM_TIMEOUT_MS + BACKOFF_MS);
+    expect(gaps[1]).toBeGreaterThanOrEqual(LLM_TIMEOUT_MS + 2 * BACKOFF_MS);
+    expect(gaps[2]).toBeGreaterThanOrEqual(LLM_TIMEOUT_MS + 4 * BACKOFF_MS);
+    expect(tally(room).late).toBe(at.length - 1); // (the last still being waited on)
   });
 
   it('thinks again for a moment, as a built-in bot does, before it asks about a move that is gone', async () => {

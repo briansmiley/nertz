@@ -93,14 +93,16 @@ export interface Choice {
  * calling Nertz, carrying its finished pile off, both as the built-in bot does them), or `choices`: every move its hand
  * could be asked to make, legal or not (each card it could take up, to the middle and to each other work pile), and
  * last the pass (draw off the stock; "stuck" once it has drawn all the way round, which is counted for it as for the
- * built-in bot; there is none for a hand that is stuck with nothing left to draw). One choice is nothing to ask about.
+ * built-in bot; there is none for a hand that is stuck with nothing left to draw). Null too where none of them is
+ * legal: nothing to ask about, nor to pay for. One choice is nothing to ask about.
  */
 export function turn(view: GameState, seat: number, memory: BotMemory, rng: Rng): { reflex: { intent: Intent; memory: BotMemory } } | { choices: Choice[] } | null {
-  // (The built-in bot missing nothing: it says whether there is anything to do at all, and does first what needs no deciding.)
+  const me = view.players.find((p) => p.seat === seat);
+  if (!me) return null;
+  // (The built-in bot missing nothing does first what needs no deciding. Whether there is anything else to do is not
+  // its to say: it never lifts part of a run, which may be the only move a hand has left.)
   const most = chooseIntent(view, seat, freshMemory(), rng, 1, 1);
-  if (!most) return null;
-  if (most.intent.k === 'nertz' || most.intent.k === 'clear') return { reflex: { intent: most.intent, memory: { ...memory, draws: 0, last: null } } };
-  const me = view.players.find((p) => p.seat === seat)!;
+  if (most?.intent.k === 'nertz' || most?.intent.k === 'clear') return { reflex: { intent: most.intent, memory: { ...memory, draws: 0, last: null } } };
   // Each card it could take up: its nertz top, its waste top, and every face-up card of its work piles.
   const cards: { card: Card; from: 'nertz' | 'waste' | number }[] = [
     ...[top(me.nertz)].map((card) => ({ card, from: 'nertz' as const })),
@@ -133,7 +135,7 @@ export function turn(view: GameState, seat: number, memory: BotMemory, rng: Rng)
   });
   const pass = drawOn(me, memory);
   if (pass) choices.push({ key: PASS, says: pass.intent.k === 'stuck' ? 'pass (say you are stuck)' : me.stock.length ? 'draw' : 'turn the waste over', legal: true, take: () => pass });
-  return choices.length ? { choices } : null;
+  return choices.some((c) => c.legal) ? { choices } : null;
 }
 
 /** The table as the model is shown it: the hand of `seat` in `view` and the tops of the middle, a few short lines; and, not as text, the `choices`. */

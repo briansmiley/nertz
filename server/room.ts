@@ -1805,7 +1805,9 @@ export class Room {
         const picked = got.picks.map((i) => choices[i]!);
         llm.plan = picked.slice(1).map((c) => c.key);
         act((picked[0] ?? pass)?.take() ?? null, spent + got.ms);
-        if (got.how !== 'error') return void (llm.failed = 0);
+        // (An answer that is late is a failure as one that never comes is: a model that keeps taking too long is asked
+        // less often, and so costs less, until it answers in time.)
+        if (got.how === 'ok' || got.how === 'illegal') return void (llm.failed = 0);
         this.cancel(bot.timer);
         this.nap(player, backoff(++llm.failed), false);
       }),
@@ -1845,6 +1847,7 @@ export class Room {
       }
       bot.pending = null;
       if (this.intent(player, player.ack + 1, landing(game, intent))) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
+      else if (bot.llm) bot.llm.plan = []; // (and what it lined up to make after it was lined up on that move)
       this.decide(player, frames.length * FLIGHT_STEP_MS);
     };
     step();
