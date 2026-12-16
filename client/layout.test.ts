@@ -5,7 +5,7 @@ import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, stay
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, toScreen, toTable, trayOf, undealt, WATCH, type Fittings, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -1709,6 +1709,49 @@ describe('the lines under the chat', () => {
 
   it('may run on past the top of a felt that is not under them', () => {
     expect(chatLines(at, 393, { ...board, x: 393 * 0.78 + 20 }, false, 5)).toBe(5);
+  });
+});
+
+describe('the eye of those watching', () => {
+  // The chat's buttons with two in voice (Chat, the headset and its count, the microphone), and someone watching.
+  const fit: Fittings = { ...NO_FITTINGS, chat: ['text', 'count', 'mute'], eye: 'count' };
+
+  it('on a phone on its side stands top right on its own, clear of the felt, the hands at the right and the grace countdown, for two to ten at the table (SMI-566)', () => {
+    // An iPhone on its side in Safari (852 x 393 seen), with and without the notch at its sides.
+    for (const keep of [{ l: 0, r: 0, b: 0 }, { l: 47, r: 47, b: 21 }]) {
+      for (let n = 2; n <= 10; n++) {
+        const where = `${n} at the table${keep.l ? ', notched' : ''}`;
+        const L = computeLayout(852, 393, inPlay(seats(n), lcg(n)), 0, 'live', null, keep, [], fit);
+        expect(L.shape, where).toBe('low');
+        expect(L.at.chatParts, where).toHaveLength(3);
+        const eye = L.at.eye!;
+        expect(eye, where).not.toBeNull();
+        expect(eye.y, where).toBe(L.at.chat.y);
+        expect(eye.x + eye.w, where).toBe(852 - Math.max(10, keep.r));
+        const felt = { x: L.middle.x - L.rim, y: L.middle.y - L.rim, w: L.middle.w + 2 * L.rim, h: L.middle.h + 2 * L.rim };
+        expect(overlap(eye, felt), `${where}: on the felt`).toBe(false);
+        for (const o of L.opponents) expect(overlap(eye, tagged(o)), `${where}: on a hand`).toBe(false);
+        const pill: Rect = { x: 852 - COUNTDOWN.right - COUNTDOWN.w, y: countdownTop(L, 852), w: COUNTDOWN.w, h: COUNTDOWN.h };
+        expect(overlap(eye, pill), `${where}: on the countdown`).toBe(false);
+      }
+    }
+  });
+
+  it('elsewhere ends the chat\'s row, upright and on a desktop', () => {
+    for (const [W, H] of [[393, 659], [1280, 800]] as const) {
+      const at = corners(W, H, undefined, fit);
+      expect(at.eye).toBeNull();
+      expect(at.chatParts).toHaveLength(4);
+    }
+  });
+
+  it('leaves the right column as high as ever when nobody watches', () => {
+    const game = inPlay(seats(6), lcg(6));
+    const watched = computeLayout(852, 393, game, 0, 'live', null, undefined, [], fit);
+    const not = computeLayout(852, 393, game, 0, 'live', null, undefined, [], { ...fit, eye: null });
+    expect(not.at.eye).toBeNull();
+    const top = (L: Layout) => Math.min(...L.opponents.filter((o) => o.box.x > 852 / 2).map((o) => tagged(o).y));
+    expect(top(not)).toBeLessThan(top(watched));
   });
 });
 
