@@ -104,7 +104,7 @@ A card is `{ id, owner, suit, rank }`.
 - `suit` is `S`, `H`, `D` or `C`.
 - `rank` is 1 (Ace) to 13 (King).
 - `owner` is the seat whose deck the card came from. Every player has a full 52-card deck.
-- `id` names the card and stays the same for the whole round. It is the owner's seat, a colon, then the rank and suit: `0:7H` is seat 0's 7 of hearts, `2:10D` is seat 2's 10 of diamonds, `1:AS` is seat 1's Ace of spades, `0:QC` is seat 0's Queen of clubs.
+- `id` names the card and stays the same for the whole round. It is the owner's seat, a colon, then the rank and suit: `0:7H` is seat 0's 7 of hearts, `2:10D` is seat 2's 10 of diamonds, `1:AS` is seat 1's Ace of spades, `0:QC` is seat 0's Queen of clubs. Ranks are written `A`, `2` to `10`, `J`, `Q`, `K`; the card's `rank` and `suit` fields save you parsing it.
 
 Events and snipes refer to a card by its `id` string, never by the whole card object.
 
@@ -142,7 +142,7 @@ To measure how full the middle is at any moment, take the share of `slots` that 
 
 ### `events`
 
-Each event is an array: `[t, seat, did, refused, from]`. The last two may be missing. Events are recorded for every seat, not only yours, so filter by `seat` when studying one player.
+Each event is an array: `[t, seat, did, refused, from]`. The last two may be missing, so check the length. Only `hold`, `move`, `release`, `draw`, `clear`, `stuck`, `end`, `nertz`, `heard`, `settled` and `expired` change the table; a replay can skip the rest. Events are recorded for every seat, not only yours, so filter by `seat` when studying one player.
 
 To follow the table through a round you apply the events in order; "Working out the table at any moment", further down, gives the steps.
 
@@ -161,7 +161,7 @@ Things a player did:
 | `hold` | Picked up the card `cardId` (started dragging it). If cards lie on top of it in a work pile, they are lifted with it. The cards stay in their pile until a `move` succeeds. May carry `callsOff` (see "Cancelled draws" below). |
 | `move` | Put the card `cardId` on the pile `to`, along with the `count - 1` cards lying on top of it. `to` is `{k:'work',i}` (one of their own work piles), `{k:'slot',i}` (a pile in the middle), or `{k:'felt',x,y}` (an Ace starting a new pile on an empty spot of the table; it takes the first empty slot). `count` is always present. An accepted move also clears the seat's `stuck` and `holding`. May carry `callsOff` too. |
 | `release` | Put the held card back without moving it. |
-| `draw` | Drew up to three cards. They come off the end of `stock` one at a time and are added to the end of `waste`, so the last one drawn is the new top. If the stock was empty, the whole `waste` array is reversed and becomes the `stock`, and `waste` is empty. If the player was holding the waste's top card, `holding` becomes null. |
+| `draw` | Drew up to three cards. They come off the end of `stock` one at a time and are added to the end of `waste`, so the last one drawn is the new top. With one or two cards left in the stock, it draws those. If the stock was empty, the event draws nothing: instead the whole `waste` array is reversed and becomes the `stock`, and `waste` is empty. If the player was holding the waste's top card, `holding` becomes null. |
 | `clear` | Carried the finished pile in slot `slot` to the tray. Also clears the seat's `stuck`. |
 | `stuck` | Said they were stuck (`on: true`) or took it back (`on: false`). |
 | `end` | Voted to end the round (`on: true`) or took the vote back (`on: false`). |
@@ -175,7 +175,7 @@ Things the server recorded:
 | `k` | Meaning |
 |---|---|
 | `lag` | A network round trip to that seat's browser and back took `ms` milliseconds. Half of it is an estimate of how late that seat's actions reach the server. |
-| `tried` | The player gave up a drag and put the card back, and their browser reported it so the server could check whether they had been sniped. A `judged` follows. `held` is that card. `seen` is an array with one entry per middle slot: the `id` of that slot's top card (or null for an empty slot), as their browser showed it just before they picked the card up. It does not say where they meant to play it. |
+| `tried` | The player gave up a drag and put the card back, and their browser reported it so the server could check whether they had been sniped. A `judged` follows (a `judged` also appears on its own after a refused move onto a middle pile). `held` is that card. `seen` is an array with one entry per middle slot: the `id` of that slot's top card (or null for an empty slot), as their browser showed it just before they picked the card up. It does not say where they meant to play it. |
 | `judged` | The server's ruling on whether the card the seat `held` was sniped. `took` is the same kind of array as `seen`, as the server had it just before the card was picked up. `at`, present when a move onto an existing middle pile (`to.k` is `slot`) was refused, is that pile's slot number. `snipe` is null, or `{ by, sniperCard }`: the seat that got there first and the card it played. To count lost races, use the round's `snipes` list, which has each one once; one lost race can produce more than one `judged`. |
 | `settled` | The server checked the table and something changed. **For replaying, this is all you need:** `settled` is only written when something changed, and nothing is written after a round ends, so a `settled` followed by more events was a reshuffle, and a final `settled` in a round whose `ending` is `jam` or `vote` ended the round. A reshuffle does this for every player: `waste` is reversed and added to the end of `stock`, then the last card of `stock` is moved to the front (so the next draws bring up different cards), `waste` is empty, any draw in progress is cancelled, `stuck` is cleared, a held waste card is no longer held, and the round's `reshuffles` goes up by one. The details, if you want them: the event is `{ k: 'settled', jam, played, here, people }`, where `jam` is true or false and the other three are lists of seat numbers. The server makes three checks in order. First, if `jam` is true or `played` is empty (everyone has left), whether the table is jammed (no hand in `played` can ever get a card to the middle or off its Nertz pile), which ends the round. Second, if `here` (the connected seats, bots included) is not empty and every seat in it has said it is stuck: the round ends if the table is jammed, and otherwise the table is reshuffled. Third, if `people` (the connected humans) is not empty and every seat in it has voted to end the round, the round ends. |
 | `expired` | After a Nertz call, the time allowed for last moves ran out. The round is over. |
@@ -202,7 +202,7 @@ The placement rules:
 - A work pile takes a card one rank below its top card and of the opposite color. An empty work pile takes any card, except that a whole work pile with nothing face-down under it cannot be moved onto an empty one (it would change nothing).
 - A face-up card in a work pile moves together with every card on top of it. When the last face-up card leaves a work pile, the next face-down card turns up.
 - A player who puts a King on a middle pile must `clear` that pile before doing anything else, except voting to end or calling Nertz.
-- When Nertz is called, the caller's `holding` is cleared and the round's `status` becomes `grace`. A player already holding a card that has somewhere to go may still make one `move` with it (a refused one counts) or `release` it. A seat in the call's `unheard` list may still pick a card up until it is `heard`. The round is over once nobody holds a playable card and no seat is unheard, or at `expired`.
+- When Nertz is called, the caller's `holding` is cleared and the round's `status` becomes `grace`. A player already holding a card that has somewhere to go may still make one `move` with it (a refused one counts) or `release` it. A seat in the call's `unheard` list may still pick a card up until it is `heard`; its `move` or `release` during grace counts as hearing the call, with no `heard` event. The round is over once nobody holds a playable card and no seat is unheard, or at `expired`.
 - When a round ends, every `holding` is cleared and any draw still landing goes back on the stock.
 
 That is enough to study how someone plays. Check any replay against the round's `ending` and each hand's `played` and `nertzLeft` before relying on it. (The game's own replay function is `replay` in `server/roundlog.ts`, if you have its source.)
@@ -213,6 +213,6 @@ The log records actions, not hand movement: there are no pointer or drag positio
 
 - How long a playable card waited before it was played, split by kind of move: Nertz card to the middle, Nertz card to a work pile, a top card to the middle, a run between work piles, waste to a work pile. A card is **playable** when one of the placement rules above lets it go somewhere: the player's Nertz top, their waste top once its draw has landed, or a face-up work card. Start the clock when the card becomes playable while the player is holding nothing and has no finished pile to clear. Stop it at the accepted `hold` of that card (or its `move`, if there was no `hold`). A move between the player's own piles may be left on purpose, so treat an unmade one as a choice, not a miss.
 - Hand speed: the time from an accepted `hold` to the same seat's `move` of the same card.
-- Drawing rhythm: the time between `draw`s, with and without something to play.
+- Drawing rhythm: the time between `draw`s, with and without something to play. A player **drew past** a card when they made a `draw` while it was playable; say whether you count per draw or per card.
 - Any of the above against how full the middle was.
 - Races: refused `move`s, `judged` events and `snipes` show which were lost and won.
