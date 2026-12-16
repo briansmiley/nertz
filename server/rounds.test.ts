@@ -10,6 +10,7 @@ import { rig } from '../shared/testkit';
 import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../shared/types';
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
+import type { RoundLog } from './roundlog';
 import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
 
@@ -569,6 +570,32 @@ describe('a room hands its rounds over', () => {
   });
 });
 
+/**
+ * An ordinary round played offline, as the browser plays one (client/local.ts: the room's own, and nobody in it signed
+ * in) and keeps it to send: you and five bots of middling speed, some minutes, you drawing every second or so and
+ * saying you are stuck. Played once.
+ */
+let offline: RoundRecord | undefined;
+function playedOffline(): RoundRecord {
+  if (offline) return offline;
+  vi.useFakeTimers();
+  const kept: RoundRecord[] = [];
+  const { room } = roomWith(0, { record: (r) => kept.push(r) });
+  const you = new FakeConn();
+  room.join(you, 'Ada', 'tok-000a', true);
+  for (let i = 0; i < 5; i++) room.handle(you, { t: 'addBot', level: 'medium' });
+  startRound(room, you);
+  let seq = 0;
+  for (let i = 0; i < 100_000 && room.phase === 'playing'; i++) {
+    vi.advanceTimersToNextTimer();
+    if (i % 5 === 0 && room.phase === 'playing') for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }] as const) room.handle(you, { t: 'intent', seq: seq++, intent });
+  }
+  vi.useRealTimers();
+  room.close();
+  expect(kept[0]!.log).toBeDefined();
+  return (offline = JSON.parse(JSON.stringify(kept[0])) as RoundRecord);
+}
+
 describe('over the wire', () => {
   let server: NertzServer;
   let dir: string;
@@ -700,6 +727,62 @@ describe('over the wire', () => {
     // And as it was, it is taken.
     expect((await ada.ask('/stats', { id: 'cd'.repeat(12), account: me, at: Date.now(), round: played })).status).toBe(200);
     expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: 1 });
+  });
+
+  it('a round played offline keeps its log, the person\'s seat the account\'s; an ordinary one is more than the 64 KB once taken (SMI-560)', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+    const played = playedOffline();
+    const offline = { id: 'ab'.repeat(12), account: me, at: Date.now(), round: played };
+    // (Over what POST /stats once took: it answered 413, and the browser dropped the round.)
+    expect(JSON.stringify(offline).length).toBeGreaterThan(64 * 1024);
+    expect((await ada.ask('/stats', offline)).status).toBe(200);
+    expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: 1 });
+    const [log, ...more] = rows(join(dir, 'nertz.db'), 'round_log');
+    expect(more).toEqual([]);
+    const header = JSON.parse(log!.header as string) as RoundLog;
+    expect(header).toMatchObject({ size: 6, seats: [{ seat: 0, account: me, bot: null }, ...[1, 2, 3, 4, 5].map((seat) => ({ seat, account: null, bot: 'medium' }))] });
+    expect(header.dealt).toEqual(played.log!.dealt);
+    expect(JSON.parse(log!.events as string)).toEqual(played.log!.events);
+  });
+
+  it('a round queued in a browser from before cards were named is kept as one is now: its cards named, its moves with where they came from', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+    const played = playedOffline();
+    // (As that browser had it: each card by a random id, no move saying its pile.)
+    const old = JSON.parse(JSON.stringify(played).replace(/"(\d+:(?:A|[2-9]|10|[JQK])[SHDC])"/g, (_, id: string) => `"x${Buffer.from(id).toString('hex')}"`)) as RoundRecord;
+    old.log!.events = old.log!.events.map((e) => e.slice(0, e[3] ? 4 : 3) as typeof e);
+    expect(JSON.stringify(old)).not.toContain(played.log!.dealt.players[0]!.nertz[0]!.id);
+    expect((await ada.ask('/stats', { id: 'cd'.repeat(12), account: me, at: Date.now(), round: old })).status).toBe(200);
+    const [log] = rows(join(dir, 'nertz.db'), 'round_log');
+    expect((JSON.parse(log!.header as string) as RoundLog).dealt).toEqual(played.log!.dealt);
+    const moves = (events: RoundLog['events']) => events.filter(([, , did, refused]) => did.k === 'move' && !refused);
+    expect(moves(JSON.parse(log!.events as string))).toEqual(moves(played.log!.events));
+  });
+
+  it('a round played offline whose log does not play back to it here is kept without the log (SMI-560)', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+    const played = playedOffline();
+    const log = played.log!;
+    const move = log.events.findIndex(([, , did, refused]) => did.k === 'move' && refused === undefined);
+    const [you, ...bots] = played.hands;
+    const unlike: RoundRecord[] = [
+      { ...played, log: 'a log' as never },
+      { ...played, log: { ...log, events: [[0, 0, null as never]] } },
+      { ...played, log: { ...log, events: log.events.toSpliced(move, 0, log.events[move]!) } }, // a card played twice: not this engine's
+      { ...played, log: { ...log, events: log.events.slice(0, -1) } }, // short of the end
+      { ...played, log: { ...log, dealt: { ...log.dealt, status: { at: 'over', end: played.end } }, events: [] } }, // over before it was played
+      { ...played, hands: [{ ...you!, played: you!.played + 1, delta: you!.delta + 1 }, ...bots] }, // a score not as it was played
+      { ...played, end: { by: 'jam' } }, // an end not as it was played
+    ];
+    for (const [i, round] of unlike.entries()) expect((await ada.ask('/stats', { id: i.toString(16).padStart(24, '0'), account: me, at: Date.now(), round })).status).toBe(200);
+    expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: unlike.length });
+    expect(rows(join(dir, 'nertz.db'), 'round_log')).toEqual([]);
   });
 
   it("someone's page is where their handle says: their record, and the asker's against them; for someone signed in alone", async () => {

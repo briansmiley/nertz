@@ -31,7 +31,7 @@ export interface RoundRecord {
   snipes: { by: number; of: number; card: string }[];
   /** How many times the table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended): null where it is not known (a round played offline in a browser from before this). */
   reshuffles: number | null;
-  /** The round to play back (server/roundlog.ts), where the room has all of it: not of one played offline (server/stats.ts). Which build played it is said where it is kept. */
+  /** The round to play back (server/roundlog.ts), where the room has all of it: of one played offline, only if it plays back here (server/stats.ts). Which build played it is said where it is kept. */
   log?: Omit<RoundLog, 'engine'>;
 }
 
