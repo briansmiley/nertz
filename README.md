@@ -556,7 +556,7 @@ after, in order, each as long as it is still there: one request, a few moves. A 
 not asked about; calling Nertz and carrying off a finished pile need no deciding, and are done as the built-in bot
 does them. It says "stuck" as the built-in bot does, once it has drawn all the way round without a move.
 
-**Slow, wrong or silent.** An answer that is no move on the list (*illegal*), one that has not come in 5 s (*late*)
+**Slow, wrong or silent.** An answer that is no move on the list (*illegal*), one that has not come in 10 s (*late*)
 and one that never comes (*error*: the provider refused, or was not reached) are each a pass, and each is counted.
 While it waits, the bot does nothing. Its pace is the **faster** level's (`LLM_LEVEL`): the answer's time counts
 towards its pause, so a quick model plays no quicker than the quickest built-in bot, and a slow one plays as slowly
@@ -565,7 +565,7 @@ as it answers. An answer that comes once the round is over or paused, or the bot
 **Models and keys.** A model is a code, `provider:model`, and the model's name is the provider's own, sent as it is:
 a new model is seated by typing its name, with no deploy. A server asks any model of a provider whose key it has; one
 the provider does not have fails, each turn a pass counted as an error, and the server's log says why. The suggestions
-are `SUGGESTED` in `server/models.ts`, each timed answering within the 5 s. The keys are the server's secrets, one per
+are `SUGGESTED` in `server/models.ts`, each timed answering within 5 s (the limit is 10). The keys are the server's secrets, one per
 provider and for this use alone (never `ANTHROPIC_API_KEY`, which titles the feedback):
 
 | Provider | Key | Asked by |

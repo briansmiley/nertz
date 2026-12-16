@@ -35,7 +35,7 @@ export interface Llm {
 }
 
 /** How long a model has to answer, ms: past it the answer is late, and the bot passes. */
-export const LLM_TIMEOUT_MS = 5000;
+export const LLM_TIMEOUT_MS = 10_000;
 /** The most moves a model may line up in one answer: the first is made, the rest after it as long as each is still there. */
 export const PLAN = 3;
 

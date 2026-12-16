@@ -113,20 +113,21 @@ export interface Suggestion {
 
 /**
  * What the seat picker suggests, for the providers that have their key (any other model of theirs can be typed in).
- * Each was timed answering a table's question three times (December 2026), well within `LLM_TIMEOUT_MS`; the price
- * is per hour of one bot at its pace, from the provider's price per token and the tokens it used. Left out for
- * answering late: google:gemini-3.5-flash, gemini-4-neon, gemini-4-carbon, openai:gpt-5.5, gpt-6.1-terra, gpt-5.6-luna.
+ * Each was timed answering a table's question three times (December 2026), within 5 s; the price is per hour of one
+ * bot at its pace, from the provider's price per token and the tokens it used. Left out for taking over 5 s every
+ * time (untried against `LLM_TIMEOUT_MS`'s 10): google:gemini-3.5-flash, gemini-4-neon, gemini-4-carbon,
+ * openai:gpt-5.5, gpt-6.1-terra, gpt-5.6-luna.
  */
 export const SUGGESTED: readonly Suggestion[] = [
   { code: 'google:gemini-3.5-flash-lite', note: '~1 s, ~$0.25/h' },
-  { code: 'google:gemini-3.8-flash', note: '~3 s, sometimes late' },
+  { code: 'google:gemini-3.8-flash', note: '~3 s' },
   { code: 'openai:gpt-5.4-mini', note: '~1 s, ~$0.65/h' },
   { code: 'openai:gpt-6.2-sol', note: '~2 s, ~$1.70/h' },
   { code: 'openai:gpt-6.3-astra', note: '~2 s, ~$4.35/h' },
-  { code: 'anthropic:claude-haiku-5-5', note: '~4 s, ~$0.35/h, sometimes late' },
+  { code: 'anthropic:claude-haiku-5-5', note: '~4 s, ~$0.35/h' },
   { code: 'anthropic:claude-sonnet-5-5', note: '~2 s, ~$3.15/h' },
   { code: 'anthropic:claude-opus-5-5', note: '~3 s, ~$6/h' },
-  { code: 'anthropic:claude-fable-5-2', note: '~4 s, ~$13/h, sometimes late' },
+  { code: 'anthropic:claude-fable-5-2', note: '~4 s, ~$13/h' },
   { code: 'typesafe:jev-latest', note: '~0.1 s, ~$0.09/h' },
   { code: 'stub:first', note: 'asks nobody: the first move' },
   { code: 'stub:random', note: 'asks nobody: any move' },
