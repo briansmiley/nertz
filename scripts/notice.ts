@@ -25,7 +25,7 @@ function kept(of?: string): Notice[] {
   let stale = 0;
   const hands = rows.flatMap((row) => {
     const log: RoundLog = { ...JSON.parse(row.header), events: JSON.parse(row.events) };
-    const played = (seat: number) => log.events.some(([, s, did, refused]) => s === seat && refused === undefined && ['move', 'draw', 'clear', 'hold', 'release', 'nertz'].includes(did.k));
+    const played = (seat: number) => log.events.some(([, s, did, refused]) => s === seat && typeof refused !== 'string' && ['move', 'draw', 'clear', 'hold', 'release', 'nertz'].includes(did.k));
     const left = (seat: number) => log.events.some(([, s, did]) => s === seat && did.k === 'up' && did.how !== 'standing');
     const theirs = log.seats.filter((s) => s.bot === null && (account === null || s.account === account) && played(s.seat) && !left(s.seat));
     if (!theirs.length) return [];

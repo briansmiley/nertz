@@ -5,27 +5,43 @@
 // `POST /stats` adds to one's own record a round played offline (client/record.ts): sent by the browser it was played
 // in, once that browser is back, by the account it was played signed in as. It is taken only as a round of one person
 // and bots, and the person is whoever the cookie says; a round sent twice (by the id its browser gave it) is kept once.
+// Its log is kept with it only if it plays back here to the round sent (`playedBack`): otherwise the round goes without.
 // `GET /usage` is how much the game is played (`Usage`), for an admin alone (server/accounts.ts): to anyone else signed
 // in it is not there. `?zone=` is the asker's time zone, as their browser names it (UTC unless said); `?among=` picks
 // the sittings of one kind, as for a record; `?back=` is how many windows of days before the latest one (0 unless said);
 // `?total` asks for the figures all told too. `GET /usage/<game>` is the score sheet of a sitting it listed
 // (`RoundResult[]`), to an admin alone: not there for one `?among=` does not pick.
+// `GET /logs` is every round the asker played, as it was played, to look over (or hand to something that will): one
+// round a line, each a JSON object (`Rounds.logged`: how it came out, and its log to play back, server/roundlog.ts),
+// oldest first. `GET /logs/<handle>` is that person's rounds, for themselves or an admin; `GET /logs/everyone` every
+// round kept, for an admin alone: to anyone else signed in neither is there. Whose a hand is, is said to an admin of
+// every hand, and to anyone else of their own alone. `GET /logs/readme.md` says what is in them (server/logs.md), to anyone.
+import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { NERTZ_SIZE } from '../shared/engine';
-import { STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { isDeepStrictEqual } from 'node:util';
+import { NERTZ_SIZE, scoreRound } from '../shared/engine';
+import { LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
-import { AMONG, type Page, type RoundEnd } from '../shared/types';
+import { AMONG, type GameState, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, readJson, TOO_BIG } from './http';
+import { LOG_BYTES } from './room';
+import { asKeptNow, replay, type Entry, type RoundLog } from './roundlog';
 import { isZone, type RoundRecord, type Rounds } from './rounds';
 
-/** A round played offline, as its browser sends it: plenty for ten hands and every snipe there could be in a round. */
-const MAX_OFFLINE_BYTES = 64 * 1024;
+/**
+ * A round played offline, as its browser sends it: its log as long as a room lets one be, and plenty besides for ten
+ * hands, the cards they were dealt and every snipe there could be in a round. (A room counts its log entry by entry,
+ * without the commas between them: a log of the shortest entries comes to some 5% past LOG_BYTES as it is sent.)
+ */
+const MAX_OFFLINE_BYTES = 2 * LOG_BYTES;
 /** The most a round can have of anything: cards one hand plays, snipes in it, how long it is played (ms), its number at the table. */
 const MOST_PLAYED = 52;
 const MOST_SNIPES = 52 * MAX_PLAYERS;
 const MOST_MS = 24 * 60 * 60 * 1000;
 const MOST_ROUNDS = 100_000;
+/** The most times a round's stocks could be turned over: one a second, all day. */
+const MOST_RESHUFFLES = MOST_MS / 1000;
 /** The furthest back usage is asked for, in windows of USAGE_DAYS: about five years. */
 const MOST_BACK = 130;
 
@@ -69,7 +85,46 @@ export function offlineRound(v: unknown, account: string, sat: (game: string) =>
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
   // (A sitting's id is the browser's to make: one not the account's own already goes under the account's, so it can be no sitting of anyone else's.)
-  return { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes };
+  // (How many reshuffles it had is not known from a browser from before it said: nor kept, for anything that is not a count.)
+  const reshuffles = whole(r.reshuffles, 0, MOST_RESHUFFLES) ? r.reshuffles : null;
+  const round: RoundRecord = { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
+  const kept = playedBack(r.log, round);
+  // (Its snipes named as its log names its cards: a browser from before cards were named sends the round's random ids.)
+  return kept ? { ...round, snipes: snipes.map((s) => ({ ...s, card: kept.names.get(s.card) ?? s.card })), reshuffles: kept.reshuffles, log: kept.log } : round;
+}
+
+/**
+ * The log a browser sent with `round` (server/roundlog.ts), as it is kept: only if it plays back on this engine from
+ * play opening to the end the round says, each hand scored as the round says. Whose each seat is goes by the round's
+ * hands (the person's is the account's), not by what the browser says. Null for any other: the round is kept without it.
+ * (How long it takes to play back is bounded by how much a browser may send: MAX_OFFLINE_BYTES.)
+ */
+function playedBack(v: unknown, round: RoundRecord): { log: NonNullable<RoundRecord['log']>; names: Map<string, string>; reshuffles: number } | null {
+  const log = v as Partial<Record<keyof RoundLog, unknown>> | null;
+  if (!log || typeof log !== 'object' || !Array.isArray(log.events) || !Array.isArray(log.seats)) return null;
+  let now: ReturnType<typeof asKeptNow>;
+  try {
+    const dealt = log.dealt as GameState;
+    const events = log.events as Entry[];
+    if (dealt.status.at !== 'play') return null;
+    const last = replay({ dealt, events }).at(-1)!.state;
+    if (last.status.at !== 'over' || !isDeepStrictEqual(last.status.end, round.end)) return null;
+    const scores = scoreRound(last);
+    if (!round.hands.every((h) => scores.some((s) => s.seat === h.seat && s.played === h.played && s.nertzLeft === h.nertzLeft))) return null;
+    // As a log is kept now (cards named, each move's `from`): one queued in a browser from before that is brought up to it.
+    now = asKeptNow({ dealt, events }, { ending: round.end.by, reshuffles: round.reshuffles, hands: round.hands });
+  } catch {
+    return null; // (not a log at all, or not of this engine's rules)
+  }
+  const { dealt, events, names, reshuffles } = now;
+  if (reshuffles === null) return null;
+  // A seat with no hand in the round is a bot's that never played: of the level the browser says, if it is one.
+  const said = log.seats as ({ seat?: unknown; bot?: unknown } | null)[];
+  const seats = dealt.players.map(({ seat }) => {
+    const h = round.hands.find((o) => o.seat === seat);
+    return { seat, account: h ? h.account : null, bot: h ? h.bot : (BOT_LEVELS.find((l) => l === said.find((s) => s?.seat === seat)?.bot) ?? null) };
+  });
+  return { log: { size: dealt.players.length, seats, dealt, events }, names, reshuffles };
 }
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
@@ -138,5 +193,58 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
     const back = Number(asked.get('back') ?? 0);
     if (!isZone(zone) || !among || !whole(back, 0, MOST_BACK)) return json(res, 400, null);
     json(res, 200, { ...rounds.usage(zone, among, Date.now(), back), ...(asked.has('total') ? { total: rounds.total(among) } : {}) });
+  };
+}
+
+/** `/logs/<this>`: every round kept. (No handle of anyone's: server/accounts.ts keeps the word.) */
+const EVERYONE = 'everyone';
+/** What a log is made of, for whoever reads one: under a name that is no handle's. */
+const README_PATH = `${LOGS_PATH}/readme.md`;
+
+export function logsHandler({ accounts, rounds }: { accounts: Accounts; rounds: Rounds }) {
+  const readme = readFileSync(new URL('./logs.md', import.meta.url));
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'GET') return json(res, 405, null);
+    const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+    if (pathname === README_PATH) return void res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' }).end(readme);
+    const handle = pathname === LOGS_PATH ? null : handleOf(pathname.slice(LOGS_PATH.length + 1));
+    if (handle === null && pathname !== LOGS_PATH) return json(res, 404, null);
+    const me = await accounts.who(req.headers);
+    if (!me) return json(res, 401, null);
+    /** Whose rounds: the asker's own, someone's by their handle, or (null) everyone's. */
+    const whose = handle === null ? me.id : handle === EVERYONE ? null : accounts.whose(handle)?.id;
+    if (whose === undefined || (whose !== me.id && !me.admin)) return json(res, 404, null);
+    // (Listed before anything is said: if that fails, it is an answer that failed, and says so.)
+    const ids = rounds.logs(whose);
+    // (Named, so that a browser saves it as a file of rounds and not as `logs`.)
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="nertz-rounds.ndjson"' });
+    /** Until `res` has room for more, or is closed: whichever comes, nothing is left listening for the other. */
+    const room = (): Promise<void> =>
+      new Promise((next) => {
+        const done = (): void => {
+          res.off('drain', done);
+          res.off('close', done);
+          next();
+        };
+        res.once('drain', done);
+        res.once('close', done);
+      });
+    // A round at a time, each as the one before has gone out and the game has had its turn: however many there are, they
+    // are neither all held at once nor in the way of anyone playing. Each is its own: one that cannot be read has a line
+    // saying so (`{ round, error }`), and the rest come all the same.
+    for (const id of ids) {
+      if (res.destroyed) return;
+      let line: string | null;
+      try {
+        line = rounds.logged(id, me.admin ? 'all' : me.id);
+      } catch (err) {
+        console.error('logs', id, err);
+        line = JSON.stringify({ round: id, error: 'this round could not be read' });
+      }
+      if (line === null) continue;
+      if (res.write(`${line}\n`)) await new Promise<void>((next) => setImmediate(next));
+      else await room();
+    }
+    res.end();
   };
 }
