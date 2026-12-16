@@ -1,39 +1,50 @@
-// A picture of How to Play that is played, not looked at: a piece of a phone's table with one move to make on it.
+// A picture of How to Play that is played, not looked at: a piece of a phone's table with a move or two to make on it.
 // Nothing of the game is written again for it. The cards are laid out as a set-up code says (shared/setups.ts, the
 // `?setup=` of "Trying things out"), in a round of the engine's own; where they lie is the layout's (client/layout.ts,
 // for a phone held upright as wide as the picture, your hand alone at the table), of which only the part with the
-// move in it is shown; a press, a drag and a tap do what client/hand.ts decides; and what that sends is played by the
-// engine (`applyIntent`), so a move the game refuses is refused here. Only the drawing of a card is this file's own:
-// Table.tsx's is tied to its table (the line, the deal, everyone else's hands), and too much for a picture.
-import { memo, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+// move in it is shown; a press, a drag and a tap do what client/hand.ts decides; what that sends is played by the
+// engine (`applyIntent`), so a move the game refuses is refused here; and the cards are the table's own (Table.tsx
+// `Cards`): they move, turn up off the stock and turn over into the tray as they do there. A group off the stock is
+// dealt out on this picture's own clock, as a window deals one (client/net.ts `dealtBy`).
+import { motion } from 'motion/react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { applyIntent, completedBy, deal, finishDeal, landed, mustClear, openPlay, startCountdown } from '../../shared/engine';
-import { shownBack, type Back, type Deck } from '../../shared/protocol';
+import type { Look } from '../../shared/protocol';
 import { parseSetup, setUpCoded } from '../../shared/setups';
 import { TABLE, tiltRoom } from '../../shared/table';
-import type { GameState, Intent, Suit } from '../../shared/types';
-import { backOf, CARD_W, Face } from '../cards/Face';
-import { useBackColour } from '../colours';
+import type { GameState, Intent, PlayerState } from '../../shared/types';
 import { decide, drawnAt, EMPTY, sight, type Gesture, type Grasp, type Scene } from '../hand';
-import { computeLayout, drawnMini, keepOut, NO_FITTINGS, type Layout, type Placed, type Rect } from '../layout';
-import { lookOf, seenLook, usePrefs } from '../prefs';
+import { Rewind } from '../icons';
+import { computeLayout, keepOut, NO_FITTINGS, SLIDE, type Layout, type Placed, type Rect, type Tray } from '../layout';
+import { dealtBy } from '../net';
+import { calm, lookOf, usePrefs } from '../prefs';
+import { Cards, OVER_FELT, TURN_OVER, type Handles } from '../Table';
 
-/** One picture: what to do (`say`), the cards (`setup`, your hand's set-up code), whether the middle is in it, and when the move has been made. */
-export interface Lesson {
+/** One thing to do in a picture, and when it has been done. */
+export interface Step {
   say: string;
+  done: (you: PlayerState, game: GameState) => boolean;
+}
+/** One picture: the cards (`setup`, your hand's set-up code), how much of the table is in it (from the middle down, from your work piles down, or only the row of your nertz pile and stock), and what to do on it, one thing after another. */
+export interface Lesson {
   setup: string;
-  middle: boolean;
-  done: (you: GameState['players'][number], game: GameState) => boolean;
+  from: 'middle' | 'work' | 'nertz';
+  steps: Step[];
 }
 
 const YOU = 0;
 /** No wider than a phone: the layout is a phone's. */
 const WIDEST = 420;
-/** The window the layout is made for is this many times as high as it is wide: just upright enough to be a phone's (layout.ts `isTall`). */
-const UPRIGHT = 1.2;
-/** What the window keeps of its height from a picture: the slip's edges, and the line that says what to do. */
-const ROOM = 130;
-/** Felt shown round the part of the table that is in the picture. */
-const EDGE = 12;
+/** The window the layout is made for is this many times as high as it is wide: where a phone's hand is as large as its width lets it be (layout.ts TALL `share`), so the piles are as close as they are in a game. */
+const UPRIGHT = 1.82;
+/** How high a picture with the middle in it comes out, for its width: `TALLEST.w` of it, and `TALLEST.more`. So that one fits a low window (a phone on its side). */
+const TALLEST = { w: 1.14, more: 60, room: 120, least: 240 };
+/** Table shown round the part that is in the picture. */
+const EDGE = 10;
+/** The felt lies this far above your hand: nearer than on a phone, where everyone else's hands want the room. */
+const NEAR = 22;
+
+const NOBODY: ReadonlyMap<string, never> = new Map();
 
 /** A round just opened with your hand laid as `setup` says. (The same deal every time; the other hand is never seen.) */
 function laid(setup: string): GameState {
@@ -48,98 +59,153 @@ function laid(setup: string): GameState {
 const waitingPile = (game: GameState): number => (mustClear(game, YOU) ? game.slots.findIndex((pile) => completedBy(pile) === YOU) : -1);
 
 const box = (r: Rect & { rot?: number }): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: Math.min(r.w, r.h) * 0.08, rotate: r.rot ? `${r.rot}deg` : undefined });
+const down = <T extends { y: number }>(r: T, dy: number): T => ({ ...r, y: r.y + dy });
 
-interface CardProps {
-  id: string;
-  suit: Suit | undefined;
-  rank: number | undefined;
-  x: number;
-  y: number;
-  s: number;
-  z: number;
-  rot: number;
-  up: boolean;
-  held: boolean;
-  cls: string;
-  deck: Deck;
-  night: boolean;
-  four: boolean;
-  back: Back | null;
-  bare: boolean;
-  colour: string;
-}
-
-/** A card as the table draws it (cards.css), moved by a transition, not by Table.tsx's motion values. */
-const Card = memo(function Card(p: CardProps) {
-  const mini = drawnMini(p.s * CARD_W);
-  return (
-    <div className={p.cls} data-id={p.id} style={{ transform: `translate(${p.x}px, ${p.y}px) scale(${p.s})`, zIndex: p.z, transition: p.held ? 'none' : undefined }}>
-      <div className="flip" data-side={p.up ? 'front' : 'back'} style={{ transform: p.rot ? `rotate(${p.rot}deg)` : undefined }}>
-        <div className="front">{p.suit && p.rank ? <Face suit={p.suit} rank={p.rank} mini={mini} deck={p.deck} night={p.night} four={p.four} /> : null}</div>
-        <div {...backOf(p.colour, p.back, p.bare, mini)} />
-      </div>
-    </div>
-  );
+/** `L` with the middle and everything on it `dy` further down the screen. */
+const nearer = (L: Layout, dy: number): Layout => ({
+  ...L,
+  felt: { ...L.felt, cy: L.felt.cy + dy },
+  middle: down(L.middle, dy),
+  slots: L.slots.map((r) => r && down(r, dy)),
+  slotHit: L.slotHit.map((r) => r && down(r, dy)),
+  cards: L.cards.map((c) => (c.pile === 'slot' ? down(c, dy) : c)),
 });
 
-export function Demo({ say, setup, middle, done }: Lesson) {
+/** The round as it is played, the hand, and how many of the picture's steps are done. */
+interface Now {
+  game: GameState;
+  grasp: Grasp;
+  step: number;
+  /** When the round's clock read 0 (performance clock). */
+  since: number;
+}
+/** The table as it is drawn: the round with a group off the stock dealt out as far as its time has come, and its layout. */
+interface Drawn {
+  of: GameState;
+  dealt: string;
+  W: number;
+  tray: Tray;
+  game: GameState;
+  L: Layout;
+  byId: Map<string, Placed>;
+}
+
+export function Demo({ setup, from, steps }: Lesson) {
   const prefs = usePrefs();
-  const backColour = useBackColour();
   const frame = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const handles = useRef<Handles>(new Map()).current;
   const [W, setW] = useState(0);
   useLayoutEffect(() => {
     const el = frame.current!;
     // (No wider than leaves the whole picture in sight at once: on a phone on its side the slip is low.)
-    const measure = () => setW(Math.floor(Math.min(WIDEST, el.clientWidth, (window.innerHeight - ROOM) / UPRIGHT)));
+    const measure = () => setW(Math.floor(Math.min(WIDEST, el.clientWidth, Math.max(TALLEST.least, (window.innerHeight - TALLEST.room - TALLEST.more) / TALLEST.w))));
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
 
-  /** The round and the hand, as they are now: a gesture is decided on these, not on what was last drawn. */
-  const now = useRef<{ game: GameState; grasp: Grasp }>(null);
-  now.current ??= { game: laid(setup), grasp: EMPTY };
+  const fresh = (): Now => ({ game: laid(setup), grasp: EMPTY, step: 0, since: performance.now() });
+  /** As it is now: a gesture is decided on this, not on what was last drawn. */
+  const now = useRef<Now>(null);
+  now.current ??= fresh();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const { game, grasp } = now.current;
+  /** The tray stands slid out while a pile let go into it lands and turns over (as Table.tsx's `opened`, 'landing'). */
+  const [landing, setLanding] = useState(false);
+  useEffect(() => {
+    if (!landing) return;
+    const t = setTimeout(() => setLanding(false), TURN_OVER().duration * 1000);
+    return () => clearTimeout(t);
+  }, [landing]);
 
-  /** The table laid out for `game` (kept while neither it nor the picture's width changes), the tray slid out to meet a finished pile in hand. */
-  const kept = useRef<{ game: GameState; W: number; open: boolean; L: Layout; byId: Map<string, Placed> }>(null);
-  const tableOf = ({ game, grasp }: { game: GameState; grasp: Grasp }) => {
-    const open = !!grasp.hand && grasp.hand.phase !== 'pressed' && grasp.hand.held.k === 'pile';
-    const k = kept.current;
-    if (k && k.game === game && k.W === W && k.open === open) return k;
-    const L = computeLayout(W, Math.ceil(W * UPRIGHT), game, YOU, 'live', null, { l: 0, r: 0, b: 0 }, [], NO_FITTINGS, [game.players[YOU]!], open ? 'open' : 'rest');
-    return (kept.current = { game, W, open, L, byId: new Map(L.cards.map((c) => [c.card.id, c])) });
+  const clock = () => performance.now() - now.current!.since;
+  /** The steps done, the round being `game`: each in its turn, and none undone by what is played after. */
+  const stepAt = (step: number, game: GameState): number => {
+    while (step < steps.length && steps[step]!.done(game.players[YOU]!, game)) step++;
+    return step;
   };
-  const sceneOf = (at: { game: GameState; grasp: Grasp }): Scene => ({
-    game: at.game,
-    you: YOU,
-    L: tableOf(at).L,
-    byId: tableOf(at).byId,
-    live: true,
-    playingOut: false,
-    frozen: false,
-    tapToMove: true, // (in the game a setting, Tap to play; here the picture can be played either way)
-    waiting: waitingPile(at.game),
-    looking: false,
-    plays: (intent) => applyIntent(at.game, YOU, intent).ok,
-    topsThen: () => at.game.slots.map((pile) => pile?.cards.at(-1)?.id),
-  });
 
-  /** Carries out what hand.ts decides about a gesture: what it would send is played here, at once (a group off the stock is down at once too). */
+  const kept = useRef<Drawn>(null);
+  /** The table to draw and to aim at (kept while nothing of it changes). */
+  const table = (): Drawn => {
+    const { game: of, grasp } = now.current!;
+    const mine = of.players[YOU]!;
+    const seen = mine.draw ? dealtBy(mine, clock(), mine.draw.at) : mine;
+    const dealt = JSON.stringify(seen.draw ?? null);
+    const tray: Tray = landing || (!!grasp.hand && grasp.hand.phase !== 'pressed' && grasp.hand.held.k === 'pile') ? 'open' : 'rest';
+    const k = kept.current;
+    if (k && k.of === of && k.dealt === dealt && k.W === W && k.tray === tray) return k;
+    const game = seen === mine ? of : { ...of, players: of.players.map((p) => (p === mine ? seen : p)) };
+    const made = computeLayout(W, Math.ceil(W * UPRIGHT), game, YOU, 'live', null, { l: 0, r: 0, b: 0 }, [], NO_FITTINGS, [seen], tray);
+    const L = nearer(made, made.me!.box.y - NEAR - made.rim - (made.middle.y + made.middle.h));
+    return (kept.current = { of, dealt, W, tray, game, L, byId: new Map(L.cards.map((c) => [c.card.id, c])) });
+  };
+  const sceneOf = (): Scene => {
+    const { game, L, byId } = table();
+    return {
+      game,
+      you: YOU,
+      L,
+      byId,
+      live: true,
+      playingOut: false,
+      frozen: false,
+      tapToMove: true, // (in the game a setting, Tap to play; here the picture can be played either way)
+      waiting: waitingPile(game),
+      looking: false,
+      plays: (intent) => applyIntent(now.current!.game, YOU, intent, clock()).ok,
+      topsThen: () => game.slots.map((pile) => pile?.cards.at(-1)?.id),
+    };
+  };
+
+  // A group off the stock: its cards come off one by one and it lands, on the picture's clock.
+  const drawing = !!now.current.game.players[YOU]!.draw;
+  useEffect(() => {
+    if (!drawing) return;
+    const id = setInterval(() => {
+      const at = now.current!;
+      const mine = at.game.players[YOU]!;
+      if (mine.draw && !dealtBy(mine, clock(), mine.draw.at).draw) {
+        const game = landed(at.game, clock());
+        now.current = { ...at, game, step: stepAt(at.step, game) };
+      }
+      const before = kept.current;
+      if (table() !== before || now.current !== at) redraw();
+    }, 30);
+    return () => clearInterval(id);
+  }, [drawing]);
+
+  /** Carries out what hand.ts decides about a gesture, as Table.tsx's `act` does: what it would send is played here, and the cards are taken up, moved with the hand, or let go. */
   const act = (g: Gesture) => {
-    const { effects, ...next } = decide(now.current!.grasp, g, sceneOf(now.current!));
-    let game = now.current!.game;
+    const at = now.current!;
+    const was = at.grasp.hand;
+    const scene = sceneOf();
+    const { effects, ...next } = decide(at.grasp, g, scene);
+    let game = at.game;
     for (const fx of effects) {
       const intent: Intent | null = fx.k === 'send' ? fx.intent : fx.k === 'deal' ? { k: 'draw' } : null;
-      const played = intent && applyIntent(game, YOU, intent);
-      if (played?.ok) game = landed(played.state, Infinity);
+      const played = intent && applyIntent(game, YOU, intent, clock());
+      if (!played?.ok) continue;
+      game = played.state;
+      if (intent!.k === 'clear' && was?.phase === 'carried' && !calm()) setLanding(true);
     }
-    now.current = { game, grasp: next };
+    now.current = { ...at, game, grasp: next, step: game.players[YOU]!.draw ? at.step : stepAt(at.step, game) };
+    const d = next.hand;
+    if (d && d.phase !== 'pressed') {
+      d.ids.forEach((id, i) => {
+        const h = handles.get(id);
+        const p = drawnAt(d, i);
+        h?.x.set(p.x);
+        h?.y.set(p.y);
+        if (d !== was) h?.take('held', i);
+        if (d.held.k === 'card') h?.s.set(d.s);
+      });
+      const over = d.phase === 'carried' && sight(d, scene).over;
+      for (const id of d.ids) handles.get(id)?.o.set(over ? OVER_FELT : 1);
+    } else if (was && was.phase !== 'pressed') for (const id of was.ids) handles.get(id)?.settle();
     redraw();
-    return next.hand;
+    return d;
   };
   /** A pointer's place on the table the layout made. */
   const at = (e: PointerEvent) => {
@@ -153,35 +219,69 @@ export function Demo({ say, setup, middle, done }: Lesson) {
     if (d?.phase === 'pressed' && d.pointer === e.pointerId) e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  if (!W) return <figure className="lesson" ref={frame} />;
-  const { L } = tableOf(now.current);
+  const looks = useMemo(() => new Map<number, Look>([[YOU, lookOf(prefs)]]), [prefs]);
+  const drawn = W ? table() : null;
+  const waiting = drawn ? waitingPile(drawn.game) : -1;
+  const slots = drawn?.game.slots;
+  const cardClass = useCallback(
+    (c: Placed): string => {
+      const rank = 'rank' in c.card ? c.card.rank : 0;
+      const finished = c.pile === 'slot' && completedBy(slots?.[c.at]) !== null;
+      if (c.pile === 'tray') return rank === 13 ? 'card aside heap' : 'card aside';
+      if (finished) return rank === 1 ? 'card under' : c.at === waiting ? 'card grab' : 'card done';
+      if (c.pile === 'slot' || !c.mine || waiting >= 0) return c.pile === 'slot' ? 'card' : 'card hand';
+      return c.pile === 'stock' ? 'card hand tap' : c.face === 'up' ? 'card hand grab' : 'card hand';
+    },
+    [slots, waiting],
+  );
+
+  const { step, grasp } = now.current;
+  /** What to do, each thing said once the one before it is done; and, once anything is, the way back to the start. */
+  const said = (
+    <figcaption>
+      <ol>
+        {steps.slice(0, step + 1).map((s, i) => (
+          <li key={i} className={i < step ? 'done' : undefined}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path pathLength={1} d="M4.5 13c1.9 1.5 3.4 3.1 4.7 5C12 12.8 15.3 8.7 19.5 5.5" />
+            </svg>
+            {s.say}
+          </li>
+        ))}
+      </ol>
+      <button
+        type="button"
+        className="icon rewind"
+        aria-label="Start again"
+        data-tip="Start again"
+        disabled={step === 0}
+        onClick={() => {
+          now.current = fresh();
+          setLanding(false);
+          redraw();
+        }}
+      >
+        <Rewind />
+      </button>
+    </figcaption>
+  );
+  if (!drawn) return <figure className="lesson" ref={frame}>{said}</figure>;
+
+  const { game, L, byId, tray } = drawn;
   const me = L.me!;
   const mine = game.players[YOU]!;
   const hand = grasp.hand && grasp.hand.phase !== 'pressed' ? grasp.hand : null;
-  const see = hand?.phase === 'carried' ? sight(hand, sceneOf(now.current)) : null;
-  const waiting = waitingPile(game);
-  const finished = (slot: number) => completedBy(game.slots[slot]) !== null;
+  const see = hand?.phase === 'carried' ? sight(hand, sceneOf()) : null;
+  const carrying = hand?.held.k === 'pile';
   const placing = hand?.held.k === 'card' && hand.held.ace;
-  const landing = see?.pile ?? see?.felt?.rect;
-  /** The part of the table in the picture: from the felt (or from your hand) down to the foot of your hand. */
-  const top = (middle ? L.middle.y : me.box.y) - EDGE;
-  const made = done(mine, game);
-  const look = lookOf(prefs);
-  const again = () => {
-    now.current = { game: laid(setup), grasp: EMPTY };
-    redraw();
-  };
+  const aimed = see?.pile ?? see?.felt?.rect;
+  /** The part of the table in the picture: from the felt and its rim, from your work piles, or from the row of your nertz pile, down to the foot of your hand. */
+  const top = (from === 'middle' ? L.middle.y - L.rim : from === 'work' ? me.box.y : me.nertz.y) - EDGE;
+  const upper = from !== 'nertz';
 
   return (
-    <figure className={`lesson${made ? ' made' : ''}`} ref={frame}>
-      <figcaption>
-        <span>{say}</span>
-        {made && (
-          <button type="button" className="quiet" onClick={again}>
-            Again
-          </button>
-        )}
-      </figcaption>
+    <figure className="lesson" ref={frame}>
+      {said}
       <div
         className={`demo${hand ? ' dragging' : ''}`}
         style={{ width: W, height: me.box.y + me.box.h + EDGE - top }}
@@ -191,21 +291,27 @@ export function Demo({ say, setup, middle, done }: Lesson) {
         onPointerCancel={(e) => void act({ k: 'cancel', pointer: e.pointerId })}
       >
         <div className="stage" ref={stage} style={{ top: -top, width: W }}>
-          {middle && <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--tilt-room': `${tiltRoom(game.players.length, game.roomy) * L.felt.u}px` } as CSSProperties} />}
+          {from === 'middle' && <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px`, '--tilt-room': `${tiltRoom(game.players.length, game.roomy) * L.felt.u}px` } as CSSProperties} />}
           {L.slots.map((slot, i) => {
             if (!slot) return null;
-            const yours = i === waiting && !(hand?.held.k === 'pile' && hand.held.slot === i);
+            const yours = i === waiting && !(carrying && hand!.held.k === 'pile' && hand!.held.slot === i);
             return (
               <div key={i} className={`slot centre${yours ? ' yours' : ''}`} style={box(slot)}>
                 {yours && <em>Drag to tray</em>}
               </div>
             );
           })}
-          <div className={`tray${hand?.held.k === 'pile' ? ' open' : waiting >= 0 ? ' wanted' : ''}${see?.tray ? ' hot' : ''}`} style={{ ...box(L.trayNow), '--rail-w': `${L.trayRail}px` } as CSSProperties} />
+          {upper && (
+            <motion.div
+              className={`tray${tray !== 'rest' ? ' open' : waiting >= 0 ? ' wanted' : ''}${see?.tray ? ' hot' : ''}`}
+              style={{ borderRadius: box(L.trayNow).borderRadius, '--rail-w': `${L.trayRail}px` } as CSSProperties}
+              initial={false}
+              animate={{ left: L.trayNow.x, top: L.trayNow.y, width: L.trayNow.w, height: L.trayNow.h }}
+              transition={calm() ? { duration: 0 } : SLIDE}
+            />
+          )}
           <div className="slot" style={box(me.nertz)} />
-          {me.workAt.map((w, i) => (
-            <div key={i} className="slot" style={box(w)} />
-          ))}
+          {upper && me.workAt.map((w, i) => <div key={i} className="slot" style={box(w)} />)}
           <div className={`slot stock${mine.stock.length === 0 && mine.waste.length > 0 ? ' turn' : ''}`} data-stock="" style={box(me.stockPad)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 12a7 7 0 0 1 12-5l2-2v6h-6l2.3-2.3A4.6 4.6 0 0 0 7.4 12ZM19 12a7 7 0 0 1-12 5l-2 2v-6h6l-2.3 2.3A4.6 4.6 0 0 0 16.6 12Z" />
@@ -217,41 +323,10 @@ export function Demo({ say, setup, middle, done }: Lesson) {
               {me.nertzCount}
             </b>
           )}
+          {carrying && <div className={`ring${see?.tray ? ' hot' : ''}`} style={box(L.trayOpen)} />}
           {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length, game.roomy))} />)}
-          {landing && <div className={`landing${see?.pile ? ' pile' : see?.felt?.ok ? '' : ' no'}`} style={{ ...box(landing), borderRadius: see?.pile ? landing.w / 15 : undefined }} />}
-          {L.cards.map((c) => {
-            const i = hand ? hand.ids.indexOf(c.card.id) : -1;
-            const p = i >= 0 ? drawnAt(hand!, i) : c;
-            const rank = 'rank' in c.card ? c.card.rank : undefined;
-            const onTable = c.pile === 'slot' || c.pile === 'tray';
-            let cls = 'card';
-            if (c.pile === 'tray') cls += rank === 13 ? ' aside heap' : ' aside';
-            else if (c.pile === 'slot' && finished(c.at)) cls += rank === 1 ? ' under' : c.at === waiting ? ' grab' : ' done';
-            else if (c.mine && waiting < 0) cls += c.pile === 'stock' ? ' tap' : c.face === 'up' ? ' grab' : '';
-            const seen = seenLook(prefs, look, onTable ? 'table' : 'yours');
-            return (
-              <Card
-                key={c.card.id}
-                id={c.card.id}
-                suit={'suit' in c.card ? c.card.suit : undefined}
-                rank={rank}
-                x={p.x}
-                y={p.y}
-                s={i >= 0 && hand!.held.k === 'card' ? hand!.s : c.s}
-                z={i >= 0 ? 9600 + i : c.z}
-                rot={c.rot}
-                up={c.face === 'up'}
-                held={i >= 0}
-                cls={cls}
-                deck={seen.deck}
-                night={seen.night}
-                four={prefs.fourColour}
-                back={shownBack(look.backs)}
-                bare={look.bare}
-                colour={backColour(c.card.owner)}
-              />
-            );
-          })}
+          {aimed && <div className={`landing${see?.pile ? ' pile' : see?.felt?.ok ? '' : ' no'}`} style={{ ...box(aimed), borderRadius: see?.pile ? aimed.w / 15 : undefined }} />}
+          <Cards cards={L.cards} game={game} byId={byId} before={null} reburied={NOBODY} deck={NOBODY} looks={looks} prefs={prefs} replay={0} replaying={false} results={false} stage="live" tray={tray} cardClass={cardClass} handles={handles} />
         </div>
       </div>
     </figure>

@@ -4,11 +4,18 @@ import { Back } from '../Menu';
 import { Demo, type Lesson } from './Demo';
 
 // Each picture's cards as a set-up code (shared/setups.ts): n the nertz pile, 1 to 4 the work piles, m the middle.
-const ONTO_WORK: Lesson = { say: 'Put the 6 from your nertz pile on the black 7.', setup: 'n6H.17S.2JD.34C.49D', middle: false, done: (you) => you.nertz.length < 13 };
-const A_RUN: Lesson = { say: 'Move the 5 and the 4 together onto the 6.', setup: 'n9S.14H5C.26D.3TS.4JC', middle: false, done: (you) => you.work.some((pile) => pile.cards.length > 2) };
-const AN_ACE: Lesson = { say: 'Put the Ace in the middle.', setup: 'nAS.19C.2JD.36S.4QH.m3H5D', middle: true, done: (_, game) => game.slots.filter(Boolean).length > 2 };
-const A_KING: Lesson = { say: 'Put the King on its pile. Then carry the pile to the tray.', setup: 'nKH.19C.2JD.36S.47D.mQH', middle: true, done: (_, game) => game.tray.length > 0 };
-const THE_STOCK: Lesson = { say: 'Tap the stock to turn three cards.', setup: 'n9S.17C.2JD.34S.4QH', middle: false, done: (you) => you.waste.length > 0 };
+const ONTO_WORK: Lesson = { setup: 'n6H.17S.2JD.34C.49D', from: 'work', steps: [{ say: 'Put the 6 from your nertz pile on the black 7.', done: (you) => you.nertz.length < 13 }] };
+const A_RUN: Lesson = {
+  setup: 'n9S.14H5C.26D.3TS.4JC',
+  from: 'work',
+  steps: [
+    { say: 'Move the 5 and the 4 together onto the 6.', done: (you) => you.work[0]!.cards.length === 0 },
+    { say: 'Now put the 9 from your nertz pile in the empty place.', done: (you) => you.nertz.length < 13 },
+  ],
+};
+const AN_ACE: Lesson = { setup: 'nAS.19C.2JD.36S.4QH.m3H5D', from: 'middle', steps: [{ say: 'Put the Ace in the middle.', done: (_, game) => game.slots.filter(Boolean).length > 2 }] };
+const A_KING: Lesson = { setup: 'nKH.19C.2JD.36S.47D.mQH', from: 'middle', steps: [{ say: 'Put the King on its pile. Then carry the pile to the tray.', done: (_, game) => game.tray.length > 0 }] };
+const THE_STOCK: Lesson = { setup: 'n9S.1-.2-.3-.4-', from: 'nertz', steps: [{ say: 'Tap the stock to turn three cards.', done: (you) => you.waste.length > 0 }] };
 
 export function HowToSlip({ back }: { back: () => void }) {
   return (

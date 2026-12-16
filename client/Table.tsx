@@ -48,7 +48,7 @@ import { botTip } from './logos';
 const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as const;
 const FLIP = () => ({ duration: calm() ? 0 : MOTION.flip, ease: 'easeInOut' }) as const;
 /** A finished pile turning over into the tray: slow enough to be seen as a stack turned over. The tray waits for it (`opened`). */
-const TURN_OVER = () => ({ duration: calm() ? 0 : 0.45, ease: 'easeInOut' }) as const;
+export const TURN_OVER = () => ({ duration: calm() ? 0 : 0.45, ease: 'easeInOut' }) as const;
 /** Turning the middle face-down at the end of a round is slower: it is a moment, not a move. */
 const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const;
 /**
@@ -98,7 +98,7 @@ function behind(c: Placed, game: GameState, byId: ReadonlyMap<string, Placed>): 
 /** Someone else's card in the air: see-through, so it never hides a pile it passes over. */
 const ALOFT = 0.58;
 /** Your own card while it is over the felt: the pile underneath shows through. */
-const OVER_FELT = 0.74;
+export const OVER_FELT = 0.74;
 /**
  * Someone else's card over the felt is first drawn on its way from their hand, as this window seats them, to the pile
  * it is going to; after this long over the felt (ms; sooner for an Ace, which has no pile to go by) it moves over to
@@ -148,7 +148,7 @@ interface Dealt {
 }
 
 /** Lets the drag code move card elements directly, without re-rendering React on every pointer event. */
-type Handles = Map<string, Handle>;
+export type Handles = Map<string, Handle>;
 
 interface CardProps {
   id: string;
@@ -448,7 +448,7 @@ interface CardsProps {
  * Every card on the table, a layer of its own: whatever else the table is drawn again for (the voice, the chat's
  * buttons, a setting) does not go through every card, only a change to something the cards go by.
  */
-const Cards = memo(function Cards({ cards, game, byId, before, reburied, deck, looks, prefs, replay, replaying, results, stage, tray, cardClass, handles }: CardsProps) {
+export const Cards = memo(function Cards({ cards, game, byId, before, reburied, deck, looks, prefs, replay, replaying, results, stage, tray, cardClass, handles }: CardsProps) {
   /** How far the hand at `seat` has moved round the table since `before` (px): by its nertz pile, which nothing reburies. */
   const handMoved = (seat: number): number => {
     const id = game.players.find((p) => p.seat === seat)?.nertz.at(-1)?.id ?? '';
