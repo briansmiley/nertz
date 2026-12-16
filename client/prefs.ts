@@ -4,7 +4,7 @@
 // remembered in localStorage when there is one (without it they last as long
 // as the page).
 import { store } from './store';
-import { isBack, isDeck, isLot, type Back, type Deck, type Look } from '../shared/protocol';
+import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type Look } from '../shared/protocol';
 import type { Whose } from './level';
 
 export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
@@ -64,6 +64,8 @@ export interface Prefs {
   saveStats: boolean;
   /** Your backs without the white edge: the pattern runs to the edge of the card. */
   bare: boolean;
+  /** The colour you would have your cards in, at every table (which of client/cards/Face.tsx `BACKS`): the table is told (`Look.colour`). Null: whichever your seat has. */
+  colour: number | null;
   /**
    * A back drawn by lot for each table (when its first round is dealt), in place of `back`: from all of them ('all'),
    * or from one kind (the name of a group in `BACK_GROUPS`). Null: always `back`.
@@ -109,11 +111,12 @@ export const CHANNELS = ['mine', 'others', 'voice'] as const satisfies readonly 
 export const loudness = (p: Pick<Prefs, 'muted' | 'levels'>, ch: Channel): number => (p.muted && ch !== 'voice' ? 0 : (p.levels.master * p.levels[ch]) ** 2);
 
 /** Your cards as you chose them: by lot, a lot not drawn yet (the table draws it, and says what it drew). */
-export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random'>): Look => ({
+export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour'>): Look => ({
   deck: p.deck,
   night: p.night,
   backs: p.random ? { k: 'lot', lot: p.random, drawn: null } : { k: 'own', back: p.back },
   bare: p.bare,
+  ...(p.colour !== null && { colour: p.colour }),
 });
 
 /**
@@ -138,7 +141,7 @@ function fromOne(volume?: unknown, others?: unknown): Levels {
   return { master: 1, mine, others: mine * Math.sqrt(unit(others, 0.25)), voice: 1 };
 }
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -209,6 +212,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     fourColour: v.fourColour === true,
     back: isBack(v.back) ? v.back : DEFAULT_PREFS.back,
     bare: v.bare === true,
+    colour: Number.isInteger(v.colour) && (v.colour as number) >= 0 && (v.colour as number) < MAX_PLAYERS ? (v.colour as number) : null, // (a colour to each seat)
     botVoice: v.botVoice !== false,
     chatOver: v.chatOver !== false,
     tapToMove: v.tapToMove === true,

@@ -6,7 +6,8 @@ import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
 import { whereabouts } from '../shared/engine';
 import type { PlayerView, RoomView } from '../shared/types';
-import { backColour, nameColour } from './cards/Face';
+import { nameColour } from './cards/Face';
+import { useBackColour } from './colours';
 import { useDismiss } from './dismiss';
 import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
@@ -101,6 +102,7 @@ function Passing({ lines, colour, most }: { lines: SocialState['passing']; colou
 
 /** `lost`: the line is down and its card put away (App.tsx): the broken robot is in the bar, says what the card did (`words`), and brings it back (`show`). */
 export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; show: () => void } }) {
+  const backColour = useBackColour();
   const social = useSocial();
   const prefs = usePrefs();
   const voice = useVoice();
@@ -115,7 +117,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const seat = (who: number) => room.players.find((p) => p.id === who)?.seat ?? null;
   const colour: Colour = (who) => {
     const s = seat(who);
-    return s === null ? undefined : nameColour(s);
+    return s === null ? undefined : nameColour(backColour(s));
   };
   // With a card in hand everything here lets the pointer through, so it can never take a drop or a click meant for the table.
   const holding = room.phase === 'playing' && !!room.game?.players.find((p) => p.seat === room.seat)?.holding;

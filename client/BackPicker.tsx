@@ -1,6 +1,6 @@
-// Your cards, to look at and choose: every back, lying in a loose spread as if dealt out, shown in whichever of the
-// colours you like; or (for your own cards) every deck of faces as a fanned hand, the other of the two named small
-// beside the one shown. Opened over whatever is on
+// Your cards, to look at and choose: every back, lying in a loose spread as if dealt out, in the colour you choose for
+// them (yours at every table: client/colours.ts; a bot's are only looked at in another); or (for your own cards) every
+// deck of faces as a fanned hand, the other of the two named small beside the one shown. Opened over whatever is on
 // screen from a card: the one beside your name in a table's lobby, the one beside a bot's there (whoever deals: that
 // bot's), or the card that stands for your backs (`YourBacks`) in your settings at a table. Away from a table, your own
 // are a page of their own instead, the decks page (`/decks`), which that card goes to: on the first page and in your settings.
@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { CARD_BACKS, type Back } from '../shared/protocol';
 import { BackShelf } from './BackShelf';
 import { BACKS, backOf } from './cards/Face';
+import { useYourColour } from './colours';
 import { useDismiss, useEscape } from './dismiss';
 import { FaceShelf, Night } from './FaceShelf';
 import { goBack, showDecks } from './address';
@@ -21,12 +22,15 @@ type Panel = keyof typeof PANELS;
 
 /**
  * `whose`: whose backs these are, when not your own (a bot's), named small under the title. `colour`: the colour the
- * backs are first shown in (whoever's they are: theirs at the table). `faces`: your own cards
+ * backs are shown in (whoever's they are: theirs at the table), a bot's until another is looked at. `onColour`: the
+ * colour is theirs to choose, `chosen` the one they have (null: none, their seat's). `faces`: your own cards
  * are being chosen, so the faces can be shown in place of the backs. `onBare`: whether these backs can go without their white edge.
  * `page`: the decks page, not a sheet over the screen (left by its back arrow, or the browser's: not by Escape).
  */
-export function BackPicker({ title, whose, colour, bare, back, random, onPick, onRandom, onBare, onClose, faces, page }: { page?: boolean; faces?: boolean; title: string; whose?: string; colour: string; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void; onBare?: (bare: boolean) => void; onClose: () => void }) {
-  const [ink, setInk] = useState(() => Math.max(0, (BACKS as readonly string[]).indexOf(colour)));
+export function BackPicker({ title, whose, colour, chosen, onColour, bare, back, random, onPick, onRandom, onBare, onClose, faces, page }: { page?: boolean; faces?: boolean; title: string; whose?: string; colour: string; chosen?: number | null; onColour?: (colour: number | null) => void; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void; onBare?: (bare: boolean) => void; onClose: () => void }) {
+  const theirs = Math.max(0, (BACKS as readonly string[]).indexOf(colour));
+  const [looked, setLooked] = useState(theirs);
+  const ink = onColour ? theirs : looked;
   const [panel, setPanel] = useState<Panel>('backs');
   const prefs = usePrefs();
   /** The one shown first and large; the other after it, small, to be pressed. */
@@ -63,7 +67,7 @@ export function BackPicker({ title, whose, colour, bare, back, random, onPick, o
                   Bordered
                 </button>
               )}
-              <Inks ink={ink} onInk={setInk} />
+              <Inks ink={ink} on={onColour ? (chosen ?? null) : ink} onInk={(i) => (onColour ? onColour(i === chosen ? null : i) : setLooked(i))} yours={!!onColour} />
             </>
           ) : (
             <>
@@ -101,38 +105,41 @@ export function BackPicker({ title, whose, colour, bare, back, random, onPick, o
 const PIE = `conic-gradient(${BACKS.map((c, i) => `${c} ${(i / BACKS.length) * 360}deg ${((i + 1) / BACKS.length) * 360}deg`).join(', ')})`;
 
 /**
- * The colour the backs are shown in: a counter of each. On a phone they are behind one counter of all the colours
- * (the one shown now in its middle), and come out under it when it is pressed; put away again by choosing one, by
- * pressing anywhere else, or by Escape.
+ * The colour the backs are shown in (`ink`): a counter of each, the one chosen ringed (`on`). `yours`: it is your own
+ * colour that is chosen, for every table, and the one you have pressed again is given up for your seat's. On a phone
+ * they are behind one counter of all the colours (the one shown now in its middle), and come out under it when it is
+ * pressed; put away again by choosing one, by pressing anywhere else, or by Escape.
  */
-function Inks({ ink, onInk }: { ink: number; onInk: (ink: number) => void }) {
+function Inks({ ink, on, onInk, yours }: { ink: number; on: number | null; onInk: (ink: number) => void; yours?: boolean }) {
   const [open, setOpen] = useState(false);
   const here = useRef<HTMLDivElement>(null);
   useDismiss(here, open, () => setOpen(false));
   return (
     <div ref={here} className={`inks${open ? ' open' : ''}`}>
-      <button type="button" className="pie" aria-label="Show the backs in another colour" aria-expanded={open} style={{ background: PIE, color: BACKS[ink] }} onClick={() => setOpen(!open)} />
-      <div className="counters" role="radiogroup" aria-label="Show the backs in this colour">
+      <button type="button" className="pie" aria-label={yours ? 'Choose your colour' : 'Show the backs in another colour'} aria-expanded={open} style={{ background: PIE, color: BACKS[ink] }} onClick={() => setOpen(!open)} />
+      <div className="counters" role="radiogroup" aria-label={yours ? 'Your colour' : 'Show the backs in this colour'}>
         {BACKS.map((c, i) => (
-          <button key={c} type="button" role="radio" aria-checked={i === ink} aria-label={`Colour ${i + 1}`} className={i === ink ? 'on' : ''} style={{ background: c }} onClick={() => (onInk(i), setOpen(false))} />
+          <button key={c} type="button" role="radio" aria-checked={i === on} aria-label={`Colour ${i + 1}`} data-tip={!yours ? undefined : i === on ? 'Your colour at every table. Press again for your seat\'s' : 'Your colour at every table'} className={i === on ? 'on' : ''} style={{ background: c }} onClick={() => (onInk(i), setOpen(false))} />
         ))}
       </div>
     </div>
   );
 }
 /** Your own backs (and faces): what is picked is yours, at every table. A sheet over a table, put away by `onClose`; without it, the decks page, whose back is the browser's. */
-export function YourBackPicker({ colour, onClose }: { colour: string; onClose?: () => void }) {
+export function YourBackPicker({ onClose }: { onClose?: () => void }) {
   const prefs = usePrefs();
-  return <BackPicker faces page={!onClose} title="Deck style" colour={colour} bare={prefs.bare} back={prefs.back} random={prefs.random} onPick={(back) => setPrefs({ back, random: null })} onRandom={(random) => setPrefs({ random })} onBare={(bare) => setPrefs({ bare })} onClose={onClose ?? (() => goBack())} />;
+  const colour = useYourColour();
+  return <BackPicker faces page={!onClose} title="Deck style" colour={colour} chosen={prefs.colour} onColour={(colour) => setPrefs({ colour })} bare={prefs.bare} back={prefs.back} random={prefs.random} onPick={(back) => setPrefs({ back, random: null })} onRandom={(random) => setPrefs({ random })} onBare={(bare) => setPrefs({ bare })} onClose={onClose ?? (() => goBack())} />;
 }
 
 /**
- * Your usual backs, as a card to press: a picture of what you have (a question mark, for a back by lot) and, unless only
+ * Your usual backs, in your colour, as a card to press: a picture of what you have (a question mark, for a back by lot) and, unless only
  * the card is wanted (`compact`), its name; pressed, the decks page to choose another (and any slip it was in put away),
  * or, at a table (`table`: the address is the table's), the sheet of them over it.
  */
-export function YourBacks({ colour, compact, table }: { colour: string; compact?: boolean; table?: boolean }) {
+export function YourBacks({ compact, table }: { compact?: boolean; table?: boolean }) {
   const prefs = usePrefs();
+  const colour = useYourColour();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -147,7 +154,7 @@ export function YourBacks({ colour, compact, table }: { colour: string; compact?
           </span>
         )}
       </button>
-      {open && <YourBackPicker colour={colour} onClose={() => setOpen(false)} />}
+      {open && <YourBackPicker onClose={() => setOpen(false)} />}
     </>
   );
 }

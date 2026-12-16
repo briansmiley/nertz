@@ -13,7 +13,8 @@ import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, in
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
-import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
+import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
+import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, planFinale, sortings } from './Finale';
 import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { useFittings } from './fittings';
@@ -192,6 +193,7 @@ interface CardProps {
 const drawn = (look: Look): Pick<CardProps, 'deck' | 'night' | 'back' | 'bare'> => ({ deck: look.deck, night: look.night, back: shownBack(look.backs), bare: look.bare });
 
 const CardView = memo(function CardView(p: CardProps) {
+  const backColour = useBackColour();
   const dealt = useRef(p.deal).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
   const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
@@ -403,6 +405,7 @@ const CardView = memo(function CardView(p: CardProps) {
 
 /** Where a reburied card left from (`REBURY`): its back, fading as it slides `off` out from behind its place. Gone when it has. */
 const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; look: Look; gone: () => void }) {
+  const backColour = useBackColour();
   const mini = drawnMini(c.s * CARD_W);
   return (
     <motion.div
@@ -593,6 +596,7 @@ const box = (r: Rect & { rot?: number }): CSSProperties => ({ left: r.x, top: r.
 
 /** Beside a name: the picture they put up, ringed in their colour; or, for none (or one that will not load), their colour's chip. */
 function PictureBy({ picture, seat }: { picture: string | undefined; seat: number }) {
+  const backColour = useBackColour();
   const shown = usePicture(picture);
   if (shown.src) return <img className="face" src={shown.src} alt="" style={{ borderColor: backColour(seat) }} onError={shown.onError} />;
   return <i className="chip" style={{ background: backColour(seat) }} />;
@@ -644,6 +648,7 @@ function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; chil
  * is played, and the table can still be seated as in the lobby.
  */
 export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode; seats: (close: () => void) => ReactNode }) {
+  const backColour = useBackColour();
   const game = room.game!;
   // The aids for trying things out: a table opened into a screen has its seats sheet open as it comes; Shift+D replays the deal.
   const { seats: screened, replay, replaying } = useAids(room, post, openCorner);
@@ -1397,7 +1402,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         <div ref={asideBox} className="gotnertz sniped aside" style={{ left: L.middle.x, top: L.middle.y + L.middle.h - clamp(L.middle.w * 0.026, 13, 24) * 0.9, width: L.middle.w, height: clamp(L.middle.w * 0.026, 13, 24) * 1.8, fontSize: clamp(L.middle.w * 0.026, 13, 24) }}>
           {asides.map((a) => (
             <span key={a.id} onAnimationEnd={(e) => e.target === e.currentTarget && asideDone(a.id)}>
-              <b style={{ color: nameColour(a.by) }}>{name(a.by)}</b> sniped <b style={{ color: nameColour(a.of) }}>{name(a.of)}</b>
+              <b style={{ color: nameColour(backColour(a.by)) }}>{name(a.by)}</b> sniped <b style={{ color: nameColour(backColour(a.of)) }}>{name(a.of)}</b>
             </span>
           ))}
         </div>

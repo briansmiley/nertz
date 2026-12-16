@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK, type Look } from '../shared/protocol';
-import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
+import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, lookOf, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
 
 describe('cleanPrefs: Tap to play', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
@@ -256,5 +256,17 @@ describe('cleanPrefs: offline', () => {
     expect(cleanPrefs(null).offline).toBe(false);
     expect(cleanPrefs({ offline: 'yes' }).offline).toBe(false);
     expect(cleanPrefs({ offline: true }).offline).toBe(true);
+  });
+});
+
+describe('cleanPrefs: your colour', () => {
+  it('is none unless one of the ten was chosen, and the table is told only of one chosen', () => {
+    expect(DEFAULT_PREFS.colour).toBeNull();
+    expect(cleanPrefs({ muted: true }).colour).toBeNull();
+    expect(cleanPrefs({ colour: 0 }).colour).toBe(0);
+    expect(cleanPrefs({ colour: 9 }).colour).toBe(9);
+    for (const bad of [10, -1, 2.5, '2', true]) expect(cleanPrefs({ colour: bad }).colour).toBeNull();
+    expect(lookOf(DEFAULT_PREFS)).not.toHaveProperty('colour');
+    expect(lookOf({ ...DEFAULT_PREFS, colour: 0 }).colour).toBe(0);
   });
 });

@@ -25,12 +25,12 @@ describe('atLeastLight', () => {
 });
 
 describe('nameColour', () => {
-  it('lifts only the near-black seat; every other seat keeps its own colour', () => {
-    BACKS.forEach((_, seat) => expect(lightness(nameColour(seat))).toBeGreaterThan(0.49));
-    expect(lightness(nameColour(BACKS.indexOf('#272b35')))).toBeCloseTo(0.5, 2);
-    BACKS.forEach((back, seat) => {
+  it('lifts only the near-black back; every other keeps its own colour', () => {
+    BACKS.forEach((back) => expect(lightness(nameColour(back))).toBeGreaterThan(0.49));
+    expect(lightness(nameColour('#272b35'))).toBeCloseTo(0.5, 2);
+    BACKS.forEach((back) => {
       if (back === '#272b35') return;
-      const [was, now] = [channels(back), channels(nameColour(seat))];
+      const [was, now] = [channels(back), channels(nameColour(back))];
       was.forEach((c, i) => expect(Math.abs(c - now[i]!)).toBeLessThanOrEqual(2));
     });
   });

@@ -1,10 +1,10 @@
 // The app's shell: the home page or the table, and over either the corner, the chat and the line's card.
-import { Activity, useEffect, useState } from 'react';
+import { Activity, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
-import { BACKS } from './cards/Face';
 import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
+import { Colours, shownAt, type Shown } from './colours';
 import { usePrefs } from './prefs';
 import { Chat } from './Chat';
 import { Sure } from './Menu';
@@ -89,7 +89,24 @@ function Ping({ others }: { others: boolean }) {
 /** The home page as it is put away under the decks page (your own deck style, a page of its own, kept here, so it needs no server): its form. */
 const FORM: HomeView = { k: 'home', side: 'form' };
 
+/**
+ * Whose colour is which on this screen (client/colours.ts), said to everything drawn on it: by who is at the table, if
+ * this window is at one, and the colour you chose. Said anew only when it has changed: every card is drawn by it.
+ */
+function Coloured({ children }: { children: ReactNode }) {
+  const said = JSON.stringify(shownAt(useNet().room, usePrefs().colour));
+  return <Colours value={useMemo(() => JSON.parse(said) as Shown, [said])}>{children}</Colours>;
+}
+
 export function App() {
+  return (
+    <Coloured>
+      <Screen />
+    </Coloured>
+  );
+}
+
+function Screen() {
   const net = useNet();
   const room = net.room;
   const reach = reachOf(net);
@@ -105,7 +122,7 @@ export function App() {
         <Activity mode={up.k === 'decks' ? 'hidden' : 'visible'}>
           <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} at={up.k === 'home' ? up : FORM} reach={reach} />
         </Activity>
-        {up.k === 'decks' && <YourBackPicker colour={BACKS[0]} />}
+        {up.k === 'decks' && <YourBackPicker />}
         <Corner />
         {card}
       </>

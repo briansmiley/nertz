@@ -70,7 +70,7 @@ interface Player {
   account: SignedAs | null;
   name: string;
   seat: number | null;
-  /** When they last sat down (a count, not a clock: lower is earlier). Their seat is their colour, so the lobby lists by this instead: whoever sits down goes to the end. */
+  /** When they last sat down (a count, not a clock: lower is earlier). The lobby lists by this, not by seat: whoever sits down goes to the end. And of two who would have the same colour, whoever sat down first has it (client/colours.ts). */
   sat?: number;
   /** Their number in the queue for a seat (a count, not a clock: lower is earlier); null when they are not in it. Never set together with `seat`. */
   queued: number | null;
@@ -647,7 +647,7 @@ export class Room {
       case 'pause':
         return this.pause(player, msg.on);
       case 'seat':
-        // A seat is a colour, and a place round the table. Only before the first deal (a round's cards go by seat), and only an empty one.
+        // A seat is a place round the table (and its colour, for whoever has chosen none: `Look.colour`). Only before the first deal (a round's cards go by seat), and only an empty one.
         // (Not for someone without one: a seat is theirs by asking, and by the queue.)
         if (this.phase !== 'lobby' || !seated(player) || this.players.some((p) => p.seat === msg.seat)) return;
         player.seat = msg.seat;
@@ -1665,7 +1665,7 @@ export class Room {
   private dress(player: Player, to: Look): boolean {
     const was = player.look;
     const backs = rechosen(was.backs, to.backs);
-    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.backs === backs) return false;
+    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.backs === backs) return false;
     player.look = { ...to, backs };
     if (this.phase === 'playing') this.draw(player);
     return true;

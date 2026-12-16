@@ -15,15 +15,17 @@ import { Pixel, PIXEL, PIXEL_NIGHT } from './pixel';
 export const CARD_W = 90;
 export const CARD_H = 126;
 
-/** Back colour per seat. */
-export const BACKS = ['#c9303f', '#2b5fd9', '#e2a019', '#1c9468', '#7d4fc7', '#272b35', '#d4428e', '#0f8a9c', '#d2601a', '#7a5c40'] as const;
-export const backColour = (seat: number): string => BACKS[((seat % BACKS.length) + BACKS.length) % BACKS.length]!;
 /**
- * A seat's colour as its player's name is written on the cloth, before the brightening that the chat and the snipe
- * notice give it (styles/chat.css, styles/table.css): a colour too dark for that to lift (the near-black seat) is first made light enough to
+ * The back colours, one to a seat, in the seats' order: a seat's own is its player's unless they, or someone else,
+ * chose otherwise (client/colours.ts says whose is which on this screen).
+ */
+export const BACKS = ['#c9303f', '#2b5fd9', '#e2a019', '#1c9468', '#7d4fc7', '#272b35', '#d4428e', '#0f8a9c', '#d2601a', '#7a5c40'] as const;
+/**
+ * A back colour as its player's name is written on the cloth, before the brightening that the chat and the snipe
+ * notice give it (styles/chat.css, styles/table.css): a colour too dark for that to lift (the near-black one) is first made light enough to
  * come out slate. The rest are as they are.
  */
-export const nameColour = (seat: number): string => atLeastLight(backColour(seat), 0.5);
+export const nameColour = (back: string): string => atLeastLight(back, 0.5);
 
 /**
  * Each picture file's issue (a hash of it, from vite.config.ts): put after its address, so that a browser that has an

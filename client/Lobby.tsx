@@ -4,21 +4,24 @@ import { whereabouts } from '../shared/engine';
 import { freeSeats, hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { linkTo } from './address';
-import { backColour, backOf, BACKS, Face } from './cards/Face';
+import { backOf, BACKS, Face } from './cards/Face';
+import { useBackColour, useYourColour } from './colours';
 import { BackPicker, YourBackPicker } from './BackPicker';
-import { lookOf, usePrefs } from './prefs';
+import { lookOf, setPrefs, usePrefs } from './prefs';
 import { FollowOrGuest } from './Profile';
 import { useDismiss, useEscape } from './dismiss';
 import { Name } from './Host';
-import { botBack, pickSeat, sit, start, useReach } from './net';
+import { botBack, sit, start, useReach } from './net';
 import { TableRules } from './Settings';
 import { Check, LinkIcon, Robot, Sit } from './icons';
 import { Pad } from './Pad';
 import { Act, AddBot, BotName, enoughToDeal, Named, Short, StandUp, Unseat, Watching } from './Seats';
 
-/** A small card, used as decoration and as each player's colour swatch. */
+/** A small card, used as decoration and as each player's colour swatch (`seat`: theirs; none: yours). */
 function Mini({ seat, suit, rank, style, look }: { seat?: number; suit?: 'S' | 'H' | 'D' | 'C'; rank?: number; style?: CSSProperties; look?: Look }) {
   const { deck, night, fourColour } = usePrefs(); // a card shown for its own sake is one of yours
+  const backColour = useBackColour();
+  const yours = useYourColour();
   return (
     <span className="mini" style={style}>
       {suit && rank ? (
@@ -26,26 +29,29 @@ function Mini({ seat, suit, rank, style, look }: { seat?: number; suit?: 'S' | '
           <Face suit={suit} rank={rank} mini={false} deck={deck} night={night} four={fourColour} />
         </span>
       ) : (
-        <span {...backOf(backColour(seat ?? 0), look ? shownBack(look.backs) : 'plain', !!look?.bare, true)} />
+        <span {...backOf(seat === undefined ? yours : backColour(seat), look ? shownBack(look.backs) : 'plain', !!look?.bare, true)} />
       )}
     </span>
   );
 }
 
-/** In the lobby, before the first deal: a dot of your colour; pressed, the colours nobody has, to take one. */
-function Colour({ room, seat }: { room: RoomView; seat: number }) {
+/**
+ * In the lobby, before the first deal: a dot of your colour; pressed, every colour, to choose yours (`Prefs.colour`:
+ * as on the decks page, and for every table). The one you chose is ticked, and pressed again given up for your seat's.
+ */
+function Colour() {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(root, open, () => setOpen(false));
-  /** Yours (ticked), and every colour nobody has. */
-  const free = BACKS.map((c, i) => ({ c, i })).filter(({ i }) => i === seat || !room.players.some((p) => p.seat === i));
+  const chosen = usePrefs().colour;
+  const yours = useYourColour();
   return (
     <span className="colour" ref={root}>
-      <button type="button" className="dot" style={{ background: backColour(seat) }} aria-expanded={open} aria-label="Change your colour" data-tip={free.length > 1 ? 'Change your colour' : 'Every other colour is taken'} disabled={free.length < 2} onClick={() => setOpen(!open)} />
+      <button type="button" className="dot" style={{ background: yours }} aria-expanded={open} aria-label="Change your colour" data-tip="Change your colour" onClick={() => setOpen(!open)} />
       {open && (
-        <span className="free" role="radiogroup" aria-label="Your colour, and those nobody has">
-          {free.map(({ c, i }) => (
-            <button key={c} type="button" role="radio" aria-checked={i === seat} aria-label={i === seat ? `Colour ${i + 1}: yours` : `Colour ${i + 1}`} className={i === seat ? 'mine' : ''} style={{ background: c }} onClick={() => (i === seat || pickSeat(i), setOpen(false))} />
+        <span className="free" role="radiogroup" aria-label="Your colour">
+          {BACKS.map((c, i) => (
+            <button key={c} type="button" role="radio" aria-checked={i === chosen} aria-label={i === chosen ? `Colour ${i + 1}: yours` : `Colour ${i + 1}`} className={i === chosen ? 'mine' : ''} style={{ background: c }} onClick={() => (setPrefs({ colour: i === chosen ? null : i }), setOpen(false))} />
           ))}
         </span>
       )}
@@ -146,6 +152,7 @@ function TableHead({ room }: { room: RoomView }) {
 
 /** Everyone at the table and watching: you under the head, the others' places, then who watches; and the backs being chosen. */
 function Sitters({ room }: { room: RoomView }) {
+  const backColour = useBackColour();
   const me = room.players.find((p) => p.id === room.me);
   const prefs = usePrefs();
   /** Whose backs are being chosen, if the sheet of backs is open: yours (seated or watching), or a bot's (by its seat). */
@@ -154,7 +161,7 @@ function Sitters({ room }: { room: RoomView }) {
   /** The back a bot whose backs are being chosen has now: plain, for a lot not drawn yet. */
   const botHas = (picked && shownBack(picked.look.backs)) ?? 'plain';
   const seated = room.players.filter(hasSeat);
-  /** Everyone else at the table, in the order they sat down (their seat is their colour, not their place in the list). */
+  /** Everyone else at the table, in the order they sat down (not by seat). */
   const rest = seated.filter((p) => p.id !== room.me).sort((a, b) => (a.sat ?? 0) - (b.sat ?? 0));
   /** One player's place on the sheet: their back, their name, a note, and what you may do to them. */
   const place = (p: (typeof seated)[number]) => (
@@ -198,11 +205,11 @@ function Sitters({ room }: { room: RoomView }) {
             with a tag that says so. You keep this place whether you sit or watch. */}
         {me && (
           <div className={`top${me.connected ? '' : ' away'}${hasSeat(me) ? '' : ' watcher'}`}>
-            {/* Your colour is your seat. Until the first deal it can be changed for any that nobody has: a dot of it, and behind
-                the dot the ones still free. Watching, you have none: the dot is grey and still. Not once dealt: your seat is your hand. */}
+            {/* Your colour: the one you chose, or your seat's. Until the first deal a dot of it, and behind the dot every
+                colour, to choose another. Watching, you have none: the dot is grey and still. */}
             {room.phase === 'lobby' && room.round === 0 &&
               (hasSeat(me) ? (
-                <Colour room={room} seat={me.seat} />
+                <Colour />
               ) : (
                 <span className="colour">
                   <button type="button" className="dot" disabled aria-label="No colour while watching" />
@@ -210,7 +217,7 @@ function Sitters({ room }: { room: RoomView }) {
               ))}
             {/* One button: the card, and tucked under its bottom edge a small yellow tag saying what pressing it does. Watching, in grey. */}
             <button type="button" className="change" aria-label="Change your card back" data-tip={prefs.random ? 'Your card backs: drawn by lot when the round is dealt. Change them' : 'Change your card backs'} onClick={() => setPicking('you')}>
-              <Mini seat={hasSeat(me) ? me.seat : 0} look={lookOf(prefs)} />
+              <Mini look={lookOf(prefs)} />
               <span>Change</span>
             </button>
             <span className="who">
@@ -255,7 +262,7 @@ function Sitters({ room }: { room: RoomView }) {
           ))}
         </ul>
         <Watching room={room} butYou />
-        {picking === 'you' && me && <YourBackPicker colour={backColour(hasSeat(me) ? me.seat : 0)} onClose={() => setPicking(null)} />}
+        {picking === 'you' && me && <YourBackPicker onClose={() => setPicking(null)} />}
         {picked && (
           <BackPicker
             title="Card backs"

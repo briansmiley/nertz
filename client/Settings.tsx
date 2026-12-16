@@ -25,7 +25,6 @@ import { signedIn, useAccount } from './account';
 import { useRemembered } from './record';
 import { useCorners } from './fittings';
 import { SaidWord, useHotkey } from './hotkey';
-import { BACKS } from './cards/Face';
 import { CHANNELS, FACES, facesOf, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
 import { MicLevels } from './MicLevels';
 import { setSocial, useSocial } from './social';
@@ -401,7 +400,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
       </div>
       {/* Your cards: whose faces the middle's have, and beside that your back. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
       <div className="deck">
-        <YourBacks colour={BACKS[0]} table={!!room} />
+        <YourBacks table={!!room} />
         <div className="faces">
           <span id="faces-label">
             Middle card faces{' '}
