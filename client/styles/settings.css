@@ -367,6 +367,36 @@ label.check {
   gap: 1rem;
 }
 
+/* Your backs and the dot of their colour, pinned to the card's lower corner: the line has no room for it beside the name. */
+.deck .ownbacks {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.deck .colour {
+  position: absolute;
+  left: 22px;
+  bottom: -5px;
+}
+
+.deck .colour .dot {
+  width: 24px;
+  height: 24px;
+}
+
+/* Its colours open beside it and upward, over the name: the card stays in sight to change under them, and under the dot
+   the slip may end (a phone on its side), which would cut them off. */
+.deck .colour .free {
+  left: calc(100% + 8px);
+  top: auto;
+  bottom: -4px;
+}
+
+.deck .mybacks .what {
+  margin-left: 0.55rem; /* (past the dot) */
+}
+
 .deck .mybacks {
   min-width: 0;
 }

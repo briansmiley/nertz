@@ -6,7 +6,6 @@ import { FollowingList, Profile, Theirs } from './Profile';
 import { useRef, useState, type FormEvent } from 'react';
 import { cleanName, isRoomCode, MAX_NAME_LENGTH, ROOM_CODE_LENGTH } from '../shared/protocol';
 import type { TableSummary } from '../shared/types';
-import { BACKS } from './cards/Face';
 import { YourBacks } from './BackPicker';
 import { usePicture } from './picture';
 import { Back } from './Menu';
@@ -174,7 +173,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                   <Avatar image={signedIn.picture ?? signedIn.image} name={signedIn.name} />
                   <span>{signedIn.name}</span>
                 </button>
-                <YourBacks colour={BACKS[0]} compact />
+                <YourBacks compact />
               </div>
             ) : sits === 'you' && offlineYou ? (
               <div className="named">
@@ -187,7 +186,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     Sign out
                   </button>
                 </span>
-                <YourBacks colour={BACKS[0]} compact />
+                <YourBacks compact />
               </div>
             ) : sits === 'guest' ? (
               <>
@@ -204,7 +203,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                       </button>
                     )}
                   </span>
-                  <YourBacks colour={BACKS[0]} compact />
+                  <YourBacks compact />
                 </div>
                 <div className="plays">{field}</div>
               </>
@@ -218,7 +217,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                   )}
                   {field}
                 </span>
-                <YourBacks colour={BACKS[0]} compact />
+                <YourBacks compact />
               </div>
             ) : (
               <div className="named" />

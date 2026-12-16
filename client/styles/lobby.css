@@ -508,7 +508,7 @@ button.code.copy small {
   height: 16px;
 }
 
-/* The lobby: a dot of your colour beside the card back; behind it, the colours still free. */
+/* The lobby: a dot of your colour beside the card back; behind it, every colour, to choose yours. */
 .colour {
   position: relative;
   display: inline-flex;
@@ -537,7 +537,7 @@ button.code.copy small {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  width: 196px; /* up to nine of them: five to a row */
+  width: 196px; /* ten of them: five to a row */
   padding: 8px;
   border-radius: 20px;
   background: var(--paper);
@@ -551,8 +551,8 @@ button.code.copy small {
   position: relative;
 }
 
-/* Your own colour among the free ones: ticked. */
-.colour .free button.mine::after {
+/* The colour you chose: ticked. */
+.colour .free button.on::after {
   content: '✓';
   position: absolute;
   inset: 0;

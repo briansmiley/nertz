@@ -5,7 +5,7 @@
 import { animate } from 'motion/react';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { anotherBack, type Back } from '../shared/protocol';
-import { backArt, backColour, backOf, Face } from './cards/Face';
+import { backArt, backOf, BACKS, Face } from './cards/Face';
 import { calm, usePrefs } from './prefs';
 import { deal } from './sound';
 
@@ -83,7 +83,7 @@ function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObj
       <span ref={scope} className="turns">
         {sides.map((back, i) => (
           <span key={i} className="turn">
-            <span {...backOf(backColour(seat), back, true)} />
+            <span {...backOf(BACKS[seat % BACKS.length]!, back, true)} />
           </span>
         ))}
       </span>

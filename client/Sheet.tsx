@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { hasSeat } from '../shared/protocol';
 import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/types';
-import { backColour } from './cards/Face';
+import { useBackColour, useColourOf } from './colours';
 import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { signed, written } from '../shared/numbers';
 import { Follow, FollowOrGuest } from './Profile';
@@ -19,6 +19,7 @@ export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round
 
 /** The round's snipes, kept small: one line for the top sniper, and behind a button who did it to whom, the most first. */
 function Snipes({ snipes, top, who }: { snipes: NonNullable<RoundResult['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
+  const backColour = useBackColour();
   const [all, setAll] = useState(false);
   return (
     <section className="snipes" aria-label="Snipes">
@@ -71,6 +72,7 @@ export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort):
   [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
 
 export function Results({ room }: { room: RoomView }) {
+  const colourOf = useColourOf();
   const me = room.players.find((p) => p.id === room.me);
   const host = room.players.find((p) => p.isHost);
   /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
@@ -94,7 +96,7 @@ export function Results({ room }: { room: RoomView }) {
                 <>
                   {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                   <Name host={p?.isHost} className="nm">
-                    <span style={up ? undefined : { color: backColour(s.seat) }} data-tip={up && up !== 'Away' ? up : undefined}>
+                    <span style={up ? undefined : { color: colourOf(s) }} data-tip={up && up !== 'Away' ? up : undefined}>
                       {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
                   </Name>
@@ -116,7 +118,7 @@ export function Results({ room }: { room: RoomView }) {
                     <span className="who">
                     {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                     <Name host={p.isHost} className="nm">
-                      <span style={p.connected ? { color: backColour(p.seat) } : undefined}>
+                      <span style={p.connected ? { color: colourOf(p) } : undefined}>
                         {me?.isHost && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{p.name}</Named>}
                       </span>
                     </Name>
@@ -167,6 +169,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
   more?: (rows: RoundLine[], total: (score: number, rounds: number, calls: number) => ReactNode) => ReactNode;
   under?: ReactNode;
 }) {
+  const colourOf = useColourOf();
   /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to where it opens. */
   const [back, setBack] = useState<{ to: number; of: number } | null>(null);
   const latest = rounds.length - 1;
@@ -266,7 +269,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
                 up: null,
                 who: (
                   <Name host={false} className="nm">
-                    <span style={{ color: backColour(s.seat) }}>{s.name}</span>
+                    <span style={{ color: colourOf(s) }}>{s.name}</span>
                   </Name>
                 ),
               };

@@ -770,8 +770,6 @@ export const sit = (on: boolean, id?: number): void => void post({ t: 'sit', on,
 
 export const pause = (on: boolean): void => void post({ t: 'pause', on });
 
-/** In the lobby: take another colour (a seat nobody has). */
-export const pickSeat = (seat: number): void => void post({ t: 'seat', seat });
 /** Whoever deals seats a bot: a built-in one of `level`, or one played by the language model `model` (of one of `RoomView.models`' providers). */
 export const addBot = (level: BotLevel, model?: string): void => void post({ t: 'addBot', level, ...(model && { model }) });
 export const nameBot = (seat: number, name: string): void => void post({ t: 'botName', seat, name });

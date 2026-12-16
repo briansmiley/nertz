@@ -208,7 +208,7 @@ export interface RoundLine extends RoundScore {
   rounds: number;
   /** How many of those rounds they got Nertz in (`RoundEnd.out`), this one included if they did. */
   calls: number;
-  /** Their faces and backs when the round ended: on the latest round's lines only (the finished table draws them), and dropped once another is played. */
+  /** Their faces and backs, and the colour they chose (`Look.colour`), as they last had them while the finished table was up: when the round ended, or as they changed them since. On the latest round's lines only (the finished table draws them, whoever has left since), and dropped once another is played. */
   look?: Look;
 }
 
@@ -246,9 +246,9 @@ export type Up = 'now' | 'stood' | 'left' | 'kicked';
 export interface PlayerView {
   /** Who this is, for as long as the table stands: it never changes and is never anyone else's. Everything about a person goes by it (who you are, who said what, who is in voice, whose line of the score sheet); what is about cards goes by `seat`. */
   id: number;
-  /** Their seat at the table, which is their colour and whose cards are theirs; null for someone without one (watching). */
+  /** Their seat at the table, which is whose cards are theirs, and their colour unless they chose one (`Look.colour`); null for someone without one (watching). */
   seat: number | null;
-  /** With a seat: when they sat down (a count; lower is earlier). The lobby lists by it, so whoever sits down goes to the end, whatever colour they take. */
+  /** With a seat: when they sat down (a count; lower is earlier). The lobby lists by it, so whoever sits down goes to the end, whichever seat they take. */
   sat?: number;
   name: string;
   /** Where the picture they put up of themselves is (server/pictures.ts), if they are signed in and did. */

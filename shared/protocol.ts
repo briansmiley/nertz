@@ -183,13 +183,16 @@ export type Backs = { k: 'own'; back: Back } | { k: 'lot'; lot: Lot; drawn: Back
 export const shownBack = (backs: Backs): Back | null => (backs.k === 'own' ? backs.back : backs.drawn);
 /**
  * How a player's cards look, for everyone: their faces (`deck`, dark if `night`) and their backs (`bare`: without the
- * white edge, what is inside it drawn larger, out to the edge of the card).
+ * white edge, what is inside it drawn larger, out to the edge of the card), and the colour they would have them in
+ * (`colour`: which of the table's colours, one to a seat, client/cards/Face.tsx `BACKS`; none: whichever their seat has).
+ * Whose colour is which on a screen, where two would have the same, is that screen's to say (client/colours.ts).
  */
 export interface Look {
   deck: Deck;
   night: boolean;
   backs: Backs;
   bare: boolean;
+  colour?: number;
 }
 /** The look of a bot's cards, and of anyone's until they say theirs. */
 export const PLAIN_LOOK: Look = { deck: 'modern', night: false, backs: { k: 'own', back: 'plain' }, bare: false };
@@ -295,7 +298,7 @@ export type ClientMsg =
   | { t: 'botName'; seat: number; name: string }
   /** Host only: the back the bot in `seat` plays with, or the lot it is drawn from, once for the table. */
   | { t: 'botBack'; seat: number; backs: Backs }
-  /** In the lobby: move to another seat nobody has, which is to take its colour. */
+  /** In the lobby: move to another seat nobody has. */
   | { t: 'seat'; seat: number }
   /** Cosmetic: where the card I am dragging is right now. Forwarded to the others, never stored. */
   | ({ t: 'drag' } & DragAt)
@@ -605,7 +608,7 @@ function parseBacks(raw: unknown): Backs | null {
 function parseLook(raw: unknown): Look | null {
   if (!isObj(raw)) return null;
   const backs = parseBacks(raw.backs);
-  return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare } : null;
+  return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare, ...(isIndex(raw.colour, MAX_PLAYERS) && { colour: raw.colour }) } : null;
 }
 
 /** Strips control characters, collapses whitespace, trims and caps length. May return ''. */

@@ -6,7 +6,9 @@ import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
 import { whereabouts } from '../shared/engine';
 import type { PlayerView, RoomView } from '../shared/types';
-import { backColour, nameColour } from './cards/Face';
+import { hasSeat } from '../shared/protocol';
+import { nameColour } from './cards/Face';
+import { useColourOf } from './colours';
 import { useDismiss } from './dismiss';
 import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
@@ -101,6 +103,7 @@ function Passing({ lines, colour, most }: { lines: SocialState['passing']; colou
 
 /** `lost`: the line is down and its card put away (App.tsx): the broken robot is in the bar, says what the card did (`words`), and brings it back (`show`). */
 export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; show: () => void } }) {
+  const colourOf = useColourOf();
   const social = useSocial();
   const prefs = usePrefs();
   const voice = useVoice();
@@ -112,10 +115,14 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const hosting = !!room.players.find((p) => p.id === room.me)?.isHost;
   const root = useRef<HTMLElement>(null);
   const name = (who: number) => room.players.find((p) => p.id === who)?.name ?? 'Someone';
-  const seat = (who: number) => room.players.find((p) => p.id === who)?.seat ?? null;
+  /** Their colour, if they have a seat: it is the person's, not the seat's (client/colours.ts). */
+  const seated = (who: number) => {
+    const p = room.players.find((q) => q.id === who);
+    return p && hasSeat(p) ? colourOf(p) : undefined;
+  };
   const colour: Colour = (who) => {
-    const s = seat(who);
-    return s === null ? undefined : nameColour(s);
+    const c = seated(who);
+    return c && nameColour(c);
   };
   // With a card in hand everything here lets the pointer through, so it can never take a drop or a click meant for the table.
   const holding = room.phase === 'playing' && !!room.game?.players.find((p) => p.seat === room.seat)?.holding;
@@ -285,10 +292,9 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
               {social.inVoice.map((m) => {
                 const me = m.id === room.me;
                 const off = me ? voice.muted : m.muted;
-                const at = seat(m.id);
                 return (
                   <li key={m.id} className={`${voice.speaking.includes(m.id) && !off ? 'speaking' : ''}${me ? ' you' : ''}`}>
-                    <i style={{ background: at === null ? undefined : backColour(at) }} />
+                    <i style={{ background: seated(m.id) }} />
                     {name(m.id)}
                     {/* Beside your own name the microphone is a button: it mutes you. Beside another's it only says that they are muted. */}
                     {me ? (
