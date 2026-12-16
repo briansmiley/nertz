@@ -11,6 +11,8 @@ Nertz is played by two or more people at once, with no turns. Each player has th
 - **Stock and waste:** the rest of your deck. You draw three cards at a time from the stock onto the waste and may play the waste's top card.
 - **The middle:** shared piles, each one suit, built upward from Ace to King. Anyone can play on any of them, so players race for the same pile.
 - **Scoring:** each of your cards in the middle is +1. Each card left in your Nertz pile is -2.
+- **Finished piles:** whoever plays the King on a middle pile finishes it, and must carry it off to the tray before doing anything else.
+- **Getting stuck:** a player with nothing to play can say they are stuck. When every player has, the table is reshuffled so that draws bring up different cards. If no reshuffle could ever help, the round ends (a jam).
 - **Ending:** a player whose Nertz pile is empty calls "Nertz" and the round stops after a moment. A round can also end because nobody can play (a jam) or because the players agree to stop.
 
 Words used below: a **seat** is a player's number within one round. A **hand** is one player's cards and score for a round. A **snipe** is losing a race: you reach for a middle pile with a card, and another player's identical card (same rank and suit) gets there first.
@@ -22,12 +24,12 @@ There are three download addresses. Each one needs you to be signed in to the si
 | Address | What you get | Who can use it |
 |---|---|---|
 | `/logs` | Every recorded round you have ever played on this server, in any session. | Anyone signed in. |
-| `/logs/<handle>` | Every recorded round one other player has ever played. `<handle>` is the name in the address of that player's profile page (`/u/<handle>`). | That player, or an admin. Anyone else signed in gets a 404. |
+| `/logs/<handle>` | Every recorded round one player has ever played. `<handle>` is the name in the address of that player's profile page (`/u/<handle>`). | That player, or an admin. Anyone else signed in gets a 404. |
 | `/logs/everyone` | Every recorded round on the server. | Admins only. Anyone else signed in gets a 404. |
 
 `/logs/readme.md` is this page. It needs no sign-in.
 
-A round is recorded for you if you were signed in and did something in it (played a card, drew, picked a card up). Rounds you played offline are included once your browser has uploaded them, but those have scores only, no move-by-move log.
+A round is recorded for you if you were signed in and did something in it (played a card, drew, picked a card up). Rounds you played offline are included once your browser has uploaded them. Those have the round's result (`hands`, `snipes` and the rest) but `log` is null.
 
 ### What the download is
 
@@ -39,7 +41,7 @@ Each download is a text file in NDJSON format: one line per round, and each line
 
 To process a download: parse each line separately and skip any line with an `error` field. Every other line holds one round's result and, usually, its moves. Both are described next.
 
-The file does not say whose download it is. In your own download you are the only player with an account id (see `account` below). An admin's download shows everyone's account ids, so an admin has to know which account they are studying.
+The file does not say whose download it is. If you are not an admin, you are the only player in it with an account id (see `account` below). If you are an admin, every download, your own `/logs` included, shows every signed-in player's account id, so you have to know which account you are studying.
 
 ## One round
 
@@ -58,8 +60,8 @@ Each line has these fields:
 | `number` | Which round of the sitting this was, counting from 1. |
 | `ending` | How the round ended: `nertz` (someone called Nertz), `jam` (nobody could play), or `vote` (the players agreed to stop). |
 | `ms` | How long the round was played, in milliseconds, not counting time paused. |
-| `reshuffles` | How many times every player said they were stuck and the table was reshuffled (explained under `settled`, further down). Null if unknown (a round with no log to count them from). |
-| `hands` | One entry per player who did something in the round. See below. |
+| `reshuffles` | How many times every player said they were stuck and the table was reshuffled (explained under `settled`, further down). Null if unknown: an older round saved before this was recorded, where no log could be replayed to count them. |
+| `hands` | One entry per player who did something in the round, in seat order. A player who was dealt in and never acted is not listed. See below. |
 | `snipes` | Each time one player beat another to a pile. See below. |
 | `log` | The move-by-move record. See "The log". Null if none was kept: a round played offline, a round the server restarted during, a round whose events grew past about 2 MB, or a table rearranged with the developers' testing tools. |
 
@@ -73,7 +75,7 @@ Each hand is `{ seat, name, account, bot, out, played, nertzLeft, delta, nertz }
 | `name` | The name the player used in that round. Names can change between rounds. It is blank for a player whose account has since been deleted. |
 | `account` | The player's account id. Null for a guest or a bot. If you are not an admin, it is also null for every player except you, so **your hand is the only one with an `account`**. An admin sees every signed-in player's account id, and can follow one player across rounds by it. |
 | `bot` | The bot's speed (`slow`, `medium`, `fast`, `faster`, `insane`), or null for a person. |
-| `out` | Why the player stopped playing the hand before the round ended: `stood` (stood up), `left` (left the table) or `kicked` (removed by whoever runs the table). Null if they played to the end. |
+| `out` | Why the player gave the hand up for good before the round ended: `stood` (stood up to watch), `left` (left the table) or `kicked` (removed by whoever runs the table). Null otherwise, including for a player who only stepped away or lost their connection. |
 | `played` | How many of their cards ended up in the middle. |
 | `nertzLeft` | How many cards were left in their Nertz pile. |
 | `delta` | Their score for the round: `played - 2 * nertzLeft`. |
@@ -112,6 +114,8 @@ Events and snipes refer to a card by its `id` string, never by the whole card ob
 
 **In every pile, the top card is the last element of the array.**
 
+Every card in `dealt` has its full suit and rank, including cards that were face-down. Hearts and diamonds are red; spades and clubs are black. A player could see only: the top card of their Nertz pile, the face-up cards of their work piles, the top of their waste, and the middle. A card can be played only from the player's own Nertz top, waste top, or face-up work cards. Nothing comes back out of the middle.
+
 `players` has one entry per hand dealt. Find a player by their `seat` field, not by position in the array. Each player is `{ seat, nertz, work, stock, waste, draw, stuck, holding }`:
 
 | Field | Meaning |
@@ -129,7 +133,7 @@ The other fields of `dealt`:
 | Field | Meaning |
 |---|---|
 | `slots` | The middle of the table. There are four slots per player. Each slot is null or a pile `{ cards, at }`. A pile is one suit, built from Ace up to King. A pile keeps its slot number until it is cleared. Here `at` is the pile's position on the table (`x`, `y` and a tilt `r`). |
-| `tray` | Finished piles that were cleared off the middle. They still count toward scores. |
+| `tray` | Finished piles that were cleared off the middle, oldest first. Each is a plain array of 13 cards. They still count toward scores. |
 | `reshuffles` | The reshuffle count so far (0 at the start). |
 | `status` | The state of the round: `{ at: 'play' }` when play opens, later `grace` (Nertz was called) and `over`. |
 | `roomy` | Whether the middle's cards are still drawn at their larger size. It only affects whether a new pile fits at a given spot. |
@@ -142,7 +146,7 @@ Each event is an array: `[t, seat, did, refused, from]`. The last two may be mis
 
 | Position | Meaning |
 |---|---|
-| `t` | Time in milliseconds since play opened. The clock stops while the round is paused. This is when the action **reached the server**. The player did it earlier, by about half that seat's network round-trip time (the most recent `lag` event for the seat, described below). |
+| `t` | Time in milliseconds since play opened. The clock stops while the round is paused. This is when the action **reached the server**. The player did it earlier, by about half that seat's network round-trip time (the most recent `lag` event for the seat, described below). Bots run on the server and have no lag. |
 | `seat` | The seat that did it, or null for something the table did. |
 | `did` | What happened. An object whose `k` field says which kind (tables below). |
 | `refused` | If the server rejected the action, the reason as text. Missing or null means the action was accepted. |
@@ -153,27 +157,27 @@ Things a player did:
 | `k` | Meaning |
 |---|---|
 | `hold` | Picked up the card `cardId` (started dragging it). If cards lie on top of it in a work pile, they are lifted with it. The cards stay in their pile until a `move` succeeds. |
-| `move` | Put the card `cardId` on the pile `to`, along with the `count - 1` cards lying on top of it. `to` is `{k:'work',i}` (one of their own work piles), `{k:'slot',i}` (a pile in the middle), or `{k:'felt',x,y}` (an Ace starting a new pile on an empty spot of the table; it takes the first empty slot). `count` is always present. |
+| `move` | Put the card `cardId` on the pile `to`, along with the `count - 1` cards lying on top of it. `to` is `{k:'work',i}` (one of their own work piles), `{k:'slot',i}` (a pile in the middle), or `{k:'felt',x,y}` (an Ace starting a new pile on an empty spot of the table; it takes the first empty slot). `count` is always present. An accepted move also clears the seat's `stuck` and `holding`. |
 | `release` | Put the held card back without moving it. |
-| `draw` | Drew up to three cards. They come off the end of `stock` one at a time and are added to the end of `waste`, so the last one drawn is the new top. If the stock was empty, the whole `waste` array is reversed and becomes the `stock`, and `waste` is empty. |
-| `clear` | Carried the finished pile in slot `slot` to the tray. |
+| `draw` | Drew up to three cards. They come off the end of `stock` one at a time and are added to the end of `waste`, so the last one drawn is the new top. If the stock was empty, the whole `waste` array is reversed and becomes the `stock`, and `waste` is empty. If the player was holding the waste's top card, `holding` becomes null. |
+| `clear` | Carried the finished pile in slot `slot` to the tray. Also clears the seat's `stuck`. |
 | `stuck` | Said they were stuck (`on: true`) or took it back (`on: false`). |
 | `end` | Voted to end the round (`on: true`) or took the vote back (`on: false`). |
 | `nertz` | Called Nertz. `unheard` lists the seats whose browsers had not received the call yet. |
 | `heard` | Their browser received the Nertz call, or the server stopped waiting for it to. |
 
-An accepted `hold` or `move` may carry `callsOff` (a number: the `at` of that player's latest draw). It means the player took the card that was under the drawn group while the group was still landing on their screen. This cancels the draw: the group's cards come off the end of `waste` and go back on the end of `stock` in the order they left it, and `draw` is null. Because of lag this can arrive up to a second after the group landed by the server's clock, so keep the size of each player's latest draw until their next action.
+**Cancelled draws.** Taking the card that lies under a drawn group cancels that draw. The group's `n` cards are removed from the end of `waste`, reversed, and added to the end of `stock`, which puts the stock back as it was, and `draw` becomes null. While the group is still landing (`t < at + n * 170`), any accepted `hold` or `move` of that card does this. For up to 1000 ms after it has landed, it still happens if the event carries `callsOff` equal to that draw's `at`, the round is still in play, and the group is untouched on top of the waste. (`callsOff` means the group was still landing on the player's own screen.) So remember each player's latest landed draw until it is cancelled or they draw again. A `hold` and the `move` after it can both carry the same `callsOff`; only the first cancels.
 
 Things the server recorded:
 
 | `k` | Meaning |
 |---|---|
 | `lag` | A network round trip to that seat's browser and back took `ms` milliseconds. Half of it is an estimate of how late that seat's actions reach the server. |
-| `tried` | The player put a held card back, and their browser reported it. `held` is that card. `seen` is an array with one entry per middle slot: the `id` of that slot's top card (or null for an empty slot), as their browser showed it just before they picked the card up. It does not say where they meant to play it. |
-| `judged` | The server's ruling on whether the card the seat `held` was sniped. `took` is the same kind of array as `seen`, as the server had it just before the card was picked up. `at`, present when a move to a middle pile was refused, is that pile's slot number. `snipe` is null, or `{ by, sniperCard }`: the seat that got there first and the card it played. To count lost races, use the round's `snipes` list. |
-| `settled` | The server checked the table and something changed. The event is `{ k: 'settled', jam, played, here, people }`: `jam` is true or false, and the other three are lists of seat numbers. The event does not say what changed; work it out from these three checks, in order. First, if `jam` is true, whether the table is jammed (no hand in `played` can ever score again), which ends the round. Second, whether every seat in `here` (the connected seats, bots included) has said it is stuck: if so the round ends if the table is jammed, and otherwise the table is reshuffled. Third, whether every seat in `people` (the connected humans) has voted to end the round. A reshuffle does this for every player: `waste` is reversed and added to the end of `stock`, then the last card of `stock` is moved to the front (so the next draws bring up different cards), `waste` is empty, any draw in progress is cancelled, `stuck` is cleared, and the round's `reshuffles` goes up by one. |
-| `expired` | After a Nertz call, the time allowed for last moves ran out. |
-| `unheard` | After a Nertz call, the wait for every browser to receive the call ran out. |
+| `tried` | The player gave up a drag and put the card back, and their browser reported it so the server could check whether they had been sniped. A `judged` follows. `held` is that card. `seen` is an array with one entry per middle slot: the `id` of that slot's top card (or null for an empty slot), as their browser showed it just before they picked the card up. It does not say where they meant to play it. |
+| `judged` | The server's ruling on whether the card the seat `held` was sniped. `took` is the same kind of array as `seen`, as the server had it just before the card was picked up. `at`, present when a move to a middle pile was refused, is that pile's slot number. `snipe` is null, or `{ by, sniperCard }`: the seat that got there first and the card it played. To count lost races, use the round's `snipes` list, which has each one once; one lost race can produce more than one `judged`. |
+| `settled` | The server checked the table and something changed. The event is `{ k: 'settled', jam, played, here, people }`: `jam` is true or false, and the other three are lists of seat numbers. The event does not say what changed; work it out from these three checks, in order. First, if `jam` is true or `played` is empty, whether the table is jammed (no hand in `played` can ever get a card to the middle or off its Nertz pile), which ends the round. Second, if `here` (the connected seats, bots included) is not empty and every seat in it has said it is stuck: the round ends if the table is jammed, and otherwise the table is reshuffled. Third, if `people` (the connected humans) is not empty and every seat in it has voted to end the round, the round ends. Once one check ends the round, the later ones are not made. A reshuffle does this for every player: `waste` is reversed and added to the end of `stock`, then the last card of `stock` is moved to the front (so the next draws bring up different cards), `waste` is empty, any draw in progress is cancelled, `stuck` is cleared, a held waste card is no longer held, and the round's `reshuffles` goes up by one. You do not need to detect a jam yourself to replay a log: `settled` is only written when something changed, and nothing is written after a round ends. So a `settled` followed by more events was a reshuffle, and a final `settled` in a round whose `ending` is `jam` or `vote` ended it. |
+| `expired` | After a Nertz call, the time allowed for last moves ran out. The round is over. |
+| `unheard` | After a Nertz call, the wait for every browser to receive the call ran out. It changes nothing itself; the server then writes a `heard` for each seat it was waiting on. |
 | `paused`, `resumed` | The round's clock stopped and started again. |
 | `up` | The seat's player got up. `how` is `stood`, `left`, `kicked`, or `standing` (temporarily). |
 | `back` | The seat's player sat down again. |
@@ -184,10 +188,10 @@ Things the server recorded:
 A log not yet converted to the format above differs in three ways:
 
 - Every card `id` is a random string. Look each one up in `dealt`.
-- A `move` has no `from`.
+- A `move` has no `from`. (A few logs have readable card ids but still no `from`: ones that could not be replayed when they were converted.)
 - In `tried` and `judged`, `held` is called `card`, and `snipe.sniperCard` is called `snipe.card`.
 
-A snipe from a round with no log may also name its card with a random string.
+In a round whose log is unconverted, or that has no log, the top-level `snipes` may also name their cards with random strings.
 
 ## Working out the table at any moment
 
@@ -195,16 +199,17 @@ The log does not store the table after each event. To know what was playable at 
 
 1. Before each event, while the round is in play, check every player's `draw`. If the event's `t` is at or past `at + n * 170`, that draw has landed: set `draw` to null.
 2. An accepted event changes the table as its description says.
-3. A refused `move` still ends the hold: the card stays where it was and `holding` becomes null. Any other refused event changes nothing.
+3. A refused `move` still ends the hold, exactly as a `release` would: the card stays where it was and `holding` becomes null. Any other refused event changes nothing.
 4. A `settled` event can reshuffle the table or end the round, as described above.
 
 The placement rules:
 
 - Only single cards go to the middle. A middle pile takes the card one rank above its top card, in the same suit. An Ace starts a new pile.
-- A work pile takes a card one rank below its top card and of the opposite colour. An empty work pile takes any card.
+- A work pile takes a card one rank below its top card and of the opposite colour. An empty work pile takes any card, except that a whole work pile with nothing face-down under it cannot be moved onto an empty one (it would change nothing).
 - A face-up card in a work pile moves together with every card on top of it. When the last face-up card leaves a work pile, the next face-down card turns up.
 - A player who puts a King on a middle pile must `clear` that pile before doing anything else, except voting to end or calling Nertz.
-- After a Nertz call, a player already holding a card may still make one move with it.
+- When Nertz is called, the caller's `holding` is cleared and the round's `status` becomes `grace`. A player already holding a card that has somewhere to go may still make one `move` with it (a refused one counts) or `release` it. A seat in the call's `unheard` list may still pick a card up until it is `heard`. The round is over once nobody holds a playable card and no seat is unheard, or at `expired`.
+- When a round ends, every `holding` is cleared and any draw still landing goes back on the stock.
 
 That is enough to study how someone plays. Check any replay against the round's `ending` and each hand's `played` and `nertzLeft` before relying on it. (The game's own replay function is `replay` in `server/roundlog.ts`, if you have its source.)
 
