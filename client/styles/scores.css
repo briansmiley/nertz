@@ -398,6 +398,12 @@
   display: grid;
 }
 
+/* Its slip opens to the right of the chair, over the names, not left off the edge of the screen. */
+.scores .who > .pop-at .pop {
+  right: auto;
+  left: 0;
+}
+
 .scores .who .standup {
   margin: 0;
   padding: 0 0.1rem;
