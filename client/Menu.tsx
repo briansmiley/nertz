@@ -21,7 +21,7 @@ export type Panel = 'menu' | 'feedback' | 'usage' | 'howto';
 
 /** The one slip the corner has open, or none: the ☰ opens the menu, and so does the score sheet's gear. */
 /** (An address with `?howto` opens How to Play at once: a link to it.) */
-const corner = store<Panel | null>(new URLSearchParams(location.search).has('howto') ? 'howto' : null);
+const corner = store<Panel | null>(typeof location !== 'undefined' && new URLSearchParams(location.search).has('howto') ? 'howto' : null);
 export const openCorner = corner.set;
 export const useCorner = corner.use;
 
