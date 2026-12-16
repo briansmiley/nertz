@@ -181,6 +181,22 @@ describe('rounds played offline', () => {
     expect(storage.has('nertz.rounds')).toBe(false);
   });
 
+  it('told to wait part of the way through what is kept (429: an account sends so much in a minute), the rest go a minute later, none dropped (SMI-568)', async () => {
+    vi.useFakeTimers();
+    const record = await load();
+    record.heard(who('ada'));
+    record.heard(undefined);
+    for (const n of [1, 2, 3, 4]) record.keep(round(n));
+    answers = [200, 200, 429];
+    record.heard(who('ada'));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(kept()).toEqual([['ada', 3], ['ada', 4]]);
+    answers = [200];
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(storage.has('nertz.rounds')).toBe(false);
+    expect(sent.map((r) => r.round.number)).toEqual([1, 2, 3, 3, 4]);
+  });
+
   it('with several windows open, each round goes once', async () => {
     storage.set('nertz.rounds', JSON.stringify([1, 2, 3, 4].map((n) => ({ id: `r${n}`, account: 'ada', at: 0, round: round(n) }))));
     const windows = [await load(), await load(), await load()];

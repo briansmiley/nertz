@@ -47,7 +47,7 @@ describe('filling in the logs kept before', () => {
   it('a round is filled: cards named in its log and its snipes, every move given `from`, the steps in the words of now, its reshuffles; and a second run changes nothing and counts the same', () => {
     const { names, sniper, whole } = keepOld(1);
     const first = fillLogs(db);
-    expect(first).toEqual({ whole: { rounds: 1, changed: 1 }, named: { rounds: 0, changed: 0 }, unlogged: { rounds: 0, unnamed: 0 } });
+    expect(first).toEqual({ whole: { rounds: 1, changed: 1 }, named: { rounds: 0, changed: 0 }, unlogged: { rounds: 0, unnamed: 0 }, unread: [] });
     const { header, events } = logOf(1);
     expect(events).toEqual(whole);
     expect(events.filter(([, , d]) => d.k === 'move').every((e) => e.length === 5)).toBe(true);
@@ -67,7 +67,7 @@ describe('filling in the logs kept before', () => {
     const other = keepOld(2);
     db.exec('update hand set played = played + 1, delta = delta + 1 where round = 2 and seat = 0');
     const first = fillLogs(db);
-    expect(first).toEqual({ whole: { rounds: 0, changed: 0 }, named: { rounds: 2, changed: 2 }, unlogged: { rounds: 0, unnamed: 0 } });
+    expect(first).toEqual({ whole: { rounds: 0, changed: 0 }, named: { rounds: 2, changed: 2 }, unlogged: { rounds: 0, unnamed: 0 }, unread: [] });
     for (const [id, kept] of [[1, refused], [2, other]] as const) {
       const moves = logOf(id).events.filter(([, , d]) => d.k === 'move');
       expect(moves.every((e) => e.length < 5)).toBe(true);
@@ -79,6 +79,18 @@ describe('filling in the logs kept before', () => {
     const was = all();
     expect(fillLogs(db)).toEqual({ ...first, named: { rounds: 2, changed: 0 } });
     expect(all()).toBe(was);
+  });
+
+  it('a round whose log, as it is kept, is not JSON is left as it is and said, on every run: the rest are filled all the same (SMI-568)', () => {
+    keepOld(1);
+    keepOld(2);
+    keepOld(3);
+    db.exec(`update round_log set header = '{"dealt":' where round = 1; update round_log set events = 'not a log' where round = 2`);
+    const was = db.prepare('select header, events from round_log where round in (1, 2) order by round').all();
+    expect(fillLogs(db)).toMatchObject({ whole: { rounds: 1, changed: 1 }, named: { rounds: 0 }, unread: [1, 2] });
+    expect(fillLogs(db)).toMatchObject({ whole: { rounds: 1, changed: 0 }, named: { rounds: 0 }, unread: [1, 2] });
+    expect(db.prepare('select header, events from round_log where round in (1, 2) order by round').all()).toEqual(was);
+    expect(round(3).reshuffles).toBe(2);
   });
 
   it('reshuffles are set only where they are not known: a round kept with others than its log comes to is left with them', () => {
@@ -115,7 +127,7 @@ describe('filling in the logs kept before', () => {
     rounds.keep(offline(2, 'k3Jx9QpZ'));
     rounds.keep(offline(3, '0:10H'));
     const was = all();
-    expect(fillLogs(db)).toEqual({ whole: { rounds: 0, changed: 0 }, named: { rounds: 0, changed: 0 }, unlogged: { rounds: 3, unnamed: 1 } });
+    expect(fillLogs(db)).toEqual({ whole: { rounds: 0, changed: 0 }, named: { rounds: 0, changed: 0 }, unlogged: { rounds: 3, unnamed: 1 }, unread: [] });
     expect(all()).toBe(was);
   });
 });

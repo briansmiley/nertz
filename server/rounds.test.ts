@@ -785,6 +785,90 @@ describe('over the wire', () => {
     expect(rows(join(dir, 'nertz.db'), 'round_log')).toEqual([]);
   });
 
+  it('a log sent that is no log a room wrote is not played back, nor kept: the round goes without it (SMI-568)', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+    const played = playedOffline();
+    const log = played.log!;
+    const [first, ...others] = log.dealt.players;
+    const hand = (as: Partial<typeof first>) => ({ ...log, dealt: { ...log.dealt, players: [{ ...first!, ...as }, ...others] } });
+    const unlike: unknown[] = [
+      { ...log, dealt: { ...log.dealt, reshuffles: 'none' } },
+      { ...log, dealt: { ...log.dealt, reshuffles: 1 } },
+      { ...log, dealt: { ...log.dealt, players: Array.from({ length: 11 }, (_, seat) => ({ ...first!, seat })) } }, // more hands than a table has
+      { ...log, dealt: { ...log.dealt, players: [first!, first!, ...others.slice(1)] } }, // one hand twice
+      hand({ stock: [...first!.stock.slice(1), first!.nertz[0]!] }), // a card twice, and one short
+      hand({ stock: [...first!.stock, ...first!.stock.map((c) => ({ ...c, id: `${c.id}'` }))] }), // more cards than a deck
+      hand({ nertz: [...first!.nertz, first!.stock[0]!], stock: first!.stock.slice(1) }), // not where a deal puts them
+      hand({ waste: [first!.stock[0]!], stock: first!.stock.slice(1) }), // a card played already
+      hand({ holding: first!.nertz.at(-1)!.id }),
+      { ...log, events: [[0, 0, { k: 'chatter', of: 'x'.repeat(1000) }], ...log.events] }, // nothing a room writes
+      { ...log, events: [[0, 9, { k: 'draw' }], ...log.events] }, // of a seat with no hand
+      { ...log, events: [[0, 0, { k: 'draw' }, { why: 'x' }], ...log.events] },
+      // Longer than a room lets a log be (server/room.ts `LOG_BYTES`), of entries that play back as nothing.
+      { ...log, events: [...Array.from({ length: 84_000 }, () => [0, 0, { k: 'lag', ms: 1 }]), ...log.events] },
+    ];
+    for (const [i, log] of unlike.entries()) expect((await ada.ask('/stats', { id: i.toString(16).padStart(24, '0'), account: me, at: Date.now(), round: { ...played, log } })).status, JSON.stringify(log).slice(0, 200)).toBe(200);
+    // (Reshuffles that are no count, from a browser that says none of its own: once an insert that failed, a 500 its browser sent again for ever.)
+    expect((await ada.ask('/stats', { id: 'ef'.repeat(12), account: me, at: Date.now(), round: { ...played, reshuffles: undefined, log: unlike[0] } })).status).toBe(200);
+    expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: unlike.length + 1 });
+    expect(rows(join(dir, 'nertz.db'), 'round_log')).toEqual([]);
+  });
+
+  it('of a log sent, only what a log is made of is kept: nothing else its cards, hands or entries carry (SMI-568)', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+    const played = playedOffline();
+    const log = played.log!;
+    const more = 'x'.repeat(1000);
+    const stuffed = {
+      ...log,
+      more,
+      dealt: { ...log.dealt, more, status: { at: 'play', more }, players: log.dealt.players.map((p) => ({ ...p, more, nertz: p.nertz.map((c) => ({ ...c, more })), work: p.work.map((w) => ({ ...w, more })) })) },
+      events: log.events.map(([t, seat, did, ...rest]) => [t, seat, { ...did, more, ...('to' in did ? { to: { ...did.to, more } } : {}) }, ...rest]),
+    };
+    expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: me, at: Date.now(), round: { ...played, log: stuffed } })).status).toBe(200);
+    const [kept] = rows(join(dir, 'nertz.db'), 'round_log');
+    expect(`${kept!.header as string}${kept!.events as string}`).not.toContain('more');
+    expect((JSON.parse(kept!.header as string) as RoundLog).dealt).toEqual(log.dealt);
+    expect(JSON.parse(kept!.events as string)).toEqual(log.events);
+  });
+
+  it('a round played offline is not read for nobody; and one account sends so much in a minute, by its size, then is told to wait (SMI-568)', async () => {
+    const [ada, bob, guest] = [new Browser(server.port), new Browser(server.port), new Browser(server.port)];
+    await ada.signIn(ADA);
+    await bob.signIn(BOB);
+    const id = async (b: Browser): Promise<string> => ((await (await b.ask('/profile')).json()) as Account).id;
+    const [adas, bobs] = [await id(ada), await id(bob)];
+    // (More than is ever read: nobody signed in is told so, not that it was too big.)
+    expect((await guest.ask('/stats', { pad: 'x'.repeat(4_100_000) })).status).toBe(401);
+    expect((await ada.ask('/stats', { pad: 'x'.repeat(4_100_000) })).status).toBe(413);
+    const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
+    const send = (b: Browser, account: string, n: number, more = {}): Promise<Response> => b.ask('/stats', { id: n.toString(16).padStart(24, '0'), account, at: Date.now(), round: { ...played, number: n + 1 }, ...more });
+    const now = vi.spyOn(Date, 'now');
+    const at = Date.now();
+    now.mockReturnValue(at);
+    try {
+      // Rounds as they are played, sixty one after another: a browser's backlog, a minute's worth of it.
+      for (let n = 0; n < 60; n++) expect((await send(bob, bobs, n)).status).toBe(200);
+      expect((await send(bob, bobs, 60)).status).toBe(429);
+      // One a megabyte long counts as eleven: so do those the 40 above was (too big to read) and these, to sixty and past it.
+      for (let n = 0; n < 2; n++) expect((await send(ada, adas, n, { pad: 'x'.repeat(1_000_000) })).status).toBe(200);
+      expect((await send(ada, adas, 2)).status).toBe(429);
+      // A minute after it was told to wait, when its browser tries again (client/record.ts), there is room for as much again.
+      now.mockReturnValue(at + 59_999);
+      expect((await send(bob, bobs, 60)).status).toBe(429);
+      now.mockReturnValue(at + 60_000);
+      for (let n = 60; n < 120; n++) expect((await send(bob, bobs, n)).status).toBe(200);
+      expect((await send(ada, adas, 2)).status).toBe(200);
+    } finally {
+      now.mockRestore();
+    }
+    expect(await (await bob.ask('/stats')).json()).toMatchObject({ rounds: 120 });
+  });
+
   it("someone's page is where their handle says: their record, and the asker's against them; for someone signed in alone", async () => {
     const [ada, bob, guest] = [new Browser(server.port), new Browser(server.port), new Browser(server.port)];
     await ada.signIn(ADA);
@@ -964,6 +1048,20 @@ describe('over the wire', () => {
     }
   });
 
+  it('where the database could not be opened, a round played offline is put off, for its browser to send again (SMI-568)', async () => {
+    // (No database: a folder, where the file should be.)
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = await startServer({ port: 0, dist: '/nonexistent', data: dir, accounts: ACCOUNTS });
+    try {
+      expect(failed).toHaveBeenCalled();
+      expect([broken.kept, broken.accounts]).toEqual([false, false]);
+      expect((await fetch(`http://localhost:${broken.port}/stats`, { method: 'POST', headers: { origin: ACCOUNTS.url }, body: '{}' })).status).toBe(503);
+    } finally {
+      failed.mockRestore();
+      await broken.close();
+    }
+  });
+
   it('with nothing kept, or nobody able to sign in, there are no records to ask for', async () => {
     const bare = await startServer({ port: 0, dist: '/nonexistent' });
     const kept = await startServer({ port: 0, dist: '/nonexistent', data: ':memory:' });
@@ -972,6 +1070,8 @@ describe('over the wire', () => {
       expect((await fetch(`http://localhost:${bare.port}/stats`)).status).toBe(404);
       expect((await fetch(`http://localhost:${kept.port}/stats`)).status).toBe(404);
       expect((await fetch(`http://localhost:${kept.port}/usage`)).status).toBe(404);
+      // A round played offline sent there is put off, not refused: its browser keeps it, and sends it again (SMI-568).
+      for (const { port } of [bare, kept]) expect((await fetch(`http://localhost:${port}/stats`, { method: 'POST', body: '{}' })).status).toBe(503);
     } finally {
       await bare.close();
       await kept.close();

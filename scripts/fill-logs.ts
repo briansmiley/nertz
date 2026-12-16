@@ -28,10 +28,11 @@ if (!file || !existsSync(file)) {
 const db = openDb(file); // (brought up to date first: `round.reshuffles` is one of its migrations)
 // (It is this that waits for the file, not the server: server/db.ts gives the server a quarter of a second.)
 db.exec('PRAGMA busy_timeout = 10000');
-const { whole, named, unlogged } = fillLogs(db);
+const { whole, named, unlogged, unread } = fillLogs(db);
 db.close();
 
 console.log(`${whole.rounds + named.rounds} rounds with a log:`);
 console.log(`  ${whole.rounds} as they are kept now: cards named, every move with \`from\`, reshuffles known (${whole.changed} changed by this run);`);
 console.log(`  ${named.rounds} cards named only: this engine no longer plays the log back to the round that was kept, so their moves have no \`from\` and their reshuffles stay unknown (${named.changed} changed by this run).`);
 console.log(`${unlogged.rounds} rounds with no log: nothing to do, their reshuffles as they were (${unlogged.unnamed} of them with snipes still under the cards' random ids).`);
+if (unread.length) console.log(`${unread.length} rounds whose log could not be read (not JSON), left as they are: ${unread.join(', ')}.`);
