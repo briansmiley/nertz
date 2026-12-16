@@ -17,7 +17,7 @@ import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
 import { Bug, Gear, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
-import { YourBacks } from './BackPicker';
+import { YourBacks, YourColour } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
@@ -398,9 +398,12 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </label>
         )}
       </div>
-      {/* Your cards: whose faces the middle's have, and beside that your back. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
+      {/* Your cards: whose faces the middle's have, and beside that your back, and the dot that chooses its colour without leaving the menu. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
       <div className="deck">
-        <YourBacks table={!!room} />
+        <span className="ownbacks">
+          <YourBacks table={!!room} />
+          <YourColour />
+        </span>
         <div className="faces">
           <span id="faces-label">
             Middle card faces{' '}

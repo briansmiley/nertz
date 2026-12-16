@@ -133,6 +133,31 @@ export function YourBackPicker({ onClose }: { onClose?: () => void }) {
 }
 
 /**
+ * A dot of your colour; pressed, every colour, to choose yours without going to the page of your cards (`Prefs.colour`:
+ * as on the decks page, and for every table). The one you chose is ticked, and pressed again given up for your seat's.
+ * In the lobby before the first deal, beside your name; and in your settings, beside the card of your backs.
+ */
+export function YourColour() {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useDismiss(root, open, () => setOpen(false));
+  const chosen = usePrefs().colour;
+  const yours = useYourColour();
+  return (
+    <span className="colour" ref={root}>
+      <button type="button" className="dot" style={{ background: yours }} aria-expanded={open} aria-label="Change your colour" data-tip="Change your colour" onClick={() => setOpen(!open)} />
+      {open && (
+        <span className="free" role="radiogroup" aria-label="Your colour">
+          {BACKS.map((c, i) => (
+            <button key={c} type="button" role="radio" aria-checked={i === chosen} aria-label={i === chosen ? `Colour ${i + 1}: yours` : `Colour ${i + 1}`} className={i === chosen ? 'on' : ''} style={{ background: c }} onClick={() => (setPrefs({ colour: i === chosen ? null : i }), setOpen(false))} />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * Your usual backs, in your colour, as a card to press: a picture of what you have (a question mark, for a back by lot) and, unless only
  * the card is wanted (`compact`), its name; pressed, the decks page to choose another (and any slip it was in put away),
  * or, at a table (`table`: the address is the table's), the sheet of them over it.

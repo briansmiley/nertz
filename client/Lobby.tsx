@@ -1,15 +1,15 @@
 // The table's sheet before the round: the lobby, and the same sheet over the felt between the deal and Start.
-import { useRef, useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { whereabouts } from '../shared/engine';
 import { freeSeats, hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { linkTo } from './address';
-import { backOf, BACKS, Face } from './cards/Face';
+import { backOf, Face } from './cards/Face';
 import { useBackColour, useYourColour } from './colours';
-import { BackPicker, YourBackPicker } from './BackPicker';
-import { lookOf, setPrefs, usePrefs } from './prefs';
+import { BackPicker, YourBackPicker, YourColour } from './BackPicker';
+import { lookOf, usePrefs } from './prefs';
 import { FollowOrGuest } from './Profile';
-import { useDismiss, useEscape } from './dismiss';
+import { useEscape } from './dismiss';
 import { Name } from './Host';
 import { botBack, sit, start, useReach } from './net';
 import { TableRules } from './Settings';
@@ -30,30 +30,6 @@ function Mini({ seat, suit, rank, style, look }: { seat?: number; suit?: 'S' | '
         </span>
       ) : (
         <span {...backOf(seat === undefined ? yours : backColour(seat), look ? shownBack(look.backs) : 'plain', !!look?.bare, true)} />
-      )}
-    </span>
-  );
-}
-
-/**
- * In the lobby, before the first deal: a dot of your colour; pressed, every colour, to choose yours (`Prefs.colour`:
- * as on the decks page, and for every table). The one you chose is ticked, and pressed again given up for your seat's.
- */
-function Colour() {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
-  useDismiss(root, open, () => setOpen(false));
-  const chosen = usePrefs().colour;
-  const yours = useYourColour();
-  return (
-    <span className="colour" ref={root}>
-      <button type="button" className="dot" style={{ background: yours }} aria-expanded={open} aria-label="Change your colour" data-tip="Change your colour" onClick={() => setOpen(!open)} />
-      {open && (
-        <span className="free" role="radiogroup" aria-label="Your colour">
-          {BACKS.map((c, i) => (
-            <button key={c} type="button" role="radio" aria-checked={i === chosen} aria-label={i === chosen ? `Colour ${i + 1}: yours` : `Colour ${i + 1}`} className={i === chosen ? 'on' : ''} style={{ background: c }} onClick={() => (setPrefs({ colour: i === chosen ? null : i }), setOpen(false))} />
-          ))}
-        </span>
       )}
     </span>
   );
@@ -209,7 +185,7 @@ function Sitters({ room }: { room: RoomView }) {
                 colour, to choose another. Watching, you have none: the dot is grey and still. */}
             {room.phase === 'lobby' && room.round === 0 &&
               (hasSeat(me) ? (
-                <Colour />
+                <YourColour />
               ) : (
                 <span className="colour">
                   <button type="button" className="dot" disabled aria-label="No colour while watching" />
