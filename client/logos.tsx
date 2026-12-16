@@ -87,3 +87,15 @@ export function ProviderLogo({ provider }: { provider: string }) {
       return provider;
   }
 }
+
+/** What each provider is called, where it is named in words. */
+export const PROVIDER_NAMES: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', typesafe: 'TypeSafe AI', groq: 'Groq', cerebras: 'Cerebras', stub: 'Stand-in' };
+/** The provider of a model's code (`provider:name`), and its name. */
+export const providerOf = (code: string): string => code.slice(0, code.indexOf(':'));
+export const nameOf = (code: string): string => code.slice(code.indexOf(':') + 1);
+
+/** What a bot's badge says of it, on a hover or a tap: its model and whose it is, or its speed. */
+export function botTip(level: string, model?: string): string {
+  if (!model) return `Built-in bot, ${level} speed`;
+  return `Played by ${nameOf(model)} (${PROVIDER_NAMES[providerOf(model)] ?? providerOf(model)})`;
+}

@@ -559,6 +559,11 @@ built-in bot does them. Jev, which picks from a list instead of writing, is give
 to make, legal or not (each card it could take up, to the middle and to each other work pile, and the draw), so it
 too has to see which are moves. It says "stuck" as the built-in bot does, once it has drawn all the way round without a move.
 
+**What it may spend.** It asks only while a window is open at its table; not while the people in the round have all
+gone 2 minutes without playing (`LLM_IDLE_MS`: someone left the tab open), until one of them plays again; and at most
+600 times in a round (`LLM_ROUND_ASKS`), after which it plays the rest of the round as a built-in bot. A model that
+keeps answering late, or cannot be asked, is asked less and less often (`backoff`).
+
 **Slow, wrong or silent.** An answer that is no move, or a move the engine would refuse (*illegal*), one that has not come in 10 s (*late*)
 and one that never comes (*error*: the provider refused, or was not reached) are each a pass, and each is counted.
 While it waits, the bot does nothing. Its pace is the **faster** level's (`LLM_LEVEL`): the answer's time counts

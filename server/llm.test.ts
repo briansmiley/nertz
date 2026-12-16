@@ -10,7 +10,7 @@ import { chooseIntent, freshMemory } from './bot';
 import { startServer } from './index';
 import { backoff, BACKOFF_MOST_MS, BACKOFF_MS, count, LLM_TIMEOUT_MS, decide, encode, freshTally, parse, PLAN, stats, turn, type Ask, type Choice, type Llm, type Prompt } from './llm';
 import { PROVIDERS, SUGGESTED, llmFromEnv } from './models';
-import { Room, type RoomOptions, type SignedAs } from './room';
+import { LLM_IDLE_MS, LLM_ROUND_ASKS, Room, type RoomOptions, type SignedAs } from './room';
 import type { RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, FakeConn, fakeGoogle, roomWith, signedAs, startRound } from './testkit';
 
@@ -487,6 +487,40 @@ describe('at a table', () => {
     expect(gaps[4]).toBeLessThan(2 * BACKOFF_MS);
     expect(gaps[5]).toBeGreaterThanOrEqual(2 * BACKOFF_MS);
     expect(tally(room)).toMatchObject({ decisions: at.length, errors: at.length - 1, illegal: 1 });
+  });
+
+  it('asks nothing while the people in the round have all stopped playing a while, and asks again once one plays', async () => {
+    vi.useFakeTimers();
+    let asks = 0;
+    const { room, me } = tableOf({ llm: offering(async () => (asks++, { text: 'd' })) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    startRound(room, me);
+    await vi.advanceTimersByTimeAsync(LLM_IDLE_MS);
+    expect(asks).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(5000); // (an answer it was waiting on is its last)
+    const before = asks;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asks).toBe(before);
+    room.handle(me, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(asks).toBeGreaterThan(before);
+  });
+
+  it('asks so many questions in a round and no more, and plays the rest of it as a built-in bot', async () => {
+    vi.useFakeTimers();
+    let asks = 0;
+    // (I watch: a round of bots alone, which nobody's idling stops.)
+    const { room, me } = tableOf({ llm: offering(async () => (asks++, { text: 'd' })) });
+    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+    room.handle(me, { t: 'addBot', level: 'slow' });
+    room.handle(me, { t: 'sit', on: false });
+    startRound(room, me);
+    for (let ms = 0; asks < LLM_ROUND_ASKS && ms < 3_600_000; ms += 10_000) await vi.advanceTimersByTimeAsync(10_000);
+    expect(asks).toBe(LLM_ROUND_ASKS);
+    const then = room.game!.players[0]!;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(asks).toBe(LLM_ROUND_ASKS);
+    if (room.game?.status.at === 'play') expect(room.game.players[0]).not.toEqual(then);
   });
 
   it('waits longer, and longer again, to ask a model that keeps answering too late', async () => {

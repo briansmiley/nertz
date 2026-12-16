@@ -11,7 +11,7 @@ import { AskKick, AskStandUp } from './Host';
 import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
 import { addBot, nameBot, passHost, removeBot, sit, useReach } from './net';
-import { ProviderLogo } from './logos';
+import { nameOf, PROVIDER_NAMES, ProviderLogo, providerOf } from './logos';
 import { FollowOrGuest } from './Profile';
 
 /**
@@ -53,10 +53,7 @@ const rememberModel = (code: string): void => {
   }
 };
 /** A provider as its company calls itself (said where its mark is shown: `ProviderLogo`). */
-const PROVIDER_NAMES: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', typesafe: 'TypeSafe AI', groq: 'Groq', cerebras: 'Cerebras', stub: 'Stand-in' };
 /** A code's provider and its model's name (`openai:gpt-x` is `openai`, `gpt-x`). */
-const providerOf = (code: string): string => code.slice(0, code.indexOf(':'));
-const nameOf = (code: string): string => code.slice(code.indexOf(':') + 1);
 
 /**
  * For whoever deals, between rounds and before their Start: a robot's head and a plus, bare, a button that opens a slip

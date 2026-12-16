@@ -326,6 +326,10 @@ export const HOLD_LAG_MS = 1000;
  * question is cheap; the wait is so that a dead table does not snap shut the instant its last card lands.
  */
 export const QUIET_MS = 2000;
+/** How long the people in a round may go without playing before its bots played by models stop asking (and paying): until one of them plays again. */
+export const LLM_IDLE_MS = 2 * 60_000;
+/** The most a bot played by a model asks in one round; past it, it plays the rest as a built-in bot. At about one question a second, some ten minutes of play. */
+export const LLM_ROUND_ASKS = 600;
 /**
  * The most a round's log (server/roundlog.ts) may come to, as it is kept (its events as JSON, about bytes): an ordinary
  * round's are some 50 KB, a full table of the fastest bots runs up about 45 KB a minute. Past it the log is dropped, and
@@ -421,6 +425,8 @@ export class Room {
   private pausedBy: Paused | null = null;
   /** The round's clock: what it had run up before it was last stopped, and since when it is running now (ms epoch; null while it is not). */
   private played: number | null = null;
+  /** When a person in the round last played (by the round's clock, `playedMs`): its bots played by models stop asking once nobody has for a while (`LLM_IDLE_MS`). */
+  private playedAt = 0;
   private playingSince: number | null = null;
   /**
    * For trying things out (testing only, `setPace`): how fast the table's time runs, and whether it is frozen. Every
@@ -882,6 +888,7 @@ export class Room {
     this.phase = 'playing';
     this.pausedBy = null;
     this.played = 0; // the clock starts on the word NERTZ!
+    this.playedAt = 0;
     this.playingSince = null;
     // The deal is a phase of its own: the engine refuses every intent and shows nobody a face until this fires.
     this.timeRound(DEAL_MS, () => this.dealt());
@@ -917,6 +924,7 @@ export class Room {
     // Told once a round, where the chat is: not again if the round is dealt over and started anew.
     if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
+    this.playedAt = 0;
     this.playingSince = Date.now();
     // Rule 2 (see `who is where`): whoever is still away as play opens is stood up; they watch, their score kept, and
     // may take a seat again once back. (Not the first time after a restart: everyone came back away, and their windows
@@ -1077,6 +1085,7 @@ export class Room {
     if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
+    if (result.ok && !player.bot && intent.k !== 'heard') this.playedAt = now;
     if (!result.ok && intent.k === 'move' && intent.to.k === 'slot') this.sniped(player, intent.cardId, [], intent.to.i); // (a race lost on the way here)
     // A refused drop still empties the hand (see `refused`), which everyone sees and which can end the grace window.
     // And a group whose time has come is down whether or not the intent is taken: its sender's window has it down already.
@@ -1773,7 +1782,8 @@ export class Room {
    * later if the model is slow). No move, one that is not legal, no answer in time, or none at all: it passes (a draw),
    * and that is counted. An answer nobody waits for any more (the round over or paused, the bot taken off) is dropped.
    * With no window at the table at all it asks nothing, and looks again a pause on: nobody is there to play against or
-   * to watch, and each question costs. And when its model could not be asked, it waits longer before its next look,
+   * to watch, and each question costs. Nor while the people in the round have all gone `LLM_IDLE_MS` without playing;
+   * and past `LLM_ROUND_ASKS` questions in a round it plays the rest of it as a built-in bot. And when its model could not be asked, it waits longer before its next look,
    * and longer again each time in a row (`backoff`).
    */
   private consult(player: Player, spent: number): void {
@@ -1794,6 +1804,11 @@ export class Room {
     llm.plan = planned ? llm.plan.slice(1) : [];
     if (planned || (choices.length === 1 && choices[0]!.legal)) return act((planned ?? choices[0]!).take());
     if (!this.conns.size) return act(null);
+    // What it may spend: nothing while the people in the round have all stopped playing (someone left the tab open), and
+    // only so much in a round, after which it plays the rest of it as a built-in bot of its pace would.
+    const people = this.table.some((p) => !p.bot && this.inRound(p));
+    if (people && this.playedMs() - this.playedAt > LLM_IDLE_MS) return act(null);
+    if (llm.tally.decisions >= LLM_ROUND_ASKS) return act(this.choose(player));
     this.cancel(bot.timer);
     bot.timer = null;
     const asking = (llm.asking = new AbortController());
@@ -1889,6 +1904,7 @@ export class Room {
       played: (ms) => {
         for (const p of this.table) p.acted = true;
         this.played = ms; // (play opened just now: the clock reads this)
+        this.playedAt = ms;
         this.log = null;
       },
       call: (seat) => {
