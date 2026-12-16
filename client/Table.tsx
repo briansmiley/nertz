@@ -15,7 +15,7 @@ import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
-import { clearedAt, Finale, finaleSteps, planFinale, sortings } from './Finale';
+import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
 import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
@@ -529,7 +529,7 @@ function useDimming(jammed: boolean, round: number): boolean {
 /**
  * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`). `skip` jumps to the sheet.
  */
-function useStage(results: boolean, round: number, trayPiles: number, players: number, clear: boolean): [Stage, () => void] {
+function useStage(results: boolean, round: number, trayPiles: number, turns: number, clear: boolean): [Stage, () => void] {
   const [step, setStep] = useState(() => stepAtMount(results, round));
   const stage = stageOf(results, round, step, calm());
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -538,7 +538,7 @@ function useStage(results: boolean, round: number, trayPiles: number, players: n
     if (!results || step?.round === round) return;
     setStep({ round, stage }); // the first step, as it was drawn: reduced motion switched on now does not cut it short
     if (stage === 'sheet') return;
-    timers.current = finaleSteps(trayPiles, players, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
+    timers.current = finaleSteps(trayPiles, turns, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
     return stop;
   }, [results, round]); // the tray cannot change once the round is scored, so `trayPiles` is not a dependency
   return [
@@ -682,7 +682,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const clears = plan?.clears === 'sort';
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
-  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, game.players.length, clears);
+  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);
   const cleared = clearedAt(plan, stage);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);

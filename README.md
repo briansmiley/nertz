@@ -185,7 +185,7 @@ What you see around a round:
 - **The end of the round** is played on the table before the scores. A beat after the call the centre piles loosen where
   they lie, each card eased a little off the last, then turn face-down as loose stacks; the
   tray piles turn over and come out, and everything is washed on the felt, backs up. Then the wash is drawn in to a heap
-  in the middle of the felt and sorted by back colour, one player at a time, the round's lowest score first: each
+  in the middle of the felt and sorted by back colour, one player at a time, the round's lowest score first (players on the same score together): each
   player's cards go out to a pile **in front of that player's seat**, at the edge of the felt towards their chair as
   your window seats them (yours at the bottom, the player opposite at the top). Beside each pile, on
   whichever side is clear, are its player's colour and name, "+N played" and "−N nertz left" in the same size, and
