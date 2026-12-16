@@ -16,7 +16,7 @@ export const LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 
 const LIMIT_MS = 20 * 60_000;
 
 /** mulberry32 (as shared/testkit.ts, which needs vitest). */
-function seeded(seed: number): Rng {
+export function seeded(seed: number): Rng {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

@@ -5,7 +5,8 @@
  * it goes under the element unless there is no room, then over it, and stays on screen. A press, Escape or the pointer
  * leaving puts it away, and a scroll puts away the pointer's. A touch has no hover: a tap shows nothing, but a finger
  * held still on the element shows its tip over it, clear of the finger, until the next touch. The press that showed it
- * does not also press the element.
+ * does not also press the element. An element marked `data-tip-tap` (one that does nothing when pressed, a badge) shows
+ * its tip on a tap too, the same way.
  *
  * The pointer must come to rest: the wait starts again while it moves. By a big element the tip stands where the
  * pointer stopped, and goes again once it moves on.
@@ -105,6 +106,8 @@ export function startTips(doc: Document = document): () => void {
   /** A finger held on an element, and whether its long press showed a tip (so the click it ends in is swallowed). */
   let holding: { el: HTMLElement; x: number; y: number; timer: number } | null = null;
   let swallow = false;
+  /** What the last finger came down on, for a tap that shows a tip (`data-tip-tap`). */
+  let tapped: HTMLElement | null = null;
 
   const cancel = () => {
     if (waiting) win.clearTimeout(waiting.timer);
@@ -205,6 +208,7 @@ export function startTips(doc: Document = document): () => void {
     hide();
     letGo();
     swallow = false;
+    tapped = e.pointerType === 'touch' && e.isPrimary ? pressed : null;
     if (e.pointerType !== 'touch' || !pressed || !e.isPrimary) return;
     const el = pressed;
     holding = {
@@ -226,7 +230,11 @@ export function startTips(doc: Document = document): () => void {
 
   // The long press was for the tip: the click it ends in (and the browser's own long-press menu) goes nowhere.
   const click = (e: Event) => {
-    if (!swallow) return;
+    if (!swallow) {
+      const el = tipOf(e.target);
+      if (tapped && el === tapped && el.dataset.tipTap !== undefined) show(el, 'touch');
+      return;
+    }
     swallow = false;
     e.preventDefault();
     e.stopPropagation();

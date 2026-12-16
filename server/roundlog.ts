@@ -8,6 +8,7 @@
 // (an intent refused, with why; who a call had yet to reach; `settled`, with who had a say; `judged`, a snipe or none).
 import { applyIntent, expireGrace, isHidden, landed, pileOf, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, type Result, type Source } from '../shared/engine';
 import type { BotLevel, GameState, Intent, RoundEnd, RoundScore } from '../shared/types';
+import type { LlmStats } from './llm';
 
 /**
  * What the room does to a round after anything that can end it or turn its stocks over (server/room.ts `settle`), told
@@ -66,7 +67,8 @@ export interface RoundLog {
   /** How many hands were dealt. */
   size: number;
   /** Whose each hand was as the round ended: a person signed in (`account`), a bot (`bot`), or a guest (neither). */
-  seats: { seat: number; account: string | null; bot: BotLevel | null }[];
+  /** `llm`: for a bot played by a language model, which, and how its asking went (server/llm.ts `LlmStats`). */
+  seats: { seat: number; account: string | null; bot: BotLevel | null; llm?: LlmStats }[];
   /** Every card as play opened (the word NERTZ!), the clock at 0. */
   dealt: GameState;
   events: Entry[];
