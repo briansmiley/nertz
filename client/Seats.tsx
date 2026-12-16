@@ -146,7 +146,6 @@ export function AddBot({ room }: { room: RoomView }) {
               ))}
             </ul>
           )}
-          <p className="fine">Any of {provider}'s models: one it does not have passes every turn, and the server's log says why.</p>
         </form>
       )}
     </Pop>
