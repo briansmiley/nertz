@@ -1,0 +1,105 @@
+/* How to Play (howto/HowTo.tsx): the rules on a slip, and let into the paper small pieces of the table to make a move
+   on (howto/Demo.tsx). Plain paper, as feedback's and the played slip's; it lies square, so that a picture's cards are
+   where the layout put them. */
+.slip.howto {
+  width: min(26rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 72px);
+  align-content: start;
+  gap: 0.6rem;
+  padding-top: 1.1rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  rotate: none;
+}
+
+.slip.howto::before {
+  display: none;
+}
+
+.howto p,
+.howto h4 {
+  margin: 0;
+}
+
+.howto p {
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.howto h4 {
+  margin-top: 0.7rem;
+  font: 400 1rem/1.2 var(--display);
+  letter-spacing: 0.01em;
+}
+
+/* A picture: what to do, then the table to do it on. Done, the line is ticked off, and can be had again. */
+.lesson {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.25rem 0 0.5rem;
+  min-height: 8rem; /* (until it has been measured) */
+}
+
+.lesson figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.3;
+}
+
+.lesson figcaption span {
+  flex: 1;
+}
+
+.lesson.made figcaption span {
+  color: var(--yours);
+}
+
+.lesson.made figcaption span::before {
+  content: '✓ ';
+}
+
+.lesson .quiet {
+  flex: none;
+  cursor: pointer;
+}
+
+/* The piece of table: felt, as wide as the paper's words. A drag on a card is the card's; anywhere else on it the slip
+   still scrolls under a finger. What is carried may rise over the words above. */
+.demo {
+  position: relative;
+  justify-self: center;
+  isolation: isolate;
+  border-radius: 8px;
+  background-color: var(--felt);
+  background-image: radial-gradient(ellipse 90% 80% at 50% 42%, var(--felt-light) 0%, var(--felt) 52%, var(--felt-dark) 100%);
+  box-shadow: inset 0 1px 6px rgba(0, 0, 0, 0.45);
+  overflow-x: clip;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.demo .stage {
+  position: absolute;
+  left: 0;
+  height: 0;
+}
+
+.demo .card {
+  transition: transform 0.15s ease-out;
+}
+
+.demo .card.grab,
+.demo .card.tap,
+.demo .slot.stock {
+  touch-action: none;
+}
+
+.calm .demo .card {
+  transition: none;
+}
