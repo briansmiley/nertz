@@ -7,7 +7,7 @@ Rounds played online are recorded move by move (a few have only their result: se
 Nertz is played by two or more people at once, with no turns. Each player has their own 52-card deck and their own piles. Everyone shares the piles in the middle of the table.
 
 - **Nertz pile:** 13 of your cards, top one face-up. Emptying it is the goal.
-- **Work piles:** four piles in front of you, built downward in alternating colours (a red 6 on a black 7).
+- **Work piles:** four piles in front of you, built downward in alternating colors, like in solitaire (e.g. a red 6 on a black 7).
 - **Stock and waste:** the rest of your deck. You draw three cards at a time from the stock onto the waste and may play the waste's top card.
 - **The middle:** shared piles, each one suit, built upward from Ace to King. Anyone can play on any of them, so players race for the same pile.
 - **Scoring:** each of your cards in the middle is +1. Each card left in your Nertz pile is -2.
@@ -36,7 +36,7 @@ A round is recorded for you if you were signed in and did something in it (playe
 Each download is a text file in NDJSON format: one line per round, and each line is a complete JSON object. Rounds are in the order they were played, oldest first.
 
 - You always get the whole history. There is no paging and no date filter.
-- Every line can be parsed on its own, without the lines around it.
+- Every line (the record of one round) can be parsed on its own, without the lines around it.
 - If the server could not read a stored round, that round's line is `{ "round": <id>, "error": "..." }` and the other rounds are unaffected.
 
 To process a download: parse each line separately and skip any line with an `error` field. Every other line holds one round's result and, usually, its moves. Both are described next.
@@ -72,7 +72,7 @@ Each hand is `{ seat, name, account, bot, out, played, nertzLeft, delta, nertz }
 | Field | Meaning |
 |---|---|
 | `seat` | The player's seat number. Seats identify players everywhere else in the round. Seat numbers can have gaps. |
-| `name` | The name the player used in that round. Names can change between rounds. It is blank for a player whose account has since been deleted. |
+| `name` | The name the player used in that round, as everyone at the table saw it. Other players are named, not anonymous; only their account ids are hidden from you. Names can change between rounds. It is blank for a player whose account has since been deleted. |
 | `account` | The player's account id. Null for a guest or a bot. If you are not an admin, it is also null for every player except you, so **your hand is the only one with an `account`**. An admin sees every signed-in player's account id, and can follow one player across rounds by it. |
 | `bot` | The bot's speed (`slow`, `medium`, `fast`, `faster`, `insane`), or null for a person. |
 | `out` | Why the player gave the hand up for good before the round ended: `stood` (stood up to watch), `left` (left the table) or `kicked` (removed by whoever runs the table). Null otherwise, including for a player who only stepped away or lost their connection. |
@@ -83,7 +83,7 @@ Each hand is `{ seat, name, account, bot, out, played, nertzLeft, delta, nertz }
 
 ### `snipes`
 
-Each snipe is `{ by, of, sniperCard }`. Seat `of` tried to play a card on a middle pile, but seat `by` had just played the identical card (same rank and suit, from their own deck) there first. `sniperCard` is the card seat `by` played. Each lost race is listed once. Aces are never counted, because a beaten Ace can start a pile elsewhere.
+Each snipe is `{ by, of, sniperCard }`. Seat `of` tried to play a card on a middle pile, but seat `by` had just played the identical card (same rank and suit, from their own deck) there first. `sniperCard` is the card seat `by` played. Each lost race is listed once. Aces are never counted, because a beaten Ace can start a pile elsewhere. In a round with no `log`, `sniperCard` may be a random string instead of a readable card name.
 
 ## The log
 
@@ -121,7 +121,7 @@ Every card in `dealt` has its full suit and rank, including cards that were face
 | Field | Meaning |
 |---|---|
 | `nertz` | The Nertz pile: 13 cards, only the top one face-up. |
-| `work` | Four work piles. Each is `{ cards, down }`. The bottom `down` cards are face-down. The rest are a face-up run going down in rank with alternating colours. |
+| `work` | Four work piles. Each is `{ cards, down }`. The bottom `down` cards are face-down. The rest are a face-up run going down in rank with alternating colors. |
 | `stock` | The face-down stock. |
 | `waste` | The face-up waste. Only the top card can be played. |
 | `draw` | Null, or `{ n, at }` while a drawn group is still landing. The group's `n` cards (up to three) are already on top of `waste`. They were drawn at `at` (a time on the round's clock, like an event's `t`) and become playable at `at + n * 170` ms. Until then the card that was the waste's top before the draw can still be taken, which cancels the draw. |
@@ -150,7 +150,7 @@ Each event is an array: `[t, seat, did, refused, from]`. The last two may be mis
 | `seat` | The seat that did it, or null for something the table did. |
 | `did` | What happened. An object whose `k` field says which kind (tables below). |
 | `refused` | If the server rejected the action, the reason as text. Missing or null means the action was accepted. |
-| `from` | On a `move` only: where the card was before the move. `{k:'nertz'}`, `{k:'waste'}` or `{k:'work',i}`. Null if the card was in none of those (such a move is always refused). Missing on a move in a log not yet converted to this format. |
+| `from` | On a `move` only: where the card was before the move. `{k:'nertz'}`, `{k:'waste'}` or `{k:'work',i}`. Null if the card was in none of those (such a move is always refused). |
 
 Things a player did:
 
@@ -183,16 +183,6 @@ Things the server recorded:
 | `back` | The seat's player sat down again. |
 | `away`, `here` | The seat's browser disconnected and reconnected. |
 
-### Older logs
-
-A log not yet converted to the format above differs in three ways:
-
-- Every card `id` is a random string. Look each one up in `dealt`.
-- A `move` has no `from`. (A few logs have readable card ids but still no `from`: ones that could not be replayed when they were converted.)
-- In `tried` and `judged`, `held` is called `card`, and `snipe.sniperCard` is called `snipe.card`.
-
-In a round whose log is unconverted, or that has no log, the top-level `snipes` may also name their cards with random strings.
-
 ## Working out the table at any moment
 
 The log does not store the table after each event. To know what was playable at some moment, start from `dealt` and apply the events in order:
@@ -205,7 +195,7 @@ The log does not store the table after each event. To know what was playable at 
 The placement rules:
 
 - Only single cards go to the middle. A middle pile takes the card one rank above its top card, in the same suit. An Ace starts a new pile.
-- A work pile takes a card one rank below its top card and of the opposite colour. An empty work pile takes any card, except that a whole work pile with nothing face-down under it cannot be moved onto an empty one (it would change nothing).
+- A work pile takes a card one rank below its top card and of the opposite color. An empty work pile takes any card, except that a whole work pile with nothing face-down under it cannot be moved onto an empty one (it would change nothing).
 - A face-up card in a work pile moves together with every card on top of it. When the last face-up card leaves a work pile, the next face-down card turns up.
 - A player who puts a King on a middle pile must `clear` that pile before doing anything else, except voting to end or calling Nertz.
 - When Nertz is called, the caller's `holding` is cleared and the round's `status` becomes `grace`. A player already holding a card that has somewhere to go may still make one `move` with it (a refused one counts) or `release` it. A seat in the call's `unheard` list may still pick a card up until it is `heard`. The round is over once nobody holds a playable card and no seat is unheard, or at `expired`.
