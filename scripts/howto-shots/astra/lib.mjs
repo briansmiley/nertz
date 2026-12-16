@@ -1,5 +1,5 @@
 export { chromium } from '/root/tools/playwright/node_modules/playwright/index.mjs';
-export const out = '/var/tmp/nertz-howto-scratch/';
+export const out = '/var/tmp/howto-astra/';
 // every card on the table: id, suit, rank, box, side, by React props
 export const cards = (p) => p.evaluate(() => [...document.querySelectorAll('[data-id]')].map(e => {
   const k = Object.keys(e).find(k => k.startsWith('__reactFiber'));
