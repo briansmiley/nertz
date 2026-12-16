@@ -116,7 +116,8 @@ export function Demo({ say, setup, middle, done }: Lesson) {
   const sceneOf = (at: { game: GameState; grasp: Grasp }): Scene => ({
     game: at.game,
     you: YOU,
-    ...tableOf(at),
+    L: tableOf(at).L,
+    byId: tableOf(at).byId,
     live: true,
     playingOut: false,
     frozen: false,
