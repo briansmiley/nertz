@@ -171,7 +171,8 @@ export function logsHandler({ accounts, rounds }: { accounts: Accounts; rounds: 
     if (whose === undefined || (whose !== me.id && !me.admin)) return json(res, 404, null);
     // (Listed before anything is said: if that fails, it is an answer that failed, and says so.)
     const ids = rounds.logs(whose);
-    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+    // (Named, so that a browser saves it as a file of rounds and not as `logs`.)
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="nertz-rounds.ndjson"' });
     /** Until `res` has room for more, or is closed: whichever comes, nothing is left listening for the other. */
     const room = (): Promise<void> =>
       new Promise((next) => {
