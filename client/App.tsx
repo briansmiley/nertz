@@ -67,9 +67,11 @@ function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
 /**
  * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
  * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
- * shows them instead. Where the menu's button is bottom left, they stand level with it, as far in from the right as it
- * is from the left (clear of a notch and of a phone's rounded corner), or just left of feedback's button.
+ * shows them instead. Where the menu's button is bottom left, they stand level with it, just left of feedback's
+ * button, or with none near the right edge: on a phone on its side, in from it by `PING_IN` at most.
  */
+/** On a phone on its side the corner readout stands this far in from the right: clear of the rounded corner (which needs some 20 at that height) and of the tray's rim beside it, and no further (the notch's whole allowance is 59). */
+const PING_IN = 44;
 function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
@@ -79,7 +81,7 @@ function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const at = useCorners(room);
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
-  const row: CSSProperties | undefined = at.shape === 'tall' ? undefined : { right: at.feedback ? W - at.feedback.x + 8 : Math.max(12, pad.r), bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' };
+  const row: CSSProperties | undefined = at.shape === 'tall' ? undefined : { right: at.feedback ? W - at.feedback.x + 8 : Math.max(12, Math.min(pad.r, PING_IN)), bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' };
   return (
     <span className="ping" style={row}>
       {fps !== null && (
