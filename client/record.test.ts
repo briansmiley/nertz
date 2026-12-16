@@ -110,7 +110,7 @@ describe('rounds played offline', () => {
     await settled();
     expect(sent.map((r) => r.round.number)).toEqual([1, 3]);
     expect(kept()).toEqual([['bob', 2]]);
-    // Not known (offline), nothing goes; then bob's goes when it is bob.
+    // Not known (offline), it is ada who is remembered: nothing of bob's goes; then it does when it is bob.
     record.heard(undefined);
     void record.flush();
     await settled();
@@ -118,6 +118,26 @@ describe('rounds played offline', () => {
     record.heard(who('bob'));
     await settled();
     expect(sent.map((r) => [r.account, r.round.number])).toEqual([['ada', 1], ['ada', 3], ['bob', 2]]);
+    expect(storage.has('nertz.rounds')).toBe(false);
+  });
+
+  it('a window still playing offline sends what it keeps as soon as there is a network, for whoever is remembered: nobody need go back online', async () => {
+    const record = await load();
+    record.heard(who('ada'));
+    await settled();
+    record.heard(undefined); // (playing offline: the server is not asked who is signed in)
+    answers = ['down'];
+    record.keep(round(1));
+    await settled();
+    expect(kept()).toEqual([['ada', 1]]);
+    answers = [200];
+    record.startRecord();
+    online!(); // the network is back, the window offline as it was
+    await settled();
+    expect(sent.map((r) => [r.account, r.round.number])).toEqual([['ada', 1]]);
+    record.keep(round(2)); // (and with a network all along, each goes as it is kept)
+    await settled();
+    expect(sent.map((r) => r.round.number)).toEqual([1, 2]);
     expect(storage.has('nertz.rounds')).toBe(false);
   });
 
