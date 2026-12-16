@@ -65,7 +65,11 @@ export const SYSTEM =
   RULES +
   ' A move is a card of yours and where it goes: "m" for the middle, "w1" to "w4" for a ' +
   `work pile ("7H m", "9D w2"). "${PASS}" draws three cards from your stock onto your waste (or turns the waste over ` +
-  'when the stock is empty). Answer with one move and nothing else. You may add up to ' +
+  'when the stock is empty). Check a move before you make it: a card goes to the middle only onto its own suit one rank ' +
+  'lower (so where the middle has no pile of its suit, only an Ace goes there), and onto a work pile only in the other ' +
+  'colour one rank lower than the card on top of it. Only the cards you are shown are yours to move. If no move works, ' +
+  `answer "${PASS}". Answer with one move and nothing else (or, if you think it through first, end with a line ` +
+  '"MOVE: " and your move). You may add up to ' +
   `${PLAN - 1} more, separated by commas, to be made right after it in that order ("7H m, 9D w2").`;
 
 const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
@@ -147,12 +151,14 @@ export function encode(view: GameState, seat: number, choices: readonly Choice[]
 
 /**
  * The moves an answer names, by their place in `moves`. Only an answer as `SYSTEM` asks for it is read: moves and
- * nothing else, separated by commas (or lines), each a card and where it goes ("7h W2" too) or `PASS`. Up to `PLAN`
+ * nothing else, separated by commas, each a card and where it goes ("7h W2" too) or `PASS`; or anything at all
+ * ending in a line "MOVE: " and such moves (a model that thinks out loud first). Up to `PLAN`
  * of them, stopping at one that is no move its hand could be asked to make (a card not its own, or not one it can take
  * up). Null if it is anything else ("I play 7H m" is not read), or its first is no such move: nothing to go by.
  */
 export function parse(text: string, moves: readonly string[]): number[] | null {
-  const parts = text.trim().split(/\s*[,;\n]\s*/);
+  const said = /(?:^|\n)\s*\**MOVE:\**\s*([^\n]*)\s*$/i.exec(text.trim())?.[1] ?? text;
+  const parts = said.trim().split(/\s*[,;\n]\s*/);
   const read = parts.map((part) => {
     const m = /^(?:(10|[2-9AJQK])([SHDC])\s*(m|w\s*[1-4])|(d))\.?$/i.exec(part);
     return !m ? null : m[4] ? PASS : `${m[1]!.toUpperCase()}${m[2]!.toUpperCase()} ${m[3]!.toLowerCase().replace(/\s/g, '')}`;

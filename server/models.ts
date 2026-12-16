@@ -7,8 +7,8 @@ import { isModelCode } from '../shared/protocol';
 import { testing } from './aids';
 import { RULES, type Ask, type Asked, type Llm, type Prompt } from './llm';
 
-/** The most a model may write in answer: a few numbers, with room for one that thinks first. */
-const MAX_TOKENS = 1024;
+/** The most a model may write in answer: a few moves, with room for one that thinks first (Haiku 5.5 thinks by default, and ran out at 1024 with no answer written). The answer's time is what keeps it short (`LLM_TIMEOUT_MS`). */
+const MAX_TOKENS = 4096;
 
 type Fetch = typeof fetch;
 /** Asks the model `model` of one provider, with its `key`. */

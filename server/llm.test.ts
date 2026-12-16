@@ -85,6 +85,9 @@ describe('what it answers', () => {
     expect(parse('d', MOVES)).toEqual([3]);
     expect(parse('5S w1, d, 5S m, 6H w2', MOVES)).toHaveLength(PLAN);
     expect(parse('5S w1, QH m, d', MOVES)).toEqual([1]); // (stops at one that is no move of its hand)
+    // (A model that thinks out loud first ends with its moves on a line of their own.)
+    expect(parse('5S can go on 6H.\nMOVE: 5S w1, d', MOVES)).toEqual([1, 3]);
+    expect(parse('thinking…\n**MOVE:** 6H w2', MOVES)).toEqual([2]);
   });
 
   it('is no move at all when its first is no move of its hand, or it has none', () => {
@@ -96,6 +99,7 @@ describe('what it answers', () => {
 
   it('is no move at all unless it is moves and nothing else: a move in a sentence is not a pick', () => {
     expect(parse('I play 5S w1', MOVES)).toBeNull();
+    expect(parse('MOVE: 5S w1\nor maybe not', MOVES)).toBeNull();
     expect(parse('5S w1 because it builds down', MOVES)).toBeNull();
     expect(parse('1', MOVES)).toBeNull();
   });
