@@ -416,8 +416,12 @@
   padding: 0 0.1rem;
 }
 
+/* (The name's box is a little wider than its letters, and pulled back by as much: an italic Y or J leans past its own
+   edge, and would be shaved there.) */
 .scores .who .nm {
   min-width: 0;
+  padding-inline: 0.3em;
+  margin-inline: -0.3em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
