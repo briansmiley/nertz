@@ -25,8 +25,16 @@ const LOG: PerfLog = {
   at: 1795800000000,
   ms: 2000,
   frames: [0, 16.7, 33.4, 120.1],
-  events: [{ t: 5, k: 'msg', type: 'state', bytes: 4200, ms: 6.1 }, { t: 7, k: 'status', at: 'play' }],
-  summary: { fps: 58.2, low: 31, frames: 4 },
+  events: [
+    { t: 0, k: 'conn', effectiveType: '4g', downlink: 10, rtt: 50 },
+    { t: 5, k: 'msg', type: 'state', bytes: 4200, ms: 6.1 },
+    { t: 7, k: 'status', at: 'play' },
+    { t: 9, k: 'ping', ms: 62 },
+    { t: 700, k: 'silent', ms: 6400 },
+    { t: 900, k: 'drop', why: 'lost' },
+    { t: 1900, k: 'back', ms: 1000 },
+  ],
+  summary: { fps: 58.2, low: 31, frames: 4, net: { ping: { min: 62, avg: 62, max: 62 }, reconnects: 1, silentMs: 6400 } },
 };
 
 describe('perf logs', () => {
@@ -39,7 +47,7 @@ describe('perf logs', () => {
 
     const first = (await (await post(LOG)).json()) as { ok: boolean; id: string };
     expect(first.ok).toBe(true);
-    const second = (await (await post({ ...LOG, summary: { fps: 40, low: 12, frames: 4 } })).json()) as { id: string };
+    const second = (await (await post({ ...LOG, summary: { ...LOG.summary, fps: 40, low: 12 } })).json()) as { id: string };
 
     const list = (await (await at('/perf-logs')).json()) as { id: string; host: string; summary: PerfLog['summary'] }[];
     expect(list.map((l) => l.id)).toEqual([second.id, first.id]);

@@ -170,6 +170,48 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
     </button>
   );
 
+  /** Who is watching (no seat): an eye and how many; their names on hover, and in the lobby and on the score sheet. */
+  const eye = watchers.length > 0 && (
+    <button type="button" className={`mic eye${open === 'watchers' ? ' open' : ''}`} style={at.eye ? { minWidth: at.eye.w } : wide(at.chatParts.length - 1)} aria-expanded={open === 'watchers'} aria-label={`Spectating: ${watchers.length}. Who`} data-tip={`Spectating: ${watchers.map((p) => p.name).join(', ')}`} onClick={() => toggle('watchers')}>
+      <img className="art" src="/icons/eye.png" alt="" aria-hidden="true" />
+      {watchers.length}
+    </button>
+  );
+  /** Who is watching: a slip like the voice one, under the eye. Whoever hosts can send one of them away. */
+  const whoWatches = open === 'watchers' && (
+    <section className="voice-slip" aria-label="Spectating">
+      <header>
+        <h3>Spectating</h3>
+      </header>
+      <ul>
+        {watchers.map((p) => (
+          <li key={p.id} className={p.id === room.me ? 'you' : ''}>
+            {p.name}
+            {p.queued && p.connected && <small>wants a seat</small>}
+            {whereabouts(p) === 'away' ? <AwayMark /> : whereabouts(p) && <small>{whereabouts(p)}</small>}
+            {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
+            {!p.queued && (p.id === room.me || hosting) && (
+              <button type="button" className="seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
+                <Sit />
+              </button>
+            )}
+            {p.queued && p.id === room.me && (
+              <button type="button" onClick={() => sit(false)}>
+                Just watch
+              </button>
+            )}
+            {hosting && p.id !== room.me && (
+              <button type="button" className="mic-at" aria-label={`Kick ${p.name}`} data-tip={`Kick ${p.name}`} onClick={() => setSending(p)}>
+                ×
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {sending && <AskKick who={sending} done={() => setSending(null)} />}
+    </section>
+  );
+
   return (
     <aside
       ref={root}
@@ -217,48 +259,16 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
             <RobotBroken />
           </button>
         )}
-        {/* Who is watching (no seat): an eye and how many; their names on hover, and in the lobby and on the score sheet. */}
-        {watchers.length > 0 && (
-          <button type="button" className={`mic eye${open === 'watchers' ? ' open' : ''}`} style={wide(at.chatParts.length - 1)} aria-expanded={open === 'watchers'} aria-label={`Spectating: ${watchers.length}. Who`} data-tip={`Spectating: ${watchers.map((p) => p.name).join(', ')}`} onClick={() => toggle('watchers')}>
-            <img className="art" src="/icons/eye.png" alt="" aria-hidden="true" />
-            {watchers.length}
-          </button>
-        )}
+        {!at.eye && eye}
       </div>
+      {!at.eye && whoWatches}
 
-      {/* Who is watching: a slip like the voice one. Whoever hosts can send one of them away. */}
-      {open === 'watchers' && (
-        <section className="voice-slip" aria-label="Spectating">
-          <header>
-            <h3>Spectating</h3>
-          </header>
-          <ul>
-            {watchers.map((p) => (
-              <li key={p.id} className={p.id === room.me ? 'you' : ''}>
-                {p.name}
-                {p.queued && p.connected && <small>wants a seat</small>}
-                {whereabouts(p) === 'away' ? <AwayMark /> : whereabouts(p) && <small>{whereabouts(p)}</small>}
-                {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
-                {!p.queued && (p.id === room.me || hosting) && (
-                  <button type="button" className="seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
-                    <Sit />
-                  </button>
-                )}
-                {p.queued && p.id === room.me && (
-                  <button type="button" onClick={() => sit(false)}>
-                    Just watch
-                  </button>
-                )}
-                {hosting && p.id !== room.me && (
-                  <button type="button" className="mic-at" aria-label={`Kick ${p.name}`} data-tip={`Kick ${p.name}`} onClick={() => setSending(p)}>
-                    ×
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {sending && <AskKick who={sending} done={() => setSending(null)} />}
-        </section>
+      {/* On a phone on its side the eye is top right, on its own (layout.ts, `Corners.eye`), and its slip opens under it. */}
+      {at.eye && eye && (
+        <div className="eye-at" style={{ left: at.eye.x, top: at.eye.y }}>
+          <div className="chat-bar">{eye}</div>
+          {whoWatches}
+        </div>
       )}
 
       {/* Join where Leave will be; leaving keeps the slip open, Join back in its place. */}

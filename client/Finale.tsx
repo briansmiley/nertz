@@ -556,9 +556,9 @@ function aroundEdges(L: Layout, game: GameState): Ground {
   // (A wider window keeps its whole bottom edge for its buttons: the menu's, Skip in the middle, feedback's.)
   box.h = (wide ? L.at.knobs.y - BLOCK_PAD : H - EDGE) - box.y;
   const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
-  // On its side: the chat button in the top left corner, the sound and settings buttons (and Skip) in the bottom left.
-  // Wider: the chat's buttons in the top left corner.
-  const buttons: Rect[] = upright ? [] : wide ? [L.at.chat] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }];
+  // On its side: the chat button in the top left corner, the sound and settings buttons (and Skip) in the bottom left,
+  // and the eye of those watching in the top right. Wider: the chat's buttons in the top left corner.
+  const buttons: Rect[] = upright ? [] : wide ? [L.at.chat] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }, ...(L.at.eye ? [L.at.eye] : [])];
   const [top, bottom] = wide ? [L.at.chat.y + L.at.chat.h, box.y + box.h] : [LOW.top, H - LOW.knobs];
   const apart = (a: Rect, b: Rect, by: number): boolean => a.x + a.w + by <= b.x || b.x + b.w + by <= a.x || a.y + a.h + by <= b.y || b.y + b.h + by <= a.y;
 
