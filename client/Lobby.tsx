@@ -51,7 +51,7 @@ function Colour() {
       {open && (
         <span className="free" role="radiogroup" aria-label="Your colour">
           {BACKS.map((c, i) => (
-            <button key={c} type="button" role="radio" aria-checked={i === chosen} aria-label={i === chosen ? `Colour ${i + 1}: yours` : `Colour ${i + 1}`} className={i === chosen ? 'mine' : ''} style={{ background: c }} onClick={() => (setPrefs({ colour: i === chosen ? null : i }), setOpen(false))} />
+            <button key={c} type="button" role="radio" aria-checked={i === chosen} aria-label={i === chosen ? `Colour ${i + 1}: yours` : `Colour ${i + 1}`} className={i === chosen ? 'on' : ''} style={{ background: c }} onClick={() => (setPrefs({ colour: i === chosen ? null : i }), setOpen(false))} />
           ))}
         </span>
       )}

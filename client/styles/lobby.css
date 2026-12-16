@@ -552,7 +552,7 @@ button.code.copy small {
 }
 
 /* The colour you chose: ticked. */
-.colour .free button.mine::after {
+.colour .free button.on::after {
   content: '✓';
   position: absolute;
   inset: 0;
