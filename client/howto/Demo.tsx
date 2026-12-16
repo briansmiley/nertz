@@ -44,7 +44,7 @@ const EDGE = 10;
 /** The felt lies this far above your hand: nearer than on a phone, where everyone else's hands want the room. */
 const NEAR = 22;
 
-const NOBODY: ReadonlyMap<string, never> = new Map();
+const NOBODY = new Map<string, never>();
 
 /** A round just opened with your hand laid as `setup` says. (The same deal every time; the other hand is never seen.) */
 function laid(setup: string): GameState {
