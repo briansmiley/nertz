@@ -549,14 +549,17 @@ owner pays for every answer. Several can sit at one table, with built-in bots an
 the model `viewFor(state, itsSeat)` and nothing else, and what it picks is submitted as an ordinary intent, which the
 engine may refuse. The room only swaps who decides: the built-in bot looks for itself (`chooseIntent`), this one asks.
 
-**What it is shown and answers.** A few short lines, not prose: its nertz top and how many lie under it, its waste top
-and stock, its work piles, the tops of the middle, and the moves its hand could make, numbered (the built-in bot's own
-list, `candidates`, and last the pass: a draw). It answers with a number, and may add up to two more to be made right
-after, in order, each as long as it is still there: one request, a few moves. A table with only the pass to make is
-not asked about; calling Nertz and carrying off a finished pile need no deciding, and are done as the built-in bot
-does them. It says "stuck" as the built-in bot does, once it has drawn all the way round without a move.
+**What it is shown and answers.** The board and nothing else, a few short lines: its nertz top and how many lie under
+it, its waste top and stock, its work piles (`w1` to `w4`, face-down count, then the face-up cards bottom up), and the
+tops of the middle. Not the moves: it has to see them for itself. It writes the move it makes, a card and where it
+goes (`7H m` to the middle, `9D w2` onto a work pile, `d` to draw), and may add up to two more, separated by commas,
+to be made right after in order, each as long as it is still legal: one request, a few moves. The engine says whether
+a move is one (`legalDrops`); calling Nertz and carrying off a finished pile need no deciding, and are done as the
+built-in bot does them. Jev, which picks from a list instead of writing, is given every move its hand could be asked
+to make, legal or not (each card it could take up, to the middle and to each other work pile, and the draw), so it
+too has to see which are moves. It says "stuck" as the built-in bot does, once it has drawn all the way round without a move.
 
-**Slow, wrong or silent.** An answer that is no move on the list (*illegal*), one that has not come in 10 s (*late*)
+**Slow, wrong or silent.** An answer that is no move, or a move the engine would refuse (*illegal*), one that has not come in 10 s (*late*)
 and one that never comes (*error*: the provider refused, or was not reached) are each a pass, and each is counted.
 While it waits, the bot does nothing. Its pace is the **faster** level's (`LLM_LEVEL`): the answer's time counts
 towards its pause, so a quick model plays no quicker than the quickest built-in bot, and a slow one plays as slowly
@@ -576,7 +579,7 @@ provider and for this use alone (never `ANTHROPIC_API_KEY`, which titles the fee
 | `anthropic` | `BOTS_ANTHROPIC_KEY` | the Messages API |
 | `google` | `BOTS_GOOGLE_KEY` | `generateContent` |
 | `typesafe` | `BOTS_TYPESAFE_KEY` | TypeSafe AI's System One (`https://api.typesafe.ai/v1/systemone`): Jev is asked one choice question, its options the moves, and picks one move at a time |
-| `stub` | none | nobody: `stub:first` takes the first move listed (the built-in bot's first choice, missing nothing), `stub:random` any of them |
+| `stub` | none | nobody, and are told which moves are legal, as no model is: `stub:first` takes the first legal one (its nertz top first, the draw last), `stub:random` any of them |
 
 A provider is a line of `PROVIDERS` in `server/models.ts`. A server with the aids for trying things out on (locally,
 previews, staging) offers the stand-ins as well, so the whole path can be played with no key; production offers no

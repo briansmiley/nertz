@@ -14,7 +14,7 @@ import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, fre
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
 import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
-import { backoff, count, decide, encode, freshTally, stats, turn, type Llm, type Tally } from './llm';
+import { backoff, count, decide, encode, freshTally, PASS, stats, turn, type Llm, type Tally } from './llm';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
@@ -1767,11 +1767,11 @@ export class Room {
 
   /**
    * The look of a bot played by a language model (server/llm.ts): what needs no deciding it does as the built-in bot
-   * does; a move it lined up in its last answer it makes if it is still there; otherwise it asks, shown what a person
-   * in its seat is sent and the moves that hand could make. While it waits it does nothing; the answer is its next
-   * action, made after what is left of its pause (so never sooner than a built-in bot of its pace would, and later if
-   * the model is slow). No move on the list, no answer in time, or none at all: it passes (a draw), and that is
-   * counted. An answer nobody waits for any more (the round over or paused, the bot taken off) is dropped.
+   * does; a move it lined up in its last answer it makes if it is still a legal one; otherwise it asks, shown what a
+   * person in its seat is sent, and not the moves there are (server/llm.ts). While it waits it does nothing; the answer
+   * is its next action, made after what is left of its pause (so never sooner than a built-in bot of its pace would, and
+   * later if the model is slow). No move, one that is not legal, no answer in time, or none at all: it passes (a draw),
+   * and that is counted. An answer nobody waits for any more (the round over or paused, the bot taken off) is dropped.
    * With no window at the table at all it asks nothing, and looks again a pause on: nobody is there to play against or
    * to watch, and each question costs. And when its model could not be asked, it waits longer before its next look,
    * and longer again each time in a row (`backoff`).
@@ -1789,10 +1789,10 @@ export class Room {
     if (!before) return act(null);
     if ('reflex' in before) return act(before.reflex);
     const { choices } = before;
-    const pass = choices.find((c) => c.key === 'draw');
-    const planned = choices.find((c) => c.key === llm.plan[0]);
+    const pass = choices.find((c) => c.key === PASS);
+    const planned = choices.find((c) => c.key === llm.plan[0] && c.legal);
     llm.plan = planned ? llm.plan.slice(1) : [];
-    if (planned || choices.length === 1) return act((planned ?? choices[0]!).take());
+    if (planned || (choices.length === 1 && choices[0]!.legal)) return act((planned ?? choices[0]!).take());
     if (!this.conns.size) return act(null);
     this.cancel(bot.timer);
     bot.timer = null;

@@ -5,7 +5,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { isModelCode } from '../shared/protocol';
 import { testing } from './aids';
-import type { Ask, Asked, Llm, Prompt } from './llm';
+import { RULES, type Ask, type Asked, type Llm, type Prompt } from './llm';
 
 /** The most a model may write in answer: a few numbers, with room for one that thinks first. */
 const MAX_TOKENS = 1024;
@@ -62,34 +62,35 @@ const google: Provider = async (model, key, prompt, signal, fetch) => {
 
 /**
  * TypeSafe AI's Jev: a "System One" model, which is not written to but asked typed questions of a state. Here one
- * question, a choice, its options the moves (named `m0`, `m1`, … and described in words): the option it names is the
- * move. It picks one move, never a few. (Written from https://docs.typesafe.ai; not yet tried against the API.)
+ * question, a choice, its options every move its hand could be asked to make, legal or not (named `m0`, `m1`, … and
+ * described in words): so it, too, has to see which are moves. The option it names is its answer, written as a model
+ * that writes one would. It picks one move, never a few.
  */
 const typesafe: Provider = async (model, key, prompt, signal, fetch) => {
-  const lines = prompt.user.split('\n');
   const got = await post(
     fetch,
     'https://api.typesafe.ai/v1/systemone',
     { authorization: `Bearer ${key}` },
     {
       model,
-      state: lines.slice(0, lines.indexOf('moves')).join('\n'),
-      questions: { move: { type: 'choice', instructions: `${prompt.system} Which move do you make?`, criteria: Object.fromEntries(prompt.choices.map((says, i) => [`m${i}`, says])) } },
+      state: prompt.user,
+      questions: { move: { type: 'choice', instructions: `${RULES} Which move do you make?`, criteria: Object.fromEntries(prompt.says.map((says, i) => [`m${i}`, says])) } },
     },
     signal,
   );
-  // (The option's name is `m` and the move's number: the number is the answer, as server/llm.ts `parse` reads one.)
-  return { text: String(got.answers?.move?.choice ?? '').replace(/^m/, ''), tokensIn: got.usage?.input_tokens, tokensOut: got.usage?.output_tokens };
+  const named = /^m(\d+)$/.exec(String(got.answers?.move?.choice ?? ''));
+  return { text: (named && prompt.moves[Number(named[1])]) ?? '', tokensIn: got.usage?.input_tokens, tokensOut: got.usage?.output_tokens };
 };
 
 /**
- * Stand-ins that ask nobody, for tests and for trying the harness with no key: `stub:first` always takes the first
- * move listed (the built-in bot's first choice, were it to miss nothing), `stub:random` any of them, `stub:wrong`
- * answers with no move at all, and `stub:slow` never in time.
+ * Stand-ins that ask nobody, for tests and for trying the harness with no key. They see which moves are legal, as no
+ * model does: `stub:first` takes the first (its nertz top to the middle before anything else, the pass last),
+ * `stub:random` any of them, `stub:wrong` answers with no move at all, and `stub:slow` never in time.
  */
 const stub: Provider = async (model, _key, prompt, signal) => {
-  if (model === 'first') return { text: '0' };
-  if (model === 'random') return { text: String(Math.floor(Math.random() * prompt.choices.length)) };
+  const legal = prompt.moves.filter((_, i) => prompt.legal[i]);
+  if (model === 'first') return { text: legal[0] ?? '' };
+  if (model === 'random') return { text: legal[Math.floor(Math.random() * legal.length)] ?? '' };
   if (model === 'slow') return new Promise<Asked>((_, reject) => signal.addEventListener('abort', () => reject(new Error('called off'))));
   return { text: 'pass' };
 };

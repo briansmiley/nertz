@@ -12,7 +12,7 @@ import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import { BOT_LEVELS, LLM_LEVEL } from '../shared/protocol';
 import type { BotLevel, GameState, Intent } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot';
-import { count, decide, encode, freshTally, stats, turn, type Tally } from '../server/llm';
+import { count, decide, encode, freshTally, PASS, stats, turn, type Tally } from '../server/llm';
 import { llmFromEnv } from '../server/models';
 import { BOT_REACT_MS } from '../server/room';
 import { settled, type Settled } from '../server/roundlog';
@@ -72,10 +72,10 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
       else if ('reflex' in before) b.pending = before.reflex;
       else {
         const { choices } = before;
-        const pass = choices.find((c) => c.key === 'draw');
-        const planned = choices.find((c) => c.key === b.plan[0]);
+        const pass = choices.find((c) => c.key === PASS);
+        const planned = choices.find((c) => c.key === b.plan[0] && c.legal);
         b.plan = planned ? b.plan.slice(1) : [];
-        if (planned || choices.length === 1) b.pending = (planned ?? choices[0]!).take();
+        if (planned || (choices.length === 1 && choices[0]!.legal)) b.pending = (planned ?? choices[0]!).take();
         else {
           const got = await decide(llm.ask, b.kind, encode(view, seat, choices), new AbortController().signal);
           count(tallies[seat]!, got);

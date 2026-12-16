@@ -3,17 +3,25 @@
 // are in server/models.ts), so this also runs where a table is played in the browser, which offers no model.
 //
 // It plays as fair as the built-in bot does (server/bot.ts): it is shown only the view a person in its seat is sent,
-// and what it picks is one of the moves that hand could make (`candidates`), submitted by the room as an ordinary
-// intent, which the engine may still refuse.
-import { completedBy, faceUp, isHidden, type Rng } from '../shared/engine';
-import type { AnyCard, GameState, Intent } from '../shared/types';
-import { candidateIntent, candidates, chooseIntent, drawOn, freshMemory, type BotMemory } from './bot';
+// and nothing else: not the moves there are. It has to see them for itself, and writes the one it makes (a card, and
+// where it goes); the engine says whether that is a move, and one that is not is counted against it (`illegal`).
+import { completedBy, faceUp, grab, isHidden, legalDrops, type Rng } from '../shared/engine';
+import { WORK_PILES } from '../shared/protocol';
+import type { AnyCard, Card, GameState, Intent } from '../shared/types';
+import { chooseIntent, drawOn, freshMemory, slotFor, type BotMemory } from './bot';
 
-/** What a model is asked: who it is and how to answer (`system`), the table (`user`), and the moves to pick from, in words (`choices`: the numbered list at the end of `user`, for a model that takes a list). */
+/**
+ * What a model is asked: who it is and how to answer (`system`), and the table (`user`). With them, never in what it
+ * is sent as text: every move its hand could be asked to make, legal or not, as an answer writes it (`moves`: "7H m",
+ * "9D w2", "d") and in words (`says`), for a model that picks one of a list (Jev) instead of writing one; and which of
+ * them the engine would take now (`legal`), to judge the answer by, and for the stand-ins, which ask nobody.
+ */
 export interface Prompt {
   system: string;
   user: string;
-  choices: string[];
+  moves: string[];
+  says: string[];
+  legal: boolean[];
 }
 /** What it said, and what that cost where the provider says. */
 export interface Asked {
@@ -36,33 +44,52 @@ export interface Llm {
 
 /** How long a model has to answer, ms: past it the answer is late, and the bot passes. */
 export const LLM_TIMEOUT_MS = 10_000;
-/** The most moves a model may line up in one answer: the first is made, the rest after it as long as each is still there. */
+/** The most moves a model may line up in one answer: the first is made, the rest after it as long as each is still one. */
 export const PLAN = 3;
+/** The pass, as an answer writes it: a draw off the stock (or the waste turned over). */
+export const PASS = 'd';
 
+/** The game, as a model is told it: the rules, and how a card is written. */
+export const RULES =
+  'You play Nertz, a race: everyone plays their own hand at once, and nobody takes turns. The middle piles are shared: ' +
+  'each starts with an Ace and builds up in one suit (A, 2, 3 ... K). Your work piles build down in alternating colours ' +
+  '(a black 9 on a red 10), and an empty work pile takes any card. You may move the top card of your nertz pile or of ' +
+  'your waste, or any face-up card of a work pile together with the cards on top of it; only a single card goes to the ' +
+  'middle. Each card you put in the middle scores 1; each card left in your nertz pile when the round ends costs 2, and ' +
+  'the round ends when someone empties theirs. Cards are written rank then suit: A, 2 to 10, J, Q, K and S, H, D, C ' +
+  '(7H is the seven of hearts). You are shown your nertz top and how many cards are under it, your waste top and how ' +
+  'many cards are left in your stock, each of your work piles w1 to w4 (how many cards are face down, then its ' +
+  'face-up cards from the bottom up: the last is its top), and the top card of each pile in the middle.';
+/** What a model that writes its answer is told: the rules, and how to write a move. */
 export const SYSTEM =
-  'You play Nertz, a race: everyone plays their own hand at once. Middle piles build up by suit from the Ace, and are shared; ' +
-  'your work piles build down in alternating colours. Each card you put in the middle scores 1; each card left in your nertz pile ' +
-  'when the round ends costs 2, and the round ends when someone empties theirs. You are shown your hand, the middle, and a numbered ' +
-  `list of the moves you can make. Answer with the number of your move and nothing else. You may add up to ${PLAN - 1} more numbers from the ` +
-  'list, separated by spaces, to be made right after it in that order.';
+  RULES +
+  ' A move is a card of yours and where it goes: "m" for the middle, "w1" to "w4" for a ' +
+  `work pile ("7H m", "9D w2"). "${PASS}" draws three cards from your stock onto your waste (or turns the waste over ` +
+  'when the stock is empty). Answer with one move and nothing else. You may add up to ' +
+  `${PLAN - 1} more, separated by commas, to be made right after it in that order ("7H m, 9D w2").`;
 
 const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const face = (c: AnyCard | undefined): string => (!c ? '-' : isHidden(c) ? '?' : `${RANKS[c.rank]}${c.suit}`);
 const top = <T>(pile: readonly T[]): T | undefined => pile[pile.length - 1];
 
-/** A move the bot can pick: `key` says which (a candidate's, or `draw`), `says` puts it in words, `take` makes it: the intent, and the memory to keep if it is accepted. */
+/**
+ * A move the bot could be asked to make: `key` as an answer writes it ("7H m", "9D w2", `PASS`), `says` it in words,
+ * `legal` whether the engine would take it now, and `take` makes it: the intent, and the memory to keep if it is
+ * accepted. (`take` of one that is not legal is not to be called.)
+ */
 export interface Choice {
   key: string;
   says: string;
+  legal: boolean;
   take: () => { intent: Intent; memory: BotMemory };
 }
 
 /**
  * What a bot that asks has before it at a look: nothing to do (null), something that needs no deciding (`reflex`:
  * calling Nertz, carrying its finished pile off, both as the built-in bot does them), or `choices`: every move its hand
- * could make, in the built-in bot's order, and last the pass (draw off the stock; "stuck" once it has drawn all the
- * way round, which is counted for it as for the built-in bot; its key is `draw`, and there is none for a hand that is
- * stuck with nothing left to draw). One choice is nothing to ask about.
+ * could be asked to make, legal or not (each card it could take up, to the middle and to each other work pile), and
+ * last the pass (draw off the stock; "stuck" once it has drawn all the way round, which is counted for it as for the
+ * built-in bot; there is none for a hand that is stuck with nothing left to draw). One choice is nothing to ask about.
  */
 export function turn(view: GameState, seat: number, memory: BotMemory, rng: Rng): { reflex: { intent: Intent; memory: BotMemory } } | { choices: Choice[] } | null {
   // (The built-in bot missing nothing: it says whether there is anything to do at all, and does first what needs no deciding.)
@@ -70,59 +97,81 @@ export function turn(view: GameState, seat: number, memory: BotMemory, rng: Rng)
   if (!most) return null;
   if (most.intent.k === 'nertz' || most.intent.k === 'clear') return { reflex: { intent: most.intent, memory: { ...memory, draws: 0, last: null } } };
   const me = view.players.find((p) => p.seat === seat)!;
-  const waste = top(me.waste);
-  const moves = candidates(view, seat)
-    .filter((c) => !(c.kind === 'run' && memory.last?.cardId === c.card.id && memory.last.from === c.to!.i)) // never undo its own last move
-    .map((c): Choice => {
-      const from = c.kind.startsWith('nertz') ? 'nertz' : c.kind === 'waste-work' || c.card.id === waste?.id ? 'waste' : 'work';
-      return {
-        key: c.key,
-        says: `${from} ${face(c.card)}${c.count > 1 ? ` (run of ${c.count})` : ''} > ${c.to ? `work ${c.to.i + 1}` : 'middle'}`,
-        take: () => ({ intent: candidateIntent(view, seat, c, rng), memory: { draws: 0, last: c.from === undefined ? null : { cardId: c.card.id, from: c.from }, blind: [] } }),
-      };
-    });
+  // Each card it could take up: its nertz top, its waste top, and every face-up card of its work piles.
+  const cards: { card: Card; from: 'nertz' | 'waste' | number }[] = [
+    ...[top(me.nertz)].map((card) => ({ card, from: 'nertz' as const })),
+    ...[top(me.waste)].map((card) => ({ card, from: 'waste' as const })),
+    ...me.work.flatMap((pile, i) => faceUp(pile).map((card) => ({ card, from: i }))),
+  ].filter((c): c is { card: Card; from: 'nertz' | 'waste' | number } => !!c.card && !isHidden(c.card) && grab(view, seat, c.card.id) !== null);
+  const choices: Choice[] = cards.flatMap(({ card, from }) => {
+    const lifted = grab(view, seat, card.id)!.cards.length;
+    const drops = legalDrops(view, seat, card.id);
+    const where = from === 'nertz' ? 'your nertz pile' : from === 'waste' ? 'your waste' : `work pile ${from + 1}`;
+    const what = `${face(card)}${lifted > 1 ? ` and the ${lifted - 1} on it` : ''} from ${where}`;
+    const memo = (): BotMemory => ({ draws: 0, last: typeof from === 'number' ? { cardId: card.id, from } : null, blind: [] });
+    const middle: Choice = {
+      key: `${face(card)} m`,
+      says: `${what} to the middle`,
+      legal: lifted === 1 && drops.some((d) => d.k !== 'work'),
+      take: () => ({ intent: { k: 'move', cardId: card.id, count: 1, to: slotFor(view, seat, card, rng)! }, memory: memo() }),
+    };
+    const works = Array.from({ length: WORK_PILES }, (_, i) => i)
+      .filter((i) => i !== from)
+      .map(
+        (i): Choice => ({
+          key: `${face(card)} w${i + 1}`,
+          says: `${what} onto work pile ${i + 1}`,
+          legal: drops.some((d) => d.k === 'work' && d.i === i),
+          take: () => ({ intent: { k: 'move', cardId: card.id, count: lifted, to: { k: 'work', i } }, memory: memo() }),
+        }),
+      );
+    return [middle, ...works];
+  });
   const pass = drawOn(me, memory);
-  const choices = pass ? [...moves, { key: 'draw', says: pass.intent.k === 'stuck' ? 'pass (say you are stuck)' : me.stock.length ? 'draw' : 'turn the waste over', take: () => pass }] : moves;
+  if (pass) choices.push({ key: PASS, says: pass.intent.k === 'stuck' ? 'pass (say you are stuck)' : me.stock.length ? 'draw' : 'turn the waste over', legal: true, take: () => pass });
   return choices.length ? { choices } : null;
 }
 
-/** The table as the model is shown it: the hand of `seat` in `view`, the tops of the middle, and the numbered `choices`. A few short lines, not prose. */
+/** The table as the model is shown it: the hand of `seat` in `view` and the tops of the middle, a few short lines; and, not as text, the `choices`. */
 export function encode(view: GameState, seat: number, choices: readonly Choice[]): Prompt {
   const me = view.players.find((p) => p.seat === seat)!;
   const middle = view.slots.flatMap((pile) => (pile && completedBy(pile) === null ? [face(top(pile.cards))] : []));
   const lines = [
     `nertz ${face(top(me.nertz))} (+${Math.max(0, me.nertz.length - 1)} under)`,
     `waste ${face(top(me.waste))}, stock ${me.stock.length}`,
-    `work ${me.work.map((pile) => `${pile.down ? `(${pile.down} down) ` : ''}${faceUp(pile).map(face).join(' ') || '-'}`).join(' | ')}`,
+    ...me.work.map((pile, i) => `w${i + 1} ${pile.down ? `(${pile.down} down) ` : ''}${faceUp(pile).map(face).join(' ') || '-'}`),
     `middle ${middle.join(' ') || '-'}`,
-    'moves',
-    ...choices.map((c, i) => `${i} ${c.says}`),
   ];
-  return { system: SYSTEM, user: lines.join('\n'), choices: choices.map((c) => c.says) };
+  return { system: SYSTEM, user: lines.join('\n'), moves: choices.map((c) => c.key), says: choices.map((c) => c.says), legal: choices.map((c) => c.legal) };
 }
 
 /**
- * The moves an answer picks, of `n` listed. Only an answer as `SYSTEM` asks for it is read: whole numbers and nothing
- * else, with spaces or commas between ("There are 3 moves; I play 1" picks nothing, nor does "0.5" or "-1"). Its
- * numbers in order, up to `PLAN`, stopping at one that is not on the list. Null if it is anything else, or its first
- * number is not on the list: nothing to go by.
+ * The moves an answer names, by their place in `moves`. Only an answer as `SYSTEM` asks for it is read: moves and
+ * nothing else, separated by commas (or lines), each a card and where it goes ("7h W2" too) or `PASS`. Up to `PLAN`
+ * of them, stopping at one that is no move its hand could be asked to make (a card not its own, or not one it can take
+ * up). Null if it is anything else ("I play 7H m" is not read), or its first is no such move: nothing to go by.
  */
-export function parse(text: string, n: number): number[] | null {
-  if (!/^\s*\d+(?:[\s,]+\d+)*\s*$/.test(text)) return null;
+export function parse(text: string, moves: readonly string[]): number[] | null {
+  const parts = text.trim().split(/\s*[,;\n]\s*/);
+  const read = parts.map((part) => {
+    const m = /^(?:(10|[2-9AJQK])([SHDC])\s*(m|w\s*[1-4])|(d))\.?$/i.exec(part);
+    return !m ? null : m[4] ? PASS : `${m[1]!.toUpperCase()}${m[2]!.toUpperCase()} ${m[3]!.toLowerCase().replace(/\s/g, '')}`;
+  });
+  if (!read.length || read.some((r) => r === null)) return null;
   const picks: number[] = [];
-  for (const [digits] of text.matchAll(/\d+/g)) {
-    const i = Number(digits);
-    if (i >= n || picks.length >= PLAN) break;
+  for (const move of read) {
+    const i = moves.indexOf(move!);
+    if (i < 0 || picks.length >= PLAN) break;
     picks.push(i);
   }
   return picks.length ? picks : null;
 }
 
-/** How asking went: answered with a move on the list (`ok`), with none (`illegal`), not in time (`late`), or not at all (`error`: the provider refused or could not be reached). */
+/** How asking went: answered with a move the engine takes (`ok`), with none (`illegal`: no move, or one that is not legal now), not in time (`late`), or not at all (`error`: the provider refused or could not be reached). */
 export type Outcome = 'ok' | 'illegal' | 'late' | 'error';
 export interface Decision {
   how: Outcome;
-  /** The moves picked, by their place in the list; none unless `ok`. */
+  /** The moves picked, by their place in `Prompt.moves`; none unless `ok`. */
   picks: number[];
   /** How long the answer took, ms. */
   ms: number;
@@ -131,7 +180,7 @@ export interface Decision {
 }
 
 /**
- * One decision: `model` is shown `prompt` and has `timeoutMs` to pick from its choices. Never rejects: whatever goes
+ * One decision: `model` is shown `prompt` and has `timeoutMs` to answer with a move. Never rejects: whatever goes
  * wrong is an outcome. `signal` calls it off (nobody is waiting any more); the answer then reads as late.
  */
 export async function decide(ask: Ask, model: string, prompt: Prompt, signal: AbortSignal, timeoutMs = LLM_TIMEOUT_MS, now: () => number = Date.now): Promise<Decision> {
@@ -149,8 +198,9 @@ export async function decide(ask: Ask, model: string, prompt: Prompt, signal: Ab
       late.signal.aborted ? null : ask(model, prompt, late.signal),
     ]);
     if (!asked) return done('late');
-    const picks = parse(asked.text, prompt.choices.length);
-    return picks ? done('ok', picks, asked) : done('illegal', [], asked);
+    // (Its first move has to be one the engine takes now; those after it are judged when their turn comes.)
+    const picks = parse(asked.text, prompt.moves);
+    return picks && prompt.legal[picks[0]!] ? done('ok', picks, asked) : done('illegal', [], asked);
   } catch {
     return done(late.signal.aborted ? 'late' : 'error');
   } finally {

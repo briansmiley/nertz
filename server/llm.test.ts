@@ -21,7 +21,10 @@ const choicesOf = (state: GameState): Choice[] => {
   if (!before || !('choices' in before)) throw new Error('nothing to choose');
   return before.choices;
 };
-const prompt = (n: number): Prompt => ({ system: 's', user: 'u', choices: Array.from({ length: n }, (_, i) => `move ${i}`) });
+/** A prompt whose moves are `moves`, those marked legal in `legal` (all of them, if not said). */
+const prompt = (moves: string[] = ['5S m', '5S w1', 'd'], legal: boolean[] = moves.map(() => true)): Prompt => ({ system: 's', user: 'u', moves, says: moves, legal });
+/** What a model that sees the legal moves (as no real one does) answers with first: the first of them. */
+const firstLegal = (p: Prompt): string => p.moves.find((_, i) => p.legal[i]) ?? '';
 const never = new AbortController().signal;
 
 afterEach(() => {
@@ -30,30 +33,40 @@ afterEach(() => {
 });
 
 describe('what a model is shown', () => {
-  it('lists the moves its hand could make, as the built-in bot looks for them, and the pass last', () => {
+  it('is every move its hand could be asked to make, legal or not, each card to the middle and to each other work pile, and the pass last', () => {
     const state = oneMove();
     const choices = choicesOf(state);
-    expect(choices.map((c) => c.says)).toEqual(['nertz 5S > work 1', 'draw']);
-    expect(choices[0]!.take().intent).toEqual({ k: 'move', cardId: card('S5').id, count: 1, to: { k: 'work', i: 0 } });
-    expect(choices[1]!.take().intent).toEqual({ k: 'draw' });
-    // Every one of them is a move the engine takes.
-    for (const c of choices) expect(applyIntent(state, 0, c.take().intent).ok).toBe(true);
+    expect(choices.map((c) => c.key)).toEqual([
+      ...['5S m', '5S w1', '5S w2', '5S w3', '5S w4'],
+      ...['6H m', '6H w2', '6H w3', '6H w4'],
+      ...['KS m', 'KS w1', 'KS w3', 'KS w4'],
+      ...['KC m', 'KC w1', 'KC w2', 'KC w4'],
+      ...['KD m', 'KD w1', 'KD w2', 'KD w3'],
+      'd',
+    ]);
+    expect(choices.filter((c) => c.legal).map((c) => c.key)).toEqual(['5S w1', 'd']);
+    expect(choices[1]!.says).toBe('5S from your nertz pile onto work pile 1');
+    expect(choices[1]!.take().intent).toEqual({ k: 'move', cardId: card('S5').id, count: 1, to: { k: 'work', i: 0 } });
+    expect(choices.at(-1)!.take().intent).toEqual({ k: 'draw' });
+    // What is legal is what the engine takes, and what is not it refuses.
+    for (const c of choices.filter((c) => c.legal)) expect(applyIntent(state, 0, c.take().intent).ok).toBe(true);
+    for (const c of choices.filter((c) => !c.legal && c.key.includes(' w'))) expect(applyIntent(state, 0, c.take().intent).ok).toBe(false);
   });
 
-  it('is a few short lines: its own piles, the middle, and the numbered moves', () => {
+  it('is a few short lines: its own piles and the middle, and not the moves', () => {
     const state = oneMove();
-    const { user, choices, system } = encode(viewFor(state, 0), 0, choicesOf(state));
-    const lines = user.split('\n');
-    expect(lines[0]).toBe('nertz 5S (+0 under)');
-    expect(lines[2]).toBe('work 6H | KS | KC | KD');
-    expect(lines.slice(3)).toEqual(['middle -', 'moves', '0 nertz 5S > work 1', '1 draw']);
-    expect(choices).toEqual(['nertz 5S > work 1', 'draw']);
-    expect(system).toContain('number');
+    const { user, moves, system } = encode(viewFor(state, 0), 0, choicesOf(state));
+    expect(user.split('\n')).toEqual(['nertz 5S (+0 under)', expect.stringMatching(/^waste -, stock \d+$/), 'w1 6H', 'w2 KS', 'w3 KC', 'w4 KD', 'middle -']);
+    expect(user).not.toContain('5S w1');
+    expect(moves).toContain('5S w1');
+    expect(system).toContain('"7H m"');
   });
 
-  it('has no pass to list when it is stuck with nothing left to draw, but still the moves there are', () => {
+  it('has no pass when it is stuck with nothing left to draw, but still the moves there are', () => {
     const state = table([{ nertz: ['S5'], work: [['H6'], ['S13'], ['C13'], ['D13']], stuck: true, rest: 1 }, { nertz: ['C13'] }]);
-    expect(choicesOf(state).map((c) => c.says)).toEqual(['nertz 5S > work 1']);
+    const choices = choicesOf(state);
+    expect(choices.map((c) => c.key)).not.toContain('d');
+    expect(choices.filter((c) => c.legal).map((c) => c.key)).toEqual(['5S w1']);
   });
 
   it('is not asked what needs no deciding: calling Nertz, and nothing while the table gives it nothing to do', () => {
@@ -64,58 +77,62 @@ describe('what a model is shown', () => {
 });
 
 describe('what it answers', () => {
-  it('is read as the numbers of its moves, the first to make and a few to make after', () => {
-    expect(parse('1', 3)).toEqual([1]);
-    expect(parse(' 2 0\n', 3)).toEqual([2, 0]);
-    expect(parse('2, 0', 3)).toEqual([2, 0]);
-    expect(parse('0 1 2 0 1', 3)).toHaveLength(PLAN);
-    expect(parse('1 7 0', 3)).toEqual([1]); // (stops at one that is not on the list)
+  const MOVES = ['5S m', '5S w1', '6H w2', 'd'];
+  it('is read as the moves it writes, the first to make and a few to make after', () => {
+    expect(parse('5S w1', MOVES)).toEqual([1]);
+    expect(parse(' 5s W1 , d\n', MOVES)).toEqual([1, 3]);
+    expect(parse('5Sw1', MOVES)).toEqual([1]);
+    expect(parse('d', MOVES)).toEqual([3]);
+    expect(parse('5S w1, d, 5S m, 6H w2', MOVES)).toHaveLength(PLAN);
+    expect(parse('5S w1, QH m, d', MOVES)).toEqual([1]); // (stops at one that is no move of its hand)
   });
 
-  it('is no move at all when its first number is not on the list, or it has none', () => {
-    expect(parse('3', 3)).toBeNull();
-    expect(parse('-1', 3)).toBeNull();
-    expect(parse('pass', 3)).toBeNull();
-    expect(parse('', 3)).toBeNull();
+  it('is no move at all when its first is no move of its hand, or it has none', () => {
+    expect(parse('QH m', MOVES)).toBeNull();
+    expect(parse('pass', MOVES)).toBeNull();
+    expect(parse('5S', MOVES)).toBeNull();
+    expect(parse('', MOVES)).toBeNull();
   });
 
-  it('is no move at all unless it is numbers and nothing else: a number in a sentence is not a pick', () => {
-    expect(parse('There are 3 moves; I play 1', 4)).toBeNull();
-    expect(parse('0.5', 3)).toBeNull();
-    expect(parse('Move 1, then 0.', 3)).toBeNull();
-    expect(parse('m1', 3)).toBeNull();
+  it('is no move at all unless it is moves and nothing else: a move in a sentence is not a pick', () => {
+    expect(parse('I play 5S w1', MOVES)).toBeNull();
+    expect(parse('5S w1 because it builds down', MOVES)).toBeNull();
+    expect(parse('1', MOVES)).toBeNull();
   });
 });
 
 describe('one decision', () => {
   it('is the moves picked, how long the answer took and what it cost', async () => {
-    const ask: Ask = async () => ({ text: '1 0', tokensIn: 40, tokensOut: 3 });
-    expect(await decide(ask, 'stub:x', prompt(2), never)).toMatchObject({ how: 'ok', picks: [1, 0], tokensIn: 40, tokensOut: 3 });
+    const ask: Ask = async () => ({ text: '5S w1, d', tokensIn: 40, tokensOut: 3 });
+    expect(await decide(ask, 'stub:x', prompt(), never)).toMatchObject({ how: 'ok', picks: [1, 2], tokensIn: 40, tokensOut: 3 });
   });
 
-  it('is illegal when the answer is no move on the list', async () => {
-    expect(await decide(async () => ({ text: 'the queen' }), 'stub:x', prompt(2), never)).toMatchObject({ how: 'illegal', picks: [] });
-    expect(await decide(async () => ({ text: '2' }), 'stub:x', prompt(2), never)).toMatchObject({ how: 'illegal', picks: [] });
-    expect(await decide(async () => ({ text: 'There are 3 moves; I play 1' }), 'stub:x', prompt(4), never)).toMatchObject({ how: 'illegal', picks: [] });
-    expect(await decide(async () => ({ text: '0.5' }), 'stub:x', prompt(4), never)).toMatchObject({ how: 'illegal', picks: [] });
+  it('is illegal when the answer is no move, or its first move is not one the engine takes now', async () => {
+    const some = prompt(['5S m', '5S w1', 'd'], [false, true, true]);
+    expect(await decide(async () => ({ text: '5S m' }), 'stub:x', some, never)).toMatchObject({ how: 'illegal', picks: [] });
+    expect(await decide(async () => ({ text: '5S m, 5S w1' }), 'stub:x', some, never)).toMatchObject({ how: 'illegal', picks: [] });
+    expect(await decide(async () => ({ text: 'the queen' }), 'stub:x', some, never)).toMatchObject({ how: 'illegal', picks: [] });
+    expect(await decide(async () => ({ text: '1' }), 'stub:x', some, never)).toMatchObject({ how: 'illegal', picks: [] });
+    // (One after its first is judged when it comes to be made.)
+    expect(await decide(async () => ({ text: '5S w1, 5S m' }), 'stub:x', some, never)).toMatchObject({ how: 'ok', picks: [1, 0] });
   });
 
   it('is late when no answer comes in time, and the model is told to stop', async () => {
     let stopped = false;
     const ask: Ask = (_model, _prompt, signal) => new Promise(() => signal.addEventListener('abort', () => (stopped = true)));
-    expect(await decide(ask, 'stub:x', prompt(2), never, 10)).toMatchObject({ how: 'late', picks: [] });
+    expect(await decide(ask, 'stub:x', prompt(), never, 10)).toMatchObject({ how: 'late', picks: [] });
     expect(stopped).toBe(true);
   });
 
   it('is late when nobody waits for it any more', async () => {
     const off = new AbortController();
-    const going = decide(() => new Promise(() => {}), 'stub:x', prompt(2), off.signal, 60_000);
+    const going = decide(() => new Promise(() => {}), 'stub:x', prompt(), off.signal, 60_000);
     off.abort();
     expect(await going).toMatchObject({ how: 'late' });
   });
 
   it('is an error when the model cannot be asked', async () => {
-    expect(await decide(() => Promise.reject(new Error('401')), 'stub:x', prompt(2), never)).toMatchObject({ how: 'error', picks: [] });
+    expect(await decide(() => Promise.reject(new Error('401')), 'stub:x', prompt(), never)).toMatchObject({ how: 'error', picks: [] });
   });
 
   it('adds up to a round of one model: decisions, illegal, late, mean and 95th percentile of the time, tokens', async () => {
@@ -169,8 +186,8 @@ describe('the models a server offers', () => {
 
   it('cannot be asked for a model of a provider it has no key of', async () => {
     const llm = llmFromEnv({ ...production, TESTING: '1' });
-    await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow();
-    expect(await llm.ask('stub:first', prompt(2), never)).toEqual({ text: '0' });
+    await expect(llm.ask('openai:gpt-x', prompt(), never)).rejects.toThrow();
+    expect(await llm.ask('stub:first', prompt(['5S m', '5S w1', 'd'], [false, true, true]), never)).toEqual({ text: '5S w1' });
   });
 
   it('asks an OpenAI-like provider with its key, and reads the answer and the tokens', async () => {
@@ -180,7 +197,7 @@ describe('the models a server offers', () => {
       return new Response(JSON.stringify({ choices: [{ message: { content: '1' } }], usage: { prompt_tokens: 50, completion_tokens: 2 } }));
     }) as typeof globalThis.fetch;
     const llm = llmFromEnv({ ...production, BOTS_GROQ_KEY: 'k2' }, fetch);
-    expect(await llm.ask('groq:llama-z', prompt(2), never)).toEqual({ text: '1', tokensIn: 50, tokensOut: 2 });
+    expect(await llm.ask('groq:llama-z', prompt(), never)).toEqual({ text: '1', tokensIn: 50, tokensOut: 2 });
     expect(calls[0]!.url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect(new Headers(calls[0]!.init.headers).get('authorization')).toBe('Bearer k2');
     expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({ model: 'llama-z', messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }] });
@@ -189,7 +206,7 @@ describe('the models a server offers', () => {
   it('rejects when the provider refuses', async () => {
     const fetch = (async () => new Response('no', { status: 401 })) as typeof globalThis.fetch;
     const llm = llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'bad' }, fetch);
-    await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow('401');
+    await expect(llm.ask('openai:gpt-x', prompt(), never)).rejects.toThrow('401');
   });
 
   it('says in the log why a model could not be asked, once a minute at most to a model, and never the key', async () => {
@@ -197,13 +214,13 @@ describe('the models a server offers', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetch = (async () => new Response('no', { status: 429 })) as typeof globalThis.fetch;
     const llm = llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'sk-secret', BOTS_GROQ_KEY: 'gk-secret' }, fetch);
-    for (let i = 0; i < 5; i++) await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow();
+    for (let i = 0; i < 5; i++) await expect(llm.ask('openai:gpt-x', prompt(), never)).rejects.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toMatch(/openai:gpt-x .*429/);
-    await expect(llm.ask('groq:llama-z', prompt(2), never)).rejects.toThrow(); // (another model has its own say)
+    await expect(llm.ask('groq:llama-z', prompt(), never)).rejects.toThrow(); // (another model has its own say)
     expect(warn).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(60_000);
-    await expect(llm.ask('openai:gpt-x', prompt(2), never)).rejects.toThrow();
+    await expect(llm.ask('openai:gpt-x', prompt(), never)).rejects.toThrow();
     expect(warn).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
   });
@@ -212,28 +229,32 @@ describe('the models a server offers', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const llm = llmFromEnv({ ...production, TESTING: '1' });
     const off = new AbortController();
-    const asked = llm.ask('stub:slow', prompt(2), off.signal);
+    const asked = llm.ask('stub:slow', prompt(), off.signal);
     off.abort();
     await expect(asked).rejects.toThrow();
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('asks Jev one choice question, its options the moves, and reads the option it names as the move', async () => {
+  it('asks Jev one choice question, its options every move its hand could be asked to make, and reads the one it names as that move written', async () => {
     let body: any;
     const fetch = (async (url: string, init: RequestInit) => {
       expect(url).toBe('https://api.typesafe.ai/v1/systemone');
       body = JSON.parse(String(init.body));
-      return new Response(JSON.stringify({ model: 'jev-latest', answers: { move: { type: 'choice', choice: 'm1', confidence: 0.7, probabilities: { m0: 0.3, m1: 0.7 } } }, usage: { input_tokens: 120, output_tokens: 12 } }));
+      return new Response(JSON.stringify({ model: 'jev-latest', answers: { move: { type: 'choice', choice: 'm1', confidence: 0.7 } }, usage: { input_tokens: 120, output_tokens: 12 } }));
     }) as typeof globalThis.fetch;
     const llm = llmFromEnv({ ...production, BOTS_TYPESAFE_KEY: 'k3' }, fetch);
     const state = oneMove();
-    const asked = await llm.ask('typesafe:jev-latest', encode(viewFor(state, 0), 0, choicesOf(state)), never);
-    expect(asked).toEqual({ text: '1', tokensIn: 120, tokensOut: 12 });
-    expect(parse(asked.text, 2)).toEqual([1]);
+    const shown = encode(viewFor(state, 0), 0, choicesOf(state));
+    const asked = await llm.ask('typesafe:jev-latest', shown, never);
+    // It names an option, which is read as the move written out, as from a model that writes one.
+    expect(asked).toEqual({ text: '5S w1', tokensIn: 120, tokensOut: 12 });
+    expect(parse(asked.text, shown.moves)).toEqual([1]);
     expect(body.model).toBe('jev-latest');
-    expect(body.state).toContain('nertz 5S');
-    expect(body.state).not.toContain('moves');
-    expect(body.questions.move).toMatchObject({ type: 'choice', criteria: { m0: 'nertz 5S > work 1', m1: 'draw' } });
+    expect(body.state).toBe(shown.user);
+    // Its options are every move its hand could be asked to make, legal or not, in words.
+    expect(Object.keys(body.questions.move.criteria)).toHaveLength(shown.moves.length);
+    expect(body.questions.move).toMatchObject({ type: 'choice', criteria: { m0: '5S from your nertz pile to the middle', m1: '5S from your nertz pile onto work pile 1' } });
+    expect(body.questions.move.instructions).not.toContain('"7H m"');
   });
 });
 
@@ -249,7 +270,7 @@ describe('at a table', () => {
     expect(room.join(me, 'P0', 'tok-0000', true, as)).toBeNull();
     return { room, me };
   };
-  const first: Ask = async () => ({ text: '0' });
+  const first: Ask = async (_model, p) => ({ text: firstLegal(p) });
   const models = (conn: FakeConn) => conn.room.players.filter((p) => p.bot).map((p) => [p.bot, p.model]);
   /** What the bot in seat 1 has run up this round, as the table is kept. */
   const tally = (room: Room) => room.kept().players[1]!.tally!;
@@ -338,17 +359,18 @@ describe('at a table', () => {
   it('plays by what its model answers: shown only its own seat\'s view, the move it picked made as anyone\'s is', async () => {
     vi.useFakeTimers();
     const asked: Prompt[] = [];
-    // Its first answer is the last move listed before the pass; after that it only passes.
-    const { room, me } = tableOf({ llm: offering(async (_model, prompt) => ({ text: String(prompt.choices.length - (asked.push(prompt) === 1 ? 2 : 1)) })) });
+    // Its first answer is the last legal move before the pass; after that it only passes.
+    const lastMove = (p: Prompt): string => p.moves.filter((m, i) => p.legal[i] && m !== 'd').at(-1)!;
+    const { room, me } = tableOf({ llm: offering(async (_model, prompt) => ({ text: asked.push(prompt) === 1 ? lastMove(prompt) : 'd' })) });
     room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
     startRound(room, me);
     const dealt = room.game!.players[1]!;
     await vi.advanceTimersByTimeAsync(30_000);
     expect(asked.length).toBeGreaterThan(1);
     expect(asked[0]!.user).toMatch(/^nertz \S+ \(\+12 under\)\nwaste /);
-    expect(asked[0]!.choices.length).toBeGreaterThan(1);
+    expect(asked[0]!.moves.length).toBeGreaterThan(1);
     // The move it picked is the one that was made: that card of its own lies where the move said, and was not there as dealt.
-    const [, rank, suit, work] = /^\w+ (\w+)([SHDC])(?: \(run of \d+\))? > (?:work (\d)|middle)$/.exec(asked[0]!.choices.at(-2)!)!;
+    const [, rank, suit, work] = /^(10|[2-9AJQK])([SHDC]) (?:m|w(\d))$/.exec(lastMove(asked[0]!))!;
     const picked = (c: AnyCard): boolean => 'suit' in c && c.owner === 1 && c.suit === suit && c.rank === ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'].indexOf(rank!) + 1;
     const there = (g: GameState): boolean => (work ? g.players[1]!.work[Number(work) - 1]!.cards.some(picked) : g.slots.some((pile) => pile?.cards.some(picked)));
     expect(there({ ...room.game!, players: [room.game!.players[0]!, dealt], slots: [] })).toBe(false);
@@ -391,7 +413,7 @@ describe('at a table', () => {
     expect(waiting).toHaveLength(1);
     room.handle(me, { t: 'pause', on: true });
     const paused = room.game!;
-    waiting[0]!({ text: '0' }); // (a move, and one its hand could still make)
+    waiting[0]!({ text: 'd' }); // (a move, and one its hand could still make)
     await vi.advanceTimersByTimeAsync(30_000);
     expect(room.game).toEqual(paused);
     expect(tally(room).decisions).toBe(0);
@@ -455,7 +477,7 @@ describe('at a table', () => {
     vi.useFakeTimers();
     const asked: Prompt[] = [];
     // Everyone has an Ace and a 2 of hearts to play. The bot is told to put its 2 on my Ace.
-    const ask: Ask = async (_model, prompt) => (asked.push(prompt), { text: String(prompt.choices.indexOf('work 2H > middle')) });
+    const ask: Ask = async (_model, prompt) => (asked.push(prompt), { text: '2H m' });
     const { room, me } = tableOf({ llm: offering(ask), deal: (seats, rng) => rig(deal(seats, rng), { work: ['H1', 'H2', 'S13', 'C13'] }) });
     room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
     startRound(room, me);
@@ -464,7 +486,8 @@ describe('at a table', () => {
     const pile = () => room.game!.slots.findIndex((p) => p !== null);
     expect(room.game!.slots[pile()]?.cards).toHaveLength(1);
     for (let ms = 0; !asked.length && ms < 5000; ms += 10) await vi.advanceTimersByTimeAsync(10);
-    expect(asked[0]!.choices).toContain('work 2H > middle');
+    const legal = (p: Prompt, move: string): boolean => p.legal[p.moves.indexOf(move)]!;
+    expect(legal(asked[0]!, '2H m')).toBe(true);
     await vi.advanceTimersByTimeAsync(0); // (its answer is in: the move is what it will do at its next look)
     // I get there first. At its next look the bot's move is gone.
     room.handle(me, { t: 'intent', seq: 1, intent: { k: 'move', cardId: mine(1), count: 1, to: { k: 'slot', i: pile() } } });
@@ -473,7 +496,7 @@ describe('at a table', () => {
     expect(asked).toHaveLength(1); // (it has looked, and not asked on the spot)
     await vi.advanceTimersByTimeAsync(1000);
     expect(asked).toHaveLength(2);
-    expect(asked[1]!.choices).not.toContain('work 2H > middle');
+    expect(legal(asked[1]!, '2H m')).toBe(false);
   });
 
   it('keeps what its bot has run up in a round when the table is kept for the next server', async () => {

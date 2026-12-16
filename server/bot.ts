@@ -165,7 +165,7 @@ export function candidates(view: GameState, seat: number): Candidate[] {
  * glances at all over the felt, the clear one nearest the middle; and if none
  * of those is clear, wherever the engine says there is room.
  */
-function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng): PileRef | undefined {
+export function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng): PileRef | undefined {
   const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
   const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
   if (any?.k !== 'felt') return any;
