@@ -631,6 +631,20 @@ button.code.copy small {
   height: 16px;
 }
 
+/* Its slip (handing the table on) opens from your line's left edge, not from the chair, so on a phone it is on the screen. */
+.pad.lobby > .top:not(.tools) {
+  position: relative;
+}
+
+.top .note > .pop-at {
+  position: static;
+}
+
+.top .note > .pop-at > .pop {
+  right: auto;
+  left: 0;
+}
+
 .top.away .name {
   opacity: 0.5;
 }
