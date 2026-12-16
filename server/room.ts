@@ -1668,6 +1668,9 @@ export class Room {
     if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.backs === backs) return false;
     player.look = { ...to, backs };
     if (this.phase === 'playing') this.draw(player);
+    // On the finished table their cards are theirs still: their line of it keeps up, so they stay as they last had them once they have left.
+    const line = this.phase === 'results' ? this.lastRound?.scores.find((l) => l.id === player.id) : undefined;
+    if (line?.look) line.look = player.look;
     return true;
   }
 

@@ -208,7 +208,7 @@ export interface RoundLine extends RoundScore {
   rounds: number;
   /** How many of those rounds they got Nertz in (`RoundEnd.out`), this one included if they did. */
   calls: number;
-  /** Their faces and backs when the round ended: on the latest round's lines only (the finished table draws them), and dropped once another is played. */
+  /** Their faces and backs, and the colour they chose (`Look.colour`), as they last had them while the finished table was up: when the round ended, or as they changed them since. On the latest round's lines only (the finished table draws them, whoever has left since), and dropped once another is played. */
   look?: Look;
 }
 

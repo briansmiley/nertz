@@ -209,8 +209,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
 ## Rules as implemented
 
 - 2 to 6 players. Each has their own 52-card deck with its own back colour: the one they chose (with their deck style,
-  or from the dot beside their name in the lobby), or else their seat's. You always see yourself in the colour you
-  chose; where two at a table chose the same, whoever sat down later is shown in another.
+  or from the dot beside their name in the lobby or beside their card back in the menu), or else their seat's. You see
+  yourself in the colour you chose; where two at a table chose the same, whoever came to it later is shown in another.
+  A round's cards keep their colours until the next is dealt, whoever leaves or sits down meanwhile.
 - Deal, per player: a 13-card **nertz pile** (only the top card face up), 4 **work piles** with 0, 1, 2 and 3 face-down
   cards under one face-up card (10 cards), the other 29 cards face down as the **stock**, and an empty **waste**.
   While the cards are being dealt (3 seconds) nobody can play, deal from the stock, vote or call, and nobody is shown a face.
