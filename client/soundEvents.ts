@@ -68,12 +68,9 @@ export function startBeats(startMs: number): number[] {
     .map((ms) => Math.max(0, ms) / 1000);
 }
 
-/** What of a room the sounds go by: a table's, or a picture's of How to Play (client/howto/Demo.tsx), which has no more of one. */
-export type Heard = Pick<RoomView, 'code' | 'round' | 'phase' | 'game' | 'seat' | 'timerMs' | 'players'>;
-
 /** One rendered state: the (predicted) room, and whether it is live on the current connection. */
 export interface Frame {
-  room: Heard | null;
+  room: RoomView | null;
   online: boolean;
 }
 
@@ -184,4 +181,4 @@ export function trayCue(was: boolean, out: boolean, live: boolean): Cue | null {
 }
 
 /** The grace countdown ticks only for someone who still has a card to put down. */
-export const graceTicking = (room: Heard | null): boolean => !!room?.game && room.seat !== null && inGrace(room.game).includes(room.seat);
+export const graceTicking = (room: RoomView | null): boolean => !!room?.game && room.seat !== null && inGrace(room.game).includes(room.seat);

@@ -14,7 +14,7 @@ import { applyIntent, completedBy, deal, finishDeal, landed, mustClear, openPlay
 import type { Look } from '../../shared/protocol';
 import { parseSetup, setUpCoded } from '../../shared/setups';
 import { TABLE, tiltRoom } from '../../shared/table';
-import type { GameState, Intent, PlayerState } from '../../shared/types';
+import type { GameState, Intent, PlayerState, RoomView } from '../../shared/types';
 import { BACKS } from '../cards/Face';
 import { Colours, type Shown } from '../colours';
 import { decide, drawnAt, EMPTY, sight, type Gesture, type Grasp, type Scene } from '../hand';
@@ -23,7 +23,6 @@ import { computeLayout, keepOut, NO_FITTINGS, SLIDE, type Layout, type Placed, t
 import { dealtBy, useNet } from '../net';
 import { calm, lookOf, usePrefs } from '../prefs';
 import { audible, useSounds, useTraySound } from '../sound';
-import type { Heard } from '../soundEvents';
 import { Cards, OVER_FELT, TURN_OVER, type Handles } from '../Table';
 
 /** When a step of a picture has been done. */
@@ -259,7 +258,8 @@ export function Demo({ setup, from, done, steps }: Lesson & { steps: string[] })
   // Heard as a table is: the round as it is drawn, a room of its own (a new one after a rewind, so that going back is not heard as moves).
   const since = now.current.since;
   const shown = drawn?.game;
-  const heard = useMemo<Heard | null>(() => (shown ? { code: `howto ${since}`, round: 1, phase: 'playing', game: shown, seat: YOU, timerMs: null, players: [] } : null), [shown, since]);
+  // (Said of it: only what the sounds go by, soundEvents.ts: its code, round, phase, game, seat, timer and players.)
+  const heard = useMemo(() => (shown ? ({ code: `howto ${since}`, round: 1, phase: 'playing', game: shown, seat: YOU, timerMs: null, players: [] } as Pick<RoomView, 'code' | 'round' | 'phase' | 'game' | 'seat' | 'timerMs' | 'players'> as RoomView) : null), [shown, since]);
   useSounds(useHeld(heard), true);
   useTraySound(!!drawn && drawn.tray !== 'rest', true);
   const waiting = drawn ? waitingPile(drawn.game) : -1;
