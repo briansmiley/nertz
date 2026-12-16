@@ -2,7 +2,7 @@
 // for none), timed by the very schedule the canvas draws the cards' flights to.
 import { describe, expect, it } from 'vitest';
 import type { Card, GameState, RoundScore } from '../shared/types';
-import { frameAt, gatherOrder, LAND_MS, sortAt, sortings, TIMING, type Mover, type Plan } from './Finale';
+import { frameAt, gatherOrder, LAND_MS, sortAt, sortings, TIMING, turnsOf, type Mover, type Plan } from './Finale';
 
 const card = (owner: number, i: number): Card => ({ id: `${owner}.${i}`, owner, suit: 'S', rank: (i % 13) + 1 });
 const cards = (owner: number, n: number): Card[] => Array.from({ length: n }, (_, i) => card(owner, i));
@@ -22,7 +22,29 @@ const scores: RoundScore[] = [
 describe('the sorting schedule', () => {
   it('gathers the lowest score first and the best last', () => {
     expect(gatherOrder([9, -4, -10])).toEqual([2, 1, 0]);
-    expect(gatherOrder([1, 1, 0])).toEqual([1, 2, 0]);
+    expect(gatherOrder([1, 1, 0])).toEqual([1, 1, 0]);
+  });
+
+  it('gives players with the same score one turn between them', () => {
+    expect(gatherOrder([5, -2, 5, -2, 7])).toEqual([1, 0, 1, 0, 2]);
+    expect(turnsOf(gatherOrder([5, -2, 5, -2, 7]))).toBe(3);
+    expect(turnsOf(gatherOrder([3, 3, 3]))).toBe(1);
+    expect(turnsOf(gatherOrder([9, -4, -10]))).toBe(3);
+    expect(turnsOf([])).toBe(0);
+  });
+
+  it("lands tied players' cards at the same times", () => {
+    const tied = { ...game, slots: [{ cards: [...cards(0, 4), ...cards(1, 4), ...cards(2, 3)] }, null], tray: [] } as unknown as GameState;
+    const even: RoundScore[] = [
+      { seat: 0, played: 4, nertzLeft: 0, delta: 4 },
+      { seat: 1, played: 4, nertzLeft: 0, delta: 4 },
+      { seat: 2, played: 3, nertzLeft: 2, delta: -1 },
+    ];
+    const [a, b, c] = sortings(tied, even, false);
+    expect(a!.lands).toEqual(b!.lands);
+    const from = sortAt(0, false);
+    expect(c!.lands[0]).toBe(from + LAND_MS); // the lower score first
+    expect(a!.lands[0]).toBe(from + 1 * TIMING.sortEach + LAND_MS); // then the two together, in the second (and last) turn
   });
 
   it("lands each player's own cards, in their turn", () => {

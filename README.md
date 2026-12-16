@@ -185,14 +185,14 @@ What you see around a round:
 - **The end of the round** is played on the table before the scores. A beat after the call the centre piles loosen where
   they lie, each card eased a little off the last, then turn face-down as loose stacks; the
   tray piles turn over and come out, and everything is washed on the felt, backs up. Then the wash is drawn in to a heap
-  in the middle of the felt and sorted by back colour, one player at a time, the round's lowest score first: each
+  in the middle of the felt and sorted by back colour, one score at a time, the round's lowest first: each
   player's cards go out to a pile **in front of that player's seat**, at the edge of the felt towards their chair as
   your window seats them (yours at the bottom, the player opposite at the top). Beside each pile, on
   whichever side is clear, are its player's colour and name, "+N played" and "−N nertz left" in the same size, and
   largest the net score for the round; when the last pile is in, the round's best is picked out in gold, a crown on its
   score, and the others dim. The labels are placed so that they cover no hand, no name, not the tray, not the NERTZ!
   stamp and not each other. Then the score sheet. The sequence takes about four seconds, a second and a half per
-  player, and a pause of three and a quarter seconds to read it; a click skips it, and with "reduce motion" switched on it
+  score, and a pause of three and a quarter seconds to read it; a click skips it, and with "reduce motion" switched on it
   is skipped altogether. The totals beside the names do not change until the sheet is up.
 
 Other scripts:
