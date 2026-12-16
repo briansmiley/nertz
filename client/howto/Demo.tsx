@@ -5,31 +5,34 @@
 // move in it is shown; a press, a drag and a tap do what client/hand.ts decides; what that sends is played by the
 // engine (`applyIntent`), so a move the game refuses is refused here; and the cards are the table's own (Table.tsx
 // `Cards`): they move, turn up off the stock and turn over into the tray as they do there. A group off the stock is
-// dealt out on this picture's own clock, as a window deals one (client/net.ts `dealtBy`).
+// dealt out on this picture's own clock, as a window deals one (client/net.ts `dealtBy`). It sounds as the table does:
+// what is drawn is heard by the same ear (client/sound.ts `useSounds`, `useTraySound`), as a room of its own. And the
+// cards are the reader's: their faces and backs as chosen (at a table, the back drawn for them there) in their colour.
 import { motion } from 'motion/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { applyIntent, completedBy, deal, finishDeal, landed, mustClear, openPlay, startCountdown } from '../../shared/engine';
 import type { Look } from '../../shared/protocol';
 import { parseSetup, setUpCoded } from '../../shared/setups';
 import { TABLE, tiltRoom } from '../../shared/table';
 import type { GameState, Intent, PlayerState } from '../../shared/types';
+import { BACKS } from '../cards/Face';
+import { Colours, type Shown } from '../colours';
 import { decide, drawnAt, EMPTY, sight, type Gesture, type Grasp, type Scene } from '../hand';
 import { Rewind } from '../icons';
 import { computeLayout, keepOut, NO_FITTINGS, SLIDE, type Layout, type Placed, type Rect, type Tray } from '../layout';
-import { dealtBy } from '../net';
+import { dealtBy, useNet } from '../net';
 import { calm, lookOf, usePrefs } from '../prefs';
+import { audible, useSounds, useTraySound } from '../sound';
+import type { Heard } from '../soundEvents';
 import { Cards, OVER_FELT, TURN_OVER, type Handles } from '../Table';
 
-/** One thing to do in a picture, and when it has been done. */
-export interface Step {
-  say: string;
-  done: (you: PlayerState, game: GameState) => boolean;
-}
-/** One picture: the cards (`setup`, your hand's set-up code), how much of the table is in it (from the middle down, from your work piles down, or only the row of your nertz pile and stock), and what to do on it, one thing after another. */
+/** When a step of a picture has been done. */
+export type Done = (you: PlayerState, game: GameState) => boolean;
+/** One picture (client/howto/lessons.ts): the cards (`setup`, your hand's set-up code), how much of the table is in it (from the middle down, from your work piles down, or only the row of your nertz pile and stock), and when each of its steps is done, in order. */
 export interface Lesson {
   setup: string;
   from: 'middle' | 'work' | 'nertz';
-  steps: Step[];
+  done: Done[];
 }
 
 const YOU = 0;
@@ -90,7 +93,30 @@ interface Drawn {
   byId: Map<string, Placed>;
 }
 
-export function Demo({ setup, from, steps }: Lesson) {
+/**
+ * `value`, but not before it can be heard: with nothing pressed on the page yet the audio clock is not running, and it
+ * starts only as the first press is let go, a moment after what that press did is drawn. So what is heard of a change
+ * waits that moment (a second at most), and the first move made on a page opened straight at a picture sounds.
+ */
+function useHeld<T>(value: T): T {
+  const held = useRef(value);
+  const tries = useRef(0);
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  const wait = value !== held.current && !audible() && tries.current < 25;
+  useEffect(() => {
+    if (!wait) return;
+    const t = setTimeout(() => (tries.current++, again()), 40);
+    return () => clearTimeout(t);
+  });
+  if (!wait) {
+    held.current = value;
+    tries.current = 0;
+  }
+  return held.current;
+}
+
+/** A picture, and over it what to do (`steps`, a line for each of the lesson's `done`: client/howto/HowTo.tsx). */
+export function Demo({ setup, from, done, steps }: Lesson & { steps: string[] }) {
   const prefs = usePrefs();
   const frame = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -122,7 +148,7 @@ export function Demo({ setup, from, steps }: Lesson) {
   const clock = () => performance.now() - now.current!.since;
   /** The steps done, the round being `game`: each in its turn, and none undone by what is played after. */
   const stepAt = (step: number, game: GameState): number => {
-    while (step < steps.length && steps[step]!.done(game.players[YOU]!, game)) step++;
+    while (step < done.length && done[step]!(game.players[YOU]!, game)) step++;
     return step;
   };
 
@@ -219,8 +245,23 @@ export function Demo({ setup, from, steps }: Lesson) {
     if (d?.phase === 'pressed' && d.pointer === e.pointerId) e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const looks = useMemo(() => new Map<number, Look>([[YOU, lookOf(prefs)]]), [prefs]);
+  // Your cards as you chose them, as at a table (Table.tsx `myLook`): a back by lot is the one drawn for you at the table you are at.
+  const room = useNet().room;
+  const drew = room?.players.find((p) => p.id === room.me)?.look.backs;
+  const looks = useMemo(() => {
+    const chosen = lookOf(prefs);
+    return new Map<number, Look>([[YOU, chosen.backs.k === 'lot' ? { ...chosen, backs: drew ?? chosen.backs } : chosen]]);
+  }, [prefs, drew]);
+  // In your colour on this screen (at a table, yours there), and the other hand's deck in another.
+  const { yours } = useContext(Colours);
+  const colours = useMemo<Shown>(() => ({ players: {}, seats: BACKS.map((_, i) => (i === YOU ? yours : i <= yours ? i - 1 : i)), yours }), [yours]);
   const drawn = W ? table() : null;
+  // Heard as a table is: the round as it is drawn, a room of its own (a new one after a rewind, so that going back is not heard as moves).
+  const since = now.current.since;
+  const shown = drawn?.game;
+  const heard = useMemo<Heard | null>(() => (shown ? { code: `howto ${since}`, round: 1, phase: 'playing', game: shown, seat: YOU, timerMs: null, players: [] } : null), [shown, since]);
+  useSounds(useHeld(heard), true);
+  useTraySound(!!drawn && drawn.tray !== 'rest', true);
   const waiting = drawn ? waitingPile(drawn.game) : -1;
   const slots = drawn?.game.slots;
   const cardClass = useCallback(
@@ -245,7 +286,7 @@ export function Demo({ setup, from, steps }: Lesson) {
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path pathLength={1} d="M4.5 13c1.9 1.5 3.4 3.1 4.7 5C12 12.8 15.3 8.7 19.5 5.5" />
             </svg>
-            {s.say}
+            {s}
           </li>
         ))}
       </ol>
@@ -326,7 +367,9 @@ export function Demo({ setup, from, steps }: Lesson) {
           {carrying && <div className={`ring${see?.tray ? ' hot' : ''}`} style={box(L.trayOpen)} />}
           {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length, game.roomy))} />)}
           {aimed && <div className={`landing${see?.pile ? ' pile' : see?.felt?.ok ? '' : ' no'}`} style={{ ...box(aimed), borderRadius: see?.pile ? aimed.w / 15 : undefined }} />}
-          <Cards cards={L.cards} game={game} byId={byId} before={null} reburied={NOBODY} deck={NOBODY} looks={looks} prefs={prefs} replay={0} replaying={false} results={false} stage="live" tray={tray} cardClass={cardClass} handles={handles} />
+          <Colours value={colours}>
+            <Cards cards={L.cards} game={game} byId={byId} before={null} reburied={NOBODY} deck={NOBODY} looks={looks} prefs={prefs} replay={0} replaying={false} results={false} stage="live" tray={tray} cardClass={cardClass} handles={handles} />
+          </Colours>
         </div>
       </div>
     </figure>

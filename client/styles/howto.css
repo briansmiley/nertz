@@ -18,8 +18,25 @@
 }
 
 .howto p,
-.howto h4 {
+.howto h4,
+.howto ul {
   margin: 0;
+}
+
+.howto ul {
+  padding-left: 1.1rem;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+/* The labelled picture of a phone's table: as wide as the words, no wider than it was taken. */
+.howto > img {
+  display: block;
+  justify-self: center;
+  width: 100%;
+  max-width: 393px;
+  height: auto;
+  border-radius: 8px;
 }
 
 .howto p {
