@@ -41,6 +41,16 @@
   gap: 6px;
 }
 
+/* On a phone on its side the eye of those watching stands top right on its own (layout.ts, `Corners.eye`); its slip opens under it, leftwards. */
+.eye-at {
+  position: fixed;
+}
+
+.eye-at .voice-slip {
+  left: auto;
+  right: 0;
+}
+
 /* What has just been said, while the chat is closed: words on the cloth under the button, each line on a wash of its own, no box round them all. Only the lines themselves take a tap (it reads them); around them the pointer goes through to the table. */
 .passing {
   position: absolute;

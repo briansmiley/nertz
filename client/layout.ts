@@ -309,7 +309,7 @@ export function countdownTop(L: Layout, W: number): number {
   const x = W - COUNTDOWN.right - COUNTDOWN.w;
   const hands = L.opponents.map((o) => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H })); // with the name above it
   const clear = (y: number) => !hands.some((r) => r.x + r.w > x && r.y < y + COUNTDOWN.h && y < r.y + r.h);
-  const from = L.shape === 'tall' ? L.bar + 4 : 12; // upright, the corner belongs to the buttons in the bar
+  const from = L.shape === 'tall' ? L.bar + 4 : L.at.eye ? L.at.eye.y + L.at.eye.h + 6 : 12; // upright, the corner belongs to the buttons in the bar; on its side, to the eye where it is there
   return [from, ...hands.flatMap((r) => [r.y, r.y + r.h + 6]).filter((y) => y > from)].sort((a, b) => a - b).find(clear) ?? from;
 }
 
@@ -679,7 +679,8 @@ export const isTall = (W: number, H: number): boolean => W < TALL.below && H >= 
  * A phone on its side: wide, and too low for a row of hands above the felt. Everyone else sits in two columns, one at
  * each side of the felt (small upright hands, clockwise from the bottom of the left column), so the felt has the whole
  * height above your own hand. Each column is kept at least `col` wide (a hand whose cards are about 14 px), the left
- * one starts `top` down (under the chat button) and ends `knobs` above the bottom (over the sound and settings buttons).
+ * one starts `top` down (under the chat button) and ends `knobs` above the bottom (over the sound and settings buttons);
+ * the right one starts `top` down too while the eye of those watching is over it (`Corners.eye`).
  */
 export const LOW = { below: 500, col: 118, top: 50, knobs: 52 } as const;
 export const isLow = (W: number, H: number): boolean => !isTall(W, H) && H < LOW.below;
@@ -744,8 +745,10 @@ export type ChatButton = 'text' | 'icon' | 'count' | 'count2' | 'mute' | 'badge'
 
 /** What there is to place besides the cards: it changes with the table (someone joins voice, a round starts, the vote comes up), not with the window. */
 export interface Fittings {
-  /** The chat's buttons, left to right. */
+  /** The chat's buttons, left to right, but for the eye. */
   chat: readonly ChatButton[];
+  /** The eye of those watching (no seat), with how many: after the chat's buttons, or on a phone on its side top right (`Corners.eye`). Null: nobody watching. */
+  eye: 'count' | 'count2' | null;
   /** The round has a clock to show. */
   clock: boolean;
   /** The vote to end the round stands beside "I'm stuck". */
@@ -753,7 +756,7 @@ export interface Fittings {
   /** How wide your own line (your colour, name and total) is written, about: `nameWidth`. */
   name: number;
 }
-export const NO_FITTINGS: Fittings = { chat: [], clock: false, vote: false, name: 0 };
+export const NO_FITTINGS: Fittings = { chat: [], eye: null, clock: false, vote: false, name: 0 };
 
 /** About how wide "name total" is written in your own line. Never less than it is: the line is cut off at this width. */
 export const nameWidth = (name: string, total: string): number => Math.ceil(22 + name.length * 8.4 + total.length * 11);
@@ -776,9 +779,11 @@ const NAME = { h: 20, min: 48, max: 150, full: { w: 170, min: 120, drop: 14 } } 
 
 export interface Corners {
   shape: Shape;
-  /** The chat's buttons, top left: all of them, and how wide each is, in order. */
+  /** The chat's buttons, top left: all of them (and the eye, last, where it is not on its own), and how wide each is, in order. */
   chat: Rect;
   chatParts: number[];
+  /** The eye on its own, top right: on a phone on its side, where the chat's row would reach over the felt. Null: nobody watching, or not on its side. */
+  eye: Rect | null;
   /** The menu's button: bottom left, or at the right of the bar across the top of an upright phone. */
   knobs: Rect;
   /** The way to feedback, on its own: bottom right, as large as the menu's button. Null on a phone, where it is in the menu. */
@@ -798,18 +803,20 @@ export interface ClockAt extends Rect {
  * the bar is too narrow for the chat's as they are there (larger, for a thumb), they are no larger than elsewhere, and
  * narrower still they are squeezed; the clock stands between them, by the menu's. Otherwise the chat is top left and the menu's button
  * bottom left, and feedback's bottom right; the clock would stand in line after the menu's, or else above it (where
- * your hand or your line is in the way after it), or else after the chat's buttons.
+ * your hand or your line is in the way after it), or else after the chat's buttons. The eye of those watching ends the
+ * chat's row, but on a phone on its side, where the row is wider than the column beside the felt: there it is top right.
  */
 export function corners(W: number, fullH: number, keep: Insets = NO_INSETS, fit: Fittings = NO_FITTINGS): Corners {
   const H = fullH - keep.b;
   const shape = shapeOf(W, H);
-  const parts = (large: 0 | 1) => fit.chat.map((b) => CHAT_W[b][large]);
+  const row = fit.eye && shape !== 'low' ? [...fit.chat, fit.eye] : fit.chat;
+  const parts = (large: 0 | 1) => row.map((b) => CHAT_W[b][large]);
   const across = (ws: readonly number[]) => ws.reduce((a, b) => a + b, 0) + Math.max(0, ws.length - 1) * CHAT.gap;
   if (shape === 'tall') {
     const [l, r] = [Math.max(8, keep.l), Math.max(8, keep.r)];
     const room = W - l - r - 8 - KNOB.size; // (8: between the chat's buttons and the menu's)
     // In the bar the badge that says the sound is off is a disc as tall as the bar (chat.css), large or not.
-    const parts = (large: 0 | 1) => fit.chat.map((b) => (b === 'badge' ? CHAT.barH : CHAT_W[b][large]));
+    const parts = (large: 0 | 1) => row.map((b) => (b === 'badge' ? CHAT.barH : CHAT_W[b][large]));
     const large: 0 | 1 = across(parts(1)) <= room ? 1 : 0;
     // (Narrower still: the chat's buttons are squeezed into what is left. No phone is.)
     const squeeze = Math.min(1, Math.max(0, room) / Math.max(1, across(parts(large))));
@@ -818,15 +825,16 @@ export function corners(W: number, fullH: number, keep: Insets = NO_INSETS, fit:
     const knobs: Rect = { x: W - r - KNOB.size, y: 7, w: KNOB.size, h: KNOB.size };
     // The clock in the bar, just left of the menu's button, where it is clear of the chat's buttons.
     const bar: ClockAt = { x: knobs.x - 10 - CLOCK.above.w, y: knobs.y + (KNOB.size - CLOCK.above.h) / 2, ...CLOCK.above, small: false };
-    return { shape, chat, chatParts, knobs, feedback: null, clocks: fit.clock && chat.x + chat.w + 8 <= bar.x ? [bar] : [] };
+    return { shape, chat, chatParts, eye: null, knobs, feedback: null, clocks: fit.clock && chat.x + chat.w + 8 <= bar.x ? [bar] : [] };
   }
   const chat: Rect = { x: Math.max(10, keep.l), y: 10, w: across(parts(0)), h: CHAT.h };
+  const eye: Rect | null = fit.eye && shape === 'low' ? { x: W - Math.max(10, keep.r) - CHAT_W[fit.eye][0], y: chat.y, w: CHAT_W[fit.eye][0], h: CHAT.h } : null;
   const knobs: Rect = { x: Math.max(12, keep.l), y: H - 10 - KNOB.size, w: KNOB.size, h: KNOB.size };
   const feedback: Rect | null = shape === 'wide' ? { x: W - Math.max(12, keep.r) - KNOB.size, y: knobs.y, w: KNOB.size, h: KNOB.size } : null;
   const after = { x: knobs.x + knobs.w + 10, y: knobs.y + (KNOB.size - CLOCK.above.h) / 2, ...CLOCK.above, small: false };
   const above = { x: knobs.x, y: knobs.y - 8 - CLOCK.above.h, ...CLOCK.above, small: false };
   const beside = { x: chat.x + chat.w + 8, y: chat.y + (chat.h - CLOCK.beside.h) / 2, ...CLOCK.beside, small: true };
-  return { shape, chat, chatParts: parts(0), knobs, feedback, clocks: fit.clock ? [after, above, beside] : [] };
+  return { shape, chat, chatParts: parts(0), eye, knobs, feedback, clocks: fit.clock ? [after, above, beside] : [] };
 }
 
 /**
@@ -1106,7 +1114,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // then the hands of the others, as large as their columns and the number in each allow.
   const sideL = Math.max(8, keep.l);
   const sideR = Math.max(8, keep.r);
-  const col = { u: 0, w: 0, topL: LOW.top, botL: H - LOW.knobs, topR: 6, botR: ownTop - 6 };
+  const at = corners(W, fullH, keep, fit);
+  const col = { u: 0, w: 0, topL: LOW.top, botL: H - LOW.knobs, topR: at.eye ? LOW.top : 6, botR: ownTop - 6 };
   /** Where the tray begins, when the middle's cards are `fh` high: beside your hand; watching, as high as its piles need. */
   const trayTopAt = (fh: number) => (mine ? ownTop : H - 12 - fh * 2.6);
   // Where a column that stops above your hand ends: above the count on your nertz pile too, which may stand at the
@@ -1205,7 +1214,6 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const gapT = ow * TALL.gap;
   const trayIn = tall ? clamp(W - (handX + 4 * ow + 3 * gapT) - 8, tw * 0.3, tw * TRAY_SHOW + pad) : clamp(W - (handX + OWN_UNITS * ow) - 18, tw * 0.3, tw * TRAY_SHOW + pad);
   const trayTop = trayTopAt(fh);
-  const at = corners(W, fullH, keep, fit);
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
   const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : at.feedback ? at.feedback.y - 8 : H - 10) - trayTop };
