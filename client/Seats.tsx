@@ -130,6 +130,9 @@ export function AddBot({ room }: { room: RoomView }) {
               :
             </span>
             <input aria-label="Model" placeholder="model name" value={model} onChange={(e) => setModel(e.target.value)} spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" />
+            <button type="submit" className="plain" disabled={!ready}>
+              Add
+            </button>
           </div>
           {picks.length > 0 && (
             <ul className="picks" aria-label="Models to pick from">
@@ -144,9 +147,6 @@ export function AddBot({ room }: { room: RoomView }) {
             </ul>
           )}
           <p className="fine">Any of {provider}'s models: one it does not have passes every turn, and the server's log says why.</p>
-          <button type="submit" className="plain" disabled={!ready}>
-            Add
-          </button>
         </form>
       )}
     </Pop>

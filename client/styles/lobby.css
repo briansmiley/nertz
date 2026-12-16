@@ -118,17 +118,24 @@
   text-underline-offset: 0.2em;
 }
 
-/* A language model: provider, a colon, and the model's name typed in, on one line; what to pick from under it, then Add. */
+/* A language model: provider, a colon, the model's name typed in and Add, on one line; what to pick from under it. Narrow
+   enough to open from the robot on a phone held upright without running off its left edge. */
 .bots.by-model {
   display: grid;
   gap: 0.55rem;
-  width: min(18rem, calc(100vw - 64px));
+  width: min(16rem, calc(100vw - 120px));
 }
 
 .by-model .code {
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   min-width: 0;
+}
+
+.by-model .code .plain {
+  flex: none;
+  padding: 0.35rem 0.8rem 0.45rem;
 }
 
 .by-model .code .dropdown > button {
@@ -136,7 +143,7 @@
 }
 
 .by-model .colon {
-  margin: 0 0.15rem;
+  margin: 0 -0.35rem;
   color: var(--ink-soft);
 }
 
@@ -173,13 +180,11 @@
   list-style: none;
 }
 
+/* Each: the model's name, and under it a word on its pace and price. */
 .by-model .picks button {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.6rem;
+  display: grid;
   width: 100%;
-  padding: 0.3rem 0.35rem;
+  padding: 0.25rem 0.35rem 0.3rem;
   border: 0;
   border-radius: 4px;
   background: none;
@@ -195,8 +200,7 @@
 }
 
 .by-model .picks .note {
-  flex: none;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--ink-soft);
 }
 
@@ -218,8 +222,15 @@
   color: var(--ink-soft);
 }
 
-.by-model button[type='submit'] {
-  justify-self: end;
+/* A phone on its side: the slip has little height under the robot, so the fine print goes and the list is shorter. */
+@media (max-height: 500px) {
+  .by-model .fine {
+    display: none;
+  }
+
+  .by-model .picks {
+    max-height: 4.6rem;
+  }
 }
 
 .seats .away .name {
