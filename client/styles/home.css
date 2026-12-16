@@ -100,28 +100,15 @@
   min-height: 2.6rem;
 }
 
-/* The card of your backs, the dot of your colour pinned over its lower corner (as in the menu); its colours open to the left, over the name,
-   since the card keeps to the right edge. */
+/* The card of your backs and its dot (styles/backs.css): kept whole at the right edge. The dot's colours open to the left,
+   over the name and clear of the card (the dot stands 22px in from its edge), so the card changes in sight under them. */
 .named .ownbacks {
-  position: relative;
-  display: flex;
   flex: none;
-}
-
-.named .colour {
-  position: absolute;
-  left: 22px;
-  bottom: -5px;
-}
-
-.named .colour .dot {
-  width: 24px;
-  height: 24px;
 }
 
 .named .colour .free {
   left: auto;
-  right: calc(100% + 8px);
+  right: calc(100% + 30px);
   top: auto;
   bottom: -4px;
 }

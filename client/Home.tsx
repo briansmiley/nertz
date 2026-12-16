@@ -6,7 +6,7 @@ import { FollowingList, Profile, Theirs } from './Profile';
 import { useRef, useState, type FormEvent } from 'react';
 import { cleanName, isRoomCode, MAX_NAME_LENGTH, ROOM_CODE_LENGTH } from '../shared/protocol';
 import type { TableSummary } from '../shared/types';
-import { YourBacks, YourColour } from './BackPicker';
+import { OwnBacks } from './BackPicker';
 import { usePicture } from './picture';
 import { Back } from './Menu';
 import { create, join, type Reach } from './net';
@@ -173,7 +173,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                   <Avatar image={signedIn.picture ?? signedIn.image} name={signedIn.name} />
                   <span>{signedIn.name}</span>
                 </button>
-                <OwnBacks />
+                <OwnBacks compact />
               </div>
             ) : sits === 'you' && offlineYou ? (
               <div className="named">
@@ -186,7 +186,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     Sign out
                   </button>
                 </span>
-                <OwnBacks />
+                <OwnBacks compact />
               </div>
             ) : sits === 'guest' ? (
               <>
@@ -203,7 +203,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                       </button>
                     )}
                   </span>
-                  <OwnBacks />
+                  <OwnBacks compact />
                 </div>
                 <div className="plays">{field}</div>
               </>
@@ -217,7 +217,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                   )}
                   {field}
                 </span>
-                <OwnBacks />
+                <OwnBacks compact />
               </div>
             ) : (
               <div className="named" />
@@ -256,15 +256,5 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
         )}
       </Pad>
     </main>
-  );
-}
-
-/** Your backs as a small card, and beside it the dot of your colour, as in the menu. */
-function OwnBacks() {
-  return (
-    <span className="ownbacks">
-      <YourBacks compact />
-      <YourColour />
-    </span>
   );
 }
