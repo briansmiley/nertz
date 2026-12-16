@@ -964,14 +964,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const lastRound = room.rounds.at(-1);
   const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
   /**
-   * Whose faces and backs the cards from `seat` have: yours, if it is yours; the player's who sits there, as they have them now; but on the
+   * Whose faces and backs the cards from `seat` have: yours, if it is yours (and the round's cards there are: not a leaver's whose seat you took); the player's who sits there, as they have them now; but on the
    * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
    * when the round ended.
    */
   const dress = (seat: number): Look => {
     const l = line(seat);
     const p = info(seat);
-    return (seat === you ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
+    return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
   /** Each seat's look (`dress`), worked out once, not for each of its cards. */
   const looks = useMemo(() => new Map(game.players.map((p) => [p.seat, dress(p.seat)])), [room, prefs]);
