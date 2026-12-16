@@ -5,6 +5,7 @@
 // person's window would use. Pure: room.ts sends the frames on a timer.
 import type { DragAt } from './protocol';
 import type { GameState, Intent, PileRef } from './types';
+import { pileOf } from './engine';
 import { round3, smoothstep } from './numbers';
 
 /**
@@ -31,14 +32,10 @@ function rowX(pile: 'nertz' | 'work' | 'waste', i = 0): number {
   return stock + 1 + OPP.gap;
 }
 
-/** Which of a player's piles a card is in (for where it starts along the row). */
+/** Where along the row the pile a player's card is in starts. */
 function source(state: GameState, seat: number, cardId: string): number | null {
-  const p = state.players.find((q) => q.seat === seat);
-  if (!p) return null;
-  if (p.nertz.at(-1)?.id === cardId) return rowX('nertz');
-  if (p.waste.at(-1)?.id === cardId) return rowX('waste');
-  const i = p.work.findIndex((w) => w.cards.some((c) => c.id === cardId));
-  return i < 0 ? null : rowX('work', i);
+  const from = pileOf(state, seat, cardId);
+  return from === null ? null : rowX(from.k, from.k === 'work' ? from.i : 0);
 }
 
 /** The point of the felt a move to the middle is going to, in table space; null for a move along the row. */
@@ -57,13 +54,14 @@ function target(state: GameState, to: PileRef): { x: number; y: number } | null 
  *   the card lifts a little out of the hand (`h`) as it goes;
  * - along its own row (to a work pile): `h` slides it the width of piles
  *   between, with a small hop, and `p` is off the felt so it never lingers there.
+ * `hand`: how long this bot's hand takes over it, as a share of FLIGHT_MS (server/bot.ts `BotLevelOf`).
  */
-export function flightFrames(state: GameState, seat: number, intent: Intent): DragAt[] {
+export function flightFrames(state: GameState, seat: number, intent: Intent, hand = 1): DragAt[] {
   if (intent.k !== 'move') return [];
   const from = source(state, seat, intent.cardId);
   if (from === null) return [];
   const there = target(state, intent.to);
-  const ms = there ? FLIGHT_MS.centre : FLIGHT_MS.row;
+  const ms = (there ? FLIGHT_MS.centre : FLIGHT_MS.row) * hand;
   const n = Math.max(2, Math.round(ms / FLIGHT_STEP_MS));
   const frames: DragAt[] = [];
   for (let k = 1; k <= n; k++) {

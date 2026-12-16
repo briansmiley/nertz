@@ -117,7 +117,7 @@ export function Results({ room }: { room: RoomView }) {
                     {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
                     <Name host={p.isHost} className="nm">
                       <span style={p.connected ? { color: backColour(p.seat) } : undefined}>
-                        <Named who={p}>{p.name}</Named>
+                        {me?.isHost && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{p.name}</Named>}
                       </span>
                     </Name>
                     {!p.connected && <AwayMark />}

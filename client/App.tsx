@@ -1,7 +1,8 @@
 // The app's shell: the home page or the table, and over either the corner, the chat and the line's card.
-import { Activity, useEffect, useState } from 'react';
+import { Activity, useEffect, useState, type CSSProperties } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
+import type { RoomView } from '../shared/types';
 import { BACKS } from './cards/Face';
 import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
@@ -10,6 +11,8 @@ import { Chat } from './Chat';
 import { Sure } from './Menu';
 import { reachOf, sit, useNet, useRtt } from './net';
 import { Corner } from './Settings';
+import { useCorners } from './fittings';
+import { useWindow } from './viewport';
 import { useSounds } from './sound';
 import { Table } from './Table';
 import { useView, type HomeView } from './view';
@@ -64,17 +67,23 @@ function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
 /**
  * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
  * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
- * shows them instead.
+ * shows them instead. Where the menu's button is bottom left, they stand level with it, just left of feedback's
+ * button, or with none near the right edge: on a phone on its side, in from it by `PING_IN` at most.
  */
-function Ping({ others }: { others: boolean }) {
+/** On a phone on its side the corner readout stands this far in from the right: clear of the rounded corner (which needs some 20 at that height) and of the tray's rim beside it, and no further (the notch's whole allowance is 59). */
+const PING_IN = 44;
+function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
   const [full, setFull] = useState(perfOn);
   const fps = useFps(prefs.fps && !full);
+  const { W, H, pad } = useWindow();
+  const at = useCorners(room);
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
+  const row: CSSProperties | undefined = at.shape === 'tall' ? undefined : { right: at.feedback ? W - at.feedback.x + 8 : Math.max(12, Math.min(pad.r, PING_IN)), bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' };
   return (
-    <span className="ping">
+    <span className="ping" style={row}>
       {fps !== null && (
         <button type="button" data-tip="Frame-rate log" onPointerDown={passToCard} onClick={() => (turnOnPerf(), setFull(true))}>
           {fps} fps
@@ -140,7 +149,7 @@ export function App() {
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
-      <Ping others={reach.others} />
+      <Ping room={room} others={reach.others} />
       {card || (
         spectating && (
           <p className="banner low">

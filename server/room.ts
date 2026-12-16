@@ -10,10 +10,11 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, LLM_LEVEL, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
 import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
+import { backoff, count, decide, encode, freshTally, PASS, stats, turn, type Llm, type Tally } from './llm';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
@@ -23,16 +24,16 @@ import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
 import { bucket, type Bucket } from './limit';
-import { settled, type Entry } from './roundlog';
+import { faces, intentEntry, renamed, settled, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 
 /**
  * Who someone at a table is signed in as, as far as a room cares: who (never sent to anyone), where their page is and
  * whether it is theirs alone, and the picture they put up. As it was when they joined, or since changed (`reaccount`).
  */
-export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private'>;
+export type SignedAs = Pick<Account, 'id' | 'handle' | 'picture' | 'private' | 'admin'>;
 /** Only what a room keeps, of whatever it is handed. */
-const kept = ({ id, handle, picture, private: hidden }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden });
+const kept = ({ id, handle, picture, private: hidden, admin }: SignedAs): SignedAs => ({ id, handle, picture, private: hidden, ...(admin && { admin }) });
 
 /** A live client connection, as far as a room cares. */
 export interface Conn {
@@ -117,7 +118,20 @@ interface Player {
    */
   acted?: true;
   /** Set for a bot. A bot is a player like any other, except that its `conn` is `BOT_CONN` and it never hosts. */
-  bot?: { level: BotLevel; memory: BotMemory; timer: Later | null; pending: { intent: Intent; memory: BotMemory } | null; thinks?: { timer: Later; ms: number } };
+  bot?: {
+    level: BotLevel;
+    memory: BotMemory;
+    timer: Later | null;
+    pending: { intent: Intent; memory: BotMemory } | null;
+    thinks?: { timer: Later; ms: number };
+    /**
+     * Set for a bot that asks a language model what to do (server/llm.ts) where the built-in one looks for itself:
+     * which `model`, the moves it lined up after the one it is making (`plan`, by their keys), the question it is
+     * waiting on an answer to (`asking`: aborted, the answer is nobody's), what it has run up this round (`tally`), and
+     * how many times in a row its model could not be asked (`failed`: it waits longer each time, `backoff`).
+     */
+    llm?: { model: string; plan: string[]; asking: AbortController | null; tally: Tally; failed: number };
+  };
 }
 
 /** The server stopping for an update, or a server back with the table once it is over (`Pause`). */
@@ -219,6 +233,9 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
 interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'told' | 'drags' | 'bot'> {
   bot?: BotLevel;
+  /** For a bot played by a language model: which, and what it has run up in the round being played. */
+  model?: string;
+  tally?: Tally;
 }
 
 /**
@@ -269,7 +286,18 @@ export interface RoomOptions {
   record?: (round: RoundRecord) => void;
   /** Whether the aids for trying things out are on (server/aids.ts), asked each time: `testing` (the default), which goes by this process's environment. */
   testing?: () => boolean;
+  /** The language models a bot can be played by, and the way to ask one (server/models.ts). None unless given: every bot is the built-in one. */
+  llm?: Llm;
 }
+
+/** A bot as it sits down, with nothing in mind: of `level`, or played by `model` at the pace of `LLM_LEVEL`. */
+const newBot = (level: BotLevel, model?: string): NonNullable<Player['bot']> => ({
+  level: model ? LLM_LEVEL : level,
+  memory: freshMemory(),
+  timer: null,
+  pending: null,
+  ...(model && { llm: { model, plan: [], asking: null, tally: freshTally(), failed: 0 } }),
+});
 
 /** How long a bot takes to change its mind when the move it had settled on is no longer there, ms (about: 0.6 to 1.4 times this). */
 const RETHINK_MS = 500;
@@ -298,6 +326,10 @@ export const HOLD_LAG_MS = 1000;
  * question is cheap; the wait is so that a dead table does not snap shut the instant its last card lands.
  */
 export const QUIET_MS = 2000;
+/** How long the people in a round may go without playing before its bots played by models stop asking (and paying): until one of them plays again. */
+export const LLM_IDLE_MS = 2 * 60_000;
+/** The most a bot played by a model asks in one round; past it, it plays the rest as a built-in bot. At about one question a second, some ten minutes of play. */
+export const LLM_ROUND_ASKS = 600;
 /**
  * The most a round's log (server/roundlog.ts) may come to, as it is kept (its events as JSON, about bytes): an ordinary
  * round's are some 50 KB, a full table of the fastest bots runs up about 45 KB a minute. Past it the log is dropped, and
@@ -393,6 +425,8 @@ export class Room {
   private pausedBy: Paused | null = null;
   /** The round's clock: what it had run up before it was last stopped, and since when it is running now (ms epoch; null while it is not). */
   private played: number | null = null;
+  /** When a person in the round last played (by the round's clock, `playedMs`): its bots played by models stop asking once nobody has for a while (`LLM_IDLE_MS`). */
+  private playedAt = 0;
   private playingSince: number | null = null;
   /**
    * For trying things out (testing only, `setPace`): how fast the table's time runs, and whether it is frozen. Every
@@ -411,6 +445,7 @@ export class Room {
   private readonly hearMs: number;
   private readonly record: RoomOptions['record'];
   private readonly testing: () => boolean;
+  private readonly llm: Llm | undefined;
 
   constructor(
     readonly code: string,
@@ -422,6 +457,7 @@ export class Room {
     this.hearMs = options.hearMs ?? 0;
     this.record = options.record;
     this.testing = options.testing ?? testing;
+    this.llm = options.llm;
   }
 
   /** Number of live connections. */
@@ -561,7 +597,9 @@ export class Room {
         return;
       }
       case 'addBot':
-        return this.addBot(player, msg.level, msg.name, msg.backs);
+        // (A level they are not offered: asked for by hand, and not given.)
+        if (!levelsFor(!!player.account?.admin).includes(msg.level)) return;
+        return this.addBot(player, msg.level, msg.name, msg.backs, msg.model);
       case 'removeBot':
         return this.removeBot(player, msg.seat);
       case 'reset':
@@ -687,7 +725,7 @@ export class Room {
       aside: this.aside,
       startTold: this.startTold,
       social: this.social.kept(),
-      players: this.players.map(({ conn, ack, dirty, told, drags, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level } : {}) })),
+      players: this.players.map(({ conn, ack, dirty, told, drags, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level, ...(bot.llm && { model: bot.llm.model, tally: bot.llm.tally }) } : {}) })),
       host: this.host?.id ?? null,
       played: this.played === null ? null : this.playedMs(),
     };
@@ -732,7 +770,15 @@ export class Room {
     room.ids = kept.ids;
     room.state = kept.state;
     room.aside = kept.aside;
-    room.players = kept.players.map(({ bot, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: { level: bot, memory: freshMemory(), timer: null, pending: null } } : {}) }));
+    // (A bot whose model is not to be had here, as at a table taken offline, plays on as the built-in bot of its pace.)
+    const asked = (model: string | undefined) => (model !== undefined && options.llm?.can(model) ? model : undefined);
+    // (What it had run up in a round being played is that round's still: it goes on, and is kept with it whole.)
+    const again = (level: BotLevel, model?: string, tally?: Tally) => {
+      const bot = newBot(level, model);
+      if (bot.llm && tally) bot.llm.tally = tally;
+      return bot;
+    };
+    room.players = kept.players.map(({ bot, model, tally, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: again(bot, asked(model), tally) } : {}) }));
     room.host = room.players.find((p) => p.id === kept.host) ?? null;
     room.startTold = kept.startTold;
     room.played = kept.played;
@@ -842,6 +888,7 @@ export class Room {
     this.phase = 'playing';
     this.pausedBy = null;
     this.played = 0; // the clock starts on the word NERTZ!
+    this.playedAt = 0;
     this.playingSince = null;
     // The deal is a phase of its own: the engine refuses every intent and shows nobody a face until this fires.
     this.timeRound(DEAL_MS, () => this.dealt());
@@ -877,6 +924,7 @@ export class Room {
     // Told once a round, where the chat is: not again if the round is dealt over and started anew.
     if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
+    this.playedAt = 0;
     this.playingSince = Date.now();
     // Rule 2 (see `who is where`): whoever is still away as play opens is stood up; they watch, their score kept, and
     // may take a seat again once back. (Not the first time after a restart: everyone came back away, and their windows
@@ -902,7 +950,7 @@ export class Room {
     const { state } = this;
     const took = this.took.get(victim.seat);
     if (!took || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
-    if (at === undefined) this.note(victim, { k: 'tried', card, seen });
+    if (at === undefined) this.note(victim, { k: 'tried', held: card, seen });
     // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
     const since = (i: number): string | null => {
       const cards = state.slots[i]?.cards ?? [];
@@ -913,7 +961,7 @@ export class Room {
     const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i));
     const slot = at ?? state.slots.findIndex((_, i) => judge(i));
     const snipe = slot < 0 ? null : judge(slot);
-    this.note(victim, { k: 'judged', card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe });
+    this.note(victim, { k: 'judged', held: card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe: snipe && { by: snipe.by, sniperCard: snipe.card } });
     if (!snipe || this.snipes.some((s) => s.of === victim.seat && s.card === snipe.card)) return;
     this.snipes.push({ by: snipe.by, of: victim.seat, card: snipe.card });
     const msg: ServerMsg = { t: 'snipe', by: snipe.by, of: victim.seat };
@@ -1033,10 +1081,11 @@ export class Room {
     const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
-    if (taking(player)) this.logged(result.ok ? [now, at(player), intent] : [now, at(player), intent, result.reason]); // (someone with no hand: nothing of theirs is the round's)
+    if (taking(player)) this.logged(intentEntry(this.state, now, at(player), intent, result)); // (someone with no hand: nothing of theirs is the round's)
     if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
+    if (result.ok && !player.bot && intent.k !== 'heard') this.playedAt = now;
     if (!result.ok && intent.k === 'move' && intent.to.k === 'slot') this.sniped(player, intent.cardId, [], intent.to.i); // (a race lost on the way here)
     // A refused drop still empties the hand (see `refused`), which everyone sees and which can end the grace window.
     // And a group whose time has come is down whether or not the intent is taken: its sender's window has it down already.
@@ -1142,11 +1191,14 @@ export class Room {
     this.pausedBy = null;
     this.stopBots();
     // (With none played, the round is told all the same, and kept nowhere: see `RoundRecord.hands`.)
-    const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, out: p.out ?? null }));
+    const asked = (p: Player | undefined) => (p?.bot?.llm ? { llm: stats(p.bot.llm.model, p.bot.llm.tally) } : {});
+    const hands = scored.map(({ s, p }) => ({ ...s, player: p.id, name: p.name, account: p.account?.id ?? null, bot: p.bot?.level ?? null, ...asked(p), out: p.out ?? null }));
     const whose = (seat: number) => this.players.find((p) => p.seat === seat);
-    const log = this.log && { dealt: this.log.dealt, events: this.log.events, size: this.log.dealt.players.length, seats: this.log.dealt.players.map(({ seat }) => ({ seat, account: whose(seat)?.account?.id ?? null, bot: whose(seat)?.bot?.level ?? null })) };
+    const log = this.log && { dealt: this.log.dealt, events: this.log.events, size: this.log.dealt.players.length, seats: this.log.dealt.players.map(({ seat }) => ({ seat, account: whose(seat)?.account?.id ?? null, bot: whose(seat)?.bot?.level ?? null, ...asked(whose(seat)) })) };
     this.log = null;
-    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: sniped, ...(log ? { log } : {}) });
+    // (Handed over with each card named by its face, in the log and the snipes alike: play is over, and nothing is hidden.)
+    const names = faces(this.state);
+    this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: renamed(sniped, names), reshuffles: this.state.reshuffles, ...(log ? { log: renamed(log, names) } : {}) });
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound!));
@@ -1534,7 +1586,7 @@ export class Room {
    * theirs (they go by who, not by seat). The table falls to its heir if they hosted it.
    */
   private remove(p: Player): void {
-    this.cancel(p.bot?.timer);
+    this.hush(p);
     this.players = this.players.filter((q) => q !== p);
     if (this.host === p) this.host = this.heir();
     this.social.left(p, this.players);
@@ -1558,9 +1610,11 @@ export class Room {
    * Start, never once it is pressed. A bot sits down and gets up the way a person does: before Start it is dealt its
    * seat's hand (`fill`), and taken off it puts that hand aside (`up`). Nobody else's face-up cards change.
    * `as` and `backs`: what it was called and played with at the table it comes from (client/net.ts `playOnline`).
+   * `model`: it is played by that language model (any `llm.can` ask, seated by an admin, or nobody sits down), not by the built-in bot of `level`.
    */
-  private addBot(by: Player, level: BotLevel, as?: string, backs?: Backs): void {
+  private addBot(by: Player, level: BotLevel, as?: string, backs?: Backs, model?: string): void {
     if (by !== this.dealer || (this.phase === 'playing' && !this.unplayed)) return;
+    if (model !== undefined && !(this.models(by) && this.llm!.can(model))) return; // (not a model this server can ask, or not theirs to seat)
     const seat = this.seatFor();
     if (seat === null) return;
     const free = (n: string): boolean => !this.players.some((p) => p.name === n);
@@ -1575,7 +1629,7 @@ export class Room {
     const name = as && free(as) ? as : (ofIt[Math.floor(this.rng() * ofIt.length)] ?? '🤖');
     // The token contains a character no client token may: nobody can join into a bot's seat. A bot has a deck like anyone: the plain one.
     const id = this.ids++;
-    const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, told: 0, bot: { level, memory: freshMemory(), timer: null, pending: null } };
+    const bot: Player = { id, token: `bot:${id}`, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: BOT_CONN, ack: -1, dirty: false, told: 0, bot: newBot(level, model) };
     this.players.push(bot);
     if (backs) this.dress(bot, { ...bot.look, backs });
     this.sitDown(bot, seat);
@@ -1624,6 +1678,17 @@ export class Room {
     player.look = { ...player.look, backs: { ...backs, drawn: anotherBack(undefined, backPool(backs.lot), this.rng()) } };
   }
 
+  /**
+   * What `by` may seat a bot played by a language model of: for an admin (server/accounts.ts), any model of the
+   * providers this server has the key of, and a few suggested; for anyone else, signed in or not, nothing. Whoever runs
+   * the server pays for every question a model is asked, and a bot asks about once a second. Their snapshot has this
+   * (`view`), and `addBot` takes a model from nobody else.
+   */
+  private models(by: Player): RoomView['models'] {
+    if (!by.account?.admin || !this.llm?.providers().length) return undefined;
+    return { providers: [...this.llm.providers()], suggested: [...this.llm.suggested()] };
+  }
+
   private removeBot(by: Player, seat: number): void {
     const player = this.players.find((p) => p.seat === seat);
     if (by !== this.dealer || (this.phase === 'playing' && !!this.state && hasOpened(this.state)) || !player?.bot) return;
@@ -1639,17 +1704,21 @@ export class Room {
     if (fresh) {
       bot.memory = freshMemory();
       bot.pending = null;
+      if (bot.llm) Object.assign(bot.llm, { plan: [], tally: freshTally() });
     }
     this.cancel(bot.timer);
-    const think = this.botNow(bot).delayMs * (0.5 + this.rng());
+    const { delayMs, hand, pageMs } = this.botNow(bot);
+    const jitter = 0.5 + this.rng();
+    const think = delayMs * jitter;
     // What needs no thinking takes no thinking time, whatever the bot's level or the size of the table: a pile it has
     // just finished is carried to the tray (a moment to react, and the time a hand takes to carry it there), and
     // Nertz is called as soon as there is nothing left to put down (a moment to react).
     const k = bot.pending?.intent.k;
-    const react = BOT_REACT_MS * (0.75 + 0.5 * this.rng());
-    const reflex = k === 'clear' ? react + FLIGHT_MS.centre : k === 'nertz' ? react : null;
+    const page = k === 'draw' ? pageMs * jitter : 0; // (before a draw, whatever came before it)
+    const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * this.rng()); // (a bot that does not pause to think does not pause to react)
+    const reflex = k === 'clear' ? react + FLIGHT_MS.centre * hand : k === 'nertz' ? react : null;
     // (The time spent carrying a card counts towards the pause: its wheel starts part run down, not full.)
-    this.nap(player, reflex ?? Math.max(FLIGHT_STEP_MS, think - spent), reflex === null, Math.max(think, FLIGHT_STEP_MS));
+    this.nap(player, Math.max(FLIGHT_STEP_MS, reflex ?? think - spent) + page, reflex === null, Math.max(think, FLIGHT_STEP_MS) + page);
   }
 
   /** The bot's next look is `ms` away: a pause it thinks through (`thinks`, shown to whoever watches the bots; `of` the whole pause, if some of it is gone already), or not. */
@@ -1680,7 +1749,7 @@ export class Room {
       // The table moved on while it was making up its mind and the move it meant to make is gone (someone took the
       // pile): it does not go through the motions of a move it can see is lost. It thinks again, briefly.
       if (intent.k === 'move' && !applyIntent(before, at(player), intent).ok) return this.rethink(player);
-      if (intent.k === 'move' && flightFrames(before, at(player), intent).length > 0) return this.fly(player);
+      if (intent.k === 'move' && flightFrames(before, at(player), intent, this.botNow(bot).hand).length > 0) return this.fly(player);
       bot.pending = null;
       if (this.intent(player, player.ack + 1, intent)) bot.memory = memory;
     }
@@ -1700,8 +1769,64 @@ export class Room {
       return;
     }
     this.state = landed(this.state, this.playedMs());
+    if (bot.llm) return this.consult(player, spent);
     bot.pending = this.choose(player);
     this.wake(player, false, spent);
+  }
+
+  /**
+   * The look of a bot played by a language model (server/llm.ts): what needs no deciding it does as the built-in bot
+   * does; a move it lined up in its last answer it makes if it is still a legal one; otherwise it asks, shown what a
+   * person in its seat is sent, and not the moves there are (server/llm.ts). While it waits it does nothing; the answer
+   * is its next action, made after what is left of its pause (so never sooner than a built-in bot of its pace would, and
+   * later if the model is slow). No move, one that is not legal, no answer in time, or none at all: it passes (a draw),
+   * and that is counted. An answer nobody waits for any more (the round over or paused, the bot taken off) is dropped.
+   * With no window at the table at all it asks nothing, and looks again a pause on: nobody is there to play against or
+   * to watch, and each question costs. Nor while the people in the round have all gone `LLM_IDLE_MS` without playing;
+   * and past `LLM_ROUND_ASKS` questions in a round it plays the rest of it as a built-in bot. And when its model could not be asked, it waits longer before its next look,
+   * and longer again each time in a row (`backoff`).
+   */
+  private consult(player: Player, spent: number): void {
+    const bot = player.bot!;
+    const llm = bot.llm!;
+    const seat = at(player);
+    const view = viewFor(this.state!, seat);
+    const before = turn(view, seat, bot.memory, this.rng);
+    const act = (pending: NonNullable<Player['bot']>['pending'], gone = spent): void => {
+      bot.pending = pending;
+      this.wake(player, false, gone);
+    };
+    if (!before) return act(null);
+    if ('reflex' in before) return act(before.reflex);
+    const { choices } = before;
+    const pass = choices.find((c) => c.key === PASS);
+    const planned = choices.find((c) => c.key === llm.plan[0] && c.legal);
+    llm.plan = planned ? llm.plan.slice(1) : [];
+    if (planned || (choices.length === 1 && choices[0]!.legal)) return act((planned ?? choices[0]!).take());
+    if (!this.conns.size) return act(null);
+    // What it may spend: nothing while the people in the round have all stopped playing (someone left the tab open), and
+    // only so much in a round, after which it plays the rest of it as a built-in bot of its pace would.
+    const people = this.table.some((p) => !p.bot && this.inRound(p));
+    if (people && this.playedMs() - this.playedAt > LLM_IDLE_MS) return act(null);
+    if (llm.tally.decisions >= LLM_ROUND_ASKS) return act(this.choose(player));
+    this.cancel(bot.timer);
+    bot.timer = null;
+    const asking = (llm.asking = new AbortController());
+    void decide(this.llm?.ask ?? (() => Promise.reject(new Error('no models here'))), llm.model, encode(view, seat, choices), asking.signal).then((got) =>
+      guard(`table ${this.code}`, () => {
+        if (llm.asking !== asking) return;
+        llm.asking = null;
+        count(llm.tally, got);
+        const picked = got.picks.map((i) => choices[i]!);
+        llm.plan = picked.slice(1).map((c) => c.key);
+        act((picked[0] ?? pass)?.take() ?? null, spent + got.ms);
+        // (An answer that is late is a failure as one that never comes is: a model that keeps taking too long is asked
+        // less often, and so costs less, until it answers in time.)
+        if (got.how === 'ok' || got.how === 'illegal') return void (llm.failed = 0);
+        this.cancel(bot.timer);
+        this.nap(player, backoff(++llm.failed), false);
+      }),
+    );
   }
 
   /**
@@ -1718,7 +1843,7 @@ export class Room {
       bot.pending = null; // it could not pick that card up any more
       return this.decide(player);
     }
-    const frames = flightFrames(this.state!, at(player), intent);
+    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand);
     let i = 0;
     const step = () => {
       bot.timer = null;
@@ -1737,6 +1862,7 @@ export class Room {
       }
       bot.pending = null;
       if (this.intent(player, player.ack + 1, landing(game, intent))) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
+      else if (bot.llm) bot.llm.plan = []; // (and what it lined up to make after it was lined up on that move)
       this.decide(player, frames.length * FLIGHT_STEP_MS);
     };
     step();
@@ -1778,13 +1904,13 @@ export class Room {
       played: (ms) => {
         for (const p of this.table) p.acted = true;
         this.played = ms; // (play opened just now: the clock reads this)
+        this.playedAt = ms;
         this.log = null;
       },
       call: (seat) => {
         const bot = this.players.find((p) => p.bot && p.seat === seat);
         if (!bot?.bot) return;
-        this.cancel(bot.bot.timer);
-        bot.bot.timer = null;
+        this.hush(bot);
         bot.bot.pending = null;
         this.intent(bot, bot.ack + 1, { k: 'nertz' });
       },
@@ -1798,8 +1924,8 @@ export class Room {
    */
   private choose(player: Player): { intent: Intent; memory: BotMemory } | null {
     const bot = player.bot!;
-    const { observance, release } = this.botNow(bot);
-    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release);
+    const { observance, release, plans } = this.botNow(bot);
+    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release, plans);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
     return choice;
   }
@@ -1824,16 +1950,24 @@ export class Room {
   /** The bot's plan came to nothing before it acted on it: it picks another and acts on that after a short pause, not a whole one. */
   private rethink(player: Player): void {
     const bot = player.bot!;
-    bot.pending = this.choose(player);
+    // (One that asks has nothing in mind until it has asked again, which it does at its next look, after the same pause.)
+    if (bot.llm) bot.llm.plan = [];
+    bot.pending = bot.llm ? null : this.choose(player);
     this.cancel(bot.timer);
-    this.nap(player, RETHINK_MS * (0.6 + 0.8 * this.rng()), true);
+    this.nap(player, Math.max(FLIGHT_STEP_MS, Math.min(RETHINK_MS, this.botNow(bot).delayMs) * (0.6 + 0.8 * this.rng())), true);
   }
 
   private stopBots(): void {
-    for (const p of this.players) {
-      this.cancel(p.bot?.timer);
-      if (p.bot) p.bot.timer = null;
-    }
+    for (const p of this.players) this.hush(p);
+  }
+
+  /** A bot stops where it is: its timer is called off, and an answer it was waiting on from its model is nobody's any more. */
+  private hush(p: Player): void {
+    if (!p.bot) return;
+    this.cancel(p.bot.timer);
+    p.bot.timer = null;
+    p.bot.llm?.asking?.abort();
+    if (p.bot.llm) p.bot.llm.asking = null;
   }
 
   /** Records a change: bumps rev, marks who is owed a snapshot (default everyone) and schedules one flush. */
@@ -1875,6 +2009,7 @@ export class Room {
         ...(dealt && (p.bot || p.ready) && hand(p) ? { ready: true } : {}),
         ...(p.acted ? { acted: true as const } : {}),
         bot: p.bot?.level,
+        ...(p.bot?.llm && { model: p.bot.llm.model }),
         ...(p.queued !== null ? { queued: true } : {}),
         look: p.look,
       })),
@@ -1887,6 +2022,7 @@ export class Room {
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),
+      ...(this.models(you) && { models: this.models(you) }),
     };
   }
 }
