@@ -55,6 +55,24 @@
   opacity: 0.6;
 }
 
+/* Your backs and the dot of their colour (OwnBacks), pinned to the card's lower corner: in your settings and on the
+   first page, where the line has no room for it beside the card. Where its colours open is each one's own. */
+.ownbacks {
+  position: relative;
+  display: flex;
+}
+
+.ownbacks .colour {
+  position: absolute;
+  left: 22px;
+  bottom: -5px;
+}
+
+.ownbacks .colour .dot {
+  width: 24px;
+  height: 24px;
+}
+
 /* Your cards to choose (BackPicker): the page of them, laid over the whole window on the cloth, and scrolled on its own. */
 .picker {
   position: fixed;

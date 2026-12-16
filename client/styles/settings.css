@@ -367,22 +367,9 @@ label.check {
   gap: 1rem;
 }
 
-/* Your backs and the dot of their colour, pinned to the card's lower corner: the line has no room for it beside the name. */
+/* Your backs and the dot of their colour (styles/backs.css), at the start of the line: the name may shrink, not the card. */
 .deck .ownbacks {
-  position: relative;
-  display: flex;
   min-width: 0;
-}
-
-.deck .colour {
-  position: absolute;
-  left: 22px;
-  bottom: -5px;
-}
-
-.deck .colour .dot {
-  width: 24px;
-  height: 24px;
 }
 
 /* Its colours open beside it and upward, over the name: the card stays in sight to change under them, and under the dot

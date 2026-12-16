@@ -135,7 +135,7 @@ export function YourBackPicker({ onClose }: { onClose?: () => void }) {
 /**
  * A dot of your colour; pressed, every colour, to choose yours without going to the page of your cards (`Prefs.colour`:
  * as on the decks page, and for every table). The one you chose is ticked, and pressed again given up for your seat's.
- * In the lobby before the first deal, beside your name; and in your settings, beside the card of your backs.
+ * In the lobby before the first deal, beside your name; and over the card of your backs (`OwnBacks`).
  */
 export function YourColour() {
   const [open, setOpen] = useState(false);
@@ -153,6 +153,16 @@ export function YourColour() {
           ))}
         </span>
       )}
+    </span>
+  );
+}
+
+/** Your backs as a card (`YourBacks`), and the dot of your colour pinned over its lower corner: in your settings, and on the first page. */
+export function OwnBacks(props: { compact?: boolean; table?: boolean }) {
+  return (
+    <span className="ownbacks">
+      <YourBacks {...props} />
+      <YourColour />
     </span>
   );
 }
