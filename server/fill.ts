@@ -19,6 +19,8 @@ export interface Filled {
   named: { rounds: number; changed: number };
   /** Rounds with no log: nothing to do for them, their reshuffles as they were. `unnamed`: those of them with a snipe whose card is still the random id it had in play, which nothing is left to name. */
   unlogged: { rounds: number; unnamed: number };
+  /** Rounds (by id) whose log, as it is kept, is not JSON: left as they are, and said, every run. */
+  unread: number[];
 }
 
 interface Row {
@@ -35,7 +37,8 @@ const FACE = ['[0-9]:[A2-9JQK][SHDC]', '[0-9]:10[SHDC]', '[0-9][0-9]:[A2-9JQK][S
 
 export function fillLogs(db: Db): Filled {
   // (The ids alone first, then a round at a time: all the logs at once would be more than the machine has.)
-  const logged = db.prepare('select round from round_log order by round');
+  // (And whether each reads at all: one that is not JSON is that round's alone, not the end of the run, this time and every time after.)
+  const logged = db.prepare('select round, json_valid(header) and json_valid(events) as reads from round_log order by round');
   const row = db.prepare(
     `select l.header, l.events, r.ending, r.reshuffles,
             (select json_group_array(json_array(h.seat, h.played, h.nertz_left)) from (select * from hand where round = r.id order by seat) h) as hands
@@ -59,8 +62,12 @@ export function fillLogs(db: Db): Filled {
   };
   const same = (a: Row, b: Row) => a.header === b.header && a.events === b.events && a.ending === b.ending && a.reshuffles === b.reshuffles && a.hands === b.hands;
 
-  const filled: Filled = { whole: { rounds: 0, changed: 0 }, named: { rounds: 0, changed: 0 }, unlogged: { rounds: 0, unnamed: 0 } };
-  for (const { round } of logged.all() as { round: number }[]) {
+  const filled: Filled = { whole: { rounds: 0, changed: 0 }, named: { rounds: 0, changed: 0 }, unlogged: { rounds: 0, unnamed: 0 }, unread: [] };
+  for (const { round, reads } of logged.all() as { round: number; reads: number }[]) {
+    if (!reads) {
+      filled.unread.push(round);
+      continue;
+    }
     // Played back before the file is held, which is most of the work. Then, holding it, the round is read again and
     // only written if it is as it was played back from: a header an account deleted meanwhile took itself out of
     // (server/rounds.ts `forget`) is never put back.

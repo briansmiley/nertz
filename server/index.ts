@@ -253,6 +253,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
       } else if (path === STATS_PATH || path.startsWith(`${STATS_PATH}/`)) {
+        // A round played offline, sent where none can be kept just now (the database did not open, say): not refused, which
+        // its browser would take as for good and drop it (client/record.ts), but put off, for the browser to send again.
+        if (!stats && req.method === 'POST' && path === STATS_PATH) return json(res, 503, null);
         route(res, 'stats', stats ? () => stats(req, res) : null);
       } else if (path === USAGE_PATH || path.startsWith(`${USAGE_PATH}/`)) {
         route(res, 'usage', usage ? () => usage(req, res) : null);
