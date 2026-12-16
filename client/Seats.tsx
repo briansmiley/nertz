@@ -11,6 +11,7 @@ import { AskKick, AskStandUp } from './Host';
 import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
 import { addBot, nameBot, passHost, removeBot, sit, useReach } from './net';
+import { ProviderLogo } from './logos';
 import { FollowOrGuest } from './Profile';
 
 /**
@@ -51,6 +52,8 @@ const rememberModel = (code: string): void => {
     // storage unavailable: the model just is not offered again
   }
 };
+/** A provider as its company calls itself (said where its mark is shown: `ProviderLogo`). */
+const PROVIDER_NAMES: Record<string, string> = { openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google', typesafe: 'TypeSafe AI', groq: 'Groq', cerebras: 'Cerebras', stub: 'Stand-in' };
 /** A code's provider and its model's name (`openai:gpt-x` is `openai`, `gpt-x`). */
 const providerOf = (code: string): string => code.slice(0, code.indexOf(':'));
 const nameOf = (code: string): string => code.slice(code.indexOf(':') + 1);
@@ -120,15 +123,14 @@ export function AddBot({ room }: { room: RoomView }) {
               value={provider}
               options={offer.providers}
               label="Provider"
+              said={(p) => PROVIDER_NAMES[p] ?? p}
+              show={(p) => <ProviderLogo provider={p} />}
               choose={(p) => {
                 setProvider(p);
                 const first = recent.find((c) => providerOf(c) === p) ?? offer.suggested.find((s) => providerOf(s.code) === p)?.code;
                 setModel(first ? nameOf(first) : '');
               }}
             />
-            <span className="colon" aria-hidden="true">
-              :
-            </span>
             <input aria-label="Model" placeholder="model name" value={model} onChange={(e) => setModel(e.target.value)} spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" />
             <button type="submit" className="plain" disabled={!ready}>
               Add

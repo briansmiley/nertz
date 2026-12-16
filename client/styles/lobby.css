@@ -142,9 +142,24 @@
   min-width: 0;
 }
 
-.by-model .colon {
-  margin: 0 -0.35rem;
-  color: var(--ink-soft);
+/* The provider: its mark, not its name (client/logos.tsx); in the list, the marks one under another. */
+.by-model .logo {
+  display: block;
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.by-model .logo svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.by-model .dropdown [role='option'] {
+  display: flex;
+  justify-content: center;
 }
 
 .by-model input {
