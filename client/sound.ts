@@ -139,7 +139,6 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (inSight()) return pump(); // (a shot still to come is heard in step with its cards; one whose moment went by while away is not)
     rewire();
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   });
 }
 
@@ -424,34 +423,13 @@ export function beaten(): void {
 }
 
 /**
- * A bot that goes out says so: "Nertz", in the browser's own speech, in as mechanical a voice as it has (one of the
- * old novelty voices of macOS if there is one; otherwise whatever voice there is, pitched down and slowed). Only if
- * you have it switched on, and no louder than the rest: it is the table's call of Nertz, so it goes by your own level
- * (not other players' cards, nor voice chat: it is not a person). Where the browser cannot speak, nothing happens.
+ * A bot that goes out says so: "Nertz", in Zarvox's voice (a recording: sounds/zarvox-nertz.mp3), so it is the same
+ * everywhere, whatever voices the browser has. Only if you have it switched on, and at your own level: it is the
+ * table's call of Nertz (not other players' cards, nor voice chat: it is not a person).
  */
-const ROBOTS = ['Zarvox', 'Trinoids', 'Cellos', 'Fred', 'Ralph', 'Albert', 'Junior'];
 export function botSays(): void {
-  const p = getPrefs();
-  const loud = Math.sqrt(loudness(p, 'mine')); // (speech by the slider itself, not squared, as it always was)
-  if (!p.botVoice || loud <= 0 || typeof speechSynthesis === 'undefined' || !inSight()) return;
-  try {
-    const say = new SpeechSynthesisUtterance('Nertz');
-    const voices = speechSynthesis.getVoices();
-    const robot = ROBOTS.map((name) => voices.find((v) => v.name.startsWith(name))).find(Boolean);
-    if (robot) say.voice = robot;
-    else {
-      say.pitch = 0.1;
-      say.rate = 0.8;
-    }
-    say.volume = Math.min(1, loud);
-    speechSynthesis.cancel(); // (never two at once: a second table's call, or one still queued)
-    speechSynthesis.speak(say);
-  } catch {
-    // no speech here
-  }
+  if (getPrefs().botVoice) hit('zarvox-nertz');
 }
-// (Browsers load their voices late: asking once, early, means they are there by the time a bot goes out.)
-if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
 
 /**
  * The table jammed: a dull, slowed knock, and under it two low notes a semitone apart, sagging together as they fade.

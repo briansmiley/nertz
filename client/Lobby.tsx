@@ -176,11 +176,11 @@ function Sitters({ room }: { room: RoomView }) {
       </span>
       <span className="note">
         {[p.id === room.me && 'you', whereabouts(p)].filter(Boolean).join(', ')}
-        {/* A bot: the robot, and how quick it is. */}
+        {/* A bot: the robot, and how quick it is; or, played by a language model, which (its name, short of the provider's). */}
         {p.bot && (
-          <span className="botnote" data-tip={`${p.bot} bot`} aria-label={`${p.bot} bot`}>
+          <span className="botnote" data-tip={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`} aria-label={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`}>
             <Robot />
-            {p.bot === 'medium' ? 'med' : p.bot}
+            {p.model ? <span className="model">{p.model.slice(p.model.indexOf(':') + 1)}</span> : p.bot === 'medium' ? 'med' : p.bot}
           </span>
         )}
       </span>

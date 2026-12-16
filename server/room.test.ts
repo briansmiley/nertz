@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyIntent, calledBy, canProgress, feltFree, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
 import { setUpDeal, setUpStuck } from '../shared/setups';
-import { PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
+import { BOT_LEVELS, levelsFor, PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
 import { card, checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Intent, RoundResult } from '../shared/types';
@@ -14,7 +14,7 @@ import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
 import { HOLD_LAG_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
-import { Client, FakeConn, opening, roomWith, rows, send, startOver, startRound, type StateMsg } from './testkit';
+import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, startRound, type StateMsg } from './testkit';
 
 // ---------------------------------------------------------------- helpers
 
@@ -140,6 +140,21 @@ describe('Room', () => {
     expect(send(none.room, none.conns[0]!, { t: 'screen', screen: 'no-such-screen' })).toBe(false);
     const refused = open('later', { seated: 5 }, false);
     expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
+  });
+
+  it('seats an insane bot for an admin who deals, and for nobody else: asked for by hand, it is not given', () => {
+    const bots = (who: Parameters<Room['join']>[4]): string[] => {
+      const { room } = roomWith(0);
+      const me = new FakeConn();
+      room.join(me, 'Ada', 'tok-000a', true, who);
+      room.handle(me, { t: 'addBot', level: 'insane' });
+      room.handle(me, { t: 'addBot', level: 'faster' });
+      return room.kept().players.flatMap((p) => (p.bot ? [p.bot] : []));
+    };
+    expect(bots({ ...signedAs('ada'), admin: true })).toEqual(['insane', 'faster']);
+    expect(bots(signedAs('ada'))).toEqual(['faster']);
+    expect(bots(null)).toEqual(['faster']);
+    expect([levelsFor(true), levelsFor(false)]).toEqual([BOT_LEVELS, BOT_LEVELS.filter((level) => level !== 'insane')]);
   });
 
   it('shows a window watching the bots (Shift+B) what each is about to move and is overlooking: that window alone, while it watches, where testing is on', () => {
@@ -287,7 +302,8 @@ describe('Room', () => {
   });
 
   it('counts a snipe: beaten to a pile by the very card one was about to play there, once, and says so with the scores', () => {
-    const { room, conns } = roomWith(2, { deal: rigged([0]) });
+    const kept: RoundRecord[] = [];
+    const { room, conns } = roomWith(2, { deal: rigged([0]), record: (r) => kept.push(r) });
     const [a, b] = conns as [FakeConn, FakeConn];
     startRound(room, a);
     const [aceA, aceB, twoA, twoB] = [workTop(room.game!, 0, 0), workTop(room.game!, 1, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1)]; // spades
@@ -303,6 +319,9 @@ describe('Room', () => {
     sendIntent(room, a, 2, { k: 'nertz' });
     expect(room.phase).toBe('results');
     expect(room.lastRound!.snipes).toEqual([{ by: 0, of: 1, n: 1 }]);
+    expect(kept[0]!.snipes).toEqual([{ by: 0, of: 1, card: '0:2S' }]); // (kept with its card named by its face: server/roundlog.ts `faces`)
+    // (In the log, each card says whose it is: the one in the hand of whoever was sniped, and the sniper's on the pile.)
+    expect(kept[0]!.log!.events.map(([, , d]) => d).filter((d) => d.k === 'judged')[0]).toMatchObject({ held: '1:2S', at: 0, snipe: { by: 0, sniperCard: '0:2S' } });
     expect(b.of('error')).toEqual([]);
   });
 
