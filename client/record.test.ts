@@ -17,7 +17,7 @@ async function load(): Promise<typeof import('./record')> {
   return import('./record');
 }
 /** A round, told apart by its number. */
-const round = (number: number): RoundRecord => ({ game: 'g', code: 'ABCD', number, end: { by: 'jam' }, ms: 1000, hands: [], snipes: [] });
+const round = (number: number): RoundRecord => ({ game: 'g', code: 'ABCD', number, end: { by: 'jam' }, ms: 1000, hands: [], snipes: [], reshuffles: 0 });
 const keptNow = (): Waiting[] => JSON.parse(storage.get('nertz.rounds') ?? '[]') as Waiting[];
 /** The rounds kept, as whose and which. */
 const kept = (): [string, number][] => keptNow().map((r) => [r.account, r.round.number]);

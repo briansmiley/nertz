@@ -199,6 +199,10 @@ const MIGRATIONS: string[] = [
    drop table hand;
    alter table hand_new rename to hand;
    create unique index hand_account on hand (account, round) where account is not null;`,
+  // How many times a round's table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended). Null
+  // where it is not known: a round from before this, until scripts/fill-logs.ts plays its log back (one with no log, or
+  // one that no longer plays back, stays so), or one played offline in a browser from before this.
+  `alter table round add column reshuffles integer;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
@@ -210,9 +214,10 @@ export function dataFromEnv(env: NodeJS.ProcessEnv = process.env): string | null
 /**
  * Runs `does` in a transaction of its own: committed if it returns, undone if it throws. Only what it began is undone
  * (Better Auth runs transactions of its own on this connection), and a failure to begin is a throw like any other.
+ * `writing`: it holds the file to write from its first word (BEGIN IMMEDIATE), so what it reads is what it writes over.
  */
-export function transaction<T>(db: Db, does: () => T): T {
-  db.exec('BEGIN');
+export function transaction<T>(db: Db, does: () => T, writing = false): T {
+  db.exec(writing ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const done = does();
     db.exec('COMMIT');
