@@ -1005,6 +1005,9 @@ is a few kilobytes and a busy table is a few messages a second.
 Both run the same `Dockerfile` (or `npm run build` + `npm start`) as an always-on container with websocket support, and both
 are simpler to click through than Fly. Either is a fine alternative.
 
+- In a container, start the server with the `node --import tsx server/index.ts` command itself (as the `Dockerfile` does), not
+  `npm start`: a stop signal then reaches the server, which writes its open tables before it goes.
+
 - Use exactly one instance, for the same reason as above.
 - Avoid tiers that sleep when idle (Render's free web services do): sleeping loses every table and makes the first visitor
   wait for a cold start.

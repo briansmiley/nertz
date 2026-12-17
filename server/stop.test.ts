@@ -27,6 +27,8 @@ async function freePort(): Promise<number> {
 
 it("the process the image starts is the server itself: the one signal a deploy sends is the server's to hear, however slow it is just then, and its windows are told it is an update", async () => {
   expect(readFileSync(new URL('Dockerfile', root), 'utf8')).toContain(`--init-groups ${START.join(' ')}"]`);
+  // (`npm start` too, so the two cannot drift apart again.)
+  expect(JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).scripts.start).toContain(START.join(' '));
   const port = await freePort();
   server = spawn(process.execPath, START.slice(1), { cwd: fileURLToPath(root), env: { ...process.env, NODE_ENV: 'production', PORT: String(port), DATA_DIR: '' }, stdio: ['ignore', 'ignore', 'inherit'] });
   await vi.waitFor(async () => expect((await fetch(`http://127.0.0.1:${port}/healthz`)).ok).toBe(true), { timeout: 30_000, interval: 100 });
