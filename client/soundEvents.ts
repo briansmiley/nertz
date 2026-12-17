@@ -103,12 +103,15 @@ function dealCue(b: RoomView): Cue[] {
   return [{ k: 'deal', work: hand?.work.flatMap((w) => w.cards).length ?? 10 }];
 }
 
-/** The same round dealt again: it went into `dealing` from another status, or was already dealing and its cards are new. */
+/**
+ * The same round dealt again: it went into `dealing` from another status, or was already dealing and none of its cards
+ * were on the table (a hand dealt in or put aside meanwhile, `withHands`, leaves the other hands' cards where they were).
+ */
 function redealt(a: RoomView, b: RoomView): boolean {
   if (a.phase !== 'playing' || b.game?.status.at !== 'dealing' || !a.game) return false;
   if (a.game.status.at !== 'dealing') return true;
-  const dealt = b.game.players[0]?.nertz[0]?.id;
-  return dealt !== undefined && !places(a.game).has(dealt);
+  const before = places(a.game);
+  return ![...places(b.game).keys()].some((id) => before.has(id));
 }
 
 /** The round is over, and by a jam. */
