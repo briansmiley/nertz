@@ -33,8 +33,12 @@ const pathOf = ({ handle, list }: Addressed): string => `/u/${handle}${list ? `/
 export const decksIn = (path: string): boolean => /^\/decks\/?$/i.test(path);
 
 /** The table named in the address, if any: the link someone was sent, or the table this window is at. */
-export function roomInUrl(): string {
-  const code = (new URLSearchParams(location.search).get('room') ?? '').trim().toUpperCase();
+export const roomInUrl = (): string => roomIn(location.search);
+
+/** The table a link (`https://…/?room=ABCD`, or only its query) names, if any: a pasted invite link, say. */
+export function roomIn(link: string): string {
+  const query = link.slice(link.indexOf('?') + 1).split('#')[0]!;
+  const code = (new URLSearchParams(query).get('room') ?? '').trim().toUpperCase();
   return isRoomCode(code) ? code : '';
 }
 

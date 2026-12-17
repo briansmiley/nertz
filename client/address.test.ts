@@ -96,6 +96,15 @@ describe('the table the address names', () => {
     expect((await open('/')).roomInUrl()).toBe('');
   });
 
+  it('a pasted invite link names its table too, and other text none', async () => {
+    const a = await open();
+    expect(a.roomIn('https://nertz.example/?room=vhzd')).toBe('VHZD');
+    expect(a.roomIn('Come play! https://nertz.example/?deal=aces&room=VHZD#x')).toBe('VHZD');
+    expect(a.roomIn('VHZD')).toBe('');
+    expect(a.roomIn('https://nertz.example/')).toBe('');
+    expect(a.roomIn('https://nertz.example/?room=HTTPS')).toBe('');
+  });
+
   it('is linked to at home, and the address as it stands is where to come back to', async () => {
     const a = await open('/?room=ABCD&deal=aces');
     expect(a.linkTo('WXYZ')).toBe(`${ORIGIN}/?room=WXYZ`);
