@@ -134,8 +134,10 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       const mine = paths.filter((_, n) => wrote[n]!.status === 'fulfilled');
       const whole = paths.length > 0 && mine.length === paths.length;
       if (!whole) await drop(mine);
-      // (Asked again: the account may have gone while the pictures were written. Then the report is kept as nobody's, as `forget` keeps it.)
-      const gone = sender !== null && !still.get(sender.id);
+      // (Asked again: the account it was written as may have gone, while it was on its way or its pictures were written.
+      // Then the report is kept as nobody's, as `forget` keeps it.)
+      const as = sender?.id ?? r.as ?? null;
+      const gone = as !== null && !still.get(as);
       const from = gone ? null : sender;
       try {
         add.run(id, at, r.sent ?? null, r.text, gone ? null : (r.name ?? null), r.room ?? null, r.context ?? null, r.setup ? JSON.stringify(r.setup) : null, from?.id ?? null, from?.admin ? 1 : 0, whole ? bytes : null);

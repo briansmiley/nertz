@@ -193,9 +193,10 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
       const said = body as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
       if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(res, 400, null);
       if (said.account !== me.id) return json(res, 409, null);
-      const round = await offlineRound(said.round, me.id, (game) => rounds.sat(me.id, game), (game) => rounds.offline(me.id, game));
       const { id, at } = said;
-      if (!round || typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
+      if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
+      const round = await offlineRound(said.round, me.id, (game) => rounds.sat(me.id, game), (game) => rounds.offline(me.id, game));
+      if (!round) return json(res, 400, null);
       rounds.keep(round, Math.min(at, now), id);
       json(res, 200, { ok: true });
     } finally {

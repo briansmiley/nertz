@@ -421,7 +421,7 @@ describe('feedback', () => {
     db.close();
   });
 
-  it("a report whose sender's account is deleted while its screenshot is written is kept as nobody's, with no name (SMI-630)", async () => {
+  it("a report whose sender's account is deleted before it is kept (as it arrives, or while its screenshot is written) is kept as nobody's, with no name (SMI-630)", async () => {
     dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
     const db = openDb(':memory:');
     const reports = openReports(db, { dir });
@@ -435,10 +435,13 @@ describe('feedback', () => {
     // Bob's, still there, is his; a guest's keeps the name they gave.
     await reports.add('0123456789ac', 2, sent('Bob'), { id: 'bob', admin: true });
     await reports.add('0123456789ad', 3, sent('Cy'), null);
+    // One Ada wrote, arriving after she is gone (her session gone with her), is nobody's too.
+    await reports.add('0123456789ae', 4, { ...sent('Ada'), as: 'ada' }, null);
     expect(db.prepare('select name, account, admin from report order by id').all()).toEqual([
       { name: null, account: null, admin: 0 },
       { name: 'Bob', account: 'bob', admin: 1 },
       { name: 'Cy', account: null, admin: 0 },
+      { name: null, account: null, admin: 0 },
     ]);
     db.close();
   });
