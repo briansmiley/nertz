@@ -26,15 +26,16 @@ export const heirs = (room: RoomView): PlayerView[] => room.players.filter((p) =
 /** Whether you host `room` and have someone to hand it to: the mark by your name is then a button. */
 export const handsOn = (room: RoomView): boolean => !!room.players.find((p) => p.id === room.me)?.isHost && heirs(room).length > 0;
 
-/** Handing the table on: those it may go to, one press each; `then`, once it has gone. */
+/** Handing the table on: those it may go to, one press each, as names underlined (with their picture, if they have one); `then`, once it has gone. */
 export function NewHost({ room, then }: { room: RoomView; then: () => void }) {
   return (
     <>
       <h3>New host</h3>
       <div>
         {heirs(room).map((p) => (
-          <button key={p.id} type="button" className="plain" onClick={() => (passHost(p.id), then())}>
-            {p.name}
+          <button key={p.id} type="button" className="heir" onClick={() => (passHost(p.id), then())}>
+            {p.picture && <img className="face" src={p.picture} alt="" />}
+            <span>{p.name}</span>
           </button>
         ))}
       </div>
