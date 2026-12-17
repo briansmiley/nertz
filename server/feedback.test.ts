@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, type FeedbackSetup } from '../shared/feedback';
-import { addressKey, MAX_WAITING, parseReport, senderKey } from './feedback';
+import { addressKey, MAX_WAITING, parseReport, readingMs, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
 import { imageFile, openReports } from './reports';
@@ -208,7 +208,7 @@ describe('feedback', () => {
     await ada.signIn(ADA);
     const { user } = (await (await ada.ask('/api/auth/get-session')).json()) as { user: { id: string } };
 
-    expect((await ada.ask('/feedback', { text: 'a ready button' })).status).toBe(200);
+    expect((await ada.ask('/feedback', { text: 'a ready button', as: user.id })).status).toBe(200);
     expect((await new Browser(server.port).ask('/feedback', { text: 'it broke' })).status).toBe(200);
     await settled(2);
     expect(kept()).toMatchObject([
@@ -241,40 +241,53 @@ describe('feedback', () => {
       const [ada, bob] = [new Browser(server!.port), new Browser(server!.port)];
       await ada.signIn(ADA);
       await bob.signIn(BOB);
-      expect((await ada.ask('/feedback', { text: 'from ada' })).status).toBe(200);
-      expect((await bob.ask('/feedback', { text: 'from bob' })).status).toBe(200);
+      const id = async (b: Browser) => ((await (await b.ask('/api/auth/get-session')).json()) as { user: { id: string } }).user.id;
+      const [adaId, bobId] = [await id(ada), await id(bob)];
+      expect((await ada.ask('/feedback', { text: 'from ada', as: adaId })).status).toBe(200);
+      expect((await bob.ask('/feedback', { text: 'from bob', as: bobId })).status).toBe(200);
       // Signed out, with an admin's name and anything else it likes: not an admin.
       expect((await new Browser(server!.port).ask('/feedback', { text: 'from nobody', name: ADA.name, admin: true })).status).toBe(200);
       // `#art` in an admin's report adds `art`; in anyone else's, nothing.
-      expect((await ada.ask('/feedback', { text: 'ada draws #art please' })).status).toBe(200);
-      expect((await bob.ask('/feedback', { text: 'bob draws #art please' })).status).toBe(200);
-      expect((await new Browser(server!.port).ask('/feedback', { text: 'nobody draws #art please', admin: true })).status).toBe(200);
-      await settled(6);
+      expect((await ada.ask('/feedback', { text: 'ada draws #art please', as: adaId })).status).toBe(200);
+      expect((await bob.ask('/feedback', { text: 'bob draws #art please', as: bobId })).status).toBe(200);
+      expect((await new Browser(server!.port).ask('/feedback', { text: 'nobody draws #art please', admin: true, as: adaId })).status).toBe(200);
+      // Written by someone else (kept, and sent once the admin was signed in there), or by a page that does not say who
+      // wrote it: taken, but nobody's, and no admin's.
+      expect((await ada.ask('/feedback', { text: 'bob wrote #art', as: bobId })).status).toBe(200);
+      expect((await ada.ask('/feedback', { text: 'a guest wrote #art', as: null })).status).toBe(200);
+      expect((await ada.ask('/feedback', { text: 'an old page wrote #art' })).status).toBe(200);
+      await settled(9);
       expect(labels('from ada')).toEqual(['bug1', 'feedback1', 'auto1']);
       expect(labels('from bob')).toEqual(['bug1', 'feedback1']);
       expect(labels('from nobody')).toEqual(['bug1', 'feedback1']);
       expect(labels('ada draws #art please')).toEqual(['bug1', 'feedback1', 'auto1', 'art1']);
       expect(labels('bob draws #art please')).toEqual(['bug1', 'feedback1']);
       expect(labels('nobody draws #art please')).toEqual(['bug1', 'feedback1']);
-      expect(kept().map((r) => [r.text, r.admin])).toEqual([
-        ['from ada', 1],
-        ['from bob', 0],
-        ['from nobody', 0],
-        ['ada draws #art please', 1],
-        ['bob draws #art please', 0],
-        ['nobody draws #art please', 0],
+      expect(labels('bob wrote #art')).toEqual(['bug1', 'feedback1']);
+      expect(labels('a guest wrote #art')).toEqual(['bug1', 'feedback1']);
+      expect(labels('an old page wrote #art')).toEqual(['bug1', 'feedback1']);
+      expect(kept().map((r) => [r.text, r.account, r.admin])).toEqual([
+        ['from ada', adaId, 1],
+        ['from bob', bobId, 0],
+        ['from nobody', null, 0],
+        ['ada draws #art please', adaId, 1],
+        ['bob draws #art please', bobId, 0],
+        ['nobody draws #art please', null, 0],
+        ['bob wrote #art', null, 0],
+        ['a guest wrote #art', null, 0],
+        ['an old page wrote #art', null, 0],
       ]);
 
       // Linear down: kept, an admin's, and filed as one once the server starts anew and Linear is back.
       up = false;
-      expect((await ada.ask('/feedback', { text: 'ada again' })).status).toBe(200);
-      await settled(7);
-      expect(kept()[6]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
+      expect((await ada.ask('/feedback', { text: 'ada again', as: adaId })).status).toBe(200);
+      await settled(10);
+      expect(kept()[9]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
       up = true;
       await start();
-      await settled(8);
+      await settled(11);
       expect(labels('ada again')).toEqual(['bug1', 'feedback1', 'auto1']);
-      expect(kept()[6]).toMatchObject({ status: 'passed on' });
+      expect(kept()[9]).toMatchObject({ status: 'passed on' });
     } finally {
       said.mockRestore();
     }
@@ -542,6 +555,41 @@ describe('feedback', () => {
     expect(await chunked(['{"text":', '"it broke"}'])).toBe(200);
     await settled(1);
     expect(await chunked(['{"text":"x","images":["data:image/jpeg;base64,', ...Array<string>(10).fill('A'.repeat(1 << 20)), '"]}'])).toBe(413);
+  });
+
+  it('a report is given as long to arrive as the browser waits for it: two screenshots at 100 kB a second are not cut off at 30 seconds', () => {
+    expect(readingMs(1000)).toBe(30_010);
+    // Two full-size screenshots, as base64 in JSON: about 4.2 MB, 42 seconds at the slowest the browser allows for.
+    expect(readingMs(2 * Math.ceil(FEEDBACK_MAX_IMAGE_BYTES / 3) * 4)).toBeGreaterThan(30_000 + 41_000);
+    // No longer than two minutes, however much it says it is; and with no size said, 30 seconds.
+    expect(readingMs(9 << 20)).toBe(120_000);
+    expect(readingMs(Number(undefined))).toBe(30_000);
+  });
+
+  it('one that says it is big is not cut off at 30 seconds while it is still coming', async () => {
+    server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
+    const port = server.port;
+    // 3 MB (a report, and as much again of spaces after it): a minute, at 100 kB a second.
+    const body = JSON.stringify({ text: 'it broke' }).padEnd(3_000_000, ' ');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let rest = (): void => {};
+    try {
+      const answered = new Promise<number>((resolve, reject) => {
+        const r = request({ port, path: '/feedback', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': body.length } }, (res) => (res.resume(), resolve(res.statusCode!)));
+        r.on('error', reject);
+        r.write(body.slice(0, 1000));
+        rest = () => void r.end(body.slice(1000));
+      });
+      answered.catch(() => {});
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0)); // (being read)
+      await vi.advanceTimersByTimeAsync(45_000);
+      vi.useRealTimers();
+      rest();
+      expect(await answered).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    await settled(1);
   });
 
   it('no more than three reports are read at once: the next is put off, for the browser to send again', async () => {

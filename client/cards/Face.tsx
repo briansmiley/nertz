@@ -199,11 +199,12 @@ const FILES = new Set<Deck>(['classic']);
 const CODE = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K'];
 const picture = (deck: Deck, suit: Suit, rank: number): string => `/cards/${deck}/${CODE[rank]}${suit}.svg`;
 
-// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table), and put into the
-// page: one hidden <svg> holding a <symbol> a card, which each card's face then draws (`<use>`). Drawn that way, a face
-// is painted with the rest of the page. As an <img>, it was a picture the browser painted on its own time, so Safari
-// could show a card blank for a moment whenever one was drawn anew or at a new size (into the middle from someone's
-// hand, or a whole hand when the phone is turned). Until the deck is in, its cards are drawn in its large print.
+// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table) or shown to be
+// chosen (FaceShelf), and put into the page: one hidden <svg> holding a <symbol> a card, which each card's face then
+// draws (`<use>`). Drawn that way, a face is painted with the rest of the page. As an <img>, it was a picture the
+// browser painted on its own time, so Safari could show a card blank for a moment whenever one was drawn anew or at a
+// new size (into the middle from someone's hand, or a whole hand when the phone is turned). Until the deck is in, its
+// cards are drawn in its large print.
 const sheets = new Map<Deck, boolean>(); // false while fetching
 const sheetWatchers = new Set<() => void>();
 const SVG_NS = 'http://www.w3.org/2000/svg';

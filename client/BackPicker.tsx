@@ -1,8 +1,8 @@
 // Your cards, to look at and choose: every back, lying in a loose spread as if dealt out, in the colour you choose for
 // them (yours at every table: client/colours.ts; a bot's are only looked at in another); or (for your own cards) every
 // deck of faces as a fanned hand, the other of the two named small beside the one shown. Opened over whatever is on
-// screen from a card: the one beside your name in a table's lobby, the one beside a bot's there (whoever deals: that
-// bot's), or the card that stands for your backs (`YourBacks`) in your settings at a table. Away from a table, your own
+// screen from a card: the one beside a bot's in a table's lobby (whoever deals: that bot's), or the card that stands for
+// your backs (`YourBacks`) beside your name there and in your settings at a table. Away from a table, your own
 // are a page of their own instead, the decks page (`/decks`), which that card goes to: on the first page and in your settings.
 import { useRef, useState } from 'react';
 import { motion } from 'motion/react';
@@ -135,7 +135,7 @@ export function YourBackPicker({ onClose }: { onClose?: () => void }) {
 /**
  * A dot of your colour; pressed, every colour, to choose yours without going to the page of your cards (`Prefs.colour`:
  * as on the decks page, and for every table). The one you chose is ticked, and pressed again given up for your seat's.
- * In the lobby before the first deal, beside your name; and over the card of your backs (`OwnBacks`).
+ * Over the card of your backs (`OwnBacks`).
  */
 export function YourColour() {
   const [open, setOpen] = useState(false);
@@ -157,12 +157,21 @@ export function YourColour() {
   );
 }
 
-/** Your backs as a card (`YourBacks`), and the dot of your colour pinned over its lower corner: in your settings, and on the first page. */
-export function OwnBacks(props: { compact?: boolean; table?: boolean }) {
+/**
+ * Your backs as a card (`YourBacks`), and the dot of your colour pinned over its lower corner: in your settings, on the
+ * first page, and beside your name in a table's lobby. There the colour is yours to choose only before the first deal
+ * (`colour`: `none` after it), and watching you have none (`still`: the dot in grey, not to be pressed).
+ */
+export function OwnBacks({ colour = 'choose', ...props }: { compact?: boolean; table?: boolean; colour?: 'choose' | 'still' | 'none' }) {
   return (
     <span className="ownbacks">
       <YourBacks {...props} />
-      <YourColour />
+      {colour === 'choose' && <YourColour />}
+      {colour === 'still' && (
+        <span className="colour">
+          <button type="button" className="dot" disabled aria-label="No colour while watching" />
+        </span>
+      )}
     </span>
   );
 }
