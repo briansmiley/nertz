@@ -338,6 +338,12 @@ export function layOut(count = 5, gap = 0.062, after = 0): Stop {
   return () => stops.forEach((stop) => stop());
 }
 
+/** A back chosen (the decks page): one soft thinned card pat and a fainter touch just after, quieter than a card laid out. */
+export function backChosen(): void {
+  hit(pick(TAPS), { gain: rand(0.1, 0.13), rate: rand(1.25, 1.4), thin: 900, attack: 0.006 });
+  whisper({ delay: 0.055, gain: rand(0.05, 0.07) });
+}
+
 /** The backs dealt out going back into their pile (the decks page), over `over` seconds: a quick pile of whispers, coming closer together as the cards speed up into it. */
 export function gatherIn(over = 0.26): void {
   const n = 7;
