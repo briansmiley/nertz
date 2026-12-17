@@ -1,9 +1,7 @@
 // Card backs drawn here, not fetched: each is a small SVG picture, white on nothing, that is laid over the player's
 // colour like the one-colour picture backs (`backOf` in Face.tsx). A card is 90 x 126; every back has the same white
-// edge and a thin line inside it, and its own pattern in the field within. A script of their own, sent for the first
-// time a drawn back is wanted (Face.tsx: a plain back is shown until it has come).
+// edge and a thin line inside it, and its own pattern in the field within.
 import type { Back } from '../../shared/protocol';
-import type { BACK_FILES } from './backFiles';
 
 const W = 90;
 const H = 126;
@@ -1919,16 +1917,17 @@ function sashiko(small: boolean): string {
 }
 
 /**
- * How each back drawn here is made, the one place that says so (the plain one aside, the rest are picture files:
- * `BACK_FILES`): by `draw` (`small`: the simpler drawing, for a card too small for the full one to read), and `figure`
- * for a single figure on bare ground, which is fitted whole to a card without an edge where a pattern fills it (see
- * `bare`, above).
+ * How each back but the plain one is made, the one place that says so. Drawn here: by `draw` (`small`: the simpler
+ * drawing, for a card too small for the full one to read), and `figure` for a single figure on bare ground, which is
+ * fitted whole to a card without an edge where a pattern fills it (see `bare`, above). Or a picture file of its name in
+ * public/cards/backs, shown `small` times larger on a small card (another player's pile) so that only its middle
+ * shows: a fine pattern needs more, and one that is a single figure is shown whole (1).
  */
-export type BackArt = { draw: (small: boolean) => string; figure: boolean };
-export type DrawnBack = Exclude<Back, 'plain' | keyof typeof BACK_FILES>;
-const pattern = (draw: (small: boolean) => string): BackArt => ({ draw, figure: false });
-const figure = (draw: (small: boolean) => string): BackArt => ({ draw, figure: true });
-export const BACK_ART: Record<DrawnBack, BackArt> = {
+export type BackArt = { k: 'drawn'; draw: (small: boolean) => string; figure: boolean } | { k: 'file'; small: number };
+const pattern = (draw: (small: boolean) => string): BackArt => ({ k: 'drawn', draw, figure: false });
+const figure = (draw: (small: boolean) => string): BackArt => ({ k: 'drawn', draw, figure: true });
+const file = (small: number): BackArt => ({ k: 'file', small });
+export const BACK_ART: Record<Exclude<Back, 'plain'>, BackArt> = {
   hilbert: pattern(hilbert),
   key: pattern(key),
   braid: pattern(braid),
@@ -1989,6 +1988,70 @@ export const BACK_ART: Record<DrawnBack, BackArt> = {
   'hat-lines': pattern((small) => hat(small, 1)),
   chain: pattern(chain),
   pulsar: pattern(pulsar),
+  'carpet-tint': file(1.8),
+  waterlily: file(1.2),
+  lilypads: file(1.2),
+  maple: file(1.2),
+  'dandelion-1': file(1.1),
+  daisy: file(1.2),
+  tulip: file(1.2),
+  poppies: file(1.2),
+  sequoia: file(1.25),
+  birch: file(1.2),
+  fox: file(1.2),
+  owl: file(1.2),
+  loong: file(1.2),
+  rabbit: file(1.2),
+  crane: file(1.2),
+  phoenix: file(1.2),
+  deer: file(1.2),
+  koi: file(1.2),
+  falcon: file(1.2),
+  swallowtail: file(1.2),
+  butterflies: file(1.2),
+  ants: file(1.2),
+  aster: file(1.2),
+  giraffes: file(1.2),
+  python: file(1.2),
+  sphinx: file(1.2),
+  panda: file(1.2),
+  elephant: file(1.2),
+  wolf: file(1.2),
+  whale: file(1.2),
+  seahorse: file(1.2),
+  raccoon: file(1.2),
+  otters: file(1.2),
+  fronds: file(1.15),
+  oak: file(1.3),
+  thistle: file(1.2),
+  clover: file(1.2),
+  'clover-2': file(1.2),
+  lily: file(1.2),
+  rose: file(1.25),
+  iris: file(1.15),
+  sunflower: file(1.15),
+  acanthus: file(1.7),
+  fern: file(1.5),
+  ginkgo: file(1),
+  'ginkgo-ring': file(1.4),
+  'ginkgo-scatter': file(2),
+  piatnik: file(1.5),
+  atlas: file(1.4),
+  bicycle: file(1),
+  deco: file(1),
+  lion: file(1),
+  ornate: file(1.8),
+  damask: file(1.3),
+  seraph: file(1.25),
+  ophan: file(1.25),
+  flaming: file(1.25),
+  shatter: file(1.4),
+  rosette: file(1.8),
+  check: file(2.2),
+  stars: file(2.4),
+  cobble: file(2.8),
+  'tarot-star-tint': file(2),
+  'tarot-eye-tint': file(1.9),
 };
 const made = new Map<string, string>();
 
@@ -1998,8 +2061,7 @@ const made = new Map<string, string>();
  * with heavier lines, for a card too small for the full one to read (other players' piles). `edgeless`: without the
  * white edge and the thin line, what is inside them drawn out to the edge of the card.
  */
-export function drawnBack(back: DrawnBack, small = false, edgeless = false): string {
-  const art = BACK_ART[back];
+export function drawnBack(back: Back, art: BackArt & { k: 'drawn' }, small = false, edgeless = false): string {
   const k = `${back} ${small} ${edgeless}`;
   let src = made.get(k);
   if (!src) {

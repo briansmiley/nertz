@@ -2,13 +2,13 @@ import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BACK_GROUPS, CARD_BACKS } from '../../shared/protocol';
 import { BACK_ART } from './backArt';
-import { BACK_FILES } from './backFiles';
 
-// That every back has its art at all is the types' business (`BACK_ART`, `BACK_FILES`). What no type sees is here.
+// That every back has its art at all is the type's business (`BACK_ART`). What no type sees is here.
 describe('the backs', () => {
   it('every picture back has its file, and there is no file that is nobody\'s back', () => {
     const files = readdirSync('public/cards/backs').map((f) => f.replace(/\.png$/, '')).sort();
-    expect(Object.keys(BACK_FILES).sort()).toEqual(files);
+    const pictures = Object.entries(BACK_ART).flatMap(([back, art]) => (art.k === 'file' ? [back] : [])).sort();
+    expect(pictures).toEqual(files);
   });
 
   it('every back is shown under one kind, once', () => {
@@ -17,12 +17,14 @@ describe('the backs', () => {
 
   it('no back is drawn with a mask, which Safari would draw blurred', () => {
     for (const [back, art] of Object.entries(BACK_ART)) {
-      for (const small of [false, true]) expect(art.draw(small), back).not.toContain('<mask');
+      if (art.k === 'drawn') for (const small of [false, true]) expect(art.draw(small), back).not.toContain('<mask');
     }
   });
 
   it("Paisley's rims of dots bend without corners, and come round with a whole number of dots", () => {
-    const [, d, apart] = BACK_ART.paisley.draw(false).match(/<path d="([^"]*)" stroke-width="0\.9" stroke-dasharray="0 ([\d.]+)"/)!;
+    const art = BACK_ART.paisley;
+    if (art.k !== 'drawn') throw new Error('Paisley is drawn');
+    const [, d, apart] = art.draw(false).match(/<path d="([^"]*)" stroke-width="0\.9" stroke-dasharray="0 ([\d.]+)"/)!;
     for (const rim of d!.split('M').filter(Boolean)) {
       const p = rim.replace('Z', '').split('L').map((xy) => xy.split(' ').map(Number) as [number, number]);
       let [round, sharpest] = [0, 0];

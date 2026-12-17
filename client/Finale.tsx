@@ -9,7 +9,7 @@ import { scoredMost, wentOut } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol';
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
-import { backArt, CARD_H, CARD_W, useDrawnBacks } from './cards/Face';
+import { backArt, CARD_H, CARD_W } from './cards/Face';
 import { useBackColour } from './colours';
 import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
@@ -937,8 +937,7 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
   const instant = stage === 'sheet';
   // (A back's picture that has not arrived yet: the cards are plain until it has, and then drawn again.)
   const [arrived, setArrived] = useState(0);
-  const drawn = useDrawnBacks(); // (a drawn back is plain until they have come: then drawn anew)
-  const chosen = `${game.players.map((p) => [...backFor(looks, p.seat), backColour(p.seat)].join(' ')).join()}${drawn ? '' : ' (drawn backs to come)'}`;
+  const chosen = game.players.map((p) => [...backFor(looks, p.seat), backColour(p.seat)].join(' ')).join();
   const canvas = useRef<HTMLCanvasElement>(null);
   const sorted = useRef<HTMLCanvasElement>(null);
   /**

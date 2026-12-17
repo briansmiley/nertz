@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import { backGroups, CARD_BACKS, type Back } from '../shared/protocol';
-import { backArt, backOf, drawnBacks, useDrawnBacks } from './cards/Face';
+import { backArt, backOf } from './cards/Face';
 import { calm } from './prefs';
 import { gatherIn, layOut } from './sound';
 
@@ -154,8 +154,7 @@ function left(run: Animation): number {
 /** Every back's pictures, decoded ahead and kept (so they stay decoded): a kind dealt out has them ready, rather than two dozen being decoded in the frames its cards fly in. */
 const decoded = new Map<string, HTMLImageElement>();
 /** Backs' pictures (each as it is dealt out, and its small rendition), decoded ahead: done when they are. */
-async function decodeAhead(backs: readonly Back[], bare: boolean): Promise<unknown> {
-  await drawnBacks();
+function decodeAhead(backs: readonly Back[], bare: boolean): Promise<unknown> {
   const decoding: Promise<void>[] = [];
   for (const src of backs.flatMap((b) => [backArt(b, bare)?.src, backArt(b, bare, true)?.src])) {
     if (!src || decoded.has(src)) continue;
@@ -178,7 +177,6 @@ type Fanned = { back: Back; x: number; y: number; width: number; turn: number; o
  */
 export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { colour: string; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void }) {
   const groups = backGroups();
-  useDrawnBacks();
   /** The kind of back that is dealt out (one at a time; none, if its pile was put back): to begin with, the one the choice is in. */
   const [open, setOpen] = useState<string | null>(() => (groups.find((g) => (random && random !== 'all' ? g.name === random : g.backs.includes(back))) ?? groups[0]!).name);
   const shown = groups.find((g) => g.name === open);
