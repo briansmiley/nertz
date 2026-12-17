@@ -67,9 +67,9 @@ function Tables({ onPick }: { onPick: (code: string) => void }) {
 }
 
 /** Your picture, or where there is none (or it will not load) the first letter of your name; for no name yet (a guest's, or an account's), the figure of nobody in particular. */
-function Avatar({ image, name }: { image: string | null; name: string | null }) {
-  const picture = usePicture(image);
-  if (picture.src) return <img src={picture.src} alt="" referrerPolicy="no-referrer" onError={picture.onError} />;
+function Avatar({ picture: src, name }: { picture: string | null; name: string | null }) {
+  const picture = usePicture(src);
+  if (picture.src) return <img src={picture.src} alt="" onError={picture.onError} />;
   if (!name)
     return (
       <i className="nobody" aria-hidden="true">
@@ -170,7 +170,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
             {sits === 'you' && signedIn ? (
               <div className="named">
                 <button type="button" className="you" onClick={() => showPage(signedIn.handle)}>
-                  <Avatar image={signedIn.picture ?? signedIn.image} name={signedIn.name} />
+                  <Avatar picture={signedIn.picture} name={signedIn.name} />
                   <span>{signedIn.name}</span>
                 </button>
                 <OwnBacks compact />
@@ -179,7 +179,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
               <div className="named">
                 <span className="guest">
                   <span className="you">
-                    <Avatar image={offlineYou.picture ?? offlineYou.image} name={offlineYou.name} />
+                    <Avatar picture={offlineYou.picture} name={offlineYou.name} />
                     <span>{offlineYou.name}</span>
                   </span>
                   <button type="button" className="out" onClick={forget}>
@@ -193,7 +193,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                 <div className="named">
                   <span className="guest">
                     <span className="you">
-                      <Avatar image={null} name={null} />
+                      <Avatar picture={null} name={null} />
                       <span>Guest</span>
                     </span>
                     {ways && (
@@ -212,7 +212,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                 <span className="own">
                   {signedIn && (
                     <button type="button" className="you" aria-label="Your page" data-tip="Your page" onClick={() => showPage(signedIn.handle)}>
-                      <Avatar image={signedIn.picture ?? signedIn.image} name={null} />
+                      <Avatar picture={signedIn.picture} name={null} />
                     </button>
                   )}
                   {field}

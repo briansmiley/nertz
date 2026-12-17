@@ -170,7 +170,6 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   // The game needs none of what is kept: whatever goes wrong opening it (a volume that cannot be written, a file that
   // is no database) is said in the log, and the game runs without.
   const db = await attempt('nothing is kept: the database could not be opened', () => (options.data ? openDb(options.data) : null));
-  const accounts = await attempt('accounts are off: they could not be opened', () => (db && options.accounts ? openAccounts(db, options.accounts) : null));
   const rounds = db && openRounds(db);
   /** Where a page of ours is served from: only a socket opened from there is signed in as anyone (a page of some other site's, in a browser of someone signed in here, opens one as a guest). */
   const home = options.accounts?.url;
@@ -181,6 +180,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   void reports?.tidy();
   /** Pictures people put up of themselves, likewise (server/pictures.ts). */
   const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
+  const accounts = await attempt('accounts are off: they could not be opened', () => (db && options.accounts ? openAccounts(db, options.accounts, pictures) : null));
   // Staging's made-up accounts (server/seed.ts), beside everyone real: made afresh at each boot (`SEED=1`, which only
   // staging is deployed with: .github/workflows/deploy.yml). Every preview starts from a copy of them. The game runs without them.
   if (process.env.SEED === '1' && db && accounts && pictures) {
