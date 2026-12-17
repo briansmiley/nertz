@@ -241,8 +241,10 @@
   opacity: 0.5;
 }
 
-/* Three columns, on a phone too. A row is the card, the name beside it and a small line under the name: the note, and
-   what you may do to them. A name too long for its column ends in an ellipsis (the whole of it is its tooltip). */
+/* Three columns; on a phone held upright two, so a name can be read. (Not one, even at 320px: the sheet over the felt
+   would then be taller than the screen.) A row is the card, the name beside it and a small line under the name: the
+   note, and what you may do to them. A name too long for its column ends in an ellipsis (the whole of it is its
+   tooltip). */
 .seats {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 1.1rem;
@@ -252,6 +254,12 @@
 @media (max-width: 639px) {
   .seats {
     column-gap: 0.6rem;
+  }
+}
+
+@media (max-width: 429px) {
+  .seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -316,6 +324,7 @@
 
 .pad .seats input.botname {
   max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .seats .standup,
@@ -612,6 +621,30 @@ button.code.copy small {
   margin-left: 0.3em;
 }
 
+/* The table's rules at the far side of your row: the seats and Private table on one line, or one over the other where
+   the row is short of room; where even that is too wide beside your name, on a line of their own under it. */
+.top {
+  flex-wrap: wrap;
+}
+
+.top .table-rules {
+  display: flex;
+  flex: 1 0 min-content;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.35rem 1.4rem;
+}
+
+/* (Its (i) stays beside the words.) */
+.top .table-rules .check > span {
+  white-space: nowrap;
+}
+
+.top fieldset.rules {
+  position: static;
+}
+
 .top .note {
   display: flex;
   align-items: center;
@@ -671,6 +704,15 @@ button.code.copy small {
   color: var(--ink-soft);
 }
 
+/* A phone held upright: the heading keeps clear of the tools in the corner; a code too wide for the room beside them
+   goes under "Table". */
+@media (max-width: 429px) {
+  .pad.lobby > h2 {
+    padding-right: 6rem;
+    font-size: 1.3rem;
+  }
+}
+
 /* A phone on its side: the head in one band, so the seats have the height. The table's code, you beside it, then the
    tools; on the sheet over the felt, Done after them (it would be under the fold at the foot). */
 @media (orientation: landscape) and (max-height: 499px) {
@@ -692,8 +734,10 @@ button.code.copy small {
     font-size: 1.4rem;
   }
 
+  /* (The rules stay beside you here, a long name giving way: the band has no height to spare for a line.) */
   .pad.lobby > .top:not(.tools) {
     grid-area: 1 / 2;
+    flex-wrap: nowrap;
     margin: 0;
   }
 
@@ -706,17 +750,6 @@ button.code.copy small {
   .pad.lobby > .top .pop {
     top: calc(100% + 8px);
     bottom: auto;
-  }
-
-  /* Seats, then the rules on the same line, so the deal button stays above the fold. */
-  .pad.lobby > .stepper {
-    grid-column: 1;
-    align-self: end;
-  }
-
-  .pad.lobby > fieldset.rules {
-    grid-column: 2 / -1;
-    align-self: end;
   }
 
   .over > .pad.lobby {

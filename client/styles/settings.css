@@ -530,10 +530,6 @@ fieldset.rules {
   row-gap: 0.5rem;
 }
 
-fieldset.rules legend {
-  width: 100%;
-}
-
 /* On a narrow sheet each (i) opens under the whole line, as wide as the sheet; once the sheet is wide, under its own rule. */
 fieldset.rules .check {
   position: static;
