@@ -75,56 +75,56 @@ describe('width', () => {
 });
 
 /** An iPhone's insets with the notch on the left, on its side. */
-const NOTCH_LEFT = { l: 59, r: 0, b: 21 };
+const NOTCH_LEFT = { t: 0, l: 59, r: 0, b: 21 };
 
 describe('keptInsets', () => {
   it('on its side, in Chrome on an iPhone (the window narrower than the screen): no sides, since the browser is beside the page', () => {
-    expect(keptInsets(NOTCH_LEFT, 725, 331, 852)).toEqual({ l: 0, r: 0, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 725, 331, 852)).toEqual({ t: 0, l: 0, r: 0, b: 0 });
   });
 
   it('on its side, in Safari or an installed app (the window the width of the screen): the sides, under the notch', () => {
-    expect(keptInsets(NOTCH_LEFT, 852, 393, 852)).toEqual({ l: 59, r: 0, b: 0 });
-    expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 361, 852)).toEqual({ l: 59, r: 59, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 852, 393, 852)).toEqual({ t: 0, l: 59, r: 0, b: 0 });
+    expect(keptInsets({ t: 0, l: 59, r: 59, b: 21 }, 852, 361, 852)).toEqual({ t: 0, l: 59, r: 59, b: 0 });
   });
 
   it('as an app on the home screen, puts a notch on one side where the turn says, not where the phone said at load', () => {
-    expect(keptInsets(NOTCH_LEFT, 852, 393, 852, 270)).toEqual({ l: 0, r: 59, b: 0 });
-    expect(keptInsets({ l: 0, r: 59, b: 21 }, 852, 393, 852, 90)).toEqual({ l: 59, r: 0, b: 0 });
-    expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 361, 852, 270)).toEqual({ l: 59, r: 59, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 852, 393, 852, 270)).toEqual({ t: 0, l: 0, r: 59, b: 0 });
+    expect(keptInsets({ t: 0, l: 0, r: 59, b: 21 }, 852, 393, 852, 90)).toEqual({ t: 0, l: 59, r: 0, b: 0 });
+    expect(keptInsets({ t: 0, l: 59, r: 59, b: 21 }, 852, 361, 852, 270)).toEqual({ t: 0, l: 59, r: 59, b: 0 });
   });
 
   it('keeps the sides in a window a rounding short of the screen', () => {
-    expect(keptInsets(NOTCH_LEFT, 851, 393, 852)).toEqual({ l: 59, r: 0, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 851, 393, 852)).toEqual({ t: 0, l: 59, r: 0, b: 0 });
   });
 
   it('keeps the sides in Safari saying the screen is larger than it is (a private window: 896 for an 852 or an 874 one)', () => {
-    expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 393, 896)).toEqual({ l: 59, r: 59, b: 0 });
-    expect(keptInsets({ l: 62, r: 62, b: 21 }, 874, 402, 896)).toEqual({ l: 62, r: 62, b: 0 });
+    expect(keptInsets({ t: 0, l: 59, r: 59, b: 21 }, 852, 393, 896)).toEqual({ t: 0, l: 59, r: 59, b: 0 });
+    expect(keptInsets({ t: 0, l: 62, r: 62, b: 21 }, 874, 402, 896)).toEqual({ t: 0, l: 62, r: 62, b: 0 });
   });
 
   it('keeps no sides in Chrome however large the screen is said to be', () => {
-    expect(keptInsets(NOTCH_LEFT, 725, 331, 896)).toEqual({ l: 0, r: 0, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 725, 331, 896)).toEqual({ t: 0, l: 0, r: 0, b: 0 });
   });
 
   it('in Chrome with the page under the notch (short of the screen by its bar alone), keeps the notch where the turn puts it', () => {
-    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, 90)).toEqual({ l: 59, r: 0, b: 0 });
-    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, 270)).toEqual({ l: 0, r: 59, b: 0 }); // Chrome still says left, from load
-    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, -90)).toEqual({ l: 0, r: 59, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, 90)).toEqual({ t: 0, l: 59, r: 0, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, 270)).toEqual({ t: 0, l: 0, r: 59, b: 0 }); // Chrome still says left, from load
+    expect(keptInsets(NOTCH_LEFT, 783, 331, 852, -90)).toEqual({ t: 0, l: 0, r: 59, b: 0 });
   });
 
   it('in Chrome with its band over the notch, keeps no sides whichever way it is turned', () => {
-    expect(keptInsets(NOTCH_LEFT, 725, 331, 852, 90)).toEqual({ l: 0, r: 0, b: 0 });
-    expect(keptInsets({ l: 0, r: 59, b: 20 }, 725, 331, 852, 270)).toEqual({ l: 0, r: 0, b: 0 });
+    expect(keptInsets(NOTCH_LEFT, 725, 331, 852, 90)).toEqual({ t: 0, l: 0, r: 0, b: 0 });
+    expect(keptInsets({ t: 0, l: 0, r: 59, b: 20 }, 725, 331, 852, 270)).toEqual({ t: 0, l: 0, r: 0, b: 0 });
   });
 
   it('upright, keeps all it is given, the bottom bar too', () => {
-    const upright = { l: 0, r: 0, b: 34 };
+    const upright = { t: 0, l: 0, r: 0, b: 34 };
     expect(keptInsets(upright, 393, 852, 852)).toEqual(upright);
     expect(keptInsets(upright, 393, 700, 852)).toEqual(upright);
   });
 
   it('with no insets (a desktop, an iPad), keeps none, however wide the window', () => {
-    const none = { l: 0, r: 0, b: 0 };
+    const none = { t: 0, l: 0, r: 0, b: 0 };
     expect(keptInsets(none, 1280, 800, 1920)).toEqual(none);
     expect(keptInsets(none, 1920, 1080, 1920)).toEqual(none);
   });

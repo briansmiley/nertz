@@ -364,7 +364,7 @@ describe('rounds kept', () => {
   it('keeps a sitting played offline under an id drawn for it, the same for each of its rounds and nobody else\'s; with the account, which sitting was whose is forgotten (SMI-630)', async () => {
     const rounds = openRounds(db);
     const sent = { game: 'abc', code: 'TEST', number: 1, ms: 1000, end: { by: 'jam' }, snipes: [], hands: [{ seat: 0, player: 0, name: 'Ada', bot: null, out: null, played: 3, nertzLeft: 1, delta: 1 }, { seat: 1, player: 1, name: 'Bot', bot: 'slow', out: null, played: 2, nertzLeft: 0, delta: 2 }] };
-    const played = async (account: string, number: number) => (await offlineRound({ ...sent, number }, account, () => false, (game) => rounds.offline(account, game)))!;
+    const played = async (account: string, number: number) => (await offlineRound({ ...sent, number }, account, (game) => rounds.offline(account, game)))!;
     for (const [n, [account, number]] of ([['ada', 1], ['ada', 2], ['bob', 1]] as const).entries()) rounds.keep(await played(account, number), 1, n.toString(16).padStart(24, '0'));
     const games = () => (db.prepare('select game from round order by id').all() as { game: string }[]).map((r) => r.game);
     const [adas, again, bobs] = games();
@@ -775,7 +775,7 @@ describe('over the wire', () => {
     expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.reshuffles)).toEqual([2, null]);
   });
 
-  it('a round played offline at a sitting you sat at online is of that sitting; at anyone else\'s, it is a sitting of its own', async () => {
+  it('a round played offline is of a sitting of its account\'s own, whatever sitting it names: one of the server\'s, sat at or not, gets none of it', async () => {
     const [ada, bob] = [new Browser(server.port), new Browser(server.port)];
     await ada.signIn(ADA);
     await bob.signIn(BOB);
@@ -796,8 +796,10 @@ describe('over the wire', () => {
     expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: adas, at: Date.now(), round: played })).status).toBe(200);
     expect((await bob.ask('/stats', { id: 'cd'.repeat(12), account: bobs, at: Date.now(), round: played })).status).toBe(200);
     const games = rows(join(dir, 'nertz.db'), 'round').map((r) => r.game);
-    expect(games.slice(0, 2)).toEqual([sitting, sitting]);
-    expect(games[2]).toMatch(/^[0-9a-f]{32}$/); // (drawn for it: it says nothing of whose it is)
+    expect(games[0]).toBe(sitting);
+    // (Each kept apart, under an id drawn for it: it says nothing of whose it is.)
+    for (const game of games.slice(1)) expect(game).toMatch(/^[0-9a-f]{32}$/);
+    expect(games[1]).not.toBe(games[2]);
     a.ws.terminate();
     g.ws.terminate();
   });

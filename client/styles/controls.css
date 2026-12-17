@@ -322,6 +322,7 @@ img.art {
   animation-delay: -1.8s;
 }
 
+/* (Its z-index, here and held still below, stacks the riffle's four cards among themselves.) */
 @keyframes riffle {
   0%,
   15% {
@@ -383,7 +384,7 @@ img.art {
 
 .pop {
   position: absolute;
-  z-index: 60;
+  z-index: 60; /* (over what is beside it) */
   right: 0;
   bottom: calc(100% + 8px);
   display: grid;
@@ -406,11 +407,18 @@ img.art {
   color: var(--ink-soft);
 }
 
-/* Handing the table on: the answers side by side, the names likewise. */
+/* Handing the table on: the answers side by side; the names one under another. */
 .pop.handon > div {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.pop.handon > .heirs {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0.15rem;
 }
 
 /* A name to hand it to: a word to press, underlined, not a button with a border; their picture before it, if they
@@ -547,7 +555,7 @@ img.art {
 
 .dropdown [role='listbox'] {
   position: absolute;
-  z-index: 60;
+  z-index: 60; /* (over what is beside it) */
   top: calc(100% + 4px);
   left: 50%;
   translate: -50% 0;

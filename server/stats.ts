@@ -75,10 +75,9 @@ const text = (v: unknown, most: number): v is string => typeof v === 'string' &&
 /**
  * What a browser sent as a round played offline by `account`, as a round to keep: null for anything that is not one.
  * One hand is a person's, `account`'s whatever the browser says, and every other hand (one at least) a bot's; seats,
- * players and scores hold together; the sitting it was played in is kept apart from everyone else's, unless it is one
- * `account` sat at already (`sat`: a table carried offline mid-sitting is one sitting still).
+ * players and scores hold together; the sitting it was played in is kept apart from everyone else's.
  */
-export async function offlineRound(v: unknown, account: string, sat: (game: string) => boolean, sitting: (game: string) => string): Promise<RoundRecord | null> {
+export async function offlineRound(v: unknown, account: string, sitting: (game: string) => string): Promise<RoundRecord | null> {
   const r = v as Partial<Record<keyof RoundRecord, unknown>> | null;
   if (!r || typeof r !== 'object' || !text(r.game, 64) || typeof r.code !== 'string' || !isRoomCode(r.code) || !whole(r.number, 1, MOST_ROUNDS)) return null;
   if (typeof r.ms !== 'number' || !(r.ms >= 0 && r.ms <= MOST_MS)) return null;
@@ -108,11 +107,11 @@ export async function offlineRound(v: unknown, account: string, sat: (game: stri
     if (snipes.some((o) => o.of === s.of && o.card === s.card)) return null;
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
-  // (A sitting's id is the browser's to make: one not the account's own already is kept under an id drawn for it
-  // (`sitting`, `Rounds.offline`), so it can be no sitting of anyone else's, and says nothing of whose it was.)
+  // (A sitting's id is the browser's to make: it is kept under an id drawn for it (`sitting`, `Rounds.offline`), so it
+  // can be no sitting of anyone else's, and says nothing of whose it was.)
   // (How many reshuffles it had is not known from a browser from before it said: nor kept, for anything that is not a count.)
   const reshuffles = whole(r.reshuffles, 0, MOST_RESHUFFLES) ? r.reshuffles : null;
-  const round: RoundRecord = { game: sat(r.game) ? r.game : sitting(r.game), code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
+  const round: RoundRecord = { game: sitting(r.game), code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
   const kept = await playedBack(r.log, round);
   // (Its snipes named as its log names its cards: a browser from before cards were named sends the round's random ids.)
   return kept ? { ...round, snipes: snipes.map((s) => ({ ...s, card: kept.names.get(s.card) ?? s.card })), reshuffles: kept.reshuffles, log: kept.log } : round;
@@ -195,7 +194,7 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
       if (said.account !== me.id) return json(res, 409, null);
       const { id, at } = said;
       if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
-      const round = await offlineRound(said.round, me.id, (game) => rounds.sat(me.id, game), (game) => rounds.offline(me.id, game));
+      const round = await offlineRound(said.round, me.id, (game) => rounds.offline(me.id, game));
       if (!round) return json(res, 400, null);
       rounds.keep(round, Math.min(at, now), id);
       json(res, 200, { ok: true });

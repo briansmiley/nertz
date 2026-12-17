@@ -166,7 +166,7 @@ const MIGRATIONS: string[] = [
   `alter table report add column setup text;`,
   // A round as it was played, to play back (server/roundlog.ts `RoundLog`, as JSON): `header`, who played it and every
   // card as play opened; `events`, everything done since, in order. Every measure of how anyone plays is taken from
-  // these afterwards (scripts/notice.ts), so none is kept (`notice`, which kept one, was only ever in
+  // these afterwards (lab/noticesim.ts), so none is kept (`notice`, which kept one, was only ever in
   // a preview of this, and goes where it is). A round played offline has one only if it plays back here
   // (server/stats.ts); none has one the server was started anew in the middle of. An account deleted is taken out of
   // its headers (server/rounds.ts `forget`).
