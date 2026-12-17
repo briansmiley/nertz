@@ -1892,6 +1892,7 @@ export class Room {
       free: () => this.seatFor() !== null,
       seat: () => at(by),
       bots: () => this.players.filter((p) => p.bot && this.state?.players.some((g) => g.seat === p.seat)).map((p) => p.seat!),
+      watch: () => this.up(by, 'stood'),
       addBot: (level = 'slow') => this.addBot(by, level),
       start: (rng, rig) => this.start(by, rng, rig),
       go: () => this.go(by),

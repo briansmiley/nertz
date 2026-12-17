@@ -711,7 +711,7 @@ export function seating(others: number, W: number, H: number): { left: number; t
 const U = { top: 12 + COUNTDOWN.h + 4, share: 0.17 } as const;
 /**
  * Whoever watches without a seat has no hand of their own along the bottom edge: the line that says they are watching
- * stands there instead (App.tsx, `.banner.low` in base.css: one line 40 high, in the middle, 12 above the bottom). `h` is
+ * stands there instead (App.tsx, `.spectating` in base.css: one line 40 high, in the middle, 12 above the bottom). `h` is
  * kept for it over those 12 (the line, and 10 clear above it), and the table is laid out over that: the hand they watch
  * from behind, the felt, the right-hand column of a crowded table. (The left-hand column comes down beside the line as
  * it does beside a hand, as far as the menu's button: LOW.)
