@@ -64,6 +64,13 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).
+- `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
+  `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main. Main follows 21 of the others and 16
+  follow Main; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
+  a name can be (`bartholomew`, `maximiliano`), and one none. To look at anything of accounts (pages, following,
+  pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
+  each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in
+  `data/` (again, afresh, any time), and anyone there can be. Never on production.
 - `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
   at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
   nertz pile topped by its four Aces (40 Aces to go down). The code:
@@ -971,14 +978,18 @@ is a few kilobytes and a busy table is a few messages a second.
   for a new preview, deploys once more, and says so on the PR comment. Anything made on the preview before is gone.
 - A new preview starts from a copy of **staging's database**, taken once, after its volume is made: read-only
   from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
-  put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over; the files beside the
-  database (report screenshots, `pictures/`) do not, so those are missing there. Until the copy is in place the app has
+  put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
+  pictures (`pictures/`) with them; report screenshots do not, so those are missing there. Until the copy is in place the app has
   an `UNSEEDED` secret, so a run cancelled by the next push leaves the copy to that run. If staging cannot be reached,
   the preview starts empty, with a warning on the run, and the next push tries again (over anything made on it since).
 - Closing the PR destroys the app, and with it its volume ("When you destroy an app, you delete its volumes and volume
   snapshots": [Fly, Delete an app](https://fly.io/docs/apps/delete/)). `.github/workflows/preview-sweep.yml` destroys,
   daily, any `nertz-pr-<number>` whose PR is closed, in case a teardown failed. (Scheduled runs start once it is on
   `main`; before then, run it by hand from the Actions tab.)
+- Staging has made-up accounts to try things out with (server/seed.ts), made afresh at each of its boots (`SEED=1`,
+  `deploy.yml`), so every preview has them too: **https://nertz-pr-&lt;number&gt;.fly.dev/dev/as/main** (or staging's)
+  signs you in as Main, with a picture and people followed and following. There, `/dev/as/` signs in only as one of
+  these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`), and
   **feedback**, which is sent nowhere: a preview has no `FEEDBACK_WEBHOOK`, `LINEAR_*` or `ANTHROPIC_API_KEY`.

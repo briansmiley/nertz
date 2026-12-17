@@ -332,7 +332,7 @@ export function FollowingList({ head }: { head?: React.ReactNode }) {
   );
 }
 
-/** Their picture: the one they put up, else their initial (never Google's: only they see that one). */
+/** Their picture, else their initial. */
 function TheirPicture({ picture, name }: { picture: string | null; name: string | null }) {
   const shown = usePicture(picture);
   return (
@@ -451,7 +451,7 @@ function YourHandle({ account }: { account: Account }) {
 }
 
 /**
- * Your picture: the one you put up, else Google's, else your initial. Under the pointer, a pencil over it. Pressed, a
+ * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. Under the pointer, a pencil over it. Pressed, a
  * picture of your own to put up in its place: first moved and zoomed to fit the circle (PictureCrop). Yours, a cross
  * by it takes it down.
  */
@@ -459,7 +459,7 @@ function YourPicture({ account }: { account: Account }) {
   const [busy, setBusy] = useState(false);
   /** A picture chosen, being fitted to the circle before it is put up. */
   const [fitting, setFitting] = useState<File | null>(null);
-  const shown = usePicture(account.picture ?? account.image);
+  const shown = usePicture(account.picture);
   const put = async (file: Blob | null, crop?: Crop): Promise<void> => {
     setBusy(true);
     await repicture(file, crop);
@@ -469,7 +469,7 @@ function YourPicture({ account }: { account: Account }) {
     <span className={`yourpicture${busy ? ' busy' : ''}`}>
       <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'}>
         <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} aria-label="Your picture" onChange={(e) => (setFitting(e.target.files?.[0] ?? null), (e.target.value = ''))} />
-        {shown.src ? <img src={shown.src} alt="" referrerPolicy="no-referrer" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
+        {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
         <span className="edit" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M4 20h4L19 9l-4-4L4 16z" />

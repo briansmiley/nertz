@@ -22,7 +22,7 @@ const keptNow = (): Waiting[] => JSON.parse(storage.get('nertz.rounds') ?? '[]')
 /** The rounds kept, as whose and which. */
 const kept = (): [string, number][] => keptNow().map((r) => [r.account, r.round.number]);
 /** Someone signed in, as the server says. */
-const who = (id: string) => ({ id, name: id, image: null, picture: null });
+const who = (id: string) => ({ id, name: id, picture: null });
 const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 60));
 
 beforeEach(() => {
@@ -69,10 +69,10 @@ describe('rounds played offline', () => {
   it('remember who was signed in, name and picture, across a reload: who you are offline', async () => {
     let record = await load();
     answers = ['down'];
-    record.heard({ id: 'ada', name: 'Ada', image: null, picture: '/pictures/0123456789abcdef.webp' });
+    record.heard({ id: 'ada', name: 'Ada', picture: '/pictures/0123456789abcdef.webp' });
     record = await load();
     record.heard(undefined);
-    expect(record.remembered()).toEqual({ id: 'ada', name: 'Ada', image: null, picture: '/pictures/0123456789abcdef.webp' });
+    expect(record.remembered()).toEqual({ id: 'ada', name: 'Ada', picture: '/pictures/0123456789abcdef.webp' });
     expect(record.remembered()).toBe(record.remembered()); // (the same, read twice: React's to compare)
   });
 

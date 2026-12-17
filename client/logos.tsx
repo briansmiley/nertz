@@ -94,8 +94,5 @@ export const PROVIDER_NAMES: Record<string, string> = { openai: 'OpenAI', anthro
 export const providerOf = (code: string): string => code.slice(0, code.indexOf(':'));
 export const nameOf = (code: string): string => code.slice(code.indexOf(':') + 1);
 
-/** What a bot's badge says of it, on a hover or a tap: its model and whose it is, or its speed. */
-export function botTip(level: string, model?: string): string {
-  if (!model) return `Built-in bot, ${level} speed`;
-  return `Played by ${nameOf(model)} (${PROVIDER_NAMES[providerOf(model)] ?? providerOf(model)})`;
-}
+/** What a bot's badge says of it, on a hover or a tap, in a word: its model, or its speed. */
+export const botTip = (level: string, model?: string): string => (model ? nameOf(model) : level);
