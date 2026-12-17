@@ -4,7 +4,7 @@
 // back of the kind with its small rendition tucked against it.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
-import { backGroups, CARD_BACKS, type Back } from '../shared/protocol';
+import { BACK_GROUPS, CARD_BACKS, type Back } from '../shared/protocol';
 import { backArt, backOf } from './cards/Face';
 import { calm } from './prefs';
 import { gatherIn, layOut } from './sound';
@@ -176,7 +176,7 @@ type Fanned = { back: Back; x: number; y: number; width: number; turn: number; o
  * the name of a kind. `colour` and `bare` are how the backs are drawn here.
  */
 export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { colour: string; bare: boolean; back: Back; random: string | null; onPick: (back: Back) => void; onRandom: (scope: string | null) => void }) {
-  const groups = backGroups();
+  const groups = BACK_GROUPS;
   /** The kind of back that is dealt out (one at a time; none, if its pile was put back): to begin with, the one the choice is in. */
   const [open, setOpen] = useState<string | null>(() => (groups.find((g) => (random && random !== 'all' ? g.name === random : g.backs.includes(back))) ?? groups[0]!).name);
   const shown = groups.find((g) => g.name === open);

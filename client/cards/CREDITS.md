@@ -15,9 +15,10 @@ and a quarter larger (and the small suit mark under it moved down to make room),
 
 ## Card backs (`public/cards/backs/`)
 
-Candidates the owner is choosing among (13 Nov 2026): not all will stay. All but `ornate` are from Wikimedia Commons
-(file page: `https://commons.wikimedia.org/wiki/File:<file>`), scaled down, and the one-colour ones turned into a
-white-on-nothing pattern that is printed in each player's colour.
+Every back, and where each picture back is from (its `credit`), is in `shared/backs.ts`; `backArt.test.ts` checks
+that this page agrees with it: each Commons file there is a row of the table, and every other picture back is named
+below. The table's are from Wikimedia Commons (file page: `https://commons.wikimedia.org/wiki/File:<file>`), scaled
+down, and the one-colour ones turned into a white-on-nothing pattern that is printed in each player's colour.
 
 | back | Commons file | by | licence |
 | --- | --- | --- | --- |
@@ -29,12 +30,13 @@ white-on-nothing pattern that is printed in each player's colour.
 | `piatnik` | Kártya - Piatnik Nándor és fiai R.T. Budapest (14).jpg (its middle) | Derzsi Elekes Andor | CC BY-SA 3.0 (attribution and share-alike: say so before deploying) |
 | `atlas` | Атласная колода экстра рубашка.jpg | Adolf Charlemagne, 1850 | Public domain |
 | `check` | Back03.svg | Nicu Buculei | CC0 |
-| `carpet-tint` (its coloured original is kept, unused, in `art/colour-backs`) | Russian style card back.jpg | Dondorf GmbH (Germany) | Public domain |
+| `carpet-tint` | Russian style card back.jpg | Dondorf GmbH (Germany) | Public domain |
 
+- `carpet-tint`'s coloured original is kept, unused, in `art/colour-backs`.
 - `fleur` (drawn in `backArt.ts`) uses the outline of "Fleur de lis flat.svg" (Wikimedia Commons, BrazilianInBattleofVerdun, CC0), and
   `giglio` that of "Fleur de lis of Florence.svg" (Wikimedia Commons, F l a n k e r, public domain).
 - `arbor` (drawn in `backArt.ts`) is the logo of Arbor, the owner's own organisation, redrawn from its file.
-- `acanthus`, `daisy`, `tulip`, `fronds`, `oak`, `waterlily`, `lilypads`, `maple`, the `dandelion-` backs, `thistle`, `clover`, `clover-2`, `lily`, `rose`, `iris`, `sunflower`, `poppies`, `sequoia`, `birch`, `fern`, `ginkgo`, `ginkgo-ring`, `ginkgo-scatter`, `tarot-star` and `tarot-eye` (and the tarot pair's one-colour `-tint` prints) are pictures the owner made in Midjourney.
+- `acanthus`, `daisy`, `tulip`, `fronds`, `oak`, `waterlily`, `lilypads`, `maple`, `dandelion-1`, `thistle`, `clover`, `clover-2`, `lily`, `rose`, `iris`, `sunflower`, `poppies`, `sequoia`, `birch`, `fern`, `ginkgo`, `ginkgo-ring`, `ginkgo-scatter`, and `tarot-star-tint` and `tarot-eye-tint` (one-colour prints of two more) are pictures the owner made in Midjourney.
 - The Animals backs (`fox`, `owl`, `loong`, `rabbit`, `crane`, `phoenix`, `deer`, `koi`, `falcon`, `swallowtail`,
   `butterflies`, `ants`, `aster`) were generated for the owner with OpenAI's image API (24 Nov 2026), whose terms
   give the output to the one who made it. `aster` is the owner's cat, from the owner's own photo. How they were made

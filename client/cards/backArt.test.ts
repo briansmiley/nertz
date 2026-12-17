@@ -1,18 +1,34 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BACK_GROUPS, CARD_BACKS } from '../../shared/protocol';
-import { BACK_ART } from './backArt';
+import { BACKS } from '../../shared/backs';
+import { BACK_ART, DRAW } from './backArt';
 
-// That every back has its art at all is the type's business (`BACK_ART`). What no type sees is here.
+// That every drawn back has its drawing, and no drawing is nobody's, is first the type's business (`DRAW`). What no
+// type sees is here: that shared/backs.ts, the picture files, the drawings and CREDITS.md agree.
 describe('the backs', () => {
+  it('no two backs have the same key', () => {
+    expect(new Set(BACKS.map((b) => b.key)).size).toBe(BACKS.length);
+  });
+
   it('every picture back has its file, and there is no file that is nobody\'s back', () => {
     const files = readdirSync('public/cards/backs').map((f) => f.replace(/\.png$/, '')).sort();
-    const pictures = Object.entries(BACK_ART).flatMap(([back, art]) => (art.k === 'file' ? [back] : [])).sort();
+    const pictures = BACKS.flatMap((b) => (b.made === 'picture' ? [b.key] : [])).sort();
     expect(pictures).toEqual(files);
   });
 
-  it('every back is shown under one kind, once', () => {
-    expect(BACK_GROUPS.flatMap((g) => g.backs).sort()).toEqual(Object.keys(CARD_BACKS).sort());
+  it('every drawn back has its drawing, and there is no drawing that is nobody\'s back', () => {
+    const drawn = BACKS.flatMap((b) => (b.made === 'drawn' ? [b.key] : [])).sort();
+    expect(Object.keys(DRAW).sort()).toEqual(drawn);
+  });
+
+  it("CREDITS.md credits every picture back: each from Commons as a row of its table, each other by name", () => {
+    const md = readFileSync('client/cards/CREDITS.md', 'utf8');
+    const section = md.slice(md.indexOf('## Card backs'));
+    const rows = section.split('\n').filter((l) => l.startsWith('| `'));
+    const commons = BACKS.flatMap((b) => (b.made === 'picture' && typeof b.credit !== 'string' ? [`| \`${b.key}\` | ${b.credit.file} | ${b.credit.by} | ${b.credit.licence} |`] : []));
+    expect(rows.sort()).toEqual(commons.sort());
+    const others = BACKS.flatMap((b) => (b.made === 'picture' && typeof b.credit === 'string' ? [b.key] : []));
+    expect(others.filter((key) => !section.includes(`\`${key}\``))).toEqual([]);
   });
 
   it('no back is drawn with a mask, which Safari would draw blurred', () => {
