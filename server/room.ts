@@ -738,14 +738,22 @@ export class Room {
   }
 
   /**
+   * Whether whoever `conn` is is the one person in the room, with bots: nobody else at the table or watching, here or
+   * away, or gone with cards of theirs still lying. The table is then nobody else's to come back to.
+   */
+  alone(conn: Conn): boolean {
+    const player = this.conns.get(conn);
+    return !!player && !this.players.some((p) => !p.bot && p !== player);
+  }
+
+  /**
    * Whoever `conn` is takes the table away, to play it on in a window of their own (client/local.ts): only the one
-   * person in the room, with bots. With anyone else there (at the table or watching, here or away, or gone with cards
-   * of theirs still lying) it stays, and this is null. Taken, it is as it is kept, and over here: nobody is at it
-   * (`empty`), nothing of it runs, and its round is told to nobody.
+   * person in the room, with bots (`alone`). With anyone else there it stays, and this is null. Taken, it is as it is
+   * kept, and over here: nobody is at it (`empty`), nothing of it runs, and its round is told to nobody.
    */
   carried(conn: Conn): Kept | null {
     const player = this.conns.get(conn);
-    if (!player || this.players.some((p) => !p.bot && p !== player)) return null;
+    if (!player || !this.alone(conn)) return null;
     const kept = this.kept();
     this.close();
     this.conns.clear();

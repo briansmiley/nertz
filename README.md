@@ -822,8 +822,8 @@ flight.
 
 **Tables.** `{ t: 'create', name, token }` opens a table and the server picks the code, which comes back in the first
 snapshot. `{ t: 'join', room, name, token }` sits down at an existing table; a code that does not exist is answered with an
-error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, so one connection
-never holds more than one table that has not started.
+error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, and so does the
+only person at a table, whatever it is doing: one connection never holds more than one table that is its alone.
 
 **Reconnects.** Identity is a random token in `sessionStorage`, sent only to the server. A new socket with a known token gets
 its seat back and a fresh snapshot; sequence numbers and pending intents belong to a connection and start over, while the
@@ -835,8 +835,8 @@ and one card at the top of the window says it, the one place a line that is down
 **Hardening.** Every inbound message is parsed into a clean copy or dropped. Frames are capped at 2 KB, names at 20
 characters, connections at 40 messages a second sustained with a burst of 120 (a draw is one message). A slow client that falls 1 MB behind is disconnected. A table
 with nobody connected is deleted after 10 minutes, or after 1 minute if it never dealt a round; a lobby everyone has left
-is deleted at once. There is a cap of 2000 tables and no limit per address: someone opening sockets in bulk could still
-fill it for about a minute at a time.
+is deleted at once. There is a cap of 2000 tables, and an address (an IPv6 one by its /64) opens at most 30 in any ten
+minutes (with testing on, any number): filling it takes many addresses. There is no limit on sockets per address.
 
 ## Chat and voice
 
