@@ -307,7 +307,7 @@ describe('at a table', () => {
     expect(models(me)).toEqual([[LLM_LEVEL, 'stub:first'], ['slow', undefined]]);
     // A table kept for the next server keeps which model plays it.
     expect(room.kept().players.map((p) => p.model)).toEqual([undefined, 'stub:first', undefined]);
-    // Brought back where its model is not to be had (a table taken offline), it plays on as the built-in bot of its pace.
+    // Brought back where its model is not to be had, it plays on as the built-in bot of its pace.
     const back = (llm?: Llm) => Room.restored(room.kept(), { schedule: () => {}, ...(llm && { llm }) })!.kept().players.map((p) => [p.bot, p.model]);
     expect(back(offering(first))[1]).toEqual([LLM_LEVEL, 'stub:first']);
     expect(back()[1]).toEqual([LLM_LEVEL, undefined]);

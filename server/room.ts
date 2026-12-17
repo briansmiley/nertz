@@ -238,8 +238,7 @@ interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'told' | 'd
  * A table as it is kept over a restart of the server (server/index.ts, in the database): plain JSON. Everything the
  * room is but what belongs to a connection or a clock: no socket, no timer, nothing a bot had in mind, and not who
  * paused it (it comes back with nobody at it, and stopped). Written by `Room.kept` and read by `Room.restored`; each
- * field is the room's own of that name. (One other writer: a window that has lost its line makes one of the last
- * snapshot it had, client/rebuild.ts, to play the table on by itself.)
+ * field is the room's own of that name.
  */
 export interface Kept {
   v: number;
@@ -524,7 +523,7 @@ export class Room {
   }
 
   /** Any message other than `join`/`create` from a connection that has joined. Unknown connections are ignored. */
-  handle(conn: Conn, msg: Exclude<ClientMsg, { t: 'join' | 'create' | 'ping' | 'carry' }>): void {
+  handle(conn: Conn, msg: Exclude<ClientMsg, { t: 'join' | 'create' | 'ping' }>): void {
     const player = this.conns.get(conn);
     if (!player) return;
     // Past the allowance a message is dropped, not the socket closed: the sender is sent the table again, so its window stays
@@ -746,21 +745,6 @@ export class Room {
   }
 
   /**
-   * Whoever `conn` is takes the table away, to play it on in a window of their own (client/local.ts): only the one
-   * person in the room, with bots (`alone`). With anyone else there it stays, and this is null. Taken, it is as it is
-   * kept, and over here: nobody is at it (`empty`), nothing of it runs, and its round is told to nobody.
-   */
-  carried(conn: Conn): Kept | null {
-    const player = this.conns.get(conn);
-    if (!player || !this.alone(conn)) return null;
-    const kept = this.kept();
-    this.close();
-    this.conns.clear();
-    this.players = [];
-    return { ...kept, rounds: kept.rounds.map(told(player)) }; // (its lines' handles as they would be told to them here)
-  }
-
-  /**
    * The table that was kept, back in a server started anew: everyone where they were and away (each comes back to
    * their place by their token, signed in or not), the bots with nothing in mind, and the round stopped (`halt`).
    * One kept by a server from before is upgraded first (`UPGRADES`); null for one that cannot be (`KEPT`).
@@ -783,7 +767,7 @@ export class Room {
     room.ids = kept.ids;
     room.state = kept.state;
     room.aside = kept.aside;
-    // (A bot whose model is not to be had here, as at a table taken offline, plays on as the built-in bot of its pace.)
+    // (A bot whose model is not to be had here plays on as the built-in bot of its pace.)
     const asked = (model: string | undefined) => (model !== undefined && options.llm?.can(model) ? model : undefined);
     // (What it had run up in a round being played is that round's still: it goes on, and is kept with it whole.)
     const again = (level: BotLevel, model?: string, tally?: Tally) => {

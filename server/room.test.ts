@@ -1220,8 +1220,6 @@ describe('Room', () => {
     room.join(b2, 'Bo', 'tok-bbbb', true, as('bo')); // back, someone new here: their old line is still their own
     room.flush();
     expect(handles(b2)).toEqual(['ann', undefined, undefined, undefined]);
-    for (const conn of [a, b2, c]) room.handle(conn, { t: 'leave' });
-    expect(room.carried(d)!.rounds.at(-1)!.scores.map((s) => s.handle)).toEqual([undefined, undefined, undefined, undefined]); // nor taken offline by one
   });
 
   it('a line of the sheet loses its handle once the account goes private or is deleted, whether or not its player is still here, and a newcomer is not told it', () => {
