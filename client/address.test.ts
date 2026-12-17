@@ -72,11 +72,12 @@ describe('whose page the address is', () => {
     expect(pageIn('/x/0123456789abcdef')).toBeNull();
   });
 
-  it('is on it who they follow at /u/<handle>/following, and nothing else after the handle', () => {
-    expect(addressIn('/u/Ada/following')).toEqual({ handle: 'ada', following: true });
-    expect(addressIn('/u/ada/following/')).toEqual({ handle: 'ada', following: true });
-    expect(addressIn('/u/ada')).toEqual({ handle: 'ada', following: false });
-    expect(addressIn('/u/ada/followers')).toBeNull();
+  it('is on it who they follow at /u/<handle>/following, who follows them at /followers, and nothing else after the handle', () => {
+    expect(addressIn('/u/Ada/following')).toEqual({ handle: 'ada', list: 'following' });
+    expect(addressIn('/u/ada/following/')).toEqual({ handle: 'ada', list: 'following' });
+    expect(addressIn('/u/ada/followers')).toEqual({ handle: 'ada', list: 'followers' });
+    expect(addressIn('/u/ada')).toEqual({ handle: 'ada', list: null });
+    expect(addressIn('/u/ada/fans')).toBeNull();
     expect(addressIn('/u/ab/following')).toBeNull();
   });
 
@@ -109,7 +110,7 @@ describe('going to a page, and back', () => {
     const a = await open('/?room=ABCD');
     a.showPage('ada');
     expect(trail()).toBe('/?room=ABCD [/u/ada]');
-    a.showPage('ada', true);
+    a.showPage('ada', 'following');
     a.showPage('bob');
     expect(trail()).toBe('/?room=ABCD /u/ada /u/ada/following [/u/bob]');
     a.goBack();
@@ -141,7 +142,7 @@ describe('going to a page, and back', () => {
 
   it('follows your page where it is up, once it has moved, and back from it is as it was', async () => {
     const a = await open();
-    a.showPage('ada', true);
+    a.showPage('ada', 'following');
     a.moved('ada', 'ada-lovelace');
     expect(trail()).toBe('/ [/u/ada-lovelace/following]');
     a.moved('bob', 'bobby');

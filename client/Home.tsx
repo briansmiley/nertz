@@ -2,7 +2,7 @@
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
 import { goBack, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
-import { FollowingList, Profile, Theirs } from './Profile';
+import { PeopleList, Profile, Theirs } from './Profile';
 import { useRef, useState, type FormEvent } from 'react';
 import { cleanName, isRoomCode, MAX_NAME_LENGTH, ROOM_CODE_LENGTH } from '../shared/protocol';
 import type { TableSummary } from '../shared/types';
@@ -149,15 +149,15 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   };
 
   return (
-    <main className={`home${up === 'page' || up === 'following' || up === 'theirs' ? ' ownpage' : ''}`}>
+    <main className={`home${up === 'page' || up === 'following' || up === 'followers' || up === 'theirs' ? ' ownpage' : ''}`}>
       <div className="hero">
         <Spread />
         <h1>Nertz!</h1>
       </div>
 
       <Pad side={side} up={up} onUp={setUp}>
-        {side === 'following' && signedIn ? (
-          <FollowingList head={<Back onClick={() => goBack(signedIn.handle)} />} />
+        {(side === 'following' || side === 'followers') && signedIn ? (
+          <PeopleList list={side} head={<Back onClick={() => goBack(signedIn.handle)} />} />
         ) : side === 'page' && signedIn ? (
           <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
         ) : at.side === 'theirs' ? (

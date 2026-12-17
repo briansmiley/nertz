@@ -12,7 +12,8 @@ export const LOGS_PATH = '/logs';
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
-export const FOLLOWING_PATH = `${PROFILE_PATH}/following`;
+/** Who you follow and who follows you (`Person`); at `${PEOPLE_PATH}/<handle>`, following them (PUT) or not (DELETE). */
+export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
 /** Frame-rate logs (server/perflog.ts): `POST`, `GET`, and `GET <path>/<id>`. */

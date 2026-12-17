@@ -1,16 +1,16 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
 // nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
-// (`/profile/following`), and for an admin how much the game is played (`/usage`).
+// and who follows them (`/profile/people`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
 import { store } from './store';
-import { AUTH_PATH, FOLLOWING_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf } from '../shared/protocol';
-import type { Account, Among, Followed, Page, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
+import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
@@ -271,58 +271,59 @@ export function usePage(handle: string, among: Among): Page | 'nobody' | 'none' 
 }
 
 /**
- * What an answer about who you follow comes to: null for none to show (nobody signed in, no good answer). Where a page
- * is theirs alone, nothing but their name is heard.
+ * What an answer about who you follow and who follows you comes to: null for none to show (nobody signed in, no good
+ * answer). Where a page is theirs alone, nothing but their name is heard (and which way the following goes).
  */
-export function readFollowing(status: number, body: unknown): Followed[] | null {
+export function readPeople(status: number, body: unknown): Person[] | null {
   if (status !== 200) return null;
-  const read = (f: unknown): Followed | null => {
-    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown } | null;
-    if (!v || (v.name !== null && typeof v.name !== 'string')) return null;
+  const read = (f: unknown): Person | null => {
+    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown; following?: unknown; follower?: unknown } | null;
+    if (!v || (v.name !== null && typeof v.name !== 'string') || typeof v.following !== 'boolean' || typeof v.follower !== 'boolean') return null;
+    const { following, follower } = v;
     const name = v.name || null;
-    if (v.handle === null) return { name, handle: null, picture: null, versus: null };
+    if (v.handle === null) return { name, handle: null, picture: null, versus: null, following, follower };
     if (typeof v.handle !== 'string' || handleOf(v.handle) !== v.handle) return null;
     const versus = v.versus === null ? null : readVersus(v.versus);
-    return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus };
+    return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus, following, follower };
   };
   return each(body, read);
 }
 
-/** Who you follow as last heard, and who you are. */
-const following = store<{ of: string; list: Followed[] } | null>(null);
-/** How often who you follow has been asked about: only the last answer is heard (a follow answered after a later unfollow must not undo it). */
-let followingAsks = 0;
-/** Whose following is being asked for just now: everything that shows it, come up together, asks once. */
-let askingFollowing: string | null = null;
+/** Who you follow and who follows you as last heard, and who you are. */
+const people = store<{ of: string; list: Person[] } | null>(null);
+/** How often they have been asked about: only the last answer is heard (a follow answered after a later unfollow must not undo it). */
+let peopleAsks = 0;
+/** Whose people are being asked for just now: everything that shows them, come up together, asks once. */
+let askingPeople: string | null = null;
 
-/** Asks who `who` follows, or (`handle`, `on`) follows or unfollows someone: whether the server took it. */
-async function askFollowing(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
-  const n = ++followingAsks;
-  const { status, body } = await askJson(change ? `${FOLLOWING_PATH}/${change.handle}` : FOLLOWING_PATH, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
-  const list = readFollowing(status, body);
+/** Asks who `who` follows and who follows them, or (`handle`, `on`) follows or unfollows someone: whether the server took it. */
+async function askPeople(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
+  const n = ++peopleAsks;
+  const { status, body } = await askJson(change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
+  const list = readPeople(status, body);
   if (!list) return false;
-  if (n === followingAsks && signedIn(signed.get())?.id === who) following.set({ of: who, list });
+  if (n === peopleAsks && signedIn(signed.get())?.id === who) people.set({ of: who, list });
   return true;
 }
 
 /** Whoever's page `handle` is, followed or unfollowed: whether it was taken. */
 export async function follow(handle: string, on: boolean): Promise<boolean> {
   const who = signedIn(signed.get())?.id;
-  return !!who && (await askFollowing(who, { handle, on }));
+  return !!who && (await askPeople(who, { handle, on }));
 }
 
 /**
- * Who whoever is signed in follows, asked for afresh each time something that shows it comes up (what was last heard
- * staying up meanwhile): null until it is known, and if there is none to know.
+ * Who whoever is signed in follows and who follows them, asked for afresh each time something that shows them comes
+ * up (what was last heard staying up meanwhile): null until it is known, and if there is none to know.
  */
-export function useFollowing(): Followed[] | null {
+export function usePeople(): Person[] | null {
   const who = signedIn(useAccount())?.id ?? null;
-  const known = following.use();
+  const known = people.use();
   useEffect(() => {
-    if (!who || askingFollowing === who) return;
-    askingFollowing = who;
-    void askFollowing(who).finally(() => {
-      if (askingFollowing === who) askingFollowing = null;
+    if (!who || askingPeople === who) return;
+    askingPeople = who;
+    void askPeople(who).finally(() => {
+      if (askingPeople === who) askingPeople = null;
     });
   }, [who]);
   return known?.of === who ? known.list : null;

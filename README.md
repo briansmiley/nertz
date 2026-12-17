@@ -62,8 +62,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
 - `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
-  `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main. Main follows 21 of the others and 16
-  follow Main; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
+  `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main). Main
+  follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
   a name can be (`bartholomew`, `maximiliano`), and one none. To look at anything of accounts (pages, following,
   pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
   each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in

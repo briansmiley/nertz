@@ -37,7 +37,7 @@ import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
 import { Follow } from './Profile';
-import { useFollowing } from './account';
+import { usePeople } from './account';
 import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
@@ -664,7 +664,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const you = room.seat ?? -1;
   const results = room.phase === 'results';
   /** Who you follow: null unless you are signed in (and it is known), when nobody's name offers it. */
-  const following = useFollowing();
+  const following = usePeople();
   const { W, H, pad } = useWindow();
   const prefs = usePrefs();
   // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
