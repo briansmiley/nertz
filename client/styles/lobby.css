@@ -373,48 +373,6 @@
   }
 }
 
-.top .change {
-  display: grid;
-  justify-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: var(--ink);
-  background: none;
-  cursor: pointer;
-  transition: transform 0.12s ease-out;
-}
-
-.top .change:focus-visible {
-  transform: translateY(-2px) rotate(-4deg);
-}
-
-@media (hover: hover) {
-  .top .change:hover {
-    transform: translateY(-2px) rotate(-4deg);
-  }
-}
-
-.top .change:active {
-  transform: translateY(1px);
-}
-
-.top .change .mini {
-  zoom: 0.42;
-}
-
-/* The tag overlaps the card's bottom edge, so it reads as stuck on the card rather than as a line of its own. */
-.top .change > span:not(.mini) {
-  position: relative;
-  margin-top: -7px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--marigold);
-  font: 700 0.7rem/1.35 var(--ui);
-  letter-spacing: 0.02em;
-  transform: rotate(-5deg);
-}
-
 /* The table's code in the lobby's heading is a button: pressed, it is copied. */
 button.code.copy {
   position: relative;
@@ -508,7 +466,7 @@ button.code.copy small {
   height: 16px;
 }
 
-/* The lobby: a dot of your colour beside the card back; behind it, every colour, to choose yours. */
+/* A dot of your colour, over the card of your backs (styles/backs.css); behind it, every colour, to choose yours. */
 .colour {
   position: relative;
   display: inline-flex;
@@ -650,7 +608,7 @@ button.code.copy small {
 }
 
 /* Watching: your card and colour in grey (the card still changes your backs), and beside your name a tag that says so. */
-.top.watcher .change .mini,
+.top.watcher .mybacks .mini,
 .top.watcher .colour .dot {
   filter: grayscale(1) opacity(0.55);
 }

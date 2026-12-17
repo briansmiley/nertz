@@ -6,8 +6,8 @@ import type { RoomView } from '../shared/types';
 import { linkTo } from './address';
 import { backOf, Face } from './cards/Face';
 import { useBackColour, useYourColour } from './colours';
-import { BackPicker, YourBackPicker, YourColour } from './BackPicker';
-import { lookOf, usePrefs } from './prefs';
+import { BackPicker, OwnBacks } from './BackPicker';
+import { usePrefs } from './prefs';
 import { FollowOrGuest } from './Profile';
 import { useEscape } from './dismiss';
 import { Name } from './Host';
@@ -130,9 +130,8 @@ function TableHead({ room }: { room: RoomView }) {
 function Sitters({ room }: { room: RoomView }) {
   const backColour = useBackColour();
   const me = room.players.find((p) => p.id === room.me);
-  const prefs = usePrefs();
-  /** Whose backs are being chosen, if the sheet of backs is open: yours (seated or watching), or a bot's (by its seat). */
-  const [picking, setPicking] = useState<'you' | number | null>(null);
+  /** Whose backs are being chosen, if the sheet of backs is open: a bot's, by its seat. (Yours open from your card: `OwnBacks`.) */
+  const [picking, setPicking] = useState<number | null>(null);
   const picked = room.players.filter(hasSeat).find((p) => p.seat === picking && me?.isHost && p.bot);
   /** The back a bot whose backs are being chosen has now: plain, for a lot not drawn yet. */
   const botHas = (picked && shownBack(picked.look.backs)) ?? 'plain';
@@ -177,25 +176,13 @@ function Sitters({ room }: { room: RoomView }) {
 
   return (
     <>
-        {/* Under the title: you. Your colour, your backs (the card, which changes them) and your name; or, watching, the same in grey,
-            with a tag that says so. You keep this place whether you sit or watch. */}
+        {/* Under the title: you. Your backs (the card, which changes them) with your colour over its corner, and your name; or,
+            watching, the same in grey, with a tag that says so. You keep this place whether you sit or watch. */}
         {me && (
           <div className={`top${me.connected ? '' : ' away'}${hasSeat(me) ? '' : ' watcher'}`}>
-            {/* Your colour: the one you chose, or your seat's. Until the first deal a dot of it, and behind the dot every
-                colour, to choose another. Watching, you have none: the dot is grey and still. */}
-            {room.phase === 'lobby' && room.round === 0 &&
-              (hasSeat(me) ? (
-                <YourColour />
-              ) : (
-                <span className="colour">
-                  <button type="button" className="dot" disabled aria-label="No colour while watching" />
-                </span>
-              ))}
-            {/* One button: the card, and tucked under its bottom edge a small yellow tag saying what pressing it does. Watching, in grey. */}
-            <button type="button" className="change" aria-label="Change your card back" data-tip={prefs.random ? 'Your card backs: drawn by lot when the round is dealt. Change them' : 'Change your card backs'} onClick={() => setPicking('you')}>
-              <Mini look={lookOf(prefs)} />
-              <span>Change</span>
-            </button>
+            {/* As on the first page and in your settings. The colour is the one you chose, or your seat's; until the first deal
+                its dot opens every colour, to choose another. Watching, you have none: the dot is grey and still. */}
+            <OwnBacks compact table colour={room.phase !== 'lobby' || room.round > 0 ? 'none' : hasSeat(me) ? 'choose' : 'still'} />
             <span className="who">
               <span className="person" data-tip={me.name}>
                 <Name host={me.isHost} className="name">
@@ -238,7 +225,6 @@ function Sitters({ room }: { room: RoomView }) {
           ))}
         </ul>
         <Watching room={room} butYou />
-        {picking === 'you' && me && <YourBackPicker onClose={() => setPicking(null)} />}
         {picked && (
           <BackPicker
             title="Card backs"
