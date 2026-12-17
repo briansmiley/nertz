@@ -1746,6 +1746,18 @@ describe('Room', () => {
     expect(whereAll(room, friend).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS + 1);
   });
 
+  it('nobody is put out for someone new who sits down at once', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const watchers = Array.from({ length: MAX_WATCHERS }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-watch-${i}`)).toBeNull());
+    room.handle(conns[9]!, { t: 'leave' }); // (a seat free, and twenty watching who never asked for it)
+    const friend = new FakeConn();
+    expect(room.join(friend, 'Friend', 'tok-friend-1')).toBeNull();
+    expect(watchers.some((w) => w.closed)).toBe(false);
+    room.flush();
+    expect(friend.last.room.seat).not.toBeNull();
+  });
+
   it('nobody waiting for a seat, signed in or hosting is put out for someone new: with only them watching, the room is full', () => {
     const { room, conns } = roomWith(MAX_PLAYERS);
     const host = conns[0]!;

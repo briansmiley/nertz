@@ -485,7 +485,8 @@ export class Room {
     let player = (account && this.players.find((p) => p.account?.id === account.id && !gone(p))) || this.players.find((p) => p.token === token && !gone(p));
     const fresh = !player;
     if (!player) {
-      if (!this.room(true)) return 'That room is full.';
+      // (Whoever sits down at once, below, takes no place among those watching: nobody makes room for them.)
+      if ((this.roundOn || this.seatFor() === null) && !this.room(true)) return 'That room is full.';
       player = { id: this.ids++, token, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: null, ack: -1, dirty: false, told: 0 };
       this.players.push(player);
     } else if (player.conn) {
