@@ -232,8 +232,6 @@ export interface FeedbackOptions {
   linear?: { key: string; team: string; priority?: number; assignee?: string; state?: string; project?: string };
   /** An Anthropic API key: Claude names each report and judges its priority. */
   anthropic?: string;
-  /** Which server this is, as a report says (`Server:`): defaults to what Fly's app name says (`serverName`). */
-  server?: string;
   /** For tests. */
   fetch?: typeof fetch;
   /** For tests: told when a report has been delivered (or failed to be), after the sender was answered. */
@@ -291,10 +289,10 @@ export interface FeedbackKeeping {
 }
 
 /** Which server a report came from: Fly's app name, `nertz` being `production` and `nertz-staging` `staging`; `local` with no app name. */
-export const serverName = (app: string | undefined): string => (!app ? 'local' : app === 'nertz' ? 'production' : app === 'nertz-staging' ? 'staging' : app);
+const serverName = (app: string | undefined): string => (!app ? 'local' : app === 'nertz' ? 'production' : app === 'nertz-staging' ? 'staging' : app);
 
 export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, build }: FeedbackKeeping = {}) {
-  const server = options.server ?? serverName(process.env.FLY_APP_NAME);
+  const server = serverName(process.env.FLY_APP_NAME);
   /** What a title says first of a report from anywhere but production (and not a laptop): `[staging] `. */
   const origin = server === 'production' || server === 'local' ? '' : `[${server}] `;
   const webhook = options.webhook ?? process.env.FEEDBACK_WEBHOOK;
