@@ -114,7 +114,7 @@ let before = ((): { room?: unknown; muted?: unknown } | null => {
 /**
  * How long the microphone is held through a dropped connection (`dropped`). A blip keeps it, so the browser's light
  * does not flicker and nothing is asked again; a longer drop lets it go (its tracks, the audio context and the meters),
- * and it is taken again once this window is back at its table, as after a reload (`rejoin`), muted if it was.
+ * and it is taken again once this window is back at its table, as after a reload (`rejoin`), if it was unmuted.
  */
 export const HOLD_MS = 10_000;
 let hold: ReturnType<typeof setTimeout> | undefined;
@@ -122,17 +122,18 @@ let hold: ReturnType<typeof setTimeout> | undefined;
 let letGo = false;
 
 /**
- * This window is at the table `room` (and online): if it was in voice there before the page was loaded again, or before
- * a long drop let the microphone go, it joins again, muted if it was. Back within `HOLD_MS`, it still has it.
+ * This window is at the table `room` (and online), where the host's switches let it into voice (`open`): if it was in
+ * voice there before the page was loaded again, it joins again, muted if it was; so it does if a long drop let its
+ * microphone go while unmuted. Back within `HOLD_MS`, it still has it.
  */
-export function rejoin(room: string): void {
+export function rejoin(room: string, open: boolean): void {
   clearTimeout(hold);
   hold = undefined;
   letGo = false;
   const was = before;
   before = null;
   if (!was) return;
-  if (was.room !== room) return keep();
+  if (was.room !== room || !open) return keep();
   set({ muted: was.muted === true });
   void joinVoice();
 }
@@ -186,6 +187,7 @@ export async function joinVoice(): Promise<void> {
   set({ status: 'on' });
   keep();
   post({ t: 'voice', on: true, muted: state.get().muted });
+  if (current().status !== 'online') dropped(); // (given while the table is reconnecting: held no longer than through a drop)
 }
 
 /** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
@@ -324,17 +326,18 @@ function hangUp(): void {
 
 /**
  * The websocket dropped: the connections are closed, and `sync` makes them again once the new socket is seated. The
- * microphone is held for `HOLD_MS`; still down then, it is let go, to be taken again when we are back (`rejoin`).
+ * microphone is held for `HOLD_MS`; still down then, it is let go, to be taken again when we are back (`rejoin`) if it
+ * was unmuted. (One still being asked for is held from when it is given: `joinVoice`.)
  */
 export function dropped(): void {
   hangUp();
-  if (status() === 'off' || hold !== undefined) return;
+  if (status() !== 'on' || hold !== undefined) return;
   hold = setTimeout(() => {
     hold = undefined;
     const room = current().room?.code;
     const muted = state.get().muted;
     leaveVoice(false); // (nothing to tell: the server let us go with the socket)
-    if (!room) return;
+    if (!room || muted) return; // (muted, it was not being used: Join takes it again)
     before = { room, muted };
     letGo = true;
     keep();

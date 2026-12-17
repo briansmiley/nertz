@@ -76,7 +76,10 @@ onNet(() => {
       dropped(); // the others are told we went; `sync` rejoins once the new socket is seated (the microphone is let go if that takes long)
       set({ inVoice: [] });
     }
-    if (net.status === 'online') rejoin(net.room.code); // (the page loaded again, as for a new build, or a long drop let the microphone go: back in voice if it was)
+    // (The page loaded again, as for a new build, or a long drop let the microphone go: back in voice if it was, and the
+    // host's switches, said before the table is, still let us in.)
+    const s = state.get();
+    if (net.status === 'online') rejoin(net.room.code, s.voice && (net.room.seat !== null || s.watchVoice));
     // (The last of those watching sat down: their slip has nothing to show, and must not keep the chat's lines hidden.)
     if (state.get().open === 'watchers' && net.room.players.every(hasSeat)) set({ open: null });
   }

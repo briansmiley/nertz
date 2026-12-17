@@ -853,9 +853,11 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   the lower seat makes the offer. Leaving voice, leaving the table or the host switching voice off closes the connections
   and releases the microphone. A dropped websocket closes the connections at once but holds the microphone for about ten
   seconds (`HOLD_MS`), so a blip neither flickers the browser's microphone light nor asks again; still down after that,
-  the microphone is released too (its tracks, the audio context and the level meters). Either way the client rejoins
-  voice by itself once it is seated again, and so does a page loaded again at its table (as every page is after a
-  deploy), muted if it was: where the microphone was released, the browser may ask for it again.
+  the microphone is released too (its tracks, the audio context and the level meters, as by Leave), and taken again
+  once the player is seated again if they were unmuted (muted, they press Join again): the browser may ask for it
+  again. Back within the ten seconds, the client rejoins voice by itself, and so does a page loaded again at its table
+  (as every page is after a deploy), muted if it was. Neither takes the microphone where the host's switches no longer
+  let the player into voice.
   Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
   while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). Those joining or
   leaving within half a second of the first are said together, a line and a boop each way ("Ada, Bea and Cy joined
