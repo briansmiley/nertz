@@ -145,7 +145,7 @@
 .scores .sort::before {
   content: '';
   position: absolute;
-  inset: -1.2rem -0.25rem 0;
+  inset: -1.2rem -0.35rem -0.4rem;
 }
 
 .scores th[aria-sort] {
@@ -440,6 +440,12 @@
 
 .scores .who .unseat {
   flex: none;
+}
+
+/* (The sheet's rows are 32px apart: a box as tall as that, so one row's meets the next's at the midpoint.) */
+.scores .who .standup,
+.scores .who .unseat {
+  --hit-h: 32px;
 }
 
 /* The score sheet stands from a fixed top, not centred: stepping through the rounds (‹ ›) changes its height, and

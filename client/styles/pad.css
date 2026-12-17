@@ -208,6 +208,31 @@
   stroke-linejoin: round;
 }
 
+/* The small buttons of the lobby and the score sheet are a finger's size to press (about 40px) though their art is not: a box
+   of that size, centred on each and drawn nowhere, takes the taps beside it. Where two lie close, a rule near them narrows it
+   to meet its neighbour's at the midpoint. (Not the in-play name tags', whose neighbours are the cards.) */
+.pad .unseat,
+.pad .standup,
+.results h2 .step,
+.usage .window .step,
+.colour .dot {
+  position: relative;
+}
+
+.pad .unseat::after,
+.pad .standup::after,
+.results h2 .step::after,
+.usage .window .step::after,
+.colour .dot::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--hit-w, 40px);
+  height: var(--hit-h, 40px);
+  translate: -50% -50%;
+}
+
 /* Beside someone's name: follow them (a figure and a plus), or, followed (a tick), unfollow them. */
 .follow.small {
   display: inline-grid;
