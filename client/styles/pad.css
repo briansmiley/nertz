@@ -208,6 +208,30 @@
   stroke-linejoin: round;
 }
 
+/* The small buttons of the lobby and the score sheet are a finger's size to press (about 40px) though their art is not: a box
+   of that size, centred on each and drawn nowhere, takes the taps beside it. Where it would reach over another control, a
+   rule near them narrows it (`--hit-w`, `--hit-h`). (Not the in-play name tags', whose neighbours are the cards; nor your
+   colour's dot over your card in your settings and on the first page.) */
+.pad .unseat,
+.pad .standup,
+.results h2 .step,
+.usage .window .step {
+  position: relative;
+}
+
+.pad .unseat::after,
+.pad .standup::after,
+.results h2 .step::after,
+.usage .window .step::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--hit-w, 40px);
+  height: var(--hit-h, 40px);
+  translate: -50% -50%;
+}
+
 /* Beside someone's name: follow them (a figure and a plus), or, followed (a tick), unfollow them. */
 .follow.small {
   display: inline-grid;

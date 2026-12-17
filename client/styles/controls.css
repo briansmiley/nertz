@@ -407,11 +407,18 @@ img.art {
   color: var(--ink-soft);
 }
 
-/* Handing the table on: the answers side by side, the names likewise. */
+/* Handing the table on: the answers side by side; the names one under another. */
 .pop.handon > div {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.pop.handon > .heirs {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0.15rem;
 }
 
 /* A name to hand it to: a word to press, underlined, not a button with a border; their picture before it, if they
