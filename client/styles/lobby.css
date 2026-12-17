@@ -241,8 +241,10 @@
   opacity: 0.5;
 }
 
-/* Three columns, on a phone too. A row is the card, the name beside it and a small line under the name: the note, and
-   what you may do to them. A name too long for its column ends in an ellipsis (the whole of it is its tooltip). */
+/* Three columns; on a phone held upright two, so a name can be read. (Not one, even at 320px: the sheet over the felt
+   would then be taller than the screen.) A row is the card, the name beside it and a small line under the name: the
+   note, and what you may do to them. A name too long for its column ends in an ellipsis (the whole of it is its
+   tooltip). */
 .seats {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 1.1rem;
@@ -252,6 +254,12 @@
 @media (max-width: 639px) {
   .seats {
     column-gap: 0.6rem;
+  }
+}
+
+@media (max-width: 429px) {
+  .seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -316,6 +324,7 @@
 
 .pad .seats input.botname {
   max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .seats .standup,
@@ -335,10 +344,44 @@
   font-size: 1.2rem;
 }
 
+/* (A seat's line is full: its name just above the chair and the ×, the next seat's just below, and the chair beside the
+   ×. Their boxes (pad.css) reach no higher or lower than they do, and the chair's and a person's ×'s not sideways.) */
+.seats .unseat,
+.seats .standup {
+  --hit-h: 100%;
+}
+
+.seats .standup,
+.seats .pop-at + .unseat {
+  --hit-w: 100%;
+}
+
 @media (min-width: 640px) {
   /* (The lobby's sheet is wider for the three columns.) */
   .pad.lobby {
     width: min(100%, 38rem);
+  }
+}
+
+/* A laptop or a wider screen: the sheet takes more of it, wider still and all on it written larger, so names, the ×
+   and the controls grow with it and a long name has room to be whole. */
+@media (min-width: 1100px) and (min-height: 700px) {
+  .pad.lobby {
+    width: min(100%, 46rem);
+    zoom: 1.2;
+  }
+
+  /* (Written larger, a slip opened from your own row would run off the top of the screen: it goes under it, as the
+     tools' do.) */
+  .pad.lobby > .top .pop {
+    top: calc(100% + 8px);
+    bottom: auto;
+  }
+}
+
+@media (min-width: 1700px) and (min-height: 950px) {
+  .pad.lobby {
+    zoom: 1.4;
   }
 }
 
@@ -371,48 +414,6 @@
     outline: none;
     box-shadow: none;
   }
-}
-
-.top .change {
-  display: grid;
-  justify-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: var(--ink);
-  background: none;
-  cursor: pointer;
-  transition: transform 0.12s ease-out;
-}
-
-.top .change:focus-visible {
-  transform: translateY(-2px) rotate(-4deg);
-}
-
-@media (hover: hover) {
-  .top .change:hover {
-    transform: translateY(-2px) rotate(-4deg);
-  }
-}
-
-.top .change:active {
-  transform: translateY(1px);
-}
-
-.top .change .mini {
-  zoom: 0.42;
-}
-
-/* The tag overlaps the card's bottom edge, so it reads as stuck on the card rather than as a line of its own. */
-.top .change > span:not(.mini) {
-  position: relative;
-  margin-top: -7px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--marigold);
-  font: 700 0.7rem/1.35 var(--ui);
-  letter-spacing: 0.02em;
-  transform: rotate(-5deg);
 }
 
 /* The table's code in the lobby's heading is a button: pressed, it is copied. */
@@ -493,6 +494,7 @@ button.code.copy small {
 }
 
 .watching .unseat {
+  --hit-w: 100%; /* (its box reaches up and down, not over the chair that seats them, just before it) */
   margin-left: 0.1rem;
   font-size: 1.2rem;
 }
@@ -508,7 +510,7 @@ button.code.copy small {
   height: 16px;
 }
 
-/* The lobby: a dot of your colour beside the card back; behind it, every colour, to choose yours. */
+/* A dot of your colour, over the card of your backs (styles/backs.css); behind it, every colour, to choose yours. */
 .colour {
   position: relative;
   display: inline-flex;
@@ -531,7 +533,7 @@ button.code.copy small {
 
 .colour .free {
   position: absolute;
-  z-index: 30;
+  z-index: 30; /* (over the rows under it) */
   left: -8px;
   top: calc(100% + 8px);
   display: flex;
@@ -619,6 +621,30 @@ button.code.copy small {
   margin-left: 0.3em;
 }
 
+/* The table's rules at the far side of your row: the seats and Private table on one line, or one over the other where
+   the row is short of room; where even that is too wide beside your name, on a line of their own under it. */
+.top {
+  flex-wrap: wrap;
+}
+
+.top .table-rules {
+  display: flex;
+  flex: 1 0 min-content;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.35rem 1.4rem;
+}
+
+/* (Its (i) stays beside the words.) */
+.top .table-rules .check > span {
+  white-space: nowrap;
+}
+
+.top fieldset.rules {
+  position: static;
+}
+
 .top .note {
   display: flex;
   align-items: center;
@@ -630,6 +656,11 @@ button.code.copy small {
 .top .standup svg {
   width: 16px;
   height: 16px;
+}
+
+/* (The host's H is just above it: its box reaches sideways only.) */
+.top .standup {
+  --hit-h: 100%;
 }
 
 /* Its slip (handing the table on) opens from your line's left edge, not from the chair or the host's mark, so on a phone it is on the screen. */
@@ -652,13 +683,14 @@ button.code.copy small {
 }
 
 /* Watching: your card and colour in grey (the card still changes your backs), and beside your name a tag that says so. */
-.top.watcher .change .mini,
-.top.watcher .colour .dot {
+.top.watcher .mybacks .mini {
   filter: grayscale(1) opacity(0.55);
 }
 
+/* (The dot as faded as the card, but solid: it lies over the card's corner, which would show through it.) */
 .top.watcher .colour .dot {
-  background: #b9b3a6;
+  background: #d4cebe;
+  box-shadow: 0 0 0 1.5px #7e817f;
 }
 
 .top .badge {
@@ -670,6 +702,15 @@ button.code.copy small {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-soft);
+}
+
+/* A phone held upright: the heading keeps clear of the tools in the corner; a code too wide for the room beside them
+   goes under "Table". */
+@media (max-width: 429px) {
+  .pad.lobby > h2 {
+    padding-right: 6rem;
+    font-size: 1.3rem;
+  }
 }
 
 /* A phone on its side: the head in one band, so the seats have the height. The table's code, you beside it, then the
@@ -693,8 +734,10 @@ button.code.copy small {
     font-size: 1.4rem;
   }
 
+  /* (The rules stay beside you here, a long name giving way: the band has no height to spare for a line.) */
   .pad.lobby > .top:not(.tools) {
     grid-area: 1 / 2;
+    flex-wrap: nowrap;
     margin: 0;
   }
 
@@ -707,17 +750,6 @@ button.code.copy small {
   .pad.lobby > .top .pop {
     top: calc(100% + 8px);
     bottom: auto;
-  }
-
-  /* Seats, then the rules on the same line, so the deal button stays above the fold. */
-  .pad.lobby > .stepper {
-    grid-column: 1;
-    align-self: end;
-  }
-
-  .pad.lobby > fieldset.rules {
-    grid-column: 2 / -1;
-    align-self: end;
   }
 
   .over > .pad.lobby {

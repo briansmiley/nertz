@@ -77,7 +77,7 @@ describe('signing in by email', () => {
     const wrong = code === '000000' ? '111111' : '000000';
     for (let i = 0; i < 3; i++) expect((await enter(browser, 'grace@example.com', wrong)).status).toBeGreaterThanOrEqual(400);
     expect((await enter(browser, 'grace@example.com', code)).status).toBeGreaterThanOrEqual(400);
-    expect((await browser.ask('/profile')).status).toBe(401);
+    expect(await (await browser.ask('/profile')).json()).toEqual({ ways: ['google', 'email'] });
   });
 
   it('is one account for one email, whichever way they come in', async () => {

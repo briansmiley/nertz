@@ -20,6 +20,7 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
+import { Eye, Hourglass, Sit } from './icons';
 import { perfOn, turnOnPerf } from './perf';
 
 /**
@@ -65,23 +66,25 @@ function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
 }
 
 /**
- * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
+ * Small and out of the way, if you asked for them (Settings): the frames a second, and the time to the server and back if
  * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
- * shows them instead. Where the menu's button is bottom left, they stand level with it, just left of feedback's
- * button, or with none near the right edge: on a phone on its side, in from it by `PING_IN` at most.
+ * shows them instead. They stand level with the menu's button, just left of what is beside it: feedback's button on a
+ * wide table, the clock (or with none, the menu's button) in the bar of an upright phone. On a phone on its side,
+ * with nothing there, they stand low in the corner, in from the right by `PING_IN`.
  */
-/** On a phone on its side the corner readout stands this far in from the right: clear of the rounded corner (which needs some 20 at that height) and of the tray's rim beside it, and no further (the notch's whole allowance is 59). */
+/** On a phone on its side the corner readout stands 8 up and this far in from the right: clear of the screen's rounded corner (which a browser reports no inset for) and of the tray's rim beside it. */
 const PING_IN = 44;
 function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
   const [full, setFull] = useState(perfOn);
   const fps = useFps(prefs.fps && !full);
-  const { W, H, pad } = useWindow();
+  const { W, H } = useWindow();
   const at = useCorners(room);
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
-  const row: CSSProperties | undefined = at.shape === 'tall' ? undefined : { right: at.feedback ? W - at.feedback.x + 8 : Math.max(12, Math.min(pad.r, PING_IN)), bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' };
+  const left = at.feedback?.x ?? (at.shape === 'tall' ? (at.clocks[0]?.x ?? at.knobs.x) : null);
+  const row: CSSProperties = left !== null ? { right: W - left + 8, bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
   return (
     <span className="ping" style={row}>
       {fps !== null && (
@@ -139,25 +142,27 @@ function Screen() {
   }
   const me = room.players.find((p) => p.id === room.me);
   // Without a seat: watching, whatever the table is doing: by choice, until they ask for one; or having asked, until there is one (the table is full, or a round is on). With one, but come in the middle of a round: watching until the next.
-  const nextRound = 'Spectating - You can join next round';
   const free = freeSeats(room.seats);
   /** How many are before you in the queue for a seat (the list is in the order they will be seated). */
   const ahead = room.players.filter((p) => p.queued && p.connected).findIndex((p) => p.id === room.me);
-  const spectating = !me
+  /** What you are (`said`: watching, waiting in the queue, or sitting down when the next round is dealt, the chair), and why (`note`: the table full). */
+  type Watch = { said: string; sitting?: true; note?: string };
+  const next: Watch = { said: 'Sitting next round', sitting: true };
+  const watching = (note?: string): Watch => ({ said: 'Spectating', note });
+  // (In the lobby your own line on its pad says the same, and offers the same, beside your name.)
+  const spectating: Watch | null = !me || room.phase === 'lobby'
     ? null
-    : hasSeat(me) && !plays(me)
-      ? 'You are Spectating'
-      : hasSeat(me)
-      ? room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
-        ? nextRound
-        : null
+    : hasSeat(me)
+      ? !plays(me)
+        ? watching()
+        : room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
+          ? next
+          : null
       : !me.queued
-        ? 'You are Spectating'
+        ? watching(free > 0 ? undefined : 'Table full')
         : ahead < free
-          ? 'Spectating - Sitting next round'
-          : ahead === free
-            ? 'Spectating - the table is full. You get the first seat that frees up'
-            : 'Spectating - the table is full. You are in the queue for a seat';
+          ? next
+          : { said: ahead === free ? 'Next in line' : 'In the queue', note: 'Table full' };
   return (
     <>
       <Corner room={room} />
@@ -169,12 +174,26 @@ function Screen() {
       <Ping room={room} others={reach.others} />
       {card || (
         spectating && (
-          <p className="banner low">
-            {spectating}
+          <p className="spectating">
+            {spectating.sitting ? <Sit /> : <Eye />}
+            <b>{spectating.said}</b>
+            {spectating.note && <span className="note">{spectating.note}</span>}
             {/* A seat is had only by asking for it; and whoever asked can think again. */}
             {me && !hasSeat(me) && (
               <button type="button" onClick={() => sit(!me.queued)}>
-                {me.queued ? 'Just watch' : free > 0 ? 'Take a seat' : 'Join the queue'}
+                {me.queued ? (
+                  'Just watch'
+                ) : free > 0 ? (
+                  <>
+                    <Sit />
+                    Take a seat
+                  </>
+                ) : (
+                  <>
+                    <Hourglass />
+                    Join the queue
+                  </>
+                )}
               </button>
             )}
           </p>
