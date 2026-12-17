@@ -120,6 +120,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const nameField = useRef<HTMLInputElement>(null);
   const typed = code.trim().toUpperCase();
   const ready = !!sitAs && !busy;
+  /** Come by an invite link with a name already there: Join has the focus, so Enter (or a tap) sits you down. */
+  const joinFirst = !!invited && ready && isRoomCode(invited);
   /** A table picked off the list: as if its code were typed and Join pressed; without a name yet, the code waits in its field for one. */
   const pick = (room: string) => {
     if (busy) return;
@@ -130,7 +132,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const field = (
     <input
       ref={nameField}
-      autoFocus
+      autoFocus={!joinFirst}
       aria-label="Name"
       placeholder="Name"
       value={name}
@@ -247,7 +249,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <button type="button" className="go" disabled={!ready || !isRoomCode(typed)} onClick={() => go(typed)}>
+                  <button type="button" className="go" autoFocus={joinFirst} disabled={!ready || !isRoomCode(typed)} onClick={() => go(typed)}>
                     {busy && typed ? '…' : 'Join'}
                   </button>
                 </div>
