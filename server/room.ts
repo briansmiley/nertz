@@ -744,7 +744,7 @@ export class Room {
     this.close();
     this.conns.clear();
     this.players = [];
-    return { ...kept, rounds: kept.rounds.map(told(player)) }; // (its lines' handles as they would be told to them here)
+    return { ...kept, social: { ...kept.social, lines: [], told: [] }, rounds: kept.rounds.map(told(player)) }; // (its lines' handles as they would be told to them here; and nothing said before them, as at any join)
   }
 
   /**

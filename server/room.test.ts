@@ -1212,6 +1212,20 @@ describe('Room', () => {
     expect(room.carried(d)!.rounds.at(-1)!.scores.map((s) => s.handle)).toEqual([undefined, undefined, undefined, undefined]); // nor taken offline by one
   });
 
+  it('a table taken offline hands over no chat from before its taker came', () => {
+    const room = new Room('TEST', { rng: seeded(1), schedule: () => {} });
+    const [a, b] = [new FakeConn(), new FakeConn()];
+    room.join(a, 'Ann', 'tok-aaaa', true);
+    room.handle(a, { t: 'chat', text: 'early' });
+    room.join(b, 'Bo', 'tok-bbbb', false);
+    room.flush();
+    room.handle(a, { t: 'leave' });
+    const kept = room.carried(b)!;
+    expect(JSON.stringify(kept)).not.toContain('early');
+    expect(kept.social.lines).toEqual([]);
+    expect(kept.social.told).toEqual([]);
+  });
+
   it('a line of the sheet loses its handle once the account goes private or is deleted, whether or not its player is still here, and a newcomer is not told it', () => {
     const room = new Room('TEST', { rng: seeded(1), schedule: () => {}, deal: rigged([0]) });
     const [a, b, c] = [new FakeConn(), new FakeConn(), new FakeConn()];
