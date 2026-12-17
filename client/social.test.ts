@@ -1,7 +1,7 @@
 // The chat's lines as this window shows them (client/social.ts), fed by the server over a fake socket: the notice that
 // a round is over waits until the table here has shown how it ended.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChatEvent, ChatLine } from '../shared/chat';
+import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatLine } from '../shared/chat';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 
 class FakeSocket {
@@ -47,10 +47,24 @@ async function atTable() {
   const socket = FakeSocket.last!;
   socket.readyState = FakeSocket.OPEN;
   socket.onopen?.();
-  socket.deliver({ t: 'state', rev: 0, ack: -1, room: roomOf(inPlay([0, 1], lcg(8)), 0, { code: 'ABCD' }) });
+  socket.deliver(table('ABCD'));
   const state = () => social.currentSocial();
-  const hear = (lines: ChatLine[], history = false) => socket.deliver({ t: 'chat', lines, history });
-  return { ...social, state, hear, shown: () => state().lines.map((l) => l.id), passing: () => state().passing.map((p) => [p.line.id, p.at]) };
+  const hear = (lines: ChatLine[], history = false) => FakeSocket.last!.deliver({ t: 'chat', lines, history });
+  return { ...net, ...social, state, hear, shown: () => state().lines.map((l) => l.id), passing: () => state().passing.map((p) => [p.line.id, p.at]) };
+}
+
+/** A snapshot of the table `code`, as seen from seat 0 (Ada). */
+const table = (code: string) => ({ t: 'state', rev: 0, ack: -1, room: roomOf(inPlay([0, 1], lcg(8)), 0, { code }) });
+
+/** The line drops and the window comes back to its table (`code`), sent first the history since it first came there (`lines`). Needs the fake timers. */
+function reconnect(lines: ChatLine[], code = 'ABCD'): void {
+  FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
+  vi.advanceTimersByTime(300);
+  const socket = FakeSocket.last!;
+  socket.readyState = FakeSocket.OPEN;
+  socket.onopen?.();
+  socket.deliver({ t: 'chat', lines, history: true });
+  socket.deliver(table(code));
 }
 
 let id = 0;
@@ -181,6 +195,67 @@ describe('the lines unread', () => {
     expect(t.passing()).toEqual([]);
     // (The lines themselves are kept, for when the chat is opened.)
     expect(t.shown()).toEqual([a.id, b.id, id]);
+  });
+});
+
+describe('what was said while the line was down', () => {
+  it('is news as the window comes back: unread, and over the table, past the last line it had', async () => {
+    vi.useFakeTimers();
+    const t = await atTable();
+    t.hear([], true); // (sat down: nothing said since)
+    const a = said('before');
+    t.hear([a]);
+    t.readPassing();
+    vi.setSystemTime(20_000);
+    const b = said('meanwhile');
+    const dealt = line({ k: 'started', round: 2 });
+    reconnect([a, b, dealt]);
+    expect(t.shown()).toEqual([a.id, b.id, dealt.id]);
+    expect(t.state().unread).toEqual([b.id]);
+    expect(t.passing()).toEqual([
+      [b.id, 20_300],
+      [dealt.id, 20_300],
+    ]); // (as it is back, after the 300ms the reconnect waits)
+    // Back again with nothing said meanwhile: nothing new.
+    t.readPassing();
+    reconnect([a, b, dealt]);
+    expect(t.state().unread).toEqual([]);
+    expect(t.passing()).toEqual([]);
+  });
+
+  it('is not the history sent as you sit down (a page loaded again), nor at the table you go to next', async () => {
+    vi.useFakeTimers();
+    const t = await atTable();
+    t.hear([said('one'), said('two'), said('three')], true);
+    expect(t.state().unread).toEqual([]);
+    expect(t.passing()).toEqual([]);
+    // Another table, whose lines count from 1 again: the last line had at the one before is nothing to it.
+    t.leave();
+    t.create('Ada');
+    FakeSocket.last!.readyState = FakeSocket.OPEN;
+    FakeSocket.last!.onopen?.();
+    const there = (n: number): ChatLine => ({ k: 'said', by: { who: 1, name: 'Bo' }, text: `there ${n}`, id: n, at: 0 });
+    t.hear([there(1)], true);
+    FakeSocket.last!.deliver(table('WXYZ'));
+    expect(t.state().unread).toEqual([]);
+    reconnect([there(1), there(2)], 'WXYZ');
+    expect(t.state().unread).toEqual([2]);
+  });
+});
+
+describe('a line said', () => {
+  it('is not sent past the server\'s limit, and stays to send again once the first of those is long enough ago', async () => {
+    const t = await atTable();
+    vi.setSystemTime(1000);
+    const sent = () => FakeSocket.last!.sent.filter((m) => m.t === 'chat');
+    for (let i = 0; i < CHAT_RATE_COUNT; i++) expect(t.say(`line ${i}`)).toBe(true);
+    expect(t.tooFast()).toBe(true);
+    expect(t.say('one too many')).toBe(false);
+    expect(sent()).toHaveLength(CHAT_RATE_COUNT);
+    vi.setSystemTime(1000 + CHAT_RATE_MS);
+    expect(t.tooFast()).toBe(false);
+    expect(t.say('one too many')).toBe(true);
+    expect(sent()).toHaveLength(CHAT_RATE_COUNT + 1);
   });
 });
 

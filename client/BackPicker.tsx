@@ -10,7 +10,7 @@ import { CARD_BACKS, type Back } from '../shared/protocol';
 import { BackShelf } from './BackShelf';
 import { BACKS, backOf } from './cards/Face';
 import { useYourColour } from './colours';
-import { useDismiss, useEscape } from './dismiss';
+import { useDismiss, useEscape, useModalFocus } from './dismiss';
 import { FaceShelf, Night } from './FaceShelf';
 import { goBack, showDecks } from './address';
 import { Back as MenuBack, openCorner } from './Menu';
@@ -53,7 +53,9 @@ export function BackPicker({ title, whose, colour, chosen, onColour, bare, back,
   const prefs = usePrefs();
   /** The one shown first and large; the other after it, small, to be pressed. */
   const order: Panel[] = !faces ? ['backs'] : panel === 'backs' ? ['backs', 'faces'] : ['faces', 'backs'];
+  const sheet = useRef<HTMLDivElement>(null);
   useEscape(onClose, !page);
+  useModalFocus(sheet, !page);
   const showroom = (
     <div className="showroom">
       <header>
@@ -112,7 +114,7 @@ export function BackPicker({ title, whose, colour, chosen, onColour, bare, back,
   if (page) return <main className="decks-page">{showroom}</main>;
   // (Put straight into the page, not into the sheet it was opened from: the lobby's lies at a slight angle, and anything inside it would lie at that angle too and be placed by it, not by the window.)
   return createPortal(
-    <div className="picker" role="dialog" aria-modal="true" aria-label={whose ? `${whose}'s ${title.toLowerCase()}` : title}>
+    <div ref={sheet} className="picker" role="dialog" aria-modal="true" aria-label={whose ? `${whose}'s ${title.toLowerCase()}` : title}>
       {showroom}
     </div>,
     document.body,
