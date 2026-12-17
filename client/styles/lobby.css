@@ -351,6 +351,28 @@
   }
 }
 
+/* A laptop or a wider screen: the sheet takes more of it, wider still and all on it written larger, so names, the ×
+   and the controls grow with it and a long name has room to be whole. */
+@media (min-width: 1100px) and (min-height: 700px) {
+  .pad.lobby {
+    width: min(100%, 46rem);
+    zoom: 1.2;
+  }
+
+  /* (Written larger, a slip opened from your own row would run off the top of the screen: it goes under it, as the
+     tools' do.) */
+  .pad.lobby > .top .pop {
+    top: calc(100% + 8px);
+    bottom: auto;
+  }
+}
+
+@media (min-width: 1700px) and (min-height: 950px) {
+  .pad.lobby {
+    zoom: 1.4;
+  }
+}
+
 /* A bot's name where whoever deals may write another over it: it looks like the name, with a line under it to say so. */
 .pad input.botname {
   width: auto;
