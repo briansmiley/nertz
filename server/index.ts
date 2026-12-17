@@ -7,12 +7,13 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, LOGS_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
+import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, LOGS_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
 import { openPictures } from './pictures';
+import { isSeeded, seed } from './seed';
 import { dataFromEnv, openDb, transaction } from './db';
 import { openReports } from './reports';
 import { openRounds } from './rounds';
@@ -107,6 +108,22 @@ export interface ServerOptions {
   listAfterMs?: number;
 }
 
+/**
+ * This server is deployed for trying things out: staging or a pull request's preview, both deployed with `TESTING=1`
+ * (.github/workflows/deploy.yml, preview.yml), as production never is. Not local development, whose .env may say so too.
+ */
+export const deployedForTesting = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' && env.NODE_ENV === 'production';
+
+/** Where `/dev/as/<handle>?to=<path>` goes once signed in: `to`, a path on this site (never another's), else home. */
+export function landing(req: IncomingMessage): string {
+  const to = new URL(req.url ?? '/', 'http://localhost').searchParams.get('to') ?? '';
+  return /^\/(?![/\\])/.test(to) && !/[\\\s]/.test(to) ? to : '/';
+}
+
+/** A request to a server in local development (any NODE_ENV but production), addressed to this machine by name: never one deployed. */
+export const localDev = (req: IncomingMessage, env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.NODE_ENV !== 'production' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
+
 export async function startServer(options: ServerOptions = {}): Promise<NertzServer> {
   const dist = resolve(options.dist ?? fileURLToPath(new URL('../dist', import.meta.url)));
   const rate = options.rate ?? RATE_PER_SECOND;
@@ -164,6 +181,14 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   void reports?.tidy();
   /** Pictures people put up of themselves, likewise (server/pictures.ts). */
   const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
+  // Staging's made-up accounts (server/seed.ts), beside everyone real: made afresh at each boot (`SEED=1`, which only
+  // staging is deployed with: .github/workflows/deploy.yml). Every preview starts from a copy of them. The game runs without them.
+  if (process.env.SEED === '1' && db && accounts && pictures) {
+    await seed(db, pictures).then(
+      (main) => console.log(`seeded: sign in as Main at ${DEV_AS_PATH}/${main}`),
+      (err: unknown) => console.error('the seed failed', err),
+    );
+  }
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });
   /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. */
   const perfLogs = reportDir ? perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null, async (req) => keyed(req, process.env.PERF_LOGS_KEY) || !!(await accounts?.who(req.headers))?.admin) : null;
@@ -270,6 +295,17 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         route(res, 'perf-logs', perfLogs ? () => perfLogs(req, res, path) : null);
       } else if (path === FEEDBACK_PATH) {
         feedback.handle(req, res).catch(() => failed(res, { ok: false }));
+      } else if (path.startsWith(`${DEV_AS_PATH}/`)) {
+        // Signing in as someone, for trying things out with the accounts server/seed.ts makes: in local development (never
+        // with NODE_ENV production, which every deploy has: Dockerfile), asked for on this machine, as anyone; on staging or
+        // a preview, whose address anyone may have, only as one of those made-up accounts, never anyone real. Never on production.
+        const handle = handleOf(path.slice(DEV_AS_PATH.length + 1));
+        const allowed = localDev(req) || (deployedForTesting() && !!handle && isSeeded(accounts?.whose(handle)?.id ?? ''));
+        if (!accounts || !handle || !allowed) return json(res, 404, null);
+        accounts
+          .signInAs(handle)
+          .then((cookies) => (cookies ? res.writeHead(302, { location: landing(req), 'set-cookie': cookies, 'cache-control': 'no-store' }).end() : json(res, 404, null)))
+          .catch(() => failed(res));
       } else if (path.startsWith(`${AUTH_PATH}/`)) {
         // With no accounts set up there is nothing here: the client takes the 404 to mean nobody can sign in.
         if (!accounts) return json(res, 404, null);
