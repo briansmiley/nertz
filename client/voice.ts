@@ -58,9 +58,12 @@ let mic: MediaStream | null = null;
 let ctx: AudioContext | null = null;
 /**
  * What goes out to the others: the microphone through its level and its gate (`Prefs.mic`), and a tap between the two
- * for the gate's slider (`micInput`). Null without an audio context to do it in: then the microphone goes out as it is.
+ * for the gate's slider (`micInput`). Null without an audio context to do it in, or until that context first runs
+ * (`upkeep`): then the microphone goes out as it is.
  */
 interface Send {
+  /** Held for as long as it is sent: a browser may drop a source nothing holds while its context is stopped, and the microphone would come back silent. */
+  source: MediaStreamAudioSourceNode;
   gain: GainNode;
   /** Null where the browser has no audio worklets: the level without the gate. */
   gate: AudioWorkletNode | null;
@@ -68,8 +71,10 @@ interface Send {
   stream: MediaStream;
 }
 let send: Send | null = null;
+/** `send` while it is what goes out: a context that is not running would send silence, so then the microphone goes out as it is. */
+const live = (): Send | null => (ctx?.state === 'running' ? send : null);
 /** The stream the others are sent. */
-const sent = (): MediaStream | null => send?.stream ?? mic;
+const sent = (): MediaStream | null => live()?.stream ?? mic;
 let meterTimer: ReturnType<typeof setInterval> | undefined;
 const peers = new Map<number, Peer>();
 const meters = new Map<number, { node: AnalyserNode; source: MediaStreamAudioSourceNode }>();
@@ -90,10 +95,8 @@ const myId = (): number | undefined => current().room?.me;
 const VOICE_KEY = 'nertz.voice';
 function keep(): void {
   const room = current().room?.code;
-  // (Let go through a long drop, it is still to be taken again: so it is after a reload meanwhile too.)
-  const kept = status() === 'on' && room ? { room, muted: state.get().muted } : letGo ? before : null;
   try {
-    if (kept) sessionStorage.setItem(VOICE_KEY, JSON.stringify(kept));
+    if (status() === 'on' && room) sessionStorage.setItem(VOICE_KEY, JSON.stringify({ room, muted: state.get().muted }));
     else sessionStorage.removeItem(VOICE_KEY);
   } catch {
     // storage unavailable: after a reload, Join is pressed again
@@ -112,28 +115,15 @@ let before = ((): { room?: unknown; muted?: unknown } | null => {
 })();
 
 /**
- * How long the microphone is held through a dropped connection (`dropped`). A blip keeps it, so the browser's light
- * does not flicker and nothing is asked again; a longer drop lets it go (its tracks, the audio context and the meters),
- * and it is taken again once this window is back at its table, as after a reload (`rejoin`), if it was unmuted.
+ * This window is at the table `room`: if it was in voice there before the page was loaded again, it joins again, muted
+ * if it was; so it does if a long drop let its microphone go (`dropped`). Back sooner, it still has it.
  */
-export const HOLD_MS = 10_000;
-let hold: ReturnType<typeof setTimeout> | undefined;
-/** The microphone was let go after `HOLD_MS` of a drop: `before` says to take it again. Leaving voice meanwhile forgets it. */
-let letGo = false;
-
-/**
- * This window is at the table `room` (and online), where the host's switches let it into voice (`open`): if it was in
- * voice there before the page was loaded again, it joins again, muted if it was; so it does if a long drop let its
- * microphone go while unmuted. Back within `HOLD_MS`, it still has it.
- */
-export function rejoin(room: string, open: boolean): void {
+export function rejoin(room: string): void {
   clearTimeout(hold);
-  hold = undefined;
-  letGo = false;
   const was = before;
   before = null;
   if (!was) return;
-  if (was.room !== room || !open) return keep();
+  if (was.room !== room) return keep();
   set({ muted: was.muted === true });
   void joinVoice();
 }
@@ -143,9 +133,7 @@ export function rejoin(room: string, open: boolean): void {
 /** Asks for the microphone (only now) and joins the table's voice chat. Call from a click (or after a reload: `rejoin`). */
 export async function joinVoice(): Promise<void> {
   if (state.get().status !== 'off') return;
-  // (Joined: whatever was to be taken again is done with.)
-  before = null;
-  letGo = false;
+  before = null; // (joined by hand meanwhile: `rejoin` has nothing left to do)
   set({ status: 'asking', error: null });
   const ask = ++asks;
   // Made inside the click, so the browser lets it (and the audio elements later) play. It tells who is speaking and carries your microphone's level and gate (`Send`): voice goes on without one.
@@ -167,7 +155,7 @@ export async function joinVoice(): Promise<void> {
     }
     return;
   }
-  // (A context that is not running would send silence: then the microphone goes out as it is.)
+  // (A context that is not running yet is wired once it is: `upkeep`.)
   const wired = made?.state === 'running' ? await wire(made, stream) : null;
   if (ask !== asks || status() !== 'asking') {
     // Left the table while the browser was asking.
@@ -180,26 +168,17 @@ export async function joinVoice(): Promise<void> {
   send = wired;
   tune();
   for (const t of mic.getAudioTracks()) t.enabled = !state.get().muted;
-  const id = myId();
-  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
-  if (id !== undefined) meter(id, sent()!);
   meterTimer = setInterval(measure, METER_MS);
+  ctx?.addEventListener('statechange', upkeep);
+  void upkeep();
   set({ status: 'on' });
   keep();
   post({ t: 'voice', on: true, muted: state.get().muted });
-  if (current().status !== 'online') dropped(); // (given while the table is reconnecting: held no longer than through a drop)
 }
 
 /** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
 export function leaveVoice(tell = true): void {
   clearTimeout(hold);
-  hold = undefined;
-  if (letGo) {
-    // (Out while waiting to be back after a drop: not taken again.)
-    letGo = false;
-    before = null;
-    keep();
-  }
   if (state.get().status === 'off') return;
   hangUp();
   for (const t of [...(mic?.getTracks() ?? []), ...(send?.stream.getTracks() ?? [])]) t.stop();
@@ -208,7 +187,11 @@ export function leaveVoice(tell = true): void {
   clearInterval(meterTimer);
   for (const m of meters.values()) m.source.disconnect();
   meters.clear();
-  void ctx?.close();
+  if (ctx) {
+    ctx.removeEventListener('statechange', upkeep);
+    for (const press of PRESSES) document.removeEventListener(press, upkeep, true);
+    void ctx.close();
+  }
   ctx = null;
   set({ status: 'off', speaking: [] });
   keep();
@@ -275,7 +258,8 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
     const gain = c.createGain();
     const input = c.createAnalyser();
     input.fftSize = 512;
-    c.createMediaStreamSource(stream).connect(gain).connect(input);
+    const source = c.createMediaStreamSource(stream);
+    source.connect(gain).connect(input);
     let gate: AudioWorkletNode | null = null;
     try {
       const url = URL.createObjectURL(new Blob([GATE], { type: 'text/javascript' }));
@@ -287,10 +271,50 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
     }
     const out = c.createMediaStreamDestination();
     (gate ? gain.connect(gate) : gain).connect(out);
-    return { gain, gate, input, stream: out.stream };
+    return { source, gain, gate, input, stream: out.stream };
   } catch {
     return null;
   }
+}
+
+/** What counts as a press to a browser that lets sound start only at one. */
+const PRESSES = ['pointerup', 'keydown', 'touchend'] as const;
+/** The context whose microphone is being wired now (`upkeep`), so that it is wired once. */
+let wiring: AudioContext | null = null;
+
+/**
+ * Keeps the audio context running, and what is sent in step with it. A context made with no click (a page loaded again)
+ * may start suspended, and a phone stops a running one (locked, a call, the page put away): it is asked to run again
+ * whenever it says it has stopped (its `statechange` comes here) and at every press until it does. Once it runs, the
+ * microphone is wired if it was not; and every connection is given what `sent` says goes out now: the wired track while
+ * the context runs, the microphone's own while it does not.
+ */
+async function upkeep(): Promise<void> {
+  const c = ctx;
+  const stream = mic;
+  if (!c || !stream) return;
+  const running = c.state === 'running';
+  // (Before anything under the press can stop it on its way.)
+  for (const press of PRESSES) {
+    if (running) document.removeEventListener(press, upkeep, true);
+    else document.addEventListener(press, upkeep, true);
+  }
+  if (!running) void c.resume().catch(() => {});
+  else if (!send && wiring !== c) {
+    wiring = c;
+    const wired = await wire(c, stream);
+    if (wiring === c) wiring = null;
+    if (ctx !== c) return; // left meanwhile: the context is closed, and what was wired in it with it
+    send = wired;
+    tune();
+  }
+  const out = sent();
+  const [track = null] = out?.getAudioTracks() ?? [];
+  // (Every sender, every time: a sender's `track` changes only once its `replaceTrack` is done, and the last one asked is what it sends.)
+  for (const { pc } of peers.values()) for (const s of pc.getSenders()) void s.replaceTrack(track).catch(() => {});
+  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
+  const id = myId();
+  if (out && id !== undefined && meters.get(id)?.source.mediaStream !== out) meter(id, out);
 }
 
 /** The level and the gate as the settings have them now: they change while you talk. */
@@ -305,10 +329,11 @@ watchPrefs(tune);
 
 /**
  * How loud your microphone is right now, after its level and before the gate, on the gate's own scale (0..1, as
- * `Mic.gate`: over the gate is sent). Null when it cannot be told: not in voice, or no audio context.
+ * `Mic.gate`: over the gate is sent). Null when it cannot be told: not in voice, or no running audio context.
  */
 export function micInput(): number | null {
-  return send ? Math.min(1, Math.sqrt(rms(send.input) / GATE_MAX)) : null;
+  const s = live();
+  return s ? Math.min(1, Math.sqrt(rms(s.input) / GATE_MAX)) : null;
 }
 
 // ---------------------------------------------------------------- the mesh
@@ -319,28 +344,27 @@ watchPrefs(() => {
   for (const { audio } of peers.values()) audio.volume = heard();
 });
 
-/** Every connection to the others closed (the microphone is not touched). */
 function hangUp(): void {
   for (const id of [...peers.keys()]) closePeer(id);
 }
 
+/** How long a dropped websocket keeps the microphone: a blip neither flickers the browser's light nor asks again. */
+export const HOLD_MS = 10_000;
+let hold: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * The websocket dropped: the connections are closed, and `sync` makes them again once the new socket is seated. The
- * microphone is held for `HOLD_MS`; still down then, it is let go, to be taken again when we are back (`rejoin`) if it
- * was unmuted. (One still being asked for is held from when it is given: `joinVoice`.)
+ * The websocket dropped: the connections are closed and `sync` makes them again once we are back. Still down after
+ * `HOLD_MS`, the microphone is released as by Leave, and `rejoin` takes it again once back if it was unmuted.
  */
 export function dropped(): void {
   hangUp();
-  if (status() !== 'on' || hold !== undefined) return;
+  if (status() !== 'on') return;
+  clearTimeout(hold);
   hold = setTimeout(() => {
-    hold = undefined;
     const room = current().room?.code;
     const muted = state.get().muted;
-    leaveVoice(false); // (nothing to tell: the server let us go with the socket)
-    if (!room || muted) return; // (muted, it was not being used: Join takes it again)
-    before = { room, muted };
-    letGo = true;
-    keep();
+    leaveVoice(false); // (the server let us go with the socket)
+    if (room && !muted) before = { room, muted };
   }, HOLD_MS);
 }
 

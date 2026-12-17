@@ -35,10 +35,11 @@ describe('the score sheet', () => {
     expect(names(sheetOrder(lines, { by: 'calls', reversed: true }))).toBe('Di Al Bo Cy');
   });
 
-  it('says of whoever is seated with no line of the round that they are in the next one; of someone away, that they are away, as the server deals only to whoever is here', () => {
+  it('says of whoever is seated with no line of the round that they are in the next one, or sat this one out if they were dealt into it; of someone away, that they are away, as the server deals only to whoever is here', () => {
     const seated = (connected: boolean): PlayerView => ({ id: 1, seat: 1, name: 'Bo', connected, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
-    expect(comingIn(seated(true))).toBe('In next round');
-    expect(comingIn(seated(false))).toBe('Away');
+    expect(comingIn(seated(true), false)).toBe('In next round');
+    expect(comingIn(seated(true), true)).toBe('Sat it out');
+    expect(comingIn(seated(false), true)).toBe('Away');
   });
 
   it('labels someone with no seat: away if not here, else waiting if queued, else spectating', () => {

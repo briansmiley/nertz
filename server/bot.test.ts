@@ -366,13 +366,15 @@ describe('Room with bots', () => {
     room.flush();
     expect(host.last.room.players[2]).toMatchObject({ seat: 2, name: expect.not.stringMatching(second), bot: 'medium' });
 
-    // The host goes away: the next person deals, never a bot. The host leaves for good: the same.
+    // The host goes away: the table is still theirs. The host leaves for good: the next person's, never a bot's.
     room.disconnect(host);
     room.flush();
-    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
+    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Ann');
     const back = new FakeConn();
     room.join(back, 'Ann', 'tok-host', true);
     room.handle(back, { t: 'leave' });
+    room.flush();
+    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
     room.handle(guest, { t: 'leave' });
     expect(room.empty).toBe(true); // only bots are left: nobody is
     expect(room.connected).toBe(0);
@@ -692,7 +694,7 @@ describe('bots on the real server', () => {
 
   const connect = (name: string) => Client.open(server.port, null, name);
 
-  it('a lobby of only bots is forgotten at once, and a game of only bots is swept like any abandoned table', { timeout: 60_000 }, async () => {
+  it('a lobby of only bots is forgotten at once, and a game of only bots is swept like any abandoned table', async () => {
     const a = await connect('Ann');
     const code = a.last.room.code;
     a.send({ t: 'addBot', level: 'fast' });
@@ -704,29 +706,37 @@ describe('bots on the real server', () => {
 
     const b = await connect('Bob');
     const room = server.rooms.get(b.last.room.code)!;
-    b.send({ t: 'addBot', level: 'fast' });
-    b.send({ t: 'start' });
-    await vi.waitFor(() => expect(b.last.room.phase).toBe('playing'));
-    expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: expect.stringMatching(/^🤖 /u), bot: 'fast', connected: true }]);
-    // The bot waits for Bob like anyone: cards dealt, nothing happens until he presses Start and the count is done.
-    const dealt = JSON.stringify(room.game!.players[1]);
-    await vi.waitFor(() => expect(b.last.room.game!.status.at).toBe('ready'), { timeout: 5000 });
-    await new Promise((done) => setTimeout(done, 1200)); // (a fast bot would have looked twice by now)
-    expect(JSON.stringify(room.game!.players[1])).toBe(dealt);
-    b.send({ t: 'go' });
-    await vi.waitFor(() => expect(b.last.room).toMatchObject({ game: { status: { at: 'countdown' } } }));
-    expect(b.last.room.timerMs).toBeGreaterThan(START_MS - 500);
-    await vi.waitFor(() => expect(b.last.room).toMatchObject({ timerMs: null, game: { status: { at: 'play' } } }), { timeout: 4000 });
-    // Then the bot plays by itself.
-    await vi.waitFor(() => expect(JSON.stringify(room.game!.players[1])).not.toBe(dealt), { timeout: 25_000 });
-    b.ws.close();
-    await vi.waitFor(() => expect(room.connected).toBe(0));
-    server.sweep(Date.now() + 60 * 60_000);
-    expect(server.rooms.size).toBe(0);
-    // Deleted means stopped: the bot never moves again.
-    const frozen = JSON.stringify(room.game);
-    await new Promise((done) => setTimeout(done, 2500));
-    expect(JSON.stringify(room.game)).toBe(frozen);
+    // The table's time is faked from here (the sockets keep real time), so the deal, the count and the bot's pauses take no time at all.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      b.send({ t: 'addBot', level: 'fast' });
+      b.send({ t: 'start' });
+      await vi.waitFor(() => expect(b.last.room.phase).toBe('playing'));
+      expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: expect.stringMatching(/^🤖 /u), bot: 'fast', connected: true }]);
+      // The bot waits for Bob like anyone: cards dealt, nothing happens until he presses Start and the count is done.
+      const dealt = JSON.stringify(room.game!.players[1]);
+      vi.advanceTimersByTime(DEAL_MS);
+      await vi.waitFor(() => expect(b.last.room.game!.status.at).toBe('ready'));
+      vi.advanceTimersByTime(10_000); // (a fast bot would have looked several times by now)
+      expect(JSON.stringify(room.game!.players[1])).toBe(dealt);
+      b.send({ t: 'go' });
+      await vi.waitFor(() => expect(b.last.room).toMatchObject({ game: { status: { at: 'countdown' } } }));
+      expect(b.last.room.timerMs).toBeGreaterThan(START_MS - 500);
+      vi.advanceTimersByTime(START_MS);
+      await vi.waitFor(() => expect(b.last.room).toMatchObject({ timerMs: null, game: { status: { at: 'play' } } }));
+      // Then the bot plays by itself.
+      await vi.waitFor(() => expect(JSON.stringify(room.game!.players[1])).not.toBe(dealt), { timeout: 25_000 });
+      b.ws.close();
+      await vi.waitFor(() => expect(room.connected).toBe(0));
+      server.sweep(Date.now() + 60 * 60_000);
+      expect(server.rooms.size).toBe(0);
+      // Deleted means stopped: the bot never moves again.
+      const frozen = JSON.stringify(room.game);
+      vi.advanceTimersByTime(60_000);
+      expect(JSON.stringify(room.game)).toBe(frozen);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

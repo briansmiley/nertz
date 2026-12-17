@@ -1,13 +1,14 @@
 // Chat and voice state for the table we are at: the chat lines, the host's four
 // switches and who is in voice, fed by the server's chat messages (never by
 // snapshots); and what is open under the chat bar. It is what drives voice.ts.
-import type { ChatLine, SocialSettings, VoiceMember } from '../shared/chat';
+import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatLine, type SocialSettings, type VoiceMember } from '../shared/chat';
 import type { Rect } from './layout';
 import { hasSeat } from '../shared/protocol';
+import { windowed } from '../server/limit';
 import { current, onSocial, post, subscribe as onNet } from './net';
 import { chatLine, voiceCame } from './sound';
 import { store } from './store';
-import { dropped, leaveVoice, onSignal, rejoin, setIce, sync } from './voice';
+import { dropped as voiceDropped, leaveVoice, onSignal, rejoin, setIce, sync } from './voice';
 
 /** What is open under the chat bar: the line to type in, the voice slip, the slip of those watching, or nothing. */
 export type Open = 'chat' | 'voice' | 'watchers' | null;
@@ -38,17 +39,29 @@ const fresh: SocialState = { lines: [], text: true, voice: true, watchText: true
 const state = store(fresh);
 /** The round whose result the table in this window has yet to show; null with no table. */
 let unrevealed: number | null = null;
+/**
+ * The last line (by id) this window has had of the table's chat, and whether its line has gone down since: the history
+ * sent as it comes back has what was said meanwhile, news like a line said live. The history sent as you sit down is not.
+ */
+let seen = 0;
+let dropped = false;
 
 const set = (next: Partial<SocialState>): void => state.set({ ...state.get(), ...next });
 
 onSocial((msg) => {
   if (msg.t === 'chat') {
+    // What is news: a line said live; or, in the history sent as the line comes back, those past the last one had before it went.
+    const back = msg.history && dropped;
+    const latest = !msg.history ? msg.lines : back ? msg.lines.filter((l) => l.id > seen) : [];
+    seen = Math.max(msg.history && !back ? 0 : seen, ...msg.lines.map((l) => l.id));
+    if (msg.history) dropped = false;
     // A round is told over the moment it is, which is before the table here has played out its end: it waits for that.
-    const held = msg.history ? (msg.lines.find((l) => l.id === state.get().held?.id) ?? null) : (msg.lines.find((l) => l.k === 'over' && l.round === unrevealed) ?? state.get().held);
+    const held = latest.find((l) => l.k === 'over' && l.round === unrevealed) ?? (msg.history ? (msg.lines.find((l) => l.id === state.get().held?.id) ?? null) : state.get().held);
     const lines = msg.lines.filter((l) => l.id !== held?.id);
-    const news = msg.history ? [] : lines.filter((l) => l.k === 'said' && l.by.who !== current().room?.me).map((l) => l.id);
+    const come = latest.filter((l) => l.id !== held?.id);
+    const news = come.filter((l) => l.k === 'said' && l.by.who !== current().room?.me).map((l) => l.id);
     const now = Date.now();
-    const passing = msg.history ? [] : [...state.get().passing.filter((p) => now - p.at < PASSING_MS), ...lines.map((line) => ({ line, at: now }))].slice(-PASSING_MOST);
+    const passing = msg.history && !back ? [] : [...state.get().passing.filter((p) => now - p.at < PASSING_MS), ...come.map((line) => ({ line, at: now }))].slice(-PASSING_MOST);
     set({ lines: msg.history ? lines : [...state.get().lines, ...lines], unread: state.get().open === 'chat' ? state.get().unread : [...state.get().unread, ...news], passing, held });
     if (news.length) chatLine(); // (not for your own lines, the table's notices, or the history sent as you sit down)
     // Someone else in or out of voice (as the line tells it: none while text chat is off, when there is no line).
@@ -71,15 +84,14 @@ onNet(() => {
   if (!net.room) {
     outOfVoice();
     state.set(fresh);
+    dropped = false;
   } else {
     if (wasOnline && net.status !== 'online') {
-      dropped(); // the others are told we went; `sync` rejoins once the new socket is seated (the microphone is let go if that takes long)
+      dropped = true;
+      voiceDropped(); // the others are told we went; `sync` rejoins once the new socket is seated
       set({ inVoice: [] });
     }
-    // (The page loaded again, as for a new build, or a long drop let the microphone go: back in voice if it was, and the
-    // host's switches, said before the table is, still let us in.)
-    const s = state.get();
-    if (net.status === 'online') rejoin(net.room.code, s.voice && (net.room.seat !== null || s.watchVoice));
+    if (net.status === 'online') rejoin(net.room.code); // (the page loaded again, as for a new build: back in voice if it was)
     // (The last of those watching sat down: their slip has nothing to show, and must not keep the chat's lines hidden.)
     if (state.get().open === 'watchers' && net.room.players.every(hasSeat)) set({ open: null });
   }
@@ -108,7 +120,16 @@ export function setUnrevealed(round: number | null): void {
   });
 }
 
-export const say = (text: string): boolean => post({ t: 'chat', text });
+/** Your own lines in the last while, held to the server's limit (server/chat.ts, `say`): one more than it takes would be dropped there unread. */
+const sent = windowed<'you'>(CHAT_RATE_COUNT, CHAT_RATE_MS);
+/** Too many lines too fast: the next is not sent (`say`) until one of them is long enough ago. */
+export const tooFast = (): boolean => sent.full('you');
+/** Whether `text` was sent: not while the line is down, or too fast. */
+export function say(text: string): boolean {
+  if (tooFast() || !post({ t: 'chat', text })) return false;
+  sent.count('you');
+  return true;
+}
 export const setSocial = (change: Partial<SocialSettings>): void => void post({ t: 'social', ...change });
 export const setOpen = (open: Open): void => set({ open, unread: state.get().open === 'chat' && open !== 'chat' ? [] : state.get().unread });
 /** A line passing over the table is tapped: nothing is unread any more (whether or not it is still passing), and the lines over the table leave it at once. */

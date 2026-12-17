@@ -27,7 +27,7 @@ import type { Accounts } from './accounts';
 import { json, readBytes, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { LOG_BYTES } from './room';
-import { asKeptNow, logOf } from './roundlog';
+import { asKeptNowSoon, logOf } from './roundlog';
 import { isZone, type RoundRecord, type Rounds } from './rounds';
 
 /**
@@ -37,13 +37,21 @@ import { isZone, type RoundRecord, type Rounds } from './rounds';
  */
 const MAX_OFFLINE_BYTES = 2 * LOG_BYTES;
 /**
+ * The most entries the log of a round played offline is played back with (one with more is kept without it): far more
+ * than any round has (an ordinary one has a thousand or so, some 50 KB), and as many as a log as long as a room lets
+ * one be has of entries that size.
+ */
+const MOST_ENTRIES = 40_000;
+/**
  * How much of rounds played offline one account may send in OFFLINE_MS, taken or not: so many shares of OFFLINE_SHARE
  * bytes, a round counting one for each it comes to or begins (an ordinary one, one; the longest a room would log, 21;
  * the most that is read at all, 40). By its size, since that is what it costs to play back: a log as long as a room
- * lets one be holds the game up for a second or two, and of those there are then three a minute at most, while rounds
- * as they are played go up sixty a minute. A browser sends what it has kept one after another (client/record.ts: 500
- * at most) and, told to wait (429), tries again a minute later, when all it sent has been counted for that long: so a
- * backlog goes up a minute's worth at a time, and nothing of it is lost.
+ * lets one be takes the game a second or so, a few milliseconds at a time, and of those there are then three a minute
+ * at most, while rounds as they are played go up sixty a minute. Taken as the request comes, by the size it says it is
+ * (the most it could be, if it says none), before anything is read; what it was said to be over its size is given back
+ * once it is read. A browser sends what it has kept one after another (client/record.ts: 500 at most) and, told to
+ * wait (429), tries again a minute later, when all it sent has been counted for that long: so a backlog goes up a
+ * minute's worth at a time, and nothing of it is lost.
  */
 const OFFLINE_SHARES = 60;
 const OFFLINE_SHARE = 100_000;
@@ -58,16 +66,18 @@ const MOST_RESHUFFLES = MOST_MS / 1000;
 /** The furthest back usage is asked for, in windows of USAGE_DAYS: about five years. */
 const MOST_BACK = 130;
 
+/** The shares a round of `bytes` counts (one at least). */
+const sharesOf = (bytes: number): number => Math.max(1, Math.ceil(Math.min(bytes, MAX_OFFLINE_BYTES) / OFFLINE_SHARE));
+
 const whole = (n: unknown, least: number, most: number): n is number => Number.isInteger(n) && (n as number) >= least && (n as number) <= most;
 const text = (v: unknown, most: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= most;
 
 /**
  * What a browser sent as a round played offline by `account`, as a round to keep: null for anything that is not one.
  * One hand is a person's, `account`'s whatever the browser says, and every other hand (one at least) a bot's; seats,
- * players and scores hold together; the sitting it was played in is kept apart from everyone else's, unless it is one
- * `account` sat at already (`sat`: a table carried offline mid-sitting is one sitting still).
+ * players and scores hold together; the sitting it was played in is kept apart from everyone else's.
  */
-export function offlineRound(v: unknown, account: string, sat: (game: string) => boolean): RoundRecord | null {
+export async function offlineRound(v: unknown, account: string): Promise<RoundRecord | null> {
   const r = v as Partial<Record<keyof RoundRecord, unknown>> | null;
   if (!r || typeof r !== 'object' || !text(r.game, 64) || typeof r.code !== 'string' || !isRoomCode(r.code) || !whole(r.number, 1, MOST_ROUNDS)) return null;
   if (typeof r.ms !== 'number' || !(r.ms >= 0 && r.ms <= MOST_MS)) return null;
@@ -97,11 +107,11 @@ export function offlineRound(v: unknown, account: string, sat: (game: string) =>
     if (snipes.some((o) => o.of === s.of && o.card === s.card)) return null;
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
-  // (A sitting's id is the browser's to make: one not the account's own already goes under the account's, so it can be no sitting of anyone else's.)
+  // (A sitting's id is the browser's to make: it goes under the account's, so it can be no sitting of anyone else's.)
   // (How many reshuffles it had is not known from a browser from before it said: nor kept, for anything that is not a count.)
   const reshuffles = whole(r.reshuffles, 0, MOST_RESHUFFLES) ? r.reshuffles : null;
-  const round: RoundRecord = { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
-  const kept = playedBack(r.log, round);
+  const round: RoundRecord = { game: `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
+  const kept = await playedBack(r.log, round);
   // (Its snipes named as its log names its cards: a browser from before cards were named sends the round's random ids.)
   return kept ? { ...round, snipes: snipes.map((s) => ({ ...s, card: kept.names.get(s.card) ?? s.card })), reshuffles: kept.reshuffles, log: kept.log } : round;
 }
@@ -111,14 +121,14 @@ export function offlineRound(v: unknown, account: string, sat: (game: string) =>
  * entries a room writes, no longer than a room lets one be) and plays back on this engine from play opening to the end
  * the round says, each hand scored as the round says. Whose each seat is goes by the round's hands (the person's is the
  * account's), not by what the browser says. Null for any other: the round is kept without it.
- * (Played back once, on the game's own time: how long that takes is bounded by what a room would have written.)
+ * (Played back once, a slice at a time, the game having its turn in between: `asKeptNowSoon`.)
  */
-function playedBack(v: unknown, round: RoundRecord): { log: NonNullable<RoundRecord['log']>; names: Map<string, string>; reshuffles: number } | null {
-  if (!isObj(v) || !Array.isArray(v.seats)) return null;
+async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNullable<RoundRecord['log']>; names: Map<string, string>; reshuffles: number } | null> {
+  if (!isObj(v) || !Array.isArray(v.seats) || (Array.isArray(v.events) && v.events.length > MOST_ENTRIES)) return null;
   const sent = logOf(v.dealt, v.events, LOG_BYTES);
   if (!sent) return null;
   // As a log is kept now (cards named, each move's `from`): one queued in a browser from before that is brought up to it.
-  const { dealt, events, names, reshuffles, end } = asKeptNow(sent, { ending: round.end.by, reshuffles: round.reshuffles, hands: round.hands });
+  const { dealt, events, names, reshuffles, end } = await asKeptNowSoon(sent, { ending: round.end.by, reshuffles: round.reshuffles, hands: round.hands });
   if (reshuffles === null || !isDeepStrictEqual(end, round.end)) return null; // (not of this engine's rules, or not the round sent)
   // A seat with no hand in the round is a bot's that never played: of the level the browser says, if it is one.
   const said = v.seats as unknown[];
@@ -131,6 +141,8 @@ function playedBack(v: unknown, round: RoundRecord): { log: NonNullable<RoundRec
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
   const sent = windowed<string>(OFFLINE_SHARES, OFFLINE_MS);
+  /** The accounts a round played offline is being read or played back for now: one at a time each. */
+  const sending = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method === 'POST' && new URL(req.url ?? '/', 'http://localhost').pathname === STATS_PATH) return offline(req, res);
     if (req.method !== 'GET') return json(res, 405, null);
@@ -153,7 +165,8 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
    * A round played offline (`{ id, account, at, round }`), for one's own record: kept, or already kept, is 200; 401 for
    * nobody signed in, and 409 for someone signed in who is not `account`, whose it is (the browser keeps it for them);
    * 400 for anything that is no such round (the browser drops it); 429 for more than an account may send in a while
-   * (`OFFLINE_SHARES`: the browser tries again). It counts as played at `at`, or now if that is later.
+   * (`OFFLINE_SHARES`: the browser tries again), or while another of theirs is still being read or played back. It
+   * counts as played at `at`, or now if that is later.
    */
   async function offline(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!home || req.headers.origin !== home) return json(res, 403, null);
@@ -161,24 +174,31 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
     const me = await accounts.who(req.headers);
     if (!me) return json(res, 401, null);
     const now = Date.now();
-    if (sent.full(me.id, now)) return json(res, 429, null);
-    const bytes = await readBytes(req, MAX_OFFLINE_BYTES);
-    for (let share = 0; share < (bytes === TOO_BIG ? MAX_OFFLINE_BYTES : bytes.length); share += OFFLINE_SHARE) sent.count(me.id, now);
-    if (bytes === TOO_BIG) return json(res, 413, null);
-    let body: unknown = null;
+    const length = Number(req.headers['content-length']);
+    const charged = sharesOf(Number.isSafeInteger(length) && length >= 0 ? length : MAX_OFFLINE_BYTES);
+    if (sending.has(me.id) || !sent.take(me.id, now, charged)) return json(res, 429, null);
+    sending.add(me.id);
     try {
-      body = JSON.parse(bytes.toString('utf8'));
-    } catch {
-      // (nothing that reads: no round)
+      const bytes = await readBytes(req, MAX_OFFLINE_BYTES);
+      sent.give(me.id, charged - sharesOf(bytes === TOO_BIG ? MAX_OFFLINE_BYTES : bytes.length));
+      if (bytes === TOO_BIG) return json(res, 413, null);
+      let body: unknown = null;
+      try {
+        body = JSON.parse(bytes.toString('utf8'));
+      } catch {
+        // (nothing that reads: no round)
+      }
+      const said = body as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
+      if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(res, 400, null);
+      if (said.account !== me.id) return json(res, 409, null);
+      const round = await offlineRound(said.round, me.id);
+      const { id, at } = said;
+      if (!round || typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
+      rounds.keep(round, Math.min(at, now), id);
+      json(res, 200, { ok: true });
+    } finally {
+      sending.delete(me.id);
     }
-    const said = body as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
-    if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(res, 400, null);
-    if (said.account !== me.id) return json(res, 409, null);
-    const round = offlineRound(said.round, me.id, (game) => rounds.sat(me.id, game));
-    const { id, at } = said;
-    if (!round || typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
-    rounds.keep(round, Math.min(at, now), id);
-    json(res, 200, { ok: true });
   }
 }
 

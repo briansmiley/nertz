@@ -307,7 +307,7 @@ describe('at a table', () => {
     expect(models(me)).toEqual([[LLM_LEVEL, 'stub:first'], ['slow', undefined]]);
     // A table kept for the next server keeps which model plays it.
     expect(room.kept().players.map((p) => p.model)).toEqual([undefined, 'stub:first', undefined]);
-    // Brought back where its model is not to be had (a table taken offline), it plays on as the built-in bot of its pace.
+    // Brought back where its model is not to be had, it plays on as the built-in bot of its pace.
     const back = (llm?: Llm) => Room.restored(room.kept(), { schedule: () => {}, ...(llm && { llm }) })!.kept().players.map((p) => [p.bot, p.model]);
     expect(back(offering(first))[1]).toEqual([LLM_LEVEL, 'stub:first']);
     expect(back()[1]).toEqual([LLM_LEVEL, undefined]);
@@ -375,9 +375,9 @@ describe('at a table', () => {
   it('plays by what its model answers: shown only its own seat\'s view, the move it picked made as anyone\'s is', async () => {
     vi.useFakeTimers();
     const asked: Prompt[] = [];
-    // Its first answer is the last legal move before the pass; after that it only passes.
+    // Its first answer is the last legal move before the pass; after that it only passes. (It has an Ace up, so there is one.)
     const lastMove = (p: Prompt): string => p.moves.filter((m, i) => p.legal[i] && m !== 'd').at(-1)!;
-    const { room, me } = tableOf({ llm: offering(async (_model, prompt) => ({ text: asked.push(prompt) === 1 ? lastMove(prompt) : 'd' })) });
+    const { room, me } = tableOf({ llm: offering(async (_model, prompt) => ({ text: asked.push(prompt) === 1 ? lastMove(prompt) : 'd' })), deal: (seats, rng) => rig(deal(seats, rng), { work: ['H1', 'S9', 'D6', 'C13'] }) });
     room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
     startRound(room, me);
     const dealt = room.game!.players[1]!;
@@ -508,18 +508,24 @@ describe('at a table', () => {
 
   it('asks so many questions in a round and no more, and plays the rest of it as a built-in bot', async () => {
     vi.useFakeTimers();
-    let asks = 0;
-    // (I watch: a round of bots alone, which nobody's idling stops.)
-    const { room, me } = tableOf({ llm: offering(async () => (asks++, { text: 'd' })) });
-    room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
-    room.handle(me, { t: 'addBot', level: 'slow' });
-    room.handle(me, { t: 'sit', on: false });
-    startRound(room, me);
-    for (let ms = 0; asks < LLM_ROUND_ASKS && ms < 3_600_000; ms += 10_000) await vi.advanceTimersByTimeAsync(10_000);
-    expect(asks).toBe(LLM_ROUND_ASKS);
+    // (I watch: a round of bots alone, which nobody's idling stops. One that the built-in bot goes out of before the
+    // other has asked all it may is no use: then another deal.)
+    const round = async (seed: number) => {
+      const asked = { n: 0 };
+      const { room, me } = tableOf({ rng: seeded(seed), llm: offering(async () => (asked.n++, { text: 'd' })) });
+      room.handle(me, { t: 'addBot', level: 'slow', model: 'stub:first' });
+      room.handle(me, { t: 'addBot', level: 'slow' });
+      room.handle(me, { t: 'sit', on: false });
+      startRound(room, me);
+      for (let ms = 0; asked.n < LLM_ROUND_ASKS && room.game?.status.at === 'play' && ms < 3_600_000; ms += 10_000) await vi.advanceTimersByTimeAsync(10_000);
+      return { room, asked };
+    };
+    let { room, asked } = await round(1);
+    for (let seed = 2; asked.n < LLM_ROUND_ASKS && seed <= 10; seed++) ({ room, asked } = await round(seed));
+    expect(asked.n).toBe(LLM_ROUND_ASKS);
     const then = room.game!.players[0]!;
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(asks).toBe(LLM_ROUND_ASKS);
+    expect(asked.n).toBe(LLM_ROUND_ASKS);
     if (room.game?.status.at === 'play') expect(room.game.players[0]).not.toEqual(then);
   });
 
