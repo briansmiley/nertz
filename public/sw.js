@@ -84,7 +84,7 @@ async function back(request) {
   const had = await cache.match(request.url);
   if (had) return had;
   const got = await fetch(request);
-  if (got.ok) await cache.put(request.url, got.clone());
+  if (got.ok) await cache.put(request.url, got.clone()).catch(() => {}); // (with no room left to keep it, shown all the same)
   return got;
 }
 

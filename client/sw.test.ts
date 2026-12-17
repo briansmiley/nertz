@@ -29,6 +29,7 @@ function worker(network: (url: string) => Answer | Promise<Answer>, files = FILE
   const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8').replace("'__BUILD__'", "'test'").replace('__FILES__', JSON.stringify(files)).replace('__BACKS__', JSON.stringify(backs));
   const self = { location: { origin: ORIGIN }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
   const asked: string[] = [];
+  let full = false;
   const fetch = async (request: { url: string }): Promise<Answer> => {
     asked.push(address(request.url));
     const got = await network(request.url);
@@ -39,7 +40,10 @@ function worker(network: (url: string) => Answer | Promise<Answer>, files = FILE
       const kept = store(name);
       return {
         match: async (url: string, { ignoreSearch = false } = {}) => (ignoreSearch ? [...kept].find(([f]) => f.split('?')[0] === address(url).split('?')[0])?.[1] : kept.get(address(url))),
-        put: async (url: string, a: Answer) => void kept.set(address(url), a),
+        put: async (url: string, a: Answer) => {
+          if (full) throw new DOMException('No room left', 'QuotaExceededError');
+          kept.set(address(url), a);
+        },
         add: async (url: string) => {
           const got = await fetch({ url: new URL(url, ORIGIN).href });
           if (got.status !== 200) throw new TypeError('Cache.add: not ok');
@@ -65,7 +69,9 @@ function worker(network: (url: string) => Answer | Promise<Answer>, files = FILE
   };
   /** What each cache holds: every address, and what it holds there. */
   const held = () => Object.fromEntries([...stores].map(([name, kept]) => [name, Object.fromEntries([...kept].map(([f, a]) => [f, a.body]))]));
-  return { get, asked, run, held };
+  /** From now on, no room is left to keep anything. */
+  const fill = () => void (full = true);
+  return { get, asked, run, held, fill };
 }
 const down = (): never => {
   throw new TypeError('Failed to fetch');
@@ -159,6 +165,13 @@ describe('everything else', () => {
   it('a back the network cannot give is not kept', async () => {
     const w = worker(() => answer('Not found', 404));
     expect(await w.get('/cards/backs/fox.png?v=fox1')).toEqual(answer('Not found', 404));
+    expect(w.held()['nertz-test']!['/cards/backs/fox.png?v=fox1']).toBeUndefined();
+  });
+
+  it('a back is shown all the same when there is no room left to keep it', async () => {
+    const w = worker(() => answer('from the network'));
+    w.fill();
+    expect(await w.get('/cards/backs/fox.png?v=fox1')).toEqual(answer('from the network'));
     expect(w.held()['nertz-test']!['/cards/backs/fox.png?v=fox1']).toBeUndefined();
   });
 
