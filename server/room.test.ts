@@ -135,6 +135,10 @@ describe('Room', () => {
     expect([seats.room.phase, seats.room.round, seats.room.game!.status.at]).toEqual(['playing', 2, 'ready']);
     expect(open('full').view.seats).toEqual({ of: MAX_PLAYERS, taken: MAX_PLAYERS });
     expect(open('settings').room.game!.status.at).toBe('play');
+    // (`&watch`: you get up first, and watch the bots play, without a seat.)
+    const watched = open('paused', { seated: 3, watch: true });
+    expect([watched.room.game!.status.at, watched.view.players.length, watched.view.seats.taken]).toEqual(['play', 4, 3]);
+    expect(watched.view.players.find((p) => p.id === watched.view.me)).toMatchObject({ seat: null });
 
     const none = roomWith(1, { testing: () => true });
     expect(send(none.room, none.conns[0]!, { t: 'screen', screen: 'no-such-screen' })).toBe(false);

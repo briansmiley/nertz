@@ -61,6 +61,9 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
+  - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
+    the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
+    queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).
 - `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
   at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
   nertz pile topped by its four Aces (40 Aces to go down). The code:

@@ -20,6 +20,7 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
+import { Eye, Sit } from './icons';
 import { perfOn, turnOnPerf } from './perf';
 
 /**
@@ -139,25 +140,26 @@ function Screen() {
   }
   const me = room.players.find((p) => p.id === room.me);
   // Without a seat: watching, whatever the table is doing: by choice, until they ask for one; or having asked, until there is one (the table is full, or a round is on). With one, but come in the middle of a round: watching until the next.
-  const nextRound = 'Spectating - You can join next round';
   const free = freeSeats(room.seats);
   /** How many are before you in the queue for a seat (the list is in the order they will be seated). */
   const ahead = room.players.filter((p) => p.queued && p.connected).findIndex((p) => p.id === room.me);
-  const spectating = !me
+  /** Watching (and `note`, why: the table full, your place in the queue), or sitting down when the next round is dealt. */
+  type Watch = { sitting: boolean; note?: string };
+  const next: Watch = { sitting: true };
+  const watching = (note?: string): Watch => ({ sitting: false, note });
+  const spectating: Watch | null = !me
     ? null
-    : hasSeat(me) && !plays(me)
-      ? 'You are Spectating'
-      : hasSeat(me)
-      ? room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
-        ? nextRound
-        : null
+    : hasSeat(me)
+      ? !plays(me)
+        ? watching()
+        : room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
+          ? next
+          : null
       : !me.queued
-        ? 'You are Spectating'
+        ? watching(free > 0 ? undefined : 'Table full')
         : ahead < free
-          ? 'Spectating - Sitting next round'
-          : ahead === free
-            ? 'Spectating - the table is full. You get the first seat that frees up'
-            : 'Spectating - the table is full. You are in the queue for a seat';
+          ? next
+          : watching(ahead === free ? 'Table full, next in line' : 'Table full, in the queue');
   return (
     <>
       <Corner room={room} />
@@ -169,12 +171,23 @@ function Screen() {
       <Ping room={room} others={reach.others} />
       {card || (
         spectating && (
-          <p className="banner low">
-            {spectating}
+          <p className="spectating">
+            {spectating.sitting ? <Sit /> : <Eye />}
+            <b>{spectating.sitting ? 'Sitting next round' : 'Spectating'}</b>
+            {spectating.note && <span className="note">{spectating.note}</span>}
             {/* A seat is had only by asking for it; and whoever asked can think again. */}
             {me && !hasSeat(me) && (
               <button type="button" onClick={() => sit(!me.queued)}>
-                {me.queued ? 'Just watch' : free > 0 ? 'Take a seat' : 'Join the queue'}
+                {me.queued ? (
+                  'Just watch'
+                ) : free > 0 ? (
+                  <>
+                    <Sit />
+                    Take a seat
+                  </>
+                ) : (
+                  'Join the queue'
+                )}
               </button>
             )}
           </p>
