@@ -185,7 +185,7 @@
 }
 
 .corner:has(.writing) {
-  z-index: 45001; /* over the chat */
+  z-index: var(--z-slip);
 }
 
 .writing .slip-head,

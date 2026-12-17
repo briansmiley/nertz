@@ -1,13 +1,15 @@
 // Signing in, end to end against a real server, with Google played by a fake `fetch`: the browser's part is done by
 // hand (a cookie jar, and following the redirects).
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_PATH } from '../shared/paths';
-import { accountsFromEnv, EMAIL_FROM, openAccounts } from './accounts';
+import sharp from 'sharp';
+import { accountsFromEnv, EMAIL_FROM, fetchPicture, googlePictureUrl, openAccounts } from './accounts';
 import { dataFromEnv, openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
+import { MAX_SENT_BYTES, openPictures } from './pictures';
 import { ACCOUNTS, ADA, Browser, fakeGoogle, rows as allRows } from './testkit';
 
 
@@ -143,5 +145,91 @@ describe('with no accounts set up', () => {
       await server.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the picture Google has for someone', () => {
+  let dir: string;
+  let db: Db;
+  beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'nertz-googled-'))));
+  afterEach(() => (vi.unstubAllGlobals(), db?.isOpen && db.close(), rmSync(dir, { recursive: true, force: true })));
+
+  const red = (): Promise<Buffer> => sharp({ create: { width: 96, height: 96, channels: 3, background: '#c33' } }).png().toBuffer();
+  /** Accounts as they were before this: Ann with a picture from Google, Bo with one of their own as well, Cy by email with none. */
+  async function before(): Promise<void> {
+    db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    const user = db.prepare('insert into "user" (id, name, email, emailVerified, image, createdAt, updatedAt) values (?, ?, ?, 1, ?, 0, 0)');
+    const profile = db.prepare('insert into profile (account, name, handle, picture) values (?, ?, ?, ?)');
+    user.run('ann', 'Ann', 'ann@example.com', 'https://lh3.googleusercontent.com/a/ann=s96-c');
+    profile.run('ann', 'Ann', 'ann', null);
+    user.run('bo', 'Bo', 'bo@example.com', 'https://lh3.googleusercontent.com/a/bo=s96-c');
+    profile.run('bo', 'Bo', 'bo', 'aaaaaaaaaaaaaaaa');
+    user.run('cy', 'Cy', 'cy@example.com', null);
+    profile.run('cy', 'Cy', 'cy', null);
+  }
+  const profiles = (): Record<string, unknown>[] => db.prepare('select account, picture, google_picture from profile order by account').all() as Record<string, unknown>[];
+
+  it('is taken up at boot as the picture they put up, once, by those who have not put one up', async () => {
+    await before();
+    const fetched: string[] = [];
+    const google = async (url: string): Promise<Buffer> => (fetched.push(url), red());
+    await openAccounts(db, ACCOUNTS, openPictures(join(dir, 'pictures')), google);
+    await vi.waitFor(() => expect(profiles()[1]!.google_picture).toBe(1));
+    expect(fetched).toEqual(['https://lh3.googleusercontent.com/a/ann=s256-c', 'https://lh3.googleusercontent.com/a/bo=s256-c']);
+    const [ann, bo, cy] = profiles();
+    expect(ann).toMatchObject({ picture: expect.stringMatching(/^[0-9a-f]{16}$/), google_picture: 1 });
+    expect(bo).toEqual({ account: 'bo', picture: 'aaaaaaaaaaaaaaaa', google_picture: 1 });
+    expect(cy).toEqual({ account: 'cy', picture: null, google_picture: 0 });
+    expect(readdirSync(join(dir, 'pictures'))).toEqual([`${ann!.picture}.webp`]);
+    // Taken down, it stays down.
+    db.prepare("update profile set picture = null where account = 'ann'").run();
+    await openAccounts(db, ACCOUNTS, openPictures(join(dir, 'pictures')), google);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetched).toHaveLength(2);
+  });
+
+  it('is tried again later when Google is out of reach', async () => {
+    await before();
+    await openAccounts(db, ACCOUNTS, openPictures(join(dir, 'pictures')), async () => {
+      throw new Error('offline');
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(profiles()[0]).toEqual({ account: 'ann', picture: null, google_picture: 0 });
+  });
+
+  it('is read no further than a byte past the most a picture may be, with no size said', async () => {
+    const at = 'https://lh3.googleusercontent.com/a/x=s256-c';
+    vi.stubGlobal('fetch', async () => new Response(new Uint8Array([1, 2, 3])));
+    expect(await fetchPicture(at)).toEqual(Buffer.from([1, 2, 3]));
+    vi.stubGlobal('fetch', async () => new Response('x', { headers: { 'content-length': String(MAX_SENT_BYTES + 1) } }));
+    expect(await fetchPicture(at)).toBeNull();
+    // As much as may be, then a byte at a time for ever (and none of it sent before it is asked for).
+    let sent = 0;
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          const chunk = new Uint8Array(sent < MAX_SENT_BYTES ? 64 << 10 : 1);
+          sent += chunk.length;
+          controller.enqueue(chunk);
+        },
+        cancel: () => void (cancelled = true),
+      },
+      { highWaterMark: 0 },
+    );
+    vi.stubGlobal('fetch', async () => new Response(endless));
+    expect(await fetchPicture(at)).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(sent).toBeLessThanOrEqual(MAX_SENT_BYTES + 1);
+  });
+
+  it('is only ever fetched from Google, at the size it is kept', () => {
+    expect(googlePictureUrl('https://lh3.googleusercontent.com/a/x=s96-c')).toBe('https://lh3.googleusercontent.com/a/x=s256-c');
+    expect(googlePictureUrl('https://lh3.googleusercontent.com/a/x')).toBe('https://lh3.googleusercontent.com/a/x');
+    expect(googlePictureUrl('http://lh3.googleusercontent.com/a/x')).toBeNull();
+    expect(googlePictureUrl('https://evil.example/googleusercontent.com')).toBeNull();
+    expect(googlePictureUrl('https://169.254.169.254/')).toBeNull();
+    expect(googlePictureUrl('not a url')).toBeNull();
   });
 });

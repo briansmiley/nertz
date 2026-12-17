@@ -3,7 +3,6 @@
 // Pile convention, everywhere: the TOP of a pile is the LAST array element.
 
 import type { Look } from './protocol';
-import type { TableSettings } from './settings';
 import type { Spot } from './table';
 
 export type Suit ='S' | 'H' | 'D' | 'C';
@@ -195,12 +194,12 @@ export interface RoundLine extends RoundScore {
   id: number;
   name: string;
   /**
-   * Their page (`PlayerView.handle`) as it was when the round was scored, so the sheet can still offer to follow them
-   * once they have left. Told as a player's is: only to someone signed in, never on one's own line, never of a private
-   * account (server/room.ts). None for a guest or a bot, nor on a round kept before there were any, so `KEPT` stands.
+   * Their page (`PlayerView.handle`) as it now is, changed with it (`Room.reaccount`), so the sheet can still offer to
+   * follow them once they have left. Told as a player's is: only to someone signed in, never on one's own line, never of
+   * a private account (server/room.ts). None for a guest or a bot, nor on a round kept before there were any, so `KEPT` stands.
    */
   handle?: string;
-  /** Whose account `handle` is (`Account.id`), to take it back when they go private or delete it. Kept with the table, never told (server/room.ts). None where `handle` is none, nor on a round kept before there were any, so `KEPT` stands. */
+  /** Whose account `handle` is (`Account.id`), to change it with their handle, and take it back when they go private or delete it. Kept with the table, never told (server/room.ts). None where `handle` is none, nor on a round kept before there were any, so `KEPT` stands. */
   account?: string;
   /** Running total including this round. */
   total: number;
@@ -281,8 +280,6 @@ export interface PlayerView {
   queued?: boolean;
   /** Set for a bot the host added (it always counts as connected); absent for a person. */
   bot?: BotLevel;
-  /** For a bot played by a language model: which (its code, `provider:model`, of one of `RoomView.models`' providers when it sat down). Absent for a built-in bot. */
-  model?: string;
   /** The faces and backs this player chose: the cards of their deck are drawn so for everyone. A bot's, and anyone's who has not said yet, are the plain ones. */
   look: Look;
 }
@@ -317,8 +314,6 @@ export interface RoomView {
   seat: number | null;
   /** Those at the table by seat; then those waiting for a seat, first to be seated first; then those just watching. */
   players: PlayerView[];
-  /** The table's house rules. Only the host changes them, between rounds. */
-  settings: TableSettings;
   seats: Seats;
   /** The table is kept off the home page's list (and its count): the host's to set, at any time. */
   unlisted: boolean;
@@ -354,28 +349,17 @@ export interface RoomView {
   rounds: RoundResult[];
   /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */
   testing: boolean;
-  /**
-   * The language models you can seat a bot played by here (`addBot` with `model`): any model of these `providers`
-   * (its code `provider:model`, typed in), and a few `suggested`, each with a word on its pace and price. Absent where
-   * there are none, or you may not: only an admin may (server/room.ts `models`).
-   */
-  models?: { providers: string[]; suggested: { code: string; note: string }[] };
 }
 
-/**
- * Someone signed in (server/accounts.ts): `id` is who they are, for good. Their name and picture are what Google had
- * for them when they last signed in.
- */
 /** A way to sign in: with Google, or with a code sent to one's email. */
 export type Way = 'google' | 'email';
 
+/** Someone signed in (server/accounts.ts): `id` is who they are, for good. */
 export interface Account {
   id: string;
   /** The name they go by, theirs to change (server/profile.ts): null for none chosen yet. */
   name: string | null;
-  /** Google's picture of them, if it has one. */
-  image: string | null;
-  /** Where the picture they put up of themselves is (server/pictures.ts), if they did: shown before Google's, and the only one shown to anyone else. */
+  /** Where their picture is (server/pictures.ts), if they have one: the one they put up, or the one Google had for them, taken up as theirs (server/accounts.ts). The only one shown, to them or anyone else. */
   picture: string | null;
   /** Where their page is: `/u/<handle>`. Drawn at random, and what anyone else is shown of them, as `id` never is. */
   handle: string;
@@ -445,21 +429,27 @@ export interface Versus {
 /** Someone's page, as someone signed in sees it (`GET /stats/<handle>`): the name they go by, their record, and yours against them (null on your own). */
 export interface Page {
   name: string | null;
-  /** The picture they put up (server/pictures.ts), if they did: never Google's, as at a table. */
+  /** The picture they put up (server/pictures.ts), if they have one: as at a table. */
   picture: string | null;
   stats: Stats;
   versus: Versus | null;
 }
 
 /**
- * Someone you follow (`GET /profile/following`): the name they go by; where their page is, their picture, and you
- * against them over every round, but for a page that is theirs alone (null, each of them).
+ * Someone you follow, or who follows you, or both (`GET /profile/people`): the name they go by; where their page is,
+ * their picture, and you against them over every round, but for a page that is theirs alone (null, each of them).
  */
-export interface Followed {
+export interface Person {
   name: string | null;
   handle: string | null;
   picture: string | null;
   versus: Versus | null;
+  /** The code of the listed table they are at just now (seated or watching), if they are at one and their page is not private. */
+  table: string | null;
+  /** You follow them. */
+  following: boolean;
+  /** They follow you. */
+  follower: boolean;
 }
 
 /** How much was played (server/rounds.ts): sittings, rounds, the accounts that played, and hands played as a guest or by a bot. */

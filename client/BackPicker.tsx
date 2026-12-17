@@ -1,17 +1,16 @@
 // Your cards, to look at and choose: every back, lying in a loose spread as if dealt out, in the colour you choose for
 // them (yours at every table: client/colours.ts; a bot's are only looked at in another); or (for your own cards) every
 // deck of faces as a fanned hand, the other of the two named small beside the one shown. Opened over whatever is on
-// screen from a card: the one beside your name in a table's lobby, the one beside a bot's there (whoever deals: that
-// bot's), or the card that stands for your backs (`YourBacks`) in your settings at a table. Away from a table, your own
+// screen from a card: the one beside a bot's in a table's lobby (whoever deals: that bot's), or the card that stands for
+// your backs (`YourBacks`) beside your name there and in your settings at a table. Away from a table, your own
 // are a page of their own instead, the decks page (`/decks`), which that card goes to: on the first page and in your settings.
-import { useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CARD_BACKS, type Back } from '../shared/protocol';
 import { BackShelf } from './BackShelf';
 import { BACKS, backOf } from './cards/Face';
 import { useYourColour } from './colours';
-import { useDismiss, useEscape } from './dismiss';
+import { useDismiss, useEscape, useModalFocus } from './dismiss';
 import { FaceShelf, Night } from './FaceShelf';
 import { goBack, showDecks } from './address';
 import { Back as MenuBack, openCorner } from './Menu';
@@ -19,6 +18,8 @@ import { calm, setPrefs, usePrefs } from './prefs';
 
 const PANELS = { backs: 'Backs', faces: 'Faces' } as const;
 type Panel = keyof typeof PANELS;
+/** How the two change places: a little past, and back (as a light spring). */
+const SWAP = { duration: 400, easing: 'cubic-bezier(0.34, 1.2, 0.64, 1)' };
 
 /**
  * `whose`: whose backs these are, when not your own (a bot's), named small under the title. `colour`: the colour the
@@ -32,10 +33,29 @@ export function BackPicker({ title, whose, colour, chosen, onColour, bare, back,
   const [looked, setLooked] = useState(theirs);
   const ink = onColour ? theirs : looked;
   const [panel, setPanel] = useState<Panel>('backs');
+  const tabs = useRef<HTMLDivElement>(null);
+  /** Where each of the two was, measured as one is pressed: from there each is slid (and sized) into its new place. */
+  const were = useRef<Map<string, DOMRect> | null>(null);
+  const show = (p: Panel) => {
+    if (p === panel) return;
+    were.current = new Map([...tabs.current!.children].map((el) => [(el as HTMLElement).dataset.panel!, el.getBoundingClientRect()]));
+    setPanel(p);
+  };
+  useLayoutEffect(() => {
+    const from = were.current;
+    were.current = null;
+    if (!from || calm()) return;
+    for (const el of tabs.current!.children) {
+      const [a, b] = [from.get((el as HTMLElement).dataset.panel!), el.getBoundingClientRect()];
+      if (a) el.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` }, { transformOrigin: '0 0', transform: 'none' }], SWAP);
+    }
+  }, [panel]);
   const prefs = usePrefs();
   /** The one shown first and large; the other after it, small, to be pressed. */
   const order: Panel[] = !faces ? ['backs'] : panel === 'backs' ? ['backs', 'faces'] : ['faces', 'backs'];
+  const sheet = useRef<HTMLDivElement>(null);
   useEscape(onClose, !page);
+  useModalFocus(sheet, !page);
   const showroom = (
     <div className="showroom">
       <header>
@@ -52,11 +72,11 @@ export function BackPicker({ title, whose, colour, chosen, onColour, bare, back,
       </header>
       <section>
         <div className="heading">
-          <div className="panels" role="tablist">
+          <div className="panels" role="tablist" ref={tabs}>
             {order.map((p) => (
-              <motion.button key={p} layout transition={calm() ? { duration: 0 } : { type: 'spring', bounce: 0.15, duration: 0.4 }} type="button" role="tab" aria-selected={p === panel} className={p === panel ? 'on' : ''} onClick={() => setPanel(p)}>
+              <button key={p} data-panel={p} type="button" role="tab" aria-selected={p === panel} className={p === panel ? 'on' : ''} onClick={() => show(p)}>
                 {PANELS[p]}
-              </motion.button>
+              </button>
             ))}
           </div>
           {panel === 'backs' ? (
@@ -94,7 +114,7 @@ export function BackPicker({ title, whose, colour, chosen, onColour, bare, back,
   if (page) return <main className="decks-page">{showroom}</main>;
   // (Put straight into the page, not into the sheet it was opened from: the lobby's lies at a slight angle, and anything inside it would lie at that angle too and be placed by it, not by the window.)
   return createPortal(
-    <div className="picker" role="dialog" aria-modal="true" aria-label={whose ? `${whose}'s ${title.toLowerCase()}` : title}>
+    <div ref={sheet} className="picker" role="dialog" aria-modal="true" aria-label={whose ? `${whose}'s ${title.toLowerCase()}` : title}>
       {showroom}
     </div>,
     document.body,
@@ -135,7 +155,7 @@ export function YourBackPicker({ onClose }: { onClose?: () => void }) {
 /**
  * A dot of your colour; pressed, every colour, to choose yours without going to the page of your cards (`Prefs.colour`:
  * as on the decks page, and for every table). The one you chose is ticked, and pressed again given up for your seat's.
- * In the lobby before the first deal, beside your name; and in your settings, beside the card of your backs.
+ * Over the card of your backs (`OwnBacks`).
  */
 export function YourColour() {
   const [open, setOpen] = useState(false);
@@ -151,6 +171,25 @@ export function YourColour() {
           {BACKS.map((c, i) => (
             <button key={c} type="button" role="radio" aria-checked={i === chosen} aria-label={i === chosen ? `Colour ${i + 1}: yours` : `Colour ${i + 1}`} className={i === chosen ? 'on' : ''} style={{ background: c }} onClick={() => (setPrefs({ colour: i === chosen ? null : i }), setOpen(false))} />
           ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Your backs as a card (`YourBacks`), and the dot of your colour pinned over its lower corner: in your settings, on the
+ * first page, and beside your name in a table's lobby. There the colour is yours to choose only before the first deal
+ * (`colour`: `none` after it), and watching you have none (`still`: the dot in grey, not to be pressed).
+ */
+export function OwnBacks({ colour = 'choose', ...props }: { compact?: boolean; table?: boolean; colour?: 'choose' | 'still' | 'none' }) {
+  return (
+    <span className="ownbacks">
+      <YourBacks {...props} />
+      {colour === 'choose' && <YourColour />}
+      {colour === 'still' && (
+        <span className="colour">
+          <button type="button" className="dot" disabled aria-label="No colour while watching" />
         </span>
       )}
     </span>

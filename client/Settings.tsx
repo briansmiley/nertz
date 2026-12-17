@@ -17,7 +17,7 @@ import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
 import { Bug, Gear, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
-import { YourBacks, YourColour } from './BackPicker';
+import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { HowToSlip } from './howto/HowTo';
@@ -336,9 +336,32 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [keying]);
+  /** Whether more of them is below than shows, in whatever scrolls them (their part of the slip; on a phone on its side,
+   *  the whole slip): its foot fades out (menu.css). */
+  const yours = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  const below = (): void => {
+    const el = yours.current;
+    const box = el && getComputedStyle(el).overflowY === 'visible' ? el.parentElement : el;
+    if (box) setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 1);
+  };
+  /** Whether the host's part is at the foot of them: come or gone, it is one part more or fewer to watch. */
+  const host = !!room && hosting && others;
+  useEffect(() => {
+    const el = yours.current;
+    const slip = el?.parentElement;
+    if (!el || !slip) return;
+    const seen = new ResizeObserver(below); // (the slip, them, and each part of them: Sound opened or closed, a row come or gone)
+    for (const part of [slip, el, ...el.children]) seen.observe(part);
+    slip.addEventListener('scroll', below);
+    return () => {
+      seen.disconnect();
+      slip.removeEventListener('scroll', below);
+    };
+  }, [host]);
 
   return (
-    <section className="yours" aria-labelledby="your-settings">
+    <section className={`yours${more ? ' more' : ''}`} ref={yours} onScroll={below} aria-labelledby="your-settings">
       <h3 id="your-settings">
         <Gear />
         Settings
@@ -402,10 +425,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
       </div>
       {/* Your cards: whose faces the middle's have, and beside that your back, and the dot that chooses its colour without leaving the menu. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
       <div className="deck">
-        <span className="ownbacks">
-          <YourBacks table={!!room} />
-          <YourColour />
-        </span>
+        <OwnBacks table={!!room} />
         <div className="faces">
           <span id="faces-label">
             Middle card faces{' '}
@@ -520,18 +540,17 @@ function Private({ room, mine }: { room: RoomView; mine: boolean }) {
   );
 }
 
-/** The seats and house rules on the lobby sheet: everyone sees what the table plays by; whoever hosts can change them there too. */
+/** The seats and house rules on the lobby sheet, beside your backs: everyone sees what the table plays by; whoever hosts can change them there too. */
 export function TableRules({ room }: { room: RoomView }) {
   const mine = room.players.find((p) => p.isHost)?.id === room.me;
   /** Where nobody else can come there is nothing here: the seats are as many as you seat, and the table is on no list. */
   if (!useReach().others) return null;
   return (
-    <>
+    <div className="table-rules">
       <SeatCount room={room} mine={mine} />
       <fieldset className={`rules${mine ? '' : ' locked'}`} data-tip={mine ? undefined : 'Only the room host can set these.'} aria-label="Table rules">
-        <legend>Table rules</legend>
         <Private room={room} mine={mine} />
       </fieldset>
-    </>
+    </div>
   );
 }

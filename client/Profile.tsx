@@ -1,12 +1,12 @@
 // You, signed in: the name you go by and where your page is (both yours to change), your record, whether your page is
-// yours alone, who you follow, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
+// yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { AMONG, type Account, type Among, type PlayerView, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, useFollowing, usePage, useStats, type Crop } from './account';
-import { showPage } from './address';
+import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
+import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
+import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
 import { PictureCrop } from './PictureCrop';
@@ -73,7 +73,7 @@ const AMONG_KEY = 'nertz.among';
 const rememberedAmong = (): Among => {
   try {
     const was = localStorage.getItem(AMONG_KEY);
-    return was === 'no-bots' ? 'humans' : (AMONG.find((a) => a === was) ?? 'humans'); // (as 'no-bots' was once said; 'people' is now none)
+    return AMONG.find((a) => a === was) ?? 'humans'; // ('people' is now none)
   } catch {
     return 'humans';
   }
@@ -185,19 +185,24 @@ function Record({ among, choose }: { among: Among; choose: (a: Among) => void })
 /**
  * Someone's page, for you signed in: the name they go by, which rounds count (chosen over everything under it), their
  * record, and under it yours against them (on your own page, nobody to be against). A page that is nobody's (gone, or
- * never was) says so.
+ * never was) says so; one that could not be had (no answer, or the server failing) says that, with a way to ask again.
  */
 export function Theirs({ handle, head }: { handle: string; head?: React.ReactNode }) {
   const [among, choose] = useAmong();
-  const page = usePage(handle, among);
+  const [page, again] = usePage(handle, among);
   const known = typeof page === 'object' ? page : null;
   return (
     <div className="profile theirs">
       <div className="you">
         {head}
         {known && <TheirPicture picture={known.picture} name={known.name} />}
-        <h2>{page === 'none' ? 'Not found' : (known?.name ?? '')}</h2>
+        <h2>{page === 'none' ? 'Not found' : page === 'failed' ? 'Couldn’t load' : (known?.name ?? '')}</h2>
         {known && <Follow handle={handle} name={known.name ?? handle} />}
+        {page === 'failed' && (
+          <button type="button" className="again" onClick={again}>
+            Try again
+          </button>
+        )}
       </div>
       {known && (
         <div className="stats">
@@ -231,12 +236,12 @@ function useSwitch(is: boolean, ask: (on: boolean) => Promise<unknown>): [on: bo
 
 /**
  * Whoever's page `handle` is, followed or unfollowed: turned at once, and back if the server did not take it. Written
- * out on their page; at a table (`small`), a figure beside their name. Nothing until who you follow is known.
+ * out on their page; at a table or in a list (`small`), a figure beside their name. Nothing until who you follow is known.
  */
 export function Follow({ handle, name, small }: { handle: string; name: string; small?: boolean }) {
-  const following = useFollowing();
-  const [on, turn] = useSwitch(!!following?.some((f) => f.handle === handle), (on) => follow(handle, on));
-  if (!following) return null;
+  const people = usePeople();
+  const [on, turn] = useSwitch(!!people?.some((p) => p.handle === handle && p.following), (on) => follow(handle, on));
+  if (!people) return null;
   if (!small)
     return (
       <button type="button" className="follow" onClick={turn}>
@@ -260,9 +265,9 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
  * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone.
  */
 export function FollowOrGuest({ who }: { who: PlayerView }) {
-  const following = useFollowing();
+  const people = usePeople();
   if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
-  if (!following || !who.guest) return null;
+  if (!people || !who.guest) return null;
   return (
     <span className="follow small guest" role="img" aria-label="Guest" data-tip="Guest">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -272,38 +277,61 @@ export function FollowOrGuest({ who }: { who: PlayerView }) {
   );
 }
 
-/** How many you follow, on your page; pressed, who they are. Nothing, for nobody yet (or not yet known). */
-function FollowingCount({ handle }: { handle: string }) {
-  const following = useFollowing();
-  if (!following?.length) return null;
+const LISTS: readonly List[] = ['following', 'followers'];
+const TITLE: Record<List, string> = { following: 'Following', followers: 'Followers' };
+const inList = (list: List) => (p: Person): boolean => (list === 'following' ? p.following : p.follower);
+
+/** Someone at a table just now: its code, and pressed, you there too. */
+function AtTable({ code, name, onTable }: { code: string; name: string; onTable: (code: string) => void }) {
   return (
-    <button type="button" className="followingcount" onClick={() => showPage(handle, true)}>
-      <span>Following</span>
-      <b>{following.length}</b>
-      <svg viewBox="0 0 8 12" aria-hidden="true">
-        <path d="M1.5 1.5L6 6l-4.5 4.5" />
-      </svg>
+    <button type="button" className="attable" aria-label={`Join ${name} at ${code}`} data-tip={`Join ${name}`} onClick={() => onTable(code)}>
+      {code}
     </button>
   );
 }
 
-/**
- * Who you follow, a line each on the pad's rules, as many as there are (the list scrolls, the head stays): their
- * picture and name, and you against them over every round; pressed, their page, and back here from it. One whose page
- * is theirs alone is their name and nothing more.
- */
-export function FollowingList({ head }: { head?: React.ReactNode }) {
-  const following = useFollowing();
+/** How many you follow, and how many follow you, under your name: each a way to its list (none, still there, to show it is none). */
+function ListCounts({ handle }: { handle: string }) {
+  const people = usePeople();
   return (
-    <div className="profile followinglist">
+    <div className="listcounts">
+      {LISTS.map((list) => (
+        <button key={list} type="button" onClick={() => showPage(handle, list)}>
+          <b>{people?.filter(inList(list)).length ?? 0}</b> <span>{list}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Who you follow, or who follows you, a line each on the pad's rules, as many as there are (the list scrolls, the head
+ * stays): their picture and name, and you against them over every round; pressed, their page, and back here from it.
+ * Among who follows you, in the margin by each whose page you can see, following them back (or not). One whose page is theirs
+ * alone is their name and nothing more.
+ */
+export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
+  const people = usePeople()?.filter(inList(list));
+  return (
+    <div className={`profile peoplelist ${list}`}>
       <div className="you">
         {head}
-        <h2>Following</h2>
-        {!!following?.length && <span className="wl">W–L</span>}
+        <h2 className="lists">
+          {LISTS.map((l) =>
+            l === list ? (
+              <span key={l} aria-current="page">{TITLE[l]}</span>
+            ) : (
+              <button key={l} type="button" onClick={() => switchList(l)}>
+                {TITLE[l]}
+              </button>
+            ),
+          )}
+        </h2>
+        {!!people?.length && <span className="wl">W–L</span>}
       </div>
-      {following && (
+      {people && (
         <ul>
-          {following.map(({ name, handle, picture, versus }, i) => {
+          {people.map(({ name, handle, picture, versus, table }, i) => {
             const called = name ?? handle ?? '';
             return (
               <li key={handle ?? `private ${i}`}>
@@ -323,6 +351,8 @@ export function FollowingList({ head }: { head?: React.ReactNode }) {
                     <span className="name">{called}</span>
                   </span>
                 )}
+                {list === 'followers' && handle && <Follow handle={handle} name={called} small />}
+                {table && onTable && <AtTable code={table} name={called} onTable={onTable} />}
               </li>
             );
           })}
@@ -332,7 +362,7 @@ export function FollowingList({ head }: { head?: React.ReactNode }) {
   );
 }
 
-/** Their picture: the one they put up, else their initial (never Google's: only they see that one). */
+/** Their picture, else their initial. */
 function TheirPicture({ picture, name }: { picture: string | null; name: string | null }) {
   const shown = usePicture(picture);
   return (
@@ -451,41 +481,58 @@ function YourHandle({ account }: { account: Account }) {
 }
 
 /**
- * Your picture: the one you put up, else Google's, else your initial. Under the pointer, a pencil over it. Pressed, a
+ * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. Under the pointer, a pencil over it. Pressed, a
  * picture of your own to put up in its place: first moved and zoomed to fit the circle (PictureCrop). Yours, a cross
- * by it takes it down.
+ * by it takes it down. One that could not be read, or put up or taken down, says so under it for a moment.
  */
 function YourPicture({ account }: { account: Account }) {
   const [busy, setBusy] = useState(false);
   /** A picture chosen, being fitted to the circle before it is put up. */
   const [fitting, setFitting] = useState<File | null>(null);
-  const shown = usePicture(account.picture ?? account.image);
+  /** What went wrong, said for a moment (a new one each time, for its moment to start again). */
+  const [said, say] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => say(null), FAILED_MS);
+    return () => clearTimeout(t);
+  }, [said]);
+  const unread = (): void => say({ text: 'Couldn’t read that picture' });
+  const shown = usePicture(account.picture);
   const put = async (file: Blob | null, crop?: Crop): Promise<void> => {
     setBusy(true);
-    await repicture(file, crop);
+    const went = await repicture(file, crop);
     setBusy(false);
+    if (went === 'unread') unread();
+    else if (!went) say({ text: file ? 'Couldn’t put it up' : 'Couldn’t take it down' });
   };
   return (
-    <span className={`yourpicture${busy ? ' busy' : ''}`}>
-      <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'}>
-        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} aria-label="Your picture" onChange={(e) => (setFitting(e.target.files?.[0] ?? null), (e.target.value = ''))} />
-        {shown.src ? <img src={shown.src} alt="" referrerPolicy="no-referrer" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
-        <span className="edit" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="M4 20h4L19 9l-4-4L4 16z" />
-            <path d="M13.5 6.5l4 4" />
-          </svg>
-        </span>
-      </label>
-      {fitting && <PictureCrop file={fitting} onCancel={() => setFitting(null)} onSave={(crop) => (setFitting(null), void put(fitting, crop))} />}
-      {account.picture && (
-        <button type="button" className="unpicture" aria-label="Remove picture" data-tip="Remove picture" disabled={busy} onClick={() => void put(null)}>
-          <svg viewBox="0 0 10 10" aria-hidden="true">
-            <path d="M2 2l6 6M8 2l-6 6" />
-          </svg>
-        </button>
+    <>
+      <span className={`yourpicture${busy ? ' busy' : ''}`}>
+        <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'}>
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} aria-label="Your picture" onChange={(e) => (setFitting(e.target.files?.[0] ?? null), (e.target.value = ''))} />
+          {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
+          <span className="edit" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 20h4L19 9l-4-4L4 16z" />
+              <path d="M13.5 6.5l4 4" />
+            </svg>
+          </span>
+        </label>
+        {fitting && <PictureCrop file={fitting} onCancel={() => setFitting(null)} onFail={() => (setFitting(null), unread())} onSave={(crop) => (setFitting(null), void put(fitting, crop))} />}
+        {account.picture && (
+          <button type="button" className="unpicture" aria-label="Remove picture" data-tip="Remove picture" disabled={busy} onClick={() => void put(null)}>
+            <svg viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M2 2l6 6M8 2l-6 6" />
+            </svg>
+          </button>
+        )}
+      </span>
+      {said && (
+        <p className="picturesaid" role="alert">
+          {said.text}
+        </p>
       )}
-    </span>
+    </>
   );
 }
 
@@ -515,9 +562,9 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
           <YourHandle account={account} />
         </div>
         <Private account={account} />
+        <ListCounts handle={account.handle} />
       </div>
       <Record among={among} choose={choose} />
-      <FollowingCount handle={account.handle} />
       <div className="outs">
         <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account

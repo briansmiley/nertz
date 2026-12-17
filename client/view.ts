@@ -4,8 +4,8 @@ import { signedIn, useAccount, waysIn, type Signed } from './account';
 import { addressIn, decksIn, useAddress, type Address } from './address';
 import { reachOf, useNet, type NetState } from './net';
 
-/** The sides of the home page's pad: the form, the way in, your page, on it who you follow, someone else's page. */
-export type Side = 'form' | 'in' | 'page' | 'following' | 'theirs';
+/** The sides of the home page's pad: the form, the way in, your page, on it who you follow or who follows you, someone else's page. */
+export type Side = 'form' | 'in' | 'page' | 'following' | 'followers' | 'theirs';
 
 /** The home page, its pad turned to `side`: of someone else's page, whose. */
 export type HomeView = { k: 'home'; side: Exclude<Side, 'theirs'> } | { k: 'home'; side: 'theirs'; handle: string };
@@ -15,7 +15,7 @@ export type View = { k: 'wait' } | { k: 'table' } | { k: 'decks' } | HomeView;
 
 /**
  * What is up. A table, whatever the address says. Else by the address: the decks page; someone's page, on the home
- * page's pad (yours, on it who you follow, or someone else's, for you signed in; otherwise the way in, which comes back
+ * page's pad (yours, on it who you follow or who follows you, or someone else's, for you signed in; otherwise the way in, which comes back
  * to it); the way in; or the form. With no server to ask, a page is no one's.
  */
 export function view(at: Address, net: Pick<NetState, 'room' | 'status' | 'offline'>, account: Signed): View {
@@ -27,7 +27,7 @@ export function view(at: Address, net: Pick<NetState, 'room' | 'status' | 'offli
   // (Whose page it is, yours or not, and whether there is a way in, is not known until the server says who is signed in.)
   if ((page || at.wayIn) && account === 'unknown') return { k: 'wait' };
   const you = signedIn(account);
-  if (page && you) return page.handle !== you.handle ? { k: 'home', side: 'theirs', handle: page.handle } : { k: 'home', side: page.following ? 'following' : 'page' };
+  if (page && you) return page.handle !== you.handle ? { k: 'home', side: 'theirs', handle: page.handle } : { k: 'home', side: page.list ?? 'page' };
   return { k: 'home', side: (page || at.wayIn) && waysIn(account) ? 'in' : 'form' };
 }
 

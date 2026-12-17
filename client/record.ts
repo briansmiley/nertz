@@ -36,7 +36,7 @@ const PATIENCE_MS = 60_000;
 const AGAIN_MS = 60_000;
 
 /** Who was signed in here last, as the server said: their id, and what is shown of them offline. */
-export type Remembered = Pick<Account, 'id' | 'name' | 'image' | 'picture'>;
+export type Remembered = Pick<Account, 'id' | 'name' | 'picture'>;
 
 /** What was last read of who is remembered, as it was kept: read again only when what is kept changes. */
 let read: { kept: string | null; who: Remembered | null } = { kept: null, who: null };
@@ -58,7 +58,7 @@ function rememberedFrom(kept: string | null): Remembered | null {
   try {
     const v = kept && (JSON.parse(kept) as Partial<Record<keyof Remembered, unknown>> | null);
     const id = v && text(v.id);
-    return id ? { id, name: text(v.name), image: text(v.image), picture: text(v.picture) } : null;
+    return id ? { id, name: text(v.name), picture: text(v.picture) } : null;
   } catch {
     return null;
   }
@@ -107,7 +107,7 @@ let signedAs: string | null = null;
 export function heard(account: Remembered | null | undefined): void {
   signedAs = account?.id ?? null;
   try {
-    if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ id: account.id, name: account.name, image: account.image, picture: account.picture }));
+    if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ id: account.id, name: account.name, picture: account.picture }));
     else if (account === null) localStorage.removeItem(ACCOUNT_KEY);
   } catch {
     // no storage: nothing is kept for anyone

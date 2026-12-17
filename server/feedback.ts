@@ -3,15 +3,12 @@
 // the sender is answered; and kept until it has been passed on, so that one the server could not pass on just now (a
 // deploy, Linear or Discord down, past the hour's budget) is passed on later. It is passed on to whichever of these is set up:
 // - FEEDBACK_WEBHOOK: a Discord webhook URL. The report is posted to its channel, the screenshots attached. The post's
-//   id is kept (on the report's row, and as a `**Discord:**` line on the issue): it is where BinaryBot opens a thread
-//   once a PR for it is ready (the auto-fanout, kept outside this repo).
+//   id is kept (on the report's row, and as a `**Discord:**` line on the issue).
 // - LINEAR_API_KEY and LINEAR_TEAM (a team's key, like NRZ): an issue is filed in that team, titled "[FEEDBACK] ...",
 //   labelled Bug or Feature (as Claude judged it, below) and `feedback` (each label made if the team has none of that
 //   name), the screenshots in its description. One sent by someone signed in as an admin (ADMIN_EMAILS, as the session
-//   says: never as the report says) is labelled `auto` too, and the auto-fanout (kept outside this repo) takes it on at
-//   once; with `#art` in its text, `art` as well, which lets the fanout generate images for it. Any other is not: it is
-//   implemented only once the owner has read it and said "go" on its Discord post, which gives it `auto`. The fanout
-//   decides how many it takes on at once (of everyone's, and of one sender's, by the issue's `**Sender:**` line).
+//   says: never as the report says) is labelled `auto` too; with `#art` in its text, `art` as well. The issue says who
+//   sent it, hashed, on a `**Sender:**` line.
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
 //   email address, or `me` for whoever the key belongs to), LINEAR_STATE (a status of the team by name, like Todo)
 //   and LINEAR_PROJECT (a project by name).
@@ -20,18 +17,16 @@
 //   over LINEAR_PRIORITY; never Urgent, since it is the player's word). If it cannot, or there is no key, a report is a
 //   bug, titled by its first line.
 // With no database and none of them, the sender is told that feedback is not set up.
-import Anthropic from '@anthropic-ai/sdk';
-import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, type FeedbackSetup } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
-import { clientIp, json, readUpTo, TOO_BIG } from './http';
+import { clientIp, json, READ_MS, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { GIVE_UP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
 
 /**
- * Who sent a report, as the auto-fanout counts them: their account if they were signed in (whatever name they gave), else the
+ * Who sent a report: their account if they were signed in (whatever name they gave), else the
  * name they gave, trimmed and in any case (one name is one person), else nobody, all of whom are one sender. Hashed:
  * it is written on the issue (`**Sender:**`), where an account's id must not be.
  */
@@ -66,6 +61,14 @@ const MAX_BODY_BYTES = 9 << 20;
  * table plays in: past it a report is put off (503), and the browser keeps it and tries again.
  */
 const MAX_READING = 3;
+/** The longest a report is given to arrive in (`readingMs`): `MAX_READING` slow senders hold that much up for no longer. */
+const MAX_READ_MS = 120_000;
+/**
+ * How long a report that says it is `length` bytes (`content-length`) is given to arrive: `READ_MS`, and as long again
+ * as it takes to go up at the rate the browser waits for (`FEEDBACK_UPLOAD_BYTES_PER_MS`), so that a phone's screenshots
+ * on a slow line are not cut off while the browser still waits; but no longer than `MAX_READ_MS`. One with no size said: `READ_MS`.
+ */
+export const readingMs = (length: number): number => Math.min(READ_MS + (length > 0 ? length / FEEDBACK_UPLOAD_BYTES_PER_MS : 0), MAX_READ_MS);
 /**
  * How many reports may wait to be passed on (a few hours of `PASS_ON_PER_HOUR`). Past it a report is put off (503), and
  * the browser keeps it and tries again: a flood is not to queue real reports behind it until they are given up on.
@@ -104,6 +107,8 @@ export interface Report {
   images?: Buffer[];
   /** What they had set, and how their line and their screen were going. */
   setup?: FeedbackSetup;
+  /** Whose account the browser says was signed in as it was written: null for nobody. (None from a browser before there was one.) */
+  as?: string | null;
 }
 
 /** What `does` gives; or, if it throws, undefined, with why in the log. */
@@ -151,7 +156,7 @@ function parseSetup(v: unknown): FeedbackSetup | undefined {
   const s = v as Record<string, unknown>;
   const json = typeof s.settings === 'object' && s.settings !== null && !Array.isArray(s.settings) ? JSON.stringify(s.settings) : '';
   // (Words, numbers and JSON's own marks alone, which is all the settings are: none can end the code block they are
-  // shown in, nor pass for one of the issue's own lines, like `**Sender:**`, which the auto-fanout reads as the server's.)
+  // shown in, nor pass for one of the issue's own lines, like `**Sender:**`.)
   const settings = json && json.length <= FEEDBACK_MAX_SETTINGS && /^[\w {}[\]":,.+-]*$/.test(json) ? (s.settings as Record<string, unknown>) : undefined;
   const ping = whole(s.ping, MAX_PING_MS);
   const p = typeof s.pings === 'object' && s.pings !== null ? (s.pings as Record<string, unknown>) : {};
@@ -198,8 +203,7 @@ export function parseReport(raw: string): Report | null {
   if (typeof v !== 'object' || v === null) return null;
   if (v.id !== undefined && !(typeof v.id === 'string' && SENT_ID.test(v.id))) return null;
   // Only the text has lines, and each ends in a newline alone: the issue quotes it line by line (`toLinear`), and its
-  // own lines about the report follow, each on one line. So nothing sent can end a line early and pass for those
-  // lines, which the auto-fanout reads as the server's.
+  // own lines about the report follow, each on one line. So nothing sent can end a line early and pass for those lines.
   const text = short(typeof v.text === 'string' ? v.text.replace(BREAKS, '\n') : v.text, FEEDBACK_MAX_TEXT);
   if (!text) return null; // (A `kind`, from a browser before Claude judged it, is not read: Claude's is the one.)
   if (v.images !== undefined && !Array.isArray(v.images)) return null;
@@ -216,7 +220,8 @@ export function parseReport(raw: string): Report | null {
   const room = line(v.room, 8);
   const context = line(v.context, 400);
   const setup = parseSetup(v.setup);
-  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}) };
+  const as = v.as === null || (typeof v.as === 'string' && v.as.length <= 64) ? v.as : undefined;
+  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}), ...(as !== undefined ? { as } : {}) };
 }
 
 export interface FeedbackOptions {
@@ -277,15 +282,22 @@ export interface FeedbackKeeping {
   reports?: Reports | null;
   /** Who a request's cookie says is signed in (server/accounts.ts): a report they send is kept as theirs (and an admin's filed as `auto`). */
   who?: (headers: IncomingHttpHeaders) => Promise<Account | null>;
+  /** The build this server runs (shared/build.ts), as a report says (`Build:`): none with no client built. */
+  build?: string | null;
 }
 
-export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }: FeedbackKeeping = {}) {
+/** Which server a report came from: Fly's app name, `nertz` being `production` and `nertz-staging` `staging`; `local` with no app name. */
+const serverName = (app: string | undefined): string => (!app ? 'local' : app === 'nertz' ? 'production' : app === 'nertz-staging' ? 'staging' : app);
+
+export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, build }: FeedbackKeeping = {}) {
+  const server = serverName(process.env.FLY_APP_NAME);
+  /** What a title says first of a report from anywhere but production (and not a laptop): `[staging] `. */
+  const origin = server === 'production' || server === 'local' ? '' : `[${server}] `;
   const webhook = options.webhook ?? process.env.FEEDBACK_WEBHOOK;
   const outward = options.fetch ?? fetch;
-  /** Every call out to Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. (Claude's client keeps its own time.) */
+  /** Every call out to Claude, Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. */
   const post: typeof fetch = (input, init) => outward(input, { ...init, signal: AbortSignal.timeout(PATIENCE_MS) });
   const anthropicKey = options.anthropic ?? process.env.ANTHROPIC_API_KEY;
-  const claude = anthropicKey ? new Anthropic({ apiKey: anthropicKey, fetch: outward, timeout: PATIENCE_MS, maxRetries: 0 }) : null;
   const recent = windowed<string>(RATE_MAX, RATE_WINDOW_MS);
   const env = process.env;
   const linear =
@@ -351,16 +363,23 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   /** The report's heading: Claude's if there is a key and it manages, else the report's first line. Never fails. */
   const head = async (id: string, r: Report): Promise<Heading> => {
     const own: Heading = { title: clip(r.text.split('\n')[0]!.trim(), TITLE_MAX), kind: 'bug' };
-    if (!claude) return own;
+    if (!anthropicKey) return own;
     try {
-      const said = await claude.messages.parse({
-        model: 'claude-haiku-5-5',
-        max_tokens: 1024,
-        output_config: { effort: 'low', format: jsonSchemaOutputFormat(HEADING_SCHEMA) },
-        system: NAMING_PROMPT,
-        messages: [{ role: 'user', content: `<report>\n${r.context ? `Where: ${r.context}\n\n` : ''}${r.text}\n</report>` }],
+      const res = await post('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': anthropicKey, 'anthropic-version': '2026-10-21' },
+        body: JSON.stringify({
+          model: 'claude-haiku-5-5',
+          max_tokens: 1024,
+          output_config: { effort: 'low', format: { type: 'json_schema', schema: HEADING_SCHEMA } },
+          system: NAMING_PROMPT,
+          messages: [{ role: 'user', content: `<report>\n${r.context ? `Where: ${r.context}\n\n` : ''}${r.text}\n</report>` }],
+        }),
       });
-      const v = said.stop_reason === 'end_turn' ? said.parsed_output : null;
+      if (!res.ok) throw new Error(`Claude answered ${res.status}`);
+      const said = (await res.json()) as { stop_reason?: string; content?: { type: string; text?: string }[] };
+      // (The answer is the schema's object, written as JSON in its text.)
+      const v = said.stop_reason === 'end_turn' ? (JSON.parse((said.content ?? []).map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('')) as { kind: string; title: string; priority: Heading['priority'] } | null) : null;
       const title = v ? clip(v.title.replace(/\s+/g, ' ').trim(), TITLE_MAX) : '';
       if (!v || !title) throw new Error(`stopped: ${said.stop_reason}`);
       return { title, kind: v.kind === 'idea' ? 'idea' : 'bug', priority: v.priority };
@@ -390,12 +409,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     const picture = pictures.length ? `\n\n${pictures.join('\n')}` : '';
     const { title, kind, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
     const from = senderKey(r, sender?.id ?? null);
-    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
+    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Server:** ${plain(server)}`, build && `**Build:** ${build}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
     const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
     const uuid = issueUuid(id);
     try {
-      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
+      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${origin}${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
       return { ...made.issueCreate.issue, description };
     } catch (e) {
       // (Filed already, perhaps, by a try that never heard it was, and so refused: then that one is it.)
@@ -406,8 +425,8 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   };
 
   /**
-   * Adds the Discord post to the issue, as the last line of what is said about the report (`withPost`): where BinaryBot is to open
-   * its thread once a PR for it is ready. (The issue is filed first, so that the post can link it; the post's id is
+   * Adds the Discord post to the issue, as the last line of what is said about the report (`withPost`).
+   * (The issue is filed first, so that the post can link it; the post's id is
    * only known once it is made. So the description is filed again with the line, from the text it was filed with.)
    */
   const notePost = async (issue: Filed, post: string): Promise<void> => {
@@ -428,11 +447,11 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       allowed_mentions: { parse: [] }, // what a stranger typed never pings anyone
       embeds: [
         {
-          title: `${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
+          title: `${origin}${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
           color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
-          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
+          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
         },
@@ -558,12 +577,14 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     let kept: boolean | 'again' | null = false;
     reading++;
     try {
-      const bytes = await readUpTo(req, MAX_BODY_BYTES);
+      const bytes = await readUpTo(req, MAX_BODY_BYTES, readingMs(Number(req.headers['content-length'])));
       if (bytes === TOO_BIG) return answer(413, TOO_LARGE, true);
       report = parseReport(bytes.toString('utf8'));
       if (!report) return answer(400, 'That report could not be read.');
-      // (Who sent it, and whether as an admin, is the session's word alone: nothing in the report says.)
-      sender = (await who?.(req.headers)) ?? null;
+      // (Who sent it, and whether as an admin, is the session's word: the report's `as` cannot make it anyone. But one kept
+      // to send later goes with whoever is signed in by then: if that is not who was as it was written, it is nobody's.)
+      const session = (await who?.(req.headers)) ?? null;
+      sender = session && report.as === session.id ? session : null;
       if (reports) kept = await reports.add(id, now, report, sender).then((added) => added || 'again', logged(id, 'keeping it'));
     } finally {
       reading--;

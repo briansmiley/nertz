@@ -2,16 +2,15 @@
 // watching, and the foot's tools.
 import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { signedIn, useAccount } from './account';
-import { cleanName, freeSeats, hasSeat, isModelCode, levelsFor, LLM_LEVEL, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
+import { cleanName, freeSeats, hasSeat, levelsFor, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
 import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
-import { AskKick, AskStandUp } from './Host';
+import { AskKick, AskStandUp, handsOn, NewHost } from './Host';
 import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
-import { addBot, nameBot, passHost, removeBot, sit, useReach } from './net';
-import { nameOf, PROVIDER_NAMES, ProviderLogo, providerOf } from './logos';
+import { addBot, nameBot, removeBot, sit, useReach } from './net';
 import { FollowOrGuest } from './Profile';
 
 /**
@@ -35,55 +34,10 @@ export function Short() {
 /** The server deals only to players who are connected, and needs two of them. */
 export const enoughToDeal = (room: RoomView): boolean => room.players.filter((p) => p.connected && hasSeat(p)).length >= MIN_PLAYERS;
 
-/** The models you seated bots of lately, the latest first (localStorage): the slip offers them again. */
-const RECENT_KEY = 'nertz.models.recent';
-const recentModels = (): string[] => {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
-    return Array.isArray(kept) ? kept.filter(isModelCode).slice(0, 6) : [];
-  } catch {
-    return [];
-  }
-};
-const rememberModel = (code: string): void => {
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify([code, ...recentModels().filter((c) => c !== code)].slice(0, 6)));
-  } catch {
-    // storage unavailable: the model just is not offered again
-  }
-};
-/** A provider as its company calls itself (said where its mark is shown: `ProviderLogo`). */
-/** A code's provider and its model's name (`openai:gpt-x` is `openai`, `gpt-x`). */
-
-/**
- * For whoever deals, between rounds and before their Start: a robot's head and a plus, bare, a button that opens a slip
- * for seating a bot. A built-in one, of a speed; or, for an admin where the server has a provider's key
- * (`RoomView.models`), one played by a language model: its provider, and any model of theirs, typed in or picked from
- * those suggested and those seated lately.
- */
+/** For whoever deals, between rounds and before their Start: a robot's head and a plus, bare, a button that opens a slip for seating a bot. */
 export function AddBot({ room }: { room: RoomView }) {
-  const offer = room.models;
-  const [recent] = useState(recentModels);
-  // (The model last seated, where its provider is still to be had here; else the first suggested.)
-  const start = recent.find((c) => offer?.providers.includes(providerOf(c))) ?? offer?.suggested[0]?.code ?? `${offer?.providers[0] ?? ''}:`;
-  const [byModel, setByModel] = useState(offer !== undefined && recent.length > 0);
   const [level, setLevel] = useState<BotLevel>('medium');
   const levels = levelsFor(!!signedIn(useAccount())?.admin);
-  const [provider, setProvider] = useState(providerOf(start));
-  const [model, setModel] = useState(nameOf(start));
-  const code = `${provider}:${model.trim()}`;
-  const ready = isModelCode(code) && !!offer?.providers.includes(provider);
-  // What to pick from, for the provider chosen: those seated lately first, then the suggested.
-  const picks = [
-    ...recent.filter((c) => providerOf(c) === provider && !offer?.suggested.some((s) => s.code === c)).map((c) => ({ code: c, note: 'used lately' })),
-    ...(offer?.suggested.filter((s) => providerOf(s.code) === provider) ?? []),
-  ];
-  const add = (): void => {
-    if (!byModel || !offer) return addBot(level);
-    if (!ready) return;
-    rememberModel(code);
-    addBot(LLM_LEVEL, code);
-  };
   // A full table has no slip to open: the robot is there, faded, and says why.
   if (freeSeats(room.seats) === 0) {
     return (
@@ -97,56 +51,12 @@ export function AddBot({ room }: { room: RoomView }) {
   return (
     <Pop icon={<RobotPlus />} label="Add a bot" bare>
       <h3>Add a bot</h3>
-      {offer && (
-        <span className="bot-by" role="radiogroup" aria-label="Played by">
-          {[false, true].map((m) => (
-            <button key={String(m)} type="button" role="radio" aria-checked={byModel === m} className={byModel === m ? 'on' : ''} onClick={() => setByModel(m)}>
-              {m ? 'Language model' : 'Built-in'}
-            </button>
-          ))}
-        </span>
-      )}
-      {!byModel || !offer ? (
-        <div className="bots">
-          <Dropdown value={level} options={levels} choose={setLevel} label="Bot speed" />
-          <button type="button" className="plain" onClick={add}>
-            Add
-          </button>
-        </div>
-      ) : (
-        <form className="bots by-model" onSubmit={(e) => (e.preventDefault(), add())}>
-          <div className="code">
-            <Dropdown
-              value={provider}
-              options={offer.providers}
-              label="Provider"
-              said={(p) => PROVIDER_NAMES[p] ?? p}
-              show={(p) => <ProviderLogo provider={p} />}
-              choose={(p) => {
-                setProvider(p);
-                const first = recent.find((c) => providerOf(c) === p) ?? offer.suggested.find((s) => providerOf(s.code) === p)?.code;
-                setModel(first ? nameOf(first) : '');
-              }}
-            />
-            <input aria-label="Model" placeholder="model name" value={model} onChange={(e) => setModel(e.target.value)} spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" />
-            <button type="submit" className="plain" disabled={!ready}>
-              Add
-            </button>
-          </div>
-          {picks.length > 0 && (
-            <ul className="picks" aria-label="Models to pick from">
-              {picks.map((s) => (
-                <li key={s.code}>
-                  <button type="button" className={s.code === code ? 'on' : ''} aria-pressed={s.code === code} onClick={() => setModel(nameOf(s.code))}>
-                    <span className="name">{nameOf(s.code)}</span>
-                    <span className="note">{s.note}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </form>
-      )}
+      <div className="bots">
+        <Dropdown value={level} options={levels} choose={setLevel} label="Bot speed" />
+        <button type="button" className="plain" onClick={() => addBot(level)}>
+          Add
+        </button>
+      </div>
     </Pop>
   );
 }
@@ -203,7 +113,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   const may = useReach().others;
   const mine = who.id === room.me;
   const says = mine ? 'Stand up (spectate)' : `Stand ${who.name} up (spectate)`;
-  const heirs = mine && who.isHost ? room.players.filter((p) => hasSeat(p) && !p.bot && p.id !== who.id) : [];
+  const handing = mine && handsOn(room);
   const [step, setStep] = useState<'ask' | 'pick' | null>(null);
   const [asking, setAsking] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
@@ -212,7 +122,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   if (!may) return null;
   return (
     <span className="pop-at" ref={root}>
-      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (heirs.length ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
+      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (handing ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
         <Chair />
       </button>
       {asking && <AskStandUp who={who} done={() => setAsking(false)} />}
@@ -231,16 +141,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
               </div>
             </>
           ) : (
-            <>
-              <h3>New host</h3>
-              <div>
-                {heirs.map((p) => (
-                  <button key={p.id} type="button" className="plain" onClick={() => (passHost(p.id), up())}>
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-            </>
+            <NewHost room={room} then={up} />
           )}
         </div>
       )}

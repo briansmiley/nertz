@@ -12,7 +12,8 @@ export const LOGS_PATH = '/logs';
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
-export const FOLLOWING_PATH = `${PROFILE_PATH}/following`;
+/** Who you follow and who follows you (`Person`); at `${PEOPLE_PATH}/<handle>`, following them (PUT) or not (DELETE). */
+export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
 /** Frame-rate logs (server/perflog.ts): `POST`, `GET`, and `GET <path>/<id>`. */
@@ -23,8 +24,10 @@ export const FEEDBACK_PATH = '/feedback';
 export const TABLES_PATH = '/tables';
 /** Whether the server is up. */
 export const HEALTHZ_PATH = '/healthz';
+/** Local development only: `${DEV_AS_PATH}/<handle>` signs the browser in as whoever's page that is (server/index.ts says when it answers). */
+export const DEV_AS_PATH = '/dev/as';
 /** The game's websocket. */
 export const WS_PATH = '/ws';
 
 /** The paths the server answers over HTTP, each with everything under it. */
-export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, LOGS_PATH, PROFILE_PATH, PICTURES_PATH, PERF_LOGS_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH];
+export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, LOGS_PATH, PROFILE_PATH, PICTURES_PATH, PERF_LOGS_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH, DEV_AS_PATH];

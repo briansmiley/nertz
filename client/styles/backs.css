@@ -1,7 +1,7 @@
 /* Your backs: the card to press beside your name, and the sheet of backs it opens. */
 
-/* Your usual backs as a card to press (beside your name on the first page; in your settings): the picture of them, and
-   in your settings their name and "Change". No box: the card is the button. */
+/* Your usual backs as a card to press (beside your name on the first page and in a table's lobby; in your settings): the
+   picture of them, and in your settings their name and "Change". No box: the card is the button. */
 .mybacks {
   display: inline-flex;
   align-items: center;
@@ -55,11 +55,29 @@
   opacity: 0.6;
 }
 
+/* Your backs and the dot of their colour (OwnBacks), pinned to the card's lower corner: in your settings, on the first
+   page and in a table's lobby, where the line has no room for it beside the card. Where its colours open is each one's own. */
+.ownbacks {
+  position: relative;
+  display: flex;
+}
+
+.ownbacks .colour {
+  position: absolute;
+  left: 22px;
+  bottom: -5px;
+}
+
+.ownbacks .colour .dot {
+  width: 24px;
+  height: 24px;
+}
+
 /* Your cards to choose (BackPicker): the page of them, laid over the whole window on the cloth, and scrolled on its own. */
 .picker {
   position: fixed;
   inset: 0;
-  z-index: 48000; /* over the score sheet, the chat and your settings (it is opened from them), under the connection banner */
+  z-index: var(--z-picker);
   overflow: hidden auto; /* (not sideways: the last pile's fan runs a few pixels past the edge on a phone) */
   scrollbar-gutter: stable; /* (as the board eases between heights, a scrollbar coming or going would change how its cards wrap, under them) */
   overscroll-behavior: contain;
