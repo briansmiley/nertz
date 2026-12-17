@@ -1292,9 +1292,11 @@ From there it is passed on wherever the server was told, to both if both are set
   number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `feedback` (each
   label made if the team has none of that name), with the screenshots in its description. If its sender was signed in
   as an admin (an address in `ADMIN_EMAILS`, as the session says, never as the report says), it is labelled `auto` too,
-  and with `#art` in its text, `art` as well. The issue ends in the server's own lines, which nothing in a report can
-  pass for: `**Report:**`, `**Sender:**` (who sent it, hashed: their account if they were signed in, else the name they
-  gave, in any case, else nobody, all of whom are one sender) and `**Discord:**`.
+  and with `#art` in its text, `art` as well. (A report says who was signed in as it was written, `as`: one kept by the
+  browser and sent later with someone else signed in, or from a page that does not say, is nobody's.) The issue ends in
+  the server's own lines, which nothing in a report can pass for: `**Report:**`, `**Sender:**` (who sent it, hashed:
+  their account if they were signed in, else the name they gave, in any case, else nobody, all of whom are one sender)
+  and `**Discord:**`.
   Optional: `LINEAR_PRIORITY`, `LINEAR_ASSIGNEE`, `LINEAR_STATE` and `LINEAR_PROJECT` say how the issue is filed.
 - `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, says whether
   it is a bug or an idea (the Bug or Feature label, Discord's 🐞 or 💡, the row's `kind`), and sets the issue's priority

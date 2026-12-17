@@ -40,6 +40,11 @@ export interface FeedbackReport {
   images: string[];
   /** (None from a browser before there was one.) */
   setup?: FeedbackSetup;
+  /**
+   * Who was signed in as it was written: their account's id, or null for nobody. It may be sent later, with whoever is
+   * signed in then (client/outbox.ts): it is theirs only if they are who wrote it. (None from a browser before there was one.)
+   */
+  as?: string | null;
 }
 
 /** The bytes of the picture a data URL carries. */
