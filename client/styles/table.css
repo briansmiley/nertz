@@ -72,7 +72,7 @@
    broken red one, struck through, with a cross where there is none. */
 .landing {
   position: absolute;
-  z-index: 31000;
+  z-index: var(--z-landing);
   border-radius: 6px;
   pointer-events: none;
   box-shadow:
@@ -134,14 +134,14 @@
    a stacking context of its own: so it is the place that is lifted over the cards, with nothing of its own to hide them. */
 .slot.centre.done,
 .slot.centre.yours {
-  z-index: 9000;
+  z-index: var(--z-marks);
 }
 
 /* Somebody else's finished pile: ticked off, waiting for them to clear it. */
 .slot.centre.done::after {
   content: '';
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   left: 50%;
   top: 50%;
   width: 34%;
@@ -159,7 +159,7 @@
 
 .slot.centre.yours em {
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   left: 50%;
   bottom: 7%;
   translate: -50% 0;
@@ -213,9 +213,9 @@
 }
 
 /* Slid out to meet a finished pile in hand, it lies over your hand (all but hidden under it), under its own piles
-   (layout.ts TRAY_OUT_Z). */
+   (`trayOut`, layers.ts). */
 .tray.open {
-  z-index: 7990;
+  z-index: calc(var(--z-tray-out) - 10);
   box-shadow:
     var(--rail),
     inset 0 0 0 1.5px rgba(242, 179, 32, 0.85),
@@ -261,7 +261,7 @@
 /* Round the slid-out tray, over its piles, while a finished pile is carried: a brass edge to its rail, lit up over it. */
 .ring {
   position: absolute;
-  z-index: 9500;
+  z-index: var(--z-ring);
   pointer-events: none;
   box-shadow:
     0 0 0 1.5px rgba(242, 179, 32, 0.7),
@@ -383,7 +383,7 @@
 
 .tag .deeds .acts {
   position: absolute;
-  z-index: 6390;
+  z-index: var(--z-their-marks);
   top: calc(100% + 3px);
   left: -6px;
   display: flex;
@@ -443,7 +443,7 @@
 
 .count {
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   min-width: var(--d);
   padding: 0 4px;
   border-radius: 99px;
@@ -457,9 +457,9 @@
 }
 
 /* Someone else's count is theirs like the rest of their hand: over everyone else's cards, the middle's and any of
-   theirs in the air (client/level.ts), and under your own hand (layout.ts OWN_Z) and the tray slid out over it. */
+   theirs in the air (client/level.ts), and under your own hand (`own`) and the tray slid out over it. */
 .count.theirs {
-  z-index: 6390;
+  z-index: var(--z-their-marks);
 }
 
 /* Your own line (your picture, name and total), in the place the layout keeps for it (client/layout.ts, `furnish`).
@@ -529,7 +529,7 @@
    `furnish`), as a full button or, where there is less room, a small pill. Wording too long for its place is cut. */
 .stuck {
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   display: flex;
   align-items: baseline;
   justify-content: center;
@@ -581,7 +581,7 @@
 /* The call. It stands exactly where the nertz pile stood, card-sized. */
 .nertz {
   position: absolute;
-  z-index: 9600;
+  z-index: var(--z-call);
   display: grid;
   place-items: center;
   padding: 0;
@@ -617,7 +617,7 @@
 /* "NERTZ!" across the hand of whoever called it, on every board. */
 .shout {
   position: absolute;
-  z-index: 19000;
+  z-index: var(--z-shout);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -648,7 +648,7 @@
 /* "Ann got Nertz!" across the middle of the table, for everyone: large, there for a moment, then gone. */
 .gotnertz {
   position: absolute;
-  z-index: 40000; /* over every card, also those gathered and washed at the end of the round (under the chat and the score sheet) */
+  z-index: var(--z-sheet); /* over every card, those washed at the end of the round too */
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -749,7 +749,7 @@
 /* The held-card grace window: top right for you, while your card in hand may still land, for at most four seconds. */
 .grace {
   position: fixed;
-  z-index: 18000; /* under the NERTZ! stamp and under a card in hand */
+  z-index: var(--z-grace);
   right: 14px; /* COUNTDOWN in layout.ts */
   box-sizing: border-box;
   height: 44px;
@@ -830,7 +830,7 @@
 
 .paper-card {
   position: fixed;
-  z-index: 40000;
+  z-index: var(--z-sheet);
   left: 50%;
   top: 50%;
   translate: -50% -50%;
@@ -893,7 +893,7 @@
 .asked {
   position: fixed;
   inset: 0;
-  z-index: 49000; /* over the menu and everything it opens, under the connection banner */
+  z-index: var(--z-asked);
   background: rgba(0, 0, 0, 0.35);
 }
 
