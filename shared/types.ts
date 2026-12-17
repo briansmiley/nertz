@@ -194,12 +194,12 @@ export interface RoundLine extends RoundScore {
   id: number;
   name: string;
   /**
-   * Their page (`PlayerView.handle`) as it was when the round was scored, so the sheet can still offer to follow them
-   * once they have left. Told as a player's is: only to someone signed in, never on one's own line, never of a private
-   * account (server/room.ts). None for a guest or a bot, nor on a round kept before there were any, so `KEPT` stands.
+   * Their page (`PlayerView.handle`) as it now is, changed with it (`Room.reaccount`), so the sheet can still offer to
+   * follow them once they have left. Told as a player's is: only to someone signed in, never on one's own line, never of
+   * a private account (server/room.ts). None for a guest or a bot, nor on a round kept before there were any, so `KEPT` stands.
    */
   handle?: string;
-  /** Whose account `handle` is (`Account.id`), to take it back when they go private or delete it. Kept with the table, never told (server/room.ts). None where `handle` is none, nor on a round kept before there were any, so `KEPT` stands. */
+  /** Whose account `handle` is (`Account.id`), to change it with their handle, and take it back when they go private or delete it. Kept with the table, never told (server/room.ts). None where `handle` is none, nor on a round kept before there were any, so `KEPT` stands. */
   account?: string;
   /** Running total including this round. */
   total: number;
@@ -280,8 +280,6 @@ export interface PlayerView {
   queued?: boolean;
   /** Set for a bot the host added (it always counts as connected); absent for a person. */
   bot?: BotLevel;
-  /** For a bot played by a language model: which (its code, `provider:model`, of one of `RoomView.models`' providers when it sat down). Absent for a built-in bot. */
-  model?: string;
   /** The faces and backs this player chose: the cards of their deck are drawn so for everyone. A bot's, and anyone's who has not said yet, are the plain ones. */
   look: Look;
 }
@@ -351,12 +349,6 @@ export interface RoomView {
   rounds: RoundResult[];
   /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */
   testing: boolean;
-  /**
-   * The language models you can seat a bot played by here (`addBot` with `model`): any model of these `providers`
-   * (its code `provider:model`, typed in), and a few `suggested`, each with a word on its pace and price. Absent where
-   * there are none, or you may not: only an admin may (server/room.ts `models`).
-   */
-  models?: { providers: string[]; suggested: { code: string; note: string }[] };
 }
 
 /** A way to sign in: with Google, or with a code sent to one's email. */

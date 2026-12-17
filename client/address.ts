@@ -33,9 +33,19 @@ const pathOf = ({ handle, list }: Addressed): string => `/u/${handle}${list ? `/
 export const decksIn = (path: string): boolean => /^\/decks\/?$/i.test(path);
 
 /** The table named in the address, if any: the link someone was sent, or the table this window is at. */
-export function roomInUrl(): string {
-  const code = (new URLSearchParams(location.search).get('room') ?? '').trim().toUpperCase();
-  return isRoomCode(code) ? code : '';
+export const roomInUrl = (): string => roomIn(location.search);
+
+/**
+ * The table a link (`https://…/?room=ABCD`, or only its query) names, if any, even among other words: a pasted invite
+ * link, say, or a message with one in it.
+ */
+export function roomIn(text: string): string {
+  for (const word of text.split(/\s+/)) {
+    const query = word.slice(word.indexOf('?') + 1).split('#')[0]!;
+    const code = (new URLSearchParams(query).get('room') ?? '').trim().toUpperCase();
+    if (isRoomCode(code)) return code;
+  }
+  return '';
 }
 
 /** The link to table `code`, to send someone. */
@@ -147,7 +157,8 @@ export function setRoom(code: string | null): void {
   const query = new URLSearchParams(location.search);
   if (code) query.set('room', code);
   else query.delete('room');
-  history.replaceState(null, '', query.size ? `/?${query}` : '/');
+  const q = query.toString(); // (not `query.size`: Safari has it only from 17)
+  history.replaceState(null, '', q ? `/?${q}` : '/');
   changed();
 }
 
