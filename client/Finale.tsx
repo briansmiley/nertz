@@ -11,7 +11,7 @@ import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
 import { backArt, CARD_H, CARD_W } from './cards/Face';
 import { useBackColour } from './colours';
-import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, tagged, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
 import { Crown } from './icons';
 
@@ -451,7 +451,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   const label = (spots: typeof round, most = TRIES.ring) => {
     // Labels. What a label must keep off: every hand with its name, your own hand down to the bottom edge, the tray,
     // the drawn-in wash, every pile, the labels placed before it, and the edges of the window.
-    const hands: Rect[] = L.opponents.map((o) => ({ x: o.box.x, y: o.box.y - TAG_H, w: o.box.w, h: o.box.h + TAG_H }));
+    const hands: Rect[] = L.opponents.map(tagged);
     if (L.me) hands.push({ ...L.me.box, h: L.window.h - L.me.box.y });
     const reach = spots.map(pileReach);
     const fixed: Rect[] = [...hands, L.tray, heap, ...reach];
