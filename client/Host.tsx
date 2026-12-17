@@ -15,13 +15,16 @@ export function Name({ host, room, className, children }: { host: boolean | unde
   return (
     <>
       <span className={className}>{children}</span>
-      {host && (room ? <HandOn room={room} /> : <HostMark />)}
+      {host && (room && handsOn(room) ? <HandOn room={room} /> : <HostMark />)}
     </>
   );
 }
 
 /** Whom whoever hosts the table may hand it on to: the other people seated at it (not bots). */
 export const heirs = (room: RoomView): PlayerView[] => room.players.filter((p) => hasSeat(p) && !p.bot && p.id !== room.me);
+
+/** Whether you host `room` and have someone to hand it to: the mark by your name is then a button. */
+export const handsOn = (room: RoomView): boolean => !!room.players.find((p) => p.id === room.me)?.isHost && heirs(room).length > 0;
 
 /** Handing the table on: those it may go to, one press each; `then`, once it has gone. */
 export function NewHost({ room, then }: { room: RoomView; then: () => void }) {
@@ -39,13 +42,11 @@ export function NewHost({ room, then }: { room: RoomView; then: () => void }) {
   );
 }
 
-/** The host's mark, by your own name if you host: pressed, it hands the table on, and you stay where you are. With nobody to hand it to, a mark. */
+/** The host's mark, by your own name while you may hand the table on: pressed, it does, and you stay where you are. (Gone, with its slip, the moment there is nobody to hand it to.) */
 function HandOn({ room }: { room: RoomView }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(root, open, () => setOpen(false));
-  const yours = room.players.find((p) => p.id === room.me)?.isHost;
-  if (!yours || !heirs(room).length) return <HostMark />;
   return (
     <span className="host-at" ref={root}>
       <button type="button" className="handover" aria-expanded={open} aria-label="Make someone else host" data-tip="Make someone else host" onClick={() => setOpen(!open)}>

@@ -7,7 +7,7 @@ import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
-import { AskKick, AskStandUp, heirs, NewHost } from './Host';
+import { AskKick, AskStandUp, handsOn, NewHost } from './Host';
 import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
 import { addBot, nameBot, removeBot, sit, useReach } from './net';
@@ -203,7 +203,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   const may = useReach().others;
   const mine = who.id === room.me;
   const says = mine ? 'Stand up (spectate)' : `Stand ${who.name} up (spectate)`;
-  const handing = mine && who.isHost && heirs(room).length > 0;
+  const handing = mine && handsOn(room);
   const [step, setStep] = useState<'ask' | 'pick' | null>(null);
   const [asking, setAsking] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
