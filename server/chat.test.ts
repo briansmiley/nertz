@@ -199,11 +199,12 @@ describe('the host switches', () => {
     room.close();
   });
 
-  it('follow the host role when the host is away', () => {
+  it("are nobody else's while the host is away", () => {
     const { room, conns } = roomWith(2);
     room.disconnect(conns[0]!);
     send(room, conns[1]!, { t: 'social', text: false });
-    expect(room.social.text).toBe(false);
+    expect(room.social.text).toBe(true);
+    room.close();
   });
 
   it('text off refuses new messages but keeps the history, which is still handed out; on resumes with it intact', () => {

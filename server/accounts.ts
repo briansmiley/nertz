@@ -212,12 +212,23 @@ export function googlePictureUrl(image: string): string | null {
   return url.href.replace(/=s\d+(-c)?$/, '=s256-c');
 }
 
-/** The picture at `url`, as it was sent: null for none (an answer that is not 200, or too big to be one). Throws if Google could not be reached. */
-async function fetchPicture(url: string): Promise<Buffer | null> {
+/**
+ * The picture at `url`, as it was sent: null for none (an answer that is not 200, or too big to be one: said so, or
+ * sent so, which is read no further than the chunk that goes past MAX_SENT_BYTES). Throws if Google could not be reached.
+ */
+export async function fetchPicture(url: string): Promise<Buffer | null> {
   const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(GOOGLE_PICTURE_WAIT_MS) });
-  if (!res.ok || Number(res.headers.get('content-length') ?? 0) > MAX_SENT_BYTES) return null;
-  const sent = Buffer.from(await res.arrayBuffer());
-  return sent.length <= MAX_SENT_BYTES ? sent : null;
+  if (!res.ok || !res.body || Number(res.headers.get('content-length') ?? 0) > MAX_SENT_BYTES) return (void res.body?.cancel().catch(() => {}), null);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.length;
+    if (size > MAX_SENT_BYTES) return (void reader.cancel().catch(() => {}), null);
+    chunks.push(value);
+  }
 }
 
 /** Google's keys to someone's account, which signing in hands over and nothing here needs. */

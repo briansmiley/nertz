@@ -17,14 +17,17 @@ import { AskKick } from './Host';
 import { AwayMark } from './Seats';
 import { MicLevels } from './MicLevels';
 import { useCorners } from './fittings';
+import { useCovered } from './Menu';
 import { chatLines } from './layout';
 import { sit } from './net';
-import { PASSING_MS, readPassing, say, setOpen, useSocial, type Open, type SocialState } from './social';
+import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
 
 /** How many of the last lines stand under the line you type in, at most: fewer where the felt is near (layout.ts, `chatLines`). */
 const SHOWN = 8;
+/** How long "Slow down" stays in the line you type in, when a line is too fast to send (the stylesheet's `slow` runs as long). */
+const SLOW_MS = 2000;
 
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
@@ -78,8 +81,8 @@ function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
   return <em className="notice">{notice}</em>;
 }
 
-/** What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a while. Only the words take the pointer: a tap on one reads them all and sends them away. */
-function Passing({ lines, colour, most }: { lines: SocialState['passing']; colour: Colour; most: number }) {
+/** What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a while. Only the words take the pointer: a tap on one reads them all and sends them away. `covered`: a slip or a sheet is over the table, and the lines are hidden under it, not taken away, so each fades on its own clock. */
+function Passing({ lines, colour, most, covered }: { lines: SocialState['passing']; colour: Colour; most: number; covered: boolean }) {
   const [, tick] = useState(0);
   const now = Date.now();
   const shown = lines.filter((p) => now - p.at < PASSING_MS).slice(-most);
@@ -91,7 +94,7 @@ function Passing({ lines, colour, most }: { lines: SocialState['passing']; colou
   }, [next, lines]);
   if (!shown.length) return null;
   return (
-    <ol className="passing" aria-live="polite">
+    <ol className={covered ? 'passing covered' : 'passing'} aria-live="polite">
       {shown.map(({ line }) => (
         <li key={line.id} onClick={readPassing}>
           <Line line={line} colour={colour} />
@@ -108,6 +111,13 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const prefs = usePrefs();
   const voice = useVoice();
   const [draft, setDraft] = useState('');
+  /** Which line refused as too fast is being answered "Slow down" (each anew), or none. */
+  const [slow, setSlow] = useState<number | null>(null);
+  useEffect(() => {
+    if (slow === null) return;
+    const t = setTimeout(() => setSlow(null), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [slow]);
   /** The watcher whoever hosts is asked about sending away. */
   const [sending, setSending] = useState<PlayerView | null>(null);
   const { open } = social;
@@ -135,6 +145,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const typing = open === 'chat' && mayText;
   /** Where the buttons stand, and how wide each is, left to right (layout.ts: the table keeps clear of exactly that). */
   const at = useCorners(room);
+  const covered = useCovered();
   const { W } = useWindow();
   const wide = (i: number) => ({ minWidth: at.chatParts[i] });
   const voiceAt = mayText ? 1 : 0;
@@ -145,7 +156,9 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (social.text && draft.trim() && say(draft)) setDraft('');
+    if (!social.text || !draft.trim()) return;
+    if (say(draft)) setDraft('');
+    else if (tooFast()) setSlow((n) => (n ?? 0) + 1); // (kept in the field, to send again in a moment)
   };
 
   const headset = <img className="art" src="/icons/headset.png" alt="" aria-hidden="true" />;
@@ -218,12 +231,12 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
       className={`chat${holding ? ' aside' : ''}${at.shape === 'tall' ? ' top' : ''}`}
       style={{ left: at.chat.x, top: at.chat.y }}
       aria-label="Chat"
-      // Keys typed here are not game hotkeys (Space draws off the stock), and a button pressed here must not keep the focus for the same reason.
+      // Keys typed here are not game hotkeys (Space draws off the stock), and a button clicked here with the pointer must not keep the focus for the same reason (one pressed by key keeps it: that is the keyboard's place).
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') setOpen(null);
       }}
-      onClick={(e) => (e.target as HTMLElement).closest<HTMLElement>('button')?.blur()}
+      onClick={(e) => e.detail > 0 && (e.target as HTMLElement).closest<HTMLElement>('button')?.blur()}
     >
       <div className="chat-bar">
         {mayText && (
@@ -325,6 +338,11 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
           {typing && (
             <form onSubmit={submit}>
               <input autoFocus value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} placeholder="Say something" aria-label="Message" autoComplete="off" enterKeyHint="send" />
+              {slow !== null && (
+                <em key={slow} className="slow" role="status">
+                  Slow down
+                </em>
+              )}
             </form>
           )}
           {typing ? (
@@ -338,7 +356,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
               </ol>
             )
           ) : (
-            prefs.chatOver && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} />
+            prefs.chatOver && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} covered={covered} />
           )}
         </div>
       )}
