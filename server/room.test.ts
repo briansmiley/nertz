@@ -3837,7 +3837,6 @@ describe('a table kept over a restart of the server', () => {
     expect(c.last.room.players.find((p) => p.name === 'Ann')).not.toHaveProperty('handle');
     expect(c.last.room.players.find((p) => p.name === 'Bo')).not.toHaveProperty('handle');
     back.close();
-    vi.useRealTimers();
   });
 
   describe('by the server, in its database', () => {

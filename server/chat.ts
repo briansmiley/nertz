@@ -59,7 +59,7 @@ export const SIGNAL_BURST_BYTES = (MAX_PLAYERS + MAX_WATCHERS - 1) * 12_000;
 /** How long an empty budget takes to fill, in seconds. */
 const SIGNAL_REFILL_S = 5;
 
-/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, what was said, and who it said is in voice (`told`). Not who is in voice: that goes with a connection. */
+/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, where its ids are up to, and who it said is in voice (`told`). Not what was said (`kept`), nor who is in voice: that goes with a connection. */
 export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'> & { lines: ChatLine[]; nextId: number; told: number[] };
 
 export class Social {
