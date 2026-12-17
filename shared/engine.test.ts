@@ -45,7 +45,7 @@ import {
   type Result,
   type Rng,
 } from './engine';
-import { checkInvariants, allCards, card as c, cards as cs, downs, faceUps, felt, hold, inPlay, FUZZ_MS, legalMoves, MIXES, move, pile, randomIntent, roomOf, seats, seeded, slot, stepDraws, deals, table, untilReached, work, type Hand, type Laid } from './testkit';
+import { checkInvariants, allCards, card as c, cards as cs, downs, faceUps, felt, hold, inPlay, FUZZ_MS, legalMoves, MIXES, move, pile, randomIntent, roomOf, seeded, slot, stepDraws, deals, table, untilReached, work, type Hand, type Laid } from './testkit';
 import { CALL_OFF_MS, STOCK_CARD_MS } from './protocol';
 import type { AnyCard, Card, GameState, Intent, PileRef, PlayerState, PlayerView, Suit } from './types';
 
