@@ -250,8 +250,8 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     runs.push(...lots);
     twoFramesOn(() => {
       runs.forEach((run) => run.play());
-      const ends = runs.map(left).filter((t) => t > 0);
-      // (From the first card landing back in its pile to the last.)
+      const ends = runs.filter((run) => !lots.includes(run)).map(left).filter((t) => t > 0);
+      // (From the first card landing back in its pile to the last: the Random lot fading out is no card, and makes no sound.)
       gatherIn(ends.length ? Math.min(...ends) / 1000 : 0, Math.max(0, ...ends) / 1000, lays.length - lots.length);
     });
     Promise.all(runs.map((run) => run.finished)).then(
