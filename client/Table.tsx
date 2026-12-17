@@ -1070,7 +1070,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     if (frozen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return;
-      const control = e.target instanceof Element && e.target.closest('input,textarea,select,button,[role=button],a[href]');
+      const control = e.target instanceof Element ? e.target.closest('input,textarea,select,button,[role=button],a[href]') : null;
       if (control?.matches(':focus-visible')) return;
       e.preventDefault();
       act({ k: 'draw', mouse: mouseAt.current });
