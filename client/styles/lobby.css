@@ -608,13 +608,14 @@ button.code.copy small {
 }
 
 /* Watching: your card and colour in grey (the card still changes your backs), and beside your name a tag that says so. */
-.top.watcher .mybacks .mini,
-.top.watcher .colour .dot {
+.top.watcher .mybacks .mini {
   filter: grayscale(1) opacity(0.55);
 }
 
+/* (The dot as faded as the card, but solid: it lies over the card's corner, which would show through it.) */
 .top.watcher .colour .dot {
-  background: #b9b3a6;
+  background: #d4cebe;
+  box-shadow: 0 0 0 1.5px #7e817f;
 }
 
 .top .badge {
