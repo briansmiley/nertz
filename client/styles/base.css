@@ -248,31 +248,38 @@ body:has(main.home):has(.corner.top) .banner.net {
   font-weight: 500;
 }
 
+/* What it offers: a chalk word underlined (as the first page's Sign out is), tipped a little so it reads as a thing to
+   press, and further under the pointer. */
 .spectating button {
   flex: none;
   display: inline-flex;
-  align-items: baseline; /* (its words, not its chair, are what it stands on the line by) */
+  align-items: baseline; /* (its words, not its icon, are what it stands on the line by) */
   gap: 4px;
-  margin-left: 6px;
-  padding: 5px 10px 6px;
-  border: 1.5px solid rgba(241, 234, 216, 0.4);
-  border-radius: 10px;
-  background: rgba(8, 28, 33, 0.35);
+  margin-left: 10px;
+  padding: 5px 2px 6px;
+  border: 0;
+  background: none;
   color: var(--chalk);
-  font: 600 13px/1.1 var(--ui);
-  text-shadow: none;
+  font: 600 14px/1.1 var(--ui);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  rotate: -3deg;
+  transition: rotate 0.15s ease;
 }
 
 .spectating button img.art {
   align-self: center;
   width: 22px;
   height: 22px;
-  margin: -4px 0 -4px -4px;
+  margin: -4px 0;
 }
 
 @media (hover: hover) {
   .spectating button:hover {
-    border-color: var(--chalk);
+    rotate: -7deg;
+    text-decoration-color: currentColor;
   }
 }
 

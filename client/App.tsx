@@ -20,7 +20,7 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
-import { Eye, Sit } from './icons';
+import { Eye, PocketWatch, Sit } from './icons';
 import { perfOn, turnOnPerf } from './perf';
 
 /**
@@ -187,7 +187,10 @@ function Screen() {
                     Take a seat
                   </>
                 ) : (
-                  'Join the queue'
+                  <>
+                    <PocketWatch />
+                    Join the queue
+                  </>
                 )}
               </button>
             )}
