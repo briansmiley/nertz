@@ -39,6 +39,8 @@ export interface Accounts {
    * for a few minutes). Never rejects: asking gone wrong is said in the log, and is nobody.
    */
   who(headers: IncomingHttpHeaders): Promise<Account | null>;
+  /** Where `account`'s page is now, the picture it put up, and whether the page is theirs alone: null for an account gone. */
+  current(account: string): Pick<Account, 'handle' | 'picture' | 'private'> | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
   whose(handle: string): { id: string; name: string | null; picture: string | null; private: boolean } | null;
   /**
@@ -367,6 +369,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number } | undefined);
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
       return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
+    },
+    current: (account) => {
+      const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
+      return profile ? { handle: profile.handle, picture: profile.picture && pictureUrl(profile.picture), private: profile.private === 1 } : null;
     },
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;

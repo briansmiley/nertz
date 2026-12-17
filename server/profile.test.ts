@@ -278,6 +278,31 @@ describe('profile', () => {
     expect(rows('user')).toHaveLength(2);
   });
 
+  it('goes from a table it is at in what is kept of it, at once, and a table kept from before then comes back without it', async () => {
+    const ada = await signedIn(ADA);
+    const bob = await signedIn(BOB);
+    const [a] = rows('user').map((u) => u.id as string);
+    const at = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
+    const by = await Client.open(server.port, at.code, 'Bob', undefined, true, bob.cookie);
+    const kept = (): string => rows('room').map((r) => r.kept as string).join();
+    server.update(); // (kept as the server goes down, Ada's account with it)
+    const before = kept();
+    expect(before).toContain(a);
+    expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+    expect(kept()).not.toContain(a);
+
+    // A server that died before then had it kept as it was: the next brings it back as the account is now.
+    await server.close();
+    write('update room set kept = ? where code = ?', before, at.code);
+    await start();
+    expect(kept()).not.toContain(a);
+    const again = await Client.open(server.port, at.code, 'Bob', by.token, false, bob.cookie);
+    await vi.waitFor(() => expect(again.states.length).toBeGreaterThan(0));
+    expect(again.last.room.players.find((p) => p.name === 'Ada')).not.toHaveProperty('handle');
+    expect(again.last.room.players.find((p) => p.name === 'Bob')).toBeDefined();
+    await again.close();
+  });
+
   describe('picture', () => {
     const PICTURE = '/profile/picture';
     const kept = (): string[] => (existsSync(join(dir, 'pictures')) ? readdirSync(join(dir, 'pictures')) : []);

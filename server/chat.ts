@@ -100,7 +100,9 @@ export class Social {
   kept(): KeptSocial {
     // (Not one about to be said to have joined: should the server go down first, their window joining again says it.)
     const told = [...this.told].filter((id) => ![...this.voicedSoon].some(([m, on]) => on && m.id === id));
-    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, lines: this.lines, nextId: this.nextId, told };
+    // What is said is never written down (public/privacy.html): back after a restart, the table has no chat behind it.
+    // Its ids go on from where they were, so that nobody's `chatFrom` is ahead of them.
+    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, lines: [], nextId: this.nextId, told };
   }
 
   restore({ told, ...kept }: KeptSocial): void {
