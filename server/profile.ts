@@ -8,7 +8,7 @@ import { PEOPLE_PATH, PICTURE_PATH } from '../shared/paths';
 import { cleanName, handleOf } from '../shared/protocol';
 import type { Account, Person } from '../shared/types';
 import type { Accounts } from './accounts';
-import { json, readBytes, readJson, TOO_BIG } from './http';
+import { json, readJson, readUpTo, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, type Pictures } from './pictures';
 import { transaction, type Db } from './db';
 import type { Reports } from './reports';
@@ -107,10 +107,12 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'PUT, DELETE' }).end();
     if (req.headers.origin !== home) return json(res, 403, null);
     if (!pictures) return json(res, 404, null);
-    const sent = method === 'PUT' ? await readBytes(req, MAX_SENT_BYTES) : null;
-    if (sent === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
+    // (Whose it is, before any of it is read: from nobody, none is. Too big by its own say, it is not read either.)
     const me = await accounts.who(req.headers);
     if (!me) return json(res, 401, { ways: accounts.ways });
+    const said = Number(req.headers['content-length']) > MAX_SENT_BYTES;
+    const sent = method !== 'PUT' ? null : said ? TOO_BIG : await readUpTo(req, MAX_SENT_BYTES);
+    if (sent === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
     const id = sent ? await pictures.put(sent) : null;
     if (method === 'PUT' && !id) return json(res, 400, null);
     // (Asked again: the account may have gone while the picture was drawn. Then it is not kept.)

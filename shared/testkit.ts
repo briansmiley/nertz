@@ -10,7 +10,7 @@ import { openPlace, roomAt, type Spot } from './table';
 import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState, RoomView, Suit, WorkPile } from './types';
 
 // ---------------------------------------------------------------- seeded generators
-// Three, because the tests' seeds were picked against each: a seed found for one is just another seed for the others.
+// `seeded` is the one to use. `lcg` is left only for the tests that still call it: none hangs on the numbers it draws.
 
 /** mulberry32. */
 export function seeded(seed: number): Rng {
@@ -30,11 +30,6 @@ export function lcg(seed: number): Rng {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 2 ** 32;
   };
-}
-
-/** Park and Miller's minimal standard generator. */
-export function lehmer(seed: number): Rng {
-  return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 }
 
 // ---------------------------------------------------------------- rounds
