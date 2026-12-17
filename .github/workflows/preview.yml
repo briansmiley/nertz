@@ -114,9 +114,10 @@ jobs:
           # machine: insufficient memory available to fulfill request on the current host"), no retry can move it,
           # so the preview starts over on a new volume instead (the next step). Any other failure fails the run.
           # TESTING=1: the aids for trying things out (`?deal=`, Shift+N; README "Run the two-window demo"), which
-          # staging has too and production never has.
+          # staging has too and production never has. PREVIEW=1: made-up accounts to sign in as, over staging's copy, at
+          # /dev/as/<handle> (server/seed.ts), which only a preview has.
           set -o pipefail
-          if flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
+          if flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1 --env PREVIEW=1 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
             exit 0
           fi
           grep -qiE 'insufficient (memory|resources)|could not reserve resource' "$RUNNER_TEMP/deploy.log" || exit 1
@@ -144,7 +145,7 @@ jobs:
           flyctl volumes create nertz_data --app "$APP" --region sjc --size 1 --yes
       - name: Deploy again, once
         if: steps.over.outcome == 'success'
-        run: flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1
+        run: flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1 --env PREVIEW=1
       # A new volume starts from staging's database, scrubbed. Whether it is still to be copied is the UNSEEDED secret
       # (above), so a cancelled run leaves the copy to the next. Never from nertz itself, never failing the preview:
       # without it the preview starts empty and the next push tries again.
@@ -215,7 +216,7 @@ jobs:
           $line" > /dev/null
           else
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$MARK
-          Preview: https://$APP.fly.dev
+          Preview: https://$APP.fly.dev · signed in as a made-up account: https://$APP.fly.dev/dev/as/main
 
           $line" > /dev/null
           fi

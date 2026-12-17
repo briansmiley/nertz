@@ -31,6 +31,33 @@ describe('seed', () => {
     expect(count(`select count(*) n from follow where followed = 'seed-${MAIN}'`)).toBe(SEEDED.filter((s) => s.follows).length);
     db.close();
   });
+
+  it('leaves a handle someone real has theirs', async () => {
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('real', 'Rosie', 'rosie@example.com', 1, 0, 0)`).run();
+    db.prepare(`insert into profile (account, name, handle) values ('real', 'Rosie', 'rosie')`).run();
+    expect(await seed(db, openPictures(join(dir, 'pictures')))).toBe(MAIN);
+    const handles = db.prepare(`select account, handle from profile where name = 'Rosie' order by account`).all();
+    expect(handles).toEqual([{ account: 'real', handle: 'rosie' }, { account: 'seed-rosie', handle: 'seed-rosie' }]);
+    db.close();
+  });
+});
+
+describe('a preview', () => {
+  it('seeds itself at boot, over what it has', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nertz-preview-'));
+    vi.stubEnv('PREVIEW', '1');
+    const server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), accounts: ACCOUNTS });
+    try {
+      const res = await fetch(`http://localhost:${server.port}${DEV_AS_PATH}/${MAIN}`, { redirect: 'manual' });
+      expect(res.status).toBe(302);
+    } finally {
+      vi.unstubAllEnvs();
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('signing in as anyone', () => {
@@ -63,6 +90,18 @@ describe('signing in as anyone', () => {
     const following = (await (await fetch(`http://127.0.0.1:${server.port}${FOLLOWING_PATH}`, { headers: { cookie } })).json()) as unknown[];
     expect(following.length).toBeGreaterThanOrEqual(20);
     expect((await as('nobody-here')).status).toBe(404);
+  });
+
+  it('on a preview, is there only for the made-up accounts', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('PREVIEW', '1');
+    expect((await as(MAIN)).status).toBe(302);
+    expect((await as('rosie')).status).toBe(302);
+    const db = openDb(join(dir, 'nertz.db'));
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('real', 'Real', 'real@example.com', 1, 0, 0)`).run();
+    db.prepare(`insert into profile (account, name, handle) values ('real', 'Real', 'real-one')`).run();
+    db.close();
+    expect((await as('real-one')).status).toBe(404);
   });
 
   it('is not there deployed, nor asked for from elsewhere', async () => {
