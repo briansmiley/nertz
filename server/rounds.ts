@@ -40,6 +40,13 @@ export const USAGE_DAYS = 14;
 /** The most sittings `usage` lists, the latest: its days count every one. */
 export const USAGE_LISTED = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * The most the logs kept may come to, all of them together (each its header and events as they are kept, in bytes):
+ * past it the oldest go (`keep`). They are in the one file everything kept is in, on a volume of 1 GB (fly.toml) that
+ * the accounts and the pictures are on too, and anyone at all can have a round's log kept (server/room.ts
+ * `LOG_BYTES`, each): so what they come to is this at most, however many rounds are played. Some 6,000 ordinary rounds.
+ */
+export const LOGS_BYTES = 300_000_000;
 
 /** A date (`2026-11-22`) as UTC has it at `t`. */
 const date = (t: number): string => new Date(t).toISOString().slice(0, 10);
@@ -74,7 +81,11 @@ export function isZone(zone: string): boolean {
 }
 
 export interface Rounds {
-  /** Keeps `round`, played at `at`; one played offline with the id its browser gave it (`offline`), unless one of that id is kept already. */
+  /**
+   * Keeps `round`, played at `at`; one played offline with the id its browser gave it (`offline`), unless one of that id is kept already.
+   * Its log is kept with it, and where the logs would then come to more than they may (LOGS_BYTES), the oldest kept go
+   * first until they would not: a log only, its round and hands stay as they are.
+   */
   keep(round: RoundRecord, at?: number, offline?: string): void;
   /** The record of whoever `account` is, over the rounds `among` says: all noughts for someone who has played none. */
   stats(account: string, among?: Among): Stats;
@@ -113,11 +124,23 @@ const counted = (id: string): string =>
   `($among = 'all' or $among = (select case when sum(k.bot is not null) = 0 then 'humans' when sum(k.bot is null) >= 2 then 'mixed' else 'bots' end
                                   from hand k where k.round = ${id}))`;
 
-export function openRounds(db: Db): Rounds {
+/** The rounds kept in `db`; `logsBytes`, the most their logs may come to (LOGS_BYTES, but to a test). */
+export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters, reshuffles) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
   const hand = db.prepare('insert into hand (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const snipe = db.prepare('insert into snipe (round, by_seat, of_seat, card) values (?, ?, ?, ?)');
   const log = db.prepare('insert into round_log (round, header, events) values (?, ?, ?)');
+  // What the logs kept come to, and the oldest of them: the one kept first (not the one played first: a round played
+  // offline says itself when it was). Their lengths are read off each row's head, not from the text.
+  const logsSize = db.prepare('select coalesce(sum(octet_length(header) + octet_length(events)), 0) as bytes from round_log');
+  const oldestLog = db.prepare('select round, octet_length(header) + octet_length(events) as bytes from round_log order by round limit 1');
+  const dropLog = db.prepare('delete from round_log where round = ?');
+  /**
+   * What the logs kept come to, bytes, so that keeping a round does not count them all again: null where it is not
+   * known (not yet asked; after `forget`, which shortens some), and then counted from the table. (Nothing else writes
+   * them while the server is up: scripts/fill-logs.ts, run beside it, leaves this a little out until it starts anew.)
+   */
+  let logsKept: number | null = null;
   // A round is won by the best score in it, by everyone who has it; a round of one hand is nobody's to win, and has no
   // one else to be ahead of. How far ahead someone finished is the share of the others in the round who scored less
   // than they did, a tie counting half: 1 for first, 0 for last, ½ for the middle of the table, whatever its size.
@@ -227,6 +250,7 @@ export function openRounds(db: Db): Rounds {
     },
     keep(r, at = Date.now(), offline) {
       if (!r.hands.length) return; // (nobody played it)
+      let logs = logsKept;
       transaction(db, () => {
         const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null, r.reshuffles);
         if (!made.changes) return;
@@ -234,10 +258,21 @@ export function openRounds(db: Db): Rounds {
         for (const h of r.hands) hand.run(id, h.seat, h.player, h.name, h.account, h.bot, h.out, h.played, h.nertzLeft, h.delta, r.end.by === 'nertz' && r.end.out.includes(h.seat) ? 1 : 0);
         if (r.log) {
           const { events, ...header } = r.log;
-          log.run(id, JSON.stringify({ engine: process.env.FLY_IMAGE_REF ?? null, ...header }), JSON.stringify(events));
+          const [head, done] = [JSON.stringify({ engine: process.env.FLY_IMAGE_REF ?? null, ...header }), JSON.stringify(events)];
+          // Room is made before it is written, so that it takes the place the logs that go leave: the file need not grow.
+          let bytes = (logs ?? (logsSize.get() as { bytes: number }).bytes) + Buffer.byteLength(head) + Buffer.byteLength(done);
+          while (bytes > logsBytes) {
+            const oldest = oldestLog.get() as { round: number; bytes: number } | undefined;
+            if (!oldest) break;
+            dropLog.run(oldest.round);
+            bytes -= oldest.bytes;
+          }
+          log.run(id, head, done);
+          logs = bytes;
         }
         for (const s of r.snipes) snipe.run(id, s.by, s.of, s.card);
       });
+      logsKept = logs; // (once it is kept: a round that was not has left the logs as they were)
     },
     stats: (account, among = 'all') => {
       const s = stats.get({ $account: account, $among: among }) as unknown as Stats;
@@ -309,6 +344,7 @@ export function openRounds(db: Db): Rounds {
         relog.run(JSON.stringify({ ...h, seats: h.seats.map((s) => (s.account === account ? { ...s, account: null } : s)) }), round);
       }
       forget.run(account);
+      logsKept = null;
     },
   };
 }

@@ -1,18 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
+import { PROFILE_PATH } from '../shared/paths';
 import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
-  it('is no signing in at all where the server keeps no accounts, or there is no good answer', () => {
+  it('is no signing in at all where the server keeps no accounts, or answers with no profile', () => {
     expect(read(404, null)).toBe('off');
-    expect(read(502, null)).toBe('off'); // the dev proxy, with the server not up yet
-    expect(read(500, { id: 'u1', name: 'Ada' })).toBe('off');
     expect(read(200, null)).toBe('off');
     expect(read(200, {})).toBe('off');
   });
 
-  it('is nobody signed in for a 401, with the ways in it names', () => {
+  it('is not known yet for no answer: none at all, the server gone wrong or restarting, too many asks', () => {
+    expect(read(0, null)).toBe('unknown');
+    expect(read(502, null)).toBe('unknown'); // the dev proxy, with the server not up yet; a deploy's restart
+    expect(read(500, { id: 'u1', name: 'Ada' })).toBe('unknown');
+    expect(read(429, null)).toBe('unknown');
+  });
+
+  it('is nobody signed in for only the ways in, with the ways it names; or for a 401, as a server from before says it', () => {
+    expect(read(200, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
+    expect(read(200, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
+    expect(read(200, { ways: [] })).toBe('off'); // (no way in named: nothing to offer)
     expect(read(401, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
     expect(read(401, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
     expect(read(401, null)).toBe('off'); // (no way in named: nothing to offer)
@@ -40,6 +49,61 @@ describe('who the server says is signed in', () => {
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: 'yes' })).not.toHaveProperty('admin'); // (only a yes that is one)
+  });
+});
+
+describe('asking who is signed in, of a server that does not answer', () => {
+  const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false };
+  /** What `/profile` answers, in turn (the last again and again): a status, or no answer at all. */
+  let answers: (number | 'down')[];
+  /** When each `/profile` was asked, in ms of the fake clock. */
+  let asked: number[];
+
+  /** A page with nobody remembered, signed in with a code that is taken: who it ends up taking to be signed in (client/record.ts). */
+  async function signIn(): Promise<{ who: () => string | null }> {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url !== PROFILE_PATH) return new Response('{}');
+      asked.push(Date.now());
+      const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+      if (answer === 'down') throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify(answer === 200 ? ada : null), { status: answer });
+    });
+    const account = await import('./account');
+    const record = await import('./record');
+    expect(await account.enterCode('ada@example.com', '123456')).toBe('in');
+    return { who: () => record.remembered()?.id ?? null };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('a 502 is asked again a moment later, and then it is whoever signed in', async () => {
+    answers = [502, 200];
+    asked = [];
+    const { who } = await signIn();
+    expect(who()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked).toHaveLength(2);
+    expect(who()).toBe('u1');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toHaveLength(2); // (answered: asked no more)
+  });
+
+  it('is asked again later each time, then every 30s, one try at a time; a 404 is no accounts, and asked no more', async () => {
+    answers = ['down', 503, 502, 'down', 'down', 404];
+    asked = [];
+    const { who } = await signIn();
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 5000 + 30_000 + 30_000);
+    expect(asked.map((at, i) => at - asked[i - 1]!).slice(1)).toEqual([1000, 2000, 5000, 30_000, 30_000]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(asked).toHaveLength(6);
+    expect(who()).toBeNull();
   });
 });
 

@@ -64,7 +64,7 @@ describe('the end of a connection', () => {
     const before = guest.got.length;
     host.send({ t: 'kick', id: guest.last().me });
     await vi.waitFor(() => expect(guest.end.code).toBe(CLOSE_OVER));
-    expect(guest.end.reason).toBe('You were removed from the table by whoever deals.');
+    expect(guest.end.reason).toBe('You were removed from the table by the host.');
     expect(guest.got.slice(before).some((m) => m.t === 'error')).toBe(false);
   });
 
