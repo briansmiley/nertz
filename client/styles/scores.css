@@ -296,9 +296,9 @@
 .scores td.round .crown {
   position: absolute;
   left: 42%;
-  bottom: calc(100% - 17px);
-  width: 16px;
-  height: 12px;
+  bottom: calc(100% - 16px);
+  width: 13px;
+  height: 10px;
   translate: -50% 0;
   rotate: -8deg;
 }
@@ -366,11 +366,9 @@
     padding-right: 0.5rem;
   }
 
-  /* (A smaller figure: a smaller crown.) */
+  /* (A smaller figure: the crown a little higher.) */
   .scores td.round .crown {
     bottom: calc(100% - 9px);
-    width: 13px;
-    height: 10px;
   }
 
   .scores thead tr + tr th,
