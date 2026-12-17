@@ -1,6 +1,6 @@
 // A round as it was played, to play back: the cards as play opened, and everything done to them since, in order, as
 // it came (server/room.ts writes it; server/rounds.ts keeps it). Nothing in it is a measure of anyone's play: every
-// measure is taken afterwards, of the round played back (`replay`; server/notice.ts, scripts/notice.ts).
+// measure is taken afterwards, of the round played back (`replay`; lab/notice.ts, lab/noticesim.ts).
 //
 // The rule of playing one back: what the engine alone decides, from the cards and the round's clock, is worked out
 // again (a move made, a draw down, the stocks turned over, the round's end). What the room decided from anything else
@@ -110,7 +110,7 @@ export function* playing(log: Pick<RoundLog, 'dealt' | 'events'>): Generator<{ t
   }
 }
 
-/** The round played back (`playing`), every step of it at once: for whoever looks at each (server/notice.ts). */
+/** The round played back (`playing`), every step of it at once: for whoever looks at each (lab/notice.ts). */
 export const replay = (log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; state: GameState }[] => [...playing(log)];
 
 /**
