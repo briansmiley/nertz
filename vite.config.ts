@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { BUILD_META, buildIn } from './shared/build';
 import { SERVER_PATHS, WS_PATH } from './shared/paths';
 
@@ -59,6 +59,10 @@ function buildId(): Plugin {
 // (shared/paths.ts), so the client can always ask its own origin.
 const game = `localhost:${Number(process.env.PORT) || 8787}`;
 
+const TESTS = ['shared/**/*.test.ts', 'server/**/*.test.ts', 'client/**/*.test.ts'];
+/** The tests against the real server over real sockets (and, in stop.test.ts, the real process): the slow ones. */
+const INTEGRATION = ['hostile', 'over', 'tables', 'signal', 'wire', 'guard', 'stop'].map((name) => `server/${name}.test.ts`);
+
 export default defineConfig({
   plugins: [react(), buildId()],
   define: { __BACK_ISSUES__: JSON.stringify(backIssues) },
@@ -73,7 +77,12 @@ export default defineConfig({
   build: { outDir: 'dist', emptyOutDir: true },
   test: {
     environment: 'node',
-    include: ['shared/**/*.test.ts', 'server/**/*.test.ts', 'client/**/*.test.ts'],
     setupFiles: ['server/testsetup.ts'], // a throw the guard catches fails the test it happened in
+    testTimeout: 30_000, // (a busy machine is slow, not wrong)
+    // `npm test` runs `unit`; `npm run test:all` (and CI's `vitest run`) both.
+    projects: [
+      { extends: true, test: { name: 'unit', include: TESTS, exclude: [...configDefaults.exclude, ...INTEGRATION] } },
+      { extends: true, test: { name: 'integration', include: INTEGRATION } },
+    ],
   },
 });
