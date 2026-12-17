@@ -349,6 +349,13 @@
     width: min(100%, 46rem);
     zoom: 1.2;
   }
+
+  /* (Written larger, a slip opened from your own row would run off the top of the screen: it goes under it, as the
+     tools' do.) */
+  .pad.lobby > .top .pop {
+    top: calc(100% + 8px);
+    bottom: auto;
+  }
 }
 
 @media (min-width: 1700px) and (min-height: 950px) {
