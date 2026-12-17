@@ -62,6 +62,8 @@ let ctx: AudioContext | null = null;
  * (`upkeep`): then the microphone goes out as it is.
  */
 interface Send {
+  /** Held for as long as it is sent: a browser may drop a source nothing holds while its context is stopped, and the microphone would come back silent. */
+  source: MediaStreamAudioSourceNode;
   gain: GainNode;
   /** Null where the browser has no audio worklets: the level without the gate. */
   gate: AudioWorkletNode | null;
@@ -253,7 +255,8 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
     const gain = c.createGain();
     const input = c.createAnalyser();
     input.fftSize = 512;
-    c.createMediaStreamSource(stream).connect(gain).connect(input);
+    const source = c.createMediaStreamSource(stream);
+    source.connect(gain).connect(input);
     let gate: AudioWorkletNode | null = null;
     try {
       const url = URL.createObjectURL(new Blob([GATE], { type: 'text/javascript' }));
@@ -265,7 +268,7 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
     }
     const out = c.createMediaStreamDestination();
     (gate ? gain.connect(gate) : gain).connect(out);
-    return { gain, gate, input, stream: out.stream };
+    return { source, gain, gate, input, stream: out.stream };
   } catch {
     return null;
   }
