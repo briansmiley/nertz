@@ -46,14 +46,15 @@ export const sitter = (signed: Signed, before: boolean): Sitter => {
 };
 
 /**
- * What an answer from `/profile` comes to: a 401 is nobody signed in, with the ways in; no answer (none at all, the
- * server gone wrong or restarting, a proxy with no server behind it, too many asks) is not known yet; and anything else
- * but a profile (the 404 for no accounts kept) is no signing in.
+ * What an answer from `/profile` comes to: only the ways in (a 200, or the 401 a server from before said it with) is
+ * nobody signed in; no answer (none at all, the server gone wrong or restarting, a proxy with no server behind it, too
+ * many asks) is not known yet; and anything else but a profile (the 404 for no accounts kept) is no signing in.
  */
 export function read(status: number, body: unknown): Signed {
   if (status === 0 || status === 429 || status >= 500) return 'unknown';
-  if (status === 401) {
-    const said = (body as { ways?: unknown } | null)?.ways;
+  const nobody = body as { id?: unknown; ways?: unknown } | null;
+  const said = nobody?.ways;
+  if (status === 401 || (status === 200 && Array.isArray(said) && nobody?.id === undefined)) {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }

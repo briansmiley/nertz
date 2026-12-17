@@ -334,9 +334,32 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [keying]);
+  /** Whether more of them is below than shows, in whatever scrolls them (their part of the slip; on a phone on its side,
+   *  the whole slip): its foot fades out (menu.css). */
+  const yours = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  const below = (): void => {
+    const el = yours.current;
+    const box = el && getComputedStyle(el).overflowY === 'visible' ? el.parentElement : el;
+    if (box) setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 1);
+  };
+  /** Whether the host's part is at the foot of them: come or gone, it is one part more or fewer to watch. */
+  const host = !!room && hosting && others;
+  useEffect(() => {
+    const el = yours.current;
+    const slip = el?.parentElement;
+    if (!el || !slip) return;
+    const seen = new ResizeObserver(below); // (the slip, them, and each part of them: Sound opened or closed, a row come or gone)
+    for (const part of [slip, el, ...el.children]) seen.observe(part);
+    slip.addEventListener('scroll', below);
+    return () => {
+      seen.disconnect();
+      slip.removeEventListener('scroll', below);
+    };
+  }, [host]);
 
   return (
-    <section className="yours" aria-labelledby="your-settings">
+    <section className={`yours${more ? ' more' : ''}`} ref={yours} onScroll={below} aria-labelledby="your-settings">
       <h3 id="your-settings">
         <Gear />
         Settings
