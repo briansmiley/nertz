@@ -163,9 +163,6 @@ export async function joinVoice(): Promise<void> {
   send = wired;
   tune();
   for (const t of mic.getAudioTracks()) t.enabled = !state.get().muted;
-  const id = myId();
-  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
-  if (id !== undefined) meter(id, sent()!);
   meterTimer = setInterval(measure, METER_MS);
   ctx?.addEventListener('statechange', upkeep);
   void upkeep();
@@ -307,8 +304,9 @@ async function upkeep(): Promise<void> {
   }
   const out = sent();
   const [track = null] = out?.getAudioTracks() ?? [];
-  for (const { pc } of peers.values()) for (const s of pc.getSenders()) if (s.track !== track) void s.replaceTrack(track).catch(() => {});
-  // Your own ring goes by what is sent, as at Join.
+  // (Every sender, every time: a sender's `track` changes only once its `replaceTrack` is done, and the last one asked is what it sends.)
+  for (const { pc } of peers.values()) for (const s of pc.getSenders()) void s.replaceTrack(track).catch(() => {});
+  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
   const id = myId();
   if (out && id !== undefined && meters.get(id)?.source.mediaStream !== out) meter(id, out);
 }

@@ -233,6 +233,8 @@ describe('voice', () => {
       currentTime = 0;
       resumes = 0;
       wirings = 0;
+      /** How many times the microphone's level has been set. */
+      levels = 0;
       heard: (() => void) | null = null;
       constructor() {
         made.push(this);
@@ -255,7 +257,7 @@ describe('voice', () => {
         return Promise.resolve();
       }
       createGain() {
-        return { gain: { setTargetAtTime() {} }, connect: (to: unknown) => to };
+        return { gain: { setTargetAtTime: () => void this.levels++ }, connect: (to: unknown) => to };
       }
       createAnalyser() {
         return { fftSize: 0, getFloatTimeDomainData() {}, connect: (to: unknown) => to };
@@ -322,10 +324,11 @@ describe('voice', () => {
     presses.get('pointerup')!();
     expect(ctx.resumes).toBe(asked + 1);
 
-    // It runs: the microphone is wired, and the connection already up is given the wired track.
+    // It runs: the microphone is wired, at its level, and the connection already up is given the wired track.
     ctx.to('running');
     await settled();
     expect(going()).toEqual([wired]);
+    expect(ctx.levels).toBe(1);
     expect(voice.micInput()).toBe(0);
     expect(presses.size).toBe(0);
 
