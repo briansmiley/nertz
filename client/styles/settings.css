@@ -62,8 +62,6 @@
 .ping {
   position: fixed;
   /* (Where it stands is App.tsx, `Ping`'s: low in the corner on a phone, level with the menu's button on a wide table.) */
-  right: 10px;
-  bottom: 6px;
   z-index: var(--z-corner);
   font: 600 13px/1 var(--num);
   font-variant-numeric: tabular-nums;

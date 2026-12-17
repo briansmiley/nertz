@@ -69,25 +69,22 @@ function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
  * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
  * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
  * shows them instead. Where the menu's button is bottom left, they stand level with it, just left of feedback's
- * button. With none (a phone), they stand low in the corner as far in as its rounding needs: upright `PING_UP` (or the
- * window's inset), on its side the inset up to `PING_IN`.
+ * button. With none (a phone), they stand low in the corner, in from the right by `PING_IN`.
  */
-/** Upright on a phone the corner readout stands this far in from the right and 8 up: clear of the screen's rounded corner (some 30 in at that height), which a browser reports no inset for. */
-const PING_UP = 30;
-/** On a phone on its side the corner readout stands this far in from the right: clear of the rounded corner (which needs some 20 at that height) and of the tray's rim beside it, and no further (the notch's whole allowance is 59). */
-const PING_IN = 44;
+/** On a phone the corner readout stands 8 up and this far in from the right: upright, clear of the screen's rounded corner (some 30 in at that height, which a browser reports no inset for); on its side, of that and of the tray's rim beside it too. */
+const PING_IN = { upright: 30, side: 44 };
 function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
   const [full, setFull] = useState(perfOn);
   const fps = useFps(prefs.fps && !full);
-  const { W, H, pad } = useWindow();
+  const { W, H } = useWindow();
   const at = useCorners(room);
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
   const row: CSSProperties = at.feedback
     ? { right: W - at.feedback.x + 8, bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' }
-    : { right: at.shape === 'tall' ? Math.max(PING_UP, pad.r) : Math.max(12, Math.min(pad.r, PING_IN)), bottom: 8 + pad.b };
+    : { right: at.shape === 'tall' ? PING_IN.upright : PING_IN.side, bottom: 8 };
   return (
     <span className="ping" style={row}>
       {fps !== null && (
