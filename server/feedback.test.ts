@@ -1012,7 +1012,7 @@ describe('feedback', () => {
       server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
       await settled(2);
       const { description } = (asked('issueCreate')[0]!.variables as { input: { description: string } }).input;
-      expect(description).toMatch(/\n\*\*From:\*\* \\\*\\\*Sender:\\\*\\\* 0 {2}\n\*\*Where:\*\* lobby \\\*\\\*Report:\\\*\\\* \\\[x\\\]\(https:\/\/evil\.invalid\) \\<b\\> {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000003$/);
+      expect(description).toMatch(/\n\*\*From:\*\* \\\*\\\*Sender:\\\*\\\* 0 {2}\n\*\*Where:\*\* lobby \\\*\\\*Report:\\\*\\\* \\\[x\\\]\(https:\/\/evil\.invalid\) \\<b\\> {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000003$/);
       expect(asked('issueUpdate')).toHaveLength(0);
       expect(kept()).toMatchObject([{ status: 'passed on', issue_id: 'issue9' }]);
     } finally {
