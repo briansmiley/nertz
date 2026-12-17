@@ -87,7 +87,8 @@ function Avatar({ picture: src, name }: { picture: string | null; name: string |
  * you follow; someone else's; or the way in.
  */
 export function Home({ error, busy, at, reach }: { error: string | null; busy: boolean; at: HomeView; reach: Reach }) {
-  const invited = reach.others ? roomInUrl() : '';
+  /** The table the address named as this page came up: kept, though a join it refuses takes it out of the address. */
+  const [invited] = useState(reach.others ? roomInUrl() : '');
   /** That the table an invite link named is gone (`useGone`), until you sit down somewhere. */
   const [gone, setGone] = useState<string | null>(null);
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */

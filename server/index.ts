@@ -282,8 +282,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
       } else if (path.startsWith(`${TABLES_PATH}/`)) {
-        // Whether table <code> is there to join, as an invite link to it arrives: exactly what joining it would find, private
-        // or not, and nothing more (who is at it, whether it is private: a join says none of that either).
+        // Whether table <code> is there to join, as an invite link to it arrives: exactly what joining it would find, and
+        // nothing more. A private one is there too: its link lets anyone in, so a join under any name says as much.
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
           return void res.end('Method not allowed');
