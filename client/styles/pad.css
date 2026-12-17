@@ -215,16 +215,14 @@
 .pad .unseat,
 .pad .standup,
 .results h2 .step,
-.usage .window .step,
-.top .colour .dot {
+.usage .window .step {
   position: relative;
 }
 
 .pad .unseat::after,
 .pad .standup::after,
 .results h2 .step::after,
-.usage .window .step::after,
-.top .colour .dot::after {
+.usage .window .step::after {
   content: '';
   position: absolute;
   top: 50%;
