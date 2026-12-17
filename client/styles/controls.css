@@ -322,6 +322,7 @@ img.art {
   animation-delay: -1.8s;
 }
 
+/* (Its z-index, here and held still below, stacks the riffle's four cards among themselves.) */
 @keyframes riffle {
   0%,
   15% {
@@ -383,7 +384,7 @@ img.art {
 
 .pop {
   position: absolute;
-  z-index: 60;
+  z-index: 60; /* (over what is beside it) */
   right: 0;
   bottom: calc(100% + 8px);
   display: grid;
@@ -406,11 +407,59 @@ img.art {
   color: var(--ink-soft);
 }
 
-/* Handing the table on: the answers side by side, the names likewise. */
+/* Handing the table on: the answers side by side; the names one under another. */
 .pop.handon > div {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.pop.handon > .heirs {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0.15rem;
+}
+
+/* A name to hand it to: a word to press, underlined, not a button with a border; their picture before it, if they
+   have one. Tipped a little under the pointer. */
+.pop.handon .heir {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  margin-right: 0.5rem;
+  padding: 0.25rem 0.1rem;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s ease-out;
+}
+
+.pop.handon .heir > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+}
+
+.pop.handon .heir > .face {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+@media (hover: hover) {
+  .pop.handon .heir:hover {
+    transform: translateY(-1px) rotate(-2deg);
+  }
 }
 
 /* Taking a seat beside a name (spectating): the chair tucked in, bare. */
@@ -506,7 +555,7 @@ img.art {
 
 .dropdown [role='listbox'] {
   position: absolute;
-  z-index: 60;
+  z-index: 60; /* (over what is beside it) */
   top: calc(100% + 4px);
   left: 50%;
   translate: -50% 0;
@@ -520,6 +569,8 @@ img.art {
     0 2px 0 #cfc4a6,
     0 8px 18px rgba(0, 0, 0, 0.35);
   rotate: 0.5deg;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dropdown [role='listbox'].up {

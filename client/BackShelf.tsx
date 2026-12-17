@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom';
 import { backGroups, CARD_BACKS, type Back } from '../shared/protocol';
 import { backArt, backOf } from './cards/Face';
 import { calm } from './prefs';
-import { gatherIn, layOut } from './sound';
+import { backChosen, gatherIn, layOut } from './sound';
 
 /** How each card of a spread lies: a few degrees off square. */
 const LIE = [-3, 2, -1.5, 3, -2.5, 1, -1, 2.5];
@@ -129,9 +129,10 @@ function ways(order: HTMLElement[], fan: Pose[], corner: DOMRect, pace: Pace, st
       ...[...lay.children].filter((part) => part !== card).map((part) => ({ el: part, frames: away({ opacity: 0 }), timing })),
     ];
   });
-  /** When the first card is down. */
+  /** When the first card is down; and when each is at its pile's top card's place (put back: where it lands in the pile). */
   const first = Math.min(...steps.map((way) => way.at(-1)!.t));
-  return { parts, end, first };
+  const tops = order.map((_, j) => (stow ? end - j * pace.gap : j * pace.gap));
+  return { parts, end, first, tops };
 }
 
 /**
@@ -144,11 +145,11 @@ function twoFramesOn(go: () => void): () => void {
   return () => cancelAnimationFrame(frame);
 }
 
-/** How long an animation has still to run, at the rate it runs at (backwards: back to its start). */
-function left(run: Animation): number {
-  const at = Number(run.currentTime ?? 0);
-  const end = Number(run.effect?.getComputedTiming().endTime ?? 0);
-  return (run.playbackRate < 0 ? at : end - at) / Math.abs(run.playbackRate || 1);
+/** How long from now (ms) until a run on the cards' clock comes to each of `times` on it, at the rate it runs at; only those still to come. */
+function until(run: Animation | undefined, times: number[]): number[] {
+  const at = Number(run?.currentTime ?? 0);
+  const rate = run?.playbackRate || 1;
+  return times.map((t) => (t - at) / rate).filter((t) => t > 0);
 }
 
 /** Every back's pictures, decoded ahead and kept (so they stay decoded): a kind dealt out has them ready, rather than two dozen being decoded in the frames its cards fly in. */
@@ -199,7 +200,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
   /** While the cards dealt out are being gathered back into their pile (a press meanwhile does nothing). */
   const gathering = useRef(false);
   /** The deal of the spread shown, if it was dealt: its pile's fan as it was (top card first), each card's way out, and how to stop what is still to come of it (its start, its sounds). */
-  const dealing = useRef<{ fanned: Back[]; runs: Animation[]; stop: () => void } | null>(null);
+  const dealing = useRef<{ fanned: Back[]; runs: Animation[]; tops: number[]; stop: () => void } | null>(null);
   /**
    * The cards dealt out go back into their pile (any still on their way first put down): each the way it came, backwards
    * and quickly, so that the few its fan is shown by end up where they lie in it, and the rest past its end, unseen.
@@ -223,12 +224,14 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     });
     const deal = dealing.current;
     let runs: Animation[];
+    let tops: number[];
     if (deal && deal.fanned.join() === fanOf(shown).join() && deal.runs.some((run) => run.playState !== 'finished')) {
       // Being dealt out, and its fan as it was: the deal itself, backwards, from wherever it has got to. (Not started yet,
       // the cards are all still where they lie in the fan, and there is nothing to go back.)
       deal.stop();
       const started = deal.runs.some((run) => Number(run.currentTime) > 0);
       runs = started ? [...deal.runs] : [];
+      tops = deal.tops;
       for (const run of runs) {
         run.pause();
         run.effect?.updateTiming({ fill: 'backwards' }); // (held at its place in the fan, back at its start, until the fan is back; let go, down, until its turn)
@@ -243,14 +246,24 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
       pile.classList.remove('open');
       const shut = fanned(pile, fanOf(shown));
       pile.classList.add('open');
-      const { parts } = ways(queue(lays, fanOf(shown)), shut, pile.getBoundingClientRect(), STOW, true);
-      runs = parts.map(({ el, frames, timing }) => el.animate(frames, timing));
+      const back = ways(queue(lays, fanOf(shown)), shut, pile.getBoundingClientRect(), STOW, true);
+      tops = back.tops;
+      runs = back.parts.map(({ el, frames, timing }) => el.animate(frames, timing));
       runs.forEach((run) => run.pause());
     }
+    const cards = runs[0];
     runs.push(...lots);
     twoFramesOn(() => {
       runs.forEach((run) => run.play());
-      gatherIn(Math.max(0, ...runs.map(left)) / 1000);
+      // (The whispers run from the first card landing back in its pile to the last, by the cards' own clock once it is
+      // going again: the card by lot is no card, and makes no sound.)
+      cards?.ready.then(
+        () => {
+          const lands = until(cards, tops);
+          if (lands.length) gatherIn(Math.min(...lands) / 1000, Math.max(...lands) / 1000, lands.length);
+        },
+        () => {},
+      );
     });
     Promise.all(runs.map((run) => run.finished)).then(
       () => {
@@ -286,7 +299,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     // own, so that nothing blinks.)
     const fanBacks = from.cards.map((c) => c.back);
     const order = queue(lays, fanBacks);
-    const { parts, first } = ways(order, from.cards, pile, DEAL, false);
+    const { parts, first, tops } = ways(order, from.cards, pile, DEAL, false);
     const runs = parts.map(({ el, frames, timing }) => el.animate(frames, timing));
     // (The card by lot is no card of the pile's: it comes in where it lies, as the first of them is put down.)
     const lots = lays.filter((lay) => !lay.dataset.back).map((lay) => lay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LOT_MS, delay: first, fill: 'backwards' }));
@@ -297,7 +310,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
       hush = layOut(order.length, DEAL.gap / 1000, DEAL.fly / 2000);
     };
     const unstart = twoFramesOn(deal);
-    dealing.current = { fanned: fanBacks, runs, stop: () => (unstart(), hush()) };
+    dealing.current = { fanned: fanBacks, runs, tops, stop: () => (unstart(), hush()) };
     return () => {
       dealing.current = null;
       unstart();
@@ -371,14 +384,20 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
       {shown && (
         <div key={shown.name} ref={dealt} className="dealt" style={{ '--at': groups.indexOf(shown), '--from': tabFrom, '--slide': `${tabSlide}s`, '--piles': groups.length } as CSSProperties}>
           {/* First in every spread: any one of this kind, drawn by lot for a table, when its first round is dealt. */}
-          <button type="button" className={`lay lot${random === shown.name ? ' on' : ''}`} style={{ '--lie': '-2deg' } as CSSProperties} aria-pressed={random === shown.name} data-tip={`One of ${shown.name}, drawn by lot when a table's first round is dealt, and kept for that table`} onClick={() => onRandom(random === shown.name ? null : shown.name)}>
+          <button type="button" className={`lay lot${random === shown.name ? ' on' : ''}`} style={{ '--lie': '-2deg' } as CSSProperties} aria-pressed={random === shown.name} data-tip={`One of ${shown.name}, drawn by lot when a table's first round is dealt, and kept for that table`} onClick={() => {
+              if (random !== shown.name) backChosen();
+              onRandom(random === shown.name ? null : shown.name);
+            }}>
             <span className="mini">
               <span {...backOf(colour, null, bare)} />
             </span>
             <em>Random</em>
           </button>
           {shown.backs.map((b, i) => (
-            <button key={b} type="button" data-back={b} className={`lay${!random && back === b ? ' on' : ''}`} style={{ '--lie': `${LIE[i % LIE.length]}deg` } as CSSProperties} aria-pressed={!random && back === b} onClick={() => onPick(b)}>
+            <button key={b} type="button" data-back={b} className={`lay${!random && back === b ? ' on' : ''}`} style={{ '--lie': `${LIE[i % LIE.length]}deg` } as CSSProperties} aria-pressed={!random && back === b} onClick={() => {
+                if (random || back !== b) backChosen();
+                onPick(b);
+              }}>
               <span className="mini">
                 <span {...backOf(colour, b, bare)} />
               </span>

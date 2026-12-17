@@ -100,6 +100,19 @@
   min-height: 2.6rem;
 }
 
+/* The card of your backs and its dot (styles/backs.css): kept whole at the right edge. The dot's colours open to the left,
+   over the name and clear of the card (the dot stands 22px in from its edge), so the card changes in sight under them. */
+.named .ownbacks {
+  flex: none;
+}
+
+.named .colour .free {
+  left: auto;
+  right: calc(100% + 30px);
+  top: auto;
+  bottom: -4px;
+}
+
 /* Signed in: your picture and name, written on the pad; pressed, your page. A guest: Guest, in the same place. */
 .named .you {
   display: inline-flex;
@@ -175,6 +188,26 @@
 .named .guest .signin-now {
   flex: none;
   font-size: 0.9rem;
+}
+
+/* Under 340px "Guest" and Sign in are tight: Guest keeps its word, and Sign in gives up its gaps. */
+@media (max-width: 340px) {
+  .named {
+    gap: 0.4rem;
+  }
+
+  .named .guest {
+    gap: 0.3rem;
+  }
+
+  .named .guest .you {
+    flex: none;
+  }
+
+  .named .guest .signin-now {
+    gap: 0.25rem;
+    padding-inline: 0.45rem;
+  }
 }
 
 /* Offline, signed in: Sign out beside you, a word underlined like the Profile page's. */
@@ -384,8 +417,9 @@
   }
 
   .home.ownpage .pad {
+    --pad-in: 2.9rem;
     width: 100%;
-    padding: 1.2rem 1.25rem 0.6rem 2.9rem;
+    padding: 1.2rem 1.25rem 0.6rem var(--pad-in);
   }
 
   .home .profile:not(.signin) {

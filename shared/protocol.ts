@@ -2,9 +2,8 @@
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
 import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
-import type { BotLevel, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
+import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
-import type { Kept } from '../server/room'; // (only its shape: the table as the server hands it over, `carried`)
 
 /**
  * The card faces there are to choose from (client/cards/Face.tsx): this project's own, large print, one with faces on
@@ -183,13 +182,16 @@ export type Backs = { k: 'own'; back: Back } | { k: 'lot'; lot: Lot; drawn: Back
 export const shownBack = (backs: Backs): Back | null => (backs.k === 'own' ? backs.back : backs.drawn);
 /**
  * How a player's cards look, for everyone: their faces (`deck`, dark if `night`) and their backs (`bare`: without the
- * white edge, what is inside it drawn larger, out to the edge of the card).
+ * white edge, what is inside it drawn larger, out to the edge of the card), and the colour they would have them in
+ * (`colour`: which of the table's colours, one to a seat, client/cards/Face.tsx `BACKS`; none: whichever their seat has).
+ * Whose colour is which on a screen, where two would have the same, is that screen's to say (client/colours.ts).
  */
 export interface Look {
   deck: Deck;
   night: boolean;
   backs: Backs;
   bare: boolean;
+  colour?: number;
 }
 /** The look of a bot's cards, and of anyone's until they say theirs. */
 export const PLAIN_LOOK: Look = { deck: 'modern', night: false, backs: { k: 'own', back: 'plain' }, bare: false };
@@ -223,12 +225,15 @@ export type SetUp = (typeof SET_UPS)[number];
  * in play with that slip open (the window opens those itself); `jam`: a round in play where nobody can move but you,
  * once, with an Ace, and the bots have said they are stuck, so that it jams; `stuck`: one where nobody can move, but
  * once everyone has said so the reshuffle turns your Ace up (shared/setups.ts `setUpStuck`). `busy`:
- * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
- * table so opened is dealt the same every time.
+ * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. `watch`:
+ * you get up from the table first, to watch it (`seated` bots at it, without you). `away`: the table (in its lobby,
+ * or on a sheet) is then someone else's, who is away, and waits for them. Each table so opened is dealt the same every time.
  */
 export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings', 'jam', 'stuck'] as const;
 export type Screen = (typeof SCREENS)[number];
-export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
+/** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
+export const MAX_SETUP_CODE = 2000;
+export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean; watch?: boolean; away?: boolean };
 
 export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
@@ -239,6 +244,8 @@ export type ClientMsg =
   | { t: 'start'; deal?: SetUp }
   /** For trying things out, refused by a server in production: the table, just opened, is built into a screen at once (`SCREENS`). Whoever deals, in the lobby before the first round. */
   | ({ t: 'screen' } & ScreenAsked)
+  /** For trying things out, refused by a server in production: the table, just opened, is laid out as a set-up code says (`?setup=`, shared/setups.ts `parseSetup`), in play at once. Whoever deals, in the lobby before the first round. */
+  | { t: 'setup'; code: string }
   /** Dealer only, once the cards are dealt and the table is waiting (`game.status` is `ready`): count "1, 2, 3, Nertz!" and open play. */
   | { t: 'go' }
   /** Once the cards are dealt, before Start: I am ready (or, off, not after all). Shown to everyone; the dealer still says when. */
@@ -251,16 +258,17 @@ export type ClientMsg =
   | { t: 'unlisted'; on: boolean }
   | { t: 'intent'; seq: number; intent: Intent }
   | { t: 'leave' }
-  /**
-   * Take the table offline, into this window (client/local.ts): answered with `carried`, and the table is the server's no
-   * longer. Only for the one person in the room, with bots: with anyone else there, at the table or watching, here or
-   * away, nothing happens.
-   */
-  | { t: 'carry' }
   /** Whoever deals, between rounds: start over. Everyone's score goes back to nothing and the table to its lobby, as before the first deal. */
   | { t: 'reset' }
   /** For trying things out, refused by a server in production: make a bot go out now (its nertz pile is put under its stock, and it calls). */
   | { t: 'debugBotOut' }
+  /** For trying things out, refused by a server in production: this window is shown what the bots see (Shift+B, on), or no longer (off). */
+  | { t: 'watchBots'; on: boolean }
+  /** For trying things out (testing only): the table's time is frozen or let go (Shift+F), or made slower, round 1, ½, ¼ (Shift+S). */
+  | { t: 'freeze' }
+  | { t: 'slower' }
+  /** For trying things out (testing only): the table's time runs at `speed`, one of SPEEDS (the menu's slider). */
+  | { t: 'pace'; speed: Speed }
   /** Whoever deals, during a round: deal it over. Nothing of it is scored, and everyone who is at the table now is dealt in. */
   | { t: 'redeal' }
   /** Pause the round for everyone (on), or unpause it (off). */
@@ -268,7 +276,7 @@ export type ClientMsg =
   /** How my cards look: everyone sees the cards of my deck drawn that way. Every part of it is said, every time. */
   | { t: 'deck'; look: Look }
   /** Host only, between rounds: seat a bot (as it was at another table: its `name`, if nobody here has it, and its `backs`), or send the bot in `seat` away. */
-  | { t: 'addBot'; level: BotLevel; name?: string; backs?: Backs }
+  | { t: 'addBot'; level: BotLevel; model?: string; name?: string; backs?: Backs }
   | { t: 'removeBot'; seat: number }
   /** I put my one card `card` back unplayed, wherever I let it go; `seen` is the top of every pile in the middle when I took the card up (null: there was no pile). The server judges whether I was sniped meanwhile (`snipedBy`). */
   | { t: 'tried'; card: string; seen: (string | null)[] }
@@ -284,7 +292,7 @@ export type ClientMsg =
   | { t: 'botName'; seat: number; name: string }
   /** Host only: the back the bot in `seat` plays with, or the lot it is drawn from, once for the table. */
   | { t: 'botBack'; seat: number; backs: Backs }
-  /** In the lobby: move to another seat nobody has, which is to take its colour. */
+  /** In the lobby: move to another seat nobody has. */
   | { t: 'seat'; seat: number }
   /** Cosmetic: where the card I am dragging is right now. Forwarded to the others, never stored. */
   | ({ t: 'drag' } & DragAt)
@@ -309,9 +317,56 @@ export type ServerMsg =
   | ({ t: 'drag'; seat: number } & DragAt)
   /** The answer to `ping`, with its `at`. */
   | { t: 'pong'; at?: number }
-  /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
-  | { t: 'carried'; kept: Kept }
+  /**
+   * To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), the cards
+   * of the moves it is overlooking, and the pause it is thinking through, if it is (`thinks`): how long, and how much is
+   * left, on the table's time (ms), which runs at the clock's pace (`RoomView.clock`).
+   */
+  | { t: 'bots'; bots: { seat: number; noticed: string | null; missed: string[]; thinks?: { ms: number; left: number } }[] }
   | SocialServerMsg;
+
+/**
+ * In the socket's address (`/ws?packed`): this window reads a snapshot's piles packed (`fromWire`). A page from before
+ * there was such a thing asks without it, and is sent them as they are until it is loaded again (client/net.ts `renew`).
+ */
+export const PACKED = 'packed';
+
+/** A pile as it goes down the line: its cards in order, a space between, each `<id>.<owner>` and, face up, its suit and rank (`k3x9a2bq.0H12`). A third of the size of the cards themselves. */
+const packPile = (cards: readonly AnyCard[]): string => cards.map((c) => `${c.id}.${c.owner}${'hidden' in c ? '' : `${c.suit}${c.rank}`}`).join(' ');
+
+/** The pile `packPile` made of it; one that was never packed is itself. */
+function unpackPile<C extends AnyCard>(pile: string | C[]): C[] {
+  if (typeof pile !== 'string') return pile;
+  return (pile ? pile.split(' ') : []).map((text) => {
+    const dot = text.lastIndexOf('.');
+    const [, owner, suit, rank] = /^(\d+)(?:([SHDC])(\d+))?$/.exec(text.slice(dot + 1))!;
+    const card = { id: text.slice(0, dot), owner: Number(owner) };
+    return (suit ? { ...card, suit, rank: Number(rank) } : { ...card, hidden: true }) as C;
+  });
+}
+
+/** Every pile of a round, each through `pile`: its packing, or its unpacking. Nothing else of the round is touched. */
+function withPiles(game: GameState, pile: (cards: never) => unknown): GameState {
+  const of = pile as <T>(cards: T) => T;
+  return {
+    ...game,
+    players: game.players.map((p) => ({ ...p, nertz: of(p.nertz), work: p.work.map((w) => ({ ...w, cards: of(w.cards) })), stock: of(p.stock), waste: of(p.waste) })),
+    slots: game.slots.map((s) => s && { ...s, cards: of(s.cards) }),
+    tray: game.tray.map(of),
+  };
+}
+
+/** A message as the server sends it. `packed`: to a window that asked for a snapshot's piles so (`PACKED`). */
+export function toWire(msg: ServerMsg, packed: boolean): string {
+  const game = packed && msg.t === 'state' && msg.room.game;
+  return JSON.stringify(game ? { ...msg, room: { ...msg.room, game: withPiles(game, packPile) } } : msg);
+}
+
+/** The message a window was sent (`toWire`), its piles packed or not. Throws on what is not JSON. */
+export function fromWire(text: string): ServerMsg {
+  const msg = JSON.parse(text) as ServerMsg;
+  return msg.t === 'state' && msg.room.game ? { ...msg, room: { ...msg.room, game: withPiles(msg.room.game, unpackPile) } } : msg;
+}
 
 /** A round's sheet without its lines' looks: only the latest round's are drawn (the finished table, `RoundLine.look`). */
 const withoutLooks = (r: RoundResult): RoundResult => (r.scores.some((l) => l.look) ? { ...r, scores: r.scores.map(({ look: _, ...l }) => l) } : r);
@@ -334,7 +389,7 @@ export const PING_MS = 5_000;
 export const SILENT_MS = 12_000;
 
 /**
- * The close code of a connection the server is done with for good: refused a table, its seat opened in another tab, or
+ * The close code of a connection the server is done with for good: refused a table, replaced by another window, or
  * sent away by whoever deals. The close reason is what to tell the player (at most 123 bytes). The window goes home and
  * does not come back by itself; any other close is a dropped line, and the window reconnects.
  */
@@ -376,6 +431,10 @@ export interface DragAt {
 export const DRAG_HZ = 18;
 export const DRAG_RATE = 30;
 export const DRAG_BURST = 12;
+/** What the server lets one player change the table by (everything but drags, tries and voice signalling), per second: far above what a hand can do. */
+export const CHANGE_RATE = 15;
+/** Its burst: room for a whole table joining voice at once and for a quick run of plays. */
+export const CHANGE_BURST = 30;
 
 /** The largest frame a client may send. Each message is bounded field by field in `parseClientMsg`; this is room for a voice offer in one message. */
 export const MAX_MESSAGE_BYTES = 16_384;
@@ -427,7 +486,19 @@ export const CALL_OFF_MS = 1000;
 export const START_BEAT_MS = 700;
 export const START_BEATS = 3;
 export const START_MS = START_BEAT_MS * START_BEATS;
-export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast'];
+export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
+/** The levels whoever deals may seat a bot of: every one for an admin (server/accounts.ts), and for anyone else all but `insane`, for now. */
+export const levelsFor = (admin: boolean): readonly BotLevel[] => (admin ? BOT_LEVELS : BOT_LEVELS.filter((level) => level !== 'insane'));
+/** The pace of a bot played by a language model: the quickest built-in bot's that every dealer may seat, so that it is never quicker than one, however fast its model answers. */
+export const LLM_LEVEL: BotLevel = 'faster';
+/** Whether `v` is shaped like a language model's code: `provider:model` (`openai:gpt-x`). Which providers a server asks is its own to say (`RoomView.models`). */
+export const isModelCode = (v: unknown): v is string => typeof v === 'string' && v.length <= 80 && /^[a-z]+:[\w.:/@-]+$/.test(v);
+
+/** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
+export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;
+export type Speed = (typeof SPEEDS)[number];
+/** A speed as it is shown: ⅛×, ½×, 1½×, 3×. */
+export const speedText = (speed: number): string => `${({ 0.125: '⅛', 0.25: '¼', 0.5: '½', 1.5: '1½' } as Record<number, string>)[speed] ?? speed}×`;
 
 /** No I, O (look like 1, 0). */
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -459,12 +530,12 @@ export function randomRoomCode(rng: () => number = Math.random): string {
   return code;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_ID_LENGTH;
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_ID_LENGTH;
 
 const isCoord = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
-const isIndex = (v: unknown, below: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < below;
-const MAX_SLOTS = SLOTS_PER_PLAYER * MAX_PLAYERS;
+export const isIndex = (v: unknown, below: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < below;
+export const MAX_SLOTS = SLOTS_PER_PLAYER * MAX_PLAYERS;
 /** The longest run there is: King down to Ace. */
 const MAX_RUN = 13;
 
@@ -533,7 +604,7 @@ function parseBacks(raw: unknown): Backs | null {
 function parseLook(raw: unknown): Look | null {
   if (!isObj(raw)) return null;
   const backs = parseBacks(raw.backs);
-  return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare } : null;
+  return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare, ...(isIndex(raw.colour, MAX_PLAYERS) && { colour: raw.colour }) } : null;
 }
 
 /** Strips control characters, collapses whitespace, trims and caps length. May return ''. */
@@ -581,18 +652,28 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_PLAYERS * 2 ? { n: n as number } : null);
       const seated = count(v.seated);
       const tray = count(v.tray);
-      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }) } : null;
+      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }), ...(v.watch === true && { watch: true }), ...(v.away === true && { away: true }) } : null;
     }
+    case 'setup':
+      return typeof v.code === 'string' && v.code.length <= MAX_SETUP_CODE ? { t: 'setup', code: v.code } : null;
     case 'go':
       return { t: 'go' };
     case 'leave':
       return { t: 'leave' };
-    case 'carry':
-      return { t: 'carry' };
     case 'reset':
       return { t: 'reset' };
     case 'debugBotOut':
       return { t: 'debugBotOut' };
+    case 'watchBots':
+      return typeof v.on === 'boolean' ? { t: 'watchBots', on: v.on } : null;
+    case 'freeze':
+      return { t: 'freeze' };
+    case 'slower':
+      return { t: 'slower' };
+    case 'pace': {
+      const speed = SPEEDS.find((s) => s === v.speed);
+      return speed === undefined ? null : { t: 'pace', speed };
+    }
     case 'redeal':
       return { t: 'redeal' };
     case 'ping':
@@ -611,7 +692,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const level = v.level === undefined ? 'medium' : BOT_LEVELS.find((l) => l === v.level);
       const name = typeof v.name === 'string' && v.name.length <= 200 ? cleanName(v.name) : '';
       const backs = parseBacks(v.backs);
-      return level ? { t: 'addBot', level, ...(name && { name }), ...(backs && { backs }) } : null;
+      const model = v.model === undefined ? undefined : isModelCode(v.model) ? v.model : null;
+      return level && model !== null ? { t: 'addBot', level, ...(model && { model }), ...(name && { name }), ...(backs && { backs }) } : null;
     }
     case 'removeBot':
       return isIndex(v.seat, MAX_PLAYERS) ? { t: 'removeBot', seat: v.seat } : null;

@@ -1,20 +1,20 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
 // nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
-// (`/profile/following`), and for an admin how much the game is played (`/usage`).
+// and who follows them (`/profile/people`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
 import { store } from './store';
-import { AUTH_PATH, FOLLOWING_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
-import { handleOf } from '../shared/protocol';
-import type { Account, Among, Followed, Page, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
+import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { handleOf, isRoomCode } from '../shared/protocol';
+import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
- * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
- * answer), and nothing about signing in is shown; nobody signed in, and the ways in there are; else who is.
+ * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
+ * signing in is shown; nobody signed in, and the ways in there are; else who is.
  */
 export type Signed = 'unknown' | 'off' | { ways: Way[] } | Account;
 
@@ -45,27 +45,58 @@ export const sitter = (signed: Signed, before: boolean): Sitter => {
   return waysIn(signed) ? 'guest' : 'name';
 };
 
-/** What an answer from `/profile` comes to: a 401 is nobody signed in, with the ways in; and anything but a profile (the 404 for no accounts kept, a proxy with no server behind it) is no signing in. */
+/**
+ * What an answer from `/profile` comes to: only the ways in (a 200, or the 401 a server from before said it with) is
+ * nobody signed in; no answer (none at all, the server gone wrong or restarting, a proxy with no server behind it, too
+ * many asks) is not known yet; and anything else but a profile (the 404 for no accounts kept) is no signing in.
+ */
 export function read(status: number, body: unknown): Signed {
-  if (status === 401) {
-    const said = (body as { ways?: unknown } | null)?.ways;
+  if (status === 0 || status === 429 || status >= 500) return 'unknown';
+  const nobody = body as { id?: unknown; ways?: unknown } | null;
+  const said = nobody?.ways;
+  if (status === 401 || (status === 200 && Array.isArray(said) && nobody?.id === undefined)) {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
   const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, image: typeof v.image === 'string' ? v.image : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
 /** A picture's address, if it is one of ours (server/pictures.ts): nothing else is shown as anyone's picture. */
 export const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
 
+/** How long after a `/profile` that got no answer it is asked again: soon at first, then every 30s until one comes. */
+const AGAIN_MS = [1000, 2000, 5000, 30_000];
+/** The next try, while the last ask got no answer (one at a time: any ask puts it off), and how many in a row got none. */
+let again: ReturnType<typeof setTimeout> | undefined;
+let unanswered = 0;
+/** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
+let asks = 0;
+
+/** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
 async function ask(): Promise<void> {
+  const n = ++asks;
+  clearTimeout(again);
+  again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
   const { status, body } = await askJson(PROFILE_PATH);
-  if (reach().server) set(read(status, body)); // (no answer at all: nothing to offer)
+  if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
+  const said = read(status, body);
+  if (said !== 'unknown') {
+    unanswered = 0;
+    return set(said);
+  }
+  again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
+}
+
+// Back in front while the server has not answered: asked now, not at the next try.
+if (typeof window !== 'undefined') {
+  const inFront = (): void => void (again !== undefined && document.visibilityState !== 'hidden' && ask());
+  window.addEventListener('focus', inFront);
+  document.addEventListener('visibilitychange', inFront);
 }
 
 let asked = false;
@@ -191,10 +222,10 @@ async function square(file: Blob, crop?: Crop): Promise<Blob> {
   return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/webp', 0.9));
 }
 
-/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went. */
-export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean> {
+/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went, or `unread` for a file that could not be read as a picture. */
+export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean | 'unread'> {
   const body = file && (await square(file, crop).catch(() => null));
-  if (file && !body) return false;
+  if (file && !body) return 'unread';
   const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
   if (!res?.ok) return false;
   const next = read(res.status, await res.json().catch(() => null));
@@ -271,58 +302,60 @@ export function usePage(handle: string, among: Among): Page | 'nobody' | 'none' 
 }
 
 /**
- * What an answer about who you follow comes to: null for none to show (nobody signed in, no good answer). Where a page
- * is theirs alone, nothing but their name is heard.
+ * What an answer about who you follow and who follows you comes to: null for none to show (nobody signed in, no good
+ * answer). Where a page is theirs alone, nothing but their name is heard (and which way the following goes).
  */
-export function readFollowing(status: number, body: unknown): Followed[] | null {
+export function readPeople(status: number, body: unknown): Person[] | null {
   if (status !== 200) return null;
-  const read = (f: unknown): Followed | null => {
-    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown } | null;
-    if (!v || (v.name !== null && typeof v.name !== 'string')) return null;
+  const read = (f: unknown): Person | null => {
+    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown; table?: unknown; following?: unknown; follower?: unknown } | null;
+    if (!v || (v.name !== null && typeof v.name !== 'string') || typeof v.following !== 'boolean' || typeof v.follower !== 'boolean') return null;
+    const { following, follower } = v;
     const name = v.name || null;
-    if (v.handle === null) return { name, handle: null, picture: null, versus: null };
+    if (v.handle === null) return { name, handle: null, picture: null, versus: null, table: null, following, follower };
     if (typeof v.handle !== 'string' || handleOf(v.handle) !== v.handle) return null;
     const versus = v.versus === null ? null : readVersus(v.versus);
-    return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus };
+    const table = typeof v.table === 'string' && isRoomCode(v.table) ? v.table : null; // (from a server before there were tables here: none)
+    return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus, table, following, follower };
   };
   return each(body, read);
 }
 
-/** Who you follow as last heard, and who you are. */
-const following = store<{ of: string; list: Followed[] } | null>(null);
-/** How often who you follow has been asked about: only the last answer is heard (a follow answered after a later unfollow must not undo it). */
-let followingAsks = 0;
-/** Whose following is being asked for just now: everything that shows it, come up together, asks once. */
-let askingFollowing: string | null = null;
+/** Who you follow and who follows you as last heard, and who you are. */
+const people = store<{ of: string; list: Person[] } | null>(null);
+/** How often they have been asked about: only the last answer is heard (a follow answered after a later unfollow must not undo it). */
+let peopleAsks = 0;
+/** Whose people are being asked for just now: everything that shows them, come up together, asks once. */
+let askingPeople: string | null = null;
 
-/** Asks who `who` follows, or (`handle`, `on`) follows or unfollows someone: whether the server took it. */
-async function askFollowing(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
-  const n = ++followingAsks;
-  const { status, body } = await askJson(change ? `${FOLLOWING_PATH}/${change.handle}` : FOLLOWING_PATH, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
-  const list = readFollowing(status, body);
+/** Asks who `who` follows and who follows them, or (`handle`, `on`) follows or unfollows someone: whether the server took it. */
+async function askPeople(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
+  const n = ++peopleAsks;
+  const { status, body } = await askJson(change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
+  const list = readPeople(status, body);
   if (!list) return false;
-  if (n === followingAsks && signedIn(signed.get())?.id === who) following.set({ of: who, list });
+  if (n === peopleAsks && signedIn(signed.get())?.id === who) people.set({ of: who, list });
   return true;
 }
 
 /** Whoever's page `handle` is, followed or unfollowed: whether it was taken. */
 export async function follow(handle: string, on: boolean): Promise<boolean> {
   const who = signedIn(signed.get())?.id;
-  return !!who && (await askFollowing(who, { handle, on }));
+  return !!who && (await askPeople(who, { handle, on }));
 }
 
 /**
- * Who whoever is signed in follows, asked for afresh each time something that shows it comes up (what was last heard
- * staying up meanwhile): null until it is known, and if there is none to know.
+ * Who whoever is signed in follows and who follows them, asked for afresh each time something that shows them comes
+ * up (what was last heard staying up meanwhile): null until it is known, and if there is none to know.
  */
-export function useFollowing(): Followed[] | null {
+export function usePeople(): Person[] | null {
   const who = signedIn(useAccount())?.id ?? null;
-  const known = following.use();
+  const known = people.use();
   useEffect(() => {
-    if (!who || askingFollowing === who) return;
-    askingFollowing = who;
-    void askFollowing(who).finally(() => {
-      if (askingFollowing === who) askingFollowing = null;
+    if (!who || askingPeople === who) return;
+    askingPeople = who;
+    void askPeople(who).finally(() => {
+      if (askingPeople === who) askingPeople = null;
     });
   }, [who]);
   return known?.of === who ? known.list : null;

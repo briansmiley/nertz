@@ -88,9 +88,18 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
           ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+          FEEDBACK_WEBHOOK: ${{ secrets.FEEDBACK_WEBHOOK }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          LINEAR_TEAM: ${{ secrets.LINEAR_TEAM }}
+          LINEAR_ASSIGNEE: ${{ secrets.LINEAR_ASSIGNEE }}
+          LINEAR_PRIORITY: ${{ secrets.LINEAR_PRIORITY }}
+          LINEAR_PROJECT: ${{ secrets.LINEAR_PROJECT }}
+          LINEAR_STATE: ${{ secrets.LINEAR_STATE }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Nothing for
-          # feedback: a preview's reports go nowhere. AUTH_SECRET is made once per app, so later pushes keep sessions.
+          # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Feedback is
+          # passed on as production's is, each report titled with the preview's name (server/feedback.ts). AUTH_SECRET is
+          # made once per app, so later pushes keep sessions.
           set -- PUBLIC_URL="https://$APP.fly.dev"
           secrets=$(flyctl secrets list --app "$APP" --json)
           if ! jq -e 'any(.[]?; .name == "AUTH_SECRET")' <<< "$secrets" > /dev/null; then
@@ -105,6 +114,9 @@ jobs:
           if [ -n "$EMAIL_FROM" ]; then set -- "$@" EMAIL_FROM="$EMAIL_FROM"; fi
           # Who sees Played (/usage) there, as on staging.
           if [ -n "$ADMIN_EMAILS" ]; then set -- "$@" ADMIN_EMAILS="$ADMIN_EMAILS"; fi
+          for name in FEEDBACK_WEBHOOK LINEAR_API_KEY LINEAR_TEAM LINEAR_ASSIGNEE LINEAR_PRIORITY LINEAR_PROJECT LINEAR_STATE ANTHROPIC_API_KEY; do
+            if [ -n "${!name}" ]; then set -- "$@" "$name=${!name}"; fi
+          done
           # Staged: the deploy below takes them up.
           flyctl secrets set --app "$APP" --stage "$@"
       - name: Deploy
@@ -152,20 +164,24 @@ jobs:
         if: steps.secrets.outputs.unseeded == 'true' || steps.over.outcome == 'success'
         with:
           node-version: 24
-      - name: A copy of staging's database, scrubbed
+      - name: A copy of staging's database, scrubbed, and its pictures
         id: seed
         if: steps.secrets.outputs.unseeded == 'true' || steps.over.outcome == 'success'
         continue-on-error: true
         env:
           FROM: nertz-staging
           COPY: /tmp/nertz-seed-${{ github.run_id }}-${{ github.run_attempt }}.db
+          PICS: /tmp/nertz-pictures-${{ github.run_id }}-${{ github.run_attempt }}.tgz
         run: |
           # A suspended machine takes no ssh: a request wakes it.
           curl -fsS --max-time 30 "https://$FROM.fly.dev/healthz" > /dev/null
           # Taken read-only (VACUUM INTO, consistent while the server writes), into /tmp, which is cleared after.
-          trap 'flyctl ssh console --app "$FROM" -C "rm -f $COPY" || true' EXIT
+          trap 'flyctl ssh console --app "$FROM" -C "rm -f $COPY $PICS" || true' EXIT
           flyctl ssh console --app "$FROM" -C "node -e 'const { DatabaseSync } = require(\"node:sqlite\"); new DatabaseSync(\"/data/nertz.db\", { readOnly: true }).prepare(\"VACUUM INTO ?\").run(process.argv[1])' $COPY"
           flyctl ssh sftp get --app "$FROM" "$COPY" seed.db
+          # The pictures people (and the made-up accounts, server/seed.ts) have, beside it: an empty folder for none yet.
+          flyctl ssh console --app "$FROM" -C "sh -c 'mkdir -p /tmp/no-pictures && tar -czf $PICS -C /data \$(test -d /data/pictures && echo pictures || echo -C /tmp no-pictures)'"
+          flyctl ssh sftp get --app "$FROM" "$PICS" pictures.tgz
           # Nobody's sign-ins or keys: no sessions, no codes, no tokens. Accounts, profiles, rounds and reports stay.
           # (VACUUM, so that what was deleted is not left in the file's free pages.)
           node - seed.db <<'JS'
@@ -191,7 +207,10 @@ jobs:
           # stays), and the machine restarted onto it. Owned by node, as the server runs.
           curl -fsS --max-time 30 "https://$APP.fly.dev/healthz" > /dev/null
           flyctl ssh sftp put --app "$APP" seed.db /data/seed.db
+          flyctl ssh sftp put --app "$APP" pictures.tgz /data/pictures.tgz
           flyctl ssh console --app "$APP" -C 'sh -c "chown node:node /data/seed.db && mv -f /data/seed.db /data/nertz.db && rm -f /data/nertz.db-wal /data/nertz.db-shm"'
+          # The pictures likewise: unpacked beside, then in place of whatever the preview had.
+          flyctl ssh console --app "$APP" -C 'sh -c "rm -rf /data/pictures.new && mkdir /data/pictures.new && tar -xzf /data/pictures.tgz -C /data/pictures.new && rm -rf /data/pictures && mv /data/pictures.new/* /data/pictures && rm -rf /data/pictures.new /data/pictures.tgz && chown -R node:node /data/pictures"'
           flyctl secrets unset --app "$APP" --stage UNSEEDED
           flyctl apps restart "$APP"
       - name: Empty, if not
@@ -215,7 +234,7 @@ jobs:
           $line" > /dev/null
           else
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$MARK
-          Preview: https://$APP.fly.dev
+          Preview: https://$APP.fly.dev · as a made-up account: https://$APP.fly.dev/dev/as/main
 
           $line" > /dev/null
           fi

@@ -1,14 +1,18 @@
 // The app's shell: the home page or the table, and over either the corner, the chat and the line's card.
-import { Activity } from 'react';
+import { Activity, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
-import { BACKS } from './cards/Face';
+import type { RoomView } from '../shared/types';
+import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
+import { Colours, shownAt, type Shown } from './colours';
 import { usePrefs } from './prefs';
 import { Chat } from './Chat';
 import { Sure } from './Menu';
 import { reachOf, sit, useNet, useRtt } from './net';
 import { Corner } from './Settings';
+import { useCorners } from './fittings';
+import { useWindow } from './viewport';
 import { useSounds } from './sound';
 import { Table } from './Table';
 import { useView, type HomeView } from './view';
@@ -16,15 +20,80 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
+import { Eye, Hourglass, Sit } from './icons';
+import { perfOn, turnOnPerf } from './perf';
 
-/** The time to the server and back, small in the corner, if you asked for it (Settings) and there is a line. */
-function Ping() {
-  const { ping } = usePrefs();
+/**
+ * Frames a second, counted over each second while `on` (none counted while off). A gap of over a second between two
+ * frames (the page out of sight) starts the count again rather than showing it.
+ */
+function useFps(on: boolean): number | null {
+  const [fps, setFps] = useState<number | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let first = 0;
+    let last = 0;
+    let n = 0;
+    let id = requestAnimationFrame(function tick(t) {
+      if (t - last > 1000) {
+        first = t;
+        n = 0;
+      } else if (++n && t - first >= 1000) {
+        setFps(Math.round((n * 1000) / (t - first)));
+        first = t;
+        n = 0;
+      }
+      last = t;
+      id = requestAnimationFrame(tick);
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      setFps(null);
+    };
+  }, [on]);
+  return fps;
+}
+
+/**
+ * A press on the corner's frame rate over a card (your waste pile, on a phone held upright, comes under it) is the
+ * card's: handed on to it, so it can be dragged from there as from anywhere else, and the frame rate takes no tap.
+ */
+function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
+  const card = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !e.currentTarget.contains(el) && el.closest('.card'));
+  if (!card) return;
+  e.preventDefault();
+  card.dispatchEvent(new PointerEvent('pointerdown', e.nativeEvent));
+}
+
+/**
+ * Small and out of the way, if you asked for them (Settings): the frames a second, and the time to the server and back if
+ * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
+ * shows them instead. They stand level with the menu's button, just left of what is beside it: feedback's button on a
+ * wide table, the clock (or with none, the menu's button) in the bar of an upright phone. On a phone on its side,
+ * with nothing there, they stand low in the corner, in from the right by `PING_IN`.
+ */
+/** On a phone on its side the corner readout stands 8 up and this far in from the right: clear of the screen's rounded corner (which a browser reports no inset for) and of the tray's rim beside it. */
+const PING_IN = 44;
+function Ping({ room, others }: { room: RoomView; others: boolean }) {
+  const prefs = usePrefs();
   const rtt = useRtt();
-  if (!ping || rtt === null) return null;
+  const [full, setFull] = useState(perfOn);
+  const fps = useFps(prefs.fps && !full);
+  const { W, H } = useWindow();
+  const at = useCorners(room);
+  const ms = prefs.ping && others && rtt !== null;
+  if (fps === null && !ms) return null;
+  const left = at.feedback?.x ?? (at.shape === 'tall' ? (at.clocks[0]?.x ?? at.knobs.x) : null);
+  const row: CSSProperties = left !== null ? { right: W - left + 8, bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
   return (
-    <span className="ping">
-      {Math.round(rtt)} ms
+    <span className="ping" style={row}>
+      {fps !== null && (
+        <button type="button" data-tip="Frame-rate log" onPointerDown={passToCard} onClick={() => (turnOnPerf(), setFull(true))}>
+          {fps} fps
+        </button>
+      )}
+      {fps !== null && ms && ' · '}
+      {ms && `${Math.round(rtt)} ms`}
     </span>
   );
 }
@@ -32,7 +101,24 @@ function Ping() {
 /** The home page as it is put away under the decks page (your own deck style, a page of its own, kept here, so it needs no server): its form. */
 const FORM: HomeView = { k: 'home', side: 'form' };
 
+/**
+ * Whose colour is which on this screen (client/colours.ts), said to everything drawn on it: by who is at the table, if
+ * this window is at one, and the colour you chose. Said anew only when it has changed: every card is drawn by it.
+ */
+function Coloured({ children }: { children: ReactNode }) {
+  const said = JSON.stringify(shownAt(useNet().room, usePrefs().colour));
+  return <Colours value={useMemo(() => JSON.parse(said) as Shown, [said])}>{children}</Colours>;
+}
+
 export function App() {
+  return (
+    <Coloured>
+      <Screen />
+    </Coloured>
+  );
+}
+
+function Screen() {
   const net = useNet();
   const room = net.room;
   const reach = reachOf(net);
@@ -48,7 +134,7 @@ export function App() {
         <Activity mode={up.k === 'decks' ? 'hidden' : 'visible'}>
           <Home key={net.offline ? 'offline' : 'online'} error={net.error} busy={net.status !== 'idle'} at={up.k === 'home' ? up : FORM} reach={reach} />
         </Activity>
-        {up.k === 'decks' && <YourBackPicker colour={BACKS[0]} />}
+        {up.k === 'decks' && <YourBackPicker />}
         <Corner />
         {card}
       </>
@@ -56,41 +142,58 @@ export function App() {
   }
   const me = room.players.find((p) => p.id === room.me);
   // Without a seat: watching, whatever the table is doing: by choice, until they ask for one; or having asked, until there is one (the table is full, or a round is on). With one, but come in the middle of a round: watching until the next.
-  const nextRound = 'Spectating - You can join next round';
   const free = freeSeats(room.seats);
   /** How many are before you in the queue for a seat (the list is in the order they will be seated). */
   const ahead = room.players.filter((p) => p.queued && p.connected).findIndex((p) => p.id === room.me);
-  const spectating = !me
+  /** What you are (`said`: watching, waiting in the queue, or sitting down when the next round is dealt, the chair), and why (`note`: the table full). */
+  type Watch = { said: string; sitting?: true; note?: string };
+  const next: Watch = { said: 'Sitting next round', sitting: true };
+  const watching = (note?: string): Watch => ({ said: 'Spectating', note });
+  // (In the lobby your own line on its pad says the same, and offers the same, beside your name.)
+  const spectating: Watch | null = !me || room.phase === 'lobby'
     ? null
-    : hasSeat(me) && !plays(me)
-      ? 'You are Spectating'
-      : hasSeat(me)
-      ? room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
-        ? nextRound
-        : null
+    : hasSeat(me)
+      ? !plays(me)
+        ? watching()
+        : room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
+          ? next
+          : null
       : !me.queued
-        ? 'You are Spectating'
+        ? watching(free > 0 ? undefined : 'Table full')
         : ahead < free
-          ? 'Spectating - Sitting next round'
-          : ahead === free
-            ? 'Spectating - the table is full. You get the first seat that frees up'
-            : 'Spectating - the table is full. You are in the queue for a seat';
+          ? next
+          : { said: ahead === free ? 'Next in line' : 'In the queue', note: 'Table full' };
   return (
     <>
       <Corner room={room} />
       {room.game && room.phase !== 'lobby' && <Table room={room} sheet={<Results room={room} />} seats={(close) => <TableSheet room={room} onClose={close} />} />}
+      <BotSight room={room} />
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
-      {reach.others && <Ping />}
+      <Ping room={room} others={reach.others} />
       {card || (
         spectating && (
-          <p className="banner low">
-            {spectating}
+          <p className="spectating">
+            {spectating.sitting ? <Sit /> : <Eye />}
+            <b>{spectating.said}</b>
+            {spectating.note && <span className="note">{spectating.note}</span>}
             {/* A seat is had only by asking for it; and whoever asked can think again. */}
             {me && !hasSeat(me) && (
               <button type="button" onClick={() => sit(!me.queued)}>
-                {me.queued ? 'Just watch' : free > 0 ? 'Take a seat' : 'Join the queue'}
+                {me.queued ? (
+                  'Just watch'
+                ) : free > 0 ? (
+                  <>
+                    <Sit />
+                    Take a seat
+                  </>
+                ) : (
+                  <>
+                    <Hourglass />
+                    Join the queue
+                  </>
+                )}
               </button>
             )}
           </p>

@@ -1,9 +1,11 @@
 // Rounds played offline, on their way to the record of whoever played them (`POST /stats`, server/stats.ts). A window
 // playing offline asks nothing of the server, so it cannot know who is signed in: it goes by who was last (`heard`,
 // remembered by this browser until the server says nobody is). Its rounds are kept for that account, in localStorage
-// (client/local.ts keeps them, if the settings say Save stats), and sent once the server says that account is signed in
-// again: as it says so, when the network comes back, and a minute after a try the server put off. Kept for any other
-// account, they wait for that one.
+// (client/local.ts keeps them, if the settings say Save stats), and sent as soon as there is a network to send them on,
+// the window still playing offline or not: as each is kept, when the page loads, when the network comes back, as the
+// server says who is signed in, and a minute after a try the server put off. Whose they are is the server's to say: sent
+// for the account remembered while it is not known who is signed in, one the server will not take for whoever is signed
+// in there (nobody, or someone else) waits for its own account.
 //
 // As for feedback (client/outbox.ts), what is kept is every window's of this browser, and goes once (client/queue.ts);
 // the server keeps a round sent twice once besides.
@@ -34,7 +36,7 @@ const PATIENCE_MS = 60_000;
 const AGAIN_MS = 60_000;
 
 /** Who was signed in here last, as the server said: their id, and what is shown of them offline. */
-export type Remembered = Pick<Account, 'id' | 'name' | 'image' | 'picture'>;
+export type Remembered = Pick<Account, 'id' | 'name' | 'picture'>;
 
 /** What was last read of who is remembered, as it was kept: read again only when what is kept changes. */
 let read: { kept: string | null; who: Remembered | null } = { kept: null, who: null };
@@ -56,7 +58,7 @@ function rememberedFrom(kept: string | null): Remembered | null {
   try {
     const v = kept && (JSON.parse(kept) as Partial<Record<keyof Remembered, unknown>> | null);
     const id = v && text(v.id);
-    return id ? { id, name: text(v.name), image: text(v.image), picture: text(v.picture) } : null;
+    return id ? { id, name: text(v.name), picture: text(v.picture) } : null;
   } catch {
     return null;
   }
@@ -94,7 +96,7 @@ export function signedOut(): void {
   }
 }
 
-/** Who the server says is signed in, as it was last asked: their id; null for nobody, or not known. Only theirs are sent. */
+/** Who the server says is signed in, as it was last asked: their id; null for nobody, or not known (then whoever is remembered: `sending`). */
 let signedAs: string | null = null;
 
 /**
@@ -105,7 +107,7 @@ let signedAs: string | null = null;
 export function heard(account: Remembered | null | undefined): void {
   signedAs = account?.id ?? null;
   try {
-    if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ id: account.id, name: account.name, image: account.image, picture: account.picture }));
+    if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify({ id: account.id, name: account.name, picture: account.picture }));
     else if (account === null) localStorage.removeItem(ACCOUNT_KEY);
   } catch {
     // no storage: nothing is kept for anyone
@@ -114,10 +116,21 @@ export function heard(account: Remembered | null | undefined): void {
   if (account) void flush();
 }
 
-/** A round played offline, kept for whoever was last signed in here: for nobody, if nobody was. */
+/**
+ * A round played offline, kept for whoever was last signed in here: for nobody, if nobody was. Where the browser has no
+ * room for every round kept with its log, the oldest log there is gives way, and the next, until there is: a round
+ * itself never does.
+ */
 export function keep(round: RoundRecord, at = Date.now()): void {
   const account = remembered()?.id;
-  if (account) write([...kept().slice(-(MOST - 1)), { id: newId(), account, at, round }]);
+  if (!account) return;
+  const all = [...kept().slice(-(MOST - 1)), { id: newId(), account, at, round }];
+  for (let i = 0; !write(all); i++) {
+    i = all.findIndex((w, j) => j >= i && w.round.log);
+    if (i < 0) return; // (no storage at all)
+    all[i] = { ...all[i]!, round: { ...all[i]!.round, log: undefined } };
+  }
+  void flush(); // (playing offline with a network all the same: it goes now)
 }
 
 /**
@@ -140,7 +153,9 @@ const send = (round: Waiting): Promise<Answer> =>
   );
 
 /** What is kept for whoever is signed in is sent, the oldest first, until one does not get there (it and the rest wait for next time). One the server refuses for good is dropped. */
-const { kept, write, settle, again, flush } = queue<Waiting>(KEY, AGAIN_MS, (all) => (signedAs ? all.find((r) => r.account === signedAs) : undefined), async (round) => {
+/** Whose rounds go: whoever the server says is signed in; while it has not said (a window playing offline never asks), whoever is remembered, nobody if it said nobody. */
+const sending = (): string | undefined => signedAs ?? remembered()?.id;
+const { kept, write, settle, again, flush } = queue<Waiting>(KEY, AGAIN_MS, (all) => all.find((r) => r.account === sending()), async (round) => {
   const answer = await send(round);
   if (answer === 'theirs') return false;
   if (typeof answer === 'object') {
@@ -152,7 +167,8 @@ const { kept, write, settle, again, flush } = queue<Waiting>(KEY, AGAIN_MS, (all
 });
 export { flush };
 
-/** From now on what is kept is sent whenever it may be: as soon as the server says who is signed in (`heard`), when the network is back, and a while after the server put it off. */
+/** From now on what is kept is sent whenever it may be: now, as each round is kept, as soon as the server says who is signed in (`heard`), when the network is back, and a while after the server put it off. */
 export function startRecord(): void {
   window.addEventListener('online', () => void flush());
+  void flush();
 }

@@ -3,7 +3,8 @@
 app = "nertz"
 primary_region = "sjc"
 # Stopped (a deploy), the server pauses every round, tells the windows, and writes the open tables to /data
-# (server/index.ts, `update`), then exits by itself within a second. This is how long it is given before it is killed.
+# (server/index.ts, `update`), then exits by itself within a second (or, with a report being passed on, once it is: 12 s at most,
+# server/feedback.ts STOP_WAIT_MS). This is how long it is given before it is killed.
 kill_timeout = "15s"
 
 [http_service]

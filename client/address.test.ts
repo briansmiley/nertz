@@ -72,11 +72,12 @@ describe('whose page the address is', () => {
     expect(pageIn('/x/0123456789abcdef')).toBeNull();
   });
 
-  it('is on it who they follow at /u/<handle>/following, and nothing else after the handle', () => {
-    expect(addressIn('/u/Ada/following')).toEqual({ handle: 'ada', following: true });
-    expect(addressIn('/u/ada/following/')).toEqual({ handle: 'ada', following: true });
-    expect(addressIn('/u/ada')).toEqual({ handle: 'ada', following: false });
-    expect(addressIn('/u/ada/followers')).toBeNull();
+  it('is on it who they follow at /u/<handle>/following, who follows them at /followers, and nothing else after the handle', () => {
+    expect(addressIn('/u/Ada/following')).toEqual({ handle: 'ada', list: 'following' });
+    expect(addressIn('/u/ada/following/')).toEqual({ handle: 'ada', list: 'following' });
+    expect(addressIn('/u/ada/followers')).toEqual({ handle: 'ada', list: 'followers' });
+    expect(addressIn('/u/ada')).toEqual({ handle: 'ada', list: null });
+    expect(addressIn('/u/ada/fans')).toBeNull();
     expect(addressIn('/u/ab/following')).toBeNull();
   });
 
@@ -95,6 +96,16 @@ describe('the table the address names', () => {
     expect((await open('/')).roomInUrl()).toBe('');
   });
 
+  it('a pasted invite link names its table too, and other text none', async () => {
+    const a = await open();
+    expect(a.roomIn('https://nertz.example/?room=vhzd')).toBe('VHZD');
+    expect(a.roomIn('Come play! https://nertz.example/?deal=aces&room=VHZD#x')).toBe('VHZD');
+    expect(a.roomIn('Up for a game? https://nertz.example/?room=VHZD see you there')).toBe('VHZD');
+    expect(a.roomIn('VHZD')).toBe('');
+    expect(a.roomIn('https://nertz.example/')).toBe('');
+    expect(a.roomIn('https://nertz.example/?room=HTTPS')).toBe('');
+  });
+
   it('is linked to at home, and the address as it stands is where to come back to', async () => {
     const a = await open('/?room=ABCD&deal=aces');
     expect(a.linkTo('WXYZ')).toBe(`${ORIGIN}/?room=WXYZ`);
@@ -109,7 +120,7 @@ describe('going to a page, and back', () => {
     const a = await open('/?room=ABCD');
     a.showPage('ada');
     expect(trail()).toBe('/?room=ABCD [/u/ada]');
-    a.showPage('ada', true);
+    a.showPage('ada', 'following');
     a.showPage('bob');
     expect(trail()).toBe('/?room=ABCD /u/ada /u/ada/following [/u/bob]');
     a.goBack();
@@ -141,13 +152,27 @@ describe('going to a page, and back', () => {
 
   it('follows your page where it is up, once it has moved, and back from it is as it was', async () => {
     const a = await open();
-    a.showPage('ada', true);
+    a.showPage('ada', 'following');
     a.moved('ada', 'ada-lovelace');
     expect(trail()).toBe('/ [/u/ada-lovelace/following]');
     a.moved('bob', 'bobby');
     expect(trail()).toBe('/ [/u/ada-lovelace/following]');
     a.goBack();
     expect(trail()).toBe('[/] /u/ada-lovelace/following');
+  });
+
+  it('turns from one list to the other in its place, so back leaves the lists', async () => {
+    const a = await open();
+    a.showPage('ada');
+    a.showPage('ada', 'following');
+    a.switchList('followers');
+    expect(trail()).toBe('/ /u/ada [/u/ada/followers]');
+    a.switchList('followers');
+    expect(trail()).toBe('/ /u/ada [/u/ada/followers]');
+    a.goBack();
+    expect(trail()).toBe('/ [/u/ada] /u/ada/followers');
+    a.switchList('following'); // (on no list, nothing)
+    expect(trail()).toBe('/ [/u/ada] /u/ada/followers');
   });
 
   it('leaves a page only if it is the one up', async () => {
@@ -199,6 +224,20 @@ describe('at a table', () => {
     expect(trail()).toBe('[/?deal=aces]');
     a.setRoom(null);
     expect(trail()).toBe('[/?deal=aces]');
+  });
+
+  it('names it on a browser whose URLSearchParams has no size (Safari before 17)', async () => {
+    const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size');
+    delete (URLSearchParams.prototype as { size?: number }).size;
+    try {
+      const a = await open('/?deal=aces');
+      a.setRoom('ABCD');
+      expect(trail()).toBe('[/?deal=aces&room=ABCD]');
+      a.setRoom(null);
+      expect(trail()).toBe('[/?deal=aces]');
+    } finally {
+      if (size) Object.defineProperty(URLSearchParams.prototype, 'size', size);
+    }
   });
 
   it("sat down at from a page's address, the address is the table's, not the page's", async () => {

@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Report } from './outbox';
 
 let storage: Map<string, string>;
-/** What the server was sent, and what it answers each with (the last of them, again and again): a status; no network to send on; or nothing, for as long as it is waited for. */
+/** What the server was sent, and what it answers each with (the last of them, again and again): a status; no network to send on; nothing, for as long as it is waited for; or 200, forty seconds later. */
 let sent: (Report & { id?: string })[];
-let answers: (number | 'down' | 'silent')[];
+let answers: (number | 'down' | 'silent' | 'slow')[];
 let online: (() => void) | undefined;
+/** Whether the browser says it is online (`navigator.onLine`): a fetch that fails then is not for want of a network. */
+let onLine: boolean;
 /** Run once, as the next report is on its way to the server. */
 let onWay: (() => void) | undefined;
 
@@ -27,6 +29,7 @@ beforeEach(() => {
   sent = [];
   answers = [200];
   online = undefined;
+  onLine = false;
   onWay = undefined;
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => storage.get(k) ?? null,
@@ -38,18 +41,25 @@ beforeEach(() => {
   });
   vi.stubGlobal('window', { addEventListener: (type: string, fn: () => void) => type === 'online' && (online = fn) });
   vi.stubGlobal('fetch', async (_url: string, init: { body: string; signal: AbortSignal }) => {
-    const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+    const said = answers.length > 1 ? answers.shift()! : answers[0]!;
     onWay?.();
     onWay = undefined;
     await new Promise((r) => setTimeout(r, 1)); // (the network takes a moment: long enough for another window to be at it too)
-    if (answer === 'down') throw new TypeError('Failed to fetch');
+    if (said === 'down') throw new TypeError('Failed to fetch');
+    if (said === 'slow') await new Promise((r) => setTimeout(r, 40_000));
+    const answer = said === 'slow' ? 200 : said;
     if (answer === 'silent') await new Promise((_, gaveUp) => init.signal.addEventListener('abort', () => gaveUp(new DOMException('Aborted', 'AbortError'))));
     sent.push(JSON.parse(init.body) as Report);
     return { ok: answer === 200, status: answer, json: async () => (answer === 200 ? { ok: true } : { ok: false, message: `No (${answer}).` }) };
   });
   // The lock the windows of one browser share: one holder at a time, the rest in turn.
   let held: Promise<unknown> = Promise.resolve();
-  vi.stubGlobal('navigator', { locks: { request: (_name: string, fn: () => Promise<void>) => (held = held.then(fn, fn)) } });
+  vi.stubGlobal('navigator', {
+    get onLine() {
+      return onLine;
+    },
+    locks: { request: (_name: string, fn: () => Promise<void>) => (held = held.then(fn, fn)) },
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -94,7 +104,28 @@ describe('feedback on its way', () => {
     expect(posted).toBeUndefined();
     await vi.advanceTimersByTimeAsync(200);
     expect(posted).toEqual({ k: 'kept' });
-    expect(keptNow()).toEqual([report('one')]);
+    expect(keptNow()).toEqual([{ ...report('one'), as: null }]);
+  });
+
+  it('says who was signed in as it was written, and still says so sent later with someone else signed in', async () => {
+    vi.useFakeTimers();
+    storage.set('nertz.account', JSON.stringify({ id: 'ada-id', name: 'Ada' }));
+    const outbox = await load();
+    answers = ['down'];
+    const posted = outbox.post(report('one'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await posted).toEqual({ k: 'kept' });
+    storage.set('nertz.account', JSON.stringify({ id: 'bob-id', name: 'Bob' }));
+    answers = [200];
+    void outbox.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    storage.delete('nertz.account');
+    void outbox.post(report('two'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent.map((r) => [r.text, r.as])).toEqual([
+      ['one', 'ada-id'],
+      ['two', null],
+    ]);
   });
 
   it('one the browser has no room to keep is not said to be kept: none of it is, and it is not taken', async () => {
@@ -160,13 +191,13 @@ describe('feedback on its way', () => {
     await vi.advanceTimersByTimeAsync(10);
     void outbox.flush();
     await vi.advanceTimersByTimeAsync(10);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(59_000);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     answers = [200];
     await vi.advanceTimersByTimeAsync(1100);
-    expect(sent.map((r) => r.text)).toEqual(['one', 'two', 'one', 'one', 'two']);
+    expect(sent.map((r) => r.text)).toEqual(['one', 'two', 'one', 'two', 'one', 'two']);
     expect(storage.has('nertz.outbox')).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -180,6 +211,70 @@ describe('feedback on its way', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(vi.getTimerCount()).toBe(0);
     expect(keptNow().map((r) => r.text)).toEqual(['one']);
+  });
+
+  it('one cut off while the browser says it is online is tried again a minute later: there is a network, and it said nothing of being back', async () => {
+    vi.useFakeTimers();
+    keep(report('one'));
+    answers = ['down', 200];
+    onLine = true;
+    const outbox = await load();
+    outbox.startOutbox();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(keptNow().map((r) => r.text)).toEqual(['one']);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.text)).toEqual(['one']);
+    expect(storage.has('nertz.outbox')).toBe(false);
+  });
+
+  it('one put off does not hold up those behind it: they go, in order, and it waits for next time, still first', async () => {
+    vi.useFakeTimers();
+    keep(report('stuck', 'x'.repeat(100)), report('two'), report('slow'), report('four'));
+    answers = [503, 200, 503, 200];
+    const outbox = await load();
+    void outbox.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent.map((r) => r.text)).toEqual(['stuck', 'two', 'slow', 'four']);
+    expect(keptNow().map((r) => r.text)).toEqual(['stuck', 'slow']);
+    answers = [200];
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.text)).toEqual(['stuck', 'two', 'slow', 'four', 'stuck', 'slow']);
+    expect(storage.has('nertz.outbox')).toBe(false);
+  });
+
+  it('one put off is tried again a minute later, though those behind it were still going then', async () => {
+    vi.useFakeTimers();
+    keep(report('one'), report('two'), report('three'));
+    answers = [503, 'slow', 'slow', 200];
+    const outbox = await load();
+    void outbox.flush();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(sent.map((r) => r.text)).toEqual(['one', 'two', 'three']);
+    expect(keptNow().map((r) => r.text)).toEqual(['one']);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.text)).toEqual(['one', 'two', 'three', 'one']);
+    expect(storage.has('nertz.outbox')).toBe(false);
+  });
+
+  it('one put off three times with its screenshots goes on without them: on a slow line they may never get there', async () => {
+    vi.useFakeTimers();
+    keep(report('big', 'x'.repeat(100), 'y'.repeat(100)));
+    answers = [503, 503, 503, 200];
+    const outbox = await load();
+    outbox.startOutbox();
+    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.images.length)).toEqual([2, 2]);
+    expect(keptNow()[0]!.images).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.images.length)).toEqual([2, 2, 2]);
+    expect(keptNow()).toEqual([{ ...report('big'), tries: 3 }]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.images.length)).toEqual([2, 2, 2, 0]);
+    expect(sent[3]!.text).toBe('big');
+    expect(storage.has('nertz.outbox')).toBe(false);
   });
 
   it('one the server will never take is dropped, not sent for ever; one it cannot take just now waits', async () => {

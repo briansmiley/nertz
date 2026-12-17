@@ -15,7 +15,7 @@
 // Better Auth does the work: the OAuth exchange, the session cookie, and its own tables (user, session, account,
 // verification) in the database, which it brings up to date on boot. This file is the only one that knows it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomInt } from 'node:crypto';
+import { createHmac, randomInt } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -27,7 +27,7 @@ import { cleanName, isHandle, MAX_HANDLE_LENGTH } from '../shared/protocol';
 import type { Account, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { windowed, type Windowed } from './limit';
-import { pictureUrl } from './pictures';
+import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
 
 export interface Accounts {
   /** The ways in there are, in the order they are offered. */
@@ -56,12 +56,17 @@ export interface Accounts {
   /** Gives `account` picture `id` (server/pictures.ts), or none: the id of the one it had, null for none. */
   repicture(account: string, id: string | null): string | null;
   /**
-   * Who `account` follows, by name: who each one is, and where their page is and their picture, but for a page that is
-   * theirs alone (and one of those with no name to list it by is not listed).
+   * Who `account` follows and who follows it, by name: who each one is, which way the following goes, and where their
+   * page is and their picture, but for a page that is theirs alone (and one of those with no name to list it by is not listed).
    */
-  following(account: string): { id: string; name: string | null; handle: string | null; picture: string | null }[];
+  people(account: string): { id: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
+  /**
+   * Local development only (server/index.ts says when): a new session for whoever's page `handle` is, as the Set-Cookie
+   * lines that sign a browser in as them (and forget whoever it was before). Null for nobody's.
+   */
+  signInAs(handle: string): Promise<string[] | null>;
   /** Signs out whoever the cookie in `headers` is: the Set-Cookie lines that forget them in their browser. */
   signOut(headers: IncomingHttpHeaders): Promise<string[]>;
   /** Everything accounts keep of `account`: its profile, whoever it follows and whoever follows it, its sessions, its link to Google, and it. (Run it in a transaction, with whatever else of theirs goes too.) */
@@ -186,10 +191,52 @@ export function giveHandle(give: (handle: string) => void, handles: Iterable<str
   }
 }
 
+/** How long Google is given to send someone's picture. */
+const GOOGLE_PICTURE_WAIT_MS = 10_000;
+
+/**
+ * The address of the picture Google has for someone, asked for at the size it is kept (server/pictures.ts) or more:
+ * Google's addresses end in the size they are drawn at (`=s96-c`, smaller than that). Null for one that is not Google's,
+ * which is never fetched.
+ */
+export function googlePictureUrl(image: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(image);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || !url.hostname.endsWith('.googleusercontent.com')) return null;
+  return url.href.replace(/=s\d+(-c)?$/, '=s256-c');
+}
+
+/**
+ * The picture at `url`, as it was sent: null for none (an answer that is not 200, or too big to be one: said so, or
+ * sent so, which is read no further than the chunk that goes past MAX_SENT_BYTES). Throws if Google could not be reached.
+ */
+export async function fetchPicture(url: string): Promise<Buffer | null> {
+  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(GOOGLE_PICTURE_WAIT_MS) });
+  if (!res.ok || !res.body || Number(res.headers.get('content-length') ?? 0) > MAX_SENT_BYTES) return (void res.body?.cancel().catch(() => {}), null);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.length;
+    if (size > MAX_SENT_BYTES) return (void reader.cancel().catch(() => {}), null);
+    chunks.push(value);
+  }
+}
+
 /** Google's keys to someone's account, which signing in hands over and nothing here needs. */
 const NO_KEYS = { accessToken: null, refreshToken: null, idToken: null };
 
-export async function openAccounts(db: Db, options: AccountsOptions): Promise<Accounts> {
+/**
+ * `pictures`, where the picture Google has for someone is kept as theirs (`takeGooglePicture`): without it (a database in
+ * memory), it is not. `fetchGoogle`, how it is fetched (a test's own).
+ */
+export async function openAccounts(db: Db, options: AccountsOptions, pictures: Pictures | null = null, fetchGoogle = fetchPicture): Promise<Accounts> {
   // A profile, made with its account (its name from Google's, if it came from there) and a handle made from that name.
   const made = db.prepare('insert into profile (account, name, handle) values (?, ?, ?) on conflict (account) do nothing');
   const make = (account: string, googled: string): void => {
@@ -251,7 +298,7 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
           after: async (user) => make(user.id, user.name),
         },
       },
-      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }) } },
+      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) } },
       account: {
         create: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
         update: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
@@ -272,6 +319,35 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
   // have signed up has the name's own, and anyone after with the same name the next count.
   const unhandled = db.prepare('select account, profile.name from profile left join "user" on "user".id = account where handle is null order by "user".createdAt, account').all() as { account: string; name: string | null }[];
   if (unhandled.length) transaction(db, () => unhandled.forEach(({ account, name }) => handleFor(account, name)));
+  // The picture Google has for someone, taken up as the one they put up themselves: everyone at a table sees it, and it
+  // is theirs to change or take down like any other. Once for each account (`profile.google_picture`), the first time
+  // there is one from Google: at signing in with Google, and at boot for anyone who had before this. One they have put up
+  // already is kept, and Google's let go. Google out of reach, it is tried again the next time.
+  const googled = db.prepare('select "user".image, profile.google_picture as taken from profile join "user" on "user".id = profile.account where profile.account = ?');
+  const takeUp = db.prepare('update profile set picture = coalesce(picture, ?), google_picture = 1 where account = ? and google_picture = 0 returning picture');
+  const taking = new Set<string>();
+  const takeGooglePicture = async (account: string): Promise<void> => {
+    if (!pictures || taking.has(account)) return;
+    const had = googled.get(account) as { image: string | null; taken: number } | undefined;
+    if (!had?.image || had.taken) return;
+    taking.add(account);
+    try {
+      const url = googlePictureUrl(had.image);
+      const sent = url && (await fetchGoogle(url));
+      const id = sent ? await pictures.put(sent) : null;
+      const kept = (takeUp.get(id, account) as { picture: string | null } | undefined)?.picture ?? null;
+      if (id && kept !== id) pictures.remove(id); // (theirs already, or the account gone meanwhile)
+    } catch (err) {
+      console.error('accounts: the picture Google has for an account could not be taken up', err);
+    } finally {
+      taking.delete(account);
+    }
+  };
+  // Anyone with a picture from Google not yet taken up has it taken up now, one at a time, out of the boot's way.
+  const untaken = db.prepare('select account from profile join "user" on "user".id = account where google_picture = 0 and "user".image is not null').all() as { account: string }[];
+  void (async () => {
+    for (const { account } of untaken) await takeGooglePicture(account);
+  })();
   const named = db.prepare('select name, picture, handle, private, handle_chosen from profile where account = ?');
   const whose = db.prepare('select account as id, name, picture, private from profile where handle = ?');
   const rename = db.prepare('update profile set name = ? where account = ?');
@@ -279,8 +355,14 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
   const setPrivate = db.prepare('update profile set private = ? where account = ?');
   const setPicture = db.prepare('update profile set picture = ? where account = ?');
   // (A private page's handle is not said even to whoever follows it, as it is not at a table.)
-  const following = db.prepare(
-    'select profile.account as id, name, case when private then null else handle end as handle, case when private then null else picture end as picture from follow join profile on profile.account = follow.followed where follow.account = ? and not (private and name is null) order by lower(coalesce(name, handle)), handle',
+  const people = db.prepare(
+    `select profile.account as id, name, case when private then null else handle end as handle, case when private then null else picture end as picture,
+       exists (select 1 from follow where account = :me and followed = profile.account) as following,
+       exists (select 1 from follow where account = profile.account and followed = :me) as follower
+     from profile
+     where profile.account in (select followed from follow where account = :me union select account from follow where followed = :me)
+       and not (private and name is null)
+     order by lower(coalesce(name, handle)), handle`,
   );
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
@@ -295,7 +377,7 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
       const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number } | undefined);
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, image: session.user.image ?? null, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
+      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
     },
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;
@@ -327,9 +409,26 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
       setPicture.run(id, account);
       return had;
     },
-    following: (account) =>
-      (following.all(account) as { id: string; name: string | null; handle: string | null; picture: string | null }[]).map((f) => ({ ...f, picture: f.picture && pictureUrl(f.picture) })),
+    people: (account) =>
+      (people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[]).map((p) => ({
+        ...p,
+        picture: p.picture && pictureUrl(p.picture),
+        following: p.following === 1,
+        follower: p.follower === 1,
+      })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
+    signInAs: async (handle) => {
+      const them = whose.get(handle) as { id: string } | undefined;
+      if (!them) return null;
+      const ctx = await auth.$context;
+      const { token } = await ctx.internalAdapter.createSession(them.id);
+      // (Signed as Better Auth signs it: the token, a dot, and its HMAC-SHA256 under the secret, in base64.)
+      const signed = encodeURIComponent(`${token}.${createHmac('sha256', ctx.secret).update(token).digest('base64')}`);
+      // (Secure as Better Auth's own are, over https: there their names start __Secure-, which a browser refuses without it.)
+      const { sessionToken, sessionData } = ctx.authCookies;
+      const secure = sessionToken.attributes.secure ? '; Secure' : '';
+      return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}${secure}`, `${sessionData.name}=; Path=/; Max-Age=0${secure}`];
+    },
     signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
     forget: (account) => forgets.forEach((f) => f.run(account)),
   };
@@ -358,8 +457,8 @@ function sendCode({ resend, from }: NonNullable<AccountsOptions['email']>) {
         from,
         to: [email],
         subject: `${otp} is your Nertz code`,
-        text: `${otp}\n\nType it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.`,
-        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Type it in where you asked for it, within ten minutes. If you didn't ask, nothing happens unless it's used.</p>`,
+        text: `${otp}\n\nUse it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.`,
+        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Use it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.</p>`,
       }),
       signal: AbortSignal.timeout(10_000),
     });

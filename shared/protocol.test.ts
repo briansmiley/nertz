@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { anotherBack, CARD_BACKS, cleanName, DRAG_HZ, DRAG_RATE, isBack, isRoomCode, MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, MAX_PLAYERS, parseClientMsg, parseIntent, PLAIN_LOOK, randomRoomCode, withRounds } from './protocol';
-import type { RoundResult } from './types';
+import { anotherBack, CARD_BACKS, cleanName, DRAG_HZ, DRAG_RATE, isBack, isRoomCode, MAX_MESSAGE_BYTES, MAX_NAME_LENGTH, MAX_PLAYERS, parseClientMsg, parseIntent, PLAIN_LOOK, randomRoomCode, withRounds, fromWire, toWire, type ServerMsg } from './protocol';
+import type { GameState, RoomView, RoundResult } from './types';
+import { viewFor } from './engine';
+import { inPlay, pile, seats, seeded, withPile } from './testkit';
 import { TABLE } from './table';
 
 const TOKEN = 'abcDEF123_-xyz';
@@ -17,7 +19,6 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg('{"t":"start","junk":true}')).toEqual({ t: 'start' });
     expect(parseClientMsg('{"t":"go","seat":3}')).toEqual({ t: 'go' }); // the dealer's "1, 2, 3": carries nothing
     expect(parseClientMsg({ t: 'leave' })).toEqual({ t: 'leave' });
-    expect(parseClientMsg({ t: 'carry', kept: {} })).toEqual({ t: 'carry' }); // (asks for the table: it carries nothing)
     expect(parseClientMsg(JSON.stringify({ t: 'intent', seq: 4, intent: { k: 'move', cardId: 'c1', count: 2, to: { k: 'work', i: 3, z: 1 } } }))).toEqual({
       t: 'intent',
       seq: 4,
@@ -31,6 +32,7 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg({ t: 'tried', card: 'c1', seen: [] })).toEqual({ t: 'tried', card: 'c1', seen: [] });
     expect(parseClientMsg({ t: 'tried', card: 'c1', slot: 3, seen: 'c2' })).toEqual({ t: 'sniped' }); // a window from before a snipe counted wherever the card is let go: taken, and ignored
     expect(parseClientMsg({ t: 'sniped', slot: 2 })).toEqual({ t: 'sniped' }); // a window from before the server judged snipes: taken, and ignored
+    expect(parseClientMsg({ t: 'watchBots', on: true, seat: 1 })).toEqual({ t: 'watchBots', on: true });
   });
 
   it('takes a look whole, with every part said, and a lot always undrawn', () => {
@@ -63,6 +65,7 @@ describe('parseClientMsg', () => {
       { t: 'intent', seq: 1, intent: { k: 'hold' } }, { t: 'intent', seq: 1, intent: { k: 'hold', cardId: 'x'.repeat(65) } },
       { t: 'intent', seq: 1, intent: { k: 'clear' } }, { t: 'intent', seq: 1, intent: { k: 'clear', slot: 40 } }, { t: 'intent', seq: 1, intent: { k: 'clear', slot: -1 } },
       { t: 'tried', seen: [] }, { t: 'tried', card: 'c', slot: 40, seen: null }, { t: 'tried', card: 'c' }, { t: 'tried', card: 'c', seen: [7] }, { t: 'tried', card: 'c', seen: Array(41).fill(null) },
+      { t: 'watchBots' }, { t: 'watchBots', on: 'yes' },
       { t: 'create' }, { t: 'create', name: 'A' }, { t: 'create', name: '  ', token: TOKEN }, { t: 'create', name: 'A', token: 'short' }, { t: 'create', name: 7, token: TOKEN },
       `{"t":"start","pad":"${'x'.repeat(MAX_MESSAGE_BYTES)}"}`,
     ];
@@ -201,5 +204,34 @@ describe("a sitting's rounds, as they are sent (withRounds)", () => {
     expect(withRounds(all, [])).toEqual([]); // started over: none played
     const anew = round(1, true, 77);
     expect(withRounds(all, [anew])).toEqual([anew]); // and its first round since is not the old one
+  });
+});
+
+describe('toWire and fromWire', () => {
+  // Three hands in play as seat 0 sees them (faces and backs), a pile in the middle, one in the tray, an empty waste and empty slots.
+  const game: GameState = { ...viewFor(withPile(inPlay(seats(3), seeded(7)), 1, 2, 'H', 4, { x: 0.25, y: -1.5, r: 0.3 }), 0), tray: [pile('SK', 1)] };
+  const state: ServerMsg = { t: 'state', rev: 4, ack: 2, room: { code: 'ABCD', game } as RoomView };
+
+  it('a snapshot packed comes back as it was sent, card for card, at well under half the size', () => {
+    const text = toWire(state, true);
+    expect(fromWire(text)).toEqual(state);
+    expect(text.length).toBeLessThan(toWire(state, false).length / 2);
+    expect(text).toContain(`"tray":["${pile('SK', 1).map((c) => `${c.id}.1S${c.rank}`).join(' ')}"]`);
+  });
+
+  it('a card keeps its id whatever is in it, and an owner of two digits', () => {
+    const odd: ServerMsg = { ...state, room: { ...state.room, game: { ...game, tray: [[{ id: 'a.b-12', owner: 10, suit: 'C', rank: 13 }]] } } };
+    expect(fromWire(toWire(odd, true))).toEqual(odd);
+  });
+
+  it('unpacked, and anything that is no snapshot of a round, goes as it is', () => {
+    expect(toWire(state, false)).toBe(JSON.stringify(state));
+    expect(fromWire(toWire(state, false))).toEqual(state);
+    const lobby: ServerMsg = { t: 'state', rev: 1, ack: -1, room: { code: 'ABCD', game: null } as RoomView };
+    const drag: ServerMsg = { t: 'drag', seat: 1, id: 'abc', w: 1, h: [0, 1], p: [0.5, 0.5] };
+    for (const msg of [lobby, drag]) {
+      expect(toWire(msg, true)).toBe(JSON.stringify(msg));
+      expect(fromWire(toWire(msg, true))).toEqual(msg);
+    }
   });
 });

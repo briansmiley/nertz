@@ -3,7 +3,7 @@
 /* In the middle of the table once the cards are dealt: the dealer's Start, then "1, 2, 3", then the word. */
 .opening {
   position: absolute;
-  z-index: 19500; /* over the cards, under a card in hand */
+  z-index: var(--z-opening); /* over the cards, under a card in hand */
   translate: -50% -50%;
   width: max-content; /* not shrink-to-fit: that stops at the table's right edge, half a table from `left`, and wraps the names early */
   display: grid;
@@ -313,7 +313,8 @@
 }
 
 /* How many the asked-for Start waits on, and Cancel, on one line over the button. Out of the flow (the stack is
-   centred without it), so the button and the names stay put when it comes and goes. */
+   centred without it, lower only where there is no room above for it), so the button and the names stay put when it
+   comes and goes. */
 .opening .waitfor {
   position: absolute;
   bottom: 100%;
@@ -327,6 +328,11 @@
   white-space: nowrap;
   color: var(--chalk);
   text-shadow: 0 1px 3px rgba(4, 18, 22, 0.9);
+}
+
+/* (There all along, to be measured: Opening.tsx, `dropFor`.) */
+.opening .waitfor.unseen {
+  visibility: hidden;
 }
 
 /* The dealer takes the ask back: quiet chalk, not a second slab; tall enough for a thumb. */

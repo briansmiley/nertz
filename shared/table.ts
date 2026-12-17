@@ -14,9 +14,10 @@
 // (`cardSize`). So what a pile covers is the same rectangle on every screen,
 // and the rules for putting one down are simply what everyone sees:
 //  - two piles CLASH if their cards, with a small gap between, would overlap;
-//  - a pile is ON THE TABLE if its whole card lies on the felt.
+//  - a pile is ON THE TABLE if its whole card lies on the felt, tilted as far as a pile ever is (`tiltRoom`).
 // A pile lies wherever its Ace was put down, as long as it keeps to those rules.
 import { clamp, round3 } from './numbers';
+import { SLOTS_PER_PLAYER } from './protocol';
 
 export interface Pt {
   x: number;
@@ -69,9 +70,9 @@ const WIDEST = 0.4;
  * carelessly (shared/table.test.ts measures it).
  *
  * That is the size of a table that has filled up. A round seldom gets that far, so it starts out `roomy`
- * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until there is no place left for a pile that size. The
- * cards are the smaller size from then on: every pile still lies clear of the others and on the felt (smaller cards only
- * leave more room), and there is room again for the rest.
+ * (`GameState.roomy`): its cards `LARGER` (as far as `WIDEST`), until `staysRoomy` says otherwise. The cards are the
+ * smaller size from then on: every pile still lies clear of the others and on the felt (smaller cards only leave more
+ * room), and there is room again for the rest.
  */
 export function cardSize(n: number, roomy: boolean): { w: number; h: number } {
   const full = Math.sqrt((COVER * area(n)) / (4 * seatsOf(n) * CARD_RATIO));
@@ -96,12 +97,24 @@ export function clash(a: Pt, b: Pt, n: number, roomy: boolean): boolean {
   return Math.abs(b.x - a.x) < w + gap && Math.abs(b.y - a.y) < h + gap;
 }
 
-/** Does a pile at `p` lie on the table: all four corners of its card on the felt? */
+/** The most a pile is ever tilted, either way, in degrees (`tiltAt`). */
+const TILT = 2.5;
+
+/**
+ * How far in from the edge of the felt the corners of an upright card are kept, so that the card, tilted as far as a
+ * pile ever is, still lies on the felt: as far as that tilt moves its corners, the points of it farthest from its middle.
+ */
+export function tiltRoom(n: number, roomy: boolean): number {
+  const { w, h } = cardSize(n, roomy);
+  return Math.hypot(w, h) * Math.sin((TILT * Math.PI) / 360);
+}
+
+/** Does a pile at `p` lie on the table: all four corners of its card on the felt, `tiltRoom` in from its edge? */
 export function onTable(p: Pt, n: number, roomy: boolean): boolean {
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
   const { w, h } = cardSize(n, roomy);
   // The felt is convex and the same in all four quarters: the corner farthest from the middle decides.
-  return offFelt({ x: Math.abs(p.x) + w / 2, y: Math.abs(p.y) + h / 2 }, n) <= 1e-9;
+  return offFelt({ x: Math.abs(p.x) + w / 2, y: Math.abs(p.y) + h / 2 }, n) <= 1e-9 - tiltRoom(n, roomy);
 }
 
 /** Repeatable noise in [-1, 1) from two integers. */
@@ -113,7 +126,7 @@ function noise(i: number, salt: number): number {
 }
 
 /** The tilt of a pile started at `p`: a degree or two, the same for everyone. */
-export const tiltAt = (p: Pt): number => round3(noise(Math.round(p.x * 1000), Math.round(p.y * 1000)) * 2.5);
+export const tiltAt = (p: Pt): number => round3(noise(Math.round(p.x * 1000), Math.round(p.y * 1000)) * TILT);
 
 /** Candidate places for a new pile, the middle of the table first. */
 const scanOf = (n: number): readonly Pt[] => {
@@ -139,6 +152,18 @@ export function openPlace(placed: readonly Pt[], n: number, roomy: boolean): Pt 
   return scan(n).find((p) => roomAt(p, placed, n, roomy)) ?? null;
 }
 
+/** How full of the round's piles the table gets before its cards step down (`staysRoomy`). */
+const FULL = 0.8;
+
+/**
+ * Do the middle's cards stay the larger size with the piles `placed` on the table of a round for `n` players? While
+ * those are fewer than FULL of the round's piles (`SLOTS_PER_PLAYER` per player), and there is a place for one more
+ * pile of that size yet (else an Ace could find none). The one place the rule lives.
+ */
+export function staysRoomy(placed: readonly Pt[], n: number): boolean {
+  return placed.length < FULL * SLOTS_PER_PLAYER * n && openPlace(placed, n, true) !== null;
+}
+
 /**
  * The nearest point to `p` of the edge of a rectangle round the middle of the table, `hw` and `hh` its half width and
  * height, with corners `r` round: `p` brought in to its straight sides, then out by the corner's radius. (`p` itself if
@@ -153,42 +178,57 @@ export function roundedEdge(p: Pt, hw: number, hh: number, r: number): Pt {
 
 /**
  * The nearest place to `p` where a pile lies on the table (`onTable`), or null if `p` is one already. Where a card's
- * middle may be is the felt drawn in by half a card each way, with the felt's corners (`roundedEdge`). (A thousandth
- * in from that edge, so that rounding to thousandths keeps it on.)
+ * middle may be is the felt drawn in by `tiltRoom` and then half a card each way, with the felt's corners, that much
+ * tighter (`roundedEdge`). (A thousandth in from that edge, so that rounding to thousandths keeps it on.)
  */
 export function ontoTable(p: Pt, n: number, roomy: boolean): Pt | null {
   if (onTable(p, n, roomy)) return null;
   const { w, h } = cardSize(n, roomy);
-  const q = roundedEdge(p, feltHw(n) - w / 2 - 0.002, 1 - h / 2 - 0.002, TABLE.corner - 0.002);
+  const m = tiltRoom(n, roomy) + 0.002;
+  const q = roundedEdge(p, feltHw(n) - m - w / 2, 1 - m - h / 2, TABLE.corner - m);
   return { x: round3(q.x), y: round3(q.y) };
 }
 
-/** Points of a disc of radius 1 on a fine grid, its middle first and then outwards: where `roomNear` looks. */
-const NEAR: readonly Pt[] = (() => {
-  const k = 20; // a tenth of a card apart, out to the two cards an Ace looks for room within (client/hand.ts)
-  const pts: Pt[] = [];
-  for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) if (Math.hypot(i, j) <= k) pts.push({ x: i / k, y: j / k });
-  return pts.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
-})();
-
 /**
- * The place nearest `p`, no further than `reach` from it, where a new pile may go given the piles already `placed`
- * (`p` itself if it is clear), or null when there is none that near: the nearest of `NEAR` that is clear, brought
- * back towards `p` until it is up against whatever is in the way. Deterministic.
+ * The place nearest `p` where a new pile may go given the piles already `placed` (`p` itself if it is clear), however
+ * far, or null when there is none: the table is full. Exact, not a search of a grid, so that a gap barely wider than a
+ * card is found from wherever it is aimed at. Deterministic.
  */
-export function roomNear(p: Pt, placed: readonly Pt[], n: number, roomy: boolean, reach: number): Pt | null {
-  // Off the table and clear of every pile: the nearest place on the table, exactly, so that it follows `p` smoothly
-  // round a corner (the grid below has directions nearly as near as each other there, and would flick between them).
-  const edge = ontoTable(p, n, roomy);
-  if (edge && Math.hypot(edge.x - p.x, edge.y - p.y) <= reach && roomAt(edge, placed, n, roomy)) return edge;
-  const out = (d: Pt, t: number): Pt => ({ x: round3(p.x + d.x * reach * t), y: round3(p.y + d.y * reach * t) });
-  const d = NEAR.find((d) => roomAt(out(d, 1), placed, n, roomy));
-  if (!d) return null;
-  let [lo, hi] = [0, 1]; // there is room `hi` of the way out along `d`, and none at `lo`
-  for (let i = 0; i < 10; i++) {
-    const mid = (lo + hi) / 2;
-    if (roomAt(out(d, mid), placed, n, roomy)) hi = mid;
-    else lo = mid;
+export function roomNear(p: Pt, placed: readonly Pt[], n: number, roomy: boolean): Pt | null {
+  // A pile's middle may be anywhere within the edge `ontoTable` brings it to, and outside every pile's card grown by a
+  // card and the gap. So the nearest such point is `p`, or lies on one of those lines: straight across from `p`, or
+  // where two of them meet. (A thousandth further out from each pile, so that rounding to thousandths keeps it clear.)
+  const { w, h } = cardSize(n, roomy);
+  const [dx, dy] = [w + GAP * w + 0.001, h + GAP * w + 0.001];
+  const m = tiltRoom(n, roomy) + 0.002; // in from the felt's edge as far as `ontoTable` keeps a pile, tilt and all
+  const [X, Y, r] = [feltHw(n) - m - w / 2, 1 - m - h / 2, TABLE.corner - m];
+  const xs = [p.x, -X, X, ...placed.flatMap((q) => [q.x - dx, q.x + dx])];
+  const ys = [p.y, -Y, Y, ...placed.flatMap((q) => [q.y - dy, q.y + dy])];
+  // (Within that edge, corners and all, even where the felt would let a card a hair further out: so that the place
+  // follows `p` smoothly round a corner, as `ontoTable`'s does.)
+  const inside = (q: Pt): boolean => Math.hypot(Math.max(0, Math.abs(q.x) - X + r), Math.max(0, Math.abs(q.y) - Y + r)) <= r + 1e-9;
+  let [best, least]: [Pt | null, number] = [null, Infinity];
+  const consider = (t: Pt): void => {
+    const q = { x: round3(t.x), y: round3(t.y) };
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < least && inside(t) && roomAt(q, placed, n, roomy)) [best, least] = [q, d];
+  };
+  // The edge's round corners: straight out from `p`, and where each line meets them. (`a` along one axis, the corner's
+  // middle `c` along it and `k` across: how far across the corner reaches there.)
+  consider(roundedEdge(p, X, Y, r));
+  const arc = (a: number, c: number, k: number): number[] => (Math.abs(a) > c && Math.abs(a) - c <= r ? [k + Math.sqrt(r ** 2 - (Math.abs(a) - c) ** 2)] : []);
+  for (const x of xs) for (const y of arc(x, X - r, Y - r)) [y, -y].forEach((y) => consider({ x, y }));
+  for (const y of ys) for (const x of arc(y, Y - r, X - r)) [x, -x].forEach((x) => consider({ x, y }));
+  // Where two lines cross, nearest `p` first along each, no further than the nearest found so far.
+  const out = (c: number) => (a: number, b: number) => Math.abs(a - c) - Math.abs(b - c);
+  xs.sort(out(p.x));
+  ys.sort(out(p.y));
+  for (const x of xs) {
+    if (Math.abs(x - p.x) > least + 0.001) break;
+    for (const y of ys) {
+      if (Math.abs(y - p.y) > least + 0.001) break;
+      consider({ x, y });
+    }
   }
-  return out(d, hi);
+  return best;
 }

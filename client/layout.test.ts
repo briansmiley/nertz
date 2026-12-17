@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { applyIntent, canDrop, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, TABLE, tiltAt, type Spot } from '../shared/table';
+import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Fittings, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -26,7 +26,7 @@ function aced(game: GameState): GameState {
   const slots = aces.map((c): CentrePile => {
     const at = openPlace(placed, n, roomy)!;
     placed.push({ ...at, r: tiltAt(at) });
-    roomy &&= openPlace(placed, n, true) !== null; // (the cards step down as the engine has them do)
+    roomy &&= staysRoomy(placed, n); // (the cards step down as the engine has them do)
     return { cards: [c], at: placed.at(-1)! };
   });
   return { ...game, players, slots, roomy };
@@ -42,8 +42,6 @@ const WINDOWS: [number, number][] = [
 ];
 const grow = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m });
 const slotsOf = (L: Layout) => L.slots.filter((r) => r !== null);
-/** An opponent's hand with the name line above it. */
-const tagged = (o: { box: Rect }): Rect => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H });
 /** Is any point of the rectangle on the felt as drawn? (Nearer than the corner radius to the felt's inner box.) */
 /** How many are at the table a layout was made for. */
 const nOf = (L: Layout): number => L.opponents.length + (L.me ? 1 : 0);
@@ -120,7 +118,7 @@ describe('table layout', () => {
           expect(piles, at).toHaveLength(4 * n);
           for (const [i, a] of piles.entries()) {
             expect(a.w, at).toBeGreaterThan(W >= 1280 ? 43 : 31); // (the small laptop: its side hands leave the felt less width)
-            expect(a.w, at).toBeCloseTo(cardSize(n, true).w * L.felt.u);
+            expect(a.w, at).toBeCloseTo(cardSize(n, game.roomy).w * L.felt.u);
             expect(a.h / a.w, at).toBeCloseTo(CARD_H / CARD_W);
             for (const [x, y] of cornersOf(a)) expect(offFelt(toTable(L.felt, x, y), nOf(L)), at).toBeLessThanOrEqual(1e-9);
             for (const b of piles.slice(i + 1)) expect(overlap({ x: a.x - 2, y: a.y - 2, w: a.w + 4, h: a.h + 4 }, b), at).toBe(false);
@@ -251,8 +249,8 @@ describe('table layout', () => {
     // The widths, in px, for 2, 3, 4, 5 and 6 players. (Before the felt stopped being turned for every seat, 1280x720
     // had 49/37/34/26/28.)
     expect(sizes).toEqual({
-      '1280x720': [64.6, 66.8, 70.6, 66.9, 62.6],
-      '1440x900': [84.7, 87.5, 92.2, 87.2, 81.6],
+      '1280x720': [64.6, 66.8, 70.6, 66.9, 61.3],
+      '1440x900': [84.7, 87.5, 87.6, 80.5, 73.5],
       '1920x1080': [104.9, 108.3, 113.8, 107.6, 100.6],
     });
   });
@@ -358,6 +356,53 @@ describe('table layout', () => {
     }
   });
 
+  it('sits a neighbour\'s hand beside the felt, level with its middle, and their name off the felt (SMI-552)', () => {
+    for (const [W, H] of [...WINDOWS, [1280, 800], [1600, 900]] as [number, number][]) {
+      for (let n = 4; n <= 6; n++) {
+        const at = `${W}x${H}, ${n} players`;
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        const sides = L.opponents.filter((o) => o.turn);
+        expect(sides, at).toHaveLength(2);
+        const felt = grow(L.middle, L.rim + 1); // (with its rim)
+        for (const o of sides) {
+          const mid = o.box.y + o.box.h / 2;
+          expect(mid, at).toBeGreaterThan(L.middle.y);
+          expect(mid, at).toBeLessThan(L.middle.y + L.middle.h);
+          // The name line as wide as it may be, from the window's edge.
+          const name: Rect = { x: o.turn === 90 ? o.box.x : o.box.x + o.box.w - TAG_SIDE_W, y: o.box.y - TAG_H, w: TAG_SIDE_W, h: TAG_H };
+          expect(overlap(name, felt), at).toBe(false);
+          // Beside the felt it is level with the felt's middle (over it, above the felt's top).
+          if (name.x + name.w <= felt.x || name.x >= felt.x + felt.w) expect(Math.abs(mid - (L.middle.y + L.middle.h / 2)), at).toBeLessThan(1);
+        }
+      }
+    }
+  });
+
+  it('an upright tablet seats the others in rows above a felt the width of the window, their cards larger than round the felt; a desktop keeps them round it (SMI-679)', () => {
+    for (const [W, H] of [[768, 1024], [820, 1180], [1024, 1366]] as const) {
+      for (let n = 3; n <= 10; n++) {
+        const at = `${W}x${H}, ${n} players`;
+        const L = computeLayout(W, H, aced(inPlay(seats(n), lcg(n))), 0);
+        expect([L.cols, L.opponents.some((o) => o.turn)], at).toEqual([false, false]);
+        expect(L.middle.w, at).toBeCloseTo(W - 32); // (the felt is held by the window's width alone)
+        for (const o of L.opponents) expect(o.nertz.w, at).toBeGreaterThanOrEqual(n <= 6 ? 36 : 28);
+        const things = [...L.opponents.map(tagged), L.me!.box];
+        for (const [i, a] of things.entries()) for (const [j, b] of things.slice(i + 1).entries()) expect(overlap(a, b), `${at}: thing ${i} and thing ${i + 1 + j}`).toBe(false);
+        for (const o of L.opponents) {
+          expect(onFelt(L, tagged(o)), at).toBe(false);
+          expect(o.box.x >= 0 && o.box.x + o.box.w <= W && o.box.y + o.box.h < L.middle.y, at).toBe(true);
+          expect(o.box.y - TAG_H, at).toBeGreaterThanOrEqual(COUNTDOWN.h); // under the buttons in the corners
+        }
+      }
+    }
+    for (const [W, H] of [[1024, 768], [1280, 800], [1440, 900]] as const) {
+      for (let n = 4; n <= 8; n++) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        expect(L.cols || L.opponents.filter((o) => o.turn).length === 2, `${W}x${H}, ${n} players`).toBe(true);
+      }
+    }
+  });
+
   it('someone who is not in the round watches from the first player\'s chair, with that player\'s hand small at the bottom', () => {
     for (let n = 2; n <= 6; n++) {
       const L = computeLayout(1280, 720, aced(inPlay(seats(n), lcg(n))), 99);
@@ -399,13 +444,28 @@ describe('table layout', () => {
     for (const [W, H] of [[734, 224], [734, 340], [667, 375], [844, 390], [800, 520], [1280, 600], [1280, 800], [1920, 1080], [393, 609]] as const) {
       for (let n = 2; n <= 8; n++) {
         const game = aced(inPlay(seats(n), lcg(n)));
-        for (const keep of [{ l: 0, r: 0, b: 0 }, { l: 47, r: 47, b: 21 }]) {
+        for (const keep of [{ t: 0, l: 0, r: 0, b: 0 }, { t: 0, l: 47, r: 47, b: 21 }]) {
           for (const [who, L] of [['seated', computeLayout(W, H, game, 0, 'live', null, keep)], ['sitting', computeLayout(W, H, game, n, 'live', null, keep, [n])], ['watching', computeLayout(W, H, game, -1, 'live', null, keep)]] as const) {
             const tray = { ...L.tray, w: W - L.tray.x };
             const hit = L.opponents.filter((o) => overlap(tray, tagged(o)) || overlap(tray, countBox(o.count, W, H, keep)));
             if (hit.length) bad.push(`${W}x${H}, ${n} playing${keep.l ? ', notched' : ''}, ${who}: ${hit.map((o) => o.seat).join(', ')}`);
           }
         }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('whoever watches on a phone on its side sees every hand whole, up to 7 at the table (8 from 360 high): the tray leaves the right-hand column its height (SMI-588)', () => {
+    const bad: string[] = [];
+    const fit: Fittings = { ...NO_FITTINGS, chat: ['text', 'icon'], clock: true, name: 80, eye: 'count' };
+    const on = (a: Rect, b: Rect) => overlap({ x: a.x + 0.25, y: a.y + 0.25, w: a.w - 0.5, h: a.h - 0.5 }, b);
+    for (const [W, H] of [[568, 320], [640, 360], [667, 375], [740, 360], [800, 360], [844, 390], [844, 340], [852, 393], [932, 430], [932, 380]] as const) {
+      for (let n = 2; n <= (H >= 360 ? 8 : 7); n++) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), -1, 'live', null, undefined, [], fit);
+        expect(L.shape).toBe('low');
+        const hands = L.opponents.map(tagged);
+        hands.forEach((a, i) => hands.slice(i + 1).forEach((b) => on(a, b) && bad.push(`${W}x${H}, ${n} playing`)));
       }
     }
     expect(bad).toEqual([]);
@@ -462,14 +522,16 @@ describe('table layout', () => {
   });
 
   it('the picture is the rule: an Ace has room exactly where its outline is clear of every drawn keep-out and inside the drawn felt, on every screen', () => {
-    // What Table.tsx draws while an Ace is in hand (`landingAt`, `keepOut`, the felt with its rounded corners) held
-    // against what the engine accepts (`canDrop` on a point of the felt), in px, for every table size and window.
+    // What Table.tsx draws while an Ace is in hand (`landingAt`, `keepOut`, the felt's dashed edge `tiltRoom` in from it,
+    // with its rounded corners) held against what the engine accepts (`canDrop` on a point of the felt), in px, for
+    // every table size and window.
     // Random places, and places on purpose just either side of every line.
     const next = lcg(77);
     let [yes, no, close] = [0, 0, 0];
     for (let n = 2; n <= 6; n++) {
       const { w, h } = cardSize(n, true);
       const gap = pileGap(n, true);
+      const m = tiltRoom(n, true);
       for (const [W, H] of WINDOWS) {
         // A table with a good few piles on it, put down wherever the engine lets them go.
         let game = inPlay(seats(n), lcg(n * 100 + W));
@@ -496,18 +558,19 @@ describe('table layout', () => {
         }
         for (let i = 0; i < 60; i++) {
           const e = next() < 0.5 ? -eps : eps;
-          points.push({ x: (next() < 0.5 ? -1 : 1) * (feltHw(n) - w / 2 + e), y: (next() * 2 - 1) * (1 - TABLE.corner) }, { x: (next() * 2 - 1) * (feltHw(n) - TABLE.corner), y: (next() < 0.5 ? -1 : 1) * (1 - h / 2 + e) });
+          points.push({ x: (next() < 0.5 ? -1 : 1) * (feltHw(n) - m - w / 2 + e), y: (next() * 2 - 1) * (1 - TABLE.corner) }, { x: (next() * 2 - 1) * (feltHw(n) - TABLE.corner), y: (next() < 0.5 ? -1 : 1) * (1 - m - h / 2 + e) });
           points.push({ x: (next() * 2 - 1) * feltHw(n), y: next() * 2 - 1 });
         }
         for (let you = 0; you < n; you += Math.max(1, n - 1)) {
           const L = computeLayout(W, H, game, you);
           const keep = L.slots.flatMap((r) => (r ? [keepOut(L, r, n, true)] : []));
           const r = L.felt.u * TABLE.corner;
-          /** How far outside the felt as drawn (a box with corners of radius r) a point of the screen is, in px. */
+          const k = L.felt.u * m; // (table.css: the dashed edge drawn this far in, its corners that much tighter)
+          /** How far outside the felt's dashed edge as drawn (a box with corners of radius r, k in) a point of the screen is, in px. */
           const outside = (x: number, y: number) => {
             const dx = Math.abs(x - L.felt.cx) - (L.middle.w / 2 - r);
             const dy = Math.abs(y - L.felt.cy) - (L.middle.h / 2 - r);
-            return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r;
+            return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r + k;
           };
           for (const p of points) {
             // As Table.tsx does it: the outline about the card's centre on screen, the place sent to the thousandth.
@@ -520,8 +583,9 @@ describe('table layout', () => {
             const off = Math.max(...cornersOf(box).map(([x, y]) => outside(x, y)));
             const worst = Math.max(into, off);
             const ok = canDrop(game, 0, 'mine', to);
-            // (Within a tenth of a px of a line the thousandth the place is sent to can tip it either way.)
-            if (Math.abs(worst) < 0.1) continue;
+            // (Near a line the thousandth the place is sent to can tip it either way: rounding moves it up to half a
+            // thousandth each way, a tenth of a px or two on a large felt.)
+            if (Math.abs(worst) < Math.max(0.1, 0.0008 * L.felt.u)) continue;
             if (Math.abs(worst) < 1) close++;
             expect([n, W, H, you, to.x, to.y, ok]).toEqual([n, W, H, you, to.x, to.y, worst < 0]);
             ok ? yes++ : no++;
@@ -994,7 +1058,7 @@ describe('table layout', () => {
         const game = played(inPlay(seats(n), lcg(n)));
         for (const you of [0, n - 1]) {
           const where = `${n} players at ${W}x${H}, seat ${you}`;
-          const keep = { l: notch, r: notch, b: 0 };
+          const keep = { t: 0, l: notch, r: notch, b: 0 };
           const L = computeLayout(W, H, game, you, 'sort', null, keep);
           const plan = planFinale(L, game);
           expect(clearedAt(plan, 'flip'), where).toBe(false);
@@ -1567,11 +1631,12 @@ describe('a group dealt off the stock', () => {
 
   it('lies over a pile of the middle that it reaches, as all of your own hand does; everyone else\'s hand lies under the middle', () => {
     const box = (c: Layout['cards'][number]): Rect => ({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H });
+    let reached = false;
     for (const [W, H] of DESKTOPS) {
       const start = inPlay(seats(6), lcg(6));
       // A pile as near your edge of the felt as the rules allow, straight above your stock.
       const stock = computeLayout(W, H, start, 0).me!.stock;
-      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - cardSize(6, true).h / 2 - 1e-6, r: 0 };
+      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - tiltRoom(6, true) - cardSize(6, true).h / 2 - 1e-6, r: 0 };
       expect(roomAt(spot, [], 6, true)).toBe(true);
       const club = (rank: number): Card => ({ id: `club${rank}`, owner: 1, suit: 'C', rank });
       const g: GameState = { ...start, slots: start.slots.map((s, i) => (i === 0 ? { cards: [club(1), club(2)], at: spot } : s)) };
@@ -1582,11 +1647,12 @@ describe('a group dealt off the stock', () => {
         const held = L.cards.filter((c) => c.mine && c.pile === 'stock' && c.y < L.me!.stock.y);
         expect(middle.map((c) => c.card.id)).toEqual(['club1', 'club2']);
         expect(held).toHaveLength(k);
-        if (k === 3) expect(held.some((c) => overlap(box(c), box(middle[1]!)))).toBe(true); // the whole group reaches onto the felt, and that pile
+        if (k === 3) reached ||= held.some((c) => overlap(box(c), box(middle[1]!))); // the whole group reaches onto the felt, and that pile
         expect(Math.min(...L.cards.filter((c) => c.mine).map((c) => c.z))).toBeGreaterThan(Math.max(...middle.map((c) => c.z)));
         expect(Math.max(...L.cards.filter((c) => !c.mine && c.pile !== 'slot' && c.pile !== 'tray').map((c) => c.z))).toBeLessThan(Math.min(...middle.map((c) => c.z)));
       }
     }
+    expect(reached).toBe(true); // (at one size at least: where the felt is smaller, the group stops short of it)
   });
 
   it('keeps the outline under the stock where its bottom card lies, the size of a card', () => {
@@ -1629,7 +1695,7 @@ describe('a phone held upright', () => {
         expect(L.middle.x >= 0 && L.middle.x + L.middle.w <= W, at).toBe(true);
         expect(L.middle.y + L.middle.h <= me.box.y, at).toBe(true);
         for (const o of L.opponents) {
-          const box = { ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H };
+          const box = tagged(o);
           expect(box.x >= 0 && box.x + box.w <= W && box.y >= L.bar, at).toBe(true); // under the bar of buttons
           expect(box.y + box.h <= L.middle.y, at).toBe(true);
           expect(L.opponents.every((p) => p === o || apart(o.box, p.box)), at).toBe(true);
@@ -1681,6 +1747,49 @@ describe('the lines under the chat', () => {
 
   it('may run on past the top of a felt that is not under them', () => {
     expect(chatLines(at, 393, { ...board, x: 393 * 0.78 + 20 }, false, 5)).toBe(5);
+  });
+});
+
+describe('the eye of those watching', () => {
+  // The chat's buttons with two in voice (Chat, the headset and its count, the microphone), and someone watching.
+  const fit: Fittings = { ...NO_FITTINGS, chat: ['text', 'count', 'mute'], eye: 'count' };
+
+  it('on a phone on its side stands top right on its own, clear of the felt, the hands at the right and the grace countdown, for two to ten at the table (SMI-566)', () => {
+    // An iPhone on its side in Safari (852 x 393 seen), with and without the notch at its sides.
+    for (const keep of [{ t: 0, l: 0, r: 0, b: 0 }, { t: 0, l: 47, r: 47, b: 21 }]) {
+      for (let n = 2; n <= 10; n++) {
+        const where = `${n} at the table${keep.l ? ', notched' : ''}`;
+        const L = computeLayout(852, 393, inPlay(seats(n), lcg(n)), 0, 'live', null, keep, [], fit);
+        expect(L.shape, where).toBe('low');
+        expect(L.at.chatParts, where).toHaveLength(3);
+        const eye = L.at.eye!;
+        expect(eye, where).not.toBeNull();
+        expect(eye.y, where).toBe(L.at.chat.y);
+        expect(eye.x + eye.w, where).toBe(852 - Math.max(10, keep.r));
+        const felt = { x: L.middle.x - L.rim, y: L.middle.y - L.rim, w: L.middle.w + 2 * L.rim, h: L.middle.h + 2 * L.rim };
+        expect(overlap(eye, felt), `${where}: on the felt`).toBe(false);
+        for (const o of L.opponents) expect(overlap(eye, tagged(o)), `${where}: on a hand`).toBe(false);
+        const pill: Rect = { x: 852 - COUNTDOWN.right - COUNTDOWN.w, y: countdownTop(L, 852), w: COUNTDOWN.w, h: COUNTDOWN.h };
+        expect(overlap(eye, pill), `${where}: on the countdown`).toBe(false);
+      }
+    }
+  });
+
+  it('elsewhere ends the chat\'s row, upright and on a desktop', () => {
+    for (const [W, H] of [[393, 659], [1280, 800]] as const) {
+      const at = corners(W, H, undefined, fit);
+      expect(at.eye).toBeNull();
+      expect(at.chatParts).toHaveLength(4);
+    }
+  });
+
+  it('leaves the right column as high as ever when nobody watches', () => {
+    const game = inPlay(seats(6), lcg(6));
+    const watched = computeLayout(852, 393, game, 0, 'live', null, undefined, [], fit);
+    const not = computeLayout(852, 393, game, 0, 'live', null, undefined, [], { ...fit, eye: null });
+    expect(not.at.eye).toBeNull();
+    const top = (L: Layout) => Math.min(...L.opponents.filter((o) => o.box.x > 852 / 2).map((o) => tagged(o).y));
+    expect(top(not)).toBeLessThan(top(watched));
   });
 });
 

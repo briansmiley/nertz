@@ -173,7 +173,6 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (inSight()) return pump(); // (a shot still to come is heard in step with its cards; one whose moment went by while away is not)
     rewire();
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   });
 }
 
@@ -373,10 +372,16 @@ export function layOut(count = 5, gap = 0.062, after = 0): Stop {
   return () => stops.forEach((stop) => stop());
 }
 
-/** The backs dealt out going back into their pile (the decks page), over `over` seconds: a quick pile of whispers, coming closer together as the cards speed up into it. */
-export function gatherIn(over = 0.26): void {
-  const n = 7;
-  for (let i = 0; i < n; i++) whisper({ delay: over * Math.sqrt(i / (n - 1)) + rand(0, 0.012), rate: rand(1.3, 1.6) });
+/** A back chosen (the decks page): one soft thinned card pat and a fainter touch just after, quieter than a card laid out. */
+export function backChosen(): void {
+  hit(pick(TAPS), { gain: rand(0.1, 0.13), rate: rand(1.25, 1.4), thin: 900, attack: 0.006 });
+  whisper({ delay: 0.055, gain: rand(0.05, 0.07) });
+}
+
+/** The `cards` backs dealt out landing back in their pile (the decks page), the first `first` seconds on and the last `last`: a quick run of whispers, fewer than the cards (ten at most), from the first card landing to the last and a little closer together as they speed up into it (no lull after the first). */
+export function gatherIn(first: number, last: number, cards: number): void {
+  const n = Math.max(1, Math.min(10, cards - 1));
+  for (let i = 0; i < n; i++) whisper({ delay: first + (last - first) * (i / (n - 1 || 1)) ** 0.8 + rand(0, 0.012), rate: rand(1.3, 1.6) });
 }
 
 export function recycle(who: Who = 'me'): void {
@@ -458,34 +463,13 @@ export function beaten(): void {
 }
 
 /**
- * A bot that goes out says so: "Nertz", in the browser's own speech, in as mechanical a voice as it has (one of the
- * old novelty voices of macOS if there is one; otherwise whatever voice there is, pitched down and slowed). Only if
- * you have it switched on, and no louder than the rest: it is the table's call of Nertz, so it goes by your own level
- * (not other players' cards, nor voice chat: it is not a person). Where the browser cannot speak, nothing happens.
+ * A bot that goes out says so: "Nertz", in Zarvox's voice (a recording: sounds/zarvox-nertz.mp3), so it is the same
+ * everywhere, whatever voices the browser has. Only if you have it switched on, and at your own level: it is the
+ * table's call of Nertz (not other players' cards, nor voice chat: it is not a person).
  */
-const ROBOTS = ['Zarvox', 'Trinoids', 'Cellos', 'Fred', 'Ralph', 'Albert', 'Junior'];
 export function botSays(): void {
-  const p = getPrefs();
-  const loud = Math.sqrt(loudness(p, 'mine')); // (speech by the slider itself, not squared, as it always was)
-  if (!p.botVoice || loud <= 0 || typeof speechSynthesis === 'undefined' || !inSight()) return;
-  try {
-    const say = new SpeechSynthesisUtterance('Nertz');
-    const voices = speechSynthesis.getVoices();
-    const robot = ROBOTS.map((name) => voices.find((v) => v.name.startsWith(name))).find(Boolean);
-    if (robot) say.voice = robot;
-    else {
-      say.pitch = 0.1;
-      say.rate = 0.8;
-    }
-    say.volume = Math.min(1, loud);
-    speechSynthesis.cancel(); // (never two at once: a second table's call, or one still queued)
-    speechSynthesis.speak(say);
-  } catch {
-    // no speech here
-  }
+  if (getPrefs().botVoice) hit('zarvox-nertz');
 }
-// (Browsers load their voices late: asking once, early, means they are there by the time a bot goes out.)
-if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
 
 /**
  * The table jammed: a dull, slowed knock, and under it two low notes a semitone apart, sagging together as they fade.

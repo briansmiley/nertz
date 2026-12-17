@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK, type Look } from '../shared/protocol';
-import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
+import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, lookOf, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
 
 describe('cleanPrefs: Tap to play', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
@@ -9,6 +9,24 @@ describe('cleanPrefs: Tap to play', () => {
     expect(cleanPrefs({ muted: true }).tapToMove).toBe(false);
     expect(cleanPrefs({ tapToMove: true }).tapToMove).toBe(true);
     for (const bad of ['true', 1, null]) expect(cleanPrefs({ tapToMove: bad }).tapToMove).toBe(false);
+  });
+});
+
+describe('cleanPrefs: Show frame rate', () => {
+  it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
+    expect(DEFAULT_PREFS.fps).toBe(false);
+    expect(cleanPrefs({ ping: true }).fps).toBe(false);
+    expect(cleanPrefs({ fps: true }).fps).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ fps: bad }).fps).toBe(false);
+  });
+});
+
+describe('cleanPrefs: four-colour suits', () => {
+  it('is off unless you ticked it', () => {
+    expect(DEFAULT_PREFS.fourColour).toBe(false);
+    expect(cleanPrefs({ muted: true }).fourColour).toBe(false);
+    expect(cleanPrefs({ fourColour: true }).fourColour).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ fourColour: bad }).fourColour).toBe(false);
   });
 });
 
@@ -217,12 +235,15 @@ describe("seenLook: someone's cards on your screen", () => {
     expect(cleanPrefs({ myFaces: 'yes' }).middleFaces).toBeNull();
   });
 
-  it("is Big print in the middle on a small screen and the owners' on a large one, when not chosen", () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  it("is Big print in the middle on a small screen and the owners' on a large one, when not chosen", async () => {
+    const small = { matches: true };
+    vi.stubGlobal('matchMedia', () => small);
+    vi.resetModules(); // (the screen's size is asked of one query, made as the module loads)
+    const { seenLook } = await import('./prefs');
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'theirs')).toBe(theirs);
     expect(seenLook({ ...mine, middleFaces: 'owner' }, theirs, 'table')).toBe(theirs);
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    small.matches = false;
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toBe(theirs);
     expect(seenLook({ ...mine, middleFaces: 'big' }, theirs, 'table').deck).toBe('big');
     vi.unstubAllGlobals();
@@ -235,5 +256,17 @@ describe('cleanPrefs: offline', () => {
     expect(cleanPrefs(null).offline).toBe(false);
     expect(cleanPrefs({ offline: 'yes' }).offline).toBe(false);
     expect(cleanPrefs({ offline: true }).offline).toBe(true);
+  });
+});
+
+describe('cleanPrefs: your colour', () => {
+  it('is none unless one of the ten was chosen, and the table is told only of one chosen', () => {
+    expect(DEFAULT_PREFS.colour).toBeNull();
+    expect(cleanPrefs({ muted: true }).colour).toBeNull();
+    expect(cleanPrefs({ colour: 0 }).colour).toBe(0);
+    expect(cleanPrefs({ colour: 9 }).colour).toBe(9);
+    for (const bad of [10, -1, 2.5, '2', true]) expect(cleanPrefs({ colour: bad }).colour).toBeNull();
+    expect(lookOf(DEFAULT_PREFS)).not.toHaveProperty('colour');
+    expect(lookOf({ ...DEFAULT_PREFS, colour: 0 }).colour).toBe(0);
   });
 });

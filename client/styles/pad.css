@@ -3,13 +3,18 @@
 .pad {
   position: relative;
   width: min(100%, 25rem);
-  padding: 2.4rem 1.75rem 1.6rem 3.1rem;
+  /* Where what is written starts, from the sheet's left edge (the margin line is at --margin-x, below). */
+  --pad-in: 3.1rem;
+  padding: 2.4rem 1.75rem 1.6rem var(--pad-in);
   color: var(--ink);
   background-color: var(--paper);
-  /* Ruled lines and a margin, like the pad the scores get kept on. */
+  /* Ruled lines and a margin, like the pad the scores get kept on. Their edges are soft by under a pixel: hard stops come
+     out as stair-steps once the sheet is tilted. */
+  --margin: rgba(207, 34, 51, 0.45);
+  --margin-x: 2.2rem;
   background-image:
-    linear-gradient(90deg, transparent 2.2rem, rgba(207, 34, 51, 0.45) 2.2rem, rgba(207, 34, 51, 0.45) calc(2.2rem + 1.5px), transparent calc(2.2rem + 1.5px)),
-    repeating-linear-gradient(transparent 0 calc(2rem - 1px), var(--rule) calc(2rem - 1px) 2rem);
+    linear-gradient(90deg, transparent calc(var(--margin-x) - 0.5px), var(--margin) calc(var(--margin-x) + 0.25px), var(--margin) calc(var(--margin-x) + 1.25px), transparent calc(var(--margin-x) + 1.75px)),
+    repeating-linear-gradient(transparent 0 calc(2rem - 1.5px), var(--rule) calc(2rem - 0.75px), var(--rule) calc(2rem - 0.25px), transparent 2rem);
   background-position:
     0 0,
     0 0.9rem;
@@ -150,10 +155,9 @@
 
 @media (max-width: 480px) {
   .pad {
-    padding: 2.3rem 1rem 1.3rem 2.2rem;
-    background-image:
-      linear-gradient(90deg, transparent 1.5rem, rgba(207, 34, 51, 0.45) 1.5rem, rgba(207, 34, 51, 0.45) calc(1.5rem + 1.5px), transparent calc(1.5rem + 1.5px)),
-      repeating-linear-gradient(transparent 0 calc(2rem - 1px), var(--rule) calc(2rem - 1px) 2rem);
+    --pad-in: 2.2rem;
+    padding: 2.3rem 1rem 1.3rem var(--pad-in);
+    --margin-x: 1.5rem;
     rotate: none;
   }
 }
@@ -202,6 +206,30 @@
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* The small buttons of the lobby and the score sheet are a finger's size to press (about 40px) though their art is not: a box
+   of that size, centred on each and drawn nowhere, takes the taps beside it. Where it would reach over another control, a
+   rule near them narrows it (`--hit-w`, `--hit-h`). (Not the in-play name tags', whose neighbours are the cards; nor your
+   colour's dot over your card in your settings and on the first page.) */
+.pad .unseat,
+.pad .standup,
+.results h2 .step,
+.usage .window .step {
+  position: relative;
+}
+
+.pad .unseat::after,
+.pad .standup::after,
+.results h2 .step::after,
+.usage .window .step::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--hit-w, 40px);
+  height: var(--hit-h, 40px);
+  translate: -50% -50%;
 }
 
 /* Beside someone's name: follow them (a figure and a plus), or, followed (a tick), unfollow them. */
@@ -268,7 +296,7 @@
 .solo.over {
   position: fixed;
   inset: 0;
-  z-index: 40000;
+  z-index: var(--z-sheet);
   overflow: auto;
   background: rgba(8, 26, 31, 0.6);
 }

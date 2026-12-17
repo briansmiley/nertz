@@ -9,9 +9,11 @@ import { scoredMost, wentOut } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Look } from '../shared/protocol';
 import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
-import { backArt, backColour, CARD_H, CARD_W } from './cards/Face';
-import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { backArt, CARD_H, CARD_W } from './cards/Face';
+import { useBackColour } from './colours';
+import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, tagged, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
+import { Crown } from './icons';
 
 /** How long each step of the end-of-round sequence takes (ms). */
 export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
@@ -33,8 +35,8 @@ export const trayAt = TIMING.spread + TIMING.open + TIMING.out;
 export const washedAt = (trayPiles: number): number => (trayPiles ? trayAt + TIMING.wash : TIMING.spread + TIMING.open + 400);
 /** (`clear`: the table is cleared between the wash and the sorting, as a phone's is: `Plan.clears`.) */
 export const sortAt = (trayPiles: number, clear = false): number => washedAt(trayPiles) + (clear ? CLEAR_MS : 0);
-/** The piles are gathered one player at a time: this long for `n` players. */
-export const sortMs = (n: number): number => n * TIMING.sortEach;
+/** The piles are gathered one turn at a time (players with the same score share one: `gatherOrder`): this long for `turns` turns. */
+export const sortMs = (turns: number): number => turns * TIMING.sortEach;
 /**
  * The end of a round as a schedule: each step after the first ('ruffle', when the round is scored), and how long after
  * that moment it comes. The one place the steps are timed. The canvas's own clock starts at 'spread', so what it goes
@@ -42,12 +44,12 @@ export const sortMs = (n: number): number => n * TIMING.sortEach;
  * out of it: no 'open', and 'out' and 'wash' are one moment. (`clear`: the table is cleared between the wash and the
  * sorting, as a phone's is.)
  */
-export function finaleSteps(trayPiles: number, players: number, clear: boolean): [Stage, number][] {
+export function finaleSteps(trayPiles: number, turns: number, clear: boolean): [Stage, number][] {
   const flip = TIMING.ruffle;
   const spread = flip + TIMING.flip;
   const open = spread + TIMING.spread;
   const out = open + TIMING.open;
-  const won = spread + sortAt(trayPiles, clear) + sortMs(players);
+  const won = spread + sortAt(trayPiles, clear) + sortMs(turns);
   return [
     ['flip', flip],
     ['spread', spread],
@@ -64,16 +66,18 @@ export const LAND_MS = 620; // a card's trip from the wash onto its owner's pile
 
 /**
  * The order the players' piles are gathered in, the round's lowest score first and its best last: `turn[i]` is the
- * place in that order of the player whose score is `deltas[i]` (ties in seating order).
+ * turn (0 first) of the player whose score is `deltas[i]`. Players with the same score share a turn: their cards go
+ * out to them together.
  */
 export function gatherOrder(deltas: readonly number[]): number[] {
-  const turn: number[] = [];
-  deltas
-    .map((_, i) => i)
-    .sort((a, b) => deltas[a]! - deltas[b]! || a - b)
-    .forEach((i, k) => (turn[i] = k));
-  return turn;
+  const scores = [...new Set(deltas)].sort((a, b) => a - b);
+  return deltas.map((d) => scores.indexOf(d));
 }
+/** How many turns the gathering takes, the players' turns being `turn` (`gatherOrder`). */
+export const turnsOf = (turn: readonly number[]): number => (turn.length ? Math.max(...turn) + 1 : 0);
+/** The turns of `game`'s players (`gatherOrder`), their scores in the round being `scores`. */
+export const gatherTurns = (game: GameState, scores: readonly RoundScore[]): number[] =>
+  gatherOrder(game.players.map((p) => scores.find((s) => s.seat === p.seat)?.delta ?? 0));
 
 /**
  * When card `k` of the `of` cards of the pile gathered `turn`th sets out from the wash for it, ms on the finale's
@@ -95,7 +99,7 @@ export interface Sorting {
 export function sortings(game: GameState, scores: readonly RoundScore[], clear: boolean): Sorting[] {
   const from = sortAt(game.tray.length, clear);
   const cards = [...game.slots.flatMap((s) => s?.cards ?? []), ...game.tray.flat()];
-  const turn = gatherOrder(game.players.map((p) => scores.find((s) => s.seat === p.seat)?.delta ?? 0));
+  const turn = gatherTurns(game, scores);
   return game.players.map((p, i) => {
     const of = cards.filter((c) => c.owner === p.seat).length;
     return { seat: p.seat, lands: Array.from({ length: of }, (_, k) => setsOut(from, turn[i]!, k, of) + LAND_MS) };
@@ -447,7 +451,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   const label = (spots: typeof round, most = TRIES.ring) => {
     // Labels. What a label must keep off: every hand with its name, your own hand down to the bottom edge, the tray,
     // the drawn-in wash, every pile, the labels placed before it, and the edges of the window.
-    const hands: Rect[] = L.opponents.map((o) => ({ x: o.box.x, y: o.box.y - TAG_H, w: o.box.w, h: o.box.h + TAG_H }));
+    const hands: Rect[] = L.opponents.map(tagged);
     if (L.me) hands.push({ ...L.me.box, h: L.window.h - L.me.box.y });
     const reach = spots.map(pileReach);
     const fixed: Rect[] = [...hands, L.tray, heap, ...reach];
@@ -554,9 +558,9 @@ function aroundEdges(L: Layout, game: GameState): Ground {
   // (A wider window keeps its whole bottom edge for its buttons: the menu's, Skip in the middle, feedback's.)
   box.h = (wide ? L.at.knobs.y - BLOCK_PAD : H - EDGE) - box.y;
   const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
-  // On its side: the chat button in the top left corner, the sound and settings buttons (and Skip) in the bottom left.
-  // Wider: the chat's buttons in the top left corner.
-  const buttons: Rect[] = upright ? [] : wide ? [L.at.chat] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }];
+  // On its side: the chat button in the top left corner, the sound and settings buttons (and Skip) in the bottom left,
+  // and the eye of those watching in the top right. Wider: the chat's buttons in the top left corner.
+  const buttons: Rect[] = upright ? [] : wide ? [L.at.chat] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }, ...(L.at.eye ? [L.at.eye] : [])];
   const [top, bottom] = wide ? [L.at.chat.y + L.at.chat.h, box.y + box.h] : [LOW.top, H - LOW.knobs];
   const apart = (a: Rect, b: Rect, by: number): boolean => a.x + a.w + by <= b.x || b.x + b.w + by <= a.x || a.y + a.h + by <= b.y || b.y + b.h + by <= a.y;
 
@@ -745,7 +749,7 @@ export type Stamp = [Mover, number, number, number, number];
  * sorted pile. Which cards are the canvas's is the stage's to say (`onCanvas`), never the clock's: the table lets go
  * of a pile on a stage, and what it has let go of is drawn here from that very frame, where it lay. The clock only
  * says how far a card has got. `trayFrom` is when the finished piles were let go, on the same clock; `order[i]` is
- * when pile i is gathered (0 first): one player's cards at a time.
+ * when pile i is gathered (0 first): one turn at a time.
  */
 export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, order: readonly number[] = []): { cards: Stamp[]; landed: number[]; sorted: number } {
   const { w, h } = plan;
@@ -929,10 +933,11 @@ const backFor = (looks: Props['looks'], seat: number): [back: Back | null, bare:
 };
 
 export function Finale({ plan, cleared, game, scores, name, stage, looks }: Props) {
+  const backColour = useBackColour();
   const instant = stage === 'sheet';
   // (A back's picture that has not arrived yet: the cards are plain until it has, and then drawn again.)
   const [arrived, setArrived] = useState(0);
-  const chosen = game.players.map((p) => backFor(looks, p.seat).join(' ')).join();
+  const chosen = game.players.map((p) => [...backFor(looks, p.seat), backColour(p.seat)].join(' ')).join();
   const canvas = useRef<HTMLCanvasElement>(null);
   const sorted = useRef<HTMLCanvasElement>(null);
   /**
@@ -945,13 +950,13 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
   /** When the table let go of the finished piles (ms on this clock): they spread out from then. */
   const trayFrom = useRef(Infinity);
   const [landed, setLanded] = useState<number[]>(() => plan.piles.map((p) => (instant ? p.total : 0)));
-  const n = plan.piles.length;
-  /** How many piles have been gathered so far; -1 while the cards are still in the wash. The last of them is, and the round's winner with it, when the stage says so. */
-  const [gathered, setGathered] = useState(-1);
-  const done = revealed(stage) ? n : gathered;
-  // The round's lowest score is gathered first and its best last.
+  // The round's lowest score is gathered first and its best last, players with the same score together.
   const delta = (seat: number) => scores.find((s) => s.seat === seat)?.delta ?? 0;
   const turn = useMemo(() => gatherOrder(plan.piles.map((p) => delta(p.seat))), [plan, scores]);
+  const turns = turnsOf(turn);
+  /** How many turns of gathering have been taken so far; -1 while the cards are still in the wash. The last is, and the round's winner with it, when the stage says so. */
+  const [gathered, setGathered] = useState(-1);
+  const done = revealed(stage) ? turns : gathered;
   const best = scoredMost(scores.filter((s) => plan.piles.some((p) => p.seat === s.seat))); // (a hand nobody touched has no line: it wins nothing)
   /** On a cleared table the NERTZ! stamps have gone with the hands: they come down again on the pile of everyone who went out. */
   const out = cleared ? wentOut(game) : [];
@@ -1002,7 +1007,7 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
     };
     began.current ||= performance.now();
     if (onCanvas(stage, 'tray')) trayFrom.current = Math.min(trayFrom.current, performance.now() - began.current);
-    const end = plan.sortAt + sortMs(n);
+    const end = plan.sortAt + sortMs(turns);
     let raf = 0;
     let shown = '';
     let turnShown = NaN;
@@ -1041,14 +1046,14 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
         shown = counts.join();
         setLanded(counts);
       }
-      const gatheredNow = t < plan.sortAt ? -1 : Math.min(n - 1, Math.floor((t - plan.sortAt) / TIMING.sortEach));
+      const gatheredNow = t < plan.sortAt ? -1 : Math.min(turns - 1, Math.floor((t - plan.sortAt) / TIMING.sortEach));
       if (gatheredNow !== turnShown) setGathered((turnShown = gatheredNow));
       if (t >= end) return;
       raf = requestAnimationFrame(frame);
     };
     frame(performance.now());
     return () => cancelAnimationFrame(raf);
-  }, [plan, stage, turn, n, arrived, chosen]);
+  }, [plan, stage, turn, turns, arrived, chosen]);
 
   return (
     <>
@@ -1069,20 +1074,19 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
         const line = scores.find((s) => s.seat === p.seat);
         if (!line) return null; // a hand nobody touched is not scored: no label on its (empty) pile
         const left = line.nertzLeft;
-        const won = done >= n && best.some((s) => s.seat === p.seat);
+        const won = done >= turns && best.some((s) => s.seat === p.seat);
         // Which end of its box the pile is at: the text is set against that end.
         const off = p.label.x + p.label.w / 2 - (p.x + p.w / 2);
         const set = p.side === 'right' || off > 2 ? 'start' : p.side === 'left' || off < -2 ? 'end' : 'mid';
         return (
           <div
             key={p.seat}
-            className={`heap ${set}${cleared ? ' set' : ''}${plan.label.short ? ' short' : ''}${plan.label.tile ? ' tile' : ''}${done >= turn[i]! ? ' on' : ''}${done > turn[i]! ? ' sorted' : ''}${done >= n ? ' all' : ''}${won ? ' best' : ''}`}
+            className={`heap ${set}${cleared ? ' set' : ''}${plan.label.short ? ' short' : ''}${plan.label.tile ? ' tile' : ''}${done >= turn[i]! ? ' on' : ''}${done > turn[i]! ? ' sorted' : ''}${done >= turns ? ' all' : ''}${won ? ' best' : ''}`}
             style={{ left: p.label.x, top: p.label.y, width: plan.label.w, height: plan.label.h, scale: plan.label.k === 1 ? undefined : plan.label.k }}
           >
             <span className="who">
               <i className="chip" style={{ background: backColour(p.seat) }} />
-              <span>{won ? `★ ${name(p.seat)}` : name(p.seat)}</span>
-              {won && !plan.label.short && <em>wins the round</em>}
+              <span>{name(p.seat)}</span>
             </span>
             <span className="line got">
               <b>{signed(landed[i] ?? 0)}</b> played
@@ -1090,7 +1094,11 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
             <span className={`line fine${left ? '' : ' none'}`}>
               <b>{signed(-2 * left)}</b> {plan.label.short ? (left ? `${left} left` : 'none left') : left ? `${left} nertz left` : 'no nertz left'}
             </span>
-            <b className="net">{signed(delta(p.seat))}</b>
+            <b className="net">
+              {signed(delta(p.seat))}
+              {/* The round's best wears a crown, set on its score. */}
+              {won && <Crown />}
+            </b>
           </div>
         );
       })}

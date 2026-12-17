@@ -166,6 +166,27 @@
   transition: none;
 }
 
+/* A switch's label on one line, unless the phone is too narrow for the row (then it folds in two). */
+@media (min-width: 380px) {
+  .showroom .heading .edge {
+    white-space: nowrap;
+  }
+}
+
+/* "Four" in the four suits' inks, as the night deck prints them: spades, hearts, diamonds, clubs. */
+.showroom .edge .suits span:nth-child(1) {
+  color: #e9edf7;
+}
+.showroom .edge .suits span:nth-child(2) {
+  color: #ff6f86;
+}
+.showroom .edge .suits span:nth-child(3) {
+  color: #e8960a;
+}
+.showroom .edge .suits span:nth-child(4) {
+  color: #b0d6ff;
+}
+
 /* Backs with or without their white edge: a small switch beside the counters. */
 .showroom .edge {
   order: 2;
@@ -703,7 +724,7 @@
   .showroom .inks .counters {
     display: none;
     position: absolute;
-    z-index: 5;
+    z-index: 5; /* (over its neighbours) */
     top: calc(100% + 10px);
     right: -4px;
     grid-template-columns: repeat(5, 26px);

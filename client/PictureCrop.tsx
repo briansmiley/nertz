@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import type { Crop } from './account';
-import { useEscape } from './dismiss';
+import { useEscape, useModalFocus } from './dismiss';
 
 /** The window the picture is moved about in: a square, with the circle that will show inside it. */
 const VIEW = 260;
@@ -27,9 +27,10 @@ const zoomed = (l: Lie, s: number, px: number, py: number): Lie => ({ s, x: px -
 /**
  * A picture of you, before it is put up: you see it in a square with the circle that will show, move it about by
  * dragging, and zoom with the slider, the wheel or two fingers. It always covers the circle. Save hands back the
- * square of the picture that is in the window; Cancel, Esc or a tap beside it, nothing.
+ * square of the picture that is in the window; Cancel, Esc or a tap beside it, nothing. A file that cannot be shown as a
+ * picture, `onFail`.
  */
-export function PictureCrop({ file, onSave, onCancel }: { file: Blob; onSave: (crop: Crop) => void; onCancel: () => void }) {
+export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; onSave: (crop: Crop) => void; onCancel: () => void; onFail: () => void }) {
   const [url] = useState(() => URL.createObjectURL(file));
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   /** The picture's size as it is shown (turned upright, as its camera said). */
@@ -39,7 +40,10 @@ export function PictureCrop({ file, onSave, onCancel }: { file: Blob; onSave: (c
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const view = useRef<HTMLDivElement>(null);
 
+  const dialog = useRef<HTMLDivElement>(null);
+
   useEscape(onCancel);
+  useModalFocus(dialog, true);
 
   const loaded = (img: HTMLImageElement) => {
     const w = img.naturalWidth;
@@ -88,13 +92,14 @@ export function PictureCrop({ file, onSave, onCancel }: { file: Blob; onSave: (c
   // Drawn at the top of the page, not inside the small picture it was opened from (whose styles are for it alone).
   return createPortal(
     <div className="asked" onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="paper-card crop" role="dialog" aria-label="Your picture: move and zoom it to fit the circle">
+      <div ref={dialog} className="paper-card crop" role="dialog" aria-modal="true" aria-label="Your picture: move and zoom it to fit the circle">
         <div ref={view} className="window" onPointerDown={down} onPointerMove={moved} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
           <img
             src={url}
             alt=""
             draggable={false}
             onLoad={(e) => loaded(e.currentTarget)}
+            onError={onFail}
             style={size ? { width: size.w * lie.s, height: size.h * lie.s, transform: `translate(${lie.x}px, ${lie.y}px)` } : { visibility: 'hidden' }}
           />
           <span className="ring" aria-hidden="true" />
