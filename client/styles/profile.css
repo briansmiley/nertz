@@ -402,7 +402,7 @@
   padding: 0 0.45rem 0.05rem;
   border: 1.5px solid currentColor;
   border-radius: 6px;
-  background: none;
+  background: var(--card); /* (filled, as .plain: no ruled line through it) */
   color: var(--ink);
   font: 600 0.75rem/1.2 var(--ui);
   cursor: pointer;
