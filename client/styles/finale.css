@@ -179,7 +179,7 @@
 }
 
 /* The crown, here and on the score sheet: drawn like the icons, an off-white shape in a slate outline with marigold on
-   its points (on the sheet, blue: scores.css). */
+   its points (on the sheet, all marigold: scores.css). */
 .crown {
   overflow: visible;
   stroke: #4a525b;
