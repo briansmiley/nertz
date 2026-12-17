@@ -44,7 +44,7 @@ let drawing: Promise<unknown> = Promise.resolve();
 
 /**
  * What was sent, drawn afresh as a PICTURE_SIDE square WebP: null for anything that is not a JPEG, PNG or WebP picture
- * of a sensible size. One at a time: a picture is drawn on one of the server's two CPUs, and the game wants the other.
+ * of a sensible size. One at a time: the server has two CPUs, and several pictures drawn at once would take both from the game.
  */
 export function redraw(sent: Buffer): Promise<Buffer | null> {
   const drawn = drawing.then(() => draw(sent));
