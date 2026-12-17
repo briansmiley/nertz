@@ -9,6 +9,7 @@
 import { PERF_LOGS_PATH } from '../shared/paths';
 import type { PerfEvent, PerfLog } from '../shared/perf';
 import { PING_MS } from '../shared/protocol';
+import { LAYERS } from './layers';
 
 const KEY = 'nertz-fps';
 /** At most this many frames in one log (about eleven minutes at 60 a second): past it, frames are no longer noted. */
@@ -219,7 +220,7 @@ export function startPerf(): void {
   box.title = 'Send this log'; // (frames a second now, on average, and in the worst second)
   box.style.cssText =
     // (Top middle: between the corner buttons, over nothing of the table's.)
-    'position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 10px);z-index:2147483647;white-space:nowrap;' +
+    `position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 10px);z-index:${LAYERS.perf};white-space:nowrap;` +
     'font:600 10px/1.2 ui-monospace,Menlo,monospace;color:#fff;background:rgba(0,0,0,.55);border:0;border-radius:4px;padding:2px 5px;' +
     'font-variant-numeric:tabular-nums;pointer-events:auto;-webkit-tap-highlight-color:transparent';
   let said: string | null = null;

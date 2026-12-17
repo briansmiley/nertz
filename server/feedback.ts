@@ -19,9 +19,9 @@
 // With no database and none of them, the sender is told that feedback is not set up.
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, type FeedbackSetup } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
-import { clientIp, json, readUpTo, TOO_BIG } from './http';
+import { clientIp, json, READ_MS, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { GIVE_UP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
 
@@ -61,6 +61,14 @@ const MAX_BODY_BYTES = 9 << 20;
  * table plays in: past it a report is put off (503), and the browser keeps it and tries again.
  */
 const MAX_READING = 3;
+/** The longest a report is given to arrive in (`readingMs`): `MAX_READING` slow senders hold that much up for no longer. */
+const MAX_READ_MS = 120_000;
+/**
+ * How long a report that says it is `length` bytes (`content-length`) is given to arrive: `READ_MS`, and as long again
+ * as it takes to go up at the rate the browser waits for (`FEEDBACK_UPLOAD_BYTES_PER_MS`), so that a phone's screenshots
+ * on a slow line are not cut off while the browser still waits; but no longer than `MAX_READ_MS`. One with no size said: `READ_MS`.
+ */
+export const readingMs = (length: number): number => Math.min(READ_MS + (length > 0 ? length / FEEDBACK_UPLOAD_BYTES_PER_MS : 0), MAX_READ_MS);
 /**
  * How many reports may wait to be passed on (a few hours of `PASS_ON_PER_HOUR`). Past it a report is put off (503), and
  * the browser keeps it and tries again: a flood is not to queue real reports behind it until they are given up on.
@@ -99,6 +107,8 @@ export interface Report {
   images?: Buffer[];
   /** What they had set, and how their line and their screen were going. */
   setup?: FeedbackSetup;
+  /** Whose account the browser says was signed in as it was written: null for nobody. (None from a browser before there was one.) */
+  as?: string | null;
 }
 
 /** What `does` gives; or, if it throws, undefined, with why in the log. */
@@ -210,7 +220,8 @@ export function parseReport(raw: string): Report | null {
   const room = line(v.room, 8);
   const context = line(v.context, 400);
   const setup = parseSetup(v.setup);
-  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}) };
+  const as = v.as === null || (typeof v.as === 'string' && v.as.length <= 64) ? v.as : undefined;
+  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}), ...(as !== undefined ? { as } : {}) };
 }
 
 export interface FeedbackOptions {
@@ -271,9 +282,17 @@ export interface FeedbackKeeping {
   reports?: Reports | null;
   /** Who a request's cookie says is signed in (server/accounts.ts): a report they send is kept as theirs (and an admin's filed as `auto`). */
   who?: (headers: IncomingHttpHeaders) => Promise<Account | null>;
+  /** The build this server runs (shared/build.ts), as a report says (`Build:`): none with no client built. */
+  build?: string | null;
 }
 
-export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }: FeedbackKeeping = {}) {
+/** Which server a report came from: Fly's app name, `nertz` being `production` and `nertz-staging` `staging`; `local` with no app name. */
+const serverName = (app: string | undefined): string => (!app ? 'local' : app === 'nertz' ? 'production' : app === 'nertz-staging' ? 'staging' : app);
+
+export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, build }: FeedbackKeeping = {}) {
+  const server = serverName(process.env.FLY_APP_NAME);
+  /** What a title says first of a report from anywhere but production (and not a laptop): `[staging] `. */
+  const origin = server === 'production' || server === 'local' ? '' : `[${server}] `;
   const webhook = options.webhook ?? process.env.FEEDBACK_WEBHOOK;
   const outward = options.fetch ?? fetch;
   /** Every call out to Claude, Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. */
@@ -390,12 +409,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     const picture = pictures.length ? `\n\n${pictures.join('\n')}` : '';
     const { title, kind, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
     const from = senderKey(r, sender?.id ?? null);
-    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
+    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Server:** ${plain(server)}`, build && `**Build:** ${build}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
     const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
     const uuid = issueUuid(id);
     try {
-      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
+      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${origin}${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
       return { ...made.issueCreate.issue, description };
     } catch (e) {
       // (Filed already, perhaps, by a try that never heard it was, and so refused: then that one is it.)
@@ -428,11 +447,11 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       allowed_mentions: { parse: [] }, // what a stranger typed never pings anyone
       embeds: [
         {
-          title: `${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
+          title: `${origin}${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
           color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
-          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
+          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
         },
@@ -558,12 +577,14 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     let kept: boolean | 'again' | null = false;
     reading++;
     try {
-      const bytes = await readUpTo(req, MAX_BODY_BYTES);
+      const bytes = await readUpTo(req, MAX_BODY_BYTES, readingMs(Number(req.headers['content-length'])));
       if (bytes === TOO_BIG) return answer(413, TOO_LARGE, true);
       report = parseReport(bytes.toString('utf8'));
       if (!report) return answer(400, 'That report could not be read.');
-      // (Who sent it, and whether as an admin, is the session's word alone: nothing in the report says.)
-      sender = (await who?.(req.headers)) ?? null;
+      // (Who sent it, and whether as an admin, is the session's word: the report's `as` cannot make it anyone. But one kept
+      // to send later goes with whoever is signed in by then: if that is not who was as it was written, it is nobody's.)
+      const session = (await who?.(req.headers)) ?? null;
+      sender = session && report.as === session.id ? session : null;
       if (reports) kept = await reports.add(id, now, report, sender).then((added) => added || 'again', logged(id, 'keeping it'));
     } finally {
       reading--;

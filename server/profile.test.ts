@@ -1,5 +1,6 @@
 // One's own profile, end to end against a real server, signed in with Google played by a fake `fetch`.
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,7 +59,9 @@ describe('profile', () => {
   });
 
   it('is nobody for nobody signed in', async () => {
-    expect((await new Browser(server.port).ask('/profile')).status).toBe(401);
+    const asked = await new Browser(server.port).ask('/profile');
+    expect(asked.status).toBe(200); // (who is signed in is answered, not refused: a guest's console stays clear)
+    expect(await asked.json()).not.toHaveProperty('id');
     expect((await new Browser(server.port).ask('/profile', { name: 'Eve' }, { method: 'PUT' })).status).toBe(401);
   });
 
@@ -260,7 +263,7 @@ describe('profile', () => {
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);
     expect(ada.cookie).toBe(''); // (signed out in the browser too)
-    expect((await ada.ask('/profile')).status).toBe(401);
+    expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('id');
     expect(rows('user').map((u) => u.id)).toEqual([b]);
     expect(rows('profile').map((p) => p.account)).toEqual([b]);
     expect(rows('account').map((x) => x.userId)).toEqual([b]);
@@ -276,6 +279,31 @@ describe('profile', () => {
     const again = await signedIn(ADA);
     expect(await profile(again)).toMatchObject({ name: 'Ada' });
     expect(rows('user')).toHaveLength(2);
+  });
+
+  it('goes from a table it is at in what is kept of it, at once, and a table kept from before then comes back without it', async () => {
+    const ada = await signedIn(ADA);
+    const bob = await signedIn(BOB);
+    const [a] = rows('user').map((u) => u.id as string);
+    const at = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
+    const by = await Client.open(server.port, at.code, 'Bob', undefined, true, bob.cookie);
+    const kept = (): string => rows('room').map((r) => r.kept as string).join();
+    server.update(); // (kept as the server goes down, Ada's account with it)
+    const before = kept();
+    expect(before).toContain(a);
+    expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+    expect(kept()).not.toContain(a);
+
+    // A server that died before then had it kept as it was: the next brings it back as the account is now.
+    await server.close();
+    write('update room set kept = ? where code = ?', before, at.code);
+    await start();
+    expect(kept()).not.toContain(a);
+    const again = await Client.open(server.port, at.code, 'Bob', by.token, false, bob.cookie);
+    await vi.waitFor(() => expect(again.states.length).toBeGreaterThan(0));
+    expect(again.last.room.players.find((p) => p.name === 'Ada')).not.toHaveProperty('handle');
+    expect(again.last.room.players.find((p) => p.name === 'Bob')).toBeDefined();
+    await again.close();
   });
 
   describe('picture', () => {
@@ -339,6 +367,35 @@ describe('profile', () => {
       expect(await profile(ada)).toMatchObject({ picture: null });
       expect((await fetch(`http://localhost:${server.port}/pictures/../nertz.db`)).status).toBe(404);
       expect((await fetch(`http://localhost:${server.port}/pictures/0123456789abcdef.webp`)).status).toBe(404);
+    });
+
+    it('from nobody is refused before any of it is read', async () => {
+      // A body begun and never finished, of no size said: were it read before whose it is was asked, no answer would come.
+      const put = request({ host: 'localhost', port: server.port, path: PICTURE, method: 'PUT', headers: { origin: ACCOUNTS.url, 'content-type': 'application/octet-stream' } });
+      const status = new Promise<number | undefined>((resolve, reject) => put.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', reject));
+      put.write(Buffer.alloc(1024));
+      try {
+        expect(await status).toBe(401);
+      } finally {
+        put.destroy();
+      }
+    });
+
+    it('is not kept for an account gone while it was drawn', async () => {
+      const ada = await signedIn(ADA);
+      const sent = await photo();
+      // (The account is deleted just as the picture is drawn.)
+      const toBuffer = sharp.prototype.toBuffer;
+      const drawing = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (this: unknown) {
+        expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+        return toBuffer.call(this);
+      });
+      try {
+        expect((await ada.ask(PICTURE, sent, { method: 'PUT' })).status).toBe(401);
+      } finally {
+        drawing.mockRestore();
+      }
+      expect(kept()).toEqual([]);
     });
 
     it('goes with the account', async () => {
