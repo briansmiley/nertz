@@ -609,7 +609,7 @@ export class Room {
           out.conn = null;
         }
         this.up(out, 'kicked');
-        theirs?.close('You were removed from the table by whoever deals.'); // (their window goes home, and does not come straight back)
+        theirs?.close('You were removed from the table by the host.'); // (their window goes home, and does not come straight back)
         return;
       }
       case 'addBot':

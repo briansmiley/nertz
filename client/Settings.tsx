@@ -334,9 +334,23 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [keying]);
+  /** Whether more of them is below than shows (their slip held short of the screen, they scroll): their foot fades out (menu.css). */
+  const yours = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  const below = (): void => {
+    const el = yours.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+  };
+  useEffect(() => {
+    const el = yours.current;
+    if (!el) return;
+    const seen = new ResizeObserver(below); // (the slip, and each part of it: Sound opened or closed, a row come or gone)
+    for (const part of [el, ...el.children]) seen.observe(part);
+    return () => seen.disconnect();
+  }, []);
 
   return (
-    <section className="yours" aria-labelledby="your-settings">
+    <section className={`yours${more ? ' more' : ''}`} ref={yours} onScroll={below} aria-labelledby="your-settings">
       <h3 id="your-settings">
         <Gear />
         Settings
