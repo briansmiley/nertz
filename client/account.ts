@@ -71,12 +71,13 @@ async function ask(): Promise<void> {
 /**
  * The status of an answer to any of the accounts calls but `/profile`'s own asking, heard: a 401 while someone is signed
  * in here is the signing in ended (signed out in another window, or the cookie run out), so who is signed in is asked
- * again, and this window learns it.
+ * again, and this window learns it: once, for any number of 401s heard together.
  */
 function lapsed(status: number): number {
-  if (status === 401 && signedIn(signed.get())) void ask();
+  if (status === 401 && signedIn(signed.get()) && !reasking) reasking = ask().finally(() => (reasking = null));
   return status;
 }
+let reasking: Promise<void> | null = null;
 
 let asked = false;
 /** The first to want to know sets the asking off. */
