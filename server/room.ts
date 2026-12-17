@@ -829,11 +829,12 @@ export class Room {
 
   /**
    * A host who is away keeps the table, and nobody stands in for them: what only the host may do waits. Back within
-   * `HOST_AWAY_MS` (a reload, a tunnel, a locked phone), it is theirs as it was. Away that long, they have lost it: it
-   * falls to its heir, as when a host leaves, and is theirs for good; with nobody at the table here to have it, to
-   * whoever at it is next here (still the host's, if that is them: nobody took it). Kept at every change (`changed`),
-   * so the time runs however the table comes to have a host who is away (their window going, a server started anew, a
-   * host leaving it to someone away), and its timer only while someone is here to have it: a table nobody is at runs none.
+   * `HOST_AWAY_MS` (a reload, a tunnel, a locked phone), it is theirs as it was. Away that long, or gone (left, their
+   * cards still lying in a round not over), they have lost it: it falls to its heir, as when a host leaves outside a
+   * round, and is theirs for good; with nobody at the table here to have it, to whoever at it is next here (still the
+   * host's, if that is them: nobody took it). Kept at every change (`changed`), so the time runs however the table
+   * comes to have a host who is away (their window going, a server started anew, a host leaving it to someone away),
+   * and its timer only while someone is here to have it: a table nobody is at runs none.
    */
   private keepHost(): void {
     if (!this.host || this.host.conn) {
@@ -844,7 +845,7 @@ export class Room {
     const away = (this.hostAway ??= { since: this.tableMs(), timer: null });
     const heir = this.heir();
     const left = away.since + HOST_AWAY_MS - this.tableMs();
-    if (heir?.conn && left > 0) {
+    if (heir?.conn && left > 0 && !gone(this.host)) {
       away.timer ??= this.later(left, () => {
         away.timer = null;
         this.changed();

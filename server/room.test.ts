@@ -1925,6 +1925,18 @@ describe('Room', () => {
     expect(room.game!.players.map((p) => p.seat)).toEqual([0, 1, 2]);
   });
 
+  it('a host who leaves in the middle of a round has lost the table at once, their cards lying there: the next person at it who is here has it', () => {
+    const { room, conns } = roomWith(3);
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    startRound(room, a);
+    room.handle(a, { t: 'leave' });
+    room.flush();
+    expect(c.last.room.players.map((p) => [p.name, p.isHost])).toEqual([['P0', false], ['P1', true], ['P2', false]]);
+    const before = room.game;
+    room.handle(b, { t: 'redeal' });
+    expect(room.game).not.toBe(before);
+  });
+
   // SMI-600: whoever was first at the table and here dealt for a host whose window had gone, and could hand the table
   // to themself: a reload of the host's was enough to lose it for good, and to be sent away.
   it('a host who drops for a moment keeps the table: nobody stands in for them, hands it on or sends them away, and back, it is theirs as it was', () => {
