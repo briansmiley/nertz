@@ -38,7 +38,7 @@ export interface Progress {
   heading: Heading | null;
   /** The issue filed for it: Linear's id for it, and its address. */
   issue: { id: string; url: string } | null;
-  /** The id of the Discord message it was posted as: where BinaryBot opens a thread once a PR for it is ready. */
+  /** The id of the Discord message it was posted as. */
   post: string | null;
 }
 
