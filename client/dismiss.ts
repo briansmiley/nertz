@@ -39,9 +39,9 @@ export function useModalFocus(root: RefObject<HTMLElement | null>, open: boolean
         all[e.shiftKey ? all.length - 1 : 0]!.focus();
       }
     };
-    el.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey);
     return () => {
-      el.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey);
       if (from?.isConnected) from.focus();
     };
   }, [open, root]);
