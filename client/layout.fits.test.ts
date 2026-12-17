@@ -305,6 +305,23 @@ describe('what stands round the cards', () => {
     }
   });
 
+  it('spreads the others\' hands across a small upright phone where the height has made them smaller than the row has room for (SMI-615)', () => {
+    // (At 280 two hands to a row stood together in the middle, 40 px from each side.)
+    for (const [W, H] of [[280, 653], [320, 568], [360, 640], [375, 667], [393, 852]] as const) {
+      for (const n of [8, 10]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        for (const y of new Set(L.opponents.map((o) => o.box.y))) {
+          const xs = L.opponents.filter((o) => o.box.y === y).map((o) => o.box).sort((a, b) => a.x - b.x);
+          if (xs.length < 2) continue;
+          const side = Math.min(xs[0]!.x, W - xs.at(-1)!.x - xs.at(-1)!.w);
+          const between = Math.min(...xs.slice(1).map((b, i) => b.x - xs[i]!.x - xs[i]!.w));
+          expect(side, `${W}x${H}, ${n} players`).toBeGreaterThanOrEqual(0);
+          expect(side, `${W}x${H}, ${n} players`).toBeLessThanOrEqual(between);
+        }
+      }
+    }
+  });
+
   it('keeps the bar\'s buttons out from under a camera\'s cutout at the top of a phone held upright, and moves nothing where there is none (SMI-615)', () => {
     for (const [W, H] of WINDOWS.filter(([w, h]) => shapeOf(w, h) === 'tall')) {
       for (const n of [2, 5, 10]) {

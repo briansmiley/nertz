@@ -1290,10 +1290,14 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     }
     if (tall) {
       // In seat order, left to right and row by row: whoever is on your left comes first. A short last row is centred.
+      // Where the height has made the cards smaller than the row has room for (not your own cards' size), each hand
+      // stands in the middle of its share of the row: the width is used, not left at the window's sides.
       const row = Math.floor(i / grid.cols);
       const inRow = Math.min(grid.cols, seats.length - row * grid.cols);
-      const x0 = W / 2 - (inRow * handW + (inRow - 1) * 14) / 2;
-      return placeHand(p, { ...spec, x: x0 + (i - row * grid.cols) * (handW + 14), y: topY + row * rowStep }, cards);
+      const across = (W - 2 * edge - (grid.cols - 1) * 14) / grid.cols;
+      const share = handW < across && mw < (mine ? ow * TALL.oppShare : OPP_MAX) ? across : handW;
+      const x = W / 2 - (inRow * share + (inRow - 1) * 14) / 2 + (i - row * grid.cols) * (share + 14);
+      return placeHand(p, { ...spec, x: x + (share - handW) / 2, y: topY + row * rowStep }, cards);
     }
     return placeHand(p, { ...spec, x: W / 2 + (where === 'top' ? x * spread : 0) - handW / 2, y: where === 'top' ? topY : ownTop - handH }, cards);
   });
