@@ -1082,8 +1082,12 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const sideR = Math.max(8, keep.r);
   const at = corners(W, fullH, keep, fit);
   const col = { u: 0, w: 0, topL: LOW.top, botL: H - LOW.knobs, topR: at.eye ? LOW.top : 6, botR: ownTop - 6 };
-  /** Where the tray begins, when the middle's cards are `fh` high: beside your hand; watching, as high as its piles need. */
-  const trayTopAt = (fh: number) => (mine ? ownTop : H - 12 - fh * 2.6);
+  /**
+   * Where the tray begins, when the middle's cards are `fh` high: beside your hand; watching, as high as its piles need.
+   * (On a phone on its side, a pile and a little of the next: the right-hand column of hands stops above the tray, and
+   * a cascade as tall would leave its hands lying over each other where the left-hand column's do not, SMI-588.)
+   */
+  const trayTopAt = (fh: number) => (mine ? ownTop : H - 12 - (low ? Math.max(fh * 1.4, fh + 2 * (TRAY_RAIL + TRAY_GAP)) : fh * 2.6));
   // Where a column that stops above your hand ends: above the count on your nertz pile too, which may stand at the
   // pile's top corner.
   const ends = Math.min(H - LOW.knobs, col.botR - (mine ? (0.5 + COUNT_OUT) * countD(ow) + 2 : 0));
