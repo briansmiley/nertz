@@ -372,9 +372,9 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
         <div key={shown.name} ref={dealt} className="dealt" style={{ '--at': groups.indexOf(shown), '--from': tabFrom, '--slide': `${tabSlide}s`, '--piles': groups.length } as CSSProperties}>
           {/* First in every spread: any one of this kind, drawn by lot for a table, when its first round is dealt. */}
           <button type="button" className={`lay lot${random === shown.name ? ' on' : ''}`} style={{ '--lie': '-2deg' } as CSSProperties} aria-pressed={random === shown.name} data-tip={`One of ${shown.name}, drawn by lot when a table's first round is dealt, and kept for that table`} onClick={() => {
-            if (random !== shown.name) backChosen();
-            onRandom(random === shown.name ? null : shown.name);
-          }}>
+              if (random !== shown.name) backChosen();
+              onRandom(random === shown.name ? null : shown.name);
+            }}>
             <span className="mini">
               <span {...backOf(colour, null, bare)} />
             </span>
