@@ -24,6 +24,12 @@ const corner = store<Panel | null>(null);
 export const openCorner = corner.set;
 export const useCorner = corner.use;
 
+/** Whether the table has its score sheet or seats sheet up (Table.tsx sets it): with it, or a slip, open, what is just said does not pass over the table. */
+export const sheetUp = store(false);
+
+/** A slip of the corner's, or a sheet, covers the table. */
+export const useCovered = () => useCorner() !== null || sheetUp.use();
+
 /** Each action's icon, before its name. */
 /** The ones whose name is on the button, beside the icon: where you play is not a thing a picture says. */
 const SAID: ReadonlySet<ActionId> = new Set(['offline', 'online']);

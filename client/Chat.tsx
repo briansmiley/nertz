@@ -17,6 +17,7 @@ import { AskKick } from './Host';
 import { AwayMark } from './Seats';
 import { MicLevels } from './MicLevels';
 import { useCorners } from './fittings';
+import { useCovered } from './Menu';
 import { chatLines } from './layout';
 import { sit } from './net';
 import { PASSING_MS, readPassing, say, setOpen, useSocial, type Open, type SocialState } from './social';
@@ -135,6 +136,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const typing = open === 'chat' && mayText;
   /** Where the buttons stand, and how wide each is, left to right (layout.ts: the table keeps clear of exactly that). */
   const at = useCorners(room);
+  const covered = useCovered();
   const { W } = useWindow();
   const wide = (i: number) => ({ minWidth: at.chatParts[i] });
   const voiceAt = mayText ? 1 : 0;
@@ -338,7 +340,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
               </ol>
             )
           ) : (
-            prefs.chatOver && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} />
+            prefs.chatOver && !covered && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} />
           )}
         </div>
       )}
