@@ -850,7 +850,8 @@ fieldset.rules .check {
   cursor: pointer;
 }
 
-.slip-head .back svg {
+.slip-head .back svg,
+.profile .back svg {
   width: 1.45rem;
   height: 1.45rem;
   fill: none;

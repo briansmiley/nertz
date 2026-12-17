@@ -530,16 +530,6 @@
   cursor: pointer;
 }
 
-.profile .back svg {
-  width: 1.45rem;
-  height: 1.45rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 /* (It answers a pointer by tipping a little.) */
 @media (hover: hover) {
   .profile .back svg {
