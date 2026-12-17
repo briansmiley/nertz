@@ -84,7 +84,7 @@ export const gatherTurns = (game: GameState, scores: readonly RoundScore[]): num
  * clock (sorting from `sortAt`); it lands LAND_MS later. The one schedule of the sorting: the canvas draws to it, and
  * the sound of each player's cards arriving is timed by it (`sortings`).
  */
-export const setsOut = (sortAt: number, turn: number, k: number, of: number): number => sortAt + turn * TIMING.sortEach + (k / of) * (TIMING.sortEach - LAND_MS - 250);
+const setsOut = (sortAt: number, turn: number, k: number, of: number): number => sortAt + turn * TIMING.sortEach + (k / of) * (TIMING.sortEach - LAND_MS - 250);
 
 /** One player's cards sorted out to them: whose, and when each lands (ms on the finale's clock, earliest first; none: no card of theirs reached the middle). */
 export interface Sorting {
@@ -112,9 +112,9 @@ const WASH_SPREAD = { x: 0.62, y: 0.6 };
 /** The label beside a sorted pile (name, played, penalty, net score): it is laid out in a box of exactly this size. */
 export const LABEL = { w: 176, h: 62 };
 /** The same on a cleared table (a phone), in fewer words: two of them stand side by side on a screen held upright. */
-export const LABEL_SHORT = { w: 136, h: 62 };
+const LABEL_SHORT = { w: 136, h: 62 };
 /** ...and held upright, with the label under its pile: the pile in a top corner (`TILE_PILE` high with its lean), the score beside it, the lines below. */
-export const LABEL_TILE = { w: 98, h: 120 };
+const LABEL_TILE = { w: 98, h: 120 };
 const TILE_PILE = 58;
 /** The loop the piles stand on round a cleared table, from nearly a rectangle to an oval (the power of a superellipse), in the order tried. */
 const RING = [6, 4, 3, 2.4, 2];
@@ -164,7 +164,7 @@ export function blockParts(p: SortedPile): Rect[] {
 }
 
 /** The NERTZ! stamp on a cleared table: its letters this high at a pile shown at full size, and about this many times as wide. */
-export const STAMP = { size: 16, wide: 4.4 };
+const STAMP = { size: 16, wide: 4.4 };
 
 /**
  * Where the NERTZ! stamp comes down again on a cleared table (`clearedAt`), the one across the caller's hand having
@@ -187,7 +187,7 @@ export function stampAt(p: SortedPile, k: number, others: readonly SortedPile[])
  * left by its lean, and all round by the corners of cards that are a little askew. Labels keep off this, not off
  * the bare rectangle. (They did once, and a label to the left of a tall pile had its last letters under the cards.)
  */
-export function pileReach(pile: Rect): Rect {
+function pileReach(pile: Rect): Rect {
   const turn = Math.sin(TILT / 2);
   const ex = (pile.h / 2) * turn;
   const ey = (pile.w / 2) * turn;
@@ -229,7 +229,7 @@ export interface Mover {
 }
 
 /** Where a pile's label lies relative to the pile: the text is set against the pile's side. */
-export type LabelSide = 'left' | 'right' | 'above' | 'below';
+type LabelSide = 'left' | 'right' | 'above' | 'below';
 
 export interface SortedPile extends Rect {
   seat: number;

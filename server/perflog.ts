@@ -36,7 +36,7 @@ function netSaid(net: unknown): PerfLog['summary']['net'] | undefined {
 }
 
 /** Whether `v` is a log as a window sends one: checked as far as reading it back relies on. */
-export function isPerfLog(v: unknown): v is PerfLog {
+function isPerfLog(v: unknown): v is PerfLog {
   if (!v || typeof v !== 'object') return false;
   const l = v as Partial<PerfLog>;
   return (

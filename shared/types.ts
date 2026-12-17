@@ -126,7 +126,7 @@ export interface GameState {
  *   it grace too: it was in hand at the call, as that player saw it. Its one play with it hears the call as well.
  * - `over`: nothing can change any more; `end` says how it came to that.
  */
-export type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
+type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
 
 /**
  * How a round ended: `seat` called Nertz, and `out` got it: every seat whose nertz pile was empty when the round ended

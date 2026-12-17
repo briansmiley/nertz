@@ -299,7 +299,7 @@ export function deal(delay = 0): void {
 }
 
 /** The deal at the start of a round: a flick as each card of your layout lands, on the animation's own schedule. */
-export function dealBurst(work: number): void {
+function dealBurst(work: number): void {
   dealTimes(work).forEach((t) => deal(t));
 }
 
@@ -307,7 +307,7 @@ export function pickup(who: Who = 'me'): void {
   hit('lift', { gain: 0.13, rate: rand(1.05, 1.25), who });
 }
 
-export function workDrop(who: Who = 'me'): void {
+function workDrop(who: Who = 'me'): void {
   hit(pick(PLACES), { gain: 0.5, rate: rand(0.94, 1.06), who });
 }
 
@@ -322,7 +322,7 @@ export function rebury(n: number): void {
 }
 
 /** One card counted off the stock. */
-export function stockCard(who: Who = 'me'): void {
+function stockCard(who: Who = 'me'): void {
   whisper({ who });
 }
 
@@ -372,11 +372,11 @@ export function king(who: Who = 'me'): void {
 }
 
 /** The tray slid out (`out`) or back, in your own window: a soft rustle of leather, on your own channel. */
-export function traySlide(out: boolean): void {
+function traySlide(out: boolean): void {
   hit(out ? 'leather-open' : 'leather-close', { gain: 0.4 });
 }
 
-export function clearPile(who: Who = 'me'): void {
+function clearPile(who: Who = 'me'): void {
   hit('slide-1', { gain: 0.42, who });
 }
 
@@ -427,7 +427,7 @@ export function beaten(): void {
  * everywhere, whatever voices the browser has. Only if you have it switched on, and at your own level: it is the
  * table's call of Nertz (not other players' cards, nor voice chat: it is not a person).
  */
-export function botSays(): void {
+function botSays(): void {
   if (getPrefs().botVoice) hit('zarvox-nertz');
 }
 
@@ -452,7 +452,7 @@ export function nertz(): void {
 /** The count's ticks, so a count called off can keep the ones still to come from being heard (`uncount`). */
 const counting: Stop[] = [];
 /** One number of the dealer's "1, 2, 3": a knock and a short low note, the same for everyone. */
-export function countBeat(delay = 0): void {
+function countBeat(delay = 0): void {
   counting.push(hit('tap-1', { gain: 0.55, rate: 1.2, delay }), tone(587.33, { gain: 0.15, dur: 0.14, delay, partials: TICK }));
 }
 /** The count was called off: whatever of its ticks is still to come is not heard. */
@@ -501,7 +501,7 @@ export function wash(sorts: readonly Sorting[]): void {
 }
 
 /** The score sheet is up. */
-export function flourish(): void {
+function flourish(): void {
   hush();
   hit('fan', { gain: 0.42 });
   [659.25, 783.99, 1046.5].forEach((hz, i) => tone(hz, { gain: 0.1, dur: 0.7, delay: 0.12 + i * 0.09 }));

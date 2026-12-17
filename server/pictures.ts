@@ -15,7 +15,7 @@ import sharp from 'sharp';
 import { PICTURES_PATH } from '../shared/paths';
 
 /** The side of every picture kept, px: twice the largest it is shown, for screens that draw two pixels to one. */
-export const PICTURE_SIDE = 128;
+const PICTURE_SIDE = 128;
 /** The most a picture sent may be: the client sends one about PICTURE_SIDE square, far under this. */
 export const MAX_SENT_BYTES = 1 << 20;
 /** The most pixels a picture sent may have before it is not even decoded. */
@@ -25,7 +25,7 @@ const MAX_KEPT_BYTES = 64 << 10;
 const ACCEPTED = new Set(['jpeg', 'png', 'webp']);
 
 /** A picture's id, as the server makes it (and nothing else does): sixteen hex digits. */
-export const PICTURE_ID = /^[0-9a-f]{16}$/;
+const PICTURE_ID = /^[0-9a-f]{16}$/;
 
 /** Where picture `id` is served from. */
 export const pictureUrl = (id: string): string => `${PICTURES_PATH}/${id}.webp`;

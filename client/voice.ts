@@ -28,7 +28,7 @@ export function setIce(servers: readonly RTCIceServer[] | undefined): void {
 const SPEAKING_LEVEL = 0.02;
 const METER_MS = 120;
 
-export interface VoiceState {
+interface VoiceState {
   /** 'asking' while the browser is asking for the microphone. */
   status: 'off' | 'asking' | 'on';
   muted: boolean;

@@ -59,7 +59,7 @@ export function read(status: number, body: unknown): Signed {
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
 /** A picture's address, if it is one of ours (server/pictures.ts): nothing else is shown as anyone's picture. */
-export const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
+const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
 
 async function ask(): Promise<void> {
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in

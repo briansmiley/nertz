@@ -172,7 +172,7 @@ export function OwnBacks(props: { compact?: boolean; table?: boolean }) {
  * the card is wanted (`compact`), its name; pressed, the decks page to choose another (and any slip it was in put away),
  * or, at a table (`table`: the address is the table's), the sheet of them over it.
  */
-export function YourBacks({ compact, table }: { compact?: boolean; table?: boolean }) {
+function YourBacks({ compact, table }: { compact?: boolean; table?: boolean }) {
   const prefs = usePrefs();
   const colour = useYourColour();
   const [open, setOpen] = useState(false);

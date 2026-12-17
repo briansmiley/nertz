@@ -16,7 +16,7 @@ export interface Rect {
   h: number;
 }
 
-export type PileKind = 'nertz' | 'work' | 'stock' | 'waste' | 'slot' | 'tray';
+type PileKind = 'nertz' | 'work' | 'stock' | 'waste' | 'slot' | 'tray';
 
 /**
  * Where the table is in its life. 'live' is a round in play. The others are the end-of-round sequence: the centre piles
@@ -83,7 +83,7 @@ export interface Placed {
 }
 
 /** A centre pile's place on this screen: where its card lies, and its tilt in degrees. */
-export interface SlotRect extends Rect {
+interface SlotRect extends Rect {
   rot: number;
 }
 
@@ -257,7 +257,7 @@ export function dropTarget<T extends { hit: Rect }>(targets: readonly T[], point
  * up and to the left as it rises, and no card sits quite square on the one below. The same for every frame and for
  * the wash that starts from it. `w` is the card's width on screen; `rot` is in degrees.
  */
-export function stackOffset(k: number, j: number, w: number, loose = 1): { x: number; y: number; rot: number } {
+function stackOffset(k: number, j: number, w: number, loose = 1): { x: number; y: number; rot: number } {
   const wobble = (salt: number) => {
     const v = Math.sin((k * 31 + j) * 12.9898 + salt * 78.233) * 43758.5453;
     return (v - Math.floor(v)) * 2 - 1;
@@ -672,7 +672,7 @@ const RIM = { full: 8, from: 670 } as const;
  *   beside them the tray (`tray` of a card's width is kept for it), and under them the nertz pile at the left and
  *   the stock and waste at the right, where a thumb is. The hand may take `share` of the screen's height.
  */
-export const TALL = { below: 640, ratio: 1.2, bar: 50, edge: 10, cols: 3, gap: 0.14, tray: 0.56, room: 0.8, between: 0.12, share: 0.42, oppShare: 0.62 } as const;
+const TALL = { below: 640, ratio: 1.2, bar: 50, edge: 10, cols: 3, gap: 0.14, tray: 0.56, room: 0.8, between: 0.12, share: 0.42, oppShare: 0.62 } as const;
 export const isTall = (W: number, H: number): boolean => W < TALL.below && H >= W * TALL.ratio;
 
 /**
@@ -683,7 +683,7 @@ export const isTall = (W: number, H: number): boolean => W < TALL.below && H >= 
  * the right one starts `top` down too while the eye of those watching is over it (`Corners.eye`).
  */
 export const LOW = { below: 500, col: 118, top: 50, knobs: 52 } as const;
-export const isLow = (W: number, H: number): boolean => !isTall(W, H) && H < LOW.below;
+const isLow = (W: number, H: number): boolean => !isTall(W, H) && H < LOW.below;
 
 /**
  * How many of the others sit at your left, across from you and at your right. In that order they go round the felt,
@@ -769,11 +769,11 @@ export const shapeOf = (W: number, H: number): Shape => (isTall(W, H) ? 'tall' :
 const CHAT_W: Record<ChatButton, readonly [number, number]> = { text: [36, 44], icon: [36, 44], count: [50, 58], count2: [58, 66], mute: [36, 36], badge: [28, 28] };
 const CHAT = { gap: 6, h: 32, barH: 36 } as const;
 /** The one button of the corner, the menu (Settings.tsx `Corner`): `size` across. */
-export const KNOB = { size: 36 } as const;
+const KNOB = { size: 36 } as const;
 /** The room the clock is given: in line after the menu's button or above it (large figures), or in line after the chat's buttons (small ones). */
 const CLOCK = { above: { w: 58, h: 22 }, beside: { w: 44, h: 16 } } as const;
 /** "I'm stuck" and the vote: as small pills (`h` high, `gap` apart, each as wide as its longest wording; under `min` the wording is cut short; never lower than `low`) or, where there is room under your stock, full buttons. */
-export const PILL = { stuck: 124, vote: 112, h: 32, gap: 6, min: 84, low: 24, full: { h: 39, gap: 8, min: 150, drop: 16 } } as const;
+const PILL = { stuck: 124, vote: 112, h: 32, gap: 6, min: 84, low: 24, full: { h: 39, gap: 8, min: 150, drop: 16 } } as const;
 /** Your own line, `h` high: as wide as what it says (no narrower than `min`), or in full under your nertz pile (`full`: `w` wide, no narrower than its `min`). */
 const NAME = { h: 20, min: 48, max: 150, full: { w: 170, min: 120, drop: 14 } } as const;
 
@@ -842,7 +842,7 @@ export function corners(W: number, fullH: number, keep: Insets = NO_INSETS, fit:
  * type in, `input` high), each line `line` high and `gap` from the next, as wide as `wide` of the window at most `most`;
  * and `clear` kept above the felt.
  */
-export const UNDER = { drop: 8, input: 35.5, line: 23.5, gap: 3, wide: 0.78, most: 340, clear: 4 } as const;
+const UNDER = { drop: 8, input: 35.5, line: 23.5, gap: 3, wide: 0.78, most: 340, clear: 4 } as const;
 
 /**
  * How many lines (of one row each) stand under the chat's buttons before they would run onto the felt (`board`):
@@ -858,7 +858,7 @@ export function chatLines(at: Corners, W: number, board: Rect | null, typing: bo
 }
 
 /** Your own line at the table: where, in full (under your nertz pile) or as wide as what it says, and which end of its place it is written from. */
-export interface NameAt extends Rect {
+interface NameAt extends Rect {
   full: boolean;
   align: 'start' | 'centre' | 'end';
 }

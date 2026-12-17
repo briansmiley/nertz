@@ -55,7 +55,7 @@ const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const
  * The middle's piles loosening at the end of a round ('ruffle'): a beat after the call, then unhurried, the cards
  * easing out from under one another. The stage gives a beat more before they turn over (Finale.tsx `TIMING.ruffle`).
  */
-export const RUFFLE = { delay: 0.25, duration: 0.75 };
+const RUFFLE = { delay: 0.25, duration: 0.75 };
 const RUFFLED = () => ({ duration: calm() ? 0 : RUFFLE.duration, delay: calm() ? 0 : RUFFLE.delay, ease: 'easeInOut' }) as const;
 /** The tray sliding out or back, and its piles with it (`SLIDE`). */
 const SLID = () => ({ duration: calm() ? 0 : SLIDE.duration, ease: SLIDE.ease });

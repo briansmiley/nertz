@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { hotkeyPressed } from './prefs';
 
 /** How long the word stays on the button (the stylesheet's `said` animation runs for as long). */
-export const SAID_MS = 1400;
+const SAID_MS = 1400;
 
 /** What a hotkey said when it last fired: its word, and which press it was (so a second press says it afresh). */
 export type Said = { word: string; n: number };

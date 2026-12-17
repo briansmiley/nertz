@@ -36,7 +36,7 @@ export async function readJson(req: IncomingMessage, max: number): Promise<unkno
 }
 
 /** How long `readUpTo` waits for the whole of a body (Node's own limit is five minutes): a few sent slowly hold nothing up for long. */
-export const READ_MS = 30_000;
+const READ_MS = 30_000;
 
 /**
  * What a request carries, read as far as `max` bytes: past that, `TOO_BIG`, the rest let go as it comes and not kept.

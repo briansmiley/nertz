@@ -22,7 +22,7 @@ const SMALL_SCREEN = typeof matchMedia === 'function' ? matchMedia('(max-width: 
 export const facesOf = (chosen: Faces | null): Faces => chosen ?? (SMALL_SCREEN?.matches ? 'big' : 'owner');
 
 /** The columns of the score sheet, each of which its lines can be sorted by: `calls` and `total` are the two kept across rounds. */
-export const COLUMNS = ['name', 'played', 'nertz', 'round', 'calls', 'total', 'average'] as const;
+const COLUMNS = ['name', 'played', 'nertz', 'round', 'calls', 'total', 'average'] as const;
 export type Column = (typeof COLUMNS)[number];
 /** What the score sheet is sorted by: a column, its best first, or (`reversed`) the other way round. */
 export type Sort = { by: Column; reversed: boolean };
@@ -148,7 +148,7 @@ export type Hotkey = (typeof HOTKEYS)[number];
 /** Every hotkey with no key. */
 const NO_KEYS = (): Pick<Prefs, Hotkey> => ({ soundKey: null, voiceKey: null, pauseKey: null });
 /** Keys the game already uses: not to be had for a hotkey. */
-export const TAKEN_KEYS = ['Space', 'Enter', 'Escape', 'Tab'];
+const TAKEN_KEYS = ['Space', 'Enter', 'Escape', 'Tab'];
 /**
  * May `code` be the key for `which`? A plain key (no modifier, nor Backspace or Delete, which choose none) that the
  * game does not use and that is not already another of your hotkeys.

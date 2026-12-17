@@ -145,14 +145,14 @@ export function setUpStuck(state: GameState, seat: number, ace: 'jam' | 'stuck',
  * For trying things out (`?setup=`): a pile as a set-up code names it, its cards top first, and whether the deal's own
  * lie under them as dealt (`rest`), or nothing does (written `-` after the cards).
  */
-export type CodedPile = { cards: { suit: Suit; rank: number }[]; rest: boolean };
+type CodedPile = { cards: { suit: Suit; rank: number }[]; rest: boolean };
 /**
  * The piles of a hand a set-up code can name, by the letter it names them with: the nertz pile, the work piles from
  * the left, the waste, the stock, and the middle (each card the top of a pile of this deck's from its Ace).
  */
 const PILE_KEYS = ['n', '1', '2', '3', '4', 'w', 's', 'm'] as const;
 type PileKey = (typeof PILE_KEYS)[number];
-export type CodedHand = Partial<Record<PileKey, CodedPile>>;
+type CodedHand = Partial<Record<PileKey, CodedPile>>;
 /** For trying things out (`?setup=`): a table as a set-up code gives it. One hand is everyone's; several, one each in seat order. */
 export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel };
 

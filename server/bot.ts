@@ -35,7 +35,7 @@ export const BOTS: Record<BotLevel, BotLevelOf> = {
  * grows (`miss`: added to an exponent on the observance, so a careful bot loses less than a careless one). At two
  * players, with an empty middle, a bot is exactly its level (a busy middle slows it too: `BUSY_FULL`).
  */
-export const CROWD = { delay: 0.05, miss: 0.07 } as const;
+const CROWD = { delay: 0.05, miss: 0.07 } as const;
 
 /**
  * A busy middle takes longer to search, for a bot as for a person: with the middle full, a bot's pause between looks
@@ -181,7 +181,7 @@ export function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng):
 }
 
 /** The intent that makes the move `c` (one of `candidates(view, seat)`): onto its work pile, or out to a place in the middle that takes it (`slotFor`). */
-export function candidateIntent(view: GameState, seat: number, c: Candidate, rng: Rng): Intent {
+function candidateIntent(view: GameState, seat: number, c: Candidate, rng: Rng): Intent {
   return { k: 'move', cardId: c.card.id, count: c.count, to: c.to ?? slotFor(view, seat, c.card, rng)! };
 }
 
