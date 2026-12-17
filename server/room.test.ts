@@ -538,11 +538,11 @@ describe('Room', () => {
     expect(late.last.room.game).not.toBeNull(); // but they see the round
     const more = Array.from({ length: MAX_WATCHERS - 1 }, () => new FakeConn());
     more.forEach((c, i) => expect(room.join(c, `W${i}`, `tok-w${String(i).padStart(3, '0')}`)).toBeNull());
-    expect(room.join(new FakeConn(), 'Too many', 'tok-many')).toMatch(/full/);
-    // (Unless someone without a seat is long gone: their place is the newcomer's.)
+    // As many without a seat as may be: someone long gone without one gives their place to whoever is new first.
     room.disconnect(more[3]!);
     expect(room.join(new FakeConn(), 'One more', 'tok-more')).toBeNull();
-    expect(room.join(new FakeConn(), 'Too many', 'tok-many')).toMatch(/full/);
+    expect(more.some((c) => c.closed)).toBe(false);
+    expect(whereAll(room, late).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS);
   });
 
   it('lets those watching into the chat and into voice, unless whoever hosts says not: and then out of voice on standing up', () => {
@@ -1782,6 +1782,50 @@ describe('Room', () => {
     expect(seatless).toHaveLength(MAX_WATCHERS);
     expect(seatless).toContain('Q:w');
     expect(seatless).toContain('W5:w');
+  });
+
+  it('windows that only watch, as many as may be, shut the table to nobody: whoever is new puts the last of them out, and the seated still stand up', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const watchers = Array.from({ length: MAX_WATCHERS }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-watch-${i}`)).toBeNull());
+    const friend = new FakeConn();
+    expect(room.join(friend, 'Friend', 'tok-friend-1')).toBeNull();
+    expect(watchers.map((w) => w.closed)).toEqual(watchers.map((_, i) => i === MAX_WATCHERS - 1)); // (the last to come, and only them)
+    const seatless = whereAll(room, friend).filter((w) => !w.includes('@'));
+    expect(seatless).toHaveLength(MAX_WATCHERS);
+    expect(seatless).toContain('Friend:w');
+    expect(seatless).not.toContain(`W${MAX_WATCHERS - 1}:w`);
+    room.handle(watchers[MAX_WATCHERS - 1]!, { t: 'chat', text: 'still here?' }); // (their window is nobody's now)
+    expect(friend.said).toEqual([]);
+    send(room, conns[3]!, { t: 'sit', on: false });
+    room.flush();
+    expect(conns[3]!.last.room.seat).toBeNull(); // (a place to watch whether or not there is room)
+    expect(whereAll(room, friend).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS + 1);
+  });
+
+  it('nobody is put out for someone new who sits down at once', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const watchers = Array.from({ length: MAX_WATCHERS }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-watch-${i}`)).toBeNull());
+    room.handle(conns[9]!, { t: 'leave' }); // (a seat free, and twenty watching who never asked for it)
+    const friend = new FakeConn();
+    expect(room.join(friend, 'Friend', 'tok-friend-1')).toBeNull();
+    expect(watchers.some((w) => w.closed)).toBe(false);
+    room.flush();
+    expect(friend.last.room.seat).not.toBeNull();
+  });
+
+  it('nobody waiting for a seat, signed in or hosting is put out for someone new: with only them watching, the room is full', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const host = conns[0]!;
+    standUp(room, host); // (the host, watching)
+    const queued = Array.from({ length: 10 }, () => new FakeConn()); // (the first takes the seat the host gave up; the rest wait)
+    queued.forEach((q, i) => expect(room.join(q, `Q${i}`, `tok-queue-${i}`, true)).toBeNull());
+    const signed = Array.from({ length: MAX_WATCHERS - 10 }, () => new FakeConn());
+    signed.forEach((w, i) => expect(room.join(w, `S${i}`, `tok-sign-${i}`, false, signedAs(`acct-${i}`))).toBeNull());
+    expect(room.join(new FakeConn(), 'Late', 'tok-late')).toBe('That room is full.');
+    expect([host, ...queued, ...signed].some((c) => c.closed)).toBe(false);
+    expect(whereAll(room, host).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS);
   });
 
   it('someone stood up with their cards still lying is watching for the chat too', () => {

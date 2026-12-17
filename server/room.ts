@@ -489,7 +489,8 @@ export class Room {
     let player = (account && this.players.find((p) => p.account?.id === account.id && !gone(p))) || this.players.find((p) => p.token === token && !gone(p));
     const fresh = !player;
     if (!player) {
-      if (!this.room()) return 'That room is full.';
+      // (Whoever sits down at once, below, takes no place among those watching: nobody makes room for them.)
+      if ((this.roundOn || this.seatFor() === null) && !this.room(true)) return 'That room is full.';
       player = { id: this.ids++, token, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: null, ack: -1, dirty: false, told: 0 };
       this.players.push(player);
     } else if (player.conn) {
@@ -580,8 +581,7 @@ export class Room {
           who.queued = ++this.queue; // behind whoever is waiting already
         } else {
           if (!seated(who) && who.queued === null) return;
-          if (seated(who) && !this.room()) return; // (no room among those watching)
-          return this.up(who, 'stood');
+          return this.up(who, 'stood'); // (a place among those watching whether or not there is room: `watch`)
         }
         this.fill(); // a seat is theirs at once if there is one; or the one they left is someone's who was waiting
         return this.changed();
@@ -597,14 +597,7 @@ export class Room {
         // Whoever deals may send a person away, at any time (a round in play too): wherever they are in the room, and whether they are here or away.
         const out = this.players.find((p) => p.id === msg.id);
         if (player !== this.host || !out || out.bot || out === player || out.out === 'kicked') return;
-        const theirs = out.conn;
-        if (theirs) {
-          this.conns.delete(theirs);
-          out.conn = null;
-        }
-        this.up(out, 'kicked');
-        theirs?.close('You were removed from the table by whoever deals.'); // (their window goes home, and does not come straight back)
-        return;
+        return this.sendAway(out, 'You were removed from the table by whoever deals.');
       }
       case 'addBot':
         // (A level they are not offered: asked for by hand, and not given.)
@@ -1449,12 +1442,34 @@ export class Room {
     return this.phase === 'playing' && !!this.state && beforeStart(this.state);
   }
 
-  /** Is there room for one more without a seat? If not, someone without one whose window is long gone gives up their place (never the host). */
-  private room(): boolean {
-    if (this.players.filter((p) => !seated(p)).length < MAX_WATCHERS) return true;
-    const away = this.players.find((p) => !seated(p) && !p.conn && p !== this.host);
-    if (away) this.remove(away);
-    return !!away;
+  /**
+   * Is there room for one more without a seat? If not, someone without one whose window is long gone gives up their
+   * place (never the host). For someone new (`fresh`), failing that, whoever came last of those here only watching is
+   * sent away: never anyone waiting for a seat, signed in, or the host. (So windows that only watch, however many,
+   * never shut the table to anyone else.)
+   */
+  private room(fresh = false): boolean {
+    const seatless = this.players.filter((p) => !seated(p));
+    if (seatless.length < MAX_WATCHERS) return true;
+    const away = seatless.find((p) => !p.conn && p !== this.host);
+    if (away) {
+      this.remove(away);
+      return true;
+    }
+    const last = fresh && seatless.findLast((p) => p.queued === null && !p.account && p !== this.host);
+    if (last) this.sendAway(last, 'The table filled up: your place watching went to someone new.');
+    return !!last;
+  }
+
+  /** Sends `p` away for good (`up`), and their window, if open, home with `why` (it does not come straight back). */
+  private sendAway(p: Player, why: string): void {
+    const theirs = p.conn;
+    if (theirs) {
+      this.conns.delete(theirs);
+      p.conn = null;
+    }
+    this.up(p, 'kicked');
+    theirs?.close(why);
   }
 
   /**
