@@ -191,9 +191,9 @@ export function askedFor(room: RoomView | null): TableAction | null {
 /** Pressed: done at once, or asked first if it cannot be undone. Not open to you now (coming, or not there): nothing. */
 export function press(id: ActionId, room: RoomView | null): void {
   const a = openAction(room, id);
-  if (!a || !room) return;
-  if (a.sure) asked.set({ id, code: room.code, round: room.round, phase: room.phase });
-  else perform(id, room);
+  if (!a) return;
+  if (!a.sure) perform(id, room);
+  else if (room) asked.set({ id, code: room.code, round: room.round, phase: room.phase });
 }
 
 /** The answer to the question: yes does it (if it is still the one asked, and open to you), either way the question goes. */
