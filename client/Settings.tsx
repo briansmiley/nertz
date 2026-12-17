@@ -341,13 +341,15 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
     const el = yours.current;
     if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
   };
+  /** Whether the host's part is at the foot of them: come or gone, it is one part more or fewer to watch. */
+  const host = !!room && hosting && others;
   useEffect(() => {
     const el = yours.current;
     if (!el) return;
     const seen = new ResizeObserver(below); // (the slip, and each part of it: Sound opened or closed, a row come or gone)
     for (const part of [el, ...el.children]) seen.observe(part);
     return () => seen.disconnect();
-  }, []);
+  }, [host]);
 
   return (
     <section className={`yours${more ? ' more' : ''}`} ref={yours} onScroll={below} aria-labelledby="your-settings">

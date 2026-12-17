@@ -26,6 +26,17 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
 }
 
+/* (Not while a setting's (i) shows its tip: lifted out over the menu's foot, it would be faded and cut off with them.) */
+.menu .yours.more:has(.info:focus) {
+  mask-image: none;
+}
+
+@media (hover: hover) {
+  .menu .yours.more:has(.info:hover) {
+    mask-image: none;
+  }
+}
+
 /* Their head: the gear, then the word. */
 .yours > h3 {
   display: flex;
