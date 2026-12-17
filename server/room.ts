@@ -803,6 +803,11 @@ export class Room {
   }
 
   /** The room as the home page lists it, for anyone: see `TableSummary`. */
+  /** Whether someone signed in as `account` is here just now (seated or watching, with a window open), their page not private. */
+  hasHere(account: string): boolean {
+    return this.players.some((p) => p.account?.id === account && !p.account.private && p.conn && !gone(p) && !p.bot);
+  }
+
   summary(): TableSummary {
     return {
       code: this.code,

@@ -1,12 +1,12 @@
 // One's own profile, by one's cookie (server/accounts.ts): GET it, PUT a new name to go by, a handle of one's own (where
 // one's page is), or whether one's page is private (any of them, together or not), DELETE the account; and at
-// PICTURE_PATH, PUT a picture of oneself (the image itself, as the body) or DELETE it; and at FOLLOWING_PATH, GET who
-// one follows, or at FOLLOWING_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them. With the
+// PICTURE_PATH, PUT a picture of oneself (the image itself, as the body) or DELETE it; and at PEOPLE_PATH, GET who
+// one follows and who follows one, or at PEOPLE_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { FOLLOWING_PATH, PICTURE_PATH } from '../shared/paths';
+import { PEOPLE_PATH, PICTURE_PATH } from '../shared/paths';
 import { cleanName, handleOf } from '../shared/protocol';
-import type { Account, Followed } from '../shared/types';
+import type { Account, Person } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, readBytes, readJson, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, type Pictures } from './pictures';
@@ -30,13 +30,15 @@ export interface ProfileKeeping {
   gone: (account: string) => void;
   /** Tells every table what an account now is: its page made private or not, its picture put up or taken down. */
   changed: (account: Account) => void;
+  /** The listed table someone is at just now (server/index.ts), if any. */
+  tableOf?: (account: string) => string | null;
 }
 
-export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed }: ProfileKeeping) {
+export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf }: ProfileKeeping) {
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
     const method = req.method ?? 'GET';
     if (path === PICTURE_PATH) return picture(req, res);
-    if (path === FOLLOWING_PATH || path.startsWith(`${FOLLOWING_PATH}/`)) return following(req, res, path);
+    if (path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) return people(req, res, path);
     if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'GET, PUT, DELETE' }).end();
     if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
     const said = method === 'PUT' ? await readJson(req, MAX_BODY_BYTES) : null;
@@ -76,13 +78,13 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
   };
 
   /**
-   * GET who you follow (with you against each one, for a page that is not theirs alone); PUT someone's handle (in any case) to follow them, DELETE it to unfollow them: answered with who
-   * you follow as it now is. Only someone whose page you can see is anyone to follow: a handle that is nobody's, or a
+   * GET who you follow and who follows you (with you against each one, for a page that is not theirs alone); PUT
+   * someone's handle (in any case) to follow them, DELETE it to unfollow them: answered with them all as they now are. Only someone whose page you can see is anyone to follow: a handle that is nobody's, or a
    * private page's, is 404, as at `/stats/<handle>`; your own, 400. Unfollowing is answered alike whoever the handle is.
    */
-  async function following(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+  async function people(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const method = req.method ?? 'GET';
-    const at = path === FOLLOWING_PATH ? null : path.slice(FOLLOWING_PATH.length + 1);
+    const at = path === PEOPLE_PATH ? null : path.slice(PEOPLE_PATH.length + 1);
     if (at === null ? method !== 'GET' : method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: at === null ? 'GET' : 'PUT, DELETE' }).end();
     if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
     const me = await accounts.who(req.headers);
@@ -95,8 +97,8 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       accounts.follow(me.id, them.id, true);
     }
     if (method === 'DELETE' && them) accounts.follow(me.id, them.id, false);
-    const followed: Followed[] = accounts.following(me.id).map(({ id, name, handle, picture }) => ({ name, handle, picture, versus: handle && rounds ? rounds.versus(me.id, id) : null }));
-    json(res, 200, followed);
+    const known: Person[] = accounts.people(me.id).map(({ id, name, handle, picture, following, follower }) => ({ name, handle, picture, versus: handle && rounds ? rounds.versus(me.id, id) : null, table: (handle && tableOf?.(id)) || null, following, follower }));
+    json(res, 200, known);
   }
 
   /** PUT a picture of yourself, or DELETE yours: answered with your profile as it now is. */

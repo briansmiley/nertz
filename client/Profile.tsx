@@ -1,12 +1,12 @@
 // You, signed in: the name you go by and where your page is (both yours to change), your record, whether your page is
-// yours alone, who you follow, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
+// yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { AMONG, type Account, type Among, type PlayerView, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, useFollowing, usePage, useStats, type Crop } from './account';
-import { showPage } from './address';
+import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
+import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
+import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
 import { PictureCrop } from './PictureCrop';
@@ -231,12 +231,12 @@ function useSwitch(is: boolean, ask: (on: boolean) => Promise<unknown>): [on: bo
 
 /**
  * Whoever's page `handle` is, followed or unfollowed: turned at once, and back if the server did not take it. Written
- * out on their page; at a table (`small`), a figure beside their name. Nothing until who you follow is known.
+ * out on their page; at a table or in a list (`small`), a figure beside their name. Nothing until who you follow is known.
  */
 export function Follow({ handle, name, small }: { handle: string; name: string; small?: boolean }) {
-  const following = useFollowing();
-  const [on, turn] = useSwitch(!!following?.some((f) => f.handle === handle), (on) => follow(handle, on));
-  if (!following) return null;
+  const people = usePeople();
+  const [on, turn] = useSwitch(!!people?.some((p) => p.handle === handle && p.following), (on) => follow(handle, on));
+  if (!people) return null;
   if (!small)
     return (
       <button type="button" className="follow" onClick={turn}>
@@ -260,9 +260,9 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
  * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone.
  */
 export function FollowOrGuest({ who }: { who: PlayerView }) {
-  const following = useFollowing();
+  const people = usePeople();
   if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
-  if (!following || !who.guest) return null;
+  if (!people || !who.guest) return null;
   return (
     <span className="follow small guest" role="img" aria-label="Guest" data-tip="Guest">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -272,38 +272,61 @@ export function FollowOrGuest({ who }: { who: PlayerView }) {
   );
 }
 
-/** How many you follow, on your page; pressed, who they are. Nothing, for nobody yet (or not yet known). */
-function FollowingCount({ handle }: { handle: string }) {
-  const following = useFollowing();
-  if (!following?.length) return null;
+const LISTS: readonly List[] = ['following', 'followers'];
+const TITLE: Record<List, string> = { following: 'Following', followers: 'Followers' };
+const inList = (list: List) => (p: Person): boolean => (list === 'following' ? p.following : p.follower);
+
+/** Someone at a table just now: its code, and pressed, you there too. */
+function AtTable({ code, name, onTable }: { code: string; name: string; onTable: (code: string) => void }) {
   return (
-    <button type="button" className="followingcount" onClick={() => showPage(handle, true)}>
-      <span>Following</span>
-      <b>{following.length}</b>
-      <svg viewBox="0 0 8 12" aria-hidden="true">
-        <path d="M1.5 1.5L6 6l-4.5 4.5" />
-      </svg>
+    <button type="button" className="attable" aria-label={`Join ${name} at ${code}`} data-tip={`Join ${name}`} onClick={() => onTable(code)}>
+      {code}
     </button>
   );
 }
 
-/**
- * Who you follow, a line each on the pad's rules, as many as there are (the list scrolls, the head stays): their
- * picture and name, and you against them over every round; pressed, their page, and back here from it. One whose page
- * is theirs alone is their name and nothing more.
- */
-export function FollowingList({ head }: { head?: React.ReactNode }) {
-  const following = useFollowing();
+/** How many you follow, and how many follow you, under your name: each a way to its list (none, still there, to show it is none). */
+function ListCounts({ handle }: { handle: string }) {
+  const people = usePeople();
   return (
-    <div className="profile followinglist">
+    <div className="listcounts">
+      {LISTS.map((list) => (
+        <button key={list} type="button" onClick={() => showPage(handle, list)}>
+          <b>{people?.filter(inList(list)).length ?? 0}</b> <span>{list}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Who you follow, or who follows you, a line each on the pad's rules, as many as there are (the list scrolls, the head
+ * stays): their picture and name, and you against them over every round; pressed, their page, and back here from it.
+ * Among who follows you, in the margin by each whose page you can see, following them back (or not). One whose page is theirs
+ * alone is their name and nothing more.
+ */
+export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
+  const people = usePeople()?.filter(inList(list));
+  return (
+    <div className={`profile peoplelist ${list}`}>
       <div className="you">
         {head}
-        <h2>Following</h2>
-        {!!following?.length && <span className="wl">W–L</span>}
+        <h2 className="lists">
+          {LISTS.map((l) =>
+            l === list ? (
+              <span key={l} aria-current="page">{TITLE[l]}</span>
+            ) : (
+              <button key={l} type="button" onClick={() => switchList(l)}>
+                {TITLE[l]}
+              </button>
+            ),
+          )}
+        </h2>
+        {!!people?.length && <span className="wl">W–L</span>}
       </div>
-      {following && (
+      {people && (
         <ul>
-          {following.map(({ name, handle, picture, versus }, i) => {
+          {people.map(({ name, handle, picture, versus, table }, i) => {
             const called = name ?? handle ?? '';
             return (
               <li key={handle ?? `private ${i}`}>
@@ -323,6 +346,8 @@ export function FollowingList({ head }: { head?: React.ReactNode }) {
                     <span className="name">{called}</span>
                   </span>
                 )}
+                {list === 'followers' && handle && <Follow handle={handle} name={called} small />}
+                {table && onTable && <AtTable code={table} name={called} onTable={onTable} />}
               </li>
             );
           })}
@@ -515,9 +540,9 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
           <YourHandle account={account} />
         </div>
         <Private account={account} />
+        <ListCounts handle={account.handle} />
       </div>
       <Record among={among} choose={choose} />
-      <FollowingCount handle={account.handle} />
       <div className="outs">
         <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account

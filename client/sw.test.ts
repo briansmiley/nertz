@@ -107,7 +107,7 @@ describe('the page', () => {
     vi.stubGlobal('history', { get state() { return entry.state; }, pushState: write, replaceState: write, back: () => {} });
     try {
       showPage('ada');
-      showPage('ada', true);
+      showPage('ada', 'following');
       moved('ada', 'ada-lovelace');
       showDecks();
       entry.state = null; // (as if opened by a link: back is an address written)

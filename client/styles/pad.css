@@ -3,7 +3,9 @@
 .pad {
   position: relative;
   width: min(100%, 25rem);
-  padding: 2.4rem 1.75rem 1.6rem 3.1rem;
+  /* Where what is written starts, from the sheet's left edge (the margin line is at --margin-x, below). */
+  --pad-in: 3.1rem;
+  padding: 2.4rem 1.75rem 1.6rem var(--pad-in);
   color: var(--ink);
   background-color: var(--paper);
   /* Ruled lines and a margin, like the pad the scores get kept on. Their edges are soft by under a pixel: hard stops come
@@ -153,7 +155,8 @@
 
 @media (max-width: 480px) {
   .pad {
-    padding: 2.3rem 1rem 1.3rem 2.2rem;
+    --pad-in: 2.2rem;
+    padding: 2.3rem 1rem 1.3rem var(--pad-in);
     --margin-x: 1.5rem;
     rotate: none;
   }

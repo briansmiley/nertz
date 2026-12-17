@@ -56,10 +56,10 @@ export interface Accounts {
   /** Gives `account` picture `id` (server/pictures.ts), or none: the id of the one it had, null for none. */
   repicture(account: string, id: string | null): string | null;
   /**
-   * Who `account` follows, by name: who each one is, and where their page is and their picture, but for a page that is
-   * theirs alone (and one of those with no name to list it by is not listed).
+   * Who `account` follows and who follows it, by name: who each one is, which way the following goes, and where their
+   * page is and their picture, but for a page that is theirs alone (and one of those with no name to list it by is not listed).
    */
-  following(account: string): { id: string; name: string | null; handle: string | null; picture: string | null }[];
+  people(account: string): { id: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
   /**
@@ -344,8 +344,14 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const setPrivate = db.prepare('update profile set private = ? where account = ?');
   const setPicture = db.prepare('update profile set picture = ? where account = ?');
   // (A private page's handle is not said even to whoever follows it, as it is not at a table.)
-  const following = db.prepare(
-    'select profile.account as id, name, case when private then null else handle end as handle, case when private then null else picture end as picture from follow join profile on profile.account = follow.followed where follow.account = ? and not (private and name is null) order by lower(coalesce(name, handle)), handle',
+  const people = db.prepare(
+    `select profile.account as id, name, case when private then null else handle end as handle, case when private then null else picture end as picture,
+       exists (select 1 from follow where account = :me and followed = profile.account) as following,
+       exists (select 1 from follow where account = profile.account and followed = :me) as follower
+     from profile
+     where profile.account in (select followed from follow where account = :me union select account from follow where followed = :me)
+       and not (private and name is null)
+     order by lower(coalesce(name, handle)), handle`,
   );
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
@@ -392,8 +398,13 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       setPicture.run(id, account);
       return had;
     },
-    following: (account) =>
-      (following.all(account) as { id: string; name: string | null; handle: string | null; picture: string | null }[]).map((f) => ({ ...f, picture: f.picture && pictureUrl(f.picture) })),
+    people: (account) =>
+      (people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[]).map((p) => ({
+        ...p,
+        picture: p.picture && pictureUrl(p.picture),
+        following: p.following === 1,
+        follower: p.follower === 1,
+      })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     signInAs: async (handle) => {
       const them = whose.get(handle) as { id: string } | undefined;

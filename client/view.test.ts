@@ -27,12 +27,13 @@ describe('what is up', () => {
   });
 
   it("is the home page's form at home, and at any address that is no page", () => {
-    for (const path of ['/', '/u/ab', '/u/ada/followers', '/cards']) for (const account of [ada, nobody, 'unknown', 'off'] as const) expect(view(home(path), idle, account)).toEqual({ k: 'home', side: 'form' });
+    for (const path of ['/', '/u/ab', '/u/ada/fans', '/cards']) for (const account of [ada, nobody, 'unknown', 'off'] as const) expect(view(home(path), idle, account)).toEqual({ k: 'home', side: 'form' });
   });
 
   it("at someone's page, signed in: yours, on it who you follow, or theirs; who they follow is theirs alone, so their page", () => {
     expect(view(home('/u/ada'), idle, ada)).toEqual({ k: 'home', side: 'page' });
     expect(view(home('/u/Ada/following'), idle, ada)).toEqual({ k: 'home', side: 'following' });
+    expect(view(home('/u/ada/followers'), idle, ada)).toEqual({ k: 'home', side: 'followers' });
     expect(view(home('/u/bob'), idle, ada)).toEqual({ k: 'home', side: 'theirs', handle: 'bob' });
     expect(view(home('/u/bob/following'), idle, ada)).toEqual({ k: 'home', side: 'theirs', handle: 'bob' });
   });

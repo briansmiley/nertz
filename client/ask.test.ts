@@ -37,7 +37,7 @@ describe('asking the server', () => {
   });
 
   it('asks another way when told to', async () => {
-    void askJson('/profile/following/ada', 'PUT');
+    void askJson('/profile/people/ada', 'PUT');
     expect(asked[0]!.init.method).toBe('PUT');
   });
 

@@ -447,14 +447,20 @@ export interface Page {
 }
 
 /**
- * Someone you follow (`GET /profile/following`): the name they go by; where their page is, their picture, and you
- * against them over every round, but for a page that is theirs alone (null, each of them).
+ * Someone you follow, or who follows you, or both (`GET /profile/people`): the name they go by; where their page is,
+ * their picture, and you against them over every round, but for a page that is theirs alone (null, each of them).
  */
-export interface Followed {
+export interface Person {
   name: string | null;
   handle: string | null;
   picture: string | null;
   versus: Versus | null;
+  /** The code of the listed table they are at just now (seated or watching), if they are at one and their page is not private. */
+  table: string | null;
+  /** You follow them. */
+  following: boolean;
+  /** They follow you. */
+  follower: boolean;
 }
 
 /** How much was played (server/rounds.ts): sittings, rounds, the accounts that played, and hands played as a guest or by a bot. */

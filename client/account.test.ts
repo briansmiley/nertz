@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { claimedBy, read, readFollowing, readPage, readSitting, readStats, readUsage, signedIn, sitter, waysIn } from './account';
+import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or there is no good answer', () => {
@@ -87,30 +87,32 @@ describe("someone's page, as the server says it", () => {
   });
 });
 
-describe('who you follow, as the server says it', () => {
+describe('who you follow and who follows you, as the server says it', () => {
   const versus = { rounds: 3, ahead: 2, behind: 1, edge: -0.25, points: 40, theirs: 31, snipes: 0, sniped: 0 };
   it('are each a name, and where their page is, their picture and you against them, but for a private page: its name alone', () => {
     expect(
-      readFollowing(200, [
-        { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, extra: 'x' },
-        { name: 'Cy', handle: null, picture: null, versus: null },
-        { name: null, handle: 'k3f9x2', picture: 'https://elsewhere.example/x.png', versus: null },
+      readPeople(200, [
+        { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true, extra: 'x' },
+        { name: 'Cy', handle: null, picture: null, versus: null, following: false, follower: true },
+        { name: null, handle: 'k3f9x2', picture: 'https://elsewhere.example/x.png', versus: null, table: '../x', following: true, follower: false },
       ]),
     ).toEqual([
-      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus },
-      { name: 'Cy', handle: null, picture: null, versus: null },
-      { name: null, handle: 'k3f9x2', picture: null, versus: null }, // (a picture not ours is no picture)
+      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true },
+      { name: 'Cy', handle: null, picture: null, versus: null, table: null, following: false, follower: true },
+      { name: null, handle: 'k3f9x2', picture: null, versus: null, table: null, following: true, follower: false }, // (a picture not ours, or a table that is no code, is none)
     ]);
-    expect(readFollowing(200, [])).toEqual([]);
+    expect(readPeople(200, [])).toEqual([]);
   });
 
   it('are none to show for nobody signed in, or an answer that is not a list of them', () => {
-    expect(readFollowing(401, { ways: ['google'] })).toBeNull();
-    expect(readFollowing(200, null)).toBeNull();
-    expect(readFollowing(200, [{ name: 'Bob', handle: '../stats', picture: null, versus: null }])).toBeNull(); // (only ever a handle)
-    expect(readFollowing(200, [{ name: 7, handle: 'bob', picture: null, versus: null }])).toBeNull();
-    expect(readFollowing(200, [{ name: 'Bob' }])).toBeNull();
-    expect(readFollowing(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: { rounds: 'many' } }])).toBeNull();
+    expect(readPeople(401, { ways: ['google'] })).toBeNull();
+    expect(readPeople(200, null)).toBeNull();
+    const way = { following: true, follower: false };
+    expect(readPeople(200, [{ name: 'Bob', handle: '../stats', picture: null, versus: null, ...way }])).toBeNull(); // (only ever a handle)
+    expect(readPeople(200, [{ name: 7, handle: 'bob', picture: null, versus: null, ...way }])).toBeNull();
+    expect(readPeople(200, [{ name: 'Bob', ...way }])).toBeNull();
+    expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: { rounds: 'many' }, ...way }])).toBeNull();
+    expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: null }])).toBeNull(); // (which way, always said)
   });
 });
 
