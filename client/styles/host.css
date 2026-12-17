@@ -27,8 +27,8 @@ svg.host text {
 }
 
 /* Yours, if you host and someone else is seated (Host.tsx, `HandOn`): pressed, it hands the table on. Bare, the puck
-   tilting under the pointer as the chairs do. Its slip opens from the mark rightwards; the lobby and the sheet anchor it
-   further left. */
+   tilting under the pointer as the chairs do. Its slip opens from the mark rightwards and downwards, clear of the chat's
+   buttons and the sheet's head above; the lobby and the sheet anchor it further left. */
 .host-at {
   position: relative;
   display: inline-flex;
@@ -55,7 +55,9 @@ svg.host text {
 }
 
 .host-at > .pop {
+  top: calc(100% + 8px);
   right: auto;
+  bottom: auto;
   left: 0;
 }
 
