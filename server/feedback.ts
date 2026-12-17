@@ -21,9 +21,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, type FeedbackSetup } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
-import { clientIp, json, readUpTo, TOO_BIG } from './http';
+import { clientIp, json, READ_MS, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { GIVE_UP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
 
@@ -63,6 +63,14 @@ const MAX_BODY_BYTES = 9 << 20;
  * table plays in: past it a report is put off (503), and the browser keeps it and tries again.
  */
 const MAX_READING = 3;
+/** The longest a report is given to arrive in (`readingMs`): `MAX_READING` slow senders hold that much up for no longer. */
+const MAX_READ_MS = 120_000;
+/**
+ * How long a report that says it is `length` bytes (`content-length`) is given to arrive: `READ_MS`, and as long again
+ * as it takes to go up at the rate the browser waits for (`FEEDBACK_UPLOAD_BYTES_PER_MS`), so that a phone's screenshots
+ * on a slow line are not cut off while the browser still waits; but no longer than `MAX_READ_MS`. One with no size said: `READ_MS`.
+ */
+export const readingMs = (length: number): number => Math.min(READ_MS + (length > 0 ? length / FEEDBACK_UPLOAD_BYTES_PER_MS : 0), MAX_READ_MS);
 /**
  * How many reports may wait to be passed on (a few hours of `PASS_ON_PER_HOUR`). Past it a report is put off (503), and
  * the browser keeps it and tries again: a flood is not to queue real reports behind it until they are given up on.
@@ -557,7 +565,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     let kept: boolean | 'again' | null = false;
     reading++;
     try {
-      const bytes = await readUpTo(req, MAX_BODY_BYTES);
+      const bytes = await readUpTo(req, MAX_BODY_BYTES, readingMs(Number(req.headers['content-length'])));
       if (bytes === TOO_BIG) return answer(413, TOO_LARGE, true);
       report = parseReport(bytes.toString('utf8'));
       if (!report) return answer(400, 'That report could not be read.');

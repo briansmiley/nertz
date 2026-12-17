@@ -8,6 +8,7 @@ import { cardSize, feltHw, offFelt, pileGap, roundedEdge, TABLE, type Pt } from 
 import type { AnyCard, GameState, PlayerState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { clamp } from '../shared/numbers';
+import { IN_HAND, LAYERS } from './layers';
 
 export interface Rect {
   x: number;
@@ -336,8 +337,6 @@ const STOCK_FULL_EDGES = 10;
 const WASTE_SHOWN = 4;
 /** Where a group is held while it is counted off the stock, in card widths / heights from the stock's place. */
 const HELD = { x: 0.12, y: 0.16 };
-/** The held cards are this far above the stock they came off in the stacking: never level with its top card, whatever is on the move. */
-const HELD_Z = 100;
 /** The held group is a nearly square stack: each card a touch off the one under it (card widths, card heights, degrees). */
 const HELD_OFF = [
   { x: 0, y: 0, rot: -2.5 },
@@ -505,7 +504,7 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
       // middle's cards) as far as the top of the window. Its drop area and its top card stay where they were.
       const up = clamp(wanted - room, 0, h.y - 8);
       const full = fanOut(show, h.workFan, h.minStrip, room + up);
-      pile.forEach((c, j) => put(c, x, h.y - up + full[j]!, PEEK_Z + j, 'work', h.open.work && j >= down, i));
+      pile.forEach((c, j) => put(c, x, h.y - up + full[j]!, IN_HAND.peek + j, 'work', h.open.work && j >= down, i));
     } else pile.forEach((c, j) => put(c, x, h.y - rise + at[j]!, 40 + i * 20 + j, 'work', h.open.work && j >= down, i));
     workHit.push({ x: mx(x - margin, h.w + 2 * margin), y: h.y - rise - margin, w: h.w + 2 * margin, h: ch + room + rise + 2 * margin });
     return rect(x, h.y - rise + (at.at(-1) ?? 0));
@@ -541,7 +540,7 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   // they are held at: each under the ones already held. See level.ts.)
   p.waste.slice(n).forEach((c, k) => {
     const o = HELD_OFF[k % HELD_OFF.length]!;
-    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + HELD_Z + (lifted - 1 - k), 'stock', false); // well above the stock and the waste
+    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + IN_HAND.counting + (lifted - 1 - k), 'stock', false); // well above the stock and the waste
     out.at(-1)!.rot = (h.flip ? -1 : 1) * o.rot;
   });
   // The waste is one squared-up pile: only its top card shows. (The few cards under the top are drawn too, exactly
@@ -615,14 +614,6 @@ const OPP_MAX = 96;
 const OPP_LEAST = 11;
 /** The widest a card in the middle is drawn, in widths of your own. */
 const CENTRE_MAX = 1.2;
-/**
- * Your own hand lies over the middle's cards (z 5000 to 6000, the tray's among them): what of it reaches onto the felt
- * (the group held over the stock, above all) covers a pile lying at your edge of it. It lies over everyone else's cards
- * in the air too, which come between the two (level.ts).
- */
-const OWN_Z = 6400;
-/** A work pile being looked at is drawn above the rest of your hand and below anything flying or held. */
-const PEEK_Z = 1000;
 /** Width of a hand in card widths, for the gaps used below. */
 const OWN = { gap: 0.2, wide: 0.5, fan: 0.3 };
 const OWN_UNITS = 7 + 4 * OWN.gap + 2 * OWN.wide + 2 * OWN.fan;
@@ -650,8 +641,6 @@ const TRAY_SCATTER = [
 ];
 /** Slid out (for a finished pile in hand, or to be looked at), the tray comes `in` card widths further in and rises `up` of a card's height. */
 const TRAY_OUT = { in: 2, up: 1 };
-/** Over your hand while it is out, the tray and its piles (OWN_Z and above), under anything in the air. */
-const TRAY_OUT_Z = 8000;
 /** The top corners of the window are kept clear of hands: the chat button's on the left, the grace countdown's on the right. */
 const CORNER = COUNTDOWN.w + COUNTDOWN.right + 8;
 /** Clear cloth kept between the felt and every hand. */
@@ -1255,7 +1244,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       workRoom: mh * 0.85,
       workRise: [],
       minStrip: 0,
-      z: 1000 + i * 200,
+      z: LAYERS.hands + i * 200,
       mine: false,
       // Across the table a hand is seen from the other side: its owner's left is your right.
       flip: where === 'top',
@@ -1308,7 +1297,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     rows: tall ? { y: rowY, nertzX: edge, stockX: W - edge - 2 * ow - gapT, box: { x: edge, y: ownTop, w: W - 2 * edge, h: H - 10 - ownTop } } : undefined,
     workRise: [],
     minStrip: oh * 0.21,
-    z: OWN_Z,
+    z: LAYERS.own,
     mine: true,
     open,
     peek,
@@ -1354,12 +1343,12 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       if (!pile || !r) return;
       if (stage === 'live') {
         const shown = [...(completedBy(pile) === null ? [] : [pile.cards[0]]), ...pile.cards.slice(-2)];
-        shown.forEach((card, k) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: 5000 + i * 4 + k, face: 'up', pile: 'slot', mine: false, at: i, rot: r.rot }));
+        shown.forEach((card, k) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: LAYERS.middle + i * 4 + k, face: 'up', pile: 'slot', mine: false, at: i, rot: r.rot }));
         return;
       }
       pile.cards.forEach((card, j) => {
         const o = slotStack(i, j, r.w);
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: 5000 + i * 14 + j, face: stage === 'ruffle' ? 'up' : 'down', pile: 'slot', mine: false, at: i, rot: r.rot + o.rot, from: { x: r.x, y: r.y, rot: r.rot } });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: LAYERS.middle + i * 14 + j, face: stage === 'ruffle' ? 'up' : 'down', pile: 'slot', mine: false, at: i, rot: r.rot + o.rot, from: { x: r.x, y: r.y, rot: r.rot } });
       });
     });
   }
@@ -1379,7 +1368,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
         if (stage === 'live' && j > 0 && j < all.length - 1) return;
         const o = trayIs === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: slid ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (trayIs === 'out' ? 20100 : slid ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (trayIs === 'out' ? LAYERS.washTray : slid ? LAYERS.trayOut : LAYERS.tray) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
     });
   }

@@ -100,7 +100,7 @@ button {
 
 .banner {
   position: fixed;
-  z-index: 50000;
+  z-index: var(--z-banner);
   left: 50%;
   top: 12px;
   translate: -50% 0;
@@ -142,7 +142,7 @@ button {
    lies over it: the menu is never covered. */
 body:has(main.home):has(.corner.top) .banner.net {
   top: 60px;
-  z-index: 44999;
+  z-index: calc(var(--z-corner) - 1);
 }
 
 .banner.net.lost {
@@ -203,7 +203,7 @@ body:has(main.home):has(.corner.top) .banner.net {
    The eye or the chair, what you are, why in quieter chalk, and what you can do about it, as "I'm stuck" is drawn. */
 .spectating {
   position: fixed;
-  z-index: 50000;
+  z-index: var(--z-banner);
   left: 50%;
   bottom: 12px;
   translate: -50% 0;

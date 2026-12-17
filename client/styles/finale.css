@@ -3,7 +3,7 @@
 
 .wash {
   position: absolute;
-  z-index: 20000; /* over the sorted piles' blocks and labels: a card on its way to its pile passes over the words, never under them */
+  z-index: var(--z-wash); /* over the sorted piles' blocks and labels: a card on its way to its pile passes over the words, never under them */
   pointer-events: none;
 }
 
@@ -12,7 +12,7 @@
 .heap-block {
   position: absolute;
   inset: 0;
-  z-index: 19998;
+  z-index: var(--z-heap-block);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.3s;
@@ -35,7 +35,7 @@
    Name on top; under it "+N played" and the nertz penalty, the same size; beside those the net score, largest. */
 .heap {
   position: absolute;
-  z-index: 19999;
+  z-index: var(--z-heap);
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, max-content) auto;
@@ -276,7 +276,7 @@
    caller's block (`stampAt` in Finale.tsx), once the places are set out. */
 .restamp {
   position: absolute;
-  z-index: 20002;
+  z-index: var(--z-restamp);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -320,7 +320,7 @@
    buttons. */
 .skip {
   position: absolute;
-  z-index: 20001;
+  z-index: var(--z-skip);
   left: 50%;
   translate: -50% -50%; /* (its middle on the menu's button's: `top` is set where it is drawn) */
   display: flex;
