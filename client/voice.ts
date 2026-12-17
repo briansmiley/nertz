@@ -10,6 +10,7 @@ import type { VoiceMember } from '../shared/chat';
 import { current, post } from './net';
 import { GATE_MAX, gateLevel, getPrefs, loudness, micGain, setPrefs, watchPrefs } from './prefs';
 import { store } from './store';
+import { note } from './voiceLog';
 
 /**
  * STUN only: enough when at least one side of a pair can be reached directly,
@@ -144,6 +145,7 @@ export async function joinVoice(): Promise<void> {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
     void made?.close();
+    note('no microphone');
     if (ask === asks && status() === 'asking') {
       set({ status: 'off', error: 'No microphone: check the browser permission.' });
       keep();
@@ -165,6 +167,7 @@ export async function joinVoice(): Promise<void> {
   for (const t of mic.getAudioTracks()) t.enabled = !state.get().muted;
   meterTimer = setInterval(measure, METER_MS);
   ctx?.addEventListener('statechange', upkeep);
+  note(made ? 'joined' : 'joined, no audio engine');
   void upkeep();
   set({ status: 'on' });
   keep();
@@ -187,6 +190,8 @@ export function leaveVoice(tell = true): void {
     void ctx.close();
   }
   ctx = null;
+  upkept = '';
+  note('left');
   set({ status: 'off', speaking: [] });
   keep();
   if (tell) post({ t: 'voice', on: false, muted: state.get().muted });
@@ -275,6 +280,8 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
 const PRESSES = ['pointerup', 'keydown', 'touchend'] as const;
 /** The context whose microphone is being wired now (`upkeep`), so that it is wired once. */
 let wiring: AudioContext | null = null;
+/** The context's state and what is sent, as last noted (client/voiceLog.ts): noted again when either changes. */
+let upkept = '';
 
 /**
  * Keeps the audio context running, and what is sent in step with it. A context made with no click (a page loaded again)
@@ -303,6 +310,9 @@ async function upkeep(): Promise<void> {
     tune();
   }
   const out = sent();
+  const s = live();
+  const now = `audio ${c.state}, sending ${s ? `mic with level${s.gate ? ' and gate' : ', no gate'}` : 'raw mic'}`;
+  if (now !== upkept) note((upkept = now));
   const [track = null] = out?.getAudioTracks() ?? [];
   // (Every sender, every time: a sender's `track` changes only once its `replaceTrack` is done, and the last one asked is what it sends.)
   for (const { pc } of peers.values()) for (const s of pc.getSenders()) void s.replaceTrack(track).catch(() => {});
@@ -382,12 +392,17 @@ function open(id: number): Peer {
   };
   pc.onconnectionstatechange = () => {
     if (peers.get(id) !== peer) return;
+    note(`link to ${id} ${pc.connectionState}`);
     link(id, pc.connectionState === 'connected' ? 'on' : pc.connectionState === 'failed' ? 'failed' : 'connecting');
     // A path that died (a network change) is tried again by the side that offers.
     const me = myId();
-    if (pc.connectionState === 'failed' && me !== undefined && me < id) void offer(id, peer, true);
+    if (pc.connectionState === 'failed' && me !== undefined && me < id) {
+      note(`link to ${id} tried again`);
+      void offer(id, peer, true);
+    }
   };
   link(id, 'connecting');
+  note(`link to ${id} opened`);
   return peer;
 }
 
@@ -395,6 +410,7 @@ function closePeer(id: number): void {
   const peer = peers.get(id);
   if (!peer) return;
   peers.delete(id);
+  note(`link to ${id} closed`);
   peer.pc.onicecandidate = peer.pc.ontrack = peer.pc.onconnectionstatechange = null;
   peer.pc.close();
   peer.audio.pause();

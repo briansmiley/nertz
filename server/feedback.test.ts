@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BUILD_META } from '../shared/build';
-import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, type FeedbackSetup } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_VOICE, FEEDBACK_MAX_VOICE_LINE, type FeedbackSetup } from '../shared/feedback';
 import { addressKey, MAX_WAITING, parseReport, readingMs, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
@@ -79,6 +79,12 @@ describe('feedback', () => {
     expect(parseReport(JSON.stringify({ text: 'x', setup: { settings: { deck: 'a'.repeat(FEEDBACK_MAX_SETTINGS) }, reconnects: 0 } }))).toEqual({ text: 'x', setup: { reconnects: 0 } });
     expect(parseReport(JSON.stringify({ text: 'x', setup: { settings: [1], fps: 30 } }))).toEqual({ text: 'x', setup: { fps: 30 } });
     expect(parseReport(JSON.stringify({ text: 'x', setup: { settings: { deck: '```' } } }))).toEqual({ text: 'x' });
+    // Voice's events: the last so many, each a short line of words alone; none at all is no voice.
+    const voice = Array.from({ length: FEEDBACK_MAX_VOICE + 3 }, (_, i) => `-${30 - i}s link to ${i} opened`);
+    expect(parseReport(JSON.stringify({ text: 'x', setup: { fps: 30, voice } }))).toEqual({ text: 'x', setup: { fps: 30, voice: voice.slice(3) } });
+    expect(parseReport(JSON.stringify({ text: 'x', setup: { voice: ['-2s joined', '-1s ```', '-1s **Sender:** 0', 'a'.repeat(FEEDBACK_MAX_VOICE_LINE + 1), 7, '-0s left'] } }))).toEqual({ text: 'x', setup: { voice: ['-2s joined', '-0s left'] } });
+    expect(parseReport(JSON.stringify({ text: 'x', setup: { fps: 30, voice: [] } }))).toEqual({ text: 'x', setup: { fps: 30 } });
+    expect(parseReport(JSON.stringify({ text: 'x', setup: { voice: 'joined' } }))).toEqual({ text: 'x' });
   });
 
   it('an address is one sender, and an IPv6 one by its /64: whatever else of the address a sender changes, it is still them', () => {
@@ -1074,6 +1080,15 @@ describe('feedback', () => {
     expect((asked('issueCreate')[1]!.variables as { input: { description: string } }).input.description).toMatch(/\n\n>>> Sender's setup\n\n\*\*Ping:\*\* none now · no recent pings {2}\n\*\*Reconnects:\*\* 0\n\n>>>$/);
     const second = JSON.parse((calls.filter((c) => c.url.startsWith(HOOK))[1]!.body as FormData).get('payload_json') as string) as { embeds: { fields: { name: string; value: string }[] }[] };
     expect(second.embeds[0]!.fields).toContainEqual({ name: 'Setup', value: 'no recent pings' });
+    expect(second.embeds[0]!.fields.map((f) => f.name)).not.toContain('Voice');
+
+    // Voice's events: all of them in the issue, between the line and the settings; the last few in the post.
+    const voice = Array.from({ length: 8 }, (_, i) => `-${8 - i}s link to ${i} connected`);
+    expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'nobody hears me', setup: { reconnects: 0, voice, settings: { muted: false } } }) })).status).toBe(200);
+    await settled(3);
+    expect((asked('issueCreate')[2]!.variables as { input: { description: string } }).input.description).toContain(`**Reconnects:** 0\n\n**Voice:**\n\n\`\`\`\n${voice.join('\n')}\n\`\`\`\n\n**Settings:**\n`);
+    const third = JSON.parse((calls.filter((c) => c.url.startsWith(HOOK))[2]!.body as FormData).get('payload_json') as string) as { embeds: { fields: { name: string; value: string }[] }[] };
+    expect(third.embeds[0]!.fields).toContainEqual({ name: 'Voice', value: `\`\`\`\n${voice.slice(-6).join('\n')}\n\`\`\`` });
   });
 });
 
