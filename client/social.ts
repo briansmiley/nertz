@@ -8,7 +8,7 @@ import { windowed } from '../server/limit';
 import { current, onSocial, post, subscribe as onNet } from './net';
 import { chatLine, voiceCame } from './sound';
 import { store } from './store';
-import { hangUp, leaveVoice, onSignal, rejoin, setIce, sync } from './voice';
+import { dropped as voiceDropped, leaveVoice, onSignal, rejoin, setIce, sync } from './voice';
 
 /** What is open under the chat bar: the line to type in, the voice slip, the slip of those watching, or nothing. */
 export type Open = 'chat' | 'voice' | 'watchers' | null;
@@ -88,7 +88,7 @@ onNet(() => {
   } else {
     if (wasOnline && net.status !== 'online') {
       dropped = true;
-      hangUp(); // the others are told we went; `sync` rejoins once the new socket is seated
+      voiceDropped(); // the others are told we went; `sync` rejoins once the new socket is seated
       set({ inVoice: [] });
     }
     if (net.status === 'online') rejoin(net.room.code); // (the page loaded again, as for a new build: back in voice if it was)
