@@ -78,14 +78,11 @@ export function AddBot({ room }: { room: RoomView }) {
     ...recent.filter((c) => providerOf(c) === provider && !offer?.suggested.some((s) => s.code === c)).map((c) => ({ code: c, note: 'used lately' })),
     ...(offer?.suggested.filter((s) => providerOf(s.code) === provider) ?? []),
   ];
-  const [open, setOpen] = useState(false);
-  // (Once the bot is seated, the slip is put away.)
   const add = (): void => {
-    if (!byModel || !offer) return (addBot(level), setOpen(false));
+    if (!byModel || !offer) return addBot(level);
     if (!ready) return;
     rememberModel(code);
     addBot(LLM_LEVEL, code);
-    setOpen(false);
   };
   // A full table has no slip to open: the robot is there, faded, and says why.
   if (freeSeats(room.seats) === 0) {
@@ -98,7 +95,7 @@ export function AddBot({ room }: { room: RoomView }) {
     );
   }
   return (
-    <Pop icon={<RobotPlus />} label="Add a bot" bare shown={[open, setOpen]}>
+    <Pop icon={<RobotPlus />} label="Add a bot" bare>
       <h3>Add a bot</h3>
       {offer && (
         <span className="bot-by" role="radiogroup" aria-label="Played by">

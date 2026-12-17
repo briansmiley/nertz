@@ -89,12 +89,10 @@ export function Dropdown<T extends string>({
 
 /**
  * A round icon button that opens a small slip above it. A press anywhere else or Escape puts it away. (`bare`: the icon
- * is the button itself, with no circle around it, in a plain square that is its hitbox. `shown`: whether it is open,
- * held by what is on it, so that it can put it away once it is done with.)
+ * is the button itself, with no circle around it, in a plain square that is its hitbox.)
  */
-export function Pop({ icon, label, bare, shown, children }: { icon: ReactNode; label: string; bare?: boolean; shown?: [boolean, (open: boolean) => void]; children: ReactNode }) {
-  const own = useState(false);
-  const [open, setOpen] = shown ?? own;
+export function Pop({ icon, label, bare, children }: { icon: ReactNode; label: string; bare?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(root, open, () => setOpen(false));
   return (
