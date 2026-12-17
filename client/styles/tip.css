@@ -18,7 +18,7 @@
 
 .tooltip {
   position: fixed;
-  z-index: 50001; /* over everything, the connection banner too: it is there only while pointed at */
+  z-index: var(--z-tooltip);
   left: 0;
   top: 0;
   max-width: min(17rem, calc(var(--seen-width, 100vw) - 16px)); /* (what a pinch leaves of the window: client/tip.ts) */

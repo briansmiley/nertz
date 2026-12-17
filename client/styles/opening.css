@@ -3,7 +3,7 @@
 /* In the middle of the table once the cards are dealt: the dealer's Start, then "1, 2, 3", then the word. */
 .opening {
   position: absolute;
-  z-index: 19500; /* over the cards, under a card in hand */
+  z-index: var(--z-opening); /* over the cards, under a card in hand */
   translate: -50% -50%;
   width: max-content; /* not shrink-to-fit: that stops at the table's right edge, half a table from `left`, and wraps the names early */
   display: grid;

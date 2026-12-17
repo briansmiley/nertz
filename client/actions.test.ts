@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applyIntent, deal, finishDeal, RESHUFFLES_BEFORE_VOTE, resolveEndVote, seatedPeople, startCountdown } from '../shared/engine';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 import type { GameState, PlayerView, RoomView } from '../shared/types';
-import { ballot, canPause, canRedeal, canReset, canResume, openAction, pauseKeyAction, standing, tableActions } from './actions';
+import { answer, askedFor, ballot, canPause, canRedeal, canReset, canResume, openAction, pauseKeyAction, press, standing, tableActions } from './actions';
+
+const redeal = vi.hoisted(() => vi.fn());
+vi.mock('./net', async (orig) => ({ ...(await orig<typeof import('./net')>()), redeal }));
 
 const live = inPlay([0, 1, 2], lcg(7));
 const voting = (g: GameState, seat: number): GameState => {
@@ -155,5 +158,39 @@ describe('the vote to end the round, as the menu and the table show it', () => {
   it('is not yours once you are up from your cards', () => {
     expect(ballot(withPlayer(roomOf(live, 1), 1, { up: 'stood' }))).toBeNull();
     expect(ids(withPlayer(roomOf(live, 1), 1, { up: 'stood' }))).not.toContain('vote');
+  });
+});
+
+describe('the question before something that cannot be undone', () => {
+  const playing = roomOf(live, 0);
+  const sheet = roomOf(live, 0, { phase: 'results' });
+  const next = roomOf(live, 0, { round: 2 });
+
+  it('is gone for good once the table moves on: not back when the same action opens again', () => {
+    press('redeal', playing);
+    expect(askedFor(playing)?.id).toBe('redeal');
+    expect(askedFor(sheet)).toBeNull();
+    expect(askedFor(playing)).toBeNull();
+    press('redeal', playing);
+    expect(askedFor(roomOf(live, 0, { round: 2 }))).toBeNull();
+    expect(askedFor(playing)).toBeNull();
+    redeal.mockClear();
+    answer(true, next);
+    expect(redeal).not.toHaveBeenCalled();
+  });
+
+  it('is not carried to another table', () => {
+    press('redeal', playing);
+    expect(askedFor({ ...playing, code: 'WXYZ' })).toBeNull();
+    expect(askedFor(playing)).toBeNull();
+  });
+
+  it('while the table is as it was, shows, and yes does it', () => {
+    redeal.mockClear();
+    press('redeal', playing);
+    expect(askedFor(playing)?.id).toBe('redeal');
+    answer(true, playing);
+    expect(redeal).toHaveBeenCalledOnce();
+    expect(askedFor(playing)).toBeNull();
   });
 });

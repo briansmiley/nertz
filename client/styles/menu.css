@@ -20,6 +20,23 @@
   overflow-y: auto;
 }
 
+/* More of them below than shows: their foot fades into the paper, so that a row cut off is not taken for the last. At
+   the bottom, or with all of them showing, nothing fades. */
+.menu .yours.more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
+}
+
+/* (Not while a setting's (i) shows its tip: lifted out over the menu's foot, it would be faded and cut off with them.) */
+.menu .yours.more:has(.info:focus) {
+  mask-image: none;
+}
+
+@media (hover: hover) {
+  .menu .yours.more:has(.info:hover) {
+    mask-image: none;
+  }
+}
+
 /* Their head: the gear, then the word. */
 .yours > h3 {
   display: flex;
@@ -103,6 +120,32 @@
 
   .acts .line {
     padding: 0.4rem 0 0.45rem;
+  }
+
+  /* (Here the fade is the slip's: paper laid over its foot, as a mask on it would take its shadow too.) */
+  .menu .yours.more {
+    mask-image: none;
+  }
+
+  .slip.menu:has(.yours.more)::after {
+    content: '';
+    position: sticky;
+    bottom: 0;
+    flex: none;
+    height: 3.5rem;
+    margin-top: -3.5rem;
+    background: linear-gradient(transparent, var(--paper));
+    pointer-events: none;
+  }
+
+  .slip.menu:has(.info:focus)::after {
+    content: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 499px) and (hover: hover) {
+  .slip.menu:has(.info:hover)::after {
+    content: none;
   }
 }
 
