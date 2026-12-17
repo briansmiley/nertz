@@ -6,11 +6,12 @@
   padding: 2.4rem 1.75rem 1.6rem 3.1rem;
   color: var(--ink);
   background-color: var(--paper);
-  /* Ruled lines and a margin, like the pad the scores get kept on. Their edges are soft by a pixel: hard stops come out
-     as stair-steps once the sheet is tilted. */
+  /* Ruled lines and a margin, like the pad the scores get kept on. Their edges are soft by under a pixel: hard stops come
+     out as stair-steps once the sheet is tilted. */
   --margin: rgba(207, 34, 51, 0.45);
+  --margin-x: 2.2rem;
   background-image:
-    linear-gradient(90deg, transparent calc(2.2rem - 0.5px), var(--margin) calc(2.2rem + 0.25px), var(--margin) calc(2.2rem + 1.25px), transparent calc(2.2rem + 1.75px)),
+    linear-gradient(90deg, transparent calc(var(--margin-x) - 0.5px), var(--margin) calc(var(--margin-x) + 0.25px), var(--margin) calc(var(--margin-x) + 1.25px), transparent calc(var(--margin-x) + 1.75px)),
     repeating-linear-gradient(transparent 0 calc(2rem - 1.5px), var(--rule) calc(2rem - 0.75px), var(--rule) calc(2rem - 0.25px), transparent 2rem);
   background-position:
     0 0,
@@ -153,9 +154,7 @@
 @media (max-width: 480px) {
   .pad {
     padding: 2.3rem 1rem 1.3rem 2.2rem;
-    background-image:
-      linear-gradient(90deg, transparent calc(1.5rem - 0.5px), var(--margin) calc(1.5rem + 0.25px), var(--margin) calc(1.5rem + 1.25px), transparent calc(1.5rem + 1.75px)),
-      repeating-linear-gradient(transparent 0 calc(2rem - 1.5px), var(--rule) calc(2rem - 0.75px), var(--rule) calc(2rem - 0.25px), transparent 2rem);
+    --margin-x: 1.5rem;
     rotate: none;
   }
 }
