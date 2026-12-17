@@ -686,7 +686,13 @@
   opacity: 0.75;
 }
 
-@container by-stock (min-height: 53px) and (min-width: 308px), (min-height: 100px) and (min-width: 150px) {
+@container by-stock (min-height: 53px) and (min-width: 308px) {
+  .table:not(.tall) .stuck small {
+    font-size: 12.5px;
+  }
+}
+
+@container by-stock (min-height: 100px) and (min-width: 150px) {
   .table:not(.tall) .stuck small {
     font-size: 12.5px;
   }
