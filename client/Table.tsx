@@ -29,7 +29,7 @@ import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
 import { BotWait } from './BotSight';
 import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
-import { openCorner } from './Menu';
+import { openCorner, sheetUp } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
@@ -683,16 +683,24 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
   const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);
+  const covered = stage === 'sheet' || seatsOpen;
+  useEffect(() => {
+    sheetUp.set(covered);
+    return () => sheetUp.set(false);
+  }, [covered]);
   const cleared = clearedAt(plan, stage);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);
   useEffect(() => {
     if (!playingOut) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') skip();
-    };
+    // Escape that shuts an open slip (the menu, say) is not meant for the round's end. Whether one was open is noted as
+    // the key comes in, as the slip may have shut on it by the time it gets here; and one the chat keeps never does.
+    let slipped = false;
+    const note = () => (slipped = document.documentElement.hasAttribute('data-slipped'));
+    const onKey = (e: KeyboardEvent) => e.code === 'Escape' && !slipped && skip();
+    window.addEventListener('keydown', note, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => (window.removeEventListener('keydown', note, true), window.removeEventListener('keydown', onKey));
   }, [playingOut]);
   // The chat holds the notice of a round's end back until it is shown here; before the browser paints, so the two come together.
   const yetToShow = unrevealed(stage, room.round);
@@ -1063,11 +1071,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     return d;
   };
 
-  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw').
+  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw'). A control the
+  // keyboard has reached keeps Space to press or tick itself (one clicked with the mouse blurs, so Space still draws).
   useEffect(() => {
     if (frozen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return;
+      const control = e.target instanceof Element ? e.target.closest('input,textarea,select,button,[role=button],a[href]') : null;
+      if (control?.matches(':focus-visible')) return;
       e.preventDefault();
       act({ k: 'draw', mouse: mouseAt.current });
     };

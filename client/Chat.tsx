@@ -17,6 +17,7 @@ import { AskKick } from './Host';
 import { AwayMark } from './Seats';
 import { MicLevels } from './MicLevels';
 import { useCorners } from './fittings';
+import { useCovered } from './Menu';
 import { chatLines } from './layout';
 import { sit } from './net';
 import { PASSING_MS, readPassing, say, setOpen, useSocial, type Open, type SocialState } from './social';
@@ -78,8 +79,8 @@ function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
   return <em className="notice">{notice}</em>;
 }
 
-/** What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a while. Only the words take the pointer: a tap on one reads them all and sends them away. */
-function Passing({ lines, colour, most }: { lines: SocialState['passing']; colour: Colour; most: number }) {
+/** What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a while. Only the words take the pointer: a tap on one reads them all and sends them away. `covered`: a slip or a sheet is over the table, and the lines are hidden under it, not taken away, so each fades on its own clock. */
+function Passing({ lines, colour, most, covered }: { lines: SocialState['passing']; colour: Colour; most: number; covered: boolean }) {
   const [, tick] = useState(0);
   const now = Date.now();
   const shown = lines.filter((p) => now - p.at < PASSING_MS).slice(-most);
@@ -91,7 +92,7 @@ function Passing({ lines, colour, most }: { lines: SocialState['passing']; colou
   }, [next, lines]);
   if (!shown.length) return null;
   return (
-    <ol className="passing" aria-live="polite">
+    <ol className={covered ? 'passing covered' : 'passing'} aria-live="polite">
       {shown.map(({ line }) => (
         <li key={line.id} onClick={readPassing}>
           <Line line={line} colour={colour} />
@@ -135,6 +136,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const typing = open === 'chat' && mayText;
   /** Where the buttons stand, and how wide each is, left to right (layout.ts: the table keeps clear of exactly that). */
   const at = useCorners(room);
+  const covered = useCovered();
   const { W } = useWindow();
   const wide = (i: number) => ({ minWidth: at.chatParts[i] });
   const voiceAt = mayText ? 1 : 0;
@@ -338,7 +340,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
               </ol>
             )
           ) : (
-            prefs.chatOver && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} />
+            prefs.chatOver && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} covered={covered} />
           )}
         </div>
       )}
