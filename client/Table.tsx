@@ -689,7 +689,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   useEffect(() => {
     if (!playingOut) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') skip();
+      // Escape that shuts an open slip (the menu, say) is not meant for the round's end.
+      if (e.code === 'Escape' && !document.documentElement.hasAttribute('data-slipped')) skip();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1063,11 +1064,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     return d;
   };
 
-  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw').
+  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw'). A control the
+  // keyboard has reached keeps Space to press or tick itself (one clicked with the mouse blurs, so Space still draws).
   useEffect(() => {
     if (frozen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return;
+      const control = e.target instanceof Element && e.target.closest('input,textarea,select,button,[role=button],a[href]');
+      if (control?.matches(':focus-visible')) return;
       e.preventDefault();
       act({ k: 'draw', mouse: mouseAt.current });
     };
