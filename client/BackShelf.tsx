@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom';
 import { backGroups, CARD_BACKS, type Back } from '../shared/protocol';
 import { backArt, backOf } from './cards/Face';
 import { calm } from './prefs';
-import { gatherIn, layOut } from './sound';
+import { backChosen, gatherIn, layOut } from './sound';
 
 /** How each card of a spread lies: a few degrees off square. */
 const LIE = [-3, 2, -1.5, 3, -2.5, 1, -1, 2.5];
@@ -384,14 +384,20 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
       {shown && (
         <div key={shown.name} ref={dealt} className="dealt" style={{ '--at': groups.indexOf(shown), '--from': tabFrom, '--slide': `${tabSlide}s`, '--piles': groups.length } as CSSProperties}>
           {/* First in every spread: any one of this kind, drawn by lot for a table, when its first round is dealt. */}
-          <button type="button" className={`lay lot${random === shown.name ? ' on' : ''}`} style={{ '--lie': '-2deg' } as CSSProperties} aria-pressed={random === shown.name} data-tip={`One of ${shown.name}, drawn by lot when a table's first round is dealt, and kept for that table`} onClick={() => onRandom(random === shown.name ? null : shown.name)}>
+          <button type="button" className={`lay lot${random === shown.name ? ' on' : ''}`} style={{ '--lie': '-2deg' } as CSSProperties} aria-pressed={random === shown.name} data-tip={`One of ${shown.name}, drawn by lot when a table's first round is dealt, and kept for that table`} onClick={() => {
+              if (random !== shown.name) backChosen();
+              onRandom(random === shown.name ? null : shown.name);
+            }}>
             <span className="mini">
               <span {...backOf(colour, null, bare)} />
             </span>
             <em>Random</em>
           </button>
           {shown.backs.map((b, i) => (
-            <button key={b} type="button" data-back={b} className={`lay${!random && back === b ? ' on' : ''}`} style={{ '--lie': `${LIE[i % LIE.length]}deg` } as CSSProperties} aria-pressed={!random && back === b} onClick={() => onPick(b)}>
+            <button key={b} type="button" data-back={b} className={`lay${!random && back === b ? ' on' : ''}`} style={{ '--lie': `${LIE[i % LIE.length]}deg` } as CSSProperties} aria-pressed={!random && back === b} onClick={() => {
+                if (random || back !== b) backChosen();
+                onPick(b);
+              }}>
               <span className="mini">
                 <span {...backOf(colour, b, bare)} />
               </span>

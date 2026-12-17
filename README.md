@@ -850,9 +850,11 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
 
 - **Text chat.** Enter sends. Plain text, at most 300 characters, shown with the sender's name in their colour. The
   server stamps the sender and an id, keeps the last 200 lines per table in memory and allows each player 5 messages per
-  5 seconds (the excess is dropped). Chat is not part of the game snapshot: lines arrive as their own message
+  5 seconds (the excess is dropped; the client keeps the same count and does not send it: the line stays in the field,
+  which says "Slow down" for a moment). Chat is not part of the game snapshot: lines arrive as their own message
   (`{ t: 'chat' }`), and the kept history is sent once to every connection that sits down, reconnects included: only the
-  lines from when that player first came to the table, so whoever joins sees nothing said before them.
+  lines from when that player first came to the table, so whoever joins sees nothing said before them. On a reconnect,
+  the lines in it past the last one the window had are new, as if said live: unread, the boop, and over the table.
 - **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and the microphone is asked for only when you
   press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
   who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
@@ -1232,6 +1234,11 @@ size, and the browser, its system and its chip (client/device.ts). Those last ar
 Chrome and its kin (`navigator.userAgentData`): "Google Chrome 157.0.7432.12, macOS 26.1.0, arm 64-bit". The user agent
 does not say: every Mac's reads "Intel Mac OS X 10_15_7". Safari and Firefox are not to be asked, so of theirs the user
 agent is given with that part left out: the browser and its version, but not which Mac or what it runs.
+
+A report says which server it came from and which build that server runs: `Server:` (from Fly's app name: `nertz` is
+`production`, `nertz-staging` `staging`, any other app its own name, and `local` with none) and `Build:` (the build
+`/healthz` reports), before its `Report:` line, and the Discord post's fields likewise. From a server that is neither
+production nor local, the Linear title and the post's title begin with it: `[FEEDBACK] [staging] ...`, `[staging] ...`.
 
 A report is **kept** first, where there is a database (see [What is kept](#what-is-kept); `server/reports.ts`): a row of
 the `report` table, written before the sender is answered, with the report as it came and the account of whoever sent
