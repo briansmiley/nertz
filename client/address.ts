@@ -157,7 +157,8 @@ export function setRoom(code: string | null): void {
   const query = new URLSearchParams(location.search);
   if (code) query.set('room', code);
   else query.delete('room');
-  history.replaceState(null, '', query.size ? `/?${query}` : '/');
+  const q = query.toString(); // (not `query.size`: Safari has it only from 17)
+  history.replaceState(null, '', q ? `/?${q}` : '/');
   changed();
 }
 
