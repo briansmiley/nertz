@@ -10,7 +10,6 @@ import { applyIntent, expireGrace, isHidden, landed, NERTZ_SIZE, pileOf, refused
 import { isId, isIndex, isObj, MAX_PLAYERS, MAX_SLOTS, MIN_PLAYERS, parseIntent, SLOTS_PER_PLAYER, WORK_PILES } from '../shared/protocol';
 import { faceDown } from '../shared/settings';
 import type { BotLevel, Card, GameState, Intent, PlayerState, RoundEnd, RoundScore, WorkPile } from '../shared/types';
-import type { LlmStats } from './llm';
 
 /**
  * What the room does to a round after anything that can end it or turn its stocks over (server/room.ts `settle`), told
@@ -69,8 +68,8 @@ export interface RoundLog {
   /** How many hands were dealt. */
   size: number;
   /** Whose each hand was as the round ended: a person signed in (`account`), a bot (`bot`), or a guest (neither). */
-  /** `llm`: for a bot played by a language model, which, and how its asking went (server/llm.ts `LlmStats`). */
-  seats: { seat: number; account: string | null; bot: BotLevel | null; llm?: LlmStats }[];
+  /** (A log kept in December 2026 may have `llm` on a bot's seat as well: it was played by a language model then, and that says which and how its asking went. Nothing reads it.) */
+  seats: { seat: number; account: string | null; bot: BotLevel | null }[];
   /** Every card as play opened (the word NERTZ!), the clock at 0. */
   dealt: GameState;
   events: Entry[];

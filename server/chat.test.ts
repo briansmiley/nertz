@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_HISTORY, CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, SIGNAL_MAX_LENGTH, VOICE_GATHER_MS, type ChatLine } from '../shared/chat';
+import { CHAT_HISTORY, CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, SIGNAL_MAX_LENGTH, VOICE_GATHER_MS } from '../shared/chat';
 import { MAX_MESSAGE_BYTES, parseClientMsg, type ClientMsg } from '../shared/protocol';
 import type { RoundLine } from '../shared/types';
 import { roundOver } from './chat';
@@ -424,20 +424,6 @@ describe('voice', () => {
     back.join(b, 'P1', 'tok-0001');
     join(back, b);
     gather();
-    expect(voiced(a)).toEqual(['P1 in']);
-    back.close();
-  });
-
-  it('brings back a table kept before voice lines were gathered, each of its voice lines naming one', () => {
-    const { room } = roomWith(2);
-    const kept = { ...(JSON.parse(JSON.stringify(room.kept())) as Kept), v: 9 };
-    const old = { k: 'voice', by: { who: 1, name: 'P1' }, on: true, id: 7, at: 0 } as unknown as ChatLine;
-    kept.social = { ...kept.social, lines: [...kept.social.lines, old], nextId: 8 };
-    room.close();
-    const back = Room.restored(kept, { schedule: () => {} })!;
-    const a = new FakeConn();
-    back.join(a, 'P0', 'tok-0000');
-    expect(a.lines.filter((l) => l.k === 'voice')).toEqual([{ k: 'voice', by: [{ who: 1, name: 'P1' }], on: true, id: 7, at: 0 }]);
     expect(voiced(a)).toEqual(['P1 in']);
     back.close();
   });

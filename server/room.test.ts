@@ -3808,17 +3808,31 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
-  it('kept by a server of version 8 (before the cards of the middle started a round larger), a round under way goes on with the smaller cards it was played with', () => {
+  it('kept by a server of version 10 (when a bot could be played by a language model), such a bot comes back as the built-in bot of its pace, and plays on', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);
+    room.handle(conns[0]!, { t: 'addBot', level: 'faster' });
     startRound(room, conns[0]!);
     const now = wire(room.kept());
-    expect(now.state!.roomy).toBe(true);
-    const { roomy: _, ...state } = now.state!;
     room.close();
-    const back = Room.restored({ ...now, v: 8, state } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    const tally = { decisions: 3, illegal: 1, late: 0, errors: 0, ms: [400, 500, 600], tokensIn: 900, tokensOut: 30 };
+    const old = { ...now, v: 10, players: now.players.map((p) => (p.bot ? { ...p, model: 'openai:gpt-x', tally } : p)) };
+    const back = Room.restored(old as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
     expect(back.kept().v).toBe(KEPT);
-    expect(back.game!.roomy).toBe(false);
+    const kept = back.kept().players.find((p) => p.bot)!;
+    expect(kept.bot).toBe('faster');
+    expect(kept).not.toHaveProperty('model');
+    expect(kept).not.toHaveProperty('tally');
+    const b = new FakeConn();
+    back.join(b, 'P1', 'tok-0001');
+    back.flush();
+    const shown = b.room.players.find((p) => p.bot)!;
+    expect(shown).toMatchObject({ bot: 'faster', seat: 2 });
+    expect(shown).not.toHaveProperty('model');
+    const was = hand(back.game!, 2);
+    back.handle(b, { t: 'pause', on: false });
+    vi.advanceTimersByTime(10_000);
+    expect(hand(back.game!, 2)).not.toEqual(was); // (it looks for itself, and plays)
     back.close();
   });
 
