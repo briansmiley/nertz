@@ -1,11 +1,11 @@
 // How a hand notices its moves, measured the way a bot is modelled (server/bot.ts): for every move it could make
 // (`candidates`), how long the move was there before it was made, or before it went away unmade; and its tempo. Taken
 // of a round played back from its log (`noticed`; server/roundlog.ts), and kept nowhere: for tuning the bots against
-// people (scripts/notice.ts), and shown nowhere.
+// people (lab/noticesim.ts), and shown nowhere.
 import { isLive, landed, landsAt, mustClear } from '../shared/engine';
 import type { GameState, PlayerState } from '../shared/types';
-import { candidates, MOVE_KINDS, type MoveKind } from './bot';
-import { replay, type RoundLog } from './roundlog';
+import { candidates, MOVE_KINDS, type MoveKind } from '../server/bot';
+import { replay, type RoundLog } from '../server/roundlog';
 
 /**
  * How long a move it could make was there (ms), and how many other actions of its own it took meanwhile (`busy`): a

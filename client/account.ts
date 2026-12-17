@@ -13,8 +13,8 @@ import { handleOf, isRoomCode } from '../shared/protocol';
 import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
- * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
- * answer), and nothing about signing in is shown; nobody signed in, and the ways in there are; else who is.
+ * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
+ * signing in is shown; nobody signed in, and the ways in there are; else who is.
  */
 export type Signed = 'unknown' | 'off' | { ways: Way[] } | Account;
 
@@ -45,10 +45,16 @@ export const sitter = (signed: Signed, before: boolean): Sitter => {
   return waysIn(signed) ? 'guest' : 'name';
 };
 
-/** What an answer from `/profile` comes to: a 401 is nobody signed in, with the ways in; and anything but a profile (the 404 for no accounts kept, a proxy with no server behind it) is no signing in. */
+/**
+ * What an answer from `/profile` comes to: only the ways in (a 200, or the 401 a server from before said it with) is
+ * nobody signed in; no answer (none at all, the server gone wrong or restarting, a proxy with no server behind it, too
+ * many asks) is not known yet; and anything else but a profile (the 404 for no accounts kept) is no signing in.
+ */
 export function read(status: number, body: unknown): Signed {
-  if (status === 401) {
-    const said = (body as { ways?: unknown } | null)?.ways;
+  if (status === 0 || status === 429 || status >= 500) return 'unknown';
+  const nobody = body as { id?: unknown; ways?: unknown } | null;
+  const said = nobody?.ways;
+  if (status === 401 || (status === 200 && Array.isArray(said) && nobody?.id === undefined)) {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
@@ -61,12 +67,48 @@ const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
 /** A picture's address, if it is one of ours (server/pictures.ts): nothing else is shown as anyone's picture. */
 const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
 
+/** How long after a `/profile` that got no answer it is asked again: soon at first, then every 30s until one comes. */
+const AGAIN_MS = [1000, 2000, 5000, 30_000];
+/** The next try, while the last ask got no answer (one at a time: any ask puts it off), and how many in a row got none. */
+let again: ReturnType<typeof setTimeout> | undefined;
+let unanswered = 0;
+/** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
+let asks = 0;
+
+/** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
 async function ask(): Promise<void> {
+  const n = ++asks;
+  clearTimeout(again);
+  again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
   const { status, body } = await askJson(PROFILE_PATH);
-  if (reach().server) set(read(status, body)); // (no answer at all: nothing to offer)
+  if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
+  const said = read(status, body);
+  if (said !== 'unknown') {
+    unanswered = 0;
+    return set(said);
+  }
+  again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
+
+// Back in front while the server has not answered: asked now, not at the next try.
+if (typeof window !== 'undefined') {
+  const inFront = (): void => void (again !== undefined && document.visibilityState !== 'hidden' && ask());
+  window.addEventListener('focus', inFront);
+  document.addEventListener('visibilitychange', inFront);
+}
+
+/**
+ * The status of an answer to any of the accounts calls but `/profile`'s own asking, heard: a 401 while someone is signed
+ * in here is the signing in ended (signed out in another window, or the cookie run out), so who is signed in is asked
+ * again, and this window learns it: once, for any number of 401s heard together.
+ */
+function lapsed(status: number): number {
+  if (status === 401 && signedIn(signed.get()) && !reasking) reasking = ask().finally(() => (reasking = null));
+  return status;
+}
+let reasking: Promise<void> | null = null;
 
 let asked = false;
 /** The first to want to know sets the asking off. */
@@ -147,7 +189,7 @@ export async function signOut(): Promise<void> {
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
 async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
   const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
-  if (!res?.ok) return res?.status ?? 0;
+  if (!res?.ok) return lapsed(res?.status ?? 0);
   const was = signedIn(signed.get())?.handle;
   const next = read(res.status, await res.json().catch(() => null));
   if (typeof next !== 'object') return 0;
@@ -191,12 +233,15 @@ async function square(file: Blob, crop?: Crop): Promise<Blob> {
   return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/webp', 0.9));
 }
 
-/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went. */
-export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean> {
+/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went, or `unread` for a file that could not be read as a picture. */
+export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean | 'unread'> {
   const body = file && (await square(file, crop).catch(() => null));
-  if (file && !body) return false;
+  if (file && !body) return 'unread';
   const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
-  if (!res?.ok) return false;
+  if (!res?.ok) {
+    lapsed(res?.status ?? 0);
+    return false;
+  }
   const next = read(res.status, await res.json().catch(() => null));
   if (typeof next === 'object') set(next);
   return typeof next === 'object';
@@ -232,11 +277,12 @@ function readVersus(body: unknown): Versus | null {
 }
 
 /**
- * What an answer to "whose page is this?" comes to: theirs; `nobody` for nobody signed in to see it (401); `none` for
- * no such page, or no good answer.
+ * What an answer to "whose page is this?" comes to: theirs; `nobody` for nobody signed in to see it (401); `failed` for
+ * no answer, or the server failing (5xx), so it is worth asking again; `none` for no such page, or no good answer.
  */
-export function readPage(status: number, body: unknown): Page | 'nobody' | 'none' {
+export function readPage(status: number, body: unknown): Page | 'nobody' | 'failed' | 'none' {
   if (status === 401) return 'nobody';
+  if (status === 0 || status >= 500) return 'failed';
   const v = body as { name?: unknown; picture?: unknown; stats?: unknown; versus?: unknown } | null;
   if (status !== 200 || !v) return 'none';
   const stats = readStats(200, v.stats);
@@ -255,19 +301,25 @@ const record = store<{ of: string; stats: Stats | null } | null>(null);
 export function useStats(among: Among = 'all'): Stats | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = record.use();
-  useAnswer(who && `${STATS_PATH}?among=${among}`, readStats, (stats) => who && record.set({ of: who, stats }), { again: who });
+  useAnswer(who && `${STATS_PATH}?among=${among}`, (status, body) => readStats(lapsed(status), body), (stats) => who && record.set({ of: who, stats }), { again: who });
   return known?.of === who ? known.stats : null;
 }
 
 /**
  * The page of whoever `handle` is, over the rounds `among` says, as whoever is signed in here sees it: asked for afresh
- * as either changes, or someone else signs in (what was last heard staying up meanwhile). Undefined until it is known.
+ * as either changes, or someone else signs in (what was last heard staying up meanwhile), and when `again` is called
+ * (undefined meanwhile). Undefined until it is known.
  */
-export function usePage(handle: string, among: Among): Page | 'nobody' | 'none' | undefined {
+export function usePage(handle: string, among: Among): [page: Page | 'nobody' | 'failed' | 'none' | undefined, again: () => void] {
   const who = signedIn(useAccount())?.id ?? null;
-  const [page, setPage] = useState<{ of: string; page: Page | 'nobody' | 'none' }>();
-  useAnswer(`${STATS_PATH}/${handle}?among=${among}`, readPage, (page) => setPage({ of: handle, page }), { again: who });
-  return page?.of === handle ? page.page : undefined;
+  const [page, setPage] = useState<{ of: string; page: Page | 'nobody' | 'failed' | 'none' }>();
+  const [tries, setTries] = useState(0);
+  useAnswer(`${STATS_PATH}/${handle}?among=${among}`, (status, body) => readPage(lapsed(status), body), (page) => setPage({ of: handle, page }), { again: `${who} ${tries}` });
+  const again = (): void => {
+    setPage(undefined);
+    setTries((n) => n + 1);
+  };
+  return [page?.of === handle ? page.page : undefined, again];
 }
 
 /**
@@ -301,7 +353,7 @@ let askingPeople: string | null = null;
 async function askPeople(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
   const n = ++peopleAsks;
   const { status, body } = await askJson(change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
-  const list = readPeople(status, body);
+  const list = readPeople(lapsed(status), body);
   if (!list) return false;
   if (n === peopleAsks && signedIn(signed.get())?.id === who) people.set({ of: who, list });
   return true;
@@ -411,7 +463,7 @@ export function useUsage(among: Among, back: number): (Usage & { total: Played; 
     const had = totals.current?.among === among ? totals.current.total : undefined;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void askJson(`${USAGE_PATH}?zone=${encodeURIComponent(zone)}&among=${among}&back=${back}${had ? '' : '&total'}`).then(({ status, body }) => {
-      const u = readUsage(status, body);
+      const u = readUsage(lapsed(status), body);
       const total = u?.total ?? had;
       if (u?.total) totals.current = { among, total: u.total };
       if (!stale) setUsage(u && total ? { ...u, total, back } : null);
@@ -424,6 +476,6 @@ export function useUsage(among: Among, back: number): (Usage & { total: Played; 
 /** The score sheet of a sitting `useUsage` listed among those `among` picks (`GET /usage/<game>`), for an admin: undefined until it is known; null for no good answer. */
 export function useSitting(game: string, among: Among): RoundResult[] | null | undefined {
   const [sheet, setSheet] = useState<{ of: string; rounds: RoundResult[] | null }>();
-  useAnswer(`${USAGE_PATH}/${encodeURIComponent(game)}?among=${among}`, readSitting, (rounds) => setSheet({ of: game, rounds }));
+  useAnswer(`${USAGE_PATH}/${encodeURIComponent(game)}?among=${among}`, (status, body) => readSitting(lapsed(status), body), (rounds) => setSheet({ of: game, rounds }));
   return sheet?.of === game ? sheet.rounds : undefined;
 }

@@ -1,11 +1,11 @@
-// The models a bot can be played by (server/llm.ts has the harness), each a code `provider:model`, and how each
-// provider is asked. A provider is a line of `PROVIDERS`: its key's name in the environment and the request it takes.
-// A server asks any model of a provider whose key it has: an admin types the code at the seat, and `SUGGESTED` is only
-// what the seat picker offers to fill it in with. The keys are the server's; the model is the seat's.
-import Anthropic from '@anthropic-ai/sdk';
-import { isModelCode } from '../shared/protocol';
-import { testing } from './aids';
+// The models the benchmark's bots can be played by (lab/llm.ts has the harness), each a code `provider:model`, and how
+// each provider is asked. A provider is a line of `PROVIDERS`: its key's name in the environment and the request it
+// takes. Any model of a provider whose key is set can be asked: its code is named on lab/llmsim.ts's command line.
+import { testing } from '../server/aids';
 import { RULES, type Ask, type Asked, type Llm, type Prompt } from './llm';
+
+/** Whether `v` is shaped like a language model's code: `provider:model` (`openai:gpt-x`). */
+const isModelCode = (v: unknown): v is string => typeof v === 'string' && v.length <= 80 && /^[a-z]+:[\w.:/@-]+$/.test(v);
 
 /** The most a model may write in answer: a few moves, with room for one that thinks first (Haiku 5.5 thinks by default, and ran out at 1024 with no answer written). The answer's time is what keeps it short (`LLM_TIMEOUT_MS`). */
 const MAX_TOKENS = 4096;
@@ -35,12 +35,17 @@ const openAiLike =
     return { text: String(got.choices?.[0]?.message?.content ?? ''), tokensIn: got.usage?.prompt_tokens, tokensOut: got.usage?.completion_tokens };
   };
 
-/** Claude, by Anthropic's own SDK (the server has it already, for server/feedback.ts; the key here is another, for bot play alone). */
+/** Claude, by Anthropic's Messages API (the key here is not the one server/feedback.ts titles reports with: it is for the benchmark alone). */
 const anthropic: Provider = async (model, key, prompt, signal, fetch) => {
-  const client = new Anthropic({ apiKey: key, fetch, maxRetries: 0 });
-  const got = await client.messages.create({ model, max_tokens: MAX_TOKENS, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] }, { signal });
-  const text = got.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
-  return { text, tokensIn: got.usage.input_tokens, tokensOut: got.usage.output_tokens };
+  const got = await post(
+    fetch,
+    'https://api.anthropic.com/v1/messages',
+    { 'x-api-key': key, 'anthropic-version': '2026-10-21' },
+    { model, max_tokens: MAX_TOKENS, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] },
+    signal,
+  );
+  const blocks: { type: string; text?: string }[] = got.content ?? [];
+  return { text: blocks.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join(''), tokensIn: got.usage?.input_tokens, tokensOut: got.usage?.output_tokens };
 };
 
 const google: Provider = async (model, key, prompt, signal, fetch) => {
@@ -106,34 +111,6 @@ export const PROVIDERS: Record<string, { key: string | null; ask: Provider }> = 
   stub: { key: null, ask: stub },
 };
 
-/** A model the seat picker suggests: its code, and a word on its pace and price, as measured. */
-export interface Suggestion {
-  code: string;
-  note: string;
-}
-
-/**
- * What the seat picker suggests, for the providers that have their key (any other model of theirs can be typed in).
- * Each was timed answering a table's question three times (December 2026), within 5 s; the price is per hour of one
- * bot at its pace, from the provider's price per token and the tokens it used. Left out for taking over 5 s every
- * time (untried against `LLM_TIMEOUT_MS`'s 10): google:gemini-3.5-flash, gemini-4-neon, gemini-4-carbon,
- * openai:gpt-5.5, gpt-6.1-terra, gpt-5.6-luna.
- */
-export const SUGGESTED: readonly Suggestion[] = [
-  { code: 'google:gemini-3.5-flash-lite', note: '~1 s, ~$0.25/h' },
-  { code: 'google:gemini-3.8-flash', note: '~3 s' },
-  { code: 'openai:gpt-5.4-mini', note: '~1 s, ~$0.65/h' },
-  { code: 'openai:gpt-6.2-sol', note: '~2 s, ~$1.70/h' },
-  { code: 'openai:gpt-6.3-astra', note: '~2 s, ~$4.35/h' },
-  { code: 'anthropic:claude-haiku-5-5', note: '~4 s, ~$0.35/h' },
-  { code: 'anthropic:claude-sonnet-5-5', note: '~2 s, ~$3.15/h' },
-  { code: 'anthropic:claude-opus-5-5', note: '~3 s, ~$6/h' },
-  { code: 'anthropic:claude-fable-5-2', note: '~4 s, ~$13/h' },
-  { code: 'typesafe:jev-latest', note: '~0.1 s, ~$0.09/h' },
-  { code: 'stub:first', note: 'asks nobody: the first move' },
-  { code: 'stub:random', note: 'asks nobody: any move' },
-];
-
 /** A code's provider and the model's name with it (`openai:gpt-x` is `openai`, `gpt-x`). */
 const split = (code: string): [provider: string, model: string] => [code.slice(0, code.indexOf(':')), code.slice(code.indexOf(':') + 1)];
 
@@ -141,16 +118,15 @@ const split = (code: string): [provider: string, model: string] => [code.slice(0
 const SAID_EVERY_MS = 60_000;
 
 /**
- * The language models this server can ask, going by its environment: any model of a provider whose key it has (the
- * stand-ins, which need none, only where testing is on), and the `SUGGESTED` of those providers for the seat picker.
- * Never the key the feedback is titled with (`ANTHROPIC_API_KEY`). A model that fails when asked is said in the log
- * (`SAID_EVERY_MS`): what the provider answered, never the key. A model the provider does not have fails so.
+ * The language models that can be asked, going by the environment: any model of a provider whose key is set (the
+ * stand-ins, which need none, only where testing is on: anywhere but `NODE_ENV=production`). Never the key the
+ * feedback is titled with (`ANTHROPIC_API_KEY`). A model that fails when asked is said in the log (`SAID_EVERY_MS`):
+ * what the provider answered, never the key. A model the provider does not have fails so.
  */
 export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = globalThis.fetch): Llm {
   const keyed = (name: string): boolean => (PROVIDERS[name]!.key === null ? testing(env) : Boolean(env[PROVIDERS[name]!.key!]));
   const providers = Object.keys(PROVIDERS).filter(keyed);
   const can = (code: string): boolean => isModelCode(code) && providers.includes(split(code)[0]);
-  const suggested = SUGGESTED.filter((s) => can(s.code));
   const said = new Map<string, number>();
   const ask: Ask = (code, prompt, signal) => {
     if (!can(code)) return Promise.reject(new Error(`no model ${code} here`));
@@ -167,5 +143,5 @@ export function llmFromEnv(env: NodeJS.ProcessEnv = process.env, fetch: Fetch = 
       throw err;
     });
   };
-  return { providers: () => providers, suggested: () => suggested, can, ask };
+  return { providers: () => providers, can, ask };
 }

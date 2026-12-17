@@ -11,7 +11,7 @@ import { feltHw, offFelt } from '../shared/table';
 import type { GameState, RoundScore } from '../shared/types';
 import { backArt, CARD_H, CARD_W } from './cards/Face';
 import { useBackColour } from './colours';
-import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, TAG_H, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
+import { drawnMini, grow, LOW, onCanvas, overlap, reached, revealed, seatDir, slotStack, tagged, trayStack, turnedOver, type Layout, type Rect, type Stage } from './layout';
 import { clamp, signed } from '../shared/numbers';
 import { Crown } from './icons';
 
@@ -451,7 +451,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   const label = (spots: typeof round, most = TRIES.ring) => {
     // Labels. What a label must keep off: every hand with its name, your own hand down to the bottom edge, the tray,
     // the drawn-in wash, every pile, the labels placed before it, and the edges of the window.
-    const hands: Rect[] = L.opponents.map((o) => ({ x: o.box.x, y: o.box.y - TAG_H, w: o.box.w, h: o.box.h + TAG_H }));
+    const hands: Rect[] = L.opponents.map(tagged);
     if (L.me) hands.push({ ...L.me.box, h: L.window.h - L.me.box.y });
     const reach = spots.map(pileReach);
     const fixed: Rect[] = [...hands, L.tray, heap, ...reach];
@@ -799,14 +799,6 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
   return { cards: [...resting, ...wash], landed, sorted: resting.length };
 }
 
-/** Whether anything in frame `b` has moved since frame `a` (or come, or gone). */
-export function moved(a: readonly Stamp[], b: readonly Stamp[]): boolean {
-  return a.length !== b.length || b.some((s, i) => s.some((v, j) => v !== a[i]![j]));
-}
-
-/** A machine found slow draws the wash sharp again once nothing on it has moved for this long: not for the beat between two players' piles. */
-const SHARPEN_MS = 300;
-
 /** A part of a canvas, in its own pixels: left, top, right, bottom. */
 export type Box = readonly [number, number, number, number];
 
@@ -879,8 +871,8 @@ export function redraw(was: Shown | null, now: Shown): { all: true } | { all: fa
   return { all: false, clear, within, onTop };
 }
 
-/** Draws `cards` on a canvas that shows `was` (null: nothing to go by), in that order, at `k` px per CSS px, and says what it shows now and whether anything had to be drawn. */
-export function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<number, HTMLCanvasElement>, k: number, was: Shown | null, cards: readonly Stamp[]): { shown: Shown; drew: boolean } {
+/** Draws `cards` on a canvas that shows `was` (null: nothing to go by), in that order, at `k` px per CSS px, and says what it shows now. */
+function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<number, HTMLCanvasElement>, k: number, was: Shown | null, cards: readonly Stamp[]): Shown {
   const { w, h } = plan;
   const pad = Math.ceil(w * 0.08);
   const shown = { cards, boxes: cards.map((s) => boxOf(plan, s, k)) };
@@ -896,7 +888,7 @@ export function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<numb
   if (plot.all) {
     c.clearRect(0, 0, c.canvas.width, c.canvas.height);
     cards.forEach(stamp);
-    return { shown, drew: true };
+    return shown;
   }
   if (plot.clear.length) {
     c.save();
@@ -908,7 +900,7 @@ export function paint(c: CanvasRenderingContext2D, plan: Plan, sprites: Map<numb
     c.restore();
   }
   for (const i of plot.onTop) stamp(cards[i]!);
-  return { shown, drew: plot.clear.length + plot.onTop.length > 0 };
+  return shown;
 }
 
 interface Props {
@@ -941,11 +933,10 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
   const canvas = useRef<HTMLCanvasElement>(null);
   const sorted = useRef<HTMLCanvasElement>(null);
   /**
-   * What the two canvases show and at what resolution the wash is drawn, kept from one stage to the next (`of` says
-   * what it holds for: the canvases' size, the cards' size and their backs), each player's back at each resolution
-   * in use (`made`), and whether this machine was found slow.
+   * What the two canvases show and each player's back (`sprites`), kept from one stage to the next (`of` says what it
+   * holds for: the canvases' size, the cards' size and their backs).
    */
-  const kept = useRef<{ of: string; scale: number; loose: Shown | null; lying: Shown | null; made: Map<number, Map<number, HTMLCanvasElement>>; slow: boolean } | null>(null);
+  const kept = useRef<{ of: string; loose: Shown | null; lying: Shown | null; sprites: Map<number, HTMLCanvasElement> } | null>(null);
   const began = useRef(0);
   /** When the table let go of the finished piles (ms on this clock): they spread out from then. */
   const trayFrom = useRef(Infinity);
@@ -968,80 +959,36 @@ export function Finale({ plan, cleared, game, scores, name, stage, looks }: Prop
     const [c, u] = [el?.getContext('2d'), under?.getContext('2d')];
     if (!el || !under || !c || !u) return;
     // As sharp as the cards it takes over from: a phone's screen is 3x.
-    const full = Math.min(3, window.devicePixelRatio || 1);
-    const sized = (canvas: HTMLCanvasElement, k: number) => {
-      const [w, h] = [Math.round(plan.area.w * k), Math.round(plan.area.h * k)];
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
-    };
+    const k = Math.min(3, window.devicePixelRatio || 1);
     // What each canvas shows (null: nothing to go by, draw it all): a frame draws only what has changed since, and so
     // does a new stage, as long as the canvases and the cards' pictures are what they were.
-    const of = [plan.area.x, plan.area.y, plan.area.w, plan.area.h, plan.w, plan.h, plan.scale, full, arrived, chosen].join();
+    const of = [plan.area.x, plan.area.y, plan.area.w, plan.area.h, plan.w, plan.h, plan.scale, k, arrived, chosen].join();
     if (kept.current?.of !== of) {
-      kept.current = { of, scale: full, loose: null, lying: null, made: new Map(), slow: kept.current?.slow ?? false };
-      sized(el, full);
-      sized(under, full);
+      for (const each of [el, under]) [each.width, each.height] = [Math.round(plan.area.w * k), Math.round(plan.area.h * k)];
+      const sprites = new Map(
+        plan.piles.map((p) => {
+          const [back, bare] = backFor(looks, p.seat);
+          const art = backArt(back, bare, drawnMini(plan.w));
+          const img = art && pictureOf(art.src, () => setArrived((a) => a + 1));
+          return [p.seat, backSprite(backColour(p.seat), plan.w, plan.h, k * Math.max(1, plan.scale), art && img ? { img, zoom: art.zoom, edge: art.edge } : undefined, bare)] as const;
+        }),
+      );
+      kept.current = { of, loose: null, lying: null, sprites };
     }
     const show = kept.current;
-    // Each player's back at each resolution in use: made when first wanted, and kept (going to 1x and back, or on to the next stage, makes none anew).
-    const { made } = show;
-    const sprites = (k: number) =>
-      made.get(k) ??
-      made
-        .set(
-          k,
-          new Map(
-            plan.piles.map((p) => {
-              const [back, bare] = backFor(looks, p.seat);
-              const art = backArt(back, bare, drawnMini(plan.w));
-              const img = art && pictureOf(art.src, () => setArrived((a) => a + 1));
-              return [p.seat, backSprite(backColour(p.seat), plan.w, plan.h, k * Math.max(1, plan.scale), art && img ? { img, zoom: art.zoom, edge: art.edge } : undefined, bare)];
-            }),
-          ),
-        )
-        .get(k)!;
-    const setup = (k: number) => {
-      show.scale = k;
-      sized(el, k);
-      show.loose = null;
-    };
     began.current ||= performance.now();
     if (onCanvas(stage, 'tray')) trayFrom.current = Math.min(trayFrom.current, performance.now() - began.current);
     const end = plan.sortAt + sortMs(turns);
     let raf = 0;
     let shown = '';
     let turnShown = NaN;
-    let last = 0;
-    let late = 0;
-    let drew = false;
-    let movedAt = -Infinity;
-    /** The screen's own frame: the shortest gap between two frames so far. A phone saving power gives 30 a second, and keeps to it. */
-    let beat = Infinity;
     const frame = (now: number) => {
       const t = instant ? end : now - began.current;
-      // Measured, not guessed: if this machine keeps missing frames while the wash is being drawn at full resolution
-      // (a high-density screen without a GPU), the wash is drawn at 1x while its cards move. Nobody can tell while
-      // they move; once none has for a moment (the wash lying still while the tray's piles come out, or all sorted),
-      // it is drawn sharp again. Missing means losing a whole frame of the screen's own, five times in a row, each
-      // after a frame that drew something here: a slow screen is not a slow machine, one slow commit is not either,
-      // and frames lost while the canvas did nothing say nothing about the canvas.
-      if (last) {
-        const gap = now - last;
-        beat = Math.min(beat, gap);
-        late = drew && gap > Math.max(24, beat * 2) ? late + 1 : 0;
-        show.slow ||= late >= 5;
-      }
-      last = now;
       const { cards, landed: counts, sorted: lie } = frameAt(plan, stage, t, trayFrom.current, turn);
-      const [piled, washed] = [cards.slice(0, lie), cards.slice(lie)];
-      if (!show.loose || moved(show.loose.cards, washed)) movedAt = now;
-      const k = show.slow && t < end && now - movedAt < SHARPEN_MS ? 1 : full;
-      if (k !== show.scale) setup(k);
-      // The sorted piles lie under the wash, on a canvas of their own that is never less than sharp: a card landing
-      // there is one card drawn on it, and nothing a card flies over has to be drawn again for it.
-      const below = paint(u, plan, sprites(full), full, show.lying, piled);
-      const above = paint(c, plan, sprites(show.scale), show.scale, show.loose, washed);
-      [show.lying, show.loose, drew] = [below.shown, above.shown, below.drew || above.drew];
+      // The sorted piles lie under the wash, on a canvas of their own: a card landing there is one card drawn on it,
+      // and nothing a card flies over has to be drawn again for it.
+      show.lying = paint(u, plan, show.sprites, k, show.lying, cards.slice(0, lie));
+      show.loose = paint(c, plan, show.sprites, k, show.loose, cards.slice(lie));
       if (counts.join() !== shown) {
         shown = counts.join();
         setLanded(counts);

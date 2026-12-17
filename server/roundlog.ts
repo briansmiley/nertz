@@ -1,6 +1,6 @@
 // A round as it was played, to play back: the cards as play opened, and everything done to them since, in order, as
 // it came (server/room.ts writes it; server/rounds.ts keeps it). Nothing in it is a measure of anyone's play: every
-// measure is taken afterwards, of the round played back (`replay`; server/notice.ts, scripts/notice.ts).
+// measure is taken afterwards, of the round played back (`replay`; lab/notice.ts, lab/noticesim.ts).
 //
 // The rule of playing one back: what the engine alone decides, from the cards and the round's clock, is worked out
 // again (a move made, a draw down, the stocks turned over, the round's end). What the room decided from anything else
@@ -10,7 +10,6 @@ import { applyIntent, expireGrace, isHidden, landed, NERTZ_SIZE, pileOf, refused
 import { isId, isIndex, isObj, MAX_PLAYERS, MAX_SLOTS, MIN_PLAYERS, parseIntent, SLOTS_PER_PLAYER, WORK_PILES } from '../shared/protocol';
 import { faceDown } from '../shared/settings';
 import type { BotLevel, Card, GameState, Intent, PlayerState, RoundEnd, RoundScore, WorkPile } from '../shared/types';
-import type { LlmStats } from './llm';
 
 /**
  * What the room does to a round after anything that can end it or turn its stocks over (server/room.ts `settle`), told
@@ -36,7 +35,7 @@ export interface Settled {
  * `judged`: the server's verdict on whether the card in that seat's hand (`held`: the hand of the one sniped, if anyone
  * was) was sniped, of a `tried` or of a move refused on arrival at the pile `at`: `took`, the tops as the server had
  * them from before the card was taken up, and `snipe`, by whom (`by`) and with which card of theirs, already on the
- * pile (`sniperCard`), or none. (Both cards were called `card` in a log kept before this: `stepNow`.) `lag`: a round trip to that seat's window and back, ms, as the
+ * pile (`sniperCard`), or none. `lag`: a round trip to that seat's window and back, ms, as the
  * server timed it (server/index.ts): every `t` is when a thing reached the server, about half of this after it was done.
  */
 export type Step =
@@ -69,8 +68,8 @@ export interface RoundLog {
   /** How many hands were dealt. */
   size: number;
   /** Whose each hand was as the round ended: a person signed in (`account`), a bot (`bot`), or a guest (neither). */
-  /** `llm`: for a bot played by a language model, which, and how its asking went (server/llm.ts `LlmStats`). */
-  seats: { seat: number; account: string | null; bot: BotLevel | null; llm?: LlmStats }[];
+  /** (A log kept in December 2026 may have `llm` on a bot's seat as well: it was played by a language model then, and that says which and how its asking went. Nothing reads it.) */
+  seats: { seat: number; account: string | null; bot: BotLevel | null }[];
   /** Every card as play opened (the word NERTZ!), the clock at 0. */
   dealt: GameState;
   events: Entry[];
@@ -110,7 +109,7 @@ export function* playing(log: Pick<RoundLog, 'dealt' | 'events'>): Generator<{ t
   }
 }
 
-/** The round played back (`playing`), every step of it at once: for whoever looks at each (server/notice.ts). */
+/** The round played back (`playing`), every step of it at once: for whoever looks at each (lab/notice.ts). */
 export const replay = (log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; state: GameState }[] => [...playing(log)];
 
 /**
@@ -163,7 +162,7 @@ function dealtOf(v: unknown): GameState | null {
 const seatsOf = (v: unknown): number[] | null => (Array.isArray(v) && v.length <= MAX_PLAYERS && v.every((s) => isIndex(s, MAX_PLAYERS)) ? (v as number[]) : null);
 const topsOf = (v: unknown): (string | null)[] | null => (Array.isArray(v) && v.length <= MAX_SLOTS && v.every((c) => c === null || isId(c)) ? (v as (string | null)[]) : null);
 
-/** A clean copy of a step the room writes (in the words of now: `stepNow`), with nothing in it but what that step is made of; null for anything else. */
+/** A clean copy of a step the room writes, with nothing in it but what that step is made of; null for anything else. */
 function stepOf(v: unknown): Step | null {
   if (!isObj(v)) return null;
   switch (v.k) {
@@ -200,10 +199,10 @@ function stepOf(v: unknown): Step | null {
   }
 }
 
-/** The longest a refusal is told in (the engine's own are a few words). */
-const MOST_WHY = 200;
+/** The longest a refusal is told in (the engine's own are a few words, the longest some 60 characters). */
+const MOST_WHY = 80;
 
-/** A clean copy of one entry of a log, as the room writes one (`intentEntry`, or a step of a seat or of the table) or wrote one before moves said `from`: null for anything else, or of a seat not in `seats`. */
+/** A clean copy of one entry of a log, as the room writes one (`intentEntry`, or a step of a seat or of the table): null for anything else, or of a seat not in `seats`. */
 function entryOf(v: unknown, seats: ReadonlySet<number>): Entry | null {
   if (!Array.isArray(v) || v.length < 3 || v.length > 5) return null;
   const [t, seat, did, why, from] = v as unknown[];
@@ -211,11 +210,11 @@ function entryOf(v: unknown, seats: ReadonlySet<number>): Entry | null {
   const whose = seat as number | null;
   const intent = parseIntent(did);
   if (!intent) {
-    const step = isObj(did) ? stepOf(stepNow(did as unknown as Step)) : null;
+    const step = isObj(did) ? stepOf(did) : null;
     return step && [t, whose, step];
   }
   if (why !== undefined && why !== null && (typeof why !== 'string' || why.length > MOST_WHY)) return null;
-  if (intent.k !== 'move' || from === undefined) return from === undefined ? (typeof why === 'string' ? [t, whose, intent, why] : [t, whose, intent]) : null;
+  if (intent.k !== 'move') return from === undefined ? (typeof why === 'string' ? [t, whose, intent, why] : [t, whose, intent]) : null;
   const source: Source | null | undefined = from === null ? null : !isObj(from) ? undefined : from.k === 'nertz' || from.k === 'waste' ? { k: from.k } : from.k === 'work' && isIndex(from.i, WORK_PILES) ? { k: 'work', i: from.i } : undefined;
   return source === undefined ? null : [t, whose, intent, why ?? null, source];
 }
@@ -223,12 +222,12 @@ function entryOf(v: unknown, seats: ReadonlySet<number>): Entry | null {
 /**
  * A log as a browser sends one (a round played offline, server/stats.ts), as a log: a clean copy of the cards as play
  * opened (`dealtOf`) and of each entry (`entryOf`), with nothing in it but what a log is made of. Null for anything
- * that is not one, or that comes to more than `bytes` counted as the room counts its own (server/room.ts `logged`): a
- * room drops a log past that, so no round played has one.
+ * that is not one (a card not named by its face, `faces`, among them), or that comes to more than `bytes` counted as
+ * the room counts its own (server/room.ts `logged`): a room drops a log past that, so no round played has one.
  */
 export function logOf(dealt: unknown, events: unknown, bytes: number): Pick<RoundLog, 'dealt' | 'events'> | null {
   const opened = dealtOf(dealt);
-  if (!opened || !Array.isArray(events)) return null;
+  if (!opened || !Array.isArray(events) || [...faces(opened)].some(([id, name]) => id !== name)) return null;
   const seats = new Set(opened.players.map((p) => p.seat));
   const clean: Entry[] = [];
   let size = 0;
@@ -257,15 +256,6 @@ export function renamed<T>(v: T, names: Map<string, string>): T {
   return JSON.parse(JSON.stringify(v), (_, x: unknown) => (typeof x === 'string' ? (names.get(x) ?? x) : x)) as T;
 }
 
-/** A step as it is written now, of one written when `tried` and `judged` called the card in hand `card`, and `judged` the sniper's `card` too: any other, as it is. */
-function stepNow(did: Intent | Step): Intent | Step {
-  const old = did as { k: string; card?: string; seen: (string | null)[]; took: (string | null)[]; at?: number; snipe: { by: number; card?: string; sniperCard?: string } | null };
-  if (did.k === 'tried' && old.card !== undefined) return { k: 'tried', held: old.card, seen: old.seen };
-  if (did.k !== 'judged') return did;
-  const snipe = old.snipe && old.snipe.card !== undefined ? { by: old.snipe.by, sniperCard: old.snipe.card } : did.snipe;
-  return old.card === undefined && snipe === did.snipe ? did : { k: 'judged', held: old.card ?? did.held, took: old.took, ...(old.at === undefined ? {} : { at: old.at }), snipe };
-}
-
 /** How a round is kept to have ended (server/rounds.ts: its row, and its hands'): what its log, played back, has to come to. */
 export interface Ended {
   ending: RoundEnd['by'];
@@ -287,34 +277,24 @@ function cameTo(state: GameState, ended: Ended): boolean {
   return ended.hands.every((h) => scores.some((s) => s.seat === h.seat && s.played === h.played && s.nertzLeft === h.nertzLeft));
 }
 
+/** How many entries are played back at a go by `cameToSoon`: some milliseconds' worth. */
+const SLICE = 200;
+
 /**
- * A log kept before its cards were named and its moves said where they came from, as it is kept now: each card named
- * (`faces` of its deal) and each `tried` and `judged` in today's words (`stepNow`), neither of which needs it played
- * back; and, played back, each move given its `from` where it has none, with the round's reshuffles as it ended.
- * Only if it plays back to the round that was kept (`ended`: `cameTo`): one this engine refuses, or brings to another
- * end or other scores, would be given a `from` and reshuffles that never were, so it has its moves left as they are
- * and its reshuffles null. One kept so already comes back as it was. `end`: how it ended, played back (null with the
- * reshuffles): the whole of what the round's row keeps only the kind of.
+ * How a log sent from outside (server/stats.ts) ends, played back, and its reshuffles: only if that is the round as it
+ * was kept (`ended`: `cameTo`); null for one this engine refuses, or brings to another end or other scores.
+ * Played back SLICE entries at a time, the game having its turn in between: a long log holds no table up.
  */
-export function asKeptNow(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): { dealt: GameState; events: Entry[]; reshuffles: number | null; end: RoundEnd | null; names: Map<string, string> } {
-  const names = faces(log.dealt);
-  const dealt = renamed(log.dealt, names);
-  const events = renamed(log.events, names).map((e): Entry => (stepNow(e[2]) === e[2] ? e : (e.with(2, stepNow(e[2])) as Entry)));
-  const unplayed = { dealt, events, reshuffles: null, end: null, names };
-  // Played back once, and none of it kept but where it has got to: each move given its `from` as it goes by, of the cards as they lay before it.
-  const filled: Entry[] = [];
-  let state = dealt;
+export async function cameToSoon(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): Promise<{ end: RoundEnd; reshuffles: number } | null> {
+  let state = log.dealt;
+  let n = 0;
   try {
-    for (const step of playing({ dealt, events })) {
+    for (const step of playing(log)) {
       state = step.state;
-      const next = events[filled.length];
-      if (!next) break; // (played to its end)
-      const [t, seat, did, why, from] = next;
-      filled.push(did.k === 'move' && seat !== null && from === undefined ? [t, seat, did, why ?? null, pileOf(state, seat, did.cardId)] : next);
+      if (++n % SLICE === 0) await new Promise<void>((next) => setImmediate(next));
     }
   } catch {
-    return unplayed;
+    return null;
   }
-  if (!cameTo(state, ended) || state.status.at !== 'over') return unplayed;
-  return { dealt, events: filled, reshuffles: state.reshuffles, end: state.status.end, names };
+  return state.status.at === 'over' && cameTo(state, ended) ? { end: state.status.end, reshuffles: state.reshuffles } : null;
 }

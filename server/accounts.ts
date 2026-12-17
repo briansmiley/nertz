@@ -39,6 +39,8 @@ export interface Accounts {
    * for a few minutes). Never rejects: asking gone wrong is said in the log, and is nobody.
    */
   who(headers: IncomingHttpHeaders): Promise<Account | null>;
+  /** Where `account`'s page is now, the picture it put up, and whether the page is theirs alone: null for an account gone. */
+  current(account: string): Pick<Account, 'handle' | 'picture' | 'private'> | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
   whose(handle: string): { id: string; name: string | null; picture: string | null; private: boolean } | null;
   /**
@@ -210,12 +212,23 @@ export function googlePictureUrl(image: string): string | null {
   return url.href.replace(/=s\d+(-c)?$/, '=s256-c');
 }
 
-/** The picture at `url`, as it was sent: null for none (an answer that is not 200, or too big to be one). Throws if Google could not be reached. */
-async function fetchPicture(url: string): Promise<Buffer | null> {
+/**
+ * The picture at `url`, as it was sent: null for none (an answer that is not 200, or too big to be one: said so, or
+ * sent so, which is read no further than the chunk that goes past MAX_SENT_BYTES). Throws if Google could not be reached.
+ */
+export async function fetchPicture(url: string): Promise<Buffer | null> {
   const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(GOOGLE_PICTURE_WAIT_MS) });
-  if (!res.ok || Number(res.headers.get('content-length') ?? 0) > MAX_SENT_BYTES) return null;
-  const sent = Buffer.from(await res.arrayBuffer());
-  return sent.length <= MAX_SENT_BYTES ? sent : null;
+  if (!res.ok || !res.body || Number(res.headers.get('content-length') ?? 0) > MAX_SENT_BYTES) return (void res.body?.cancel().catch(() => {}), null);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.length;
+    if (size > MAX_SENT_BYTES) return (void reader.cancel().catch(() => {}), null);
+    chunks.push(value);
+  }
 }
 
 /** Google's keys to someone's account, which signing in hands over and nothing here needs. */
@@ -367,6 +380,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number } | undefined);
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
       return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
+    },
+    current: (account) => {
+      const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
+      return profile ? { handle: profile.handle, picture: profile.picture && pictureUrl(profile.picture), private: profile.private === 1 } : null;
     },
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;

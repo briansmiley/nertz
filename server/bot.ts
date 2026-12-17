@@ -112,7 +112,7 @@ export interface Candidate {
 /**
  * Every move of rules c to g (see `chooseIntent`) that `seat` could make in `view`, in that order, going purely by the
  * cards (as `legalDrops` does). The one list of what there is to notice: a bot looks it over, and a hand is measured
- * against it (server/notice.ts).
+ * against it (lab/notice.ts).
  */
 export function candidates(view: GameState, seat: number): Candidate[] {
   const me = view.players.find((p) => p.seat === seat);
