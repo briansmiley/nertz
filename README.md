@@ -1071,9 +1071,8 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   either way is cheap. Without one a turned card costs about what it has pixels: 170 cards drawn afresh take about
   55 ms at 1x and 160 ms at 2x in headless Chromium on a 2-vCPU server, and that was paid every frame. Measured there
   with 6 players and ~170 cards in the middle, the sorting went from about 10 frames a second to 26 to 35 at 1x. While
-  every card moves (the piles spread out) there is nothing to save: a machine that keeps missing frames after frames
-  that drew (five late in a row) has the wash drawn at 1x while its cards move, and sharp again 0.3 s after they stop.
-  The sorted piles are always sharp.
+  every card moves (the piles spread out) there is nothing to save, and without a GPU those frames come slowly: the
+  wash is drawn sharp on every machine, never at a lower resolution to keep up.
 - **The deal** is drawn from where each stock lies, and only the cards that leave it move (23 per player, 20 under the
   small-table rule); the rest stay: they are the stock. Resizing the window during the deal moves each deck, and the cards already out, to the new layout
   and the deal carries on. In a background tab the browser slows timers, so cards can leave the deck late there. The
