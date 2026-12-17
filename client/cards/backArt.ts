@@ -3,7 +3,7 @@
 // edge and a thin line inside it, and its own pattern in the field within. A script of their own, sent for the first
 // time a drawn back is wanted (Face.tsx: a plain back is shown until it has come).
 import type { Back } from '../../shared/protocol';
-import { BACK_FILES } from './backFiles';
+import type { BACK_FILES } from './backFiles';
 
 const W = 90;
 const H = 126;
@@ -1919,16 +1919,16 @@ function sashiko(small: boolean): string {
 }
 
 /**
- * How each back but the plain one is made, the one place that says so. Drawn here: by `draw` (`small`: the simpler
- * drawing, for a card too small for the full one to read), and `figure` for a single figure on bare ground, which is
- * fitted whole to a card without an edge where a pattern fills it (see `bare`, above). Or a picture file of its name in
- * public/cards/backs, shown `small` times larger on a small card (`BACK_FILES`, which says which those are).
+ * How each back drawn here is made, the one place that says so (the plain one aside, the rest are picture files:
+ * `BACK_FILES`): by `draw` (`small`: the simpler drawing, for a card too small for the full one to read), and `figure`
+ * for a single figure on bare ground, which is fitted whole to a card without an edge where a pattern fills it (see
+ * `bare`, above).
  */
-export type BackArt = { k: 'drawn'; draw: (small: boolean) => string; figure: boolean } | { k: 'file'; small: number };
-const pattern = (draw: (small: boolean) => string): BackArt => ({ k: 'drawn', draw, figure: false });
-const figure = (draw: (small: boolean) => string): BackArt => ({ k: 'drawn', draw, figure: true });
-const file = (small: number): BackArt => ({ k: 'file', small });
-export const BACK_ART: Record<Exclude<Back, 'plain'>, BackArt> = {
+export type BackArt = { draw: (small: boolean) => string; figure: boolean };
+export type DrawnBack = Exclude<Back, 'plain' | keyof typeof BACK_FILES>;
+const pattern = (draw: (small: boolean) => string): BackArt => ({ draw, figure: false });
+const figure = (draw: (small: boolean) => string): BackArt => ({ draw, figure: true });
+export const BACK_ART: Record<DrawnBack, BackArt> = {
   hilbert: pattern(hilbert),
   key: pattern(key),
   braid: pattern(braid),
@@ -1989,7 +1989,6 @@ export const BACK_ART: Record<Exclude<Back, 'plain'>, BackArt> = {
   'hat-lines': pattern((small) => hat(small, 1)),
   chain: pattern(chain),
   pulsar: pattern(pulsar),
-  ...(Object.fromEntries(Object.entries(BACK_FILES).map(([back, small]) => [back, file(small)])) as Record<keyof typeof BACK_FILES, BackArt>),
 };
 const made = new Map<string, string>();
 
@@ -1999,7 +1998,8 @@ const made = new Map<string, string>();
  * with heavier lines, for a card too small for the full one to read (other players' piles). `edgeless`: without the
  * white edge and the thin line, what is inside them drawn out to the edge of the card.
  */
-export function drawnBack(back: Back, art: BackArt & { k: 'drawn' }, small = false, edgeless = false): string {
+export function drawnBack(back: DrawnBack, small = false, edgeless = false): string {
+  const art = BACK_ART[back];
   const k = `${back} ${small} ${edgeless}`;
   let src = made.get(k);
   if (!src) {

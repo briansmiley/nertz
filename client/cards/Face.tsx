@@ -65,8 +65,7 @@ export function backArt(back: Back | null, bare: boolean, small = false): { src:
     void drawnBacks();
     return null;
   }
-  const art = drawn.BACK_ART[back];
-  return art.k === 'drawn' ? { src: drawn.drawnBack(back, art, small, bare), zoom: 1, edge: false } : null;
+  return { src: drawn.drawnBack(back, small, bare), zoom: 1, edge: false };
 }
 
 /** What to put on a card's back element: its class and style, for the seat whose card it is and the back they chose (null: by lot, not drawn yet). */
