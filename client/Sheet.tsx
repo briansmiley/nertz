@@ -14,8 +14,8 @@ import { Crown } from './icons';
 import { scoredMost } from '../shared/engine';
 import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
 
-/** On the score sheet, for someone seated with no line of the round: coming in at the next deal, or, not here to be dealt in, away. */
-export const comingIn = (p: PlayerView): string => (p.connected ? 'In next round' : 'Away');
+/** On the score sheet, for someone seated with no line of the round: here and dealt into it, they sat it out (a hand nobody touched has no line); here and not, they sat down since, and come in at the next deal; not here to be dealt in, away. */
+export const comingIn = (p: PlayerView, dealt: boolean): string => (p.connected ? (dealt ? 'Sat it out' : 'In next round') : 'Away');
 
 /** The round's snipes, kept small: one line for the top sniper, and behind a button who did it to whom, the most first. */
 function Snipes({ snipes, top, who }: { snipes: NonNullable<RoundResult['snipes']>; top: { by: number; n: number }; who: (seat: number) => string }) {
@@ -107,7 +107,7 @@ export function Results({ room }: { room: RoomView }) {
               ),
             };
           }}
-          // Whoever sat down since the round (a bot just added, someone who has just joined) has no line of it: they are shown under it, as coming in at the next deal, or as away if they are not here to be dealt in.
+          // Whoever is seated with no line of the round is shown under it (`comingIn`). Dealt into it: the round's table (`game`, kept until the next deal) has a hand in their seat and no line has it, so it was theirs, untouched; a line in it is someone else's, who has left that seat since.
           more={(rows, total) =>
             room.players
               .filter(hasSeat)
@@ -128,7 +128,7 @@ export function Results({ room }: { room: RoomView }) {
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    {p.connected && comingIn(p)}
+                    {p.connected && comingIn(p, !!room.game?.players.some((g) => g.seat === p.seat) && !rows.some((s) => s.seat === p.seat))}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>

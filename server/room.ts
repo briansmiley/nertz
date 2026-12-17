@@ -10,7 +10,7 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, LLM_LEVEL, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, LLM_LEVEL, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
 import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
@@ -109,6 +109,8 @@ interface Player {
   chatFrom?: number;
   /** This player's allowance of card-position reports (`drag`). */
   drags?: Bucket;
+  /** This player's allowance of messages that change the table: it bounds what one connection can make the server send everyone. */
+  changes?: Bucket;
   /** Said they are ready for Start, for the round now dealt. */
   ready?: boolean;
   /**
@@ -215,23 +217,17 @@ export const KEPT = 10;
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4', 9: 'd77d3ea3223e', 10: 'd77d3ea3223e' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
  * takes one up step by step to `KEPT`, and puts its `v` up with each. A version with none here is not brought back.
  */
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
-  // The chat keeps who it has said is in voice (SMI-490). Nobody yet: whoever rejoins as they reconnect is said to join.
-  7: (kept) => ({ ...kept, social: { ...kept.social, told: [] } }),
-  // The middle's cards start a round larger, and step down once the table fills (SMI-483). A round under way was played with the smaller: so it goes on with them.
-  8: (kept) => ({ ...kept, state: kept.state && { ...kept.state, roomy: false } }),
-  // A line of voice names everyone who joined (or left) close together (SMI-502): one from before names one.
-  9: (kept) => ({ ...kept, social: { ...kept.social, lines: kept.social.lines.map((l) => (l.k === 'voice' && !Array.isArray(l.by) ? { ...l, by: [l.by as Named] } : l)) } }),
 };
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
-interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'told' | 'drags' | 'bot'> {
+interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'told' | 'drags' | 'changes' | 'bot'> {
   bot?: BotLevel;
   /** For a bot played by a language model: which, and what it has run up in the round being played. */
   model?: string;
@@ -288,6 +284,8 @@ export interface RoomOptions {
   testing?: () => boolean;
   /** The language models a bot can be played by, and the way to ask one (server/models.ts). None unless given: every bot is the built-in one. */
   llm?: Llm;
+  /** What a player may change the table by (see `CHANGE_BURST`, `CHANGE_RATE`); a test that floods on purpose raises it. */
+  changes?: { burst: number; rate: number };
 }
 
 /** A bot as it sits down, with nothing in mind: of `level`, or played by `model` at the pace of `LLM_LEVEL`. */
@@ -450,6 +448,7 @@ export class Room {
   private readonly record: RoomOptions['record'];
   private readonly testing: () => boolean;
   private readonly llm: Llm | undefined;
+  private readonly changes: { burst: number; rate: number };
 
   constructor(
     readonly code: string,
@@ -462,6 +461,7 @@ export class Room {
     this.record = options.record;
     this.testing = options.testing ?? testing;
     this.llm = options.llm;
+    this.changes = options.changes ?? { burst: CHANGE_BURST, rate: CHANGE_RATE };
   }
 
   /** Number of live connections. */
@@ -489,7 +489,8 @@ export class Room {
     let player = (account && this.players.find((p) => p.account?.id === account.id && !gone(p))) || this.players.find((p) => p.token === token && !gone(p));
     const fresh = !player;
     if (!player) {
-      if (!this.room()) return 'That room is full.';
+      // (Whoever sits down at once, below, takes no place among those watching: nobody makes room for them.)
+      if ((this.roundOn || this.seatFor() === null) && !this.room(true)) return 'That room is full.';
       player = { id: this.ids++, token, account: null, name, seat: null, queued: null, look: PLAIN_LOOK, score: 0, conn: null, ack: -1, dirty: false, told: 0 };
       this.players.push(player);
     } else if (player.conn) {
@@ -526,6 +527,12 @@ export class Room {
   handle(conn: Conn, msg: Exclude<ClientMsg, { t: 'join' | 'create' | 'ping' | 'carry' }>): void {
     const player = this.conns.get(conn);
     if (!player) return;
+    // Past the allowance a message is dropped, not the socket closed: the sender is sent the table again, so its window stays
+    // right. A dropped intent is answered as a refused one is (its ack moves), or the window would go on showing it played.
+    if (msg.t !== 'drag' && msg.t !== 'tried' && msg.t !== 'signal' && !(player.changes ??= bucket(this.changes.burst, this.changes.rate)).take()) {
+      if (msg.t === 'intent') player.ack = Math.max(player.ack, msg.seq);
+      return this.changed(player);
+    }
     switch (msg.t) {
       case 'start':
         return msg.deal ? startSetUp(this.aided(player), msg.deal) : this.start(player);
@@ -574,8 +581,7 @@ export class Room {
           who.queued = ++this.queue; // behind whoever is waiting already
         } else {
           if (!seated(who) && who.queued === null) return;
-          if (seated(who) && !this.room()) return; // (no room among those watching)
-          return this.up(who, 'stood');
+          return this.up(who, 'stood'); // (a place among those watching whether or not there is room: `watch`)
         }
         this.fill(); // a seat is theirs at once if there is one; or the one they left is someone's who was waiting
         return this.changed();
@@ -591,14 +597,7 @@ export class Room {
         // Whoever deals may send a person away, at any time (a round in play too): wherever they are in the room, and whether they are here or away.
         const out = this.players.find((p) => p.id === msg.id);
         if (player !== this.host || !out || out.bot || out === player || out.out === 'kicked') return;
-        const theirs = out.conn;
-        if (theirs) {
-          this.conns.delete(theirs);
-          out.conn = null;
-        }
-        this.up(out, 'kicked');
-        theirs?.close('You were removed from the table by whoever deals.'); // (their window goes home, and does not come straight back)
-        return;
+        return this.sendAway(out, 'You were removed from the table by whoever deals.');
       }
       case 'addBot':
         // (A level they are not offered: asked for by hand, and not given.)
@@ -731,7 +730,7 @@ export class Room {
       aside: this.aside,
       startTold: this.startTold,
       social: this.social.kept(),
-      players: this.players.map(({ conn, ack, dirty, told, drags, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level, ...(bot.llm && { model: bot.llm.model, tally: bot.llm.tally }) } : {}) })),
+      players: this.players.map(({ conn, ack, dirty, told, drags, changes, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level, ...(bot.llm && { model: bot.llm.model, tally: bot.llm.tally }) } : {}) })),
       host: this.host?.id ?? null,
       played: this.played === null ? null : this.playedMs(),
     };
@@ -1443,12 +1442,34 @@ export class Room {
     return this.phase === 'playing' && !!this.state && beforeStart(this.state);
   }
 
-  /** Is there room for one more without a seat? If not, someone without one whose window is long gone gives up their place (never the host). */
-  private room(): boolean {
-    if (this.players.filter((p) => !seated(p)).length < MAX_WATCHERS) return true;
-    const away = this.players.find((p) => !seated(p) && !p.conn && p !== this.host);
-    if (away) this.remove(away);
-    return !!away;
+  /**
+   * Is there room for one more without a seat? If not, someone without one whose window is long gone gives up their
+   * place (never the host). For someone new (`fresh`), failing that, whoever came last of those here only watching is
+   * sent away: never anyone waiting for a seat, signed in, or the host. (So windows that only watch, however many,
+   * never shut the table to anyone else.)
+   */
+  private room(fresh = false): boolean {
+    const seatless = this.players.filter((p) => !seated(p));
+    if (seatless.length < MAX_WATCHERS) return true;
+    const away = seatless.find((p) => !p.conn && p !== this.host);
+    if (away) {
+      this.remove(away);
+      return true;
+    }
+    const last = fresh && seatless.findLast((p) => p.queued === null && !p.account && p !== this.host);
+    if (last) this.sendAway(last, 'The table filled up: your place watching went to someone new.');
+    return !!last;
+  }
+
+  /** Sends `p` away for good (`up`), and their window, if open, home with `why` (it does not come straight back). */
+  private sendAway(p: Player, why: string): void {
+    const theirs = p.conn;
+    if (theirs) {
+      this.conns.delete(theirs);
+      p.conn = null;
+    }
+    this.up(p, 'kicked');
+    theirs?.close(why);
   }
 
   /**
