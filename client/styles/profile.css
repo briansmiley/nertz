@@ -67,6 +67,15 @@
   }
 }
 
+/* What went wrong with your picture, for a moment, under it (and the counts beside it), in the red of Taken and Failed. */
+.profile .you > .picturesaid {
+  grid-column: 2 / -1;
+  grid-row: 4;
+  margin: 0.35rem 0 0;
+  color: var(--red);
+  font: 600 0.75rem/1.2 var(--ui);
+}
+
 /* Your picture, pressed to put up another; yours, a small cross on its shoulder takes it down. */
 .yourpicture {
   position: relative;
