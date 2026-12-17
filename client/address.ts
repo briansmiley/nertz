@@ -35,11 +35,17 @@ export const decksIn = (path: string): boolean => /^\/decks\/?$/i.test(path);
 /** The table named in the address, if any: the link someone was sent, or the table this window is at. */
 export const roomInUrl = (): string => roomIn(location.search);
 
-/** The table a link (`https://…/?room=ABCD`, or only its query) names, if any: a pasted invite link, say. */
-export function roomIn(link: string): string {
-  const query = link.slice(link.indexOf('?') + 1).split('#')[0]!;
-  const code = (new URLSearchParams(query).get('room') ?? '').trim().toUpperCase();
-  return isRoomCode(code) ? code : '';
+/**
+ * The table a link (`https://…/?room=ABCD`, or only its query) names, if any, even among other words: a pasted invite
+ * link, say, or a message with one in it.
+ */
+export function roomIn(text: string): string {
+  for (const word of text.split(/\s+/)) {
+    const query = word.slice(word.indexOf('?') + 1).split('#')[0]!;
+    const code = (new URLSearchParams(query).get('room') ?? '').trim().toUpperCase();
+    if (isRoomCode(code)) return code;
+  }
+  return '';
 }
 
 /** The link to table `code`, to send someone. */

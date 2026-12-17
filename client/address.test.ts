@@ -100,6 +100,7 @@ describe('the table the address names', () => {
     const a = await open();
     expect(a.roomIn('https://nertz.example/?room=vhzd')).toBe('VHZD');
     expect(a.roomIn('Come play! https://nertz.example/?deal=aces&room=VHZD#x')).toBe('VHZD');
+    expect(a.roomIn('Up for a game? https://nertz.example/?room=VHZD see you there')).toBe('VHZD');
     expect(a.roomIn('VHZD')).toBe('');
     expect(a.roomIn('https://nertz.example/')).toBe('');
     expect(a.roomIn('https://nertz.example/?room=HTTPS')).toBe('');
