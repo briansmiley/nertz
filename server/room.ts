@@ -10,9 +10,9 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type ServerMsg, type Speed } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
-import { botOut, screen, setup, startSetUp, testing, type Aided } from './aids';
+import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
@@ -318,9 +318,6 @@ interface Later {
   handle: ReturnType<typeof setTimeout> | null;
 }
 
-/** What Shift+S steps through, slower and slower and round again (the menu's slider has every speed, protocol.ts SPEEDS). */
-const SLOWER: readonly Speed[] = [1, 0.5, 0.25, 0.125];
-
 export class Room {
   phase: Phase = 'lobby';
   round = 0;
@@ -401,13 +398,14 @@ export class Room {
   private played: number | null = null;
   private playingSince: number | null = null;
   /**
-   * For trying things out (testing only, `setPace`): how fast the table's time runs, and whether it is frozen. Every
+   * For trying things out (testing only, `setPace`): how fast the table's time runs; 0, frozen. Every
    * timer the room sets (`later`) and the round's clock (`playedMs`) go by it, so a slowed table is the same table in
-   * slow motion: bots think and carry their cards, draws land, the deal and the grace run out, all at `rate`. Frozen,
-   * none of that happens, and nothing shows as paused: the people at the table may still play.
+   * slow motion: bots think and carry their cards, draws land, the deal and the grace run out, all at this pace. Frozen,
+   * none of that happens, and nothing shows as paused: the people at the table may still play. Every window is told
+   * it with the clock (`RoomView.clock`), and reckons the round's time at it.
    */
-  private pace: { speed: Speed; frozen: boolean } = { speed: 1, frozen: false };
-  /** The table's own time (ms), which runs at `rate`: what it had run up at the last change of pace, and since when (ms epoch). */
+  private pace: Pace = 1;
+  /** The table's own time (ms), which runs at `pace`: what it had run up at the last change of pace, and since when (ms epoch). */
   private paced = { ms: 0, since: Date.now() };
   /** Every timer set and not yet run or called off, to be set again at a change of pace. */
   private readonly timers = new Set<Later>();
@@ -503,7 +501,7 @@ export class Room {
     }
     switch (msg.t) {
       case 'start':
-        return msg.deal ? startSetUp(this.aided(player), msg.deal) : this.start(player);
+        return this.start(player);
       case 'go':
         return this.go(player);
       case 'ready': {
@@ -586,15 +584,9 @@ export class Room {
         if (!msg.on) return void this.botWatchers.delete(conn);
         this.botWatchers.add(conn);
         return this.showBots();
-      case 'freeze':
-        if (!this.testing()) return;
-        return this.setPace({ ...this.pace, frozen: !this.pace.frozen });
-      case 'slower':
-        if (!this.testing()) return;
-        return this.setPace({ ...this.pace, speed: SLOWER[(SLOWER.indexOf(this.pace.speed) + 1) % SLOWER.length]! });
       case 'pace':
         if (!this.testing()) return;
-        return this.setPace({ ...this.pace, speed: msg.speed });
+        return this.setPace(msg.speed);
       case 'screen':
         return screen(this.aided(player), msg);
       case 'setup':
@@ -835,19 +827,19 @@ export class Room {
     this.changed();
   }
 
-  private start(player: Player, rng: Rng = this.rng, rig?: (dealt: GameState) => GameState): void {
+  private start(player: Player, rng: Rng = this.rng): void {
     // Only people who are here get cards. Someone away keeps their seat and score and sits the round out.
     if (player !== this.host || this.phase === 'playing' || this.dealtTo().length < MIN_PLAYERS) return;
     this.round++;
-    this.dealOut(rng, rig);
+    this.dealOut(rng);
   }
 
   /**
    * The cards of the round are dealt to everyone who is here: at Start in the lobby or on the score sheet, and when
    * whoever deals says to deal it over. Never otherwise: whoever sits down (or comes back) after the deal but before
-   * the dealer has said Start is dealt into it as it lies (`fill`). (`rng`, `rig`: for trying things out, server/aids.ts.)
+   * the dealer has said Start is dealt into it as it lies (`fill`). (`rng`: for trying things out, server/aids.ts.)
    */
-  private dealOut(rng: Rng = this.rng, rig?: (dealt: GameState) => GameState): void {
+  private dealOut(rng: Rng = this.rng): void {
     // The cards of whatever round there was are gone with it. So whoever was up from theirs is where they chose to be
     // (rule 4), and with no round on the queue sits down. Done here, where a round is replaced, and in `settle`, where
     // one ends: the only two places a round goes away, so that no caller has to remember.
@@ -866,7 +858,6 @@ export class Room {
     }
     for (const p of this.players) this.draw(p); // (whoever is on a lot with nothing drawn: dealt in or not, here or away)
     this.state = this.deal(dealt.map((p) => p.seat), rng);
-    if (rig) this.state = rig(this.state);
     this.phase = 'playing';
     this.pausedBy = null;
     this.played = 0; // the clock starts on the word NERTZ!
@@ -961,14 +952,9 @@ export class Room {
     return (this.past ??= pastTops(game, PICKUP_GRACE + HOLD_LAG_MS));
   }
 
-  /** How fast the table's time runs just now: 1 but where testing has slowed it (`pace`); 0 frozen. */
-  private get rate(): number {
-    return this.pace.frozen ? 0 : this.pace.speed;
-  }
-
   /** The table's time, ms: the clock every timer goes by (`later`). Real time, but for a table slowed or frozen (`pace`). */
   private tableMs(): number {
-    return this.paced.ms + (Date.now() - this.paced.since) * this.rate;
+    return this.paced.ms + (Date.now() - this.paced.since) * this.pace;
   }
 
   /** Every timer the room sets: `fn` runs once `ms` of the table's time has gone (`tableMs`), guarded (see server/guard.ts), and the timer never holds the process open. */
@@ -983,11 +969,11 @@ export class Room {
   private arm(timer: Later): void {
     if (timer.handle) clearTimeout(timer.handle);
     timer.handle = null;
-    if (this.rate === 0) return;
+    if (this.pace === 0) return;
     timer.handle = setTimeout(() => {
       this.timers.delete(timer);
       guard(`table ${this.code}`, timer.fn);
-    }, Math.max(0, (timer.due - this.tableMs()) / this.rate));
+    }, Math.max(0, (timer.due - this.tableMs()) / this.pace));
     timer.handle.unref?.();
   }
 
@@ -999,11 +985,11 @@ export class Room {
   }
 
   /**
-   * For trying things out: the table's time is frozen or let go (`freeze`), or made slower (`slower`: 1, then ½, then
-   * ¼, then 1 again). The round's clock and the table's time keep what they have run up, and every timer is set again
-   * to run when the table's time reaches it at the new rate.
+   * For trying things out (`pace`): the table's time runs at `pace` from now; 0, frozen. The round's clock and the
+   * table's time keep what they have run up, and every timer is set again to run when the table's time reaches it at
+   * the new pace.
    */
-  private setPace(pace: { speed: Speed; frozen: boolean }): void {
+  private setPace(pace: Pace): void {
     if (this.playingSince !== null) [this.played, this.playingSince] = [this.playedMs(), Date.now()];
     this.paced = { ms: this.tableMs(), since: Date.now() };
     this.pace = pace;
@@ -1231,7 +1217,7 @@ export class Room {
 
   /** What the round's clock reads: how long the round has been played, not counting time paused. A draw is timed by it (`PlayerState.draw`). */
   private playedMs(): number {
-    return (this.played ?? 0) + (this.playingSince === null ? 0 : (Date.now() - this.playingSince) * this.rate);
+    return (this.played ?? 0) + (this.playingSince === null ? 0 : (Date.now() - this.playingSince) * this.pace);
   }
 
   /** The one way a round being played is paused, by `by`: its clock stops, cards in hand go back, and the bots wait (and the groups in flight, which go by that clock). */
@@ -1840,7 +1826,7 @@ export class Room {
         this.host = host;
       },
       addBot: (level = 'slow') => this.addBot(by, level),
-      start: (rng, rig) => this.start(by, rng, rig),
+      start: (rng) => this.start(by, rng),
       go: () => this.go(by),
       pause: () => this.pause(by, true),
       later: (ms, fn) => void this.later(ms, fn),
@@ -1963,7 +1949,7 @@ export class Room {
       unlisted: this.unlisted,
       game,
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - this.tableMs()) : null,
-      clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null, ...((this.pace.frozen || this.pace.speed !== 1) && { pace: { ...this.pace } }) },
+      clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null, ...(this.pace !== 1 && { pace: this.pace }) },
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),

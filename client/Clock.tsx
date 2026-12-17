@@ -10,7 +10,7 @@ export function clockText(ms: number) {
 }
 
 /** How fast the round's clock runs here, from the last snapshot: 0 while it is stopped (paused, or the round over) or frozen. */
-const rateOf = (clock: NonNullable<RoomView['clock']>): number => (!clock.running ? 0 : !clock.pace ? 1 : clock.pace.frozen ? 0 : clock.pace.speed);
+const rateOf = (clock: NonNullable<RoomView['clock']>): number => (clock.running ? (clock.pace ?? 1) : 0);
 
 /**
  * Whether the round has been played `ms` (the round's clock, as `Clock` counts it on): from the last snapshot, and
@@ -48,7 +48,7 @@ export function Clock({ clock, at }: { clock: NonNullable<RoomView['clock']>; at
   return (
     <time className={`clock${at.small ? ' small' : ''}${clock.running ? '' : ' stopped'}`} style={{ left: at.x, top: at.y }} role="timer" aria-label={`Round time ${text}`}>
       {text}
-      {clock.pace && <small className="pace">{clock.pace.frozen ? '❚❚' : speedText(clock.pace.speed)}</small>}
+      {clock.pace !== undefined && <small className="pace">{clock.pace === 0 ? '❚❚' : speedText(clock.pace)}</small>}
     </time>
   );
 }
