@@ -163,20 +163,22 @@ describe('Room', () => {
 
   it('shows a window watching the bots (Shift+B) what each is about to move and is overlooking: that window alone, while it watches, where testing is on', () => {
     vi.useFakeTimers();
-    for (const on of [true, false]) {
-      const { room, conns } = roomWith(2, { testing: () => on });
+    /** Two slow bots, and `me` watching them for half a minute of a round: what `me` was shown, and `other` was not. */
+    const watch = (on: boolean, rng: Rng) => {
+      const { room, conns } = roomWith(2, { rng, testing: () => on });
       const [me, other] = conns as [FakeConn, FakeConn];
       room.handle(me, { t: 'addBot', level: 'slow' });
       room.handle(me, { t: 'addBot', level: 'slow' });
       startRound(room, me);
       expect(send(room, me, { t: 'watchBots', on: true })).toBe(true);
       vi.advanceTimersByTime(30_000);
-      const seen = me.of('bots');
       expect(other.of('bots')).toEqual([]);
-      if (!on) {
-        expect(seen).toEqual([]);
-        continue;
-      }
+      return { room, me, seen: me.of('bots') };
+    };
+    expect(watch(false, seeded(1)).seen).toEqual([]);
+    // Between a few rounds, a bot that has noticed a move and one that has overlooked one.
+    untilReached(['noticed', 'missed'], 10, (rng, reached) => {
+      const { room, me, seen } = watch(true, rng);
       expect(seen.length).toBeGreaterThan(5);
       const game = room.game!;
       const cards = [...game.players.flatMap((p) => [...p.nertz, ...p.stock, ...p.waste, ...p.work.flatMap((w) => w.cards)]), ...game.slots.flatMap((s) => s?.cards ?? []), ...game.tray.flat()];
@@ -184,11 +186,12 @@ describe('Room', () => {
       const all = seen.flatMap((m) => m.bots);
       for (const b of all) expect([b.noticed, ...b.missed].filter((id) => id !== null).every((id) => owner.get(id!) === b.seat)).toBe(true); // (each its own cards)
       expect(seen.every((m) => m.bots.map((b) => b.seat).join() === '2,3')).toBe(true);
-      expect(all.some((b) => b.noticed !== null) && all.some((b) => b.missed.length > 0)).toBe(true);
+      if (all.some((b) => b.noticed !== null)) reached('noticed');
+      if (all.some((b) => b.missed.length > 0)) reached('missed');
       send(room, me, { t: 'watchBots', on: false });
       vi.advanceTimersByTime(30_000);
       expect(me.of('bots')).toHaveLength(seen.length);
-    }
+    });
   });
 
   it('tells a window watching the bots the pause each is thinking through, on the table\'s time: slower at a slower pace, still while frozen', () => {
