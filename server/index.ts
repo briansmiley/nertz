@@ -7,8 +7,8 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, LOGS_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, HEAR_MS, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
+import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, FOLLOWING_PATH, HEALTHZ_PATH, LOGS_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
@@ -106,6 +106,10 @@ export interface ServerOptions {
   /** How long a new table stays off the home page's list (ms). Defaults to LIST_AFTER_MS. */
   listAfterMs?: number;
 }
+
+/** A request to a server in local development (any NODE_ENV but production), addressed to this machine by name: never one deployed. */
+export const localDev = (req: IncomingMessage, env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.NODE_ENV !== 'production' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
 
 export async function startServer(options: ServerOptions = {}): Promise<NertzServer> {
   const dist = resolve(options.dist ?? fileURLToPath(new URL('../dist', import.meta.url)));
@@ -270,6 +274,15 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         route(res, 'perf-logs', perfLogs ? () => perfLogs(req, res, path) : null);
       } else if (path === FEEDBACK_PATH) {
         feedback.handle(req, res).catch(() => failed(res, { ok: false }));
+      } else if (path.startsWith(`${DEV_AS_PATH}/`)) {
+        // Signing in as anyone, for trying things out with the accounts `npm run seed` makes (scripts/seed.ts): only in local
+        // development (never with NODE_ENV production, which every deploy has: Dockerfile), and only asked for on this machine.
+        const handle = handleOf(path.slice(DEV_AS_PATH.length + 1));
+        if (!accounts || !handle || !localDev(req)) return json(res, 404, null);
+        accounts
+          .signInAs(handle)
+          .then((cookies) => (cookies ? res.writeHead(302, { location: '/', 'set-cookie': cookies, 'cache-control': 'no-store' }).end() : json(res, 404, null)))
+          .catch(() => failed(res));
       } else if (path.startsWith(`${AUTH_PATH}/`)) {
         // With no accounts set up there is nothing here: the client takes the 404 to mean nobody can sign in.
         if (!accounts) return json(res, 404, null);

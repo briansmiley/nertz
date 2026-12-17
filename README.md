@@ -25,6 +25,11 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 4. Window 1: press **Start** (or Space). "1, 2, 3, NERTZ!" and everyone plays. Click the stock (or press Space) to
    draw: three cards come off it one at a time and turn up together.
 
+Accounts to try things out with: `npm run seed` makes 27 test accounts in the local database (server/seed.ts): Main,
+and others around them, with pictures or not, pages private or not, names short and long, and follows both ways. With
+`npm run dev` up, **http://localhost:5173/dev/as/main** signs the window in as Main (`/dev/as/<handle>` as anyone else).
+Only in local development, never deployed.
+
 On your own? In the lobby press **Add bot** and deal: one person and one bot make a round (see [Bots](#bots)).
 
 `npm run dev` runs the game server on port 8787 and Vite on 5173 (Vite proxies `/ws` to the server). Each window is its own

@@ -1,0 +1,74 @@
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { request } from 'node:http';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEV_AS_PATH, FOLLOWING_PATH, PROFILE_PATH } from '../shared/paths';
+import { openAccounts } from './accounts';
+import { openDb } from './db';
+import { startServer, type NertzServer } from './index';
+import { openPictures } from './pictures';
+import { MAIN, SEEDED, seed } from './seed';
+import { ACCOUNTS } from './testkit';
+
+describe('seed', () => {
+  let dir: string;
+  beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'nertz-seed-'))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('makes the accounts afresh each time, beside anyone else, their pictures with them', async () => {
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('real', 'Real', 'real@example.com', 1, 0, 0)`).run();
+    const pictures = openPictures(join(dir, 'pictures'));
+    await seed(db, pictures);
+    await seed(db, pictures);
+    const count = (sql: string): number => (db.prepare(sql).get() as { n: number }).n;
+    expect(count(`select count(*) n from "user"`)).toBe(SEEDED.length + 1);
+    expect(count('select count(*) n from profile')).toBe(SEEDED.length);
+    expect(readdirSync(join(dir, 'pictures'))).toHaveLength(SEEDED.filter((s) => s.picture).length);
+    expect(count(`select count(*) n from follow where account = 'seed-${MAIN}'`)).toBeGreaterThanOrEqual(20);
+    expect(count(`select count(*) n from follow where followed = 'seed-${MAIN}'`)).toBe(SEEDED.filter((s) => s.follows).length);
+    db.close();
+  });
+});
+
+describe('signing in as anyone', () => {
+  let dir: string;
+  let server: NertzServer;
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-dev-as-'));
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    await seed(db, openPictures(join(dir, 'pictures')));
+    db.close();
+    server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), accounts: ACCOUNTS });
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const as = (handle: string): Promise<Response> => fetch(`http://localhost:${server.port}${DEV_AS_PATH}/${handle}`, { redirect: 'manual' });
+  /** The status of asking with `host` said as the Host (which fetch will not send as asked). */
+  const asFrom = (handle: string, host: string): Promise<number> =>
+    new Promise((ok, fail) => request({ port: server.port, path: `${DEV_AS_PATH}/${handle}`, headers: { host } }, (res) => (res.resume(), ok(res.statusCode!))).on('error', fail).end());
+
+  it('signs a browser in as whoever it names, in local development', async () => {
+    const res = await as(MAIN);
+    expect(res.status).toBe(302);
+    const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const me = (await (await fetch(`http://127.0.0.1:${server.port}${PROFILE_PATH}`, { headers: { cookie } })).json()) as { name: string };
+    expect(me.name).toBe('Main');
+    const following = (await (await fetch(`http://127.0.0.1:${server.port}${FOLLOWING_PATH}`, { headers: { cookie } })).json()) as unknown[];
+    expect(following.length).toBeGreaterThanOrEqual(20);
+    expect((await as('nobody-here')).status).toBe(404);
+  });
+
+  it('is not there deployed, nor asked for from elsewhere', async () => {
+    expect(await asFrom(MAIN, 'nertz.example')).toBe(404);
+    expect(await asFrom(MAIN, `localhost:${server.port}`)).toBe(302);
+    vi.stubEnv('NODE_ENV', 'production');
+    expect((await as(MAIN)).status).toBe(404);
+  });
+});

@@ -15,7 +15,7 @@
 // Better Auth does the work: the OAuth exchange, the session cookie, and its own tables (user, session, account,
 // verification) in the database, which it brings up to date on boot. This file is the only one that knows it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomInt } from 'node:crypto';
+import { createHmac, randomInt } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -62,6 +62,11 @@ export interface Accounts {
   following(account: string): { id: string; name: string | null; handle: string | null; picture: string | null }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
+  /**
+   * Local development only (server/index.ts says when): a new session for whoever's page `handle` is, as the Set-Cookie
+   * lines that sign a browser in as them (and forget whoever it was before). Null for nobody's.
+   */
+  signInAs(handle: string): Promise<string[] | null>;
   /** Signs out whoever the cookie in `headers` is: the Set-Cookie lines that forget them in their browser. */
   signOut(headers: IncomingHttpHeaders): Promise<string[]>;
   /** Everything accounts keep of `account`: its profile, whoever it follows and whoever follows it, its sessions, its link to Google, and it. (Run it in a transaction, with whatever else of theirs goes too.) */
@@ -330,6 +335,16 @@ export async function openAccounts(db: Db, options: AccountsOptions): Promise<Ac
     following: (account) =>
       (following.all(account) as { id: string; name: string | null; handle: string | null; picture: string | null }[]).map((f) => ({ ...f, picture: f.picture && pictureUrl(f.picture) })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
+    signInAs: async (handle) => {
+      const them = whose.get(handle) as { id: string } | undefined;
+      if (!them) return null;
+      const ctx = await auth.$context;
+      const { token } = await ctx.internalAdapter.createSession(them.id);
+      // (Signed as Better Auth signs it: the token, a dot, and its HMAC-SHA256 under the secret, in base64.)
+      const signed = encodeURIComponent(`${token}.${createHmac('sha256', ctx.secret).update(token).digest('base64')}`);
+      const { sessionToken, sessionData } = ctx.authCookies;
+      return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}`, `${sessionData.name}=; Path=/; Max-Age=0`];
+    },
     signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
     forget: (account) => forgets.forEach((f) => f.run(account)),
   };
