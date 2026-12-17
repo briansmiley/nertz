@@ -235,4 +235,86 @@ describe('voice', () => {
     await settled();
     expect(told()).toEqual([]);
   });
+
+  describe('through a dropped connection', () => {
+    /** Every microphone track the page has been given, in order (each asked for anew). */
+    let given: { enabled: boolean; stopped: boolean; stop: () => void }[];
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+      given = [];
+      vi.stubGlobal('navigator', {
+        mediaDevices: {
+          getUserMedia: () => {
+            const track = { enabled: true, stopped: false, stop: () => void (track.stopped = true) };
+            given.push(track);
+            return Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] });
+          },
+        },
+      });
+    });
+    /** At the table and in voice, muted. */
+    const inVoice = async () => {
+      const t = await atTable();
+      const voice = await import('./voice');
+      await voice.joinVoice();
+      voice.setMuted(true);
+      return { ...t, ...voice };
+    };
+    const drop = () => FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
+    /** The reconnect (made by now) is seated at the table again. */
+    const back = async () => {
+      const socket = FakeSocket.last!;
+      socket.readyState = FakeSocket.OPEN;
+      socket.onopen?.();
+      socket.deliver({ t: 'state', rev: 1, ack: -1, room: roomOf(inPlay([0, 1], lcg(8)), 0, { code: 'ABCD' }) });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it('keeps the microphone through a short one, asking for nothing again', async () => {
+      const v = await inVoice();
+      drop();
+      await vi.advanceTimersByTimeAsync(v.HOLD_MS - 1000);
+      expect(given[0].stopped).toBe(false);
+      await back();
+      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
+      expect(given).toHaveLength(1);
+      expect(given[0].stopped).toBe(false);
+      expect(kept()).toEqual({ room: 'ABCD', muted: true });
+    });
+
+    it('lets it go after HOLD_MS, and takes it again once back at the table, muted as it was (after a reload meanwhile too)', async () => {
+      const v = await inVoice();
+      drop();
+      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
+      expect(given[0].stopped).toBe(true);
+      // Nothing said to the server (there is none to hear it); what a reload would come back to is kept.
+      expect(told()).toEqual([]);
+      expect(kept()).toEqual({ room: 'ABCD', muted: true });
+      await back();
+      expect(given).toHaveLength(2);
+      expect(given[1]).toMatchObject({ enabled: false, stopped: false });
+      expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
+      expect(kept()).toEqual({ room: 'ABCD', muted: true });
+    });
+
+    it('forgets it if voice is left meanwhile (the table left, or the host switching voice off)', async () => {
+      const v = await inVoice();
+      drop();
+      await vi.advanceTimersByTimeAsync(1000);
+      v.outOfVoice();
+      expect(given[0].stopped).toBe(true);
+      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
+      await back();
+      expect(given).toHaveLength(1);
+      expect(kept()).toBeNull();
+
+      const w = await inVoice();
+      drop();
+      await vi.advanceTimersByTimeAsync(w.HOLD_MS);
+      w.outOfVoice();
+      expect(kept()).toBeNull();
+      await back();
+      expect(given).toHaveLength(2);
+    });
+  });
 });

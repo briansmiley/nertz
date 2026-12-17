@@ -90,8 +90,10 @@ const myId = (): number | undefined => current().room?.me;
 const VOICE_KEY = 'nertz.voice';
 function keep(): void {
   const room = current().room?.code;
+  // (Let go through a long drop, it is still to be taken again: so it is after a reload meanwhile too.)
+  const kept = status() === 'on' && room ? { room, muted: state.get().muted } : letGo ? before : null;
   try {
-    if (status() === 'on' && room) sessionStorage.setItem(VOICE_KEY, JSON.stringify({ room, muted: state.get().muted }));
+    if (kept) sessionStorage.setItem(VOICE_KEY, JSON.stringify(kept));
     else sessionStorage.removeItem(VOICE_KEY);
   } catch {
     // storage unavailable: after a reload, Join is pressed again
@@ -109,8 +111,24 @@ let before = ((): { room?: unknown; muted?: unknown } | null => {
   }
 })();
 
-/** This window is at the table `room`: if it was in voice there before the page was loaded again, it joins again, muted if it was. */
+/**
+ * How long the microphone is held through a dropped connection (`dropped`). A blip keeps it, so the browser's light
+ * does not flicker and nothing is asked again; a longer drop lets it go (its tracks, the audio context and the meters),
+ * and it is taken again once this window is back at its table, as after a reload (`rejoin`), muted if it was.
+ */
+export const HOLD_MS = 10_000;
+let hold: ReturnType<typeof setTimeout> | undefined;
+/** The microphone was let go after `HOLD_MS` of a drop: `before` says to take it again. Leaving voice meanwhile forgets it. */
+let letGo = false;
+
+/**
+ * This window is at the table `room` (and online): if it was in voice there before the page was loaded again, or before
+ * a long drop let the microphone go, it joins again, muted if it was. Back within `HOLD_MS`, it still has it.
+ */
 export function rejoin(room: string): void {
+  clearTimeout(hold);
+  hold = undefined;
+  letGo = false;
   const was = before;
   before = null;
   if (!was) return;
@@ -124,6 +142,9 @@ export function rejoin(room: string): void {
 /** Asks for the microphone (only now) and joins the table's voice chat. Call from a click (or after a reload: `rejoin`). */
 export async function joinVoice(): Promise<void> {
   if (state.get().status !== 'off') return;
+  // (Joined: whatever was to be taken again is done with.)
+  before = null;
+  letGo = false;
   set({ status: 'asking', error: null });
   const ask = ++asks;
   // Made inside the click, so the browser lets it (and the audio elements later) play. It tells who is speaking and carries your microphone's level and gate (`Send`): voice goes on without one.
@@ -169,6 +190,14 @@ export async function joinVoice(): Promise<void> {
 
 /** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
 export function leaveVoice(tell = true): void {
+  clearTimeout(hold);
+  hold = undefined;
+  if (letGo) {
+    // (Out while waiting to be back after a drop: not taken again.)
+    letGo = false;
+    before = null;
+    keep();
+  }
   if (state.get().status === 'off') return;
   hangUp();
   for (const t of [...(mic?.getTracks() ?? []), ...(send?.stream.getTracks() ?? [])]) t.stop();
@@ -288,9 +317,28 @@ watchPrefs(() => {
   for (const { audio } of peers.values()) audio.volume = heard();
 });
 
-/** The websocket dropped: the connections are closed, the microphone is kept, and `sync` rejoins when we are back. */
-export function hangUp(): void {
+/** Every connection to the others closed (the microphone is not touched). */
+function hangUp(): void {
   for (const id of [...peers.keys()]) closePeer(id);
+}
+
+/**
+ * The websocket dropped: the connections are closed, and `sync` makes them again once the new socket is seated. The
+ * microphone is held for `HOLD_MS`; still down then, it is let go, to be taken again when we are back (`rejoin`).
+ */
+export function dropped(): void {
+  hangUp();
+  if (status() === 'off' || hold !== undefined) return;
+  hold = setTimeout(() => {
+    hold = undefined;
+    const room = current().room?.code;
+    const muted = state.get().muted;
+    leaveVoice(false); // (nothing to tell: the server let us go with the socket)
+    if (!room) return;
+    before = { room, muted };
+    letGo = true;
+    keep();
+  }, HOLD_MS);
 }
 
 /** The server said who is in voice: connect to whoever is new, drop whoever has gone. */

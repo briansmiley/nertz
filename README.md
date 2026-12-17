@@ -850,10 +850,12 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   every pair of players in voice has one direct peer connection (15 for a full table of 6). Offers, answers and ICE
   candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
   players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
-  the lower seat makes the offer. Leaving voice, leaving the table, losing the connection or the host switching voice off
-  closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, and so
-  does a page loaded again at its table (as every page is after a deploy), muted if it was: the browser may ask for the
-  microphone again.
+  the lower seat makes the offer. Leaving voice, leaving the table or the host switching voice off closes the connections
+  and releases the microphone. A dropped websocket closes the connections at once but holds the microphone for about ten
+  seconds (`HOLD_MS`), so a blip neither flickers the browser's microphone light nor asks again; still down after that,
+  the microphone is released too (its tracks, the audio context and the level meters). Either way the client rejoins
+  voice by itself once it is seated again, and so does a page loaded again at its table (as every page is after a
+  deploy), muted if it was: where the microphone was released, the browser may ask for it again.
   Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
   while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). Those joining or
   leaving within half a second of the first are said together, a line and a boop each way ("Ada, Bea and Cy joined
