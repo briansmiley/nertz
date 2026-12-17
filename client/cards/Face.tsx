@@ -38,14 +38,17 @@ declare const __BACK_ISSUES__: Record<string, string>;
 let drawn: typeof import('./backArt') | null = null;
 let drawing: Promise<void> | null = null;
 const drawnWatchers = new Set<() => void>();
-/** Once the drawn backs are here (sent for, if they are not yet). */
+/**
+ * Once the drawn backs are here (sent for, if they are not yet), or could not be had (offline, before the service worker
+ * kept them): then they are plain until the window is next online, and sent for again then.
+ */
 export function drawnBacks(): Promise<void> {
   return (drawing ??= import('./backArt').then(
     (m) => {
       drawn = m;
       drawnWatchers.forEach((f) => f());
     },
-    () => void (drawing = null), // (asked again, sent for again)
+    () => addEventListener('online', () => ((drawing = null), void drawnBacks()), { once: true }),
   ));
 }
 const watchDrawn = (f: () => void) => (drawnWatchers.add(f), () => void drawnWatchers.delete(f));
