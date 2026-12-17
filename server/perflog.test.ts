@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,18 @@ const LOG: PerfLog = {
 };
 
 describe('perf logs', () => {
+  it('a data directory that cannot be written starts the game all the same, keeping nothing', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
+    writeFileSync(join(dir, 'file'), 'a file where the data directory should be');
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'file', 'nertz.db') });
+    expect(server.kept).toBe(false);
+    expect(said).toHaveBeenCalledWith('nothing is kept: the database could not be opened', expect.anything());
+    expect(said).toHaveBeenCalledWith('frame-rate logs are off: their directory could not be made', expect.anything());
+    expect((await fetch(`http://localhost:${server.port}/healthz`)).status).toBe(200);
+    said.mockRestore();
+  });
+
   it('a log posted is kept and read back, listed newest first by its summary; what is not a log is refused', async () => {
     vi.stubEnv('PERF_LOGS_KEY', KEY);
     dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
