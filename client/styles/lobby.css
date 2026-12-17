@@ -98,151 +98,14 @@
   justify-content: space-between;
 }
 
-/* Built-in or played by a language model (an admin's slip): two words, the one chosen underlined. */
-.bot-by {
-  display: flex;
-  gap: 0.9rem;
-}
-
-.bot-by button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink-soft);
-  font-weight: 600;
-}
-
-.bot-by button.on {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-/* A language model: provider, a colon, the model's name typed in and Add, on one line; what to pick from under it. Narrow
-   enough to open from the robot on a phone held upright without running off its left edge. */
-.bots.by-model {
-  display: grid;
-  gap: 0.55rem;
-  width: min(16rem, calc(100vw - 120px));
-}
-
-.by-model .code {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.by-model .code .plain {
-  flex: none;
-  padding: 0.35rem 0.8rem 0.45rem;
-}
-
-.by-model .code .dropdown > button {
-  min-width: 0;
-}
-
-/* The provider: its mark, not its name (client/logos.tsx); in the list, the marks one under another. */
-.by-model .logo {
-  display: block;
-  width: 1.3rem;
-  height: 1.3rem;
-}
-
-.by-model .logo svg {
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-}
-
-.by-model .dropdown [role='option'] {
-  display: flex;
-  justify-content: center;
-}
-
-.by-model input {
-  flex: 1;
-  min-width: 0;
-  height: 2rem;
-  padding: 0 0.1rem;
-  border: 0;
-  border-bottom: 1.5px solid var(--ink-soft);
-  border-radius: 0;
-  color: var(--ink);
-  background: none;
-}
-
-.by-model input:focus {
-  outline: none;
-  border-bottom-color: var(--marigold);
-}
-
-/* (No zooming in on a phone as it is typed in: iOS does below 16px.) */
-@media (pointer: coarse) {
-  .by-model input {
-    font-size: 16px;
-  }
-}
-
-.by-model .picks {
-  display: grid;
-  max-height: 11rem;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-/* Each: the model's name, and under it a word on its pace and price. */
-.by-model .picks button {
-  display: grid;
-  width: 100%;
-  padding: 0.25rem 0.35rem 0.3rem;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--ink);
-  text-align: left;
-}
-
-.by-model .picks .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.92rem;
-}
-
-.by-model .picks .note {
-  font-size: 0.76rem;
-  color: var(--ink-soft);
-}
-
-.by-model .picks button.on {
-  background: rgba(0, 0, 0, 0.07);
-  font-weight: 600;
-}
-
-@media (hover: hover) {
-  .by-model .picks button:hover {
-    background: rgba(0, 0, 0, 0.05);
-  }
-}
-
-/* A phone on its side: the slip has little height under the robot, so the list is shorter. */
-@media (max-height: 500px) {
-  .by-model .picks {
-    max-height: 4.6rem;
-  }
-}
-
 .seats .away .name {
   opacity: 0.5;
 }
 
-/* Three columns, on a phone too. A row is the card, the name beside it and a small line under the name: the note, and
-   what you may do to them. A name too long for its column ends in an ellipsis (the whole of it is its tooltip). */
+/* Three columns; on a phone held upright two, so a name can be read. (Not one, even at 320px: the sheet over the felt
+   would then be taller than the screen.) A row is the card, the name beside it and a small line under the name: the
+   note, and what you may do to them. A name too long for its column ends in an ellipsis (the whole of it is its
+   tooltip). */
 .seats {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 1.1rem;
@@ -252,6 +115,12 @@
 @media (max-width: 639px) {
   .seats {
     column-gap: 0.6rem;
+  }
+}
+
+@media (max-width: 429px) {
+  .seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -316,6 +185,7 @@
 
 .pad .seats input.botname {
   max-width: 100%;
+  text-overflow: ellipsis;
 }
 
 .seats .standup,
@@ -335,10 +205,44 @@
   font-size: 1.2rem;
 }
 
+/* (A seat's line is full: its name just above the chair and the ×, the next seat's just below, and the chair beside the
+   ×. Their boxes (pad.css) reach no higher or lower than they do, and the chair's and a person's ×'s not sideways.) */
+.seats .unseat,
+.seats .standup {
+  --hit-h: 100%;
+}
+
+.seats .standup,
+.seats .pop-at + .unseat {
+  --hit-w: 100%;
+}
+
 @media (min-width: 640px) {
   /* (The lobby's sheet is wider for the three columns.) */
   .pad.lobby {
     width: min(100%, 38rem);
+  }
+}
+
+/* A laptop or a wider screen: the sheet takes more of it, wider still and all on it written larger, so names, the ×
+   and the controls grow with it and a long name has room to be whole. */
+@media (min-width: 1100px) and (min-height: 700px) {
+  .pad.lobby {
+    width: min(100%, 46rem);
+    zoom: 1.2;
+  }
+
+  /* (Written larger, a slip opened from your own row would run off the top of the screen: it goes under it, as the
+     tools' do.) */
+  .pad.lobby > .top .pop {
+    top: calc(100% + 8px);
+    bottom: auto;
+  }
+}
+
+@media (min-width: 1700px) and (min-height: 950px) {
+  .pad.lobby {
+    zoom: 1.4;
   }
 }
 
@@ -408,15 +312,6 @@ button.code.copy small {
   max-width: 100%;
 }
 
-/* Played by a language model: its name, on one line, cut short where there is no room (the tip has its whole code). */
-.botnote .model {
-  overflow: hidden;
-  min-width: 0;
-  max-width: 9em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .botnote svg {
   flex: none;
   width: 1.05em;
@@ -451,6 +346,7 @@ button.code.copy small {
 }
 
 .watching .unseat {
+  --hit-w: 100%; /* (its box reaches up and down, not over the chair that seats them, just before it) */
   margin-left: 0.1rem;
   font-size: 1.2rem;
 }
@@ -577,6 +473,30 @@ button.code.copy small {
   margin-left: 0.3em;
 }
 
+/* The table's rules at the far side of your row: the seats and Private table on one line, or one over the other where
+   the row is short of room; where even that is too wide beside your name, on a line of their own under it. */
+.top {
+  flex-wrap: wrap;
+}
+
+.top .table-rules {
+  display: flex;
+  flex: 1 0 min-content;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.35rem 1.4rem;
+}
+
+/* (Its (i) stays beside the words.) */
+.top .table-rules .check > span {
+  white-space: nowrap;
+}
+
+.top fieldset.rules {
+  position: static;
+}
+
 .top .note {
   display: flex;
   align-items: center;
@@ -588,6 +508,11 @@ button.code.copy small {
 .top .standup svg {
   width: 16px;
   height: 16px;
+}
+
+/* (The host's H is just above it: its box reaches sideways only.) */
+.top .standup {
+  --hit-h: 100%;
 }
 
 /* Its slip (handing the table on) opens from your line's left edge, not from the chair or the host's mark, so on a phone it is on the screen. */
@@ -631,6 +556,15 @@ button.code.copy small {
   color: var(--ink-soft);
 }
 
+/* A phone held upright: the heading keeps clear of the tools in the corner; a code too wide for the room beside them
+   goes under "Table". */
+@media (max-width: 429px) {
+  .pad.lobby > h2 {
+    padding-right: 6rem;
+    font-size: 1.3rem;
+  }
+}
+
 /* A phone on its side: the head in one band, so the seats have the height. The table's code, you beside it, then the
    tools; on the sheet over the felt, Done after them (it would be under the fold at the foot). */
 @media (orientation: landscape) and (max-height: 499px) {
@@ -652,8 +586,10 @@ button.code.copy small {
     font-size: 1.4rem;
   }
 
+  /* (The rules stay beside you here, a long name giving way: the band has no height to spare for a line.) */
   .pad.lobby > .top:not(.tools) {
     grid-area: 1 / 2;
+    flex-wrap: nowrap;
     margin: 0;
   }
 
@@ -666,17 +602,6 @@ button.code.copy small {
   .pad.lobby > .top .pop {
     top: calc(100% + 8px);
     bottom: auto;
-  }
-
-  /* Seats, then the rules on the same line, so the deal button stays above the fold. */
-  .pad.lobby > .stepper {
-    grid-column: 1;
-    align-self: end;
-  }
-
-  .pad.lobby > fieldset.rules {
-    grid-column: 2 / -1;
-    align-self: end;
   }
 
   .over > .pad.lobby {

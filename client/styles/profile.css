@@ -67,6 +67,15 @@
   }
 }
 
+/* What went wrong with your picture, for a moment, under it (and the counts beside it), in the red of Taken and Failed. */
+.profile .you > .picturesaid {
+  grid-column: 2 / -1;
+  grid-row: 4;
+  margin: 0.35rem 0 0;
+  color: var(--red);
+  font: 600 0.75rem/1.2 var(--ui);
+}
+
 /* Your picture, pressed to put up another; yours, a small cross on its shoulder takes it down. */
 .yourpicture {
   position: relative;
@@ -706,8 +715,10 @@
   grid-column: 3;
 }
 
-/* Follow them, or unfollow them: a word at the far end of the head's line, level with their name. */
-.profile .you > .follow {
+/* Follow them, or unfollow them: a word at the far end of the head's line, level with their name. (Try again, for a page
+   that could not be had, is the same word, under the line saying so: below.) */
+.profile .you > .follow,
+.theirs .you > .again {
   grid-column: 4;
   grid-row: 1 / span 2;
   justify-self: end;
@@ -723,7 +734,8 @@
 }
 
 @media (hover: hover) {
-  .profile .you > .follow:hover {
+  .profile .you > .follow:hover,
+  .theirs .you > .again:hover {
     color: var(--ink);
   }
 }
@@ -738,6 +750,18 @@
     justify-self: start;
     margin-top: 0.8rem;
   }
+}
+
+/* A page that could not be had: saying so takes the whole line, however narrow, and Try again goes under it. */
+.theirs .you > h2:has(+ .again) {
+  grid-row: 1;
+  grid-column: 3 / -1;
+}
+
+.theirs .you > .again {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: start;
 }
 
 /* Under your name: how many you follow, and follow you, each word underlined as the pad's other ways out are. */

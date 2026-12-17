@@ -59,7 +59,7 @@ export const SIGNAL_BURST_BYTES = (MAX_PLAYERS + MAX_WATCHERS - 1) * 12_000;
 /** How long an empty budget takes to fill, in seconds. */
 const SIGNAL_REFILL_S = 5;
 
-/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, what was said, and who it said is in voice (`told`). Not who is in voice: that goes with a connection. */
+/** What of a table's chat is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, where its ids are up to, and who it said is in voice (`told`). Not what was said (`kept`), nor who is in voice: that goes with a connection. */
 export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'> & { lines: ChatLine[]; nextId: number; told: number[] };
 
 export class Social {
@@ -100,7 +100,9 @@ export class Social {
   kept(): KeptSocial {
     // (Not one about to be said to have joined: should the server go down first, their window joining again says it.)
     const told = [...this.told].filter((id) => ![...this.voicedSoon].some(([m, on]) => on && m.id === id));
-    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, lines: this.lines, nextId: this.nextId, told };
+    // What is said is never written down (public/privacy.html): back after a restart, the table has no chat behind it.
+    // Its ids go on from where they were, so that nobody's `chatFrom` is ahead of them.
+    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, lines: [], nextId: this.nextId, told };
   }
 
   restore({ told, ...kept }: KeptSocial): void {

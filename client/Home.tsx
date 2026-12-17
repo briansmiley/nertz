@@ -1,6 +1,6 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, roomInUrl, showPage, showWayIn } from './address';
+import { goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
 import { useRef, useState, type FormEvent } from 'react';
@@ -10,11 +10,12 @@ import { OwnBacks } from './BackPicker';
 import { usePicture } from './picture';
 import { Back } from './Menu';
 import { create, join, type Reach } from './net';
-import { SignInDoor } from './icons';
+import { GlobeOff, SignInDoor } from './icons';
+import { press } from './actions';
 import { Pad } from './Pad';
 import { Spread } from './Spread';
 import { useGone, useTables } from './tables';
-import { lastName, rememberedName, rememberName, satDownAs } from './name';
+import { keepTyped, lastName, rememberedName, rememberName, satDownAs } from './name';
 import { forget, useRemembered } from './record';
 import type { HomeView, Side } from './view';
 
@@ -87,8 +88,8 @@ function Avatar({ picture: src, name }: { picture: string | null; name: string |
  * you follow; someone else's; or the way in.
  */
 export function Home({ error, busy, at, reach }: { error: string | null; busy: boolean; at: HomeView; reach: Reach }) {
-  /** The table the address named as this page came up: kept, though a join it refuses takes it out of the address. */
-  const [invited] = useState(reach.others ? roomInUrl() : '');
+  /** The table the address named as this page came up: kept, though a join it refuses takes it out of the address. Offered whatever the settings say; offline, it waits for Play online. */
+  const [invited] = useState(roomInUrl);
   /** That the table an invite link named is gone (`useGone`), until you sit down somewhere. */
   const [gone, setGone] = useState<string | null>(null);
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
@@ -122,13 +123,15 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const signInNow = () => (ways?.length === 1 && ways[0] === 'google' ? void signIn() : showWayIn());
   const [code, setCode] = useState(invited);
   // The table an invite link named is gone: said at once, as joining it would, and its code taken out of the field.
-  useGone(invited, () => {
+  useGone(reach.others ? invited : '', () => {
     setGone(`Table ${invited} not found.`);
     setCode((c) => (c === invited ? '' : c));
   });
   const nameField = useRef<HTMLInputElement>(null);
   const typed = code.trim().toUpperCase();
   const ready = !!sitAs && !busy;
+  /** Come by an invite link with a name already there: Join has the focus, so Enter (or a tap) sits you down. */
+  const joinFirst = !!invited && ready && isRoomCode(invited) && reach.others;
   /** A table picked off the list: as if its code were typed and Join pressed; without a name yet, the code waits in its field for one. */
   const pick = (room: string) => {
     if (busy) return;
@@ -139,12 +142,12 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const field = (
     <input
       ref={nameField}
-      autoFocus
+      autoFocus={!joinFirst}
       aria-label="Name"
       placeholder="Name"
       value={name}
       maxLength={MAX_NAME_LENGTH}
-      onChange={(e) => setName(e.target.value)}
+      onChange={(e) => (setName(e.target.value), signedIn || keepTyped(e.target.value, !reach.server))}
       autoComplete="nickname"
     />
   );
@@ -154,7 +157,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
     e.preventDefault();
     if (!ready) return;
     if (!typed) go(null);
-    else if (isRoomCode(typed)) go(typed);
+    else if (isRoomCode(typed) && reach.others) go(typed); // (offline, Join waits for Play online)
   };
 
   return (
@@ -175,6 +178,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
           <SignIn ways={ways} head={<Back onClick={() => goBack()} />} />
         ) : (
           <form onSubmit={submit}>
+            {/* The form has two text fields, so without a submit button Enter submits nothing. */}
+            <button type="submit" hidden />
             <h2>Pull up a chair</h2>
             {sits === 'you' && signedIn ? (
               <div className="named">
@@ -240,7 +245,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
               <button type="button" className="go" disabled={!ready} onClick={() => go(null)}>
                 {busy && !typed ? 'Connecting…' : 'New Table'}
               </button>
-              {reach.others && <div className="way">
+              {(reach.others || invited) && <div className="way">
                 <label htmlFor="code">Join existing table</label>
                 <div className="pair">
                   <input
@@ -249,14 +254,27 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     value={code}
                     maxLength={ROOM_CODE_LENGTH}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    onPaste={(e) => {
+                      // A whole invite link pasted here is its table's code, not the link's first four letters. A link
+                      // copied as a link alone may come as a URL with no plain text.
+                      const linked = roomIn(e.clipboardData.getData('text') || e.clipboardData.getData('text/uri-list'));
+                      if (!linked) return;
+                      e.preventDefault();
+                      setCode(linked);
+                    }}
                     placeholder="ABCD"
                     autoCapitalize="characters"
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <button type="button" className="go" disabled={!ready || !isRoomCode(typed)} onClick={() => go(typed)}>
+                  <button type="button" className="go" autoFocus={joinFirst} disabled={!ready || !isRoomCode(typed) || !reach.others} onClick={() => go(typed)}>
                     {busy && typed ? '…' : 'Join'}
                   </button>
+                  {!reach.others && (
+                    <button type="button" className="reach" aria-label="Offline mode: play online" data-tip="Offline mode" onClick={() => press('online', null)}>
+                      <GlobeOff />
+                    </button>
+                  )}
                 </div>
               </div>}
             </div>

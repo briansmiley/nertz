@@ -76,23 +76,23 @@ describe('width', () => {
 
 describe('keptInsets', () => {
   it("on its side, keeps each side as the browser says it, and not the home bar's strip", () => {
-    expect(keptInsets({ l: 59, r: 0, b: 21 }, 852, 393)).toEqual({ l: 59, r: 0, b: 0 });
-    expect(keptInsets({ l: 0, r: 47, b: 21 }, 844, 390)).toEqual({ l: 0, r: 47, b: 0 });
-    expect(keptInsets({ l: 59, r: 59, b: 21 }, 852, 361)).toEqual({ l: 59, r: 59, b: 0 });
+    expect(keptInsets({ t: 0, l: 59, r: 0, b: 21 }, 852, 393)).toEqual({ t: 0, l: 59, r: 0, b: 0 });
+    expect(keptInsets({ t: 0, l: 0, r: 47, b: 21 }, 844, 390)).toEqual({ t: 0, l: 0, r: 47, b: 0 });
+    expect(keptInsets({ t: 0, l: 59, r: 59, b: 21 }, 852, 361)).toEqual({ t: 0, l: 59, r: 59, b: 0 });
   });
 
   it('keeps the sides in a window narrower than the screen too: no browser is told from another', () => {
-    expect(keptInsets({ l: 59, r: 0, b: 21 }, 725, 331)).toEqual({ l: 59, r: 0, b: 0 });
+    expect(keptInsets({ t: 0, l: 59, r: 0, b: 21 }, 725, 331)).toEqual({ t: 0, l: 59, r: 0, b: 0 });
   });
 
   it('upright, keeps all it is given, the bottom bar too', () => {
-    const upright = { l: 0, r: 0, b: 34 };
+    const upright = { t: 0, l: 0, r: 0, b: 34 };
     expect(keptInsets(upright, 393, 852)).toEqual(upright);
     expect(keptInsets(upright, 393, 700)).toEqual(upright);
   });
 
   it('with no insets (a desktop, an iPad), keeps none, however wide the window', () => {
-    const none = { l: 0, r: 0, b: 0 };
+    const none = { t: 0, l: 0, r: 0, b: 0 };
     expect(keptInsets(none, 1280, 800)).toEqual(none);
     expect(keptInsets(none, 1920, 1080)).toEqual(none);
   });

@@ -1,10 +1,9 @@
 // Wire protocol (JSON over one websocket) and inbound validation.
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
-import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
-import type { Kept } from '../server/room'; // (only its shape: the table as the server hands it over, `carried`)
+import { BACK_KINDS, BACKS, type Back } from './backs';
 
 /**
  * The card faces there are to choose from (client/cards/Face.tsx): this project's own, large print, one with faces on
@@ -17,161 +16,22 @@ export type Deck = keyof typeof DECKS;
 export const isDeck = (v: unknown): v is Deck => typeof v === 'string' && Object.hasOwn(DECKS, v);
 
 /**
- * The backs there are to choose from (drawn by `backOf` in client/cards/Face.tsx; where each is from: CREDITS.md). The
- * plain cross-hatch; patterns drawn in code; and patterns of one colour, each a single picture printed in the player's own colour.
+ * The backs there are to choose from (each described in shared/backs.ts; drawn by `backOf` in client/cards/Face.tsx):
+ * the name each is shown by, by its key.
  */
-export const CARD_BACKS = {
-  plain: 'Plain',
-  // Drawn in code (client/cards/backArt.ts):
-  hilbert: 'Hilbert',
-  key: 'Greek key',
-  braid: 'Braids',
-  loops: 'Loops',
-  rings: 'Rings',
-  guilloche: 'Guilloche',
-  engraved: 'Engraved',
-  voronoi: 'Voronoi',
-  bubbles: 'Circles',
-  tree: 'Binary',
-  dragon: 'Dragon',
-  koch: 'Koch',
-  mandelbrot: 'Mandelbrot',
-  walk: 'Walk',
-  mondrian: 'Mondrian',
-  diamonds: 'Diamond tile',
-  herringbone: 'Herringbone',
-  honeycomb: 'Hexes',
-  starcross: 'Starcrossed',
-  houndstooth: 'Houndstooth',
-  shards: 'Shards',
-  pinwheel: 'Pinwheel',
-  mosaic: 'Mosaic',
-  flowers: 'Flowers',
-  compass: 'Compass',
-  lightcone: 'Lightcone',
-  arbor: 'Arbor',
-  earth: 'Earth',
-  enterprise: 'Enterprise',
-  fleur: 'Fleur-de-lis',
-  giglio: 'Florence',
-  lotus: 'Lotus',
-  'flower-of-life': 'Flower',
-  'mystic-moons': 'Moons',
-  'mystic-sun': 'Moon',
-  'mystic-eye': 'Eye',
-  'mystic-day': 'Sun',
-  'mystic-star': 'Star',
-  bathroom: 'Tiles',
-  corridor: 'Hexes',
-  overlook: 'Overlook',
-  frames: 'Frames',
-  facets: 'Facets',
-  hatch: 'Hatch',
-  sunburst: 'Sunburst',
-  'penrose-triangle': 'Tribar',
-  blocks: 'Blocks',
-  fans: 'Fans',
-  tripods: 'Tripods',
-  paisley: 'Paisley',
-  sashiko: 'Sashiko',
-  waves: 'Waves',
-  flow: 'Flow',
-  life: 'Life',
-  penrose: 'Penrose',
-  hat: 'Einstein 3',
-  // (Three renditions of the hat tiling: outlines only, the turned-over hats white, and those with the hats round them shaded.)
-  'hat-two': 'Einstein 2',
-  'hat-lines': 'Einstein 1',
-  chain: 'Chain',
-  pulsar: 'Pulsar',
-  // Pictures (public/cards/backs):
-  bicycle: 'Rider',
-  deco: 'Deco',
-  ornate: 'Ornate',
-  rosette: 'Rosette',
-  cobble: 'Cobble',
-  stars: 'Stars',
-  lion: 'Lion',
-  piatnik: 'Piatnik',
-  atlas: 'Atlas',
-  check: 'Check',
-  'carpet-tint': 'Carpet',
-  damask: 'Damask',
-  seraph: 'Seraph',
-  ophan: 'Ophan',
-  flaming: 'Flaming',
-  shatter: 'Shatter',
-  // Made by the owner in Midjourney: in their own colours, and as one-colour prints of the same pictures.
-  acanthus: 'Acanthus',
-  fern: 'Fern',
-  ginkgo: 'Ginkgo',
-  'ginkgo-ring': 'Ginkgo ring',
-  'ginkgo-scatter': 'Ginkgos',
-  fronds: 'Fronds',
-  daisy: 'Daisy',
-  tulip: 'Tulip',
-  oak: 'Oak',
-  thistle: 'Thistle',
-  clover: 'Clover',
-  'clover-2': 'Clover 2',
-  lily: 'Lily',
-  rose: 'Rose',
-  iris: 'Iris',
-  sunflower: 'Sunflower',
-  waterlily: 'Water lily',
-  lilypads: 'Lily pads',
-  maple: 'Maple',
-  'dandelion-1': 'Dandelion',
-  poppies: 'Poppies',
-  sequoia: 'Sequoia',
-  birch: 'Birch',
-  fox: 'Fox',
-  owl: 'Owl',
-  loong: 'Loong',
-  rabbit: 'Rabbit',
-  crane: 'Crane',
-  phoenix: 'Phoenix',
-  deer: 'Deer',
-  koi: 'Koi',
-  falcon: 'Falcon',
-  swallowtail: 'Swallowtail',
-  butterflies: 'Butterflies',
-  ants: 'Ants',
-  aster: 'Aster',
-  giraffes: 'Giraffes',
-  python: 'Python',
-  sphinx: 'Sphinx',
-  panda: 'Panda',
-  elephant: 'Elephant',
-  wolf: 'Wolf',
-  whale: 'Whale',
-  seahorse: 'Seahorse',
-  raccoon: 'Raccoon',
-  otters: 'Otters',
-  'tarot-star-tint': 'Medallion',
-  'tarot-eye-tint': 'Vision',
-} as const;
-export type Back = keyof typeof CARD_BACKS;
-/** The backs by kind, as they are shown to choose among (the gallery, your settings). One left out of every group is shown last, under "Other". */
-export const BACK_GROUPS: readonly { name: string; backs: readonly Back[] }[] = [
-  { name: 'Patterns', backs: ['plain', 'key', 'braid', 'loops', 'chain', 'waves', 'flow', 'rings', 'bubbles', 'flower-of-life', 'paisley', 'sashiko', 'stars', 'fleur'] },
-  { name: 'Tilings', backs: ['frames', 'check', 'diamonds', 'herringbone', 'honeycomb', 'starcross', 'houndstooth', 'shards', 'pinwheel', 'mosaic', 'flowers', 'voronoi', 'mondrian', 'penrose', 'hat-lines', 'hat-two', 'hat', 'bathroom', 'corridor', 'overlook', 'facets', 'hatch', 'blocks', 'fans', 'tripods'] },
-  { name: 'Maths', backs: ['hilbert', 'tree', 'dragon', 'koch', 'mandelbrot', 'walk', 'life', 'pulsar', 'penrose-triangle'] },
-  { name: 'Plants', backs: ['acanthus', 'fern', 'ginkgo', 'ginkgo-ring', 'ginkgo-scatter', 'fronds', 'daisy', 'tulip', 'poppies', 'rose', 'iris', 'lily', 'sunflower', 'thistle', 'clover', 'clover-2', 'waterlily', 'lotus', 'lilypads', 'oak', 'maple', 'dandelion-1', 'sequoia', 'birch'] },
-  { name: 'Ornate', backs: ['damask', 'guilloche', 'engraved', 'deco', 'bicycle', 'ornate', 'rosette', 'piatnik', 'atlas', 'lion', 'cobble', 'carpet-tint', 'tarot-star-tint', 'tarot-eye-tint'] },
-  { name: 'Animals', backs: ['fox', 'owl', 'loong', 'rabbit', 'crane', 'phoenix', 'deer', 'koi', 'falcon', 'swallowtail', 'butterflies', 'ants', 'aster', 'giraffes', 'python', 'sphinx', 'panda', 'elephant', 'wolf', 'whale', 'seahorse', 'raccoon', 'otters'] },
-  { name: 'Emblems', backs: ['compass', 'lightcone', 'arbor', 'giglio', 'earth', 'enterprise'] },
-  { name: 'Celestial', backs: ['mystic-day', 'sunburst', 'mystic-sun', 'mystic-moons', 'mystic-star', 'mystic-eye', 'seraph', 'ophan', 'flaming', 'shatter'] },
-];
+export const CARD_BACKS = Object.fromEntries(BACKS.map((b) => [b.key, b.name])) as Record<Back, string>;
+export type { Back };
+/** The backs by kind, as they are shown to choose among (the gallery, your settings). */
+export const BACK_GROUPS: readonly { name: string; backs: readonly Back[] }[] = BACK_KINDS.map((name) => ({ name, backs: BACKS.filter((b) => b.group === name).map((b) => b.key) }));
 /**
  * A lot: backs to draw one from by chance, in place of a back of one's own choosing: once for a table, when its first
  * round is dealt (or the first after the lot was chosen), and kept there for every round after. 'all' is every back;
- * otherwise the name of a kind (a group above, or "Other" if there are backs in none: `backGroups`). Until it is drawn, such a player's back is shown as a
- * card with a question mark.
+ * otherwise the name of a kind (a group above). Until it is drawn, such a player's back is shown as a card with a question
+ * mark.
  */
 export type Lot = string;
-export const isLot = (v: unknown): v is Lot => typeof v === 'string' && (v === 'all' || backGroups().some((g) => g.name === v));
-export const backPool = (lot: Lot): readonly Back[] => backGroups().find((g) => g.name === lot)?.backs ?? (Object.keys(CARD_BACKS) as Back[]);
+export const isLot = (v: unknown): v is Lot => typeof v === 'string' && (v === 'all' || BACK_GROUPS.some((g) => g.name === v));
+export const backPool = (lot: Lot): readonly Back[] => BACK_GROUPS.find((g) => g.name === lot)?.backs ?? (Object.keys(CARD_BACKS) as Back[]);
 
 /**
  * Where a player's backs come from: their own choice, or a lot. A back is drawn from a lot once for the table and kept
@@ -197,12 +57,6 @@ export interface Look {
 /** The look of a bot's cards, and of anyone's until they say theirs. */
 export const PLAIN_LOOK: Look = { deck: 'modern', night: false, backs: { k: 'own', back: 'plain' }, bare: false };
 
-/** `BACK_GROUPS`, with any back that is in none of them gathered at the end. */
-export function backGroups(): { name: string; backs: Back[] }[] {
-  const seen = new Set(BACK_GROUPS.flatMap((g) => g.backs));
-  const rest = (Object.keys(CARD_BACKS) as Back[]).filter((b) => !seen.has(b));
-  return [...BACK_GROUPS.map((g) => ({ name: g.name, backs: [...g.backs] })), ...(rest.length ? [{ name: 'Other', backs: rest }] : [])];
-}
 export const isBack = (v: unknown): v is Back => typeof v === 'string' && Object.hasOwn(CARD_BACKS, v);
 /**
  * A back drawn by chance from `pool` (all of them, unless a lot is given), never `had` while the pool has another:
@@ -251,20 +105,12 @@ export type ClientMsg =
   | { t: 'go' }
   /** Once the cards are dealt, before Start: I am ready (or, off, not after all). Shown to everyone; the dealer still says when. */
   | { t: 'ready'; on: boolean }
-  /** Host only, between rounds: change some table settings. They apply from the next deal. */
-  | { t: 'settings'; patch: Partial<TableSettings> }
   /** Host only, between rounds: one seat more (1) or fewer (-1). The server keeps the number within `fewestSeats` and `MAX_PLAYERS`, so taps sent faster than the snapshots come back each count. */
   | { t: 'seats'; step: 1 | -1 }
   /** Whoever deals, at any time: keep the table off the home page's list of tables (on), or put it back there (off). Its code still lets anyone in. */
   | { t: 'unlisted'; on: boolean }
   | { t: 'intent'; seq: number; intent: Intent }
   | { t: 'leave' }
-  /**
-   * Take the table offline, into this window (client/local.ts): answered with `carried`, and the table is the server's no
-   * longer. Only for the one person in the room, with bots: with anyone else there, at the table or watching, here or
-   * away, nothing happens.
-   */
-  | { t: 'carry' }
   /** Whoever deals, between rounds: start over. Everyone's score goes back to nothing and the table to its lobby, as before the first deal. */
   | { t: 'reset' }
   /** For trying things out, refused by a server in production: make a bot go out now (its nertz pile is put under its stock, and it calls). */
@@ -283,7 +129,7 @@ export type ClientMsg =
   /** How my cards look: everyone sees the cards of my deck drawn that way. Every part of it is said, every time. */
   | { t: 'deck'; look: Look }
   /** Host only, between rounds: seat a bot (as it was at another table: its `name`, if nobody here has it, and its `backs`), or send the bot in `seat` away. */
-  | { t: 'addBot'; level: BotLevel; model?: string; name?: string; backs?: Backs }
+  | { t: 'addBot'; level: BotLevel; name?: string; backs?: Backs }
   | { t: 'removeBot'; seat: number }
   /** I put my one card `card` back unplayed, wherever I let it go; `seen` is the top of every pile in the middle when I took the card up (null: there was no pile). The server judges whether I was sniped meanwhile (`snipedBy`). */
   | { t: 'tried'; card: string; seen: (string | null)[] }
@@ -324,8 +170,6 @@ export type ServerMsg =
   | ({ t: 'drag'; seat: number } & DragAt)
   /** The answer to `ping`, with its `at`. */
   | { t: 'pong'; at?: number }
-  /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
-  | { t: 'carried'; kept: Kept }
   /**
    * To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), the cards
    * of the moves it is overlooking, and the pause it is thinking through, if it is (`thinks`): how long, and how much is
@@ -498,10 +342,6 @@ export const START_MS = START_BEAT_MS * START_BEATS;
 export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
 /** The levels whoever deals may seat a bot of: every one for an admin (server/accounts.ts), and for anyone else all but `insane`, for now. */
 export const levelsFor = (admin: boolean): readonly BotLevel[] => (admin ? BOT_LEVELS : BOT_LEVELS.filter((level) => level !== 'insane'));
-/** The pace of a bot played by a language model: the quickest built-in bot's that every dealer may seat, so that it is never quicker than one, however fast its model answers. */
-export const LLM_LEVEL: BotLevel = 'faster';
-/** Whether `v` is shaped like a language model's code: `provider:model` (`openai:gpt-x`). Which providers a server asks is its own to say (`RoomView.models`). */
-export const isModelCode = (v: unknown): v is string => typeof v === 'string' && v.length <= 80 && /^[a-z]+:[\w.:/@-]+$/.test(v);
 
 /** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
 export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;
@@ -669,8 +509,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'go' };
     case 'leave':
       return { t: 'leave' };
-    case 'carry':
-      return { t: 'carry' };
     case 'reset':
       return { t: 'reset' };
     case 'debugBotOut':
@@ -703,13 +541,11 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const level = v.level === undefined ? 'medium' : BOT_LEVELS.find((l) => l === v.level);
       const name = typeof v.name === 'string' && v.name.length <= 200 ? cleanName(v.name) : '';
       const backs = parseBacks(v.backs);
-      const model = v.model === undefined ? undefined : isModelCode(v.model) ? v.model : null;
-      return level && model !== null ? { t: 'addBot', level, ...(model && { model }), ...(name && { name }), ...(backs && { backs }) } : null;
+      return level ? { t: 'addBot', level, ...(name && { name }), ...(backs && { backs }) } : null;
     }
     case 'removeBot':
       return isIndex(v.seat, MAX_PLAYERS) ? { t: 'removeBot', seat: v.seat } : null;
     case 'tried':
-      if (isId(v.card) && isIndex(v.slot, MAX_SLOTS) && (v.seen === null || isId(v.seen))) return { t: 'sniped' }; // (an older window's: one pile only)
       return isId(v.card) && Array.isArray(v.seen) && v.seen.length <= MAX_SLOTS && v.seen.every((c) => c === null || isId(c)) ? { t: 'tried', card: v.card, seen: v.seen } : null;
     case 'sniped':
       return { t: 'sniped' };
@@ -731,10 +567,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return v.step === 1 || v.step === -1 ? { t: 'seats', step: v.step } : null;
     case 'unlisted':
       return typeof v.on === 'boolean' ? { t: 'unlisted', on: v.on } : null;
-    case 'settings': {
-      const patch = parseSettings(v.patch);
-      return patch ? { t: 'settings', patch } : null;
-    }
     case 'drag': {
       const at = parseDrag(v);
       return at ? { t: 'drag', ...at } : null;

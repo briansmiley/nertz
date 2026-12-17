@@ -67,9 +67,10 @@ export function useAboveKeyboard(on: boolean): Rect | null {
 }
 
 /**
- * Of the insets the screen gives (`found`), those the page keeps in a window `W` by `H`: each side's as the browser
- * says it, and the home bar's strip only while the window is upright. On its side the line is thin and a tap there
- * still lands, and keeping it left a gap under the menu's button and your cards on top of the table's own margin.
+ * Of the insets the screen gives (`found`), those the page keeps in a window `W` by `H`: each side's and the top (an
+ * installed app upright has a camera's cutout there) as the browser says them, and the home bar's strip only while the
+ * window is upright. On its side the line is thin and a tap there still lands, and keeping it left a gap under the
+ * menu's button and your cards on top of the table's own margin.
  * (Wider than high is all that is asked: no browser or phone is told from another. So where a browser has something of
  * its own over the notch and still says how far the notch reaches, as Chrome on an iPhone does, that much stays clear
  * beside it.)
@@ -102,17 +103,18 @@ let probe: HTMLElement | null = null;
 function insets(): Insets {
   if (!probe) {
     probe = document.createElement('div');
-    probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
     document.body.appendChild(probe);
   }
   const c = getComputedStyle(probe);
   const px = (v: string) => Math.round(parseFloat(v) || 0);
-  return keptInsets({ l: px(c.paddingLeft), r: px(c.paddingRight), b: px(c.paddingBottom) }, width(), height());
+  const found = { t: px(c.paddingTop), l: px(c.paddingLeft), r: px(c.paddingRight), b: px(c.paddingBottom) };
+  return keptInsets(found, width(), height());
 }
 
 /** The window as it is now: a keyboard coming up leaves it as it was, so nothing laid out in it moves for one. */
 const read = (): Viewport => ({ W: width(), H: height(), pad: insets() });
-const same = (a: Viewport, b: Viewport): boolean => a.W === b.W && a.H === b.H && a.pad.l === b.pad.l && a.pad.r === b.pad.r && a.pad.b === b.pad.b;
+const same = (a: Viewport, b: Viewport): boolean => a.W === b.W && a.H === b.H && a.pad.t === b.pad.t && a.pad.l === b.pad.l && a.pad.r === b.pad.r && a.pad.b === b.pad.b;
 
 /** The window as last looked at: the same object for as long as nothing of it changes. */
 let now: Viewport | null = null;

@@ -1,9 +1,8 @@
-// Table settings end to end: the wire message (no options today), the seats,
-// and what the small-table rule does to the deal.
+// The table as its host sets it up: the seats, and what the small-table rule
+// does to the deal.
 import { describe, expect, it } from 'vitest';
 import { deal } from '../shared/engine';
 import { MAX_PLAYERS, MIN_PLAYERS, parseClientMsg } from '../shared/protocol';
-import { DEFAULT_SETTINGS, parseSettings } from '../shared/settings';
 import { checkInvariants, downs, lcg, seats } from '../shared/testkit';
 import type { Room } from './room';
 import { FakeConn, roomWith, startRound } from './testkit';
@@ -27,41 +26,7 @@ describe('the small-table deal', () => {
   });
 });
 
-describe('the settings message', () => {
-  it('drops options there are no longer, whatever an older client sends', () => {
-    expect(parseSettings({ fewerDown: true })).toBeNull(); // now simply the rule
-    for (const centre of ['spots', 'free']) expect(parseSettings({ centre })).toBeNull(); // every middle is the free one
-    // The stock is always dealt by clicking it: the old rule's key is passed over, whatever its value.
-    for (const stockDeal of ['drag', 'click', 'tap', true, null]) expect(parseSettings({ stockDeal })).toBeNull();
-    // Tap to play is each player's own now (client/prefs.ts): asking the table for it changes nothing.
-    for (const tapToMove of [true, false]) {
-      expect(parseSettings({ tapToMove })).toBeNull();
-      expect(parseClientMsg({ t: 'settings', patch: { tapToMove } })).toBeNull();
-    }
-  });
-
-  it('is dropped when malformed', () => {
-    const bad: unknown[] = [
-      { t: 'settings' },
-      { t: 'settings', patch: null },
-      { t: 'settings', patch: [] },
-      { t: 'settings', patch: 'centre' },
-      { t: 'settings', patch: {} },
-      { t: 'settings', patch: { unknown: true } },
-      { t: 'settings', tapToMove: false },
-    ];
-    for (const raw of bad) expect(parseClientMsg(raw), JSON.stringify(raw)).toBeNull();
-  });
-});
-
-describe('table settings in a room', () => {
-  it('start out as the defaults, which have no options today, and are in every view', () => {
-    const { room, conns } = roomWith(2, { rng: lcg(3) });
-    room.flush();
-    expect(DEFAULT_SETTINGS).toEqual({});
-    for (const c of conns) expect(c.room.settings).toEqual({});
-  });
-
+describe('the small-table deal in a room', () => {
   it('deals a small table fewer face-down cards, by how many are dealt in', () => {
     const { room, conns } = roomWith(2, { rng: lcg(3) });
     room.handle(conns[0]!, { t: 'start' });
@@ -95,7 +60,6 @@ describe('the seats at a table', () => {
     expect(parseClientMsg({ t: 'seats', step: 1 })).toEqual({ t: 'seats', step: 1 });
     expect(parseClientMsg({ t: 'seats', step: -1 })).toEqual({ t: 'seats', step: -1 });
     for (const step of [0, 2, -2, 0.5, '1', null, undefined, NaN]) expect(parseClientMsg({ t: 'seats', step }), String(step)).toBeNull();
-    expect(parseSettings({ seats: 4 })).toBeNull(); // not a house rule
   });
 
   it('are the host\'s to set: whoever comes in after the last is seated waits in the queue, and is told the table is full', () => {
