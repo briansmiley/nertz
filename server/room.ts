@@ -734,8 +734,8 @@ export class Room {
   /**
    * Whoever `conn` is takes the table away, to play it on in a window of their own (client/local.ts): only the one
    * person in the room, with bots. With anyone else there (at the table or watching, here or away, or gone with cards
-   * of theirs still lying) it stays, and this is null. Taken, it is as it is kept, and over here: nobody is at it
-   * (`empty`), nothing of it runs, and its round is told to nobody.
+   * of theirs still lying) it stays, and this is null. Taken, it is as it is kept but for what was said in its chat,
+   * and over here: nobody is at it (`empty`), nothing of it runs, and its round is told to nobody.
    */
   carried(conn: Conn): Kept | null {
     const player = this.conns.get(conn);
@@ -744,7 +744,7 @@ export class Room {
     this.close();
     this.conns.clear();
     this.players = [];
-    return { ...kept, social: { ...kept.social, lines: [], told: [] }, rounds: kept.rounds.map(told(player)) }; // (its lines' handles as they would be told to them here; and nothing said before them, as at any join)
+    return { ...kept, social: { ...kept.social, lines: [], told: [] }, rounds: kept.rounds.map(told(player)) }; // (its rounds' handles as they would be told to them here; and no chat lines, so nothing said before them goes with it)
   }
 
   /**
