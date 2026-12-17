@@ -614,7 +614,8 @@ button.code.copy small {
   text-overflow: ellipsis;
 }
 
-.top .person > .name + svg.host {
+.top .person > .name + svg.host,
+.top .person > .name + .host-at svg.host {
   margin-left: 0.3em;
 }
 
@@ -631,12 +632,13 @@ button.code.copy small {
   height: 16px;
 }
 
-/* Its slip (handing the table on) opens from your line's left edge, not from the chair, so on a phone it is on the screen. */
+/* Its slip (handing the table on) opens from your line's left edge, not from the chair or the host's mark, so on a phone it is on the screen. */
 .pad.lobby > .top:not(.tools) {
   position: relative;
 }
 
-.top .note > .pop-at {
+.top .note > .pop-at,
+.top .person > .host-at {
   position: static;
 }
 

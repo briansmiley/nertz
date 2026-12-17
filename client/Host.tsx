@@ -1,19 +1,62 @@
-import type { ReactNode } from 'react';
-import type { PlayerView } from '../shared/types';
+import { useRef, useState, type ReactNode } from 'react';
+import { hasSeat } from '../shared/protocol';
+import type { PlayerView, RoomView } from '../shared/types';
+import { useDismiss } from './dismiss';
 import { Chair, Door } from './icons';
 import { Asked } from './Menu';
-import { kick, sit, useReach } from './net';
+import { kick, passHost, sit, useReach } from './net';
 
 /**
  * A name, as a span with `className`; if `host`, the host's mark by it.
  * Used wherever names are listed: the lobby's seats, the score sheet, the names over the hands.
+ * `room`: where the mark hands the table on, pressed by whoever hosts it (the lobby and the score sheet).
  */
-export function Name({ host, className, children }: { host: boolean | undefined; className?: string; children: ReactNode }) {
+export function Name({ host, room, className, children }: { host: boolean | undefined; room?: RoomView; className?: string; children: ReactNode }) {
   return (
     <>
       <span className={className}>{children}</span>
-      {host && <HostMark />}
+      {host && (room ? <HandOn room={room} /> : <HostMark />)}
     </>
+  );
+}
+
+/** Whom whoever hosts the table may hand it on to: the other people seated at it (not bots). */
+export const heirs = (room: RoomView): PlayerView[] => room.players.filter((p) => hasSeat(p) && !p.bot && p.id !== room.me);
+
+/** Handing the table on: those it may go to, one press each; `then`, once it has gone. */
+export function NewHost({ room, then }: { room: RoomView; then: () => void }) {
+  return (
+    <>
+      <h3>New host</h3>
+      <div>
+        {heirs(room).map((p) => (
+          <button key={p.id} type="button" className="plain" onClick={() => (passHost(p.id), then())}>
+            {p.name}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** The host's mark, by your own name if you host: pressed, it hands the table on, and you stay where you are. With nobody to hand it to, a mark. */
+function HandOn({ room }: { room: RoomView }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useDismiss(root, open, () => setOpen(false));
+  const yours = room.players.find((p) => p.id === room.me)?.isHost;
+  if (!yours || !heirs(room).length) return <HostMark />;
+  return (
+    <span className="host-at" ref={root}>
+      <button type="button" className="handover" aria-expanded={open} aria-label="Make someone else host" data-tip="Make someone else host" onClick={() => setOpen(!open)}>
+        <HostMark />
+      </button>
+      {open && (
+        <div className="pop handon" role="dialog" aria-label="Transfer host role">
+          <NewHost room={room} then={() => setOpen(false)} />
+        </div>
+      )}
+    </span>
   );
 }
 

@@ -95,7 +95,7 @@ export function Results({ room }: { room: RoomView }) {
               who: (
                 <>
                   {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
-                  <Name host={p?.isHost} className="nm">
+                  <Name host={p?.isHost} room={room} className="nm">
                     <span style={up ? undefined : { color: colourOf(s) }} data-tip={up && up !== 'Away' ? up : undefined}>
                       {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
@@ -117,7 +117,7 @@ export function Results({ room }: { room: RoomView }) {
                   <th scope="row">
                     <span className="who">
                     {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
-                    <Name host={p.isHost} className="nm">
+                    <Name host={p.isHost} room={room} className="nm">
                       <span style={p.connected ? { color: colourOf(p) } : undefined}>
                         {me?.isHost && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{p.name}</Named>}
                       </span>
