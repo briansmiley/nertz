@@ -1285,12 +1285,11 @@ From there it is passed on wherever the server was told, to both if both are set
 
 - `LINEAR_API_KEY` and `LINEAR_TEAM`: a Linear personal API key and the key of a team (the letters before an issue's
   number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `feedback` (each
-  label made if the team has none of that name), with the screenshots in its description. It is not handed to the
-  [auto-fanout](#auto-fanout) until the owner has read it and said "go" on its Discord post, unless its sender was
-  signed in as an admin (an address in `ADMIN_EMAILS`): then it is labelled `auto` too, and taken on at once; with
-  `#art` in its text, `art` as well, which lets the fanout generate images for it. The fanout decides how many it takes
-  on at once, of everyone's and of one sender's. A sender is their account if they were signed in, else the name they
-  gave (in any case), else nobody, all of whom count as one; the issue says who, hashed, on a `**Sender:**` line.
+  label made if the team has none of that name), with the screenshots in its description. If its sender was signed in
+  as an admin (an address in `ADMIN_EMAILS`, as the session says, never as the report says), it is labelled `auto` too,
+  and with `#art` in its text, `art` as well. The issue ends in the server's own lines, which nothing in a report can
+  pass for: `**Report:**`, `**Sender:**` (who sent it, hashed: their account if they were signed in, else the name they
+  gave, in any case, else nobody, all of whom are one sender) and `**Discord:**`.
   Optional: `LINEAR_PRIORITY`, `LINEAR_ASSIGNEE`, `LINEAR_STATE` and `LINEAR_PROJECT` say how the issue is filed.
 - `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, says whether
   it is a bug or an idea (the Bug or Feature label, Discord's 🐞 or 💡, the row's `kind`), and sets the issue's priority
@@ -1306,14 +1305,3 @@ What may be sent (`shared/feedback.ts`): 2000 characters, and up to four screens
 request that says it is over 9 MB before reading it, reads three at once at most (the next is answered 503, and the
 browser keeps it and tries again), and takes ten reports per address per minute, an IPv6 address by its /64. The
 browser waits for an answer for five seconds, and as long again as the report takes to go up at 100 kB a second.
-
-### Auto-fanout
-
-The `auto` label hands an issue to the auto-fanout, which runs outside this repo (`~/projects/auto-fanout` on the
-droplet): every hour it implements the waiting `auto` issues, a reviewed PR to `staging` for each, and opens a thread
-on the report's Discord post (the `**Discord:**` line) to say the PR is ready. It never merges. Add the label to any
-issue to hand it over; take it off to keep one back. A report from the game is given `auto` when it is filed only if
-its sender was signed in as an admin (an address in `ADMIN_EMAILS`, as the server's session says; never a name typed
-into the report). Any other waits: replying "go" to its Discord post (a reply, or in a thread on it) gives it `auto`,
-so nothing an outsider wrote is run before the owner has read it. It reads the issue's last lines, `**Report:**`,
-`**Sender:**` and `**Discord:**`, as the server's own, and everything else in a `[FEEDBACK]` issue as the player's report.

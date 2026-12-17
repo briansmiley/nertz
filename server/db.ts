@@ -88,7 +88,7 @@ const MIGRATIONS: string[] = [
   // database (server/pictures.ts). Without one they are shown by their initial.
   `alter table profile add column picture text;`,
   // The Discord message a report was posted as (server/feedback.ts): its id, null where it was not posted (or was
-  // before this). BinaryBot opens a thread on it once a PR for the report is ready (the auto-fanout, kept outside this repo).
+  // before this).
   `alter table report add column post text;`,
   // Where someone's page is (/u/<handle>, server/stats.ts): made with the profile from the name it goes by (server/accounts.ts),
   // `ada`, `ada-2` on a clash, or six letters and digits drawn at random for a profile with no name; theirs to change for one of their own, nobody else's. It
@@ -156,7 +156,7 @@ const MIGRATIONS: string[] = [
    alter table report_new rename to report;
    create index report_kept on report (created_at) where status = 'kept';`,
   // Whether a report's sender was signed in as an admin (server/accounts.ts, ADMIN_EMAILS) when they sent it: then its
-  // issue is labelled `auto` too, for the auto-fanout to take on without waiting for "go" (server/feedback.ts).
+  // issue is labelled `auto` too (server/feedback.ts).
   `alter table report add column admin integer not null default 0 check (admin in (0, 1));`,
   // How many had a say in a round ended by vote (`RoundEnd`): more than one is an end by agreement, a stalemate. Null for
   // any round that was not ended by vote, and for one before this, whose voters were not kept.

@@ -3,15 +3,12 @@
 // the sender is answered; and kept until it has been passed on, so that one the server could not pass on just now (a
 // deploy, Linear or Discord down, past the hour's budget) is passed on later. It is passed on to whichever of these is set up:
 // - FEEDBACK_WEBHOOK: a Discord webhook URL. The report is posted to its channel, the screenshots attached. The post's
-//   id is kept (on the report's row, and as a `**Discord:**` line on the issue): it is where BinaryBot opens a thread
-//   once a PR for it is ready (the auto-fanout, kept outside this repo).
+//   id is kept (on the report's row, and as a `**Discord:**` line on the issue).
 // - LINEAR_API_KEY and LINEAR_TEAM (a team's key, like NRZ): an issue is filed in that team, titled "[FEEDBACK] ...",
 //   labelled Bug or Feature (as Claude judged it, below) and `feedback` (each label made if the team has none of that
 //   name), the screenshots in its description. One sent by someone signed in as an admin (ADMIN_EMAILS, as the session
-//   says: never as the report says) is labelled `auto` too, and the auto-fanout (kept outside this repo) takes it on at
-//   once; with `#art` in its text, `art` as well, which lets the fanout generate images for it. Any other is not: it is
-//   implemented only once the owner has read it and said "go" on its Discord post, which gives it `auto`. The fanout
-//   decides how many it takes on at once (of everyone's, and of one sender's, by the issue's `**Sender:**` line).
+//   says: never as the report says) is labelled `auto` too; with `#art` in its text, `art` as well. The issue says who
+//   sent it, hashed, on a `**Sender:**` line.
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
 //   email address, or `me` for whoever the key belongs to), LINEAR_STATE (a status of the team by name, like Todo)
 //   and LINEAR_PROJECT (a project by name).
@@ -31,7 +28,7 @@ import { windowed } from './limit';
 import { GIVE_UP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
 
 /**
- * Who sent a report, as the auto-fanout counts them: their account if they were signed in (whatever name they gave), else the
+ * Who sent a report: their account if they were signed in (whatever name they gave), else the
  * name they gave, trimmed and in any case (one name is one person), else nobody, all of whom are one sender. Hashed:
  * it is written on the issue (`**Sender:**`), where an account's id must not be.
  */
@@ -151,7 +148,7 @@ function parseSetup(v: unknown): FeedbackSetup | undefined {
   const s = v as Record<string, unknown>;
   const json = typeof s.settings === 'object' && s.settings !== null && !Array.isArray(s.settings) ? JSON.stringify(s.settings) : '';
   // (Words, numbers and JSON's own marks alone, which is all the settings are: none can end the code block they are
-  // shown in, nor pass for one of the issue's own lines, like `**Sender:**`, which the auto-fanout reads as the server's.)
+  // shown in, nor pass for one of the issue's own lines, like `**Sender:**`.)
   const settings = json && json.length <= FEEDBACK_MAX_SETTINGS && /^[\w {}[\]":,.+-]*$/.test(json) ? (s.settings as Record<string, unknown>) : undefined;
   const ping = whole(s.ping, MAX_PING_MS);
   const p = typeof s.pings === 'object' && s.pings !== null ? (s.pings as Record<string, unknown>) : {};
@@ -198,8 +195,7 @@ export function parseReport(raw: string): Report | null {
   if (typeof v !== 'object' || v === null) return null;
   if (v.id !== undefined && !(typeof v.id === 'string' && SENT_ID.test(v.id))) return null;
   // Only the text has lines, and each ends in a newline alone: the issue quotes it line by line (`toLinear`), and its
-  // own lines about the report follow, each on one line. So nothing sent can end a line early and pass for those
-  // lines, which the auto-fanout reads as the server's.
+  // own lines about the report follow, each on one line. So nothing sent can end a line early and pass for those lines.
   const text = short(typeof v.text === 'string' ? v.text.replace(BREAKS, '\n') : v.text, FEEDBACK_MAX_TEXT);
   if (!text) return null; // (A `kind`, from a browser before Claude judged it, is not read: Claude's is the one.)
   if (v.images !== undefined && !Array.isArray(v.images)) return null;
@@ -406,8 +402,8 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   };
 
   /**
-   * Adds the Discord post to the issue, as the last line of what is said about the report (`withPost`): where BinaryBot is to open
-   * its thread once a PR for it is ready. (The issue is filed first, so that the post can link it; the post's id is
+   * Adds the Discord post to the issue, as the last line of what is said about the report (`withPost`).
+   * (The issue is filed first, so that the post can link it; the post's id is
    * only known once it is made. So the description is filed again with the line, from the text it was filed with.)
    */
   const notePost = async (issue: Filed, post: string): Promise<void> => {
