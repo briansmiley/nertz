@@ -106,7 +106,7 @@ describe('text chat', () => {
     expect(b2.of('chat')[1]).toMatchObject({ history: false, lines: [{ text: 'after' }] });
   });
 
-  it('shows whoever comes to the table only what is said (and told) from then on, over their reconnects and a restart of the server', () => {
+  it('shows whoever comes to the table only what is said (and told) from then on, over their reconnects, and none of it over a restart of the server', () => {
     const { room, conns } = roomWith(2);
     const [a, b] = conns as [FakeConn, FakeConn];
     send(room, a, { t: 'chat', text: 'before you came' });
@@ -123,14 +123,16 @@ describe('text chat', () => {
     room.join(c2, 'P2', 'tok-0002', true);
     expect(c2.lines).toEqual(c.lines);
 
-    // A restart of the server keeps where each one's chat begins.
+    // A restart of the server keeps where each one's chat begins, and nothing that was said.
     const back = Room.restored(JSON.parse(JSON.stringify(room.kept())) as Kept, { schedule: () => {} })!;
     room.close();
     const [a3, c3] = [new FakeConn(), new FakeConn()];
     back.join(a3, 'P0', 'tok-0000');
     back.join(c3, 'P2', 'tok-0002');
-    expect(a3.said).toEqual(['before you came', 'hi P2']);
-    expect(c3.lines).toEqual(c.lines);
+    expect(a3.lines).toEqual([]);
+    expect(c3.lines).toEqual([]);
+    send(back, a3, { t: 'chat', text: 'back' });
+    expect(c3.said).toEqual(['back']);
 
     // Gone and back, they are someone new: a new join, from now.
     back.handle(c3, { t: 'leave' });
@@ -338,11 +340,11 @@ describe('voice', () => {
     back.join(c4, 'P2', 'tok-0002');
     join(back, c4);
     gather();
-    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in']);
+    expect(voiced(a4)).toEqual([]); // (and none of what was said before it is kept)
     // Leaving the table while in voice is leaving it.
     back.handle(c4, { t: 'leave' });
     gather();
-    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in', 'P2 out']);
+    expect(voiced(a4)).toEqual(['P2 out']);
     back.close();
   });
 
