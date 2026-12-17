@@ -44,13 +44,13 @@ export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null
     }
   };
   /**
-   * The connection is going to another table. A seat in a lobby is given up (so a
-   * table opened and abandoned this way is forgotten at once, and one
-   * connection can never hold more than one never-started table); a seat in
-   * a game is kept, as for a dropped connection.
+   * The connection is going to another table. A seat in a lobby is given up, and so is the seat of the one person at
+   * a table, whatever it is doing: nobody else is left to come back to it (so a table opened and abandoned this way
+   * is forgotten at once, and one connection can never hold more than one table that is its alone). A seat in a game
+   * with anyone else at it is kept, as for a dropped connection.
    */
   const moveOn = (): void => {
-    if (room?.phase === 'lobby') room.handle(conn, { t: 'leave' });
+    if (room && (room.phase === 'lobby' || room.alone(conn))) room.handle(conn, { t: 'leave' });
     detach();
   };
   return {

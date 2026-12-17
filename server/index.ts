@@ -18,11 +18,11 @@ import { dataFromEnv, openDb, transaction } from './db';
 import { openReports } from './reports';
 import { openRounds } from './rounds';
 import { logsHandler, statsHandler, usageHandler } from './stats';
-import { feedbackHandler, type FeedbackOptions } from './feedback';
+import { addressKey, feedbackHandler, type FeedbackOptions } from './feedback';
 import { keyed, perfLogHandler } from './perflog';
 import { guard } from './guard';
-import { failed, json, route } from './http';
-import { bucket } from './limit';
+import { clientIp, failed, json, route } from './http';
+import { bucket, windowed } from './limit';
 import { testing } from './aids';
 import type { Llm } from './llm';
 import { llmFromEnv } from './models';
@@ -36,6 +36,7 @@ const KEEP_MS = 30_000; // a table with a round on is kept this often (see `keep
 const UPDATE_MS = 500; // stopping for an update, the server stays this long after closing its sockets, for the windows to hear why
 const HEARTBEAT_MS = 30_000;
 const MAX_ROOMS = 2000;
+const TABLES_PER_ADDRESS = 30; // tables one address may open in any ROOM_TTL_MS: so, about as many as it can have left behind at once
 const MAX_LISTED = 20; // tables on the home page's list: those where something happened last
 const LIST_AFTER_MS = 8000; // a new table is listed only once it has been open this long: its host's time to make it private first
 const MAX_BUFFERED_BYTES = 1 << 20; // a client this far behind on snapshots is dropped
@@ -106,6 +107,8 @@ export interface ServerOptions {
   accounts?: AccountsOptions | null;
   /** How long a new table stays off the home page's list (ms). Defaults to LIST_AFTER_MS. */
   listAfterMs?: number;
+  /** Tables one address may open in any ten minutes before it is refused another. Defaults to TABLES_PER_ADDRESS. */
+  tablesPerAddress?: number;
 }
 
 /**
@@ -345,7 +348,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   http.on('upgrade', (req, socket, head) => {
     if (updating || req.url?.split('?')[0] !== WS_PATH) return socket.destroy();
     const packed = new URLSearchParams(req.url.split('?')[1]).has(PACKED);
-    const open = (account: Account | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, account, packed));
+    const from = addressKey(clientIp(req));
+    const open = (account: Account | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, account, packed, from));
     // Who a socket is signed in as is what its cookie says as it opens, and stays so for as long as it is open (`signed`).
     if (!accounts || !req.headers.cookie || req.headers.origin !== home) return open(null);
     const gone = (): void => void socket.destroy(); // (a socket that fails while we ask must not be an error nobody listens for)
@@ -366,8 +370,13 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     },
     released,
   };
+  // A socket that opens a table, starts a round and closes leaves it behind for whoever was there, each time as someone
+  // new: so an address opens only so many in the time one is kept (an IPv6 address by its /64), and is refused the next.
+  const opened = windowed<string>(options.tablesPerAddress ?? TABLES_PER_ADDRESS, ROOM_TTL_MS);
+  /** The tables, as a connection from the address `from` comes to them. */
+  const tablesFor = (from: string): Tables => ({ ...tables, open: () => (opened.take(from) ? tables.open() : 'That is a lot of tables. Try again in a few minutes.') });
 
-  wss.on('connection', (ws: WebSocket, account: Account | null, packed: boolean) => {
+  wss.on('connection', (ws: WebSocket, account: Account | null, packed: boolean, from: string) => {
     alive.add(ws);
     if (account) signed.set(ws, account);
     // A few seconds of burst, then `rate` messages per second. One that floods is closed, and nothing more it says is heard.
@@ -388,7 +397,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     const conn: Conn = { send, close: over };
     send({ t: 'welcome', build });
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
-    const seat = seatAt(conn, tables, () => signed.get(ws) ?? null);
+    const seat = seatAt(conn, tablesFor(from), () => signed.get(ws) ?? null);
 
     ws.on('pong', () => {
       alive.add(ws);
