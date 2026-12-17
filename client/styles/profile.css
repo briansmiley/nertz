@@ -827,20 +827,22 @@
   color: var(--ink-soft);
 }
 
-/* On a phone held upright the list words are smaller and closer, so W–L keeps clear of them, and a name is set smaller, to wrap
-   at its words beside Follow rather than inside the longest of them. */
-@media (max-width: 26rem) {
+/* On a narrow pad (a phone held upright, or the desktop's beside the fan) a name is set smaller, to wrap at its words beside
+   Follow rather than inside the longest of them; narrower still, the list words are smaller and closer, so W–L keeps clear of them. */
+@container (max-width: 22rem) {
+  .theirs .you h2 {
+    font-size: 1rem;
+  }
+}
+
+@container (max-width: 20rem) {
   .peoplelist .you > h2.lists {
     gap: 0.6rem;
     font-size: 1rem;
   }
-
-  .theirs .you h2 {
-    font-size: 1.05rem;
-  }
 }
 
-@media (max-width: 22rem) {
+@container (max-width: 17rem) {
   .peoplelist .you > h2.lists {
     gap: 0.4rem;
     font-size: 0.75rem;
