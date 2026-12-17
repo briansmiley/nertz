@@ -37,6 +37,7 @@ export const speedOf = (room: RoomView): Speed => {
 export type Aid = 'freeze' | 'slower' | 'sight' | 'botOut' | 'replay';
 export function aid(which: Aid, room: RoomView, post: (msg: ClientMsg) => unknown): void {
   const speed = speedOf(room);
+  if ((which === 'freeze' || which === 'slower') && !room.clock) return; // (no round yet: nothing says the pace back, so nothing to let go)
   if (which === 'freeze') {
     const frozen = room.clock?.pace === 0;
     if (!frozen) thawed = speed;
