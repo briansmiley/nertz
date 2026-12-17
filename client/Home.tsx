@@ -1,5 +1,5 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
-import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
+import { rename, settle, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
 import { goBack, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
@@ -106,7 +106,9 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   /** Sits down. Signed in with no name yet, the one written becomes the name you go by. */
   const go = (room: string | null): void => {
     if (signedIn && sits === 'name') void rename(sitAs);
-    enter(room, sitAs, !signedIn && reach.server);
+    // Offline, to the table a link names: a sign-out owed from here goes first, or the cookie would sit you down as whoever signed out.
+    if (room && !reach.server) void settle().then(() => enter(room, sitAs, false));
+    else enter(room, sitAs, !signedIn && reach.server);
   };
   const side = at.side;
   /** The side the pad shows, which is `side` once it has turned over to it: on a page (yours, who you follow, or someone else's), the page is laid out for it. */

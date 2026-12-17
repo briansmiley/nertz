@@ -61,9 +61,14 @@ const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
 /** A picture's address, if it is one of ours (server/pictures.ts): nothing else is shown as anyone's picture. */
 export const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
 
+/** Pays the server a sign-out owed from offline (client/record.ts), before anything asks it as whoever the cookie still says. */
+export async function settle(): Promise<void> {
+  if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut();
+}
+
 async function ask(): Promise<void> {
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
-  if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
+  await settle();
   const { status, body } = await askJson(PROFILE_PATH);
   if (reach().server) set(read(status, body)); // (no answer at all: nothing to offer)
 }
