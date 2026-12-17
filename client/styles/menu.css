@@ -121,6 +121,32 @@
   .acts .line {
     padding: 0.4rem 0 0.45rem;
   }
+
+  /* (Here the fade is the slip's: paper laid over its foot, as a mask on it would take its shadow too.) */
+  .menu .yours.more {
+    mask-image: none;
+  }
+
+  .slip.menu:has(.yours.more)::after {
+    content: '';
+    position: sticky;
+    bottom: 0;
+    flex: none;
+    height: 3.5rem;
+    margin-top: -3.5rem;
+    background: linear-gradient(transparent, var(--paper));
+    pointer-events: none;
+  }
+
+  .slip.menu:has(.info:focus)::after {
+    content: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 499px) and (hover: hover) {
+  .slip.menu:has(.info:hover)::after {
+    content: none;
+  }
 }
 
 .acts .icon {
