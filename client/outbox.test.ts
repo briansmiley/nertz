@@ -94,7 +94,28 @@ describe('feedback on its way', () => {
     expect(posted).toBeUndefined();
     await vi.advanceTimersByTimeAsync(200);
     expect(posted).toEqual({ k: 'kept' });
-    expect(keptNow()).toEqual([report('one')]);
+    expect(keptNow()).toEqual([{ ...report('one'), as: null }]);
+  });
+
+  it('says who was signed in as it was written, and still says so sent later with someone else signed in', async () => {
+    vi.useFakeTimers();
+    storage.set('nertz.account', JSON.stringify({ id: 'ada-id', name: 'Ada' }));
+    const outbox = await load();
+    answers = ['down'];
+    const posted = outbox.post(report('one'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await posted).toEqual({ k: 'kept' });
+    storage.set('nertz.account', JSON.stringify({ id: 'bob-id', name: 'Bob' }));
+    answers = [200];
+    void outbox.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    storage.delete('nertz.account');
+    void outbox.post(report('two'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent.map((r) => [r.text, r.as])).toEqual([
+      ['one', 'ada-id'],
+      ['two', null],
+    ]);
   });
 
   it('one the browser has no room to keep is not said to be kept: none of it is, and it is not taken', async () => {

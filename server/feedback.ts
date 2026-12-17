@@ -101,6 +101,8 @@ export interface Report {
   images?: Buffer[];
   /** What they had set, and how their line and their screen were going. */
   setup?: FeedbackSetup;
+  /** Whose account the browser says was signed in as it was written: null for nobody. (None from a browser before there was one.) */
+  as?: string | null;
 }
 
 /** What `does` gives; or, if it throws, undefined, with why in the log. */
@@ -212,7 +214,8 @@ export function parseReport(raw: string): Report | null {
   const room = line(v.room, 8);
   const context = line(v.context, 400);
   const setup = parseSetup(v.setup);
-  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}) };
+  const as = v.as === null || (typeof v.as === 'string' && v.as.length <= 64) ? v.as : undefined;
+  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}), ...(as !== undefined ? { as } : {}) };
 }
 
 export interface FeedbackOptions {
@@ -558,8 +561,10 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       if (bytes === TOO_BIG) return answer(413, TOO_LARGE, true);
       report = parseReport(bytes.toString('utf8'));
       if (!report) return answer(400, 'That report could not be read.');
-      // (Who sent it, and whether as an admin, is the session's word alone: nothing in the report says.)
-      sender = (await who?.(req.headers)) ?? null;
+      // (Who sent it, and whether as an admin, is the session's word: the report's `as` cannot make it anyone. But one kept
+      // to send later goes with whoever is signed in by then: if that is not who was as it was written, it is nobody's.)
+      const session = (await who?.(req.headers)) ?? null;
+      sender = session && report.as === session.id ? session : null;
       if (reports) kept = await reports.add(id, now, report, sender).then((added) => added || 'again', logged(id, 'keeping it'));
     } finally {
       reading--;
