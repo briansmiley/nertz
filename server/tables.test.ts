@@ -1,8 +1,8 @@
 // The home page's list of tables: what one room says of itself (`Room.summary`), and `GET /tables` over real HTTP,
-// with real sockets sitting at the tables.
+// with real sockets sitting at the tables. And how many tables one connection, or one address, can have the server hold.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { MAX_PLAYERS, parseClientMsg } from '../shared/protocol';
+import { CLOSE_OVER, MAX_PLAYERS, parseClientMsg } from '../shared/protocol';
 import { wire } from '../shared/testkit';
 import type { OpenTables } from '../shared/types';
 import { startServer, type NertzServer } from './index';
@@ -158,6 +158,34 @@ describe('GET /tables', () => {
     expect(cy.code).toBe(ann.code);
   });
 
+  it('says whether one table is there to join, exactly as joining it would find, private or not, and nothing else of it', async () => {
+    server = await startServer({ port: 0, listAfterMs: 0 });
+    const port = server.port;
+    const there = async (code: string, method = 'GET') => {
+      const res = await fetch(`http://127.0.0.1:${port}/tables/${code}`, { method });
+      return { status: res.status, text: await res.text() };
+    };
+    expect(await there('ZZZZ')).toEqual({ status: 404, text: 'null' });
+    expect((await there('not-a-code')).status).toBe(404);
+
+    const ann = await Client.open(port, null, 'Ann');
+    sockets.push(ann.ws);
+    expect(await there(ann.code)).toEqual({ status: 200, text: 'null' });
+    expect((await there(ann.code.toLowerCase())).status).toBe(200); // (as a join takes it)
+
+    // Private: off the list, but its invite link still lets anyone in, so it is there all the same.
+    ann.send({ t: 'unlisted', on: true });
+    await vi.waitFor(() => expect(server!.rooms.get(ann.code)?.unlisted).toBe(true));
+    expect(await there(ann.code)).toEqual({ status: 200, text: 'null' });
+
+    // Nobody at it just now, but kept for whoever was there: a join would find it, so it is there.
+    ann.ws.close();
+    await vi.waitFor(() => expect(server!.rooms.get(ann.code)?.connected).toBe(0));
+    expect((await there(ann.code)).status).toBe(server.rooms.has(ann.code) ? 200 : 404);
+
+    expect((await there(ann.code, 'POST')).status).toBe(405);
+  });
+
   it('lists at most twenty, and counts them all', async () => {
     server = await startServer({ port: 0, listAfterMs: 0 });
     const port = server.port;
@@ -168,5 +196,77 @@ describe('GET /tables', () => {
     expect(open).toBe(22);
     expect(tables).toHaveLength(20);
     expect(new Set(tables.map((t) => t.code)).size).toBe(20);
+  });
+});
+
+describe('the tables held for one connection, and for one address', () => {
+  let server: NertzServer | undefined;
+  const sockets: WebSocket[] = [];
+  afterEach(async () => {
+    for (const ws of sockets.splice(0)) ws.terminate();
+    await server?.close();
+    server = undefined;
+  });
+  const open = async (...args: Parameters<typeof Client.open> extends [number, ...infer R] ? R : never) => {
+    const c = await Client.open(server!.port, ...args);
+    sockets.push(c.ws);
+    return c;
+  };
+
+  // Regression (SMI-598): a table opened, given a bot and started was left behind by the next `create`, in a game and so
+  // kept for ten minutes. One socket could fill all 2000 tables in under two minutes.
+  it('forgets a table whose only person goes to another, whatever it is doing; with anyone else at it, it is kept', async () => {
+    server = await startServer({ port: 0 });
+    const spam = await open(null, 'Spam');
+    const first = spam.code;
+    for (let i = 0; i < 100; i++) for (const msg of [{ t: 'addBot', level: 'slow' }, { t: 'start' }, { t: 'create', name: 'Spam', token: spam.token }]) spam.send(msg);
+    await spam.synced(); // (all of it handled)
+    expect(server.rooms.size).toBe(1); // each create gave up the table before it, round and all
+    expect(server.rooms.has(first)).toBe(false);
+    await vi.waitFor(() => expect([...server!.rooms.keys()]).toEqual([spam.code])); // and the socket sits at the newest one
+    expect(server.rooms.get(spam.code)!.phase).toBe('lobby');
+
+    // A round with someone else in it is theirs too: its host's seat is kept, as for a line lost.
+    const bob = await open(spam.code, 'Bob');
+    const shared = spam.code;
+    spam.send({ t: 'start' });
+    await vi.waitFor(() => expect(bob.last.room.phase).toBe('playing'));
+    spam.send({ t: 'create', name: 'Spam', token: spam.token });
+    await vi.waitFor(() => expect(spam.code).not.toBe(shared));
+    expect(server.rooms.size).toBe(2);
+    expect(server.rooms.get(shared)!.summary().names).toEqual(['Spam', 'Bob']);
+
+    // A table that is not there is looked for before anything is given up: the round its only person is in is kept.
+    const solo = spam.code;
+    spam.send({ t: 'addBot', level: 'slow' });
+    spam.send({ t: 'start' });
+    await vi.waitFor(() => expect(spam.last.room.phase).toBe('playing'));
+    const refused = new Promise((ok) => spam.ws.once('close', ok));
+    spam.send({ t: 'join', room: first, name: 'Spam', token: spam.token });
+    await refused;
+    expect(server.rooms.get(solo)?.phase).toBe('playing');
+  });
+
+  it('opens only so many tables for one address in a stretch of time, and refuses the next; a table already open can still be come to', async () => {
+    server = await startServer({ port: 0, tablesPerAddress: 3 });
+    // Each from a socket of its own, as someone new, and left behind in a game: what one socket cannot do any more.
+    const left: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const c = await open(null, `P${i}`);
+      left.push(c.code);
+      c.send({ t: 'addBot', level: 'slow' });
+      c.send({ t: 'start' });
+      await vi.waitFor(() => expect(c.last.room.phase).toBe('playing'));
+      await c.close();
+    }
+    expect([...server.rooms.keys()].sort()).toEqual([...left].sort());
+
+    const refused = await open(null, 'Dee', undefined, false);
+    const why = await new Promise<{ code: number; reason: string }>((ok) => refused.ws.once('close', (code, reason) => ok({ code, reason: reason.toString() })));
+    expect(why).toEqual({ code: CLOSE_OVER, reason: 'That is a lot of tables. Try again in a few minutes.' });
+    expect(server.rooms.size).toBe(3);
+
+    const guest = await open(left[0]!, 'Guest', undefined, false);
+    await vi.waitFor(() => expect(guest.last?.room.code).toBe(left[0]));
   });
 });
