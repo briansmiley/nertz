@@ -20,7 +20,6 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
-import { perfOn, turnOnPerf } from './perf';
 
 /**
  * Frames a second, counted over each second while `on` (none counted while off). A gap of over a second between two
@@ -54,20 +53,8 @@ function useFps(on: boolean): number | null {
 }
 
 /**
- * A press on the corner's frame rate over a card (your waste pile, on a phone held upright, comes under it) is the
- * card's: handed on to it, so it can be dragged from there as from anywhere else, and the frame rate takes no tap.
- */
-function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
-  const card = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !e.currentTarget.contains(el) && el.closest('.card'));
-  if (!card) return;
-  e.preventDefault();
-  card.dispatchEvent(new PointerEvent('pointerdown', e.nativeEvent));
-}
-
-/**
  * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
- * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
- * shows them instead. Where the menu's button is bottom left, they stand level with it, just left of feedback's
+ * there is a line. Where the menu's button is bottom left, they stand level with it, just left of feedback's
  * button, or with none near the right edge: on a phone on its side, in from it by `PING_IN` at most.
  */
 /** On a phone on its side the corner readout stands this far in from the right: clear of the rounded corner (which needs some 20 at that height) and of the tray's rim beside it, and no further (the notch's whole allowance is 59). */
@@ -75,8 +62,7 @@ const PING_IN = 44;
 function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
-  const [full, setFull] = useState(perfOn);
-  const fps = useFps(prefs.fps && !full);
+  const fps = useFps(prefs.fps);
   const { W, H, pad } = useWindow();
   const at = useCorners(room);
   const ms = prefs.ping && others && rtt !== null;
@@ -84,11 +70,7 @@ function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const row: CSSProperties | undefined = at.shape === 'tall' ? undefined : { right: at.feedback ? W - at.feedback.x + 8 : Math.max(12, Math.min(pad.r, PING_IN)), bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' };
   return (
     <span className="ping" style={row}>
-      {fps !== null && (
-        <button type="button" data-tip="Frame-rate log" onPointerDown={passToCard} onClick={() => (turnOnPerf(), setFull(true))}>
-          {fps} fps
-        </button>
-      )}
+      {fps !== null && `${fps} fps`}
       {fps !== null && ms && ' · '}
       {ms && `${Math.round(rtt)} ms`}
     </span>

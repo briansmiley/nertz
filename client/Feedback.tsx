@@ -10,7 +10,6 @@ import { thisDevice, thisNetwork } from './device';
 import { rememberedName } from './name';
 import { holdReload, lineNow, pingNow, useReach } from './net';
 import { post, type Posted } from './outbox';
-import { sampleFps } from './perf';
 import { calm, getPrefs, touchOnly } from './prefs';
 import { useView } from './view';
 import { useAboveKeyboard } from './viewport';
@@ -23,6 +22,21 @@ const SENT_MS = 1200;
 const EDGE = 4;
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Frames a second, for the report: counted over the next `ms`. Null if no frames come meanwhile (the page out of sight). */
+function sampleFps(ms = 1000): Promise<number | null> {
+  return new Promise((done) => {
+    let first = 0;
+    let n = 0;
+    const tick = (t: number): void => {
+      if (!n++) first = t;
+      if (t - first < ms) return void requestAnimationFrame(tick);
+      done(Math.round(((n - 1) * 1000) / (t - first)));
+    };
+    requestAnimationFrame(tick);
+    setTimeout(() => done(null), 2 * ms);
+  });
+}
 
 /**
  * Sent: Send says so where it stands, then the slip zips up onto it, draws in to its own width, and turns green; after

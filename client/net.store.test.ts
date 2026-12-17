@@ -449,64 +449,6 @@ describe('a line that dies without a word', () => {
     expect(rtt()).toBeNull();
   });
 
-  it('with the frame-rate readout on (client/perf.ts), the window asks even a busy line: the readout shows the time too', async () => {
-    vi.useFakeTimers();
-    page.search = '?fps';
-    await seated();
-    for (let i = 0; i < 15; i++) {
-      vi.advanceTimersByTime(1_000);
-      last().deliver({ t: 'drag', seat: 1, id: 'S1', w: 0.5, h: [1, 1], p: [0.1, 0.2] });
-    }
-    expect(pings()).toBe(3); // (one at each look, as with the time shown: a busy line is otherwise never asked)
-  });
-
-  it('with the frame-rate readout on, its log has the line: each ping, a long silence mid-round, and each drop and how long it was down', async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('devicePixelRatio', 1);
-    vi.stubGlobal('innerWidth', 390);
-    vi.stubGlobal('innerHeight', 844);
-    page.search = '?fps';
-    await seated();
-    const { log } = await import('./perf');
-    const drag = () => last().deliver({ t: 'drag', seat: 1, id: 'S1', w: 0.5, h: [1, 1], p: [0.1, 0.2] });
-    last().deliver({ t: 'pong', at: performance.now() - 40 });
-    vi.advanceTimersByTime(4_000);
-    drag(); // (quiet, but not for long)
-    vi.advanceTimersByTime(7_000);
-    drag(); // a silence, on a line still up
-    last().closed();
-    vi.advanceTimersByTime(300);
-    last().closed(); // (the same outage)
-    vi.advanceTimersByTime(600);
-    last().open();
-    last().deliver(at('ABCD'));
-    const line = log().events.filter((e) => ['ping', 'silent', 'drop', 'back'].includes(e.k));
-    expect(line).toMatchObject([
-      { k: 'ping', ms: 40 },
-      { k: 'silent', ms: 7_000 },
-      { k: 'drop', why: 'lost' },
-      { k: 'back', ms: 900 },
-    ]);
-    expect(log().summary.net).toEqual({ ping: { min: 40, avg: 40, max: 40 }, reconnects: 1, silentMs: 7_000 });
-  });
-
-  it('with the frame-rate readout on, a line that was never up is not back from anything: its log has no drop, and no back', async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('devicePixelRatio', 1);
-    vi.stubGlobal('innerWidth', 390);
-    vi.stubGlobal('innerHeight', 844);
-    page.search = '?fps';
-    const net = await reload();
-    const { log } = await import('./perf');
-    net.create('Ada');
-    last().closed(); // (its first try fails)
-    vi.advanceTimersByTime(300);
-    last().open();
-    last().deliver(at('ABCD'));
-    expect(net.current().status).toBe('online');
-    expect(log().events.filter((e) => e.k === 'drop' || e.k === 'back')).toEqual([]);
-  });
-
   it('for a report: one ping when asked, the pings of the last minute, and each time the line went down, however many tries it took to get back', async () => {
     vi.useFakeTimers();
     const net = await seated();
