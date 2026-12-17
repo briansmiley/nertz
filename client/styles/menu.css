@@ -23,7 +23,7 @@
 /* More of them below than shows: their foot fades into the paper, so that a row cut off is not taken for the last. At
    the bottom, or with all of them showing, nothing fades. */
 .menu .yours.more {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.75rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
 }
 
 /* Their head: the gear, then the word. */
