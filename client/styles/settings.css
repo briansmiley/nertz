@@ -393,6 +393,14 @@ label.check {
   align-items: flex-start;
 }
 
+/* Under 340px the card and the faces' choice don't fit side by side: the faces go under the card. */
+@media (max-width: 340px) {
+  .deck {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 /* A part of your settings slip set off by a rule above it (what whoever hosts allows at the table). */
 .end-vote {
   display: grid;
