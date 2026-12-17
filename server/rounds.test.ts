@@ -814,10 +814,10 @@ describe('over the wire', () => {
     for (const [i, log] of unlike.entries()) expect((await ada.ask('/stats', { id: i.toString(16).padStart(24, '0'), account: me, at: Date.now(), round: { ...played, log } })).status, JSON.stringify(log).slice(0, 200)).toBe(200);
     // (Reshuffles that are no count, from a browser that says none of its own: once an insert that failed, a 500 its browser sent again for ever.)
     expect((await ada.ask('/stats', { id: 'ef'.repeat(12), account: me, at: Date.now(), round: { ...played, reshuffles: undefined, log: unlike[0] } })).status).toBe(200);
-    // More entries than any round has (`MOST_ENTRIES`), however short each: no round at all (SMI-601).
+    // More entries than any round has (`MOST_ENTRIES`), however short each: not played back (SMI-601).
     const padded = { ...log, events: [...Array.from({ length: 40_001 }, () => [0, 0, { k: 'lag', ms: 1 }]), ...log.events] };
-    expect((await ada.ask('/stats', { id: 'fe'.repeat(12), account: me, at: Date.now(), round: { ...played, log: padded } })).status).toBe(400);
-    expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: unlike.length + 1 });
+    expect((await ada.ask('/stats', { id: 'fe'.repeat(12), account: me, at: Date.now(), round: { ...played, log: padded } })).status).toBe(200);
+    expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: unlike.length + 2 });
     expect(rows(join(dir, 'nertz.db'), 'round_log')).toEqual([]);
   });
 

@@ -37,8 +37,9 @@ import { isZone, type RoundRecord, type Rounds } from './rounds';
  */
 const MAX_OFFLINE_BYTES = 2 * LOG_BYTES;
 /**
- * The most entries a round played offline is taken with: far more than any round has (an ordinary one has a thousand
- * or so, some 50 KB), and as many as a log as long as a room lets one be has of entries that size. Each is played back.
+ * The most entries the log of a round played offline is played back with (one with more is kept without it): far more
+ * than any round has (an ordinary one has a thousand or so, some 50 KB), and as many as a log as long as a room lets
+ * one be has of entries that size.
  */
 const MOST_ENTRIES = 40_000;
 /**
@@ -79,7 +80,7 @@ const text = (v: unknown, most: number): v is string => typeof v === 'string' &&
  */
 export async function offlineRound(v: unknown, account: string, sat: (game: string) => boolean): Promise<RoundRecord | null> {
   const r = v as Partial<Record<keyof RoundRecord, unknown>> | null;
-  if (!r || typeof r !== 'object' || (isObj(r.log) && Array.isArray(r.log.events) && r.log.events.length > MOST_ENTRIES) || !text(r.game, 64) || typeof r.code !== 'string' || !isRoomCode(r.code) || !whole(r.number, 1, MOST_ROUNDS)) return null;
+  if (!r || typeof r !== 'object' || !text(r.game, 64) || typeof r.code !== 'string' || !isRoomCode(r.code) || !whole(r.number, 1, MOST_ROUNDS)) return null;
   if (typeof r.ms !== 'number' || !(r.ms >= 0 && r.ms <= MOST_MS)) return null;
   if (!Array.isArray(r.hands) || r.hands.length < 2 || r.hands.length > MAX_PLAYERS || !Array.isArray(r.snipes) || r.snipes.length > MOST_SNIPES) return null;
   const hands: RoundRecord['hands'] = [];
@@ -124,7 +125,7 @@ export async function offlineRound(v: unknown, account: string, sat: (game: stri
  * (Played back once, a slice at a time, the game having its turn in between: `asKeptNowSoon`.)
  */
 async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNullable<RoundRecord['log']>; names: Map<string, string>; reshuffles: number } | null> {
-  if (!isObj(v) || !Array.isArray(v.seats)) return null;
+  if (!isObj(v) || !Array.isArray(v.seats) || (Array.isArray(v.events) && v.events.length > MOST_ENTRIES)) return null;
   const sent = logOf(v.dealt, v.events, LOG_BYTES);
   if (!sent) return null;
   // As a log is kept now (cards named, each move's `from`): one queued in a browser from before that is brought up to it.

@@ -7,7 +7,7 @@ import { rig, toPlay } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { noticed, noticing } from './notice';
 import { LOG_BYTES } from './room';
-import { asKeptNow, faces, renamed, replay, type Ended, type Entry } from './roundlog';
+import { asKeptNow, asKeptNowSoon, faces, renamed, replay, type Ended, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { FakeConn, roomWith, signedAs, startRound } from './testkit';
 
@@ -187,6 +187,16 @@ describe("a round's log", () => {
     expect(now.dealt).toEqual(renamed(dealt, names));
     expect(now.reshuffles).toBe(state.reshuffles);
     expect(asKeptNow(now, ended)).toEqual({ ...now, names: new Map([...names.values()].map((n) => [n, n])) });
+  });
+
+  it('played back a slice at a time, it comes to the same, and the game has its turn in between (SMI-601)', async () => {
+    const { dealt, events, ended } = over(3);
+    expect(events.length).toBeGreaterThan(400); // (more than two slices)
+    const soon = asKeptNowSoon({ dealt, events: old(events) }, ended);
+    let between = false;
+    setImmediate(() => (between = true));
+    expect(await soon).toEqual(asKeptNow({ dealt, events: old(events) }, ended));
+    expect(between).toBe(true); // (played back in one go, it would be over before anything else had its turn)
   });
 
   it('kept before and no longer played back: named all the same, its moves left as they were, its reshuffles not known', () => {
