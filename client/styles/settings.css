@@ -443,9 +443,9 @@ label.check {
   vertical-align: 0.05rem;
   background: radial-gradient(
       closest-side,
-      var(--fill) calc(100% - 1.5px),
-      var(--line) calc(100% - 1.25px),
-      var(--line) calc(100% - 0.5px),
+      var(--fill) calc(100% - 1.6px),
+      var(--line) calc(100% - 1.4px),
+      var(--line) calc(100% - 0.1px),
       transparent 100%
     )
     content-box;
