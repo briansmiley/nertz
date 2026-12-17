@@ -58,9 +58,12 @@ let mic: MediaStream | null = null;
 let ctx: AudioContext | null = null;
 /**
  * What goes out to the others: the microphone through its level and its gate (`Prefs.mic`), and a tap between the two
- * for the gate's slider (`micInput`). Null without an audio context to do it in: then the microphone goes out as it is.
+ * for the gate's slider (`micInput`). Null without an audio context to do it in, or until that context first runs
+ * (`upkeep`): then the microphone goes out as it is.
  */
 interface Send {
+  /** Held for as long as it is sent: a browser may drop a source nothing holds while its context is stopped, and the microphone would come back silent. */
+  source: MediaStreamAudioSourceNode;
   gain: GainNode;
   /** Null where the browser has no audio worklets: the level without the gate. */
   gate: AudioWorkletNode | null;
@@ -68,8 +71,10 @@ interface Send {
   stream: MediaStream;
 }
 let send: Send | null = null;
+/** `send` while it is what goes out: a context that is not running would send silence, so then the microphone goes out as it is. */
+const live = (): Send | null => (ctx?.state === 'running' ? send : null);
 /** The stream the others are sent. */
-const sent = (): MediaStream | null => send?.stream ?? mic;
+const sent = (): MediaStream | null => live()?.stream ?? mic;
 let meterTimer: ReturnType<typeof setInterval> | undefined;
 const peers = new Map<number, Peer>();
 const meters = new Map<number, { node: AnalyserNode; source: MediaStreamAudioSourceNode }>();
@@ -145,7 +150,7 @@ export async function joinVoice(): Promise<void> {
     }
     return;
   }
-  // (A context that is not running would send silence: then the microphone goes out as it is.)
+  // (A context that is not running yet is wired once it is: `upkeep`.)
   const wired = made?.state === 'running' ? await wire(made, stream) : null;
   if (ask !== asks || status() !== 'asking') {
     // Left the table while the browser was asking.
@@ -158,10 +163,9 @@ export async function joinVoice(): Promise<void> {
   send = wired;
   tune();
   for (const t of mic.getAudioTracks()) t.enabled = !state.get().muted;
-  const id = myId();
-  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
-  if (id !== undefined) meter(id, sent()!);
   meterTimer = setInterval(measure, METER_MS);
+  ctx?.addEventListener('statechange', upkeep);
+  void upkeep();
   set({ status: 'on' });
   keep();
   post({ t: 'voice', on: true, muted: state.get().muted });
@@ -177,7 +181,11 @@ export function leaveVoice(tell = true): void {
   clearInterval(meterTimer);
   for (const m of meters.values()) m.source.disconnect();
   meters.clear();
-  void ctx?.close();
+  if (ctx) {
+    ctx.removeEventListener('statechange', upkeep);
+    for (const press of PRESSES) document.removeEventListener(press, upkeep, true);
+    void ctx.close();
+  }
   ctx = null;
   set({ status: 'off', speaking: [] });
   keep();
@@ -244,7 +252,8 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
     const gain = c.createGain();
     const input = c.createAnalyser();
     input.fftSize = 512;
-    c.createMediaStreamSource(stream).connect(gain).connect(input);
+    const source = c.createMediaStreamSource(stream);
+    source.connect(gain).connect(input);
     let gate: AudioWorkletNode | null = null;
     try {
       const url = URL.createObjectURL(new Blob([GATE], { type: 'text/javascript' }));
@@ -256,10 +265,50 @@ async function wire(c: AudioContext, stream: MediaStream): Promise<Send | null> 
     }
     const out = c.createMediaStreamDestination();
     (gate ? gain.connect(gate) : gain).connect(out);
-    return { gain, gate, input, stream: out.stream };
+    return { source, gain, gate, input, stream: out.stream };
   } catch {
     return null;
   }
+}
+
+/** What counts as a press to a browser that lets sound start only at one. */
+const PRESSES = ['pointerup', 'keydown', 'touchend'] as const;
+/** The context whose microphone is being wired now (`upkeep`), so that it is wired once. */
+let wiring: AudioContext | null = null;
+
+/**
+ * Keeps the audio context running, and what is sent in step with it. A context made with no click (a page loaded again)
+ * may start suspended, and a phone stops a running one (locked, a call, the page put away): it is asked to run again
+ * whenever it says it has stopped (its `statechange` comes here) and at every press until it does. Once it runs, the
+ * microphone is wired if it was not; and every connection is given what `sent` says goes out now: the wired track while
+ * the context runs, the microphone's own while it does not.
+ */
+async function upkeep(): Promise<void> {
+  const c = ctx;
+  const stream = mic;
+  if (!c || !stream) return;
+  const running = c.state === 'running';
+  // (Before anything under the press can stop it on its way.)
+  for (const press of PRESSES) {
+    if (running) document.removeEventListener(press, upkeep, true);
+    else document.addEventListener(press, upkeep, true);
+  }
+  if (!running) void c.resume().catch(() => {});
+  else if (!send && wiring !== c) {
+    wiring = c;
+    const wired = await wire(c, stream);
+    if (wiring === c) wiring = null;
+    if (ctx !== c) return; // left meanwhile: the context is closed, and what was wired in it with it
+    send = wired;
+    tune();
+  }
+  const out = sent();
+  const [track = null] = out?.getAudioTracks() ?? [];
+  // (Every sender, every time: a sender's `track` changes only once its `replaceTrack` is done, and the last one asked is what it sends.)
+  for (const { pc } of peers.values()) for (const s of pc.getSenders()) void s.replaceTrack(track).catch(() => {});
+  // Your own ring goes by what is sent: after the level and the gate, silent while muted.
+  const id = myId();
+  if (out && id !== undefined && meters.get(id)?.source.mediaStream !== out) meter(id, out);
 }
 
 /** The level and the gate as the settings have them now: they change while you talk. */
@@ -274,10 +323,11 @@ watchPrefs(tune);
 
 /**
  * How loud your microphone is right now, after its level and before the gate, on the gate's own scale (0..1, as
- * `Mic.gate`: over the gate is sent). Null when it cannot be told: not in voice, or no audio context.
+ * `Mic.gate`: over the gate is sent). Null when it cannot be told: not in voice, or no running audio context.
  */
 export function micInput(): number | null {
-  return send ? Math.min(1, Math.sqrt(rms(send.input) / GATE_MAX)) : null;
+  const s = live();
+  return s ? Math.min(1, Math.sqrt(rms(s.input) / GATE_MAX)) : null;
 }
 
 // ---------------------------------------------------------------- the mesh
