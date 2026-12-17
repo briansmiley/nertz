@@ -11,18 +11,20 @@
   --theirs: #ff8f98;
   position: relative;
   width: min(100%, 25rem);
-  /* The pad's old padding, less the rail. */
-  padding: calc(2.4rem - 10px) calc(1.75rem - 10px) calc(1.6rem - 10px) calc(3.1rem - 10px);
+  padding: 2.4rem 1.75rem 1.6rem 3.1rem;
   color: var(--ink);
-  /* A box let into the table, like the tray: a walnut rail round a well of felt, a shade lighter than the table's. */
-  border: 10px solid transparent;
+  /* A box let into the table, like the tray: a walnut rail round a well of felt a shade lighter than the table's, a
+     brass inlay along the rail's inner edge and the rail's shadow thrown in at the top. Drawn in the pad's padding (the
+     felt in from each edge by the rail), so nothing written on it moves. */
+  --rail-w: 10px;
   background:
-    radial-gradient(ellipse at 35% 30%, #22616b 0%, #1b5059 60%, #14414a 100%) padding-box,
-    var(--walnut) border-box;
-  border-radius: 14px;
+    linear-gradient(rgba(0, 0, 0, 0.45), transparent) var(--rail-w) var(--rail-w) / calc(100% - 2 * var(--rail-w)) 14px no-repeat,
+    radial-gradient(ellipse at 35% 30%, #22616b 0%, #1b5059 60%, #14414a 100%) var(--rail-w) var(--rail-w) / calc(100% - 2 * var(--rail-w)) calc(100% - 2 * var(--rail-w)) no-repeat,
+    linear-gradient(rgba(214, 168, 84, 0.4), rgba(214, 168, 84, 0.4)) calc(var(--rail-w) - 1px) calc(var(--rail-w) - 1px) / calc(100% - 2 * var(--rail-w) + 2px) calc(100% - 2 * var(--rail-w) + 2px) no-repeat,
+    var(--walnut);
+  border-radius: 12px;
   box-shadow:
-    var(--rail),
-    var(--brass),
+    0 0 0 1px rgba(0, 0, 0, 0.5),
     0 14px 30px rgba(0, 0, 0, 0.4);
 }
 
@@ -35,6 +37,17 @@
   --rule: #b9cbd6;
   --yours: #2f7a4a;
   --theirs: #b0303c;
+}
+
+/* Marigold buttons keep their dark ink on the felt. */
+.pad :is(.go, .signin-now, .sit) {
+  --ink: #1b2733;
+  --ink-soft: #55616c;
+}
+
+/* The stand-up chair is drawn in slate lines with no fill to hold them: edged in chalk, so it shows on the felt. */
+.pad .standup img.art {
+  filter: drop-shadow(0 0 0.75px var(--chalk)) drop-shadow(0 0 0.75px var(--chalk));
 }
 
 .pad.wide {
@@ -157,7 +170,8 @@
 
 @media (max-width: 480px) {
   .pad {
-    padding: calc(2.3rem - 10px) calc(1rem - 10px) calc(1.3rem - 10px) calc(2.2rem - 10px);
+    --rail-w: 7px;
+    padding: 2.3rem 1rem 1.3rem 2.2rem;
   }
 }
 
