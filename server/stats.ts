@@ -128,7 +128,7 @@ async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNul
   if (!isObj(v) || !Array.isArray(v.seats) || (Array.isArray(v.events) && v.events.length > MOST_ENTRIES)) return null;
   const sent = logOf(v.dealt, v.events, LOG_BYTES);
   if (!sent) return null;
-  // As a log is kept now (cards named, each move's `from`): one queued in a browser from before that is brought up to it.
+  // As a log is kept now (cards named, each move's `from`): one queued in a browser from before 15 Dec is brought up to it (this can go after early January: no such round waits in a browser's localStorage, client/record.ts, longer).
   const { dealt, events, names, reshuffles, end } = await asKeptNowSoon(sent, { ending: round.end.by, reshuffles: round.reshuffles, hands: round.hands });
   if (reshuffles === null || !isDeepStrictEqual(end, round.end)) return null; // (not of this engine's rules, or not the round sent)
   // A seat with no hand in the round is a bot's that never played: of the level the browser says, if it is one.
