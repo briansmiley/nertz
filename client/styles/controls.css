@@ -322,6 +322,7 @@ img.art {
   animation-delay: -1.8s;
 }
 
+/* (Its z-index, here and held still below, stacks the riffle's four cards among themselves.) */
 @keyframes riffle {
   0%,
   15% {
@@ -383,7 +384,7 @@ img.art {
 
 .pop {
   position: absolute;
-  z-index: 60;
+  z-index: 60; /* (over what is beside it) */
   right: 0;
   bottom: calc(100% + 8px);
   display: grid;
@@ -547,7 +548,7 @@ img.art {
 
 .dropdown [role='listbox'] {
   position: absolute;
-  z-index: 60;
+  z-index: 60; /* (over what is beside it) */
   top: calc(100% + 4px);
   left: 50%;
   translate: -50% 0;
