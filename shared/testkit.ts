@@ -6,6 +6,7 @@ import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied,
 import { PLAIN_LOOK, SLOTS_PER_PLAYER, WORK_PILES } from './protocol';
 import { DEFAULT_SETTINGS } from './settings';
 import { MAX_PLAYERS } from './protocol';
+import { mulberry32 } from './numbers';
 import { openPlace, roomAt, type Spot } from './table';
 import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState, RoomView, Suit, WorkPile } from './types';
 
@@ -13,16 +14,7 @@ import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState
 // Three, because the tests' seeds were picked against each: a seed found for one is just another seed for the others.
 
 /** mulberry32. */
-export function seeded(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export const seeded: (seed: number) => Rng = mulberry32;
 
 /** A linear congruential generator (Numerical Recipes' constants). */
 export function lcg(seed: number): Rng {

@@ -5,6 +5,7 @@
 // For tuning `BOTS` (server/bot.ts): run it before and after a change. Seeded, so the same code gives the same numbers.
 import { fileURLToPath } from 'node:url';
 import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openPlay, startCountdown, viewFor, type Rng } from '../shared/engine';
+import { mulberry32 } from '../shared/numbers';
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import type { BotLevel, GameState, Intent } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot';
@@ -15,17 +16,7 @@ export const LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 
 /** A round still going after this long is called off (and counted). */
 const LIMIT_MS = 20 * 60_000;
 
-/** mulberry32 (as shared/testkit.ts, which needs vitest). */
-export function seeded(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export const seeded: (seed: number) => Rng = mulberry32;
 
 interface Bot {
   level: BotLevel;
