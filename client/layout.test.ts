@@ -444,7 +444,7 @@ describe('table layout', () => {
     for (const [W, H] of [[734, 224], [734, 340], [667, 375], [844, 390], [800, 520], [1280, 600], [1280, 800], [1920, 1080], [393, 609]] as const) {
       for (let n = 2; n <= 8; n++) {
         const game = aced(inPlay(seats(n), lcg(n)));
-        for (const keep of [{ l: 0, r: 0, b: 0 }, { l: 47, r: 47, b: 21 }]) {
+        for (const keep of [{ t: 0, l: 0, r: 0, b: 0 }, { t: 0, l: 47, r: 47, b: 21 }]) {
           for (const [who, L] of [['seated', computeLayout(W, H, game, 0, 'live', null, keep)], ['sitting', computeLayout(W, H, game, n, 'live', null, keep, [n])], ['watching', computeLayout(W, H, game, -1, 'live', null, keep)]] as const) {
             const tray = { ...L.tray, w: W - L.tray.x };
             const hit = L.opponents.filter((o) => overlap(tray, tagged(o)) || overlap(tray, countBox(o.count, W, H, keep)));
@@ -1058,7 +1058,7 @@ describe('table layout', () => {
         const game = played(inPlay(seats(n), lcg(n)));
         for (const you of [0, n - 1]) {
           const where = `${n} players at ${W}x${H}, seat ${you}`;
-          const keep = { l: notch, r: notch, b: 0 };
+          const keep = { t: 0, l: notch, r: notch, b: 0 };
           const L = computeLayout(W, H, game, you, 'sort', null, keep);
           const plan = planFinale(L, game);
           expect(clearedAt(plan, 'flip'), where).toBe(false);
@@ -1756,7 +1756,7 @@ describe('the eye of those watching', () => {
 
   it('on a phone on its side stands top right on its own, clear of the felt, the hands at the right and the grace countdown, for two to ten at the table (SMI-566)', () => {
     // An iPhone on its side in Safari (852 x 393 seen), with and without the notch at its sides.
-    for (const keep of [{ l: 0, r: 0, b: 0 }, { l: 47, r: 47, b: 21 }]) {
+    for (const keep of [{ t: 0, l: 0, r: 0, b: 0 }, { t: 0, l: 47, r: 47, b: 21 }]) {
       for (let n = 2; n <= 10; n++) {
         const where = `${n} at the table${keep.l ? ', notched' : ''}`;
         const L = computeLayout(852, 393, inPlay(seats(n), lcg(n)), 0, 'live', null, keep, [], fit);

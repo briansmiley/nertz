@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
 import type { Card, GameState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { computeLayout, countBox, nameWidth, shapeOf, TAG_H, tagged, tagOf, type Fittings, type Insets, type Layout, type Rect } from './layout';
+import { computeLayout, countBox, nameWidth, PILL, shapeOf, TAG_H, tagged, tagOf, type Fittings, type Insets, type Layout, type Rect } from './layout';
 
 /** Phones upright and on their sides, small and low desktop windows, and the usual ones. */
 const WINDOWS: [number, number][] = [
@@ -32,7 +32,7 @@ const WINDOWS: [number, number][] = [
 ];
 const PLAYERS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 /** No notch; or the notch and the bar of a phone, at the sides and the bottom when it is on its side, at the bottom when it is upright. */
-const insetsOf = (W: number, H: number): Insets[] => [{ l: 0, r: 0, b: 0 }, W > H ? { l: 47, r: 47, b: 21 } : { l: 0, r: 0, b: 34 }];
+const insetsOf = (W: number, H: number): Insets[] => [{ t: 0, l: 0, r: 0, b: 0 }, W > H ? { t: 0, l: 47, r: 47, b: 21 } : { t: 0, l: 0, r: 0, b: 34 }];
 const CHATS: Record<'out' | 'voice' | 'watched, muted', Pick<Fittings, 'chat' | 'eye'>> = { out: { chat: ['text', 'icon'], eye: null }, voice: { chat: ['text', 'count', 'mute'], eye: null }, 'watched, muted': { chat: ['text', 'count2', 'mute', 'badge'], eye: 'count2' } };
 
 /** A round in play in which every one of your work piles is a long run: `long` cards more than it was dealt. */
@@ -130,7 +130,7 @@ describe('what stands round the cards', () => {
     const bad: string[] = [];
     for (const [W, H] of [[375, 553], [360, 560], [320, 568], [390, 664]] as const) {
       for (const n of [8, 9, 10]) {
-        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { t: 0, l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
         const above = Math.max(...L.opponents.map((o) => o.box.y + o.box.h));
         const where = `${W}x${H}, ${n} players`;
         expect(L.shape, where).toBe('tall');
@@ -145,7 +145,7 @@ describe('what stands round the cards', () => {
     const bad: string[] = [];
     for (const [W, H] of [[375, 553], [360, 560], [320, 568]] as const) {
       for (const n of [8, 9, 10]) {
-        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { t: 0, l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
         const where = `${W}x${H}, ${n} players`;
         const tags = L.opponents.map(tagOf);
         tags.forEach((t, i) => {
@@ -161,7 +161,7 @@ describe('what stands round the cards', () => {
     // Where the cards are as large as the rows allow, a name line is as wide as its hand, as it always was.
     for (const [W, H] of [[375, 553], [320, 568], [390, 664], [393, 852], [390, 844]] as const) {
       for (const n of [4, 5, 6, 7, ...(W >= 390 ? [8, 9, 10] : [])]) {
-        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { t: 0, l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
         expect(L.opponents.every((o) => !o.tag), `${W}x${H}, ${n} players`).toBe(true);
       }
     }
@@ -172,7 +172,7 @@ describe('what stands round the cards', () => {
       for (const n of PLAYERS) {
         for (const chat of [CHATS.out, CHATS.voice]) {
           const fit: Fittings = { ...chat, clock: true, vote: false, name: nameWidth('Brian', '120') };
-          const L = computeLayout(W, H, longPiles(n, 8), 0, 'live', null, { l: 0, r: 0, b: 34 }, [], fit);
+          const L = computeLayout(W, H, longPiles(n, 8), 0, 'live', null, { t: 0, l: 0, r: 0, b: 34 }, [], fit);
           const where = `${W}x${H}, ${n} players, ${chat.chat.join(' ')}`;
           expect(L.shape, where).toBe('tall');
           expect(L.clock, where).not.toBeNull();
@@ -256,7 +256,7 @@ describe('what stands round the cards', () => {
     const sides: [number, number][] = [[844, 390], [852, 393], [932, 430], ...WINDOWS.filter(([w, h]) => w >= 800 && h < w)];
     for (const [W, H] of sides) {
       for (const n of PLAYERS) {
-        for (const keep of [{ l: 0, r: 0, b: 0 }, { l: 59, r: 59, b: 21 }]) {
+        for (const keep of [{ t: 0, l: 0, r: 0, b: 0 }, { t: 0, l: 59, r: 59, b: 21 }]) {
           for (const vote of [false, true]) {
             for (const total of ['-13', '120', '-104']) {
               const fit: Fittings = { ...CHATS.voice, clock: true, vote, name: nameWidth('Brian', total) };
@@ -308,6 +308,83 @@ describe('what stands round the cards', () => {
         expect(f!.y, where).toBe(L.at.knobs.y);
         expect(f!.x + f!.w, where).toBe(W - Math.max(12, keep.r));
         expect(L.tray.y + L.tray.h, where).toBeLessThanOrEqual(f!.y);
+      }
+    }
+  });
+
+  it('keeps the foot of your stock in the window, in a tall window where your cards are wide (SMI-615)', () => {
+    // (An iPad in split view, a narrow desktop window, a small tablet, 600x960: the stock's lowest card ended at 962.)
+    const sizes: [number, number][] = [[600, 960], [480, 900], [639, 1000], ...WINDOWS];
+    const bad: string[] = [];
+    for (const [W, H] of sizes) {
+      for (const n of [2, 5, 10]) {
+        for (const keep of insetsOf(W, H)) {
+          const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, keep);
+          const low = Math.max(...L.cards.filter((c) => c.mine).map((c) => c.y + c.s * CARD_H));
+          if (low > H - keep.b + 0.01) bad.push(`${W}x${H}, ${n} players${keep.b ? ', notched' : ''}: ${low.toFixed(1)}`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('has everyone in the window and "I\'m stuck" whole on a folding phone\'s cover screen, 280 wide, up to ten at the table (SMI-615)', () => {
+    // (Three hands to a row ran 13 px off each side, and "I'm stuck" was 58 px wide.)
+    for (const n of [2, 5, 8, 9, 10]) {
+      for (const vote of [false, true]) {
+        const keep: Insets = { t: 0, l: 0, r: 0, b: 0 };
+        const fit: Fittings = { ...CHATS.out, clock: true, vote, name: nameWidth('Brian', '120') };
+        const L = computeLayout(280, 653, inPlay(seats(n), lcg(n)), 0, 'live', null, keep, [], fit);
+        const where = `${n} players${vote ? ', vote' : ''}`;
+        expect(L.shape, where).toBe('tall');
+        for (const o of L.opponents) {
+          expect(o.box.x, where).toBeGreaterThanOrEqual(0);
+          expect(o.box.x + o.box.w, where).toBeLessThanOrEqual(280);
+        }
+        expect(L.stuck!.w, where).toBeGreaterThanOrEqual(PILL.min);
+        if (vote) expect(L.vote!.w, where).toBeGreaterThanOrEqual(PILL.min);
+        expect(wrong(L, 280, 653, keep, vote), where).toEqual([]);
+      }
+    }
+  });
+
+  it('spreads the others\' hands across their rows at 280 wide, where a row holds two because three don\'t fit (SMI-615)', () => {
+    // (Two hands to a row stood together in the middle, 40 px from each side.)
+    for (const [W, H] of [[280, 653]] as const) {
+      for (const n of [5, 8, 9, 10]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        for (const y of new Set(L.opponents.map((o) => o.box.y))) {
+          const xs = L.opponents.filter((o) => o.box.y === y).map((o) => o.box).sort((a, b) => a.x - b.x);
+          if (xs.length < 2) continue;
+          const side = Math.min(xs[0]!.x, W - xs.at(-1)!.x - xs.at(-1)!.w);
+          const between = Math.min(...xs.slice(1).map((b, i) => b.x - xs[i]!.x - xs[i]!.w));
+          expect(side, `${W}x${H}, ${n} players`).toBeGreaterThanOrEqual(0);
+          expect(side, `${W}x${H}, ${n} players`).toBeLessThanOrEqual(between);
+        }
+      }
+    }
+  });
+
+  it('keeps the bar\'s buttons out from under a camera\'s cutout at the top of a phone held upright, and moves nothing where there is none (SMI-615)', () => {
+    for (const [W, H] of WINDOWS.filter(([w, h]) => shapeOf(w, h) === 'tall')) {
+      for (const n of [2, 5, 10]) {
+        const game = longPiles(n, 8);
+        const fit: Fittings = { ...CHATS.voice, clock: true, vote: true, name: nameWidth('Brian', '120') };
+        const where = `${W}x${H}, ${n} players`;
+        // No inset at the top: as before there was one.
+        const none = computeLayout(W, H, game, 0, 'live', null, { t: 0, l: 0, r: 0, b: 34 }, [], fit);
+        expect(none.at.chat.y, where).toBe(7);
+        expect(none.at.knobs.y, where).toBe(7);
+        expect(none.bar, where).toBe(50);
+        // A cutout 30 high: the buttons under it, the bar as much lower, and the rest under the bar.
+        const keep: Insets = { t: 30, l: 0, r: 0, b: 34 };
+        const L = computeLayout(W, H, game, 0, 'live', null, keep, [], fit);
+        expect(L.at.chat.y, where).toBe(30);
+        expect(L.at.knobs.y, where).toBe(30);
+        expect(L.bar, where).toBe(73);
+        expect(L.at.chat.y + L.at.chat.h, where).toBeLessThanOrEqual(L.bar);
+        for (const o of L.opponents) expect(o.box.y - TAG_H, where).toBeGreaterThanOrEqual(L.bar);
+        expect(wrong(L, W, H, keep, true), where).toEqual([]);
       }
     }
   });
