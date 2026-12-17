@@ -3,7 +3,7 @@
 // player's unacknowledged intents replayed over them, and each group in flight
 // dealt out as far as this window has it (net.ts `dealOut`).
 import { describe, expect, it } from 'vitest';
-import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isLive, refused, resolveJam, resolveStuck, startCountdown } from '../shared/engine';
+import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isLive, refused, resolveJam, resolveStuck, startCountdown, withHands } from '../shared/engine';
 import { CALL_OFF_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { felt, inPlay, lcg, move, rig, roomOf, slot, toPlay, upWork, withPile, work, workTop } from '../shared/testkit';
 import type { Card, GameState, Intent, RoomView } from '../shared/types';
@@ -406,6 +406,24 @@ describe('sound cues from rendered state', () => {
     // The round being scored is not a deal, and the scored table makes no card sounds.
     expect(soundCues({ room: first, online: true }, { room: sheet, online: true })).toEqual([]);
     expect(soundCues({ room: sheet, online: true }, { room: { ...sheet, players: [] }, online: true })).toEqual([]);
+  });
+
+  it('the same round dealt again (Restart round) gives the deal cue, once, and nothing else', () => {
+    const play = roomOf(rigged(), 0);
+    const again = roomOf(dealRound([0, 1], lcg(8)), 0);
+    expect(again.game!.status.at).toBe('dealing');
+    expect(soundCues({ room: play, online: true }, { room: again, online: true })).toEqual([{ k: 'deal', work: 4 }]);
+    // Pressed during the deal itself: other cards, so again.
+    const third = roomOf(dealRound([0, 1], lcg(9)), 0);
+    expect(soundCues({ room: again, online: true }, { room: third, online: true })).toEqual([{ k: 'deal', work: 4 }]);
+    // The same snapshot twice, a reconnect, another table: nothing.
+    expect(soundCues({ room: again, online: true }, { room: roomOf(dealRound([0, 1], lcg(8)), 0), online: true })).toEqual([]);
+    expect(soundCues({ room: play, online: false }, { room: again, online: true })).toEqual([]);
+    expect(soundCues({ room: play, online: true }, { room: { ...again, code: 'WXYZ' }, online: true })).toEqual([]);
+    // Someone sits down (or comes back) at seat 0 while the cards are dealt: their hand is dealt in, nobody's again.
+    const two = dealRound([1, 2], lcg(8));
+    const three = withHands(two, [...two.players, dealRound([0], lcg(9)).players[0]!]);
+    expect(soundCues({ room: roomOf(two, 1), online: true }, { room: roomOf(three, 1), online: true })).not.toContainEqual(expect.objectContaining({ k: 'deal' }));
   });
 
   it('before play, cards reburied between your hand\'s stock and work piles are one whisper cue with their count; other hands\' are silent', () => {
