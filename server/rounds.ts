@@ -83,8 +83,8 @@ export function isZone(zone: string): boolean {
 export interface Rounds {
   /**
    * Keeps `round`, played at `at`; one played offline with the id its browser gave it (`offline`), unless one of that id is kept already.
-   * Its log is kept with it, and where the logs then come to more than they may (LOGS_BYTES), the oldest kept go until
-   * they do not: a log only, its round and hands stay as they are.
+   * Its log is kept with it, and where the logs would then come to more than they may (LOGS_BYTES), the oldest kept go
+   * first until they would not: a log only, its round and hands stay as they are.
    */
   keep(round: RoundRecord, at?: number, offline?: string): void;
   /** Whether `account` has a hand in a round of the sitting `game`. */
@@ -262,14 +262,15 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
         if (r.log) {
           const { events, ...header } = r.log;
           const [head, done] = [JSON.stringify({ engine: process.env.FLY_IMAGE_REF ?? null, ...header }), JSON.stringify(events)];
-          log.run(id, head, done);
-          let bytes = logs === null ? (logsSize.get() as { bytes: number }).bytes : logs + Buffer.byteLength(head) + Buffer.byteLength(done);
+          // Room is made before it is written, so that it takes the place the logs that go leave: the file need not grow.
+          let bytes = (logs ?? (logsSize.get() as { bytes: number }).bytes) + Buffer.byteLength(head) + Buffer.byteLength(done);
           while (bytes > logsBytes) {
             const oldest = oldestLog.get() as { round: number; bytes: number } | undefined;
             if (!oldest) break;
             dropLog.run(oldest.round);
             bytes -= oldest.bytes;
           }
+          log.run(id, head, done);
           logs = bytes;
         }
         for (const s of r.snipes) snipe.run(id, s.by, s.of, s.card);
