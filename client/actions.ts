@@ -1,14 +1,15 @@
 // What can be done to the table, as opposed to your own settings (Settings.tsx): during a round, pause it or
 // unpause it, vote to end it, restart it, stand up from it for now; between rounds, reset it; at any time, leave. And
-// where you play: offline (at home; or alone at a table with bots, which comes along) or online (at home; or from the
-// lobby of an offline table, for one like it on the server). Each has one rule here for whether it is open to you now; the menu
+// where you play: offline (at home) or online (at home; or from the lobby of an offline table, for one like it on the
+// server). Each has one rule here for whether it is open to you now; the menu
 // (Menu.tsx), the pause key, the card over a paused table and the "End round" button at the table all ask it here. One that
 // cannot be undone is asked first (`press`), wherever it was pressed: the menu or the score sheet.
+import { useEffect } from 'react';
 import { dragsOn, endVote, hasOpened, inRound, isLive, plays, seatedPeople } from '../shared/engine';
 import type { RoomView } from '../shared/types';
 import { send } from './clearFirst';
 import { store } from './store';
-import { connected, leave, pause, playOffline, playOnline, portable, reach, redeal, resetTable, returnable, sit, type Reach } from './net';
+import { connected, leave, pause, playOffline, playOnline, reach, redeal, resetTable, returnable, sit, type Reach } from './net';
 
 const meOf = (room: RoomView) => room.players.find((p) => p.id === room.me);
 
@@ -123,9 +124,7 @@ export function tableActions(room: RoomView, r: Reach = reach(), linked: boolean
     canRedeal(room) && { id: 'redeal' as const, label: 'Restart round', sure: true },
     canReset(room) && { id: 'reset' as const, label: 'Reset table', sure: true },
     up !== null && { id: 'stand' as const, label: up ? 'Sit back down' : 'Stand up', on: up },
-    // (Alone with bots at a table of the server's: it can be yours, and played on with no line. The connection banner offers the same.)
-    portable(room, r) && OFFLINE,
-    // (And back, from an offline table nothing has been dealt at. Once it has, neither: there is no taking a game online.)
+    // (From an offline table nothing has been dealt at. Once it has, no: there is no taking a game online. Nor a table of the server's offline: Play offline is for no table.)
     returnable(room, r) && online(linked),
     // (Whoever leaves in the middle of a round does not come back to their cards: they lie there, and are scored.)
     { id: 'leave' as const, label: 'Leave table', sure: true },
@@ -162,26 +161,48 @@ export function perform(id: ActionId, room: RoomView | null): void {
   }
 }
 
-/** The action waiting on its question (`press`), if one is. */
-const asked = store<ActionId | null>(null);
+/** What a question was asked about: the action, at which table, in which round and phase of it. */
+interface Question {
+  id: ActionId;
+  code: string;
+  round: number;
+  phase: RoomView['phase'];
+}
+
+/** The question waiting on its answer (`press`), if one is. */
+const asked = store<Question | null>(null);
+
+/** The action `q` asks about, if the room is still what it was asked in and the action is still open to you. */
+function stillAsked(q: Question | null, room: RoomView | null): TableAction | null {
+  if (!q || !room || q.code !== room.code || q.round !== room.round || q.phase !== room.phase) return null;
+  return openAction(room, q.id) ?? null;
+}
+
+/** The action being asked about, if it still is. Once the table has moved on from it, the question is gone for good: it is dropped here, not just hidden. */
+export function askedFor(room: RoomView | null): TableAction | null {
+  const a = stillAsked(asked.get(), room);
+  if (!a) asked.set(null);
+  return a;
+}
 
 /** Pressed: done at once, or asked first if it cannot be undone. Not open to you now (coming, or not there): nothing. */
 export function press(id: ActionId, room: RoomView | null): void {
   const a = openAction(room, id);
   if (!a) return;
-  if (a.sure) asked.set(id);
-  else perform(id, room);
+  if (!a.sure) perform(id, room);
+  else if (room) asked.set({ id, code: room.code, round: room.round, phase: room.phase });
 }
 
-/** The answer to the question: yes does it (if it is still open to you), either way the question goes. */
+/** The answer to the question: yes does it (if it is still the one asked, and open to you), either way the question goes. */
 export function answer(yes: boolean, room: RoomView): void {
-  const id = asked.get();
+  const a = askedFor(room);
   asked.set(null);
-  if (yes && id && openAction(room, id)) perform(id, room);
+  if (yes && a) perform(a.id, room);
 }
 
-/** The action being asked about, while it is still open to you (once the table has moved on from it, the question goes too). */
+/** The action being asked about, while it still is (`askedFor`). */
 export function useAsked(room: RoomView): TableAction | null {
-  const id = asked.use();
-  return (id && openAction(room, id)) || null;
+  const q = asked.use();
+  useEffect(() => void askedFor(room), [q, room]);
+  return stillAsked(q, room);
 }

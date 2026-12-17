@@ -96,6 +96,16 @@ describe('the table the address names', () => {
     expect((await open('/')).roomInUrl()).toBe('');
   });
 
+  it('a pasted invite link names its table too, and other text none', async () => {
+    const a = await open();
+    expect(a.roomIn('https://nertz.example/?room=vhzd')).toBe('VHZD');
+    expect(a.roomIn('Come play! https://nertz.example/?deal=aces&room=VHZD#x')).toBe('VHZD');
+    expect(a.roomIn('Up for a game? https://nertz.example/?room=VHZD see you there')).toBe('VHZD');
+    expect(a.roomIn('VHZD')).toBe('');
+    expect(a.roomIn('https://nertz.example/')).toBe('');
+    expect(a.roomIn('https://nertz.example/?room=HTTPS')).toBe('');
+  });
+
   it('is linked to at home, and the address as it stands is where to come back to', async () => {
     const a = await open('/?room=ABCD&deal=aces');
     expect(a.linkTo('WXYZ')).toBe(`${ORIGIN}/?room=WXYZ`);
@@ -214,6 +224,20 @@ describe('at a table', () => {
     expect(trail()).toBe('[/?deal=aces]');
     a.setRoom(null);
     expect(trail()).toBe('[/?deal=aces]');
+  });
+
+  it('names it on a browser whose URLSearchParams has no size (Safari before 17)', async () => {
+    const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size');
+    delete (URLSearchParams.prototype as { size?: number }).size;
+    try {
+      const a = await open('/?deal=aces');
+      a.setRoom('ABCD');
+      expect(trail()).toBe('[/?deal=aces&room=ABCD]');
+      a.setRoom(null);
+      expect(trail()).toBe('[/?deal=aces]');
+    } finally {
+      if (size) Object.defineProperty(URLSearchParams.prototype, 'size', size);
+    }
   });
 
   it("sat down at from a page's address, the address is the table's, not the page's", async () => {

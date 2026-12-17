@@ -5,7 +5,7 @@
 // lab/models.ts: its provider's BOTS_*_KEY must be set). Default: 10 rounds of
 // `stub:first stub:random fast medium`. Seats are rotated round by round. Prints, per seat kind, what it scored and, for
 // a model, how its asking went (lab/llm.ts `LlmStats`).
-// Straight on the engine, as scripts/botsim.ts is, and in the table's own time: a model's answer is waited for, and
+// Straight on the engine, as server/simulate.ts is, and in the table's own time: a model's answer is waited for, and
 // the time it really took is how much later its bot acts, as at a table. So a round takes as long as its models take
 // to answer, one at a time; the built-in bots cost nothing.
 import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openPlay, startCountdown, viewFor } from '../shared/engine';
@@ -15,7 +15,7 @@ import type { BotLevel, GameState, Intent } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot';
 import { BOT_REACT_MS } from '../server/room';
 import { settled, type Settled } from '../server/roundlog';
-import { seeded } from '../scripts/botsim';
+import { seeded } from '../server/simulate';
 import { count, decide, encode, freshTally, PASS, stats, turn, type Tally } from './llm';
 import { llmFromEnv } from './models';
 
@@ -56,7 +56,7 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
   const at = (b: Bot) => botAt(b.level, order.length, state.slots.filter((pile) => pile !== null).length);
   const bots: Bot[] = order.map((kind) => ({ kind, level: isLevel(kind) ? kind : LLM_LEVEL, memory: freshMemory(), pending: null, plan: [], next: 0 }));
   for (const b of bots) b.next = at(b).delayMs * (0.5 + rng());
-  /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it; as scripts/botsim.ts has it.) */
+  /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it; as server/simulate.ts has it.) */
   const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [] };
 
   /** Its look (as server/room.ts `decide` has a built-in bot's): what it will do next, and when. */
