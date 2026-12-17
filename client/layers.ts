@@ -2,7 +2,10 @@
 // as `--z-<name>` on :root (`writeLayers`), for the stylesheets. A small offset among one component's own parts is
 // not a layer and stays a number where it is (layers.test.ts lets it).
 export const LAYERS = {
-  /** Everyone else's hands, each in a band of 200 (layout.ts). */
+  /**
+   * Everyone else's hands, each in a band of 200 (layout.ts). This and the other layers cards lie in (`middle`, `tray`,
+   * `own`, `trayOut`) stay multiples of 200: level.ts reads a card's place in its pile off the remainder.
+   */
   hands: 1000,
   /** The middle's piles. */
   middle: 5000,
@@ -63,8 +66,6 @@ export const LAYERS = {
   /** The frame-rate readout (?fps). */
   perf: 2147483647,
 } as const;
-
-export type Layer = keyof typeof LAYERS;
 
 /** A hand's own levels over its piles, from where the hand lies (layout.ts). */
 export const IN_HAND = {

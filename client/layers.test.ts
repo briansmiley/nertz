@@ -19,7 +19,7 @@ describe('layers', () => {
 
   it('are what every z-index in the stylesheets is, but for a few small local ones', () => {
     for (const { f, css } of sheets)
-      for (const [, v] of css.matchAll(/z-index:\s*([^;}]+)/g)) {
+      for (const [, v] of css.matchAll(/z-index\s*:\s*([^;}]+)/g)) {
         const z = v!.trim();
         if (/^-?\d+$/.test(z)) expect([0, -1, ...(LOCAL[f] ?? [])], `${f}: z-index: ${z}`).toContain(Number(z));
         else expect(z, f).toMatch(/var\(--z-[a-z-]+\)/);
