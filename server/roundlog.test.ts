@@ -5,7 +5,7 @@ import { applyIntent, deal, scoreRound } from '../shared/engine';
 import { rig, toPlay } from '../shared/testkit';
 import type { GameState } from '../shared/types';
 import { LOG_BYTES } from './room';
-import { asKeptNow, faces, renamed, replay, type Ended, type Entry } from './roundlog';
+import { asKeptNow, asKeptNowSoon, faces, renamed, replay, type Ended, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { round as simulated } from './simulate';
 import { aRoundAtATable, FakeConn, roomWith, startRound } from './testkit';
@@ -90,12 +90,28 @@ describe("a round's log", () => {
     ]);
   });
 
-  it('past LOG_BYTES is dropped: the round is kept without one', () => {
+  it('a window has one say of each card it takes up, and of no more piles than the round has: said again, nothing more is written (SMI-623)', () => {
     const { room, conns: [, b], kept, end } = table();
     const top = room.game!.players[1]!.work[0]!.cards.at(-1)!.id;
-    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'hold', cardId: top } });
     const seen = Array.from({ length: 40 }, () => 'x'.repeat(64)); // (as much as a window may say)
-    for (let i = 0; i * 40 * 64 < LOG_BYTES; i++) room.handle(b, { t: 'tried', card: top, seen });
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'hold', cardId: top } });
+    for (let i = 0; i < 5; i++) room.handle(b, { t: 'tried', card: top, seen });
+    room.handle(b, { t: 'intent', seq: 1, intent: { k: 'release' } });
+    room.handle(b, { t: 'tried', card: top, seen }); // (put down: no longer in their hand)
+    room.handle(b, { t: 'intent', seq: 2, intent: { k: 'hold', cardId: top } }); // taken up again: one more say
+    for (let i = 0; i < 5; i++) room.handle(b, { t: 'tried', card: top, seen });
+    const piles = room.game!.slots.length;
+    end();
+    const said = kept[0]!.log!.events.map(([, , did]) => did).filter((did) => did.k === 'tried' || did.k === 'judged');
+    expect(said.map((did) => did.k)).toEqual(['tried', 'judged', 'tried', 'judged']);
+    expect(piles).toBeLessThan(seen.length);
+    expect(said.flatMap((did) => (did.k === 'tried' ? [did.seen] : []))).toEqual([seen.slice(0, piles), seen.slice(0, piles)]);
+  });
+
+  it('past LOG_BYTES is dropped: the round is kept without one', () => {
+    const { room, conns: [, b], kept, end } = table();
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'hold', cardId: room.game!.players[1]!.work[0]!.cards.at(-1)!.id } }); // (someone played it: it is kept)
+    for (let i = 0; i * 20 < LOG_BYTES; i++) room.lagged(b, 42); // (each written, and more than 20 bytes of it)
     end();
     expect(room.phase).toBe('results');
     expect(kept[0]!.hands).toHaveLength(1);
@@ -130,6 +146,16 @@ describe("a round's log", () => {
     expect(now.dealt).toEqual(renamed(dealt, names));
     expect(now.reshuffles).toBe(state.reshuffles);
     expect(asKeptNow(now, ended)).toEqual({ ...now, names: new Map([...names.values()].map((n) => [n, n])) });
+  });
+
+  it('played back a slice at a time, it comes to the same, and the game has its turn in between (SMI-601)', async () => {
+    const { dealt, events, ended } = over(3);
+    expect(events.length).toBeGreaterThan(200); // (more than a slice)
+    let between = false;
+    setImmediate(() => (between = true)); // (asked for before it starts: had in the first pause it makes)
+    const soon = asKeptNowSoon({ dealt, events: old(events) }, ended);
+    expect(await soon).toEqual(asKeptNow({ dealt, events: old(events) }, ended));
+    expect(between).toBe(true); // (played back in one go, it would be over before anything else had its turn)
   });
 
   it('kept before and no longer played back: named all the same, its moves left as they were, its reshuffles not known', () => {

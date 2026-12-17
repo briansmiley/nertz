@@ -200,8 +200,8 @@ function stepOf(v: unknown): Step | null {
   }
 }
 
-/** The longest a refusal is told in (the engine's own are a few words). */
-const MOST_WHY = 200;
+/** The longest a refusal is told in (the engine's own are a few words, the longest some 60 characters). */
+const MOST_WHY = 80;
 
 /** A clean copy of one entry of a log, as the room writes one (`intentEntry`, or a step of a seat or of the table) or wrote one before moves said `from`: null for anything else, or of a seat not in `seats`. */
 function entryOf(v: unknown, seats: ReadonlySet<number>): Entry | null {
@@ -296,7 +296,34 @@ function cameTo(state: GameState, ended: Ended): boolean {
  * and its reshuffles null. One kept so already comes back as it was. `end`: how it ended, played back (null with the
  * reshuffles): the whole of what the round's row keeps only the kind of.
  */
-export function asKeptNow(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): { dealt: GameState; events: Entry[]; reshuffles: number | null; end: RoundEnd | null; names: Map<string, string> } {
+export function asKeptNow(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): KeptNow {
+  const going = keepingNow(log, ended);
+  for (;;) {
+    const step = going.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** How many entries are played back at a go by `asKeptNowSoon`: some milliseconds' worth. */
+const SLICE = 200;
+
+/**
+ * `asKeptNow`, played back SLICE entries at a time, the game having its turn in between: a long log sent from outside
+ * (server/stats.ts) holds no table up while it is played back.
+ */
+export async function asKeptNowSoon(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): Promise<KeptNow> {
+  const going = keepingNow(log, ended);
+  for (let n = 1; ; n++) {
+    const step = going.next();
+    if (step.done) return step.value;
+    if (n % SLICE === 0) await new Promise<void>((next) => setImmediate(next));
+  }
+}
+
+type KeptNow = { dealt: GameState; events: Entry[]; reshuffles: number | null; end: RoundEnd | null; names: Map<string, string> };
+
+/** `asKeptNow`, a step for each entry played back: whoever drives it says when the next is played. */
+function* keepingNow(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): Generator<void, KeptNow, undefined> {
   const names = faces(log.dealt);
   const dealt = renamed(log.dealt, names);
   const events = renamed(log.events, names).map((e): Entry => (stepNow(e[2]) === e[2] ? e : (e.with(2, stepNow(e[2])) as Entry)));
@@ -311,6 +338,7 @@ export function asKeptNow(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended)
       if (!next) break; // (played to its end)
       const [t, seat, did, why, from] = next;
       filled.push(did.k === 'move' && seat !== null && from === undefined ? [t, seat, did, why ?? null, pileOf(state, seat, did.cardId)] : next);
+      yield;
     }
   } catch {
     return unplayed;

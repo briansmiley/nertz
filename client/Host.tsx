@@ -20,6 +20,12 @@ export function Name({ host, room, className, children }: { host: boolean | unde
   );
 }
 
+/**
+ * The host as a line that waits for them names them: by name, and as away if they are. (Away, the table is still
+ * theirs and waits for them all the same; after a minute it is someone else's: server/room.ts `keepHost`.)
+ */
+export const hostNamed = (host: PlayerView | undefined): string => (host ? `${host.name}${host.connected ? '' : ' (away)'}` : 'the host');
+
 /** Whom whoever hosts the table may hand it on to: the other people seated at it (not bots). */
 export const heirs = (room: RoomView): PlayerView[] => room.players.filter((p) => hasSeat(p) && !p.bot && p.id !== room.me);
 
