@@ -226,14 +226,15 @@ export type SetUp = (typeof SET_UPS)[number];
  * in play with that slip open (the window opens those itself); `jam`: a round in play where nobody can move but you,
  * once, with an Ace, and the bots have said they are stuck, so that it jams; `stuck`: one where nobody can move, but
  * once everyone has said so the reshuffle turns your Ace up (shared/setups.ts `setUpStuck`). `busy`:
- * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
- * table so opened is dealt the same every time.
+ * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. `watch`:
+ * you get up from the table first, to watch it (`seated` bots at it, without you). `away`: the table (in its lobby,
+ * or on a sheet) is then someone else's, who is away, and waits for them. Each table so opened is dealt the same every time.
  */
 export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings', 'jam', 'stuck'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
 export const MAX_SETUP_CODE = 2000;
-export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
+export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean; watch?: boolean; away?: boolean };
 
 export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
@@ -439,6 +440,10 @@ export interface DragAt {
 export const DRAG_HZ = 18;
 export const DRAG_RATE = 30;
 export const DRAG_BURST = 12;
+/** What the server lets one player change the table by (everything but drags, tries and voice signalling), per second: far above what a hand can do. */
+export const CHANGE_RATE = 15;
+/** Its burst: room for a whole table joining voice at once and for a quick run of plays. */
+export const CHANGE_BURST = 30;
 
 /** The largest frame a client may send. Each message is bounded field by field in `parseClientMsg`; this is room for a voice offer in one message. */
 export const MAX_MESSAGE_BYTES = 16_384;
@@ -656,7 +661,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_PLAYERS * 2 ? { n: n as number } : null);
       const seated = count(v.seated);
       const tray = count(v.tray);
-      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }) } : null;
+      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }), ...(v.watch === true && { watch: true }), ...(v.away === true && { away: true }) } : null;
     }
     case 'setup':
       return typeof v.code === 'string' && v.code.length <= MAX_SETUP_CODE ? { t: 'setup', code: v.code } : null;
