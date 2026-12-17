@@ -1,11 +1,13 @@
 /* The corner and its slips: the clock, the buttons, a slip's head, your settings and the house rules;
    the ping; what a hotkey just did (hotkey.tsx). */
 
-/* The corner, on every screen: the ☰ and the menu it opens (menu.css), your settings at its top. Bottom left, or in the
-   bar across the top of a phone held upright (`.top`): where exactly is the layout's to say (client/layout.ts,
-   `corners`), clear of a notch and of the bar at the bottom of the screen. */
+/* The corner, on every screen: the ☰ and the menu it opens (menu.css), your settings at its top. Bottom left, or at
+   the right of the bar across the top of a phone held upright (`.top`), clear of a notch and of the bar at the bottom
+   of the screen (`--keep-l` and the rest: viewport.ts). The table measures the button where it stands (fittings.ts). */
 .corner {
   position: fixed;
+  left: max(12px, var(--keep-l, 0px));
+  bottom: calc(10px + var(--keep-b, 0px));
   z-index: 45000; /* over the score sheet, under the connection banner */
   display: flex;
   align-items: center;
@@ -16,7 +18,19 @@
   display: contents;
 }
 
-/* Feedback's own button, bottom right, the size of the menu's (layout.ts KNOB): its slip opens up from it, to its left. */
+.corner.top {
+  left: auto;
+  right: max(8px, var(--keep-r, 0px));
+  top: 7px;
+  bottom: auto;
+}
+
+/* Feedback's own button, bottom right, the size of the menu's: its slip opens up from it, to its left. */
+.corner.right {
+  left: auto;
+  right: max(12px, var(--keep-r, 0px));
+}
+
 .corner.right > .icon {
   width: 36px;
   height: 36px;
@@ -32,9 +46,12 @@
   right: 0;
 }
 
-/* The round's clock: after them or above them, or in small figures after the chat's buttons, wherever the table has a free place for it. */
+/* The round's clock: after them or above them, or in small figures after the chat's buttons, wherever the table has a
+   free place for it (fittings.ts, `clockAt`); till it has been measured, and with no place free, out of sight. */
 .clock {
   position: fixed;
+  left: -999px;
+  top: 0;
   z-index: 39000; /* over the cards and the cloth, under the score sheet (40000): the clock belongs to the table */
   font: 700 22px/1 var(--num);
   font-variant-numeric: tabular-nums;
@@ -54,8 +71,19 @@
   color: #ffc857;
 }
 
+/* In small figures it keeps the room of the large ones (so its place does not turn on which it is): they are written over it. */
 .clock.small {
+  color: transparent;
+}
+
+.clock.small::after {
+  content: attr(data-reads);
+  position: absolute;
+  left: 0;
+  top: 50%;
+  translate: 0 -50%;
   font-size: 16px;
+  color: var(--chalk);
 }
 
 /* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
@@ -84,8 +112,8 @@
 }
 
 /* The menu's three bars, drawn: bare on the cloth like the chat's buttons, no disc; hovered or open they lift and tip.
-   No padding or border round them either: the button is as wide as the layout has it (layout.ts KNOB), so a slip
-   anchored at its right (in the bar across the top) ends where the layout says, inside the window. */
+   No padding or border round them either: the button is all there is of the corner, so a slip anchored at its right
+   (in the bar across the top) ends where the button does, inside the window. */
 .knob {
   display: inline-flex;
   align-items: center;

@@ -462,28 +462,30 @@
   z-index: 6390;
 }
 
-/* Your own line (your picture, name and total), in the place the layout keeps for it (client/layout.ts, `furnish`).
-   It is written from the end of its place that the layout says, and never past it: where it must be cut short, your
-   name gives way and your total stays whole. */
+/* Your own line (your picture, name and total), in the place it has by your hand (client/fittings.ts, `nameAt`): as
+   wide as what it says, written from the end of its place said there, and never past it: where it must be cut short,
+   your name gives way and your total stays whole. (The table measures the line itself, not its place.) */
 .mine {
   position: absolute;
-  display: grid;
-  justify-items: end;
-  align-content: center;
+  display: flex;
+  justify-content: flex-end;
   white-space: nowrap;
   font-size: 14px;
   line-height: 1.1;
   color: var(--chalk-dim);
   pointer-events: none;
-  overflow: hidden;
 }
 
 .mine.start {
-  justify-items: start;
+  justify-content: flex-start;
 }
 
 .mine.centre {
-  justify-items: center;
+  justify-content: center;
+}
+
+.mine .who {
+  max-width: min(100%, 170px);
 }
 
 .mine > * {
@@ -525,32 +527,148 @@
   color: var(--marigold);
 }
 
-/* "I'm stuck", and the vote to end the round: each in the place the layout keeps for it (client/layout.ts,
-   `furnish`), as a full button or, where there is less room, a small pill. Wording too long for its place is cut. */
-.stuck {
+/* "I'm stuck", and the vote to end the round beside it. `.by-stock` is the room they have (client/fittings.ts,
+   `pillsAt`: the strip under your stock, as far as the tray), and how much of it there is says how they stand in it:
+   - as small pills in a row at its foot, level with the menu's button (36px high, 10px up: settings.css), "I'm stuck"
+     under your stock; too wide for the room, the row moves left (as far as `--reach`, short of your work piles), and
+     narrower than that the pills shrink, their wording cut;
+   - with the height for it, pills one under the other;
+   - with the width for it, full buttons side by side under your stock;
+   - with both, full buttons one under the other, as wide as your stock and waste together (`--stock`).
+   (The table measures the buttons where they stand, and your work piles fan no further down than the first under them.) */
+.by-stock {
   position: absolute;
   z-index: 9000;
+  container: by-stock / size;
   display: flex;
-  align-items: baseline;
+  align-items: flex-end;
+  direction: rtl; /* (with the auto margin below: the row starts at the left while it fits, and runs out leftwards when it does not) */
+  pointer-events: none;
+}
+
+.by-stock > .pair {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  direction: ltr;
+  max-width: calc(100% + var(--reach, 0px));
+  margin: 0 auto 4px 0;
+}
+
+.stuck {
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 9px 10px 10px;
+  gap: 6px;
+  width: 124px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
   border: 1.5px solid rgba(241, 234, 216, 0.4);
-  border-radius: 10px;
+  border-radius: 16px;
   background: rgba(8, 28, 33, 0.35);
   color: var(--chalk);
   font-weight: 600;
+  font-size: 13px;
   line-height: 1.1;
   white-space: nowrap;
   overflow: hidden;
+  pointer-events: auto;
 }
 
-.stuck.pill {
-  align-items: center;
-  gap: 6px;
-  padding: 0 6px;
-  border-radius: 16px;
-  font-size: 13px;
+.stuck.vote {
+  width: 112px;
+}
+
+@container by-stock (min-height: 74px) and (min-width: 124px) {
+  .table:not(.tall) .pair {
+    flex-direction: column;
+    margin-bottom: 0;
+  }
+
+  .table:not(.tall) .pair > .stuck {
+    flex: none;
+    width: 124px;
+  }
+}
+
+@container by-stock (min-height: 53px) and (min-width: 308px) {
+  .table:not(.tall) .pair {
+    align-self: flex-start;
+    flex-direction: row;
+    gap: 8px;
+    width: min(100%, 2 * max(150px, var(--stock, 0px)) + 8px);
+    margin-top: 16px;
+  }
+
+  .table:not(.tall) .pair > .stuck {
+    flex: 0 1 calc(50% - 4px);
+    align-items: baseline;
+    gap: 8px;
+    height: auto;
+    padding: 9px 10px 10px;
+    border-radius: 10px;
+    font-size: inherit;
+  }
+}
+
+@container by-stock (min-height: 100px) and (min-width: 150px) {
+  .table:not(.tall) .pair {
+    align-self: flex-start;
+    flex-direction: column;
+    gap: 8px;
+    width: min(100%, max(150px, var(--stock, 0px)));
+    margin-top: 16px;
+  }
+
+  .table:not(.tall) .pair > .stuck {
+    flex: none;
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    height: auto;
+    padding: 9px 10px 10px;
+    border-radius: 10px;
+    font-size: inherit;
+  }
+}
+
+/* A phone held upright: the room is the gap in your second row, under your line. One above the other, as high as
+   the room leaves them (never higher than a pill); in a gap wide enough for both, side by side. */
+.table.tall .by-stock {
+  direction: ltr;
+  align-items: flex-start;
+}
+
+.table.tall .pair {
+  flex-direction: column;
+  gap: 4px;
+  width: min(100%, 124px);
+  max-width: none;
+  height: 100%;
+  margin: 0 auto;
+}
+
+.table.tall .pair > .stuck {
+  flex: 0 1 28px;
+  width: 100%;
+  height: auto;
+  min-height: 16px;
+}
+
+@container by-stock (min-width: 174px) {
+  .table.tall .pair {
+    flex-direction: row;
+    gap: 6px;
+    width: min(100%, 254px);
+    height: min(100%, 28px);
+  }
+
+  .table.tall .pair > .stuck {
+    flex: 1 1 0;
+  }
 }
 
 @media (hover: hover) {
@@ -564,12 +682,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 500;
-  font-size: 12.5px;
+  font-size: 10.5px;
   opacity: 0.75;
 }
 
-.stuck.pill small {
-  font-size: 10.5px;
+@container by-stock (min-height: 53px) and (min-width: 308px), (min-height: 100px) and (min-width: 150px) {
+  .table:not(.tall) .stuck small {
+    font-size: 12.5px;
+  }
 }
 
 .stuck.on {
@@ -750,8 +870,9 @@
 .grace {
   position: fixed;
   z-index: 18000; /* under the NERTZ! stamp and under a card in hand */
-  right: 14px; /* COUNTDOWN in layout.ts */
+  right: 14px;
   box-sizing: border-box;
+  max-width: 168px;
   height: 44px;
   display: grid;
   grid-template-columns: minmax(0, auto) 36px;

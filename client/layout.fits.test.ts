@@ -1,11 +1,10 @@
-// What stands round the cards (layout.ts, `corners` and `furnish`) has a place of its own in every window: the
-// buttons in the corners, the round's clock, your own line, "I'm stuck" and the vote, your cards, the tray, and
-// everyone else's hands with their names.
+// Your cards are laid out round what stands by them (layout.ts, `roomRound`), and everyone else's clear of yours.
+// What stands round the cards is drawn and measured on the page (fittings.ts): here it is fixed rectangles.
 import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
 import type { Card, GameState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { computeLayout, countBox, nameWidth, shapeOf, TAG_H, type Fittings, type Insets, type Layout, type Rect } from './layout';
+import { computeLayout, countBox, NO_FITTINGS, TAG_H, type Fittings, type Insets, type Layout, type Rect } from './layout';
 
 /** Phones upright and on their sides, small and low desktop windows, and the usual ones. */
 const WINDOWS: [number, number][] = [
@@ -33,7 +32,6 @@ const WINDOWS: [number, number][] = [
 const PLAYERS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 /** No notch; or the notch and the bar of a phone, at the sides and the bottom when it is on its side, at the bottom when it is upright. */
 const insetsOf = (W: number, H: number): Insets[] => [{ l: 0, r: 0, b: 0 }, W > H ? { l: 47, r: 47, b: 21 } : { l: 0, r: 0, b: 34 }];
-const CHATS: Record<'out' | 'voice' | 'watched, muted', Pick<Fittings, 'chat' | 'eye'>> = { out: { chat: ['text', 'icon'], eye: null }, voice: { chat: ['text', 'count', 'mute'], eye: null }, 'watched, muted': { chat: ['text', 'count2', 'mute', 'badge'], eye: 'count2' } };
 
 /** A round in play in which every one of your work piles is a long run: `long` cards more than it was dealt. */
 function longPiles(n: number, long: number): GameState {
@@ -45,78 +43,67 @@ function longPiles(n: number, long: number): GameState {
 }
 
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01;
+const drawn = (L: Layout, mine: boolean, at?: number): Rect[] => L.cards.filter((c) => c.mine === mine && c.pile !== 'slot' && c.pile !== 'tray' && (at === undefined || (c.pile === 'work' && c.at === at))).map((c) => ({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H }));
 
-/** Everything that has a place of its own, by name. Your cards are one thing: they lie on each other. */
-function things(L: Layout, W: number, H: number, vote: boolean): Record<string, Rect[]> {
-  const me = L.me!;
-  return {
-    chat: [L.at.chat],
-    eye: L.at.eye ? [L.at.eye] : [],
-    knobs: [L.at.knobs],
-    feedback: L.at.feedback ? [L.at.feedback] : [],
-    clock: L.clock ? [L.clock] : [],
-    skip: L.skip ? [L.skip] : [],
-    name: L.name ? [L.name] : [],
-    count: [countBox(me.count, W, H, L.keep)],
-    stuck: [L.stuck!],
-    vote: vote ? [L.vote!] : [],
-    cards: [...L.cards.filter((c) => c.mine).map((c) => ({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H })), me.nertz, ...me.workAt, me.stockPad, me.waste],
-    tray: [{ x: L.tray.x, y: L.tray.y, w: W - L.tray.x, h: L.tray.h }],
-    // (Seven and more at the table at a middling width: the column on your left ran down beside your hand, and over it.)
-    others: L.opponents.map((o) => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H })),
-  };
-}
-
-/** What is wrong in a layout: two things that meet, or one that is not wholly in the window (the buttons and words: nor under a notch). */
-function wrong(L: Layout, W: number, H: number, keep: Insets, vote: boolean): string[] {
-  const all = things(L, W, H, vote);
-  const names = Object.keys(all);
-  const out: string[] = [];
-  names.forEach((a, i) =>
-    names.slice(i + 1).forEach((b) => {
-      if (a === 'count' && b === 'cards') return; // (the count lies on the pile it counts)
-      if (a === 'chat' && b === 'others') return; // (the widest of the chat's buttons still reach a hand across the top: a known limit)
-      if (all[a]!.some((p) => all[b]!.some((q) => meets(p, q)))) out.push(`${a} on ${b}`);
-    }),
-  );
-  for (const name of names) {
-    const loose = name === 'cards' || name === 'tray' || name === 'others'; // (the tray runs off the right edge: that is where it is)
-    const [l, r, bottom] = loose ? [0, W, H] : [keep.l, W - keep.r, H - keep.b];
-    if (all[name]!.some((p) => p.x < l - 0.01 || p.y < -0.01 || (name !== 'tray' && p.x + p.w > r + 0.01) || p.y + p.h > bottom + 0.01)) out.push(`${name} off the window`);
-  }
-  return out;
-}
-
-describe('what stands round the cards', () => {
-  it('is all in the window and no two things of it meet, in every window, for two to ten players', () => {
-    const bad: string[] = [];
-    for (const [W, H] of WINDOWS) {
-      for (const n of PLAYERS) {
-        const game = longPiles(n, 8);
-        for (const keep of insetsOf(W, H)) {
-          for (const [said, chat] of Object.entries(CHATS)) {
-            for (const vote of [false, true]) {
-              const fit: Fittings = { ...chat, clock: true, vote, name: nameWidth('Brian', '120') };
-              const L = computeLayout(W, H, game, 0, 'live', null, keep, [], fit);
-              const found = wrong(L, W, H, keep, vote);
-              if (found.length) bad.push(`${W}x${H}, ${n} players${keep.l || keep.b ? ', notched' : ''}, ${said}${vote ? ', vote' : ''}: ${found.join('; ')}`);
-            }
-          }
-        }
-      }
-    }
-    expect(bad).toEqual([]);
+describe('your cards and what stands round them', () => {
+  it('fan each work pile down as far as the first thing under it, and no further', () => {
+    const [W, H] = [1280, 800];
+    const game = longPiles(4, 8);
+    const bare = computeLayout(W, H, game, 0);
+    const pile = bare.me!.workAt[1]!;
+    const base = pile.y + pile.h;
+    // Something measured on the page under your second work pile alone, a little below the row.
+    const thing: Rect = { x: pile.x + 4, y: base + 30, w: pile.w - 8, h: 20 };
+    const L = computeLayout(W, H, game, 0, 'live', null, undefined, [], { ...NO_FITTINGS, name: thing });
+    const foot = (l: Layout, at: number) => Math.max(...drawn(l, true, at).map((r) => r.y + r.h));
+    expect(foot(L, 1)).toBeLessThanOrEqual(thing.y - 4 + 0.01);
+    expect(foot(bare, 1)).toBeGreaterThan(thing.y);
+    // (The piles with nothing under them fan as far as they did.)
+    for (const at of [0, 2, 3]) expect(foot(L, at)).toBeCloseTo(foot(bare, at), 6);
   });
 
-  it('keeps everyone else\'s hands off yours, up to ten at the table: more of them than fit lie over each other, never over you', () => {
+  it('take no notice of what stands above the row, or beside the piles', () => {
+    const [W, H] = [1280, 800];
+    const game = longPiles(4, 8);
+    const bare = computeLayout(W, H, game, 0);
+    const pile = bare.me!.workAt[0]!;
+    const fit: Fittings = { ...NO_FITTINGS, chat: { x: 10, y: 10, w: 78, h: 32 }, stuck: { x: bare.me!.stock.x, y: pile.y + pile.h + 16, w: 150, h: 39 } };
+    expect(computeLayout(W, H, game, 0, 'live', null, undefined, [], fit).cards).toEqual(bare.cards);
+  });
+
+  it('have the count on your nertz pile at its top corner where the menu\'s button stands at the bottom one', () => {
+    const [W, H] = [1280, 800];
+    const game = inPlay(seats(4), lcg(4));
+    const bare = computeLayout(W, H, game, 0);
+    const hung = countBox(bare.me!.count, W, H);
+    expect(hung.y).toBeGreaterThan(bare.me!.nertz.y);
+    const L = computeLayout(W, H, game, 0, 'live', null, undefined, [], { ...NO_FITTINGS, knobs: { x: hung.x + 2, y: hung.y + 2, w: 36, h: 36 } });
+    expect(L.me!.count.y).toBeLessThan(L.me!.nertz.y);
+  });
+
+  it("end the tray above feedback's own button, where it stands under it", () => {
+    const [W, H] = [1280, 800];
+    const game = inPlay(seats(4), lcg(4));
+    const feedback: Rect = { x: W - 48, y: H - 46, w: 36, h: 36 };
+    const L = computeLayout(W, H, game, 0, 'live', null, undefined, [], { ...NO_FITTINGS, feedback });
+    expect(L.tray.y + L.tray.h).toBeLessThanOrEqual(feedback.y);
+    expect(computeLayout(W, H, game, 0).tray.h).toBeGreaterThan(L.tray.h);
+  });
+
+  it("keep everyone else's hands off yours, up to ten at the table: more of them than fit lie over each other, never over you", () => {
     const bad: string[] = [];
     for (const [W, H] of WINDOWS) {
       for (let n = 2; n <= 10; n++) {
         for (const keep of insetsOf(W, H)) {
-          const fit: Fittings = { ...CHATS.out, clock: true, vote: true, name: nameWidth('Brian', '120') };
-          const L = computeLayout(W, H, longPiles(n, 8), 0, 'live', null, keep, [], fit);
-          const { others, chat: _, ...yours } = things(L, W, H, true);
-          const hit = Object.entries(yours).filter(([, rs]) => rs.some((r) => others!.some((o) => meets(r, o))));
+          const L = computeLayout(W, H, longPiles(n, 8), 0, 'live', null, keep);
+          const me = L.me!;
+          const others = L.opponents.map((o) => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H }));
+          const yours: Record<string, Rect[]> = {
+            count: [countBox(me.count, W, H, L.keep)],
+            cards: [...drawn(L, true), me.nertz, ...me.workAt, me.stockPad, me.waste],
+            tray: [{ x: L.tray.x, y: L.tray.y, w: W - L.tray.x, h: L.tray.h }],
+          };
+          const hit = Object.entries(yours).filter(([, rs]) => rs.some((r) => others.some((o) => meets(r, o))));
           if (hit.length) bad.push(`${W}x${H}, ${n} players${keep.l || keep.b ? ', notched' : ''}: ${hit.map(([name]) => name).join(', ')}`);
         }
       }
@@ -124,64 +111,7 @@ describe('what stands round the cards', () => {
     expect(bad).toEqual([]);
   });
 
-  it('has the clock on a phone held upright: in the bar, by the menu\'s button', () => {
-    for (const [W, H] of WINDOWS.filter(([w, h]) => h > w * 1.4)) {
-      for (const n of PLAYERS) {
-        for (const chat of [CHATS.out, CHATS.voice]) {
-          const fit: Fittings = { ...chat, clock: true, vote: false, name: nameWidth('Brian', '120') };
-          const L = computeLayout(W, H, longPiles(n, 8), 0, 'live', null, { l: 0, r: 0, b: 34 }, [], fit);
-          const where = `${W}x${H}, ${n} players, ${chat.chat.join(' ')}`;
-          expect(L.shape, where).toBe('tall');
-          expect(L.clock, where).not.toBeNull();
-          expect(L.clock!.y + L.clock!.h, where).toBeLessThanOrEqual(L.bar);
-          expect(L.clock!.x + L.clock!.w, where).toBeLessThan(L.at.knobs.x);
-        }
-      }
-    }
-  });
-
-  it('has the clock in line after the menu\'s button but on a phone held upright, where it leaves your own line and the pills as whole as they are without it', () => {
-    // (Five at the table on a phone on its side, under a browser's bar: the hands down the left took the place above
-    // the menu's button, the felt the one after the chat's, and there was no clock. Then, put in line after the
-    // button at 667x320, it cut your own line down to the picture and the total.)
-    const sizes: [number, number][] = [[667, 320], [844, 340], [852, 330], [932, 430], ...WINDOWS.filter(([w, h]) => w > h)];
-    // Where there is the room for it there, by the hand and your line, this is where it is.
-    const after: [number, number][] = [[844, 340], [852, 330], [844, 390], [932, 430], [1024, 520], [1280, 600], [1366, 625], [1280, 800], [1920, 1080]];
-    for (const [W, H] of sizes) {
-      for (const n of [2, 5, 6, 7, 8]) {
-        const game = longPiles(n, 8);
-        for (const keep of insetsOf(W, H)) {
-          for (const chat of [CHATS.out, CHATS.voice]) {
-            for (const vote of [false, true]) {
-              const fit: Fittings = { ...chat, clock: true, vote, name: nameWidth('Brian', '120') };
-              const L = computeLayout(W, H, game, 0, 'live', null, keep, [], fit);
-              const bare = computeLayout(W, H, game, 0, 'live', null, keep, [], { ...fit, clock: false });
-              const where = `${W}x${H}, ${n} players${keep.l ? ', notched' : ''}, ${chat.chat.join(' ')}${vote ? ', vote' : ''}`;
-              expect(L.at.shape, where).not.toBe('tall');
-              expect(wrong(L, W, H, keep, vote), where).toEqual([]);
-              // The clock costs your line and the pills nothing: as much of them is written as without it.
-              expect(L.name?.full, where).toBe(bare.name?.full);
-              expect(L.name?.w ?? 0, where).toBeGreaterThanOrEqual(Math.min(bare.name?.w ?? 0, fit.name));
-              expect(L.stuck!.w, where).toBeGreaterThanOrEqual(bare.stuck!.w);
-              if (vote) expect(L.vote!.w, where).toBeGreaterThanOrEqual(bare.vote!.w);
-              // From a small phone on its side up, your line is written whole.
-              if (W >= 667) {
-                expect(L.name, where).not.toBeNull();
-                if (!L.name!.full) expect(L.name!.w, where).toBe(fit.name);
-              }
-              if (after.some(([w, h]) => w === W && h === H)) {
-                expect(L.clock, where).not.toBeNull();
-                expect(L.clock!.x, where).toBeGreaterThan(L.at.knobs.x + L.at.knobs.w);
-                expect(L.clock!.y + L.clock!.h / 2, where).toBeCloseTo(L.at.knobs.y + L.at.knobs.h / 2);
-              }
-            }
-          }
-        }
-      }
-    }
-  });
-
-  it('writes everyone\'s name clear of the cards above it in the columns of a phone on its side, up to four in a column', () => {
+  it("writes everyone's name clear of the cards above it in the columns of a phone on its side, up to four in a column", () => {
     // (Eight at the table on an iPhone on its side under a browser's bar, 844x340: the four down the left stopped above
     // your hand, pressed together, each name under the cards above it, with the room beside your hand left empty.)
     // (A smaller phone on its side, 568x320, has not the height for four at the smallest cards: they lie over each other.)
@@ -206,66 +136,5 @@ describe('what stands round the cards', () => {
       }
     }
     expect(bad).toEqual([]);
-  });
-
-  it('writes your own line whole on a phone on its side and wider: clear of the count on your nertz pile, it moves left rather than be cut short', () => {
-    // (Six at the table on an iPhone on its side, 852x393: the count hung over the end of the line, and cut off the total.)
-    const sides: [number, number][] = [[844, 390], [852, 393], [932, 430], ...WINDOWS.filter(([w, h]) => w >= 800 && h < w)];
-    for (const [W, H] of sides) {
-      for (const n of PLAYERS) {
-        for (const keep of [{ l: 0, r: 0, b: 0 }, { l: 59, r: 59, b: 21 }]) {
-          for (const vote of [false, true]) {
-            for (const total of ['-13', '120', '-104']) {
-              const fit: Fittings = { ...CHATS.voice, clock: true, vote, name: nameWidth('Brian', total) };
-              const L = computeLayout(W, H, longPiles(n, 8), 0, 'live', null, keep, [], fit);
-              const where = `${W}x${H}, ${n} players${keep.l ? ', notched' : ''}${vote ? ', vote' : ''}, ${total}`;
-              expect(L.name, where).not.toBeNull();
-              if (!L.name!.full) expect(L.name!.w, where).toBe(fit.name);
-            }
-          }
-        }
-      }
-    }
-  });
-
-  it('keeps Skip clear of your line and all else while the end of a round plays out on a phone on its side (SMI-416)', () => {
-    // (Five at the table on an iPhone on its side, 734x337: Skip stood after the clock, on the start of your line.)
-    const sides: [number, number][] = [[734, 337], [852, 393], ...WINDOWS.filter(([w, h]) => shapeOf(w, h) === 'low')];
-    const bad: string[] = [];
-    for (const [W, H] of sides) {
-      for (const n of PLAYERS) {
-        for (const keep of insetsOf(W, H)) {
-          for (const vote of [false, true]) {
-            for (const name of ['Brian', 'Bartholomew-Fitzgerald']) {
-              const fit: Fittings = { ...CHATS.voice, clock: true, vote, name: nameWidth(name, '-104') };
-              const L = computeLayout(W, H, longPiles(n, 8), 0, 'flip', null, keep, [], fit);
-              const where = `${W}x${H}, ${n} players${keep.l ? ', notched' : ''}${vote ? ', vote' : ''}, ${name}`;
-              expect(L.skip, where).not.toBeNull();
-              const found = wrong(L, W, H, keep, vote);
-              if (found.length) bad.push(`${where}: ${found.join('; ')}`);
-            }
-          }
-        }
-      }
-    }
-    expect(bad).toEqual([]);
-  });
-
-  it("has feedback's own button bottom right, level with the menu's and under the tray, but on a phone, where it is in the menu (SMI-265)", () => {
-    for (const [W, H] of WINDOWS) {
-      for (const keep of insetsOf(W, H)) {
-        const L = computeLayout(W, H, longPiles(4, 8), 0, 'live', null, keep, [], { ...CHATS.out, clock: true, vote: true, name: nameWidth('Brian', '120') });
-        const f = L.at.feedback;
-        const where = `${W}x${H}${keep.l || keep.b ? ', notched' : ''}`;
-        if (L.shape !== 'wide') {
-          expect(f, where).toBeNull();
-          continue;
-        }
-        expect(f, where).not.toBeNull();
-        expect(f!.y, where).toBe(L.at.knobs.y);
-        expect(f!.x + f!.w, where).toBe(W - Math.max(12, keep.r));
-        expect(L.tray.y + L.tray.h, where).toBeLessThanOrEqual(f!.y);
-      }
-    }
   });
 });

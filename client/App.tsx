@@ -11,7 +11,8 @@ import { Chat } from './Chat';
 import { Sure } from './Menu';
 import { reachOf, sit, useNet, useRtt } from './net';
 import { Corner } from './Settings';
-import { useCorners } from './fittings';
+import { useFittings } from './fittings';
+import { shapeOf } from './layout';
 import { useWindow } from './viewport';
 import { useSounds } from './sound';
 import { Table } from './Table';
@@ -72,16 +73,16 @@ function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
  */
 /** On a phone on its side the corner readout stands this far in from the right: clear of the rounded corner (which needs some 20 at that height) and of the tray's rim beside it, and no further (the notch's whole allowance is 59). */
 const PING_IN = 44;
-function Ping({ room, others }: { room: RoomView; others: boolean }) {
+function Ping({ others }: { others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
   const [full, setFull] = useState(perfOn);
   const fps = useFps(prefs.fps && !full);
   const { W, H, pad } = useWindow();
-  const at = useCorners(room);
+  const { knobs, feedback } = useFittings();
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
-  const row: CSSProperties | undefined = at.shape === 'tall' ? undefined : { right: at.feedback ? W - at.feedback.x + 8 : Math.max(12, Math.min(pad.r, PING_IN)), bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' };
+  const row: CSSProperties | undefined = shapeOf(W, H - pad.b) === 'tall' || !knobs ? undefined : { right: feedback ? W - feedback.x + 8 : Math.max(12, Math.min(pad.r, PING_IN)), bottom: H - knobs.y - knobs.h / 2, translate: '0 50%' };
   return (
     <span className="ping" style={row}>
       {fps !== null && (
@@ -166,7 +167,7 @@ function Screen() {
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
-      <Ping room={room} others={reach.others} />
+      <Ping others={reach.others} />
       {card || (
         spectating && (
           <p className="banner low">

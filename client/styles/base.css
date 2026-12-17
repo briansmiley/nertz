@@ -146,7 +146,7 @@ button {
 }
 
 /* At no table there is no chat bar for it to lie over, only the menu's ☰ at the top (a phone held upright): it lies
-   under that (7px down, 36px tall: layout.ts `corners`, KNOB), and under the corner (settings.css), so the menu, open,
+   under that (7px down, 36px tall: settings.css `.corner.top`, `.knob`), and under the corner, so the menu, open,
    lies over it: the menu is never covered. */
 body:has(main.home):has(.corner.top) .banner.net {
   top: 60px;
