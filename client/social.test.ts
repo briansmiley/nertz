@@ -274,11 +274,11 @@ describe('voice', () => {
       const v = await inVoice();
       drop();
       await vi.advanceTimersByTimeAsync(v.HOLD_MS - 1000);
-      expect(given[0].stopped).toBe(false);
+      expect(given[0]?.stopped).toBe(false);
       await back();
       await vi.advanceTimersByTimeAsync(v.HOLD_MS);
       expect(given).toHaveLength(1);
-      expect(given[0].stopped).toBe(false);
+      expect(given[0]?.stopped).toBe(false);
       expect(kept()).toEqual({ room: 'ABCD', muted: true });
     });
 
@@ -286,7 +286,7 @@ describe('voice', () => {
       const v = await inVoice();
       drop();
       await vi.advanceTimersByTimeAsync(v.HOLD_MS);
-      expect(given[0].stopped).toBe(true);
+      expect(given[0]?.stopped).toBe(true);
       // Nothing said to the server (there is none to hear it); what a reload would come back to is kept.
       expect(told()).toEqual([]);
       expect(kept()).toEqual({ room: 'ABCD', muted: true });
@@ -302,7 +302,7 @@ describe('voice', () => {
       drop();
       await vi.advanceTimersByTimeAsync(1000);
       v.outOfVoice();
-      expect(given[0].stopped).toBe(true);
+      expect(given[0]?.stopped).toBe(true);
       await vi.advanceTimersByTimeAsync(v.HOLD_MS);
       await back();
       expect(given).toHaveLength(1);
