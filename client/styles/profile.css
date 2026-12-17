@@ -410,17 +410,16 @@
 
 .profile .yourhandle .set:disabled {
   cursor: default;
-  opacity: 0.4;
+  color: color-mix(in srgb, var(--ink) 40%, var(--card)); /* (faded ink, not opacity: the fill stays solid) */
 }
 
 .profile .yourhandle.asking .set {
-  opacity: 0.6;
+  color: color-mix(in srgb, var(--ink) 60%, var(--card));
 }
 
 .profile .yourhandle.taken .set,
 .profile .yourhandle.failed .set {
   color: var(--red);
-  opacity: 1;
 }
 
 /* The record, and (on someone's page) you against them under a line: one sheet laid on the ruled paper, the rounds
