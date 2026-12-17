@@ -1244,6 +1244,51 @@ describe('Room', () => {
     expect(JSON.stringify(e.last.room.rounds)).not.toContain('account-'); // (and the account of a line that has one is never told)
   });
 
+  describe('an earlier round of the sheet links the page of its player as it now is', () => {
+    const as = (handle: string, hidden = false, id = handle) => ({ id: `account-${id}`, handle, picture: null, private: hidden });
+    /** Ann and Bob, signed in, play two rounds (and Ann leaves): Bob's window has both. */
+    const twoRounds = () => {
+      const room = new Room('TEST', { rng: seeded(1), schedule: () => {}, deal: rigged([0]) });
+      const [a, b] = [new FakeConn(), new FakeConn()];
+      room.join(a, 'Ann', 'tok-aaaa', true, as('ann'));
+      room.join(b, 'Bob', 'tok-bbbb', true, as('bob'));
+      for (let n = 0; n < 2; n++) {
+        startRound(room, a);
+        sendIntent(room, b, n, { k: 'draw' });
+        sendIntent(room, a, n, { k: 'nertz' });
+        room.flush();
+      }
+      room.handle(a, { t: 'leave' });
+      room.flush();
+      return { room, b };
+    };
+    const anns = (rounds: readonly RoundResult[]) => rounds.map((r) => r.scores.find((s) => s.name === 'Ann')!.handle);
+
+    it('a page made private is no longer linked from any round the window already has', () => {
+      const { room, b } = twoRounds();
+      expect(anns(b.rounds)).toEqual(['ann', 'ann']);
+      room.reaccount(as('ann', true));
+      room.flush();
+      expect(anns(room.kept().rounds)).toEqual([undefined, undefined]);
+      expect(b.last.room.rounds.map((r) => r.round)).toEqual([1, 2]); // (the whole sheet again)
+      expect(anns(b.rounds)).toEqual([undefined, undefined]);
+    });
+
+    it('a handle changed after leaving is the one linked, to the window that was there and to a newcomer', () => {
+      const { room, b } = twoRounds();
+      room.reaccount(as('annie', false, 'ann'));
+      const c = new FakeConn();
+      room.join(c, 'Cy', 'tok-cccc', false, as('cy'));
+      room.flush();
+      expect(anns(b.rounds)).toEqual(['annie', 'annie']);
+      expect(anns(c.rounds)).toEqual(['annie', 'annie']);
+      const sent = b.states.length;
+      room.reaccount(as('annie', false, 'ann')); // (the same again changes no line, and nothing is sent again)
+      room.flush();
+      expect(b.states.length).toBe(sent);
+    });
+  });
+
   it('whoever deals may stand someone up in the middle of a round: their cards lie there, the votes go on without them, and they watch once it is over', () => {
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
