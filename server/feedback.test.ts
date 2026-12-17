@@ -536,7 +536,7 @@ describe('feedback', () => {
         calls.push({ url: String(url), body });
         if (String(url).startsWith(HOOK)) return posted();
         const q = (body as { query: string }).query;
-        const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feedback1', name: 'feedback', team: null }] } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
+        const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feedback1', name: 'feedback', team: null }] } } : q.includes('issueLabelCreate') ? { issueLabelCreate: { issueLabel: { id: 'made1' } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
         return Response.json({ data });
       }) as typeof fetch;
       const real = fetch;
