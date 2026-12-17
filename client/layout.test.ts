@@ -380,6 +380,37 @@ describe('table layout', () => {
     }
   });
 
+  it('an upright tablet gives the height beside the felt to the hands at its sides, larger than the row across the top lets its own be, with nothing on anything; a desktop\'s are the row\'s size (SMI-679)', () => {
+    for (const [W, H] of [[768, 1024], [820, 1180]] as const) {
+      for (let n = 4; n <= 6; n++) {
+        const at = `${W}x${H}, ${n} players`;
+        const L = computeLayout(W, H, aced(inPlay(seats(n), lcg(n))), 0);
+        const sides = L.opponents.filter((o) => o.turn);
+        const top = L.opponents.find((o) => !o.turn)!;
+        expect(sides, at).toHaveLength(2);
+        for (const o of sides) expect(o.nertz.w, at).toBeGreaterThanOrEqual(top.nertz.w - 1e-9);
+        // Six at the table: three across the top are held small between the corners; the two beside the felt are not.
+        if (n === 6) for (const o of sides) expect(o.nertz.w, at).toBeGreaterThan(2.4 * top.nertz.w);
+        const things = [...L.opponents.map(tagged), L.me!.box, { ...L.tray, w: W - L.tray.x }];
+        for (const [i, a] of things.entries()) for (const [j, b] of things.slice(i + 1).entries()) expect(overlap(a, b), `${at}: thing ${i} and thing ${i + 1 + j}`).toBe(false);
+        for (const r of things) expect(onFelt(L, r), at).toBe(false);
+        for (const o of L.opponents) {
+          expect(o.box.x, at).toBeGreaterThanOrEqual(0);
+          expect(o.box.y - TAG_H, at).toBeGreaterThanOrEqual(0);
+          expect(o.box.x + o.box.w, at).toBeLessThanOrEqual(W);
+          expect(o.box.y + o.box.h, at).toBeLessThan(L.me!.box.y);
+        }
+      }
+    }
+    for (const [W, H] of [[1280, 800], [1024, 768], [1440, 900]] as const) {
+      for (let n = 4; n <= 6; n++) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        const w = L.opponents.find((o) => !o.turn)!.nertz.w;
+        for (const o of L.opponents) expect(o.nertz.w, `${W}x${H}, ${n} players`).toBeCloseTo(w);
+      }
+    }
+  });
+
   it('someone who is not in the round watches from the first player\'s chair, with that player\'s hand small at the bottom', () => {
     for (let n = 2; n <= 6; n++) {
       const L = computeLayout(1280, 720, aced(inPlay(seats(n), lcg(n))), 99);

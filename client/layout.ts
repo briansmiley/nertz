@@ -1131,6 +1131,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   } else if (cols) Object.assign(col, { topL: U.top, topR: U.top, botL: ends, botR: ends }); // a U: both stop above your hand
   const tops = seats.filter((s) => s.where === 'top');
   const sides = !cols && round.left > 0; // a hand at each side, turned
+  /** How wide a side hand's cards may be: turned, it leaves most of the width to the felt and runs down no more than most of its height. */
+  const sideMost = sides ? Math.min((W * 0.16 - edge) / (1.85 * RATIO), (H * 0.62) / OPP_UNITS) : OPP_MAX;
   const mw = tall
     ? clamp(grid.w, OPP_LEAST, OPP_MAX)
     : low
@@ -1140,8 +1142,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       H * OPP_SIZE[Math.min(5, others.length)]!,
       mine ? ow * 0.62 : OPP_MAX,
       (W - 2 * CORNER - (tops.length - 1) * 18) / (Math.max(1, tops.length) * OPP_UNITS), // the top row fits between the corners
-      sides ? (W * 0.16 - edge) / (1.85 * RATIO) : OPP_MAX, // two side hands, turned, leave most of the width to the felt
-      sides ? (H * 0.62) / OPP_UNITS : OPP_MAX, // and run down no more than most of its height
+      sideMost,
       // A U: a column's hands are no wider than its share of the window, the row fits between the two columns, and
       // each column holds its hands above your own.
       cols ? Math.min(W * U.share, (W - sideL - sideR - (tops.length + 1) * 18) / (tops.length + 2)) / OPP_UNITS : OPP_MAX,
@@ -1150,6 +1151,11 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     cols ? OPP_LEAST : 16,
     OPP_MAX,
   );
+  // An upright window that is no phone's (a tablet) has height to spare beside a felt that is as wide as it lets it be:
+  // a hand at each side, turned, runs down that height, as large as its share of the width allows, whatever holds the
+  // row across the top smaller.
+  const sw = sides && H > W ? Math.max(mw, Math.min(sideMost, mine ? ow * 0.62 : OPP_MAX, OPP_MAX)) : mw;
+  const sideH = sw * RATIO * 1.85; // (how far a side hand, turned, comes in from the edge)
   const mh = mw * RATIO;
   const handW = OPP_UNITS * mw;
   const handH = mh * 1.85;
@@ -1170,13 +1176,13 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // The felt: centred in the band, as large as fits in it and between the hands at the sides, but no larger than
   // makes its cards the size of your own.
-  const room = tall ? feltRoom : W - 2 * (cols ? Math.max(sideL, sideR) + handW + CLEAR : sides ? edge + handH + CLEAR : edge);
+  const room = tall ? feltRoom : W - 2 * (cols ? Math.max(sideL, sideR) + handW + CLEAR : sides ? edge + sideH + CLEAR : edge);
   const band = bandBottom - bandTop;
   const fits = (across: number, high: number) => Math.max(40, Math.min(across / (2 * hw), high / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
   // A hand at each side keeps its name line off the felt (SMI-552), where that costs the felt least: beside it (the
   // felt keeps clear of the line's width), or above it (the felt keeps a line's height clear over it, and the hand
   // comes up beside its top).
-  const nameBeside = fits(W - 2 * (edge + Math.max(handH + CLEAR, TAG_SIDE_W + RIM.full + 4)), band);
+  const nameBeside = fits(W - 2 * (edge + Math.max(sideH + CLEAR, TAG_SIDE_W + RIM.full + 4)), band);
   const nameOver = fits(room, band - 2 * (TAG_H + RIM.full + 1));
   const over = sides && nameOver > nameBeside;
   const u = low ? col.u : sides ? Math.max(nameBeside, nameOver) : fits(room, band);
@@ -1231,17 +1237,18 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const outStep = trays > 1 ? Math.min(fw * 1.15, (middle.w * 0.8 - fw) / (trays - 1)) : 0;
   const out = game.tray.map((_, k): Rect => ({ x: W / 2 - (outStep * (trays - 1) + fw) / 2 + k * outStep, y: middle.y + (middle.h - fh) / 2, w: fw, h: fh }));
 
-  const span = OPP_UNITS * mw; // a side hand, turned, runs this far down the window
+  const span = OPP_UNITS * sw; // a side hand, turned, runs this far down the window
   const opponents = seats.map(({ p, nth, where, x }, i) => {
+    const w = sides && (where === 'left' || where === 'right') ? sw : mw;
     const spec: HandSpec = {
       x: 0,
       y: 0,
-      w: mw,
-      gap: mw * OPP.gap,
-      wide: mw * OPP.wide,
+      w,
+      gap: w * OPP.gap,
+      wide: w * OPP.wide,
       fan: 0,
-      workFan: mh * 0.4,
-      workRoom: mh * 0.85,
+      workFan: w * RATIO * 0.4,
+      workRoom: w * RATIO * 0.85,
       workRise: [],
       minStrip: 0,
       z: LAYERS.hands + i * 200,
@@ -1257,7 +1264,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       const y = clamp(over ? Math.min(cy - span / 2, middle.y - RIM.full - 1) : cy - span / 2, Math.max(bandTop, 48) + TAG_H, (where === 'right' ? Math.min(ownTop, tray.y) : ownTop) - 8 - span);
       const local: Placed[] = [];
       const seat = placeHand(p, spec, local);
-      const turned = turnHand(seat, local, where === 'left' ? 90 : -90, where === 'left' ? edge : W - edge - handH, y);
+      const turned = turnHand(seat, local, where === 'left' ? 90 : -90, where === 'left' ? edge : W - edge - sideH, y);
       cards.push(...local);
       return turned;
     }
