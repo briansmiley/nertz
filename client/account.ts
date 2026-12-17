@@ -46,14 +46,15 @@ export const sitter = (signed: Signed, before: boolean): Sitter => {
 };
 
 /**
- * What an answer from `/profile` comes to: a 401 is nobody signed in, with the ways in; no answer (none at all, the
- * server gone wrong or restarting, a proxy with no server behind it, too many asks) is not known yet; and anything else
- * but a profile (the 404 for no accounts kept) is no signing in.
+ * What an answer from `/profile` comes to: only the ways in (a 200, or the 401 a server from before said it with) is
+ * nobody signed in; no answer (none at all, the server gone wrong or restarting, a proxy with no server behind it, too
+ * many asks) is not known yet; and anything else but a profile (the 404 for no accounts kept) is no signing in.
  */
 export function read(status: number, body: unknown): Signed {
   if (status === 0 || status === 429 || status >= 500) return 'unknown';
-  if (status === 401) {
-    const said = (body as { ways?: unknown } | null)?.ways;
+  const nobody = body as { id?: unknown; ways?: unknown } | null;
+  const said = nobody?.ways;
+  if (status === 401 || (status === 200 && Array.isArray(said) && nobody?.id === undefined)) {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
@@ -221,10 +222,10 @@ async function square(file: Blob, crop?: Crop): Promise<Blob> {
   return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/webp', 0.9));
 }
 
-/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went. */
-export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean> {
+/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went, or `unread` for a file that could not be read as a picture. */
+export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean | 'unread'> {
   const body = file && (await square(file, crop).catch(() => null));
-  if (file && !body) return false;
+  if (file && !body) return 'unread';
   const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
   if (!res?.ok) return false;
   const next = read(res.status, await res.json().catch(() => null));

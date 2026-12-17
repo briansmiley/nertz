@@ -1,8 +1,8 @@
 // The aids for trying things out (README, "Trying things out"; never in production): a set-up deal (`?deal=`), a table
 // opened straight into a screen (`?screen=`) or laid out by a code (`?setup=`), and a bot going out on demand (Shift+N). All of them are here, so that the
 // room (server/room.ts) holds only the game: it hands an aid its own steps, as whoever asked takes them (`Aided`), and
-// each aid is a recipe over those. Nothing of Node's own but `testing`'s default: a window that plays offline runs
-// these with its room (client/local.ts).
+// each aid is a recipe over those. Nothing of Node's own: a window that plays offline runs these with its room
+// (client/local.ts; client/bundle.test.ts holds every such file to it).
 import { isLive, type Rng } from '../shared/engine';
 import { MIN_PLAYERS, type ScreenAsked, type SetUp } from '../shared/protocol';
 import { parseSetup, setUpBusy, setUpCoded, setUpDeal, setUpFinished, setUpStuck } from '../shared/setups';
@@ -13,7 +13,7 @@ import type { BotLevel, GameState, Phase } from '../shared/types';
  * bot going out on demand (Shift+N). On in local development (any NODE_ENV but production) and wherever `TESTING=1` is
  * set (previews and staging); off on production. Read each time, so that a test can set it. Every window is told, in `RoomView.testing`.
  */
-export const testing = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
+export const testing = (env: NodeJS.ProcessEnv = typeof process === 'undefined' ? {} : process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
 
 /**
  * A room, as an aid is handed it for whoever asked (server/room.ts `aided`): what it reads of the table, the room's own

@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
 import { PROFILE_PATH } from '../shared/paths';
-import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, signedIn, sitter, waysIn } from './account';
+import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or answers with no profile', () => {
@@ -18,7 +18,10 @@ describe('who the server says is signed in', () => {
     expect(read(429, null)).toBe('unknown');
   });
 
-  it('is nobody signed in for a 401, with the ways in it names', () => {
+  it('is nobody signed in for only the ways in, with the ways it names; or for a 401, as a server from before says it', () => {
+    expect(read(200, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
+    expect(read(200, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
+    expect(read(200, { ways: [] })).toBe('off'); // (no way in named: nothing to offer)
     expect(read(401, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
     expect(read(401, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
     expect(read(401, null)).toBe('off'); // (no way in named: nothing to offer)
@@ -291,5 +294,24 @@ describe('what came of claiming a handle', () => {
     expect(claimedBy(true)).toBe('yours');
     expect(claimedBy(409)).toBe('taken');
     for (const no of [0, 400, 401, 403, 500, 502]) expect(claimedBy(no)).toBe('failed');
+  });
+});
+
+describe('a picture put up', () => {
+  /** What was asked of the server. */
+  const sent = vi.fn();
+  beforeEach(() => (sent.mockReset(), vi.stubGlobal('fetch', sent)));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is unread, and nothing sent, for a file that cannot be read as a picture', async () => {
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
+    expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('did not go when there is no answer', async () => {
+    sent.mockRejectedValue(new TypeError('offline'));
+    expect(await repicture(null)).toBe(false);
+    expect(sent).toHaveBeenCalledOnce();
   });
 });

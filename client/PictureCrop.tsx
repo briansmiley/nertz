@@ -27,9 +27,10 @@ const zoomed = (l: Lie, s: number, px: number, py: number): Lie => ({ s, x: px -
 /**
  * A picture of you, before it is put up: you see it in a square with the circle that will show, move it about by
  * dragging, and zoom with the slider, the wheel or two fingers. It always covers the circle. Save hands back the
- * square of the picture that is in the window; Cancel, Esc or a tap beside it, nothing.
+ * square of the picture that is in the window; Cancel, Esc or a tap beside it, nothing. A file that cannot be shown as a
+ * picture, `onFail`.
  */
-export function PictureCrop({ file, onSave, onCancel }: { file: Blob; onSave: (crop: Crop) => void; onCancel: () => void }) {
+export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; onSave: (crop: Crop) => void; onCancel: () => void; onFail: () => void }) {
   const [url] = useState(() => URL.createObjectURL(file));
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   /** The picture's size as it is shown (turned upright, as its camera said). */
@@ -98,6 +99,7 @@ export function PictureCrop({ file, onSave, onCancel }: { file: Blob; onSave: (c
             alt=""
             draggable={false}
             onLoad={(e) => loaded(e.currentTarget)}
+            onError={onFail}
             style={size ? { width: size.w * lie.s, height: size.h * lie.s, transform: `translate(${lie.x}px, ${lie.y}px)` } : { visibility: 'hidden' }}
           />
           <span className="ring" aria-hidden="true" />

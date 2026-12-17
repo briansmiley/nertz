@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE_OVER, CLOSE_UPDATE } from '../shared/protocol';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
-import type { GameState, Health, RoomView } from '../shared/types';
+import type { Health } from '../shared/types';
 import { fakeDocument } from './testkit';
 
 /** Just enough of a browser WebSocket: the test plays the server. */
@@ -566,7 +566,7 @@ describe("this window's session", () => {
   });
 
   it.each([
-    ['sent away by whoever deals', 'You were removed from the table by whoever deals.'],
+    ['sent away by whoever deals', 'You were removed from the table by the host.'],
     ['the table joined in another window', 'Joined the table in another window.'],
   ])('%s: the window goes home, says why, does not come back by itself, and a reload stays at home', async (_, reason) => {
     vi.useFakeTimers();
@@ -583,7 +583,7 @@ describe("this window's session", () => {
 
   it('sent away, the window may still sit down at that table again when its player asks to', async () => {
     const net = await seated();
-    last().closed(CLOSE_OVER, 'You were removed from the table by whoever deals.');
+    last().closed(CLOSE_OVER, 'You were removed from the table by the host.');
     net.join('ABCD', 'Ada');
     expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     last().open();
@@ -1096,233 +1096,23 @@ describe('Play offline and Play online, in the menu', () => {
   });
 });
 
-describe('a table taken offline', () => {
-  const told = async (): Promise<void> => {
-    for (let i = 0; i < 20; i++) await Promise.resolve();
-  };
-  /** A snapshot of the table ABCD, in play, as seat 0 sees it: everyone else at it a bot. */
-  const withBots = (rev = 0, extra: Partial<RoomView> = {}) => {
-    const room = roomOf(inPlay([0, 1, 2], lcg(8)), 0, { clock: { ms: 4000, running: true }, ...extra });
-    return { t: 'state', rev, ack: -1, room: { ...room, players: room.players.map((p) => (p.id === 0 ? { ...p, name: 'Ada' } : { ...p, name: `Bot ${p.id}`, bot: 'fast' as const })) } };
-  };
-  /** A window at a table of the server's where nobody else is but bots. */
-  async function alone(extra: Partial<RoomView> = {}) {
+describe("a table of the server's where nobody else is but bots", () => {
+  it('stays the server\'s: its line lost, the window goes on trying the server, whatever the settings come to say, and Play offline is not offered at it', async () => {
+    vi.useFakeTimers();
     const net = await reload();
     const prefs = await import('./prefs');
-    net.create('Ada');
-    last().open();
-    const snapshot = withBots(0, extra);
-    last().deliver(snapshot);
-    expect(net.current()).toMatchObject({ status: 'online', offline: false });
-    return { net, prefs, was: snapshot.room, token: last().sent[0]!.token as string };
-  }
-  const game = (net: typeof import('./net')): GameState => net.current().room!.game!;
-
-  it('with the line up, the server is asked for it and hands it over: the window plays on at the same table, its own now, and the settings say Offline', async () => {
-    const { net, prefs, was, token } = await alone();
-    const { rebuild } = await import('./rebuild');
-    const wire = last();
-    expect(net.portable(net.current().room)).toBe(true);
     const actions = await import('./actions');
-    expect(actions.tableActions(net.current().room!).map((a) => a.id)).toEqual(['pause', 'vote', 'redeal', 'stand', 'offline', 'leave']);
-    actions.press('offline', net.current().room!); // (the menu's: done at once, not asked about)
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    // Until the server answers, nothing has changed.
-    expect(net.current()).toMatchObject({ status: 'online', offline: false });
-    expect(prefs.getPrefs().offline).toBe(false);
-    expect(wire.shut).toBe(false);
-    const statuses: string[] = [];
-    net.subscribe(() => statuses.push(net.current().status));
-    wire.deliver({ t: 'carried', kept: rebuild(was, token, lcg(2)) });
-    expect(net.current()).toMatchObject({ offline: true, room: { code: 'ABCD' } }); // (the table stays on screen meanwhile)
-    await told();
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', phase: 'playing', round: 1, me: 0, seat: 0, paused: null } });
-    expect(net.current().room!.players.map((p) => [p.name, p.bot ?? null, p.connected])).toEqual([['Ada', null, true], ['Bot 1', 'fast', true], ['Bot 2', 'fast', true]]);
-    expect(game(net).slots).toEqual(was.game!.slots);
-    expect(game(net).players.map((p) => p.work.map((w) => w.cards.at(-1)))).toEqual(was.game!.players.map((p) => p.work.map((w) => w.cards.at(-1))));
-    expect(statuses).not.toContain('reconnecting');
-    expect(prefs.getPrefs().offline).toBe(true);
-    expect(net.reach()).toEqual({ others: false, server: false });
-    expect(net.portable(net.current().room)).toBe(false);
-    expect(actions.tableActions(net.current().room!).map((a) => a.id)).toEqual(['pause', 'vote', 'redeal', 'leave']);
-    // The server's table is done with: its socket shut, nothing of it for a reload, and no other socket ever.
-    expect(wire.shut).toBe(true);
-    expect(address()).toBe('');
-    expect(storage.has('nertz.seat')).toBe(false);
-    const had = sockets();
-    // What the window does now goes to its own table.
-    net.pause(true);
-    await told();
-    expect(net.current().room!.paused).toEqual({ by: 'player', id: 0 });
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    // There is no going back at the table: Online pressed, it is offline until it is left.
-    prefs.setPrefs({ offline: false });
-    await told();
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
-    net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
-    expect(sockets()).toBe(had);
-  });
-
-  it('Offline switched on in the settings takes such a table along; one that others are at stays the server\'s, as does one the server will not hand over', async () => {
-    vi.useFakeTimers();
-    const { net, prefs } = await alone();
-    prefs.setPrefs({ offline: true });
-    expect(last().sent.at(-1)).toEqual({ t: 'carry' });
-    expect(net.current()).toMatchObject({ status: 'online', offline: false, room: { code: 'ABCD' } });
-    // (Someone came meanwhile: the server says nothing, and the table goes on as it was, its line and all.)
-    last().deliver(at('ABCD', 1));
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(net.current()).toMatchObject({ status: 'online', offline: false, room: { code: 'ABCD' } });
-    expect(last().shut).toBe(false);
-    expect(net.portable(net.current().room)).toBe(false);
-    const said = last().sent.length;
-    net.takeOffline();
-    prefs.setPrefs({ offline: false });
-    prefs.setPrefs({ offline: true });
-    expect(last().sent).toHaveLength(said);
-    expect(last().shut).toBe(false);
-  });
-
-  it('the line the server was asked on goes before its answer: the table is put back together here, not looked for on a server that may have forgotten it', async () => {
-    vi.useFakeTimers();
-    const { net, prefs } = await alone();
-    const wire = last();
-    net.playOffline();
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    const had = sockets();
-    wire.closed();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0 } });
-    expect(prefs.getPrefs().offline).toBe(true);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(sockets()).toBe(had); // (no reconnect, so no join to be told the table is not found)
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
-    net.leave();
-  });
-
-  it('a line that has died without a word: with no answer soon, the table is put back together here, and an answer that comes after all is not heard', async () => {
-    vi.useFakeTimers();
-    const { net, prefs, was, token } = await alone();
-    const { rebuild } = await import('./rebuild');
-    const wire = last();
-    net.playOffline();
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    net.playOffline(); // (pressed again while asking: still the one ask)
-    expect(wire.sent.filter((m) => m.t === 'carry')).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(net.current()).toMatchObject({ status: 'online', offline: false });
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0 } });
-    expect(prefs.getPrefs().offline).toBe(true);
-    expect(wire.shut).toBe(true);
-    const had = sockets();
-    const now = net.current();
-    wire.deliver({ t: 'carried', kept: rebuild(was, token, lcg(2)) });
-    expect(net.current()).toBe(now);
-    expect(sockets()).toBe(had);
-    net.leave();
-  });
-
-  it('with the line lost, the table is put back together from the last snapshot: what was in sight is where it was, what was sent and not answered is not in it, and the window stops trying the server', async () => {
-    vi.useFakeTimers();
-    const { net, prefs, was } = await alone();
-    expect(net.send({ k: 'draw' })).toBe(true); // (never answered)
-    expect(game(net).players[0]!.draw).not.toBeNull();
-    last().closed();
-    expect(net.current()).toMatchObject({ status: 'reconnecting', offline: false });
-    expect(net.portable(net.current().room)).toBe(true);
-    await vi.advanceTimersByTimeAsync(300);
-    const tried = sockets();
-    last().closed(); // (still no server)
-    const statuses: string[] = [];
-    net.subscribe(() => statuses.push(net.current().status));
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(statuses[0]).toBe('connecting'); // (never `online` straight out of `reconnecting`: the line is not back)
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0, paused: null, clock: { running: true } } });
-    expect(prefs.getPrefs().offline).toBe(true);
-    const mine = game(net).players[0]!;
-    expect(mine.draw).toBeNull();
-    expect(mine.stock.map((c) => c.id)).toEqual(was.game!.players[0]!.stock.map((c) => c.id));
-    expect(game(net).players.map((p) => [p.nertz.at(-1), p.work.map((w) => w.cards.at(-1))])).toEqual(was.game!.players.map((p) => [p.nertz.at(-1), p.work.map((w) => w.cards.at(-1))]));
-    expect(address()).toBe('');
-    expect(storage.has('nertz.seat')).toBe(false);
-    // Its own table: a card can be played at once, and the bots play theirs.
-    expect(net.send({ k: 'draw' })).toBe(true);
-    const lay = JSON.stringify(game(net).players.slice(1));
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(JSON.stringify(game(net).players.slice(1))).not.toBe(lay);
-    expect(sockets()).toBe(tried);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true });
-    net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
-  });
-
-  it("the round's clock is the table's own from then on: put back together a minute after the line went, a draw is timed by what it reads here, not a minute on", async () => {
-    vi.useFakeTimers();
-    const { net } = await alone();
-    last().closed();
-    await vi.advanceTimersByTimeAsync(60_000);
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { clock: { running: true } } });
-    expect(net.send({ k: 'draw' })).toBe(true);
-    expect(game(net).players[0]!.draw!.at).toBeLessThan(net.current().room!.clock!.ms + 1000);
-    net.leave();
-  });
-
-  it('with the server stopped for an update, likewise: the round it stopped goes on here, and the page is not loaded anew for it', async () => {
-    vi.useFakeTimers();
-    const { net } = await alone();
-    last().deliver(withBots(1, { paused: { by: 'update', done: false }, clock: { ms: 5000, running: false } }));
-    last().closed(CLOSE_UPDATE);
-    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'update' }, room: { paused: { by: 'update', done: false } } });
-    expect(net.portable(net.current().room)).toBe(true);
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD', paused: null, clock: { running: true } } });
-    expect(page.reload).not.toHaveBeenCalled();
-    net.leave();
-  });
-
-  it("taken offline on its way back to a server of another build, it is not lost to the page being loaded again: that waits until the table is left", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('document', fakeDocument({ querySelector: () => ({ content: '0123456789abcdef' }) }));
-    const { net } = await alone();
-    last().closed(CLOSE_UPDATE);
-    await vi.advanceTimersByTimeAsync(300);
-    last().deliver({ t: 'welcome', build: 'fedcba9876543210' });
-    net.takeOffline(); // (before the server has taken it back in)
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
-    expect(page.reload).not.toHaveBeenCalled();
-    net.leave();
-    expect(page.reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('a round you had paused yourself is still paused by you; and a table with anyone else at it is not taken, line or no line', async () => {
-    vi.useFakeTimers();
-    const { net } = await alone();
-    last().deliver(withBots(1, { paused: { by: 'player', id: 0 }, clock: { ms: 5000, running: false } }));
-    last().closed();
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { paused: { by: 'player', id: 0 }, clock: { ms: 5000, running: false } } });
-    net.leave();
-
-    const prefs = await import('./prefs');
-    prefs.setPrefs({ offline: false });
     net.create('Ada');
     last().open();
-    last().deliver(at('ABCD'));
+    const room = roomOf(inPlay([0, 1, 2], lcg(8)), 0);
+    last().deliver({ t: 'state', rev: 0, ack: -1, room: { ...room, players: room.players.map((p) => (p.id === 0 ? p : { ...p, bot: 'fast' as const })) } });
+    expect(actions.tableActions(net.current().room!).map((a) => a.id)).toEqual(['pause', 'vote', 'redeal', 'stand', 'leave']);
     last().closed();
-    expect(net.portable(net.current().room)).toBe(false);
-    net.takeOffline();
-    prefs.setPrefs({ offline: true });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'reconnecting', offline: false, room: { code: 'ABCD' } });
+    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'lost' }, offline: false, room: { code: 'ABCD' } });
+    expect(actions.openAction(net.current().room, 'offline')).toBeUndefined();
+    prefs.setPrefs({ offline: true }); // (Offline switched on in another window)
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(net.current()).toMatchObject({ status: 'reconnecting', offline: false, room: { code: 'ABCD' } });
     expect(last().sent).toEqual([]); // (still trying the server)
     net.leave();
   });
