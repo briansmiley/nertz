@@ -95,6 +95,7 @@ jobs:
           LINEAR_PRIORITY: ${{ secrets.LINEAR_PRIORITY }}
           LINEAR_PROJECT: ${{ secrets.LINEAR_PROJECT }}
           LINEAR_STATE: ${{ secrets.LINEAR_STATE }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Feedback is
           # passed on as production's is, each report titled with the preview's name (server/feedback.ts). AUTH_SECRET is
@@ -113,7 +114,7 @@ jobs:
           if [ -n "$EMAIL_FROM" ]; then set -- "$@" EMAIL_FROM="$EMAIL_FROM"; fi
           # Who sees Played (/usage) there, as on staging.
           if [ -n "$ADMIN_EMAILS" ]; then set -- "$@" ADMIN_EMAILS="$ADMIN_EMAILS"; fi
-          for name in FEEDBACK_WEBHOOK LINEAR_API_KEY LINEAR_TEAM LINEAR_ASSIGNEE LINEAR_PRIORITY LINEAR_PROJECT LINEAR_STATE; do
+          for name in FEEDBACK_WEBHOOK LINEAR_API_KEY LINEAR_TEAM LINEAR_ASSIGNEE LINEAR_PRIORITY LINEAR_PROJECT LINEAR_STATE ANTHROPIC_API_KEY; do
             if [ -n "${!name}" ]; then set -- "$@" "$name=${!name}"; fi
           done
           # Staged: the deploy below takes them up.

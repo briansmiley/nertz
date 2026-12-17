@@ -1003,9 +1003,8 @@ is a few kilobytes and a busy table is a few messages a second.
   these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`).
-- **Feedback** from a preview is delivered as production's is (`FEEDBACK_WEBHOOK` and `LINEAR_*`, from the repo's secrets),
-  its title marked with the preview's name, like `[FEEDBACK] [nertz-pr-123] ...`. A preview has no `ANTHROPIC_API_KEY`,
-  so a report there is a bug titled by its first line.
+- **Feedback** from a preview is delivered as production's is (`FEEDBACK_WEBHOOK`, `LINEAR_*` and `ANTHROPIC_API_KEY`,
+  from the repo's secrets), its title marked with the preview's name, like `[FEEDBACK] [nertz-pr-123] ...`.
 - What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?deal=`, Shift+D,
   Shift+N, Shift+B). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
 - Setup, once:
