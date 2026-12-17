@@ -114,6 +114,12 @@ export interface ServerOptions {
  */
 export const deployedForTesting = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' && env.NODE_ENV === 'production';
 
+/** Where `/dev/as/<handle>?to=<path>` goes once signed in: `to`, a path on this site (never another's), else home. */
+export function landing(req: IncomingMessage): string {
+  const to = new URL(req.url ?? '/', 'http://localhost').searchParams.get('to') ?? '';
+  return /^\/(?![/\\])/.test(to) && !/[\\\s]/.test(to) ? to : '/';
+}
+
 /** A request to a server in local development (any NODE_ENV but production), addressed to this machine by name: never one deployed. */
 export const localDev = (req: IncomingMessage, env: NodeJS.ProcessEnv = process.env): boolean =>
   env.NODE_ENV !== 'production' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
@@ -298,7 +304,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         if (!accounts || !handle || !allowed) return json(res, 404, null);
         accounts
           .signInAs(handle)
-          .then((cookies) => (cookies ? res.writeHead(302, { location: '/', 'set-cookie': cookies, 'cache-control': 'no-store' }).end() : json(res, 404, null)))
+          .then((cookies) => (cookies ? res.writeHead(302, { location: landing(req), 'set-cookie': cookies, 'cache-control': 'no-store' }).end() : json(res, 404, null)))
           .catch(() => failed(res));
       } else if (path.startsWith(`${AUTH_PATH}/`)) {
         // With no accounts set up there is nothing here: the client takes the 404 to mean nobody can sign in.

@@ -25,11 +25,6 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 4. Window 1: press **Start** (or Space). "1, 2, 3, NERTZ!" and everyone plays. Click the stock (or press Space) to
    draw: three cards come off it one at a time and turn up together.
 
-Accounts to try things out with: `npm run seed` makes 27 test accounts in the local database (server/seed.ts): Main,
-and others around them, with pictures or not, pages private or not, names short and long, and follows both ways. With
-`npm run dev` up, **http://localhost:5173/dev/as/main** signs the window in as Main (`/dev/as/<handle>` as anyone else).
-Locally as anyone; on staging and [previews](#previews) only as these accounts; never on production.
-
 On your own? In the lobby press **Add bot** and deal: one person and one bot make a round (see [Bots](#bots)).
 
 `npm run dev` runs the game server on port 8787 and Vite on 5173 (Vite proxies `/ws` to the server). Each window is its own
@@ -66,6 +61,13 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
+- `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
+  `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main. Main follows 21 of the others and 16
+  follow Main; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
+  a name can be (`bartholomew`, `maximiliano`), and one none. To look at anything of accounts (pages, following,
+  pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
+  each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in
+  `data/` (again, afresh, any time), and anyone there can be. Never on production.
 - `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
   at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
   nertz pile topped by its four Aces (40 Aces to go down). The code:
@@ -1307,8 +1309,8 @@ browser waits for an answer for five seconds, and as long again as the report ta
 
 ### Auto-fanout
 
-The `auto` label hands an issue to the auto-fanout, which runs outside this repo (`~/projects/auto-fanout` on the
-droplet): every hour it implements the waiting `auto` issues, a reviewed PR to `staging` for each, and opens a thread
+The `auto` label hands an issue to the auto-fanout, which runs outside this repo (`/root/projects/auto-fanout` on the
+`hetz` server): every five minutes it implements the waiting `auto` issues, a reviewed PR to `staging` for each, and opens a thread
 on the report's Discord post (the `**Discord:**` line) to say the PR is ready. It never merges. Add the label to any
 issue to hand it over; take it off to keep one back. A report from the game is given `auto` when it is filed only if
 its sender was signed in as an admin (an address in `ADMIN_EMAILS`, as the server's session says; never a name typed

@@ -92,6 +92,10 @@ describe('signing in as anyone', () => {
     const following = (await (await fetch(`http://127.0.0.1:${server.port}${FOLLOWING_PATH}`, { headers: { cookie } })).json()) as unknown[];
     expect(following.length).toBeGreaterThanOrEqual(20);
     expect((await as('nobody-here')).status).toBe(404);
+    const to = (q: string): Promise<string | null> => fetch(`http://localhost:${server.port}${DEV_AS_PATH}/${MAIN}${q}`, { redirect: 'manual' }).then((r) => r.headers.get('location'));
+    expect(await to(`?to=${encodeURIComponent('/u/main/following')}`)).toBe('/u/main/following');
+    expect(await to(`?to=${encodeURIComponent('/?screen=sheet&seated=5')}`)).toBe('/?screen=sheet&seated=5');
+    for (const away of ['//evil.example/', 'https://evil.example/', '/\\evil.example', 'u/main', '/ /x']) expect(await to(`?to=${encodeURIComponent(away)}`)).toBe('/');
   });
 
   it('on staging or a preview, is there only for the made-up accounts', async () => {
