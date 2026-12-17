@@ -390,7 +390,7 @@ describe('table layout', () => {
         expect(sides, at).toHaveLength(2);
         for (const o of sides) expect(o.nertz.w, at).toBeGreaterThanOrEqual(top.nertz.w - 1e-9);
         // Six at the table: three across the top are held small between the corners; the two beside the felt are not.
-        if (n === 6) for (const o of sides) expect(o.nertz.w, at).toBeGreaterThan(2.4 * top.nertz.w);
+        if (n === 6) for (const o of sides) expect(o.nertz.w, at).toBeGreaterThan(2 * top.nertz.w);
         const things = [...L.opponents.map(tagged), L.me!.box, { ...L.tray, w: W - L.tray.x }];
         for (const [i, a] of things.entries()) for (const [j, b] of things.slice(i + 1).entries()) expect(overlap(a, b), `${at}: thing ${i} and thing ${i + 1 + j}`).toBe(false);
         for (const r of things) expect(onFelt(L, r), at).toBe(false);

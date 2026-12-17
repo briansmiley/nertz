@@ -1131,30 +1131,29 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   } else if (cols) Object.assign(col, { topL: U.top, topR: U.top, botL: ends, botR: ends }); // a U: both stop above your hand
   const tops = seats.filter((s) => s.where === 'top');
   const sides = !cols && round.left > 0; // a hand at each side, turned
-  /** How wide a side hand's cards may be: turned, it leaves most of the width to the felt and runs down no more than most of its height. */
-  const sideMost = sides ? Math.min((W * 0.16 - edge) / (1.85 * RATIO), (H * 0.62) / OPP_UNITS) : OPP_MAX;
+  // How large the others' cards may be, but for the row across the top fitting between the corners.
+  const most = Math.min(
+    H * OPP_SIZE[Math.min(5, others.length)]!,
+    mine ? ow * 0.62 : OPP_MAX,
+    sides ? (W * 0.16 - edge) / (1.85 * RATIO) : OPP_MAX, // two side hands, turned, leave most of the width to the felt
+    sides ? (H * 0.62) / OPP_UNITS : OPP_MAX, // and run down no more than most of its height
+    // A U: a column's hands are no wider than its share of the window, the row fits between the two columns, and
+    // each column holds its hands above your own.
+    cols ? Math.min(W * U.share, (W - sideL - sideR - (tops.length + 1) * 18) / (tops.length + 2)) / OPP_UNITS : OPP_MAX,
+    cols ? Math.min(each(col.botL - col.topL, round.left), each(col.botR - col.topR, round.right)) : OPP_MAX,
+  );
   const mw = tall
     ? clamp(grid.w, OPP_LEAST, OPP_MAX)
     : low
       ? col.w // (as drawn already: see `beside` and `above`)
       : clamp(
-    Math.min(
-      H * OPP_SIZE[Math.min(5, others.length)]!,
-      mine ? ow * 0.62 : OPP_MAX,
-      (W - 2 * CORNER - (tops.length - 1) * 18) / (Math.max(1, tops.length) * OPP_UNITS), // the top row fits between the corners
-      sideMost,
-      // A U: a column's hands are no wider than its share of the window, the row fits between the two columns, and
-      // each column holds its hands above your own.
-      cols ? Math.min(W * U.share, (W - sideL - sideR - (tops.length + 1) * 18) / (tops.length + 2)) / OPP_UNITS : OPP_MAX,
-      cols ? Math.min(each(col.botL - col.topL, round.left), each(col.botR - col.topR, round.right)) : OPP_MAX,
-    ),
-    cols ? OPP_LEAST : 16,
-    OPP_MAX,
-  );
-  // An upright window that is no phone's (a tablet) has height to spare beside a felt that is as wide as it lets it be:
-  // a hand at each side, turned, runs down that height, as large as its share of the width allows, whatever holds the
-  // row across the top smaller.
-  const sw = sides && H > W ? Math.max(mw, Math.min(sideMost, mine ? ow * 0.62 : OPP_MAX, OPP_MAX)) : mw;
+          Math.min(most, (W - 2 * CORNER - (tops.length - 1) * 18) / (Math.max(1, tops.length) * OPP_UNITS)), // the top row fits between the corners
+          cols ? OPP_LEAST : 16,
+          OPP_MAX,
+        );
+  // An upright window that is no phone's (a tablet) has height to spare beside the felt: a hand at each side, turned,
+  // runs down it as large as the rest allow, though the row across the top is held smaller between the corners.
+  const sw = sides && H > W ? clamp(most, 16, OPP_MAX) : mw;
   const sideH = sw * RATIO * 1.85; // (how far a side hand, turned, comes in from the edge)
   const mh = mw * RATIO;
   const handW = OPP_UNITS * mw;
