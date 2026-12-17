@@ -216,6 +216,20 @@ describe('at a table', () => {
     expect(trail()).toBe('[/?deal=aces]');
   });
 
+  it('names it on a browser whose URLSearchParams has no size (Safari before 17)', async () => {
+    const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size');
+    delete (URLSearchParams.prototype as { size?: number }).size;
+    try {
+      const a = await open('/?deal=aces');
+      a.setRoom('ABCD');
+      expect(trail()).toBe('[/?deal=aces&room=ABCD]');
+      a.setRoom(null);
+      expect(trail()).toBe('[/?deal=aces]');
+    } finally {
+      if (size) Object.defineProperty(URLSearchParams.prototype, 'size', size);
+    }
+  });
+
   it("sat down at from a page's address, the address is the table's, not the page's", async () => {
     const a = await open('/u/ada');
     a.setRoom('ABCD');

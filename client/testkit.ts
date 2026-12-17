@@ -171,3 +171,28 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
   };
   return seat;
 }
+
+/**
+ * A stand-in for `document`, for the tests that run the store with no DOM (the suite has none): a page in front, with
+ * nothing in its head, that hears nothing. It has more than the code reads today, each a harmless default, so that a
+ * new use of the DOM on the way does not break the tests that fake it; `overrides` gives what a test is about (where
+ * its listeners go, what its head says). `hidden` follows `visibilityState`, which a test may change.
+ */
+export function fakeDocument<T extends object>(overrides: T = {} as T) {
+  const classList = () => ({ toggle: () => false, add: () => {}, remove: () => {}, contains: () => false });
+  return {
+    visibilityState: 'visible' as 'visible' | 'hidden',
+    get hidden(): boolean {
+      return this.visibilityState === 'hidden';
+    },
+    hasFocus: () => true,
+    documentElement: { classList: classList(), style: {} },
+    body: { classList: classList(), style: {}, appendChild: <N>(n: N) => n, removeChild: <N>(n: N) => n },
+    querySelector: (): unknown => null,
+    querySelectorAll: (): unknown[] => [],
+    getElementById: (): unknown => null,
+    addEventListener: (_type: string, _fn: () => void): void => {},
+    removeEventListener: (_type: string, _fn: () => void): void => {},
+    ...overrides,
+  };
+}
