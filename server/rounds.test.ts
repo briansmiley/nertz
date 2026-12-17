@@ -695,7 +695,7 @@ describe('over the wire', () => {
     expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.reshuffles)).toEqual([2, null]);
   });
 
-  it('a round played offline at a sitting you sat at online is of that sitting; at anyone else\'s, it is a sitting of its own', async () => {
+  it('a round played offline is of a sitting of its account\'s own, whatever sitting it names: one of the server\'s, sat at or not, gets none of it', async () => {
     const [ada, bob] = [new Browser(server.port), new Browser(server.port)];
     await ada.signIn(ADA);
     await bob.signIn(BOB);
@@ -715,7 +715,7 @@ describe('over the wire', () => {
     const played: RoundRecord = { game: sitting, code: room.code, number: 2, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
     expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: adas, at: Date.now(), round: played })).status).toBe(200);
     expect((await bob.ask('/stats', { id: 'cd'.repeat(12), account: bobs, at: Date.now(), round: played })).status).toBe(200);
-    expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.game)).toEqual([sitting, sitting, `${bobs}/${sitting}`]);
+    expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.game)).toEqual([sitting, `${adas}/${sitting}`, `${bobs}/${sitting}`]);
     a.ws.terminate();
     g.ws.terminate();
   });

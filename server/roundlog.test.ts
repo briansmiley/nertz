@@ -1,71 +1,20 @@
-// A round's log (server/roundlog.ts) is all of the round: played back, it comes to the cards the room had, and what is
-// measured of it played back (server/notice.ts) is what was measured of it as it was played.
-import { describe, expect, it, vi } from 'vitest';
-import { round as simulated } from '../scripts/botsim';
-import { applyIntent, deal, scoreRound, type Rng } from '../shared/engine';
+// A round's log (server/roundlog.ts) is all of the round: played back, it comes to the cards the room had. (That what is
+// measured of it played back is what was measured of it as it was played: lab/notice.test.ts.)
+import { describe, expect, it } from 'vitest';
+import { applyIntent, deal, scoreRound } from '../shared/engine';
 import { rig, toPlay } from '../shared/testkit';
-import type { GameState, Intent } from '../shared/types';
-import { noticed, noticing } from './notice';
+import type { GameState } from '../shared/types';
 import { LOG_BYTES } from './room';
 import { asKeptNowSoon, faces, renamed, replay, type Ended, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
-import { FakeConn, roomWith, signedAs, startRound } from './testkit';
+import { round as simulated } from './simulate';
+import { aRoundAtATable, FakeConn, roomWith, startRound } from './testkit';
 
 describe("a round's log", () => {
-  it('of a round at a table, two people and a bot: played back it ends as the room had it, and what was noticed is the same', async () => {
-    vi.useFakeTimers();
-    // Everyone's work piles are the Ace and Two of spades, the Ace of hearts and the Five of diamonds; Ada (seat 0) has only to call.
-    const rigged = (seats: readonly number[], rng: Rng): GameState => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] });
-    const kept: RoundRecord[] = [];
-    const { room } = roomWith(0, { deal: rigged, record: (r) => kept.push(r), hearMs: 500 });
-    const [a, b] = [new FakeConn(), new FakeConn()];
-    room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
-    room.join(b, 'Guest', 'tok-000b', true);
-    room.handle(a, { t: 'addBot', level: 'fast' });
-    startRound(room, a);
-
-    // As it is played: the room's cards after everything that happens, at what the round's clock reads.
-    const live = noticing();
-    const see = () => live.saw(room.game!, room.kept().played!);
-    const seqs = new Map<FakeConn, number>();
-    const does = (conn: FakeConn, intent: Intent) => {
-      room.handle(conn, { t: 'intent', seq: seqs.set(conn, (seqs.get(conn) ?? -1) + 1).get(conn)!, intent });
-      see();
-    };
-    /** The bot's timers, and the table's, one at a time. */
-    const wait = (timers: number) => {
-      for (let i = 0; i < timers && room.phase === 'playing'; i++) (vi.advanceTimersToNextTimer(), see());
-    };
-    const top = (seat: number, i: number) => room.game!.players[seat]!.work[i]!.cards.at(-1)!.id;
-    see();
-
-    vi.advanceTimersByTime(700);
-    does(a, { k: 'hold', cardId: top(0, 0) });
-    does(a, { k: 'move', cardId: top(0, 0), count: 1, to: { k: 'felt', x: 0, y: 0 } }); // Ada's Ace of spades, out
-    does(b, { k: 'draw' });
-    does(b, { k: 'hold', cardId: top(1, 3) });
-    does(b, { k: 'move', cardId: top(1, 3), count: 1, to: { k: 'slot', i: 0 } }); // the guest's Five on that Ace: refused
-    does(b, { k: 'hold', cardId: top(1, 2) });
-    room.handle(b, { t: 'tried', card: top(1, 2), seen: [room.game!.slots[0]!.cards.at(-1)!.id] }); // (their window says it put the card back)
-    does(b, { k: 'release' });
-    room.lagged(b, 42);
-    wait(40);
-    room.handle(b, { t: 'pause', on: true });
-    see();
-    room.handle(b, { t: 'pause', on: false });
-    see();
-    wait(40);
-    does(a, { k: 'stuck', on: true });
-    does(b, { k: 'stuck', on: true });
-    for (let i = 0; i < 5000 && room.game!.reshuffles === 0; i++) wait(1); // (the bot plays on until it is stuck too: then the stocks are turned over)
-    expect(room.game!.reshuffles).toBe(1);
-    wait(40);
-    does(a, { k: 'nertz' });
-    wait(1000); // (the guest's window never says it heard)
-    vi.useRealTimers();
-
+  it('of a round at a table, two people and a bot: played back it ends as the room had it', async () => {
+    const { room, kept } = aRoundAtATable();
     expect(room.phase).toBe('results');
-    const { log, ms } = kept[0]!;
+    const { log } = kept[0]!;
     const did = (seat: number | null) => log!.events.filter(([, s]) => s === seat).map(([, , d, refused]) => (typeof refused === 'string' ? `${d.k}: refused` : d.k));
     expect(log).toMatchObject({ size: 3, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: null, bot: null }, { seat: 2, account: null, bot: 'fast' }] });
     expect(log!.dealt.status).toEqual({ at: 'play' });
@@ -94,9 +43,6 @@ describe("a round's log", () => {
     expect(states).toHaveLength(log!.events.length + 1);
     expect(states.at(-1)!.state).toEqual(renamed(room.game, faces(room.game!))); // (play itself keeps the random ids)
     expect(room.game!.status).toMatchObject({ at: 'over', end: { by: 'nertz', seat: 0 } });
-    const again = noticed(log!);
-    for (const seat of [0, 1, 2]) expect(again.get(seat)).toEqual(live.of(seat, ms));
-    expect(again.get(0)!.moves['top-middle'].made).toContainEqual([700, 0]);
 
     // Had it been kept before all this (no `from`, the steps' cards both `card`), it would be brought to exactly this,
     // with the one time its stocks were turned over; and brought again, stay so.
@@ -108,14 +54,11 @@ describe("a round's log", () => {
     expect(await asKeptNowSoon(now, { ...ended, reshuffles: 1 })).toEqual(now);
   });
 
-  it.each([2, 4])('of a round of %i bots simulated: the same', (n) => {
-    const live = noticing();
+  it.each([2, 4])('of a round of %i bots simulated: played back it ends as it was played', (n) => {
     let last: GameState | null = null;
-    const { log, ms, timeout } = simulated(Array.from({ length: n }, () => 'faster' as const), 7, (state, now) => (live.saw(state, now), (last = state)));
+    const { log, timeout } = simulated(Array.from({ length: n }, () => 'faster' as const), 7, (state) => (last = state));
     expect(timeout).toBe(false);
     expect(replay(log).at(-1)!.state).toEqual(last);
-    const again = noticed(log);
-    for (const { seat } of log.seats) expect(again.get(seat)).toEqual(live.of(seat, ms));
   });
 
   /** Two people at a table, play open, and someone come to watch: every round kept. */

@@ -1,5 +1,5 @@
 // The whole backend: one Node process, every room in memory. HTTP serves the
-// built client (when dist/ exists), /healthz, the home page's list of /tables, signing in (/api/auth: server/accounts.ts), one's own profile and who one follows (/profile: server/profile.ts), records (/stats: server/stats.ts), the rounds one played as they were played (/logs, the same), and for an admin how much the game is played (/usage, the same);
+// built client (when dist/ exists), /healthz, the home page's list of /tables (and whether one table is there, /tables/<code>), signing in (/api/auth: server/accounts.ts), one's own profile and who one follows (/profile: server/profile.ts), records (/stats: server/stats.ts), the rounds one played as they were played (/logs, the same), and for an admin how much the game is played (/usage, the same);
 // websockets on /ws carry the game. What outlives the process is in one database (server/db.ts), if there is one: the game runs without.
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
 import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
@@ -24,8 +24,6 @@ import { guard } from './guard';
 import { clientIp, failed, json, route } from './http';
 import { bucket, windowed } from './limit';
 import { testing } from './aids';
-import type { Llm } from './llm';
-import { llmFromEnv } from './models';
 import { KEPT, Room, type Conn, type Kept, type RoomOptions } from './room';
 import { seatAt, type Tables } from './seat';
 
@@ -95,10 +93,10 @@ export interface ServerOptions {
   rate?: number;
   /** The longest a Nertz call waits to reach the others' windows (see `RoomOptions.hearMs`). Defaults to HEAR_MS. */
   hearMs?: number;
+  /** What a player may change a table by (see `RoomOptions.changes`): a test that floods on purpose raises it. */
+  changes?: RoomOptions['changes'];
   /** How every table deals a round (see `RoomOptions.deal`): the engine's, unless a test rigs the hands. */
   deal?: RoomOptions['deal'];
-  /** The language models a bot can be played by (server/models.ts). Without it, none: every bot is the built-in one. */
-  llm?: Llm;
   /** Where bug reports are passed on to (server/feedback.ts): defaults to what the environment says. They are kept in the database, if there is one. */
   feedback?: FeedbackOptions;
   /** The database's file (server/db.ts), or ':memory:': what outlives the process is kept there. Without one, nothing is kept. */
@@ -192,7 +190,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       (err: unknown) => console.error('the seed failed', err),
     );
   }
-  const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });
+  const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who, build });
   /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. Their directory is made here, so a data directory that cannot be written turns them off, not the game. */
   const perfLogs = reportDir
     ? await attempt('frame-rate logs are off: their directory could not be made', () =>
@@ -244,13 +242,11 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   };
   /** What every table is told to do with a round that has ended. */
   const record: RoomOptions['record'] = (round) => {
-    // A hand a language model played, as a line of the server's log: which model, how its asking went, what it scored.
-    for (const h of round.hands) if (h.llm) console.log(`llm-bot ${JSON.stringify({ game: round.game, round: round.number, seat: h.seat, ...h.llm, played: h.played, score: h.delta })}`);
     if (!rounds) return;
     guard('keeping a round', () => rounds.keep(round));
     unkeep(round.code);
   };
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm }) };
+  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.changes && { changes: options.changes }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer.
@@ -288,6 +284,15 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         };
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body));
+      } else if (path.startsWith(`${TABLES_PATH}/`)) {
+        // Whether table <code> is there to join, as an invite link to it arrives: exactly what joining it would find, and
+        // nothing more. A private one is there too: its link lets anyone in, so a join under any name says as much.
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8', allow: 'GET, HEAD' });
+          return void res.end('Method not allowed');
+        }
+        const code = path.slice(TABLES_PATH.length + 1).toUpperCase();
+        json(res, isRoomCode(code) && tables.find(code) ? 200 : 404, null);
       } else if (path === STATS_PATH || path.startsWith(`${STATS_PATH}/`)) {
         // A round played offline, sent where none can be kept just now (the database did not open, say): not refused, which
         // its browser would take as for good and drop it (client/record.ts), but put off, for the browser to send again.
@@ -488,17 +493,16 @@ async function attempt<T>(what: string, open: () => T | Promise<T>): Promise<T |
 }
 
 /** What the environment asks to be kept, and how people are to sign in: said in the log where it asks for half of it. */
-function fromEnv(): Pick<ServerOptions, 'data' | 'accounts' | 'llm'> {
+function fromEnv(): Pick<ServerOptions, 'data' | 'accounts'> {
   const data = dataFromEnv();
-  const llm = llmFromEnv();
   const accounts = accountsFromEnv();
   if (!('missing' in accounts)) {
     if (!data) console.warn('accounts are off: DATA_DIR not set');
-    return { data, accounts, llm };
+    return { data, accounts };
   }
   // Some of it set and some not: somebody meant to. (None of it: nobody did, and there is nothing to say.)
   if (accounts.asked) console.warn(`accounts are off: ${accounts.missing.join(', ')} not set`);
-  return { data, accounts: null, llm };
+  return { data, accounts: null };
 }
 
 /** The build whose page is in `dist` (as the server starts: a build is not changed under one that runs), or null with no page there. */

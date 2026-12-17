@@ -48,8 +48,7 @@ export function Lobby({ room }: { room: RoomView }) {
     <main className="solo">
       <Pad className="lobby">
         <TableHead room={room} />
-        <Sitters room={room} />
-        <TableRules room={room} />
+        <Sitters room={room} rules />
         {me?.isHost ? (
           <button className="go" disabled={!ready} onClick={start} aria-label={ready ? 'Deal the first round' : undefined}>
             {ready ? <><span className="full">Deal the first round</span><span className="brief">Deal</span></> : <Short />}
@@ -126,8 +125,8 @@ function TableHead({ room }: { room: RoomView }) {
   );
 }
 
-/** Everyone at the table and watching: you under the head, the others' places, then who watches; and the backs being chosen. */
-function Sitters({ room }: { room: RoomView }) {
+/** Everyone at the table and watching: you under the head (in the lobby, the table's rules beside you), the others' places, then who watches; and the backs being chosen. */
+function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
   const backColour = useBackColour();
   const me = room.players.find((p) => p.id === room.me);
   /** Whose backs are being chosen, if the sheet of backs is open: a bot's, by its seat. (Yours open from your card: `OwnBacks`.) */
@@ -158,11 +157,11 @@ function Sitters({ room }: { room: RoomView }) {
       </span>
       <span className="note">
         {[p.id === room.me && 'you', whereabouts(p)].filter(Boolean).join(', ')}
-        {/* A bot: the robot, and how quick it is; or, played by a language model, which (its name, short of the provider's). */}
+        {/* A bot: the robot, and how quick it is. */}
         {p.bot && (
-          <span className="botnote" data-tip={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`} aria-label={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`}>
+          <span className="botnote" data-tip={`${p.bot} bot`} aria-label={`${p.bot} bot`}>
             <Robot />
-            {p.model ? <span className="model">{p.model.slice(p.model.indexOf(':') + 1)}</span> : p.bot === 'medium' ? 'med' : p.bot}
+            {p.bot === 'medium' ? 'med' : p.bot}
           </span>
         )}
       </span>
@@ -212,6 +211,7 @@ function Sitters({ room }: { room: RoomView }) {
                 )}
               </span>
             </span>
+            {rules && <TableRules room={room} />}
           </div>
         )}
         {/* Every other place a table can ever have, so the sheet is one size however many sit down (or seats there are):

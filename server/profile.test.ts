@@ -59,7 +59,9 @@ describe('profile', () => {
   });
 
   it('is nobody for nobody signed in', async () => {
-    expect((await new Browser(server.port).ask('/profile')).status).toBe(401);
+    const asked = await new Browser(server.port).ask('/profile');
+    expect(asked.status).toBe(200); // (who is signed in is answered, not refused: a guest's console stays clear)
+    expect(await asked.json()).not.toHaveProperty('id');
     expect((await new Browser(server.port).ask('/profile', { name: 'Eve' }, { method: 'PUT' })).status).toBe(401);
   });
 
@@ -261,7 +263,7 @@ describe('profile', () => {
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);
     expect(ada.cookie).toBe(''); // (signed out in the browser too)
-    expect((await ada.ask('/profile')).status).toBe(401);
+    expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('id');
     expect(rows('user').map((u) => u.id)).toEqual([b]);
     expect(rows('profile').map((p) => p.account)).toEqual([b]);
     expect(rows('account').map((x) => x.userId)).toEqual([b]);

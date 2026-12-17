@@ -3,7 +3,6 @@
 // in is theirs; every hand, theirs or not, is kept with the name it was played under.
 import type { Among, BotLevel, Played, RoundEnd, RoundLine, RoundResult, RoundScore, Stats, Usage, Versus } from '../shared/types';
 import { transaction, type Db } from './db';
-import type { LlmStats } from './llm';
 import type { RoundLog } from './roundlog';
 
 /** A round as it ended, as a room tells it (server/room.ts, `settle`). */
@@ -18,9 +17,9 @@ export interface RoundRecord {
   ms: number;
   /**
    * Each hand someone played (server/room.ts `acted`): its score, with who played it if they were signed in (`account`),
-   * and for a bot's hand how quick it was (`llm`: and, played by a language model, which and how its asking went). A hand nobody played is not here; a round with none is not kept (`keep`).
+   * and for a bot's hand how quick it was. A hand nobody played is not here; a round with none is not kept (`keep`).
    */
-  hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; llm?: LlmStats; out: 'stood' | 'left' | 'kicked' | null })[];
+  hands: (RoundScore & { player: number; name: string; account: string | null; bot: BotLevel | null; out: 'stood' | 'left' | 'kicked' | null })[];
   /**
    * Each snipe in it: the seat that sniped, the seat sniped, and the sniper's card. From a room (server/room.ts), online
    * or in a browser of today, the card is by its face (`0:7H`: server/roundlog.ts `faces`). Not every one kept is: a
@@ -86,8 +85,6 @@ export interface Rounds {
    * first until they would not: a log only, its round and hands stay as they are.
    */
   keep(round: RoundRecord, at?: number, offline?: string): void;
-  /** Whether `account` has a hand in a round of the sitting `game`. */
-  sat(account: string, game: string): boolean;
   /** The record of whoever `account` is, over the rounds `among` says: all noughts for someone who has played none. */
   stats(account: string, among?: Among): Stats;
   /** How `account` has done against `other`, over the rounds both played (of those `among` says), snipes between the two of them too: all noughts for none. */
@@ -227,7 +224,6 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const logsOf = db.prepare('select round, header from round_log where round in (select round from hand where account = ?)');
   const relog = db.prepare('update round_log set header = ? where round = ?');
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
-  const sat = db.prepare('select 1 from round r join hand h on h.round = r.id where r.game = ? and h.account = ? limit 1');
   const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
   const hands = db.prepare('select seat, player, name, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const snipes = db.prepare('select by_seat as by, of_seat as of, count(*) as n from snipe where round = ? group by by_seat, of_seat order by n desc, by_seat, of_seat');
@@ -276,7 +272,6 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       });
       logsKept = logs; // (once it is kept: a round that was not has left the logs as they were)
     },
-    sat: (account, game) => sat.get(game, account) !== undefined,
     stats: (account, among = 'all') => {
       const s = stats.get({ $account: account, $among: among }) as unknown as Stats;
       return { rounds: s.rounds, won: s.won, nertz: s.nertz, points: s.points, bestPoints: s.bestPoints, cards: s.cards, bestCards: s.bestCards, nertzLeft: s.nertzLeft, ahead: s.ahead, snipes: s.snipes, sniped: s.sniped };
