@@ -303,6 +303,12 @@
   rotate: -8deg;
 }
 
+/* (On the sheet it is blue, the paper's ink-pen blue, body and points alike: the finale's keeps its off-white and
+   marigold.) */
+.scores td.round .crown :is(path, circle) {
+  fill: #3a6fd0;
+}
+
 .scores td.total {
   position: relative; /* (the count of rounds stands after the average, outside the column: the totals stay in line) */
   color: var(--ink-soft);
