@@ -1,6 +1,6 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
-import { rename, settle, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, roomInUrl, showPage, showWayIn } from './address';
+import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
+import { goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
 import { useRef, useState, type FormEvent } from 'react';
@@ -13,7 +13,7 @@ import { create, join, type Reach } from './net';
 import { SignInDoor } from './icons';
 import { Pad } from './Pad';
 import { Spread } from './Spread';
-import { useTables } from './tables';
+import { useGone, useTables } from './tables';
 import { lastName, rememberedName, rememberName, satDownAs } from './name';
 import { forget, useRemembered } from './record';
 import type { HomeView, Side } from './view';
@@ -87,8 +87,10 @@ function Avatar({ picture: src, name }: { picture: string | null; name: string |
  * you follow; someone else's; or the way in.
  */
 export function Home({ error, busy, at, reach }: { error: string | null; busy: boolean; at: HomeView; reach: Reach }) {
-  /** The table the address names (a link someone sent): offered to join whatever the settings say, and joined on the server (`join`), which leaves them as they are. */
-  const invited = roomInUrl();
+  /** The table the address named as this page came up: kept, though a join it refuses takes it out of the address. */
+  const [invited] = useState(reach.others ? roomInUrl() : '');
+  /** That the table an invite link named is gone (`useGone`), until you sit down somewhere. */
+  const [gone, setGone] = useState<string | null>(null);
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
   const [name, setName] = useState(reach.server ? rememberedName : lastName);
   const account = useAccount();
@@ -105,10 +107,9 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const sitAs = sits === 'you' ? (signedIn ?? offlineYou)!.name! : sits === 'wait' ? '' : clean;
   /** Sits down. Signed in with no name yet, the one written becomes the name you go by. */
   const go = (room: string | null): void => {
+    setGone(null);
     if (signedIn && sits === 'name') void rename(sitAs);
-    // Offline, to the table a link names: a sign-out owed from here goes first, or the cookie would sit you down as whoever signed out.
-    if (room && !reach.server) void settle().then(() => enter(room, sitAs, false));
-    else enter(room, sitAs, !signedIn && reach.server);
+    enter(room, sitAs, !signedIn && reach.server);
   };
   const side = at.side;
   /** The side the pad shows, which is `side` once it has turned over to it: on a page (yours, who you follow, or someone else's), the page is laid out for it. */
@@ -120,9 +121,16 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
    */
   const signInNow = () => (ways?.length === 1 && ways[0] === 'google' ? void signIn() : showWayIn());
   const [code, setCode] = useState(invited);
+  // The table an invite link named is gone: said at once, as joining it would, and its code taken out of the field.
+  useGone(invited, () => {
+    setGone(`Table ${invited} not found.`);
+    setCode((c) => (c === invited ? '' : c));
+  });
   const nameField = useRef<HTMLInputElement>(null);
   const typed = code.trim().toUpperCase();
   const ready = !!sitAs && !busy;
+  /** Come by an invite link with a name already there: Join has the focus, so Enter (or a tap) sits you down. */
+  const joinFirst = !!invited && ready && isRoomCode(invited);
   /** A table picked off the list: as if its code were typed and Join pressed; without a name yet, the code waits in its field for one. */
   const pick = (room: string) => {
     if (busy) return;
@@ -133,7 +141,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const field = (
     <input
       ref={nameField}
-      autoFocus
+      autoFocus={!joinFirst}
       aria-label="Name"
       placeholder="Name"
       value={name}
@@ -169,6 +177,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
           <SignIn ways={ways} head={<Back onClick={() => goBack()} />} />
         ) : (
           <form onSubmit={submit}>
+            {/* The form has two text fields, so without a submit button Enter submits nothing. */}
+            <button type="submit" hidden />
             <h2>Pull up a chair</h2>
             {sits === 'you' && signedIn ? (
               <div className="named">
@@ -225,16 +235,16 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
             ) : (
               <div className="named" />
             )}
-            {error && (
+            {(error ?? gone) && (
               <p className="error" role="alert">
-                {error}
+                {error ?? gone}
               </p>
             )}
             <div className="ways">
               <button type="button" className="go" disabled={!ready} onClick={() => go(null)}>
                 {busy && !typed ? 'Connecting…' : 'New Table'}
               </button>
-              {(reach.others || invited) && <div className="way">
+              {reach.others && <div className="way">
                 <label htmlFor="code">Join existing table</label>
                 <div className="pair">
                   <input
@@ -243,12 +253,20 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     value={code}
                     maxLength={ROOM_CODE_LENGTH}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    onPaste={(e) => {
+                      // A whole invite link pasted here is its table's code, not the link's first four letters. A link
+                      // copied as a link alone may come as a URL with no plain text.
+                      const linked = roomIn(e.clipboardData.getData('text') || e.clipboardData.getData('text/uri-list'));
+                      if (!linked) return;
+                      e.preventDefault();
+                      setCode(linked);
+                    }}
                     placeholder="ABCD"
                     autoCapitalize="characters"
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <button type="button" className="go" disabled={!ready || !isRoomCode(typed)} onClick={() => go(typed)}>
+                  <button type="button" className="go" autoFocus={joinFirst} disabled={!ready || !isRoomCode(typed)} onClick={() => go(typed)}>
                     {busy && typed ? '…' : 'Join'}
                   </button>
                 </div>

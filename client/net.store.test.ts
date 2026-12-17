@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE_OVER, CLOSE_UPDATE } from '../shared/protocol';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 import type { GameState, Health, RoomView } from '../shared/types';
+import { fakeDocument } from './testkit';
 
 /** Just enough of a browser WebSocket: the test plays the server. */
 class FakeSocket {
@@ -307,7 +308,7 @@ describe('the connection', () => {
   });
 
   it('a page loaded with a screen in the address (`?screen=`) opens a new table into it where testing is on, and asks it once: not again on a reload', async () => {
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
+    vi.stubGlobal('document', fakeDocument());
     const testingAt = (code: string) => ({ ...at(code), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code, testing: true }) });
     const screens = () => last().sent.filter((m) => m.t === 'screen');
     page.search = '?screen=nertz&seated=5&busy';
@@ -332,7 +333,7 @@ describe('the connection', () => {
   });
 
   it('a page loaded with a set-up code in the address (`?setup=`) opens a new table and asks it to be laid out so, where testing is on', async () => {
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
+    vi.stubGlobal('document', fakeDocument());
     page.search = '?setup=10_nA*';
     await reload();
     await asked.at(-1)!.answer({ build: null, testing: true });
@@ -350,7 +351,7 @@ describe('a line that dies without a word', () => {
     on = new Map();
     const listen = (event: string, fn: () => void) => void on.set(event, fn);
     vi.stubGlobal('window', { addEventListener: listen });
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen });
+    vi.stubGlobal('document', fakeDocument({ addEventListener: listen }));
   });
   const pings = () => last().sent.filter((m) => m.t === 'ping').length;
 
@@ -662,7 +663,7 @@ describe('a window that plays offline', () => {
   };
 
   it('a page loaded with the settings saying offline asks the server nothing, not even its build', async () => {
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
+    vi.stubGlobal('document', fakeDocument());
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ offline: true }), setItem: () => {} });
     const net = await reload();
     expect(net.current().offline).toBe(true);
@@ -866,7 +867,7 @@ describe('a window that plays offline', () => {
     const listeners = new Map<string, () => void>();
     const listen = (type: string, fn: () => void) => void listeners.set(type, fn);
     vi.stubGlobal('window', { addEventListener: listen });
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen });
+    vi.stubGlobal('document', fakeDocument({ addEventListener: listen }));
     const { net } = await offline();
     net.create('Ada');
     await vi.advanceTimersByTimeAsync(0);
@@ -887,7 +888,7 @@ describe('a window that plays offline', () => {
     vi.useFakeTimers();
     const listeners = new Map<string, () => void>();
     const listen = (type: string, fn: () => void) => void listeners.set(type, fn);
-    const doc = { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen };
+    const doc = fakeDocument({ addEventListener: listen });
     vi.stubGlobal('window', { addEventListener: listen });
     vi.stubGlobal('document', doc);
     const { net, prefs } = await offline();
@@ -972,7 +973,7 @@ describe('Play offline and Play online, in the menu', () => {
     vi.stubGlobal('navigator', browser);
     const listen = (e: string, l: () => void) => void heard.set(e, l);
     vi.stubGlobal('window', { addEventListener: listen });
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen });
+    vi.stubGlobal('document', fakeDocument({ addEventListener: listen }));
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ offline: true }), setItem: () => {} });
     const net = await reload();
     const prefs = await import('./prefs');
@@ -1288,7 +1289,7 @@ describe('a table taken offline', () => {
 
   it("taken offline on its way back to a server of another build, it is not lost to the page being loaded again: that waits until the table is left", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => ({ content: '0123456789abcdef' }), addEventListener: () => {} });
+    vi.stubGlobal('document', fakeDocument({ querySelector: () => ({ content: '0123456789abcdef' }) }));
     const { net } = await alone();
     last().closed(CLOSE_UPDATE);
     await vi.advanceTimersByTimeAsync(300);
@@ -1341,12 +1342,7 @@ describe("a page that is not the server's build", () => {
   beforeEach(() => {
     built = OLD;
     const listeners: (() => void)[] = [];
-    vi.stubGlobal('document', {
-      visibilityState: 'visible',
-      documentElement: { classList: { toggle: () => {} } }, // (client/prefs.ts)
-      querySelector: () => built && { content: built },
-      addEventListener: (_: string, fn: () => void) => void listeners.push(fn),
-    });
+    vi.stubGlobal('document', fakeDocument({ querySelector: () => built && { content: built }, addEventListener: (_: string, fn: () => void) => void listeners.push(fn) }));
     front = () => listeners.at(-1)!();
   });
   /** A page just loaded at home: it has asked the server its build, and been told `build`. With no socket: it only asked. */

@@ -88,9 +88,18 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
           ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+          FEEDBACK_WEBHOOK: ${{ secrets.FEEDBACK_WEBHOOK }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          LINEAR_TEAM: ${{ secrets.LINEAR_TEAM }}
+          LINEAR_ASSIGNEE: ${{ secrets.LINEAR_ASSIGNEE }}
+          LINEAR_PRIORITY: ${{ secrets.LINEAR_PRIORITY }}
+          LINEAR_PROJECT: ${{ secrets.LINEAR_PROJECT }}
+          LINEAR_STATE: ${{ secrets.LINEAR_STATE }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Nothing for
-          # feedback: a preview's reports go nowhere. AUTH_SECRET is made once per app, so later pushes keep sessions.
+          # Sign-in by emailed code only (Google's redirect addresses cannot be registered per preview). Feedback is
+          # passed on as production's is, each report titled with the preview's name (server/feedback.ts). AUTH_SECRET is
+          # made once per app, so later pushes keep sessions.
           set -- PUBLIC_URL="https://$APP.fly.dev"
           secrets=$(flyctl secrets list --app "$APP" --json)
           if ! jq -e 'any(.[]?; .name == "AUTH_SECRET")' <<< "$secrets" > /dev/null; then
@@ -105,6 +114,9 @@ jobs:
           if [ -n "$EMAIL_FROM" ]; then set -- "$@" EMAIL_FROM="$EMAIL_FROM"; fi
           # Who sees Played (/usage) there, as on staging.
           if [ -n "$ADMIN_EMAILS" ]; then set -- "$@" ADMIN_EMAILS="$ADMIN_EMAILS"; fi
+          for name in FEEDBACK_WEBHOOK LINEAR_API_KEY LINEAR_TEAM LINEAR_ASSIGNEE LINEAR_PRIORITY LINEAR_PROJECT LINEAR_STATE ANTHROPIC_API_KEY; do
+            if [ -n "${!name}" ]; then set -- "$@" "$name=${!name}"; fi
+          done
           # Staged: the deploy below takes them up.
           flyctl secrets set --app "$APP" --stage "$@"
       - name: Deploy

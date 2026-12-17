@@ -13,8 +13,8 @@ import { handleOf, isRoomCode } from '../shared/protocol';
 import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
- * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts, or gave no good
- * answer), and nothing about signing in is shown; nobody signed in, and the ways in there are; else who is.
+ * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
+ * signing in is shown; nobody signed in, and the ways in there are; else who is.
  */
 export type Signed = 'unknown' | 'off' | { ways: Way[] } | Account;
 
@@ -45,8 +45,13 @@ export const sitter = (signed: Signed, before: boolean): Sitter => {
   return waysIn(signed) ? 'guest' : 'name';
 };
 
-/** What an answer from `/profile` comes to: a 401 is nobody signed in, with the ways in; and anything but a profile (the 404 for no accounts kept, a proxy with no server behind it) is no signing in. */
+/**
+ * What an answer from `/profile` comes to: a 401 is nobody signed in, with the ways in; no answer (none at all, the
+ * server gone wrong or restarting, a proxy with no server behind it, too many asks) is not known yet; and anything else
+ * but a profile (the 404 for no accounts kept) is no signing in.
+ */
 export function read(status: number, body: unknown): Signed {
+  if (status === 0 || status === 429 || status >= 500) return 'unknown';
   if (status === 401) {
     const said = (body as { ways?: unknown } | null)?.ways;
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
@@ -61,16 +66,36 @@ const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
 /** A picture's address, if it is one of ours (server/pictures.ts): nothing else is shown as anyone's picture. */
 export const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
 
-/** Pays the server a sign-out owed from offline (client/record.ts), before anything asks it as whoever the cookie still says. */
-export async function settle(): Promise<void> {
-  if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut();
+/** How long after a `/profile` that got no answer it is asked again: soon at first, then every 30s until one comes. */
+const AGAIN_MS = [1000, 2000, 5000, 30_000];
+/** The next try, while the last ask got no answer (one at a time: any ask puts it off), and how many in a row got none. */
+let again: ReturnType<typeof setTimeout> | undefined;
+let unanswered = 0;
+/** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
+let asks = 0;
+
+/** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
+async function ask(): Promise<void> {
+  const n = ++asks;
+  clearTimeout(again);
+  again = undefined;
+  if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
+  if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
+  const { status, body } = await askJson(PROFILE_PATH);
+  if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
+  const said = read(status, body);
+  if (said !== 'unknown') {
+    unanswered = 0;
+    return set(said);
+  }
+  again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
 
-async function ask(): Promise<void> {
-  if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
-  await settle();
-  const { status, body } = await askJson(PROFILE_PATH);
-  if (reach().server) set(read(status, body)); // (no answer at all: nothing to offer)
+// Back in front while the server has not answered: asked now, not at the next try.
+if (typeof window !== 'undefined') {
+  const inFront = (): void => void (again !== undefined && document.visibilityState !== 'hidden' && ask());
+  window.addEventListener('focus', inFront);
+  document.addEventListener('visibilitychange', inFront);
 }
 
 let asked = false;
