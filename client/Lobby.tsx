@@ -4,7 +4,7 @@ import { whereabouts } from '../shared/engine';
 import { freeSeats, hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { linkTo } from './address';
-import { backOf, Face } from './cards/Face';
+import { backOf, Face, useDrawnBacks } from './cards/Face';
 import { useBackColour, useYourColour } from './colours';
 import { BackPicker, YourBackPicker, YourColour } from './BackPicker';
 import { lookOf, usePrefs } from './prefs';
@@ -22,6 +22,7 @@ function Mini({ seat, suit, rank, style, look }: { seat?: number; suit?: 'S' | '
   const { deck, night, fourColour } = usePrefs(); // a card shown for its own sake is one of yours
   const backColour = useBackColour();
   const yours = useYourColour();
+  useDrawnBacks();
   return (
     <span className="mini" style={style}>
       {suit && rank ? (

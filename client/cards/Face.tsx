@@ -6,7 +6,7 @@ import { memo, useSyncExternalStore, type CSSProperties, type ReactElement } fro
 import type { Back, Deck } from '../../shared/protocol';
 import type { Suit } from '../../shared/types';
 import { getPrefs, watchPrefs } from '../prefs';
-import { BACK_ART, drawnBack } from './backArt';
+import { BACK_FILES } from './backFiles';
 import { CLASSIC_FIGURE, CLASSIC_SUIT } from './classicGlyphs';
 import { atLeastLight, suitInk, type SuitInks } from './ink';
 import { Pixel, PIXEL, PIXEL_NIGHT } from './pixel';
@@ -32,16 +32,41 @@ export const nameColour = (back: string): string => atLeastLight(back, 0.5);
  * older picture of the same name fetches the new one.
  */
 declare const __BACK_ISSUES__: Record<string, string>;
+// The backs drawn in code (backArt.ts) are a script of their own, sent for the first time one is wanted: by a card that
+// shows one (anyone's, at your table), or as the page opens if yours is one. Until it has come, they are shown plain;
+// whatever shows backs watches for it (`useDrawnBacks`), to show them drawn once it has.
+let drawn: typeof import('./backArt') | null = null;
+let drawing: Promise<void> | null = null;
+const drawnWatchers = new Set<() => void>();
+/** Once the drawn backs are here (sent for, if they are not yet). */
+export function drawnBacks(): Promise<void> {
+  return (drawing ??= import('./backArt').then(
+    (m) => {
+      drawn = m;
+      drawnWatchers.forEach((f) => f());
+    },
+    () => void (drawing = null), // (asked again, sent for again)
+  ));
+}
+const watchDrawn = (f: () => void) => (drawnWatchers.add(f), () => void drawnWatchers.delete(f));
+/** Whether the drawn backs are here: called by whatever shows backs (`backOf`, `backArt`), to be shown again when they come. */
+export const useDrawnBacks = (): boolean => useSyncExternalStore(watchDrawn, () => drawn !== null);
+const isFile = (back: Back): back is keyof typeof BACK_FILES => back in BACK_FILES;
+
 /**
- * The picture a back is made of (none for the plain one, nor for a back by lot not drawn yet: null), printed in the
- * player's colour: how many times larger than the card it is shown (`zoom`: more than 1 on a small card), and whether
- * it lies inside a white edge.
+ * The picture a back is made of (none for the plain one, nor for a back by lot not drawn yet, nor for one drawn in code
+ * while that is still on its way: null), printed in the player's colour: how many times larger than the card it is
+ * shown (`zoom`: more than 1 on a small card), and whether it lies inside a white edge.
  */
 export function backArt(back: Back | null, bare: boolean, small = false): { src: string; zoom: number; edge: boolean } | null {
   if (back === null || back === 'plain') return null;
-  const art = BACK_ART[back];
-  if (art.k === 'drawn') return { src: drawnBack(back, art, small, bare), zoom: 1, edge: false };
-  return { src: `/cards/backs/${back}.png?v=${__BACK_ISSUES__[back]}`, zoom: small ? art.small : 1, edge: !bare };
+  if (isFile(back)) return { src: `/cards/backs/${back}.png?v=${__BACK_ISSUES__[back]}`, zoom: small ? BACK_FILES[back] : 1, edge: !bare };
+  if (!drawn) {
+    void drawnBacks();
+    return null;
+  }
+  const art = drawn.BACK_ART[back];
+  return art.k === 'drawn' ? { src: drawn.drawnBack(back, art, small, bare), zoom: 1, edge: false } : null;
 }
 
 /** What to put on a card's back element: its class and style, for the seat whose card it is and the back they chose (null: by lot, not drawn yet). */
@@ -242,6 +267,13 @@ export function warm(deck: Deck = getPrefs().deck): void {
 const watchSheets = (f: () => void) => (sheetWatchers.add(f), () => void sheetWatchers.delete(f));
 warm();
 watchPrefs(() => warm());
+// (Your own back is wanted on the first page already.)
+const drawnYours = () => {
+  const { back, random } = getPrefs();
+  if (back !== 'plain' && !random && !isFile(back) && typeof document !== 'undefined') void drawnBacks();
+};
+drawnYours();
+watchPrefs(drawnYours);
 
 const Paper = ({ fill }: { fill?: string }) => (fill ? <rect width={CARD_W} height={CARD_H} rx="7" fill={fill} /> : null);
 

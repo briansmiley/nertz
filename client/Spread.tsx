@@ -5,7 +5,7 @@
 import { animate } from 'motion/react';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { anotherBack, type Back } from '../shared/protocol';
-import { backArt, backOf, BACKS, Face } from './cards/Face';
+import { backArt, backOf, BACKS, drawnBacks, Face, useDrawnBacks } from './cards/Face';
 import { calm, usePrefs } from './prefs';
 import { deal } from './sound';
 
@@ -25,7 +25,8 @@ const WAVE = (CARDS - 1) * STAGGER + 2 * HALF * 1000;
 
 /** Once the picture of `back` is in (or has failed, or taken too long), so that a card turned over never lands blank. Called
  *  a turn ahead too, to send for it early: by the press the browser has it (or is already fetching it). */
-function loaded(back: Back): Promise<unknown> {
+async function loaded(back: Back): Promise<unknown> {
+  await drawnBacks();
   const art = backArt(back, true);
   if (!art) return Promise.resolve();
   const img = new Image();
@@ -45,6 +46,7 @@ function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObj
   const up = useRef(0); // which of the two is showing
   const latestSides = useRef(sides);
   latestSides.current = sides;
+  useDrawnBacks();
   useEffect(() => void loaded(latestSides.current[1 - up.current]!), []);
 
   const turn = async () => {

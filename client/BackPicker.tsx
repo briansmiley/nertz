@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CARD_BACKS, type Back } from '../shared/protocol';
 import { BackShelf } from './BackShelf';
-import { BACKS, backOf } from './cards/Face';
+import { BACKS, backOf, useDrawnBacks } from './cards/Face';
 import { useYourColour } from './colours';
 import { useDismiss, useEscape } from './dismiss';
 import { FaceShelf, Night } from './FaceShelf';
@@ -194,6 +194,7 @@ export function YourBacks({ compact, table }: { compact?: boolean; table?: boole
   const prefs = usePrefs();
   const colour = useYourColour();
   const [open, setOpen] = useState(false);
+  useDrawnBacks();
   return (
     <>
       <button type="button" className={`mybacks${compact ? ' compact' : ''}`} aria-label="Choose your card backs" data-tip="Your card backs: change them" onClick={() => (table ? setOpen(true) : (openCorner(null), showDecks()))}>
