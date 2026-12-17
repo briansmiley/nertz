@@ -1,7 +1,7 @@
 /* Your backs: the card to press beside your name, and the sheet of backs it opens. */
 
-/* Your usual backs as a card to press (beside your name on the first page; in your settings): the picture of them, and
-   in your settings their name and "Change". No box: the card is the button. */
+/* Your usual backs as a card to press (beside your name on the first page and in a table's lobby; in your settings): the
+   picture of them, and in your settings their name and "Change". No box: the card is the button. */
 .mybacks {
   display: inline-flex;
   align-items: center;
@@ -55,8 +55,8 @@
   opacity: 0.6;
 }
 
-/* Your backs and the dot of their colour (OwnBacks), pinned to the card's lower corner: in your settings and on the
-   first page, where the line has no room for it beside the card. Where its colours open is each one's own. */
+/* Your backs and the dot of their colour (OwnBacks), pinned to the card's lower corner: in your settings, on the first
+   page and in a table's lobby, where the line has no room for it beside the card. Where its colours open is each one's own. */
 .ownbacks {
   position: relative;
   display: flex;
