@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, signedIn, sitter, waysIn } from './account';
+import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or there is no good answer', () => {
@@ -230,5 +230,28 @@ describe('what came of claiming a handle', () => {
     expect(claimedBy(true)).toBe('yours');
     expect(claimedBy(409)).toBe('taken');
     for (const no of [0, 400, 401, 403, 500, 502]) expect(claimedBy(no)).toBe('failed');
+  });
+});
+
+describe('a picture put up', () => {
+  it('is unread, and nothing sent, for a file that cannot be read as a picture', async () => {
+    const sent = vi.fn();
+    vi.stubGlobal('fetch', sent);
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
+    try {
+      expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('did not go when there is no answer', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
+    try {
+      expect(await repicture(null)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

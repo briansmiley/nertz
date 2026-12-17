@@ -191,10 +191,10 @@ async function square(file: Blob, crop?: Crop): Promise<Blob> {
   return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/webp', 0.9));
 }
 
-/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went. */
-export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean> {
+/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went, or `unread` for a file that could not be read as a picture. */
+export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean | 'unread'> {
   const body = file && (await square(file, crop).catch(() => null));
-  if (file && !body) return false;
+  if (file && !body) return 'unread';
   const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
   if (!res?.ok) return false;
   const next = read(res.status, await res.json().catch(() => null));
