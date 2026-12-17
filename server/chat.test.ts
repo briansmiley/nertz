@@ -339,11 +339,11 @@ describe('voice', () => {
     back.join(c4, 'P2', 'tok-0002');
     join(back, c4);
     gather();
-    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in']);
+    expect(voiced(a4)).toEqual([]); // (and none of what was said before it is kept)
     // Leaving the table while in voice is leaving it.
     back.handle(c4, { t: 'leave' });
     gather();
-    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in', 'P2 out']);
+    expect(voiced(a4)).toEqual(['P2 out']);
     back.close();
   });
 

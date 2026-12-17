@@ -215,7 +215,7 @@ export const KEPT = 11;
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4', 9: 'd77d3ea3223e', 10: 'd77d3ea3223e', 11: '000000000000' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4', 9: 'd77d3ea3223e', 10: 'd77d3ea3223e', 11: '2c06f461ee3c' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
