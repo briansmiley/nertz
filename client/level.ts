@@ -1,5 +1,6 @@
 // A card's stacking level (its z-index). The layout says how high a card lies in its place (layout.ts, `Placed.z`);
 // what the card is doing at the moment, and whose it is, say the rest. `levelOf` is the only place they are put together.
+import { LAYERS } from './layers';
 import type { Placed } from './layout';
 
 /**
@@ -48,15 +49,18 @@ export const inHand = (d: Doing): d is Doing & { k: 'held' | 'carried' } => d.k 
 /**
  * Where a card in the air is stacked, by whose it is.
  *
- * Yours, and the table's: over every card lying in its place (in play none lies higher than 7600, layout.ts), at the
- * level it is going to lie at plus `flying`; one in your hand over all of that. A deck waits at `deck`, each card by
-how many are dealt after it.
+ * Yours, and the table's: over every card lying in its place (in play none lies as high as `flying`, layout.ts), at
+ * the level it is going to lie at plus `flying`; one in your hand over all of that. A deck waits at `deck`, each card
+ * by how many are dealt after it.
  *
- * Someone else's: over everyone else's hands and the middle, which lie under 6000, and under your own hand, which lies
- * at 6400 and up (layout.ts `OWN_Z`). Your hand is what you are playing: a card on its way from someone else's never
- * hides it. That band has room only for a card's place within its pile (`within`), not for the whole of where it lies.
+ * Someone else's: over everyone else's hands and the middle, and under your own hand (layers.ts, `theirDeck` to
+ * `own`). Your hand is what you are playing: a card on its way from someone else's never hides it. That band has room
+ * only for a card's place within its pile (`within`), not for the whole of where it lies.
  */
-const AIR = { yours: { deck: 10000, flying: 10000, hand: 30000 }, theirs: { deck: 6000, flying: 6060, hand: 6260 } } as const;
+const AIR = {
+  yours: { deck: LAYERS.flying, flying: LAYERS.flying, hand: LAYERS.held },
+  theirs: { deck: LAYERS.theirDeck, flying: LAYERS.theirFlying, hand: LAYERS.theirHand },
+} as const;
 /** A card's place within its hand, or within its pile in the middle: the layout numbers each hand's cards, and each pile's, within 200 of where that hand or pile starts. */
 const within = (lies: number): number => lies % 200;
 

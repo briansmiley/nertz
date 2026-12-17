@@ -63,7 +63,7 @@ Each line has these fields:
 | `reshuffles` | How many times every player said they were stuck and the table was reshuffled (explained under `settled`, further down). Null if unknown: an older round saved before this was recorded, where no log could be replayed to count them. |
 | `hands` | One entry per player who did something in the round, in seat order. A player who was dealt in and never acted is not listed. See below. |
 | `snipes` | Each time one player beat another to a pile. See below. |
-| `log` | The move-by-move record. See "The log". Null if none was kept: a round from before December 2026 (when logging began), a round played offline, a round the server restarted during, a round whose events grew past about 2 MB, or a table rearranged with the developers' testing tools. |
+| `log` | The move-by-move record. See "The log". Null if none was kept: a round from before December 2026 (when logging began), a round played offline, a round the server restarted during, a round whose events grew past about 2 MB, a table rearranged with the developers' testing tools, or an older round whose log was dropped to make room (the logs kept come to about 300 MB at most, and the oldest go first). |
 
 ### `hands`
 

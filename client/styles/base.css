@@ -100,7 +100,7 @@ button {
 
 .banner {
   position: fixed;
-  z-index: 50000;
+  z-index: var(--z-banner);
   left: 50%;
   top: 12px;
   translate: -50% 0;
@@ -113,14 +113,6 @@ button {
   /* One line while the window is wide enough for it, not just while half of it is. */
   width: max-content;
   max-width: calc(100vw - 24px);
-}
-
-/* Along the foot of the window, where whoever is watching has no cards: the table is laid out above it (layout.ts
-   `WATCH`). */
-.banner.low {
-  top: auto;
-  bottom: 12px;
-  text-align: center;
 }
 
 /* The line to the server, down or just back (LineCard.tsx `Line`): not the ink pill but a card lying on the felt (the face's
@@ -150,7 +142,7 @@ button {
    lies over it: the menu is never covered. */
 body:has(main.home):has(.corner.top) .banner.net {
   top: 60px;
-  z-index: 44999;
+  z-index: calc(var(--z-corner) - 1);
 }
 
 .banner.net.lost {
@@ -206,22 +198,88 @@ body:has(main.home):has(.corner.top) .banner.net {
   }
 }
 
-/* What the banner offers: a seat, to whoever is watching; or to just watch, to whoever is waiting for one. */
-.banner button {
-  margin-left: 10px;
-  padding: 2px 10px 3px;
-  border: 1.5px solid var(--chalk);
-  border-radius: 99px;
-  background: transparent;
+/* Watching, or sitting down next round (App.tsx): chalk on the felt along the foot of the window, where whoever is
+   watching has no cards (the table is laid out above it: layout.ts `WATCH`, one line 40 high, 12 above the bottom).
+   The eye or the chair, what you are, why in quieter chalk, and what you can do about it, as "I'm stuck" is drawn. */
+.spectating {
+  position: fixed;
+  z-index: var(--z-banner);
+  left: 50%;
+  bottom: 12px;
+  translate: -50% 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 40px;
+  margin: 0;
+  padding: 0 20px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
   color: var(--chalk);
-  font: 600 0.8rem/1.3 var(--ui);
-  cursor: pointer;
+  font: 600 15px/40px var(--ui); /* (the line's height, so the button below sits on its baseline in the middle of it) */
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(4, 18, 22, 0.9);
+  /* (A pool of darker felt under it, fading out at its ends, so it reads over whatever lies there: a hand on the sheet.) */
+  background: radial-gradient(farthest-side, rgba(14, 44, 51, 0.94) 72%, rgba(14, 44, 51, 0));
+}
+
+/* (On a narrow phone, 360 wide, it is closer in, so that Table full is not cut short.) */
+@media (max-width: 379px) {
+  .spectating {
+    gap: 6px;
+    padding: 0 6px;
+    max-width: calc(100vw - 12px);
+  }
+}
+
+.spectating img.art {
+  flex: none;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+  filter: drop-shadow(0 1px 1.5px rgba(4, 18, 22, 0.7));
+}
+
+.spectating .note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--chalk-dim);
+  font-weight: 500;
+}
+
+/* What it offers: a chalk word underlined (as the first page's Sign out is), tipped a little so it reads as a thing to
+   press, and further under the pointer. */
+.spectating button {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline; /* (its words, not its icon, are what it stands on the line by) */
+  gap: 4px;
+  margin-left: 10px;
+  padding: 5px 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--chalk);
+  font: 600 14px/1.1 var(--ui);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  rotate: -3deg;
+  transition: rotate 0.15s ease;
+}
+
+.spectating button img.art {
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  margin: -4px 0;
 }
 
 @media (hover: hover) {
-  .banner button:hover {
-    background: var(--chalk);
-    color: var(--ink);
+  .spectating button:hover {
+    rotate: -7deg;
+    text-decoration-color: currentColor;
   }
 }
 
