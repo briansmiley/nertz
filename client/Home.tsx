@@ -87,7 +87,8 @@ function Avatar({ picture: src, name }: { picture: string | null; name: string |
  * you follow; someone else's; or the way in.
  */
 export function Home({ error, busy, at, reach }: { error: string | null; busy: boolean; at: HomeView; reach: Reach }) {
-  const invited = reach.others ? roomInUrl() : '';
+  /** The table the address names (a link someone sent): offered to join whatever the settings say, and joined on the server (`join`), which leaves them as they are. */
+  const invited = roomInUrl();
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
   const [name, setName] = useState(reach.server ? rememberedName : lastName);
   const account = useAccount();
@@ -231,7 +232,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
               <button type="button" className="go" disabled={!ready} onClick={() => go(null)}>
                 {busy && !typed ? 'Connecting…' : 'New Table'}
               </button>
-              {reach.others && <div className="way">
+              {(reach.others || invited) && <div className="way">
                 <label htmlFor="code">Join existing table</label>
                 <div className="pair">
                   <input
