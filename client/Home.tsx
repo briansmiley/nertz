@@ -1,6 +1,6 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, roomInUrl, showPage, showWayIn } from './address';
+import { goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
 import { useRef, useState, type FormEvent } from 'react';
@@ -249,6 +249,14 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     value={code}
                     maxLength={ROOM_CODE_LENGTH}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    onPaste={(e) => {
+                      // A whole invite link pasted here is its table's code, not the link's first four letters. A link
+                      // copied as a link alone may come as a URL with no plain text.
+                      const linked = roomIn(e.clipboardData.getData('text') || e.clipboardData.getData('text/uri-list'));
+                      if (!linked) return;
+                      e.preventDefault();
+                      setCode(linked);
+                    }}
                     placeholder="ABCD"
                     autoCapitalize="characters"
                     autoComplete="off"

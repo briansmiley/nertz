@@ -335,6 +335,18 @@
   font-size: 1.2rem;
 }
 
+/* (A seat's line is full: its name just above the chair and the ×, the next seat's just below, and the chair beside the
+   ×. Their boxes (pad.css) reach no higher or lower than they do, and the chair's and a person's ×'s not sideways.) */
+.seats .unseat,
+.seats .standup {
+  --hit-h: 100%;
+}
+
+.seats .standup,
+.seats .pop-at + .unseat {
+  --hit-w: 100%;
+}
+
 @media (min-width: 640px) {
   /* (The lobby's sheet is wider for the three columns.) */
   .pad.lobby {
@@ -473,6 +485,7 @@ button.code.copy small {
 }
 
 .watching .unseat {
+  --hit-w: 100%; /* (its box reaches up and down, not over the chair that seats them, just before it) */
   margin-left: 0.1rem;
   font-size: 1.2rem;
 }
@@ -610,6 +623,11 @@ button.code.copy small {
 .top .standup svg {
   width: 16px;
   height: 16px;
+}
+
+/* (The host's H is just above it: its box reaches sideways only.) */
+.top .standup {
+  --hit-h: 100%;
 }
 
 /* Its slip (handing the table on) opens from your line's left edge, not from the chair or the host's mark, so on a phone it is on the screen. */
