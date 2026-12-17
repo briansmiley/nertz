@@ -402,7 +402,7 @@
   padding: 0 0.45rem 0.05rem;
   border: 1.5px solid currentColor;
   border-radius: 6px;
-  background: none;
+  background: var(--card); /* (filled, as .plain: no ruled line through it) */
   color: var(--ink);
   font: 600 0.75rem/1.2 var(--ui);
   cursor: pointer;
@@ -410,17 +410,16 @@
 
 .profile .yourhandle .set:disabled {
   cursor: default;
-  opacity: 0.4;
+  color: color-mix(in srgb, var(--ink) 40%, var(--card)); /* (faded ink, not opacity: the fill stays solid) */
 }
 
 .profile .yourhandle.asking .set {
-  opacity: 0.6;
+  color: color-mix(in srgb, var(--ink) 60%, var(--card));
 }
 
 .profile .yourhandle.taken .set,
 .profile .yourhandle.failed .set {
   color: var(--red);
-  opacity: 1;
 }
 
 /* The record, and (on someone's page) you against them under a line: one sheet laid on the ruled paper, the rounds
@@ -944,7 +943,7 @@
   width: 1.6rem;
   height: 1rem;
   border-radius: 99px;
-  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  background: color-mix(in srgb, var(--ink) 22%, var(--paper));
   transition: background 0.15s;
 }
 
