@@ -1,14 +1,14 @@
 # Nertz
 
-Real-time multiplayer [Nertz](https://en.wikipedia.org/wiki/Nertz) for 2 to 6 friends in the browser. Everybody plays their own
+Real-time multiplayer [Nertz](https://en.wikipedia.org/wiki/Nertz) for 2 to 10 friends in the browser. Everybody plays their own
 solitaire at the same time and races to play onto shared piles in the middle. One person starts a table, sends the link, and
-everyone else joins from it. No accounts, no database: one small Node process holds every table in memory.
+everyone else joins from it. One small Node process runs every table; accounts (sign-in is optional) and what has to outlive the process are kept in one SQLite file.
 
 Deployed to Fly.io from this repo on every push to `staging` and to `main`: see [Hosting](#hosting).
 
 ## Run the two-window demo
 
-Needs Node 22 or newer (developed on Node 24).
+Needs Node 22.13 or newer (developed on Node 24).
 
 ```sh
 npm install
@@ -121,7 +121,7 @@ pile beside it (on a phone the waste lies just below the last work pile, and the
 card let go in a work pile's column but not over its top card (in the room below it to fan into, say) with your finger
 back on the spot it was taken from, or nearer that spot than the top card.
 
-At a table that moves without dragging (the table rule "Move without dragging", on by default) a tap or a click also
+For a player with **Tap to play** on (their own choice, off by default) a tap or a click also
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile
 it points at (or, for an Ace, that spot of the felt). A pile you finished is taken up the same way, and the next tap or
 click on the tray clears it. Anywhere else, or Escape, puts it back and does nothing more: a click on the stock with a
@@ -215,7 +215,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
 
 ## Rules as implemented
 
-- 2 to 6 players. Each has their own 52-card deck with its own back colour: the one they chose (with their deck style,
+- 2 to 10 players. Each has their own 52-card deck with its own back colour: the one they chose (with their deck style,
   or from the dot beside their name in the lobby or beside their card back in the menu), or else their seat's. You see
   yourself in the colour you chose; where two at a table chose the same, whoever came to it later is shown in another.
   A round's cards keep their colours until the next is dealt, whoever leaves or sits down meanwhile.
@@ -447,7 +447,7 @@ to, so it reaches the felt, and its pile, as its owner does. After 0.6 s over th
 for an Ace, which has no pile to go by) it moves over to where it really is, `p`, taking 0.8 s, and stays with it
 while it is over the felt; put down sooner, it flies to its place when it lands. It grows from hand size to pile
 size on the way. So from every seat a card is seen to travel a nearly straight line from its owner's hand to
-its place (checked for every seat of 2 to 6 players: at most 1.22 times the straight line, never doubling back), and
+its place (checked for every seat of 2 to 6 players, the larger tables not yet: at most 1.22 times the straight line, never doubling back), and
 a card that is held still over the felt is drawn exactly where it is. Between reports the card closes on its place
 smoothly (about two thirds of the way every 80 ms), so 18 reports a second, or fewer if some are late or lost, look
 like one movement. When the snapshot says the hold is over, the card is released from wherever it has got to and
@@ -471,7 +471,7 @@ lobby's sheet, over the table, and Done puts it away), pick a speed, from **slow
 bot sits down and gets up as a person does: it is dealt its seat's hand, and taken off, that hand is put aside; nobody
 else's face-up cards change. A bot takes a seat
 with its own back colour and a name picked at random ("🤖 Ada", "🤖 Wren", ...) that nobody at the table has, its letter one no other bot there has, is marked "bot" in the lobby list and beside its name on
-the table, and counts as a connected player everywhere: for the two-player minimum, for the six seats, for the "everyone is
+the table, and counts as a connected player everywhere: for the two-player minimum, for the ten seats, for the "everyone is
 stuck" vote and for scoring. A bot never deals, cannot be added once Start is pressed nor removed once play is open (taken off in the "1, 2, 3", it stops the count as a person getting up does), and does not keep a table alive:
 a lobby with only bots left is forgotten at once, and a table nobody is connected to expires as usual, bots or not.
 
@@ -883,8 +883,6 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
   protocol.ts   the messages between client and server, their limits and validation
   types.ts      Card, GameState, Intent, RoomView
   table.ts      the felt everyone shares: its shape, the size of a card, which piles clash and which lie on it, where a new pile may go
-  engine.ts     deal, finishDeal, startCountdown, openPlay, applyIntent, mustClear, refused, snipedBy, legalDrops, feltFree, expireGrace, isLive, hasOpened, isOver, calledBy, inGrace, yetToHear, resolveStuck, reshuffledSince, viewFor, scoreRound
-  protocol.ts   message types (the `drag` report among them), limits, parsing and validation
   settings.ts   table settings (house rules): the object, its defaults, validation
   chat.ts       chat and voice messages, their limits and validation
   feedback.ts   a report from the bug button, as it is sent: its shape and its limits
@@ -1000,49 +998,13 @@ is a few kilobytes and a busy table is a few messages a second.
      has no accounts, only play.
   4. To be an admin there (Played), add `ADMIN_EMAILS` as well: the same addresses as staging's, comma-separated.
 
-### Railway or Render
-
-Both run the same `Dockerfile` (or `npm run build` + `npm start`) as an always-on container with websocket support, and both
-are simpler to click through than Fly. Either is a fine alternative.
-
-- Use exactly one instance, for the same reason as above.
-- Avoid tiers that sleep when idle (Render's free web services do): sleeping loses every table and makes the first visitor
-  wait for a cold start.
-- Compared with Fly: less control over region and restarts, usually a little more per month for an always-on instance, less
-  to configure.
-
-### Cloudflare Durable Objects (or PartyKit)
-
-A Durable Object is a small single-threaded server with a name. One object per table code gives exactly the model this game
-already uses: all of a table's messages arrive at one place and are handled one at a time. PartyKit, now part of Cloudflare,
-is a thin layer over the same thing.
-
-- **Why the port is straightforward:** `shared/` is pure and has no Node APIs, and `server/room.ts` does no IO; it talks to
-  connections through a two-method interface (`send`, `close`). The port replaces `server/index.ts` (about 200 lines of
-  http/ws glue) with a Worker that routes `/ws?room=CODE` to the object for that code, and wraps Cloudflare's WebSocket in
-  that interface. The client stays the same apart from the URL.
-- **What you gain:** no server to keep running, tables near the players, scale to zero, and no single machine whose restart
-  ends every game at once.
-- **What it costs:** a different runtime (no `ws`, no `node:http`), a second deploy story for local development, and care
-  around hibernation: an idle object is evicted from memory, so a table's state has to be written to the object's storage or
-  the table kept awake while a round is on.
-
-This is where I would go if the game became public. For a handful of friends it is more machinery than one small machine.
-
-### Why not Vercel-style serverless
-
-Serverless functions run per request and are then frozen or discarded. They cannot keep a websocket server listening, and
-two requests are not guaranteed to reach the same instance, so there is no process in which a table could live or in which
-two players' moves could be put in order. Making it work means adding a hosted realtime service for the sockets and a
-database for the state, and then recreating "one move at a time per table" with transactions. That is more code, more
-latency and more moving parts than the single process it replaces. Vercel could host the static client, but the game server
-would still need one of the options above, and serving both from one origin is simpler.
+Any other host works if it runs the `Dockerfile` as exactly one always-on instance that does not sleep when idle.
 
 ## Known limits
 
 - **Someone who never comes back** is stood up when the next round's play opens, and stays on the table's list,
   watching, until they press Leave, whoever deals sends them away, or the table expires. Until then they count towards
-  the six seats. Someone connected but not looking is not away: only whoever deals can stand them up, and if that is the
+  the ten seats. Someone connected but not looking is not away: only whoever deals can stand them up, and if that is the
   one not looking, nobody can.
 - **Every table is on the home page, unless its host makes it private.** **Tables** lists, to anyone, each table someone
   is at just now (the twenty where something happened last): its code, the names at it, and its round. A new table is
@@ -1056,8 +1018,8 @@ would still need one of the options above, and serving both from one origin is s
 - **Leaving during a round** is in the menu (☰), and asks twice: whoever leaves does not come back
   to their cards. Between rounds the lobby and the results sheet have their own Leave. Closing the tab holds the seat.
 - **Fonts come from Google Fonts** at runtime. Offline they fall back to system fonts; everything still works.
-- **Small screens.** Laid out for desktop windows from 1280 x 720 up, and checked for 2 to 6 players at 1280 x 720,
-  1440 x 900 and 1920 x 1080. Narrower than that your hand reaches the settings corner. There is no phone layout yet,
+- **Small screens.** Laid out for desktop windows from 1280 x 720 up, and checked at 1280 x 720,
+  1440 x 900 and 1920 x 1080 with 2 to 6 players. Narrower than that your hand reaches the settings corner. There is no phone layout yet,
   and touch input has not been tested on a real device.
 - **The middle is not turned to your chair.** Every pile is at the same place of the felt for everyone, so a pile
   that is right in front of you is at the far side from the player drawn opposite you, although on their own screen
@@ -1080,7 +1042,7 @@ would still need one of the options above, and serving both from one origin is s
 - **The labels at the end of the round are tight with five or six players at 1280 x 720.** Six piles and six labels
   (176 px wide each) share the felt with the wash, so one or two labels sit above or below their pile, or half a
   label higher or lower beside it, instead of level with it; each has its player's colour chip. Label placement is
-  checked for 2 to 6 players at 1280 x 720 and 1440 x 900; in a smaller window labels may overlap something. The
+  checked with 2 to 6 players at 1280 x 720 and 1440 x 900; in a smaller window labels may overlap something. The
   NERTZ! stamp across your own hand is large and stays up through the sequence.
 - **The wash is two canvases.** At the end of a round up to ~300 card backs move, so they are drawn on canvases rather
   than as elements: the sorted piles on one, and over it the wash and the cards on their way out of it. A frame draws
