@@ -366,13 +366,15 @@ describe('Room with bots', () => {
     room.flush();
     expect(host.last.room.players[2]).toMatchObject({ seat: 2, name: expect.not.stringMatching(second), bot: 'medium' });
 
-    // The host goes away: the next person deals, never a bot. The host leaves for good: the same.
+    // The host goes away: the table is still theirs. The host leaves for good: the next person's, never a bot's.
     room.disconnect(host);
     room.flush();
-    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
+    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Ann');
     const back = new FakeConn();
     room.join(back, 'Ann', 'tok-host', true);
     room.handle(back, { t: 'leave' });
+    room.flush();
+    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
     room.handle(guest, { t: 'leave' });
     expect(room.empty).toBe(true); // only bots are left: nobody is
     expect(room.connected).toBe(0);

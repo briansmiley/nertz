@@ -6,7 +6,7 @@ import { useBackColour, useColourOf } from './colours';
 import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { signed, written } from '../shared/numbers';
 import { Follow, FollowOrGuest } from './Profile';
-import { Name } from './Host';
+import { hostNamed, Name } from './Host';
 import { start } from './net';
 import { clockText } from './Clock';
 import { Pad } from './Pad';
@@ -141,7 +141,7 @@ export function Results({ room }: { room: RoomView }) {
             {enoughToDeal(room) ? <><span className="full">Next round</span><span className="brief">Next</span></> : <Short />}
           </button>
         ) : (
-          <p className="wait">Waiting for {host?.name ?? 'the host'} to deal the next round.</p>
+          <p className="wait">Waiting for {hostNamed(host)} to deal the next round.</p>
         )}
         <div className="tools">
           {me?.isHost && <AddBot room={room} />}

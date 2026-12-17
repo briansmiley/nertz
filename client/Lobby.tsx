@@ -10,7 +10,7 @@ import { BackPicker, OwnBacks } from './BackPicker';
 import { usePrefs } from './prefs';
 import { FollowOrGuest } from './Profile';
 import { useEscape } from './dismiss';
-import { Name } from './Host';
+import { hostNamed, Name } from './Host';
 import { botBack, sit, start, useReach } from './net';
 import { TableRules } from './Settings';
 import { Check, LinkIcon, Robot, Sit } from './icons';
@@ -55,7 +55,7 @@ export function Lobby({ room }: { room: RoomView }) {
             {ready ? <><span className="full">Deal the first round</span><span className="brief">Deal</span></> : <Short />}
           </button>
         ) : (
-          <p className="wait">Waiting for {host?.name ?? 'the host'} to deal.</p>
+          <p className="wait">Waiting for {hostNamed(host)} to deal.</p>
         )}
       </Pad>
     </main>
