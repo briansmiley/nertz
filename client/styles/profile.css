@@ -944,7 +944,7 @@
   width: 1.6rem;
   height: 1rem;
   border-radius: 99px;
-  background: color-mix(in srgb, var(--ink) 22%, transparent);
+  background: color-mix(in srgb, var(--ink) 22%, var(--paper));
   transition: background 0.15s;
 }
 
