@@ -64,6 +64,9 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).
+  - `&away` with `full` or a sheet (`sheet`, `later`, `stalemate`): the table is then someone else's, Sam's, who sits at
+    it and is away, so it waits for its host (`?screen=full&away`, `?screen=sheet&away&seated=5`); after a minute it is
+    yours again, as it would be anyone's who was first at it and here.
 - `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main). Main
   follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
@@ -210,6 +213,7 @@ Other scripts:
 ```sh
 npm test          # vitest, the fast part: rules engine, protocol, room, client prediction, the pointer (press, carry, tap)
 npm run test:all  # and the real-socket server tests too (a hostile hand-written client among them), as CI runs them
+npm run test:lab  # vitest: the lab's own tests (lab/README.md), apart from the game's
 npm run typecheck # tsc --noEmit, strict
 npm run build     # builds the client into dist/
 npm start         # production mode: one process serves dist/ and the websocket on PORT (default 8787)
@@ -316,8 +320,11 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   theirs lie in a round not over: at once with none, and otherwise when it is over, their cards lying as they are
   until then. Getting up (any of those ways, not just dropping off) in the dealer's "1, 2, 3" takes the count back to
   waiting for Start, so it is before Start for them too: up at once, and the dealer presses Start again.
-- **Table management**: the person who opened the table deals. If they are not connected, the first connected player may deal
-  instead; the role returns when they are back. A round is dealt only to players who are connected at that moment. Someone
+- **Table management**: the person who opened the table deals: the host. While they are not connected they are still
+  the host, and nobody stands in for them: the round goes on, and whatever only the host does (the deal, Start, seats,
+  bots, settings) waits for them. Away for a minute (`HOST_AWAY_MS`), they have lost the table for good: it falls to the
+  first player at it who is connected, as when a host leaves, and back later they are a player like any other. A round is
+  dealt only to players who are connected at that moment. Someone
   still away when play opens (the dealer's Start and its count) is stood up then: they keep their score, watch once they
   are back, and take a seat again by asking. Dealt in and away only from the count on, their cards lie as they are,
   untouched and so not scored, and they are watching once the round is over. (Not the first round played after a server restart,
@@ -416,7 +423,7 @@ across the top between the two.
 
 Your own cards are 0.108 of the window's height wide (with room for 0.85 of a card below the row: a work pile of more
 than about eight cards squeezes its older cards to slivers), up to 150 px; an opponent's up to 96 px; a centre card up to 1.2
-times your own. `npx tsx scripts/sizes.ts` prints this table (a centre card as a round starts out, larger).
+times your own. `npx tsx lab/sizes.ts` prints this table (a centre card as a round starts out, larger).
 
 (While the felt was a round table turned to each chair these were, at 1280 x 720, 49/37/36/25/28.)
 
@@ -539,7 +546,7 @@ model of it (a run from any of its cards, not only a whole one), each move worth
 nertz pile, 1 for a card in the middle, ½ for a face-down card turned up), sooner being better, and it makes the first
 move of the best sequence, then looks again. So it moves a card out of the way to get at the one under it, or to make
 a place for its nertz card. With nothing to gain it builds the waste's top down on a work pile, and else draws. It
-still goes only by what a person in its seat is shown. In simulation (`scripts/botsim.ts`) four of them play a round
+still goes only by what a person in its seat is shown. In simulation (`lab/botsim.ts`) four of them play a round
 out in about 40 seconds, and two up, one beats **faster** more than nine rounds in ten.
 
 A bot does not drag: its card is placed in the instant it decides. So it never sends `hold`, and can never be in the
@@ -762,8 +769,8 @@ the work tops are shown and every nertz top is still hidden, the owner's include
 screen are the ones that turn over later. The server owns the clock and the button, exactly as for grace, with the same one round timer:
 
 - `dealing` is timed for `DEAL_MS` (3 s); when it runs out, `finishDeal` and one flush. Snapshots carry `timerMs`.
-- `ready` has no timer at all. `{ t: 'go' }` from whoever may deal (the host, or the acting dealer while the host is away,
-  even if they are sitting the round out) applies `startCountdown`; from anyone else, or in any other stage, it is ignored.
+- `ready` has no timer at all. `{ t: 'go' }` from the host (even if they are sitting the round out) applies
+  `startCountdown`; from anyone else, or in any other stage, it is ignored.
 - `countdown` is timed for `START_MS` (3 beats of `START_BEAT_MS`, 2.1 s); when it runs out, `openPlay`, the bots are
   woken, and every player's view with the nertz tops goes out in the same flush. Snapshots carry the same `timerMs`, so a
   window that reloads mid-count shows the right number and nothing is replayed.
@@ -816,8 +823,8 @@ flight.
 
 **Tables.** `{ t: 'create', name, token }` opens a table and the server picks the code, which comes back in the first
 snapshot. `{ t: 'join', room, name, token }` sits down at an existing table; a code that does not exist is answered with an
-error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, so one connection
-never holds more than one table that has not started.
+error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, and so does the
+only person at a table, whatever it is doing: one connection never holds more than one table that is its alone.
 
 **Reconnects.** Identity is a random token in `sessionStorage`, sent only to the server. A new socket with a known token gets
 its seat back and a fresh snapshot; sequence numbers and pending intents belong to a connection and start over, while the
@@ -829,8 +836,8 @@ and one card at the top of the window says it, the one place a line that is down
 **Hardening.** Every inbound message is parsed into a clean copy or dropped. Frames are capped at 2 KB, names at 20
 characters, connections at 40 messages a second sustained with a burst of 120 (a draw is one message). A slow client that falls 1 MB behind is disconnected. A table
 with nobody connected is deleted after 10 minutes, or after 1 minute if it never dealt a round; a lobby everyone has left
-is deleted at once. There is a cap of 2000 tables and no limit per address: someone opening sockets in bulk could still
-fill it for about a minute at a time.
+is deleted at once. There is a cap of 2000 tables, and an address (an IPv6 one by its /64) opens at most 30 in any ten
+minutes (with testing on, any number): filling it takes many addresses. There is no limit on sockets per address.
 
 ## Chat and voice
 
@@ -899,7 +906,7 @@ server/   Node http + ws
   llm.ts        a bot played by a language model: what the model is shown, what it may answer, how that is read and counted. No IO.
   models.ts     the models such a bot can be played by: each provider's request, its key, and which are suggested (SUGGESTED)
   chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
-  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list), /api/auth, /profile, /stats and /stats/<handle>
+  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted
@@ -920,11 +927,14 @@ client/   Vite + React
   Sheet.tsx     the score sheet
   prefs.ts      your settings, and reduced motion (`calm`, the system's)
   styles/       the stylesheet, one file per screen or part
+scripts/  what a deployed server may need run by hand (in the production image)
+lab/      code the game never runs: hand-run tools, measurements, work in progress; lab/README.md lists them
 ```
 
-Dependencies at runtime: `ws`, `react`, `react-dom`, `motion` (card animation), `better-auth` (accounts), `sharp`
-(pictures people put up of themselves), `@anthropic-ai/sdk` (Claude reads each report sent) and `tsx` (runs the
-TypeScript server directly, so there is no server build step).
+Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves),
+`@anthropic-ai/sdk` (Claude reads each report sent) and `tsx` (runs the TypeScript server directly, so there is no
+server build step). `react`, `react-dom` and `motion` (card animation) are the client's, built into `dist/`, so they
+are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
 
 ## Hosting
 
@@ -1270,4 +1280,7 @@ What may be sent (`shared/feedback.ts`): 2000 characters, and up to four screens
 (`content-type: application/json`, which a page of another site's cannot send without asking first), refuses a
 request that says it is over 9 MB before reading it, reads three at once at most (the next is answered 503, and the
 browser keeps it and tries again), and takes ten reports per address per minute, an IPv6 address by its /64. The
-browser waits for an answer for five seconds, and as long again as the report takes to go up at 100 kB a second.
+browser waits for an answer for five seconds, and as long again as the report takes to go up at 100 kB a second; the
+server waits for the report itself thirty seconds and as long again, two minutes at most. A report the browser kept
+that is put off goes later and holds up none behind it, and one put off three times with its screenshots goes on
+without them.
