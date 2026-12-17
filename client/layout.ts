@@ -854,7 +854,7 @@ export function chatLines(at: Corners, W: number, board: Rect | null, typing: bo
   if (!board || board.x >= x + Math.min(UNDER.most, W * UNDER.wide) || board.x + board.w <= x) return most;
   const top = at.chat.y + at.chat.h + 2 * UNDER.drop + (typing ? UNDER.input : 0);
   const fit = Math.floor((board.y - UNDER.clear - top + UNDER.gap) / (UNDER.line + UNDER.gap));
-  return Math.max(1, Math.min(most, fit));
+  return clamp(fit, 1, most);
 }
 
 /** Your own line at the table: where, in full (under your nertz pile) or as wide as what it says, and which end of its place it is written from. */
@@ -987,8 +987,8 @@ function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt
     // No room for both there: "I'm stuck" under your stock (or as near as keeps it on the screen) and the vote on its
     // left, under your work piles, which then fan no further down than it.
     const left = rowR + 8;
-    const x = Math.max(left, Math.min(stockX, right - PILL.stuck));
-    const stuck: Rect = { x, y, w: Math.max(0, Math.min(PILL.stuck, right - x)), h: PILL.h };
+    const x = clamp(stockX, left, right - PILL.stuck);
+    const stuck: Rect = { x, y, w: clamp(right - x, 0, PILL.stuck), h: PILL.h };
     const vw = Math.min(PILL.vote, x - PILL.gap - left);
     if (vw >= PILL.min) return { stuck, vote: { x: x - PILL.gap - vw, y, w: vw, h: PILL.h }, pills: true };
     // Nor for that: the two share what there is between the menu's button and the tray.
@@ -1014,7 +1014,7 @@ function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt
     const left = rowR + 10;
     // Tucked under the pile and its count, from the pile's left edge: moved left only as far as keeps it short of your
     // first work pile (which fans down there).
-    const tuck: NameAt = { x: Math.max(left, Math.min(nertzX, workX - 6 - w)), y: Math.max(base, badge.y + badge.h) + 4, w, h: NAME.h, full: false, align: 'start' };
+    const tuck: NameAt = { x: clamp(nertzX, left, workX - 6 - w), y: Math.max(base, badge.y + badge.h) + 4, w, h: NAME.h, full: false, align: 'start' };
     if (tuck.y + tuck.h <= H - 4 && tuck.x + w <= workX - 6 && ![...corner, ...shown, badge].some((p) => meets(tuck, p, 4))) return tuck;
     // The line moves out of the way rather than grow shorter than what it says: it stops 8 short of the first thing in
     // its row right of the button (the count on the nertz pile, which hangs below the pile's corner, or a pill).

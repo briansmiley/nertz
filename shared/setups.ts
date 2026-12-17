@@ -2,6 +2,7 @@
 // something at once (`?deal=`, `?screen=`, `?setup=`: README, "Trying things out"). Pure, like the engine, and no part of the rules:
 // only the server's aids (server/aids.ts) call them.
 import { isHidden, isRed, KING, NERTZ_SIZE, piled, SUITS } from './engine';
+import { clamp } from './numbers';
 import { MAX_PLAYERS, MIN_PLAYERS, type SetUp } from './protocol';
 import { faceDown } from './settings';
 import { openPlace, tiltAt } from './table';
@@ -80,7 +81,7 @@ function setUpMiddle(state: GameState, centre: readonly Run[], tray: readonly Ru
     const refill = (cards: AnyCard[]): AnyCard[] => cards.flatMap((c) => (!gone(c) ? [c] : stock.length ? [stock.pop()!] : []));
     const work = p.work.map((w) => {
       const cards = refill(w.cards);
-      return { cards, down: Math.max(0, Math.min(w.down, cards.length - 1)) };
+      return { cards, down: clamp(w.down, 0, cards.length - 1) };
     });
     return { ...p, nertz: refill(p.nertz), work, stock, waste: [], holding: null, draw: null };
   });
@@ -257,7 +258,7 @@ export function setUpCoded(state: GameState, { hands }: CodedTable): GameState {
       }
       const hidden = under(key, down[j]!);
       const cards = [...hidden, ...tops.work[j]!];
-      return { cards, down: Math.max(0, Math.min(hidden.length, cards.length - 1)) };
+      return { cards, down: clamp(hidden.length, 0, cards.length - 1) };
     });
     return { ...p, nertz, work, waste: tops.w, stock: [...pool, ...tops.s] };
   });

@@ -4,6 +4,7 @@
 // remembered in localStorage when there is one (without it they last as long
 // as the page).
 import { store } from './store';
+import { clamp } from '../shared/numbers';
 import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type Look } from '../shared/protocol';
 import type { Whose } from './level';
 
@@ -128,7 +129,7 @@ export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'middleFaces'>, look:
   return faces === 'owner' ? look : { ...look, deck: faces === 'big' ? 'big' : p.deck, night: p.night };
 };
 
-const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback);
+const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
 
 /**
  * The levels from when there was one volume, for the game's sounds only (`volume`: voice chat was always at full), and

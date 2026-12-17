@@ -1184,7 +1184,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const stamps = out.flatMap((seat) => {
     const pile = seat === you ? me?.nertz : L.opponents.find((o) => o.seat === seat)?.nertz;
     if (!pile || !hands.some((g) => g.seat === seat)) return []; // (not on a place whose hand has gone from the table)
-    const size = Math.max(22, Math.min(pile.w * 0.78, 60));
+    const size = clamp(pile.w * 0.78, 22, 60);
     return [{ seat, size, x: clamp(pile.x + pile.w / 2 - size * 2, 4, Math.max(4, W - size * 4 - 4)), y: pile.y, w: size * 4, h: pile.h }];
   });
   const finale = onCanvas(stage, 'slot');

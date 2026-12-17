@@ -177,7 +177,7 @@ export function stampAt(p: SortedPile, k: number, others: readonly SortedPile[])
   const left = Math.min(...parts.map((r) => r.x));
   const right = Math.max(...parts.map((r) => r.x + r.w));
   const top = Math.min(...parts.map((r) => r.y));
-  const x = Math.max(left + w / 2, Math.min(right - w / 2, p.x + p.w / 2)) - w / 2;
+  const x = clamp(p.x + p.w / 2, left + w / 2, right - w / 2) - w / 2;
   const above = others.filter((o) => o.seat !== p.seat).flatMap(blockParts).filter((r) => r.x < x + w && x < r.x + r.w && r.y < top);
   return { x, y: Math.max(EDGE / 2, top - h / 2, ...above.map((r) => r.y + r.h + 1)), w, h };
 }
@@ -410,7 +410,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   // and up and down from it, each card turned any way. What is left of the felt's height above and below that is what
   // a pile in front of the seats at the top and the bottom can have, leaning as it grows.
   const coreHalf = h * CORE_RY + turned(w, h);
-  const scale = Math.max(0.45, Math.min(1, (d.ry - RIM - GAP - coreHalf) / pileReach({ x: 0, y: 0, w, h }).h));
+  const scale = clamp((d.ry - RIM - GAP - coreHalf) / pileReach({ x: 0, y: 0, w, h }).h, 0.45, 1);
   const pw = w * scale;
   const ph = h * scale;
   const core = Math.max(pw, d.rx * (n > 3 ? 0.2 : 0.26)) + turned(w, h);
@@ -634,8 +634,8 @@ function aroundEdges(L: Layout, game: GameState): Ground {
   search: for (; k > 0.4; k -= 0.04) for (const power of upright ? RING : RING.slice(0, 1)) if ((laid = lay(k, power)).fits) break search;
   const { piles, w, h, my } = laid;
   // (No thinner than a wash is, and no wider than a heap of cards spreads.)
-  const rx = Math.max(w * 0.4, Math.min(laid.rx, w * 4.5));
-  const ry = Math.max(h * 0.3, Math.min(laid.ry, h * 3));
+  const rx = clamp(laid.rx, w * 0.4, w * 4.5);
+  const ry = clamp(laid.ry, h * 0.3, h * 3);
   const [fw, fh] = [L.fs * CARD_W, L.fs * CARD_H];
   return {
     area: { x: 0, y: 0, w: W, h: H },
