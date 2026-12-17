@@ -206,6 +206,31 @@ const MIGRATIONS: string[] = [
   // Whether the picture Google has for them has been taken up as theirs (server/accounts.ts, `takeGooglePicture`): once,
   // so that one they take down stays down. Not yet, for an account with no picture from Google (one made by email).
   `alter table profile add column google_picture integer not null default 0 check (google_picture in (0, 1));`,
+  // A sitting played offline (server/stats.ts `offlineRound`) is kept under an id drawn for it, not one made from its
+  // account's: here, which account's and which of its browser's sittings each is, until the account goes (server/rounds.ts
+  // `forget`). Those kept before (`<account>/<the browser's id>`) are given theirs now. And what an account deleted
+  // before this left behind (its id in a round log's header, or a hand's or a report's, or the name of a sitting of its)
+  // is let go of: an account kept anywhere that has no profile is one deleted. (Not where there are no profiles at all:
+  // a database kept without accounts.)
+  `create table offline_sitting (
+     account text not null,
+     game text not null,
+     id text not null,
+     primary key (account, game)
+   ) strict, without rowid;
+   insert into offline_sitting (account, game, id)
+     select distinct substr(game, 1, instr(game, '/') - 1), substr(game, instr(game, '/') + 1), '' from round where instr(game, '/') > 0;
+   update offline_sitting set id = lower(hex(randomblob(16)));
+   update round set game = (select s.id from offline_sitting s where s.account = substr(round.game, 1, instr(round.game, '/') - 1) and s.game = substr(round.game, instr(round.game, '/') + 1))
+    where instr(game, '/') > 0;
+   delete from offline_sitting where account not in (select account from profile) and exists (select 1 from profile);
+   update hand set account = null, name = '' where account not in (select account from profile) and exists (select 1 from profile);
+   update report set account = null, admin = 0, name = null where account not in (select account from profile) and exists (select 1 from profile);
+   update round_log
+      set header = json_set(header, '$.seats', json((select json_group_array(iif(s.value ->> 'account' in (select account from profile), json(s.value), json_set(s.value, '$.account', null)))
+                                                       from json_each(header, '$.seats') s)))
+    where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
+      and exists (select 1 from profile);`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

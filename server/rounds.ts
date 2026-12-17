@@ -78,6 +78,8 @@ export interface Rounds {
   keep(round: RoundRecord, at?: number, offline?: string): void;
   /** Whether `account` has a hand in a round of the sitting `game`. */
   sat(account: string, game: string): boolean;
+  /** The id `account`'s sitting `game`, played offline, is kept under: drawn the first time, the same after, and forgotten with the account. */
+  offline(account: string, game: string): string;
   /** The record of whoever `account` is, over the rounds `among` says: all noughts for someone who has played none. */
   stats(account: string, among?: Among): Stats;
   /** How `account` has done against `other`, over the rounds both played (of those `among` says), snipes between the two of them too: all noughts for none. */
@@ -102,7 +104,11 @@ export interface Rounds {
    * or of everyone ('all'). Null for a round not kept.
    */
   logged(id: number, shown: string): string | null;
-  /** Leaves `account`'s hands as they were played, but nobody's and with no name: the rounds stay whole for everyone else who played them. The logs of those rounds stay too, with their hand nobody's. */
+  /**
+   * Leaves `account`'s hands as they were played, but nobody's and with no name: the rounds stay whole for everyone else
+   * who played them. Every log that names it stays too, its seat nobody's (one it was dealt in at and never played
+   * too); and its sittings played offline stay, but nothing says whose they were.
+   */
   forget(account: string): void;
 }
 
@@ -202,9 +208,12 @@ export function openRounds(db: Db): Rounds {
   /** Whether the sitting `game` is among those `$among` picks. */
   const picked = db.prepare(`select $among = 'all' or exists (select 1 from round k where k.game = $game and ${counted('k.id')}) as picked`);
   const count = (p: Played): Played => ({ games: p.games, rounds: p.rounds, players: p.players, guests: p.guests, bots: p.bots });
-  const logsOf = db.prepare('select round, header from round_log where round in (select round from hand where account = ?)');
+  // (By the header itself: a seat dealt in that never played has no hand.)
+  const logsOf = db.prepare('select round, header from round_log where instr(header, ?) > 0');
   const relog = db.prepare('update round_log set header = ? where round = ?');
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
+  const offline = db.prepare('insert into offline_sitting (account, game, id) values (?, ?, lower(hex(randomblob(16)))) on conflict (account, game) do update set id = id returning id');
+  const unsat = db.prepare('delete from offline_sitting where account = ?');
   const sat = db.prepare('select 1 from round r join hand h on h.round = r.id where r.game = ? and h.account = ? limit 1');
   const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
   const hands = db.prepare('select seat, player, name, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
@@ -243,6 +252,7 @@ export function openRounds(db: Db): Rounds {
       });
     },
     sat: (account, game) => sat.get(game, account) !== undefined,
+    offline: (account, game) => (offline.get(account, game) as { id: string }).id,
     stats: (account, among = 'all') => {
       const s = stats.get({ $account: account, $among: among }) as unknown as Stats;
       return { rounds: s.rounds, won: s.won, nertz: s.nertz, points: s.points, bestPoints: s.bestPoints, cards: s.cards, bestCards: s.bestCards, nertzLeft: s.nertzLeft, ahead: s.ahead, snipes: s.snipes, sniped: s.sniped };
@@ -306,13 +316,13 @@ export function openRounds(db: Db): Rounds {
         return { round: r.number, ms: r.ms, end, scores, ...(sniped.length ? { snipes: sniped } : {}) };
       });
     },
-    // (The logs first: after, the hands are nobody's, and it could not be told which rounds were theirs.)
     forget(account) {
-      for (const { round, header } of logsOf.all(account) as { round: number; header: string }[]) {
+      for (const { round, header } of logsOf.all(`"account":${JSON.stringify(account)}`) as { round: number; header: string }[]) {
         const h = JSON.parse(header) as Omit<RoundLog, 'events'>;
         relog.run(JSON.stringify({ ...h, seats: h.seats.map((s) => (s.account === account ? { ...s, account: null } : s)) }), round);
       }
       forget.run(account);
+      unsat.run(account);
     },
   };
 }

@@ -114,6 +114,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
   const giveUp = db.prepare(`update report set status = 'given up' where status = 'kept' and created_at < ? returning id, image_bytes`);
   const row = db.prepare(`select * from report where id = ? and status = 'kept'`);
   const forget = db.prepare('update report set account = null, admin = 0, name = null where account = ?');
+  const still = db.prepare('select 1 from profile where account = ?');
   const files = (id: string, n: number): string[] => (dir ? Array.from({ length: n }, (_, i) => imageFile(dir, id, i)) : []);
   /** Lets the pictures go: any that cannot be is said in the log, and left. */
   const drop = (paths: string[]): Promise<unknown> => Promise.all(paths.map((file) => rm(file, { force: true }).catch((err: unknown) => console.error('reports: a screenshot could not be let go', file, err))));
@@ -133,8 +134,11 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       const mine = paths.filter((_, n) => wrote[n]!.status === 'fulfilled');
       const whole = paths.length > 0 && mine.length === paths.length;
       if (!whole) await drop(mine);
+      // (Asked again: the account may have gone while the pictures were written. Then the report is kept as nobody's, as `forget` keeps it.)
+      const gone = sender !== null && !still.get(sender.id);
+      const from = gone ? null : sender;
       try {
-        add.run(id, at, r.sent ?? null, r.text, r.name ?? null, r.room ?? null, r.context ?? null, r.setup ? JSON.stringify(r.setup) : null, sender?.id ?? null, sender?.admin ? 1 : 0, whole ? bytes : null);
+        add.run(id, at, r.sent ?? null, r.text, gone ? null : (r.name ?? null), r.room ?? null, r.context ?? null, r.setup ? JSON.stringify(r.setup) : null, from?.id ?? null, from?.admin ? 1 : 0, whole ? bytes : null);
         return true;
       } catch (err) {
         if (whole) await drop(mine);
