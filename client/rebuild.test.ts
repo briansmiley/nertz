@@ -183,7 +183,7 @@ describe('a table rebuilt from a snapshot', () => {
     t.room.close();
   });
 
-  it('is a sitting of its own: the rounds played on it are recorded as of it, and the server takes them (SMI-453)', () => {
+  it('is a sitting of its own: the rounds played on it are recorded as of it, and the server takes them (SMI-453)', async () => {
     const t = table();
     const was = t.view();
     t.room.close();
@@ -199,7 +199,7 @@ describe('a table rebuilt from a snapshot', () => {
     vi.advanceTimersByTime(5000);
     room.handle(ada, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     expect(records.map((r) => r.game)).toEqual([kept.sitting]);
-    expect(offlineRound(wire(records[0]), 'acct', () => false, (game) => `drawn-for-${game}`)).toMatchObject({ game: `drawn-for-${kept.sitting}` });
+    expect(await offlineRound(wire(records[0]), 'acct', () => false, (game) => `drawn-for-${game}`)).toMatchObject({ game: `drawn-for-${kept.sitting}` });
     room.close();
   });
 });

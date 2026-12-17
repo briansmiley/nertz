@@ -1,5 +1,6 @@
 // One's own profile, end to end against a real server, signed in with Google played by a fake `fetch`.
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -339,6 +340,35 @@ describe('profile', () => {
       expect(await profile(ada)).toMatchObject({ picture: null });
       expect((await fetch(`http://localhost:${server.port}/pictures/../nertz.db`)).status).toBe(404);
       expect((await fetch(`http://localhost:${server.port}/pictures/0123456789abcdef.webp`)).status).toBe(404);
+    });
+
+    it('from nobody is refused before any of it is read', async () => {
+      // A body begun and never finished, of no size said: were it read before whose it is was asked, no answer would come.
+      const put = request({ host: 'localhost', port: server.port, path: PICTURE, method: 'PUT', headers: { origin: ACCOUNTS.url, 'content-type': 'application/octet-stream' } });
+      const status = new Promise<number | undefined>((resolve, reject) => put.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', reject));
+      put.write(Buffer.alloc(1024));
+      try {
+        expect(await status).toBe(401);
+      } finally {
+        put.destroy();
+      }
+    });
+
+    it('is not kept for an account gone while it was drawn', async () => {
+      const ada = await signedIn(ADA);
+      const sent = await photo();
+      // (The account is deleted just as the picture is drawn.)
+      const toBuffer = sharp.prototype.toBuffer;
+      const drawing = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (this: unknown) {
+        expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+        return toBuffer.call(this);
+      });
+      try {
+        expect((await ada.ask(PICTURE, sent, { method: 'PUT' })).status).toBe(401);
+      } finally {
+        drawing.mockRestore();
+      }
+      expect(kept()).toEqual([]);
     });
 
     it('goes with the account', async () => {

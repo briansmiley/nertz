@@ -208,7 +208,8 @@ What you see around a round:
 Other scripts:
 
 ```sh
-npm test          # vitest: rules engine, protocol, room, real-socket server tests (a hostile hand-written client among them), client prediction, the pointer (press, carry, tap)
+npm test          # vitest, the fast part: rules engine, protocol, room, client prediction, the pointer (press, carry, tap)
+npm run test:all  # and the real-socket server tests too (a hostile hand-written client among them), as CI runs them
 npm run typecheck # tsc --noEmit, strict
 npm run build     # builds the client into dist/
 npm start         # production mode: one process serves dist/ and the websocket on PORT (default 8787)
@@ -1005,8 +1006,10 @@ is a few kilobytes and a busy table is a few messages a second.
 
 ### Railway or Render
 
-Both run the same `Dockerfile` (or `npm run build` + `npm start`) as an always-on container with websocket support, and both
-are simpler to click through than Fly. Either is a fine alternative.
+Both run the same `Dockerfile` as an always-on container with websocket support (or `npm run build`, then the server
+started as the `Dockerfile` starts it, `NODE_ENV=production node --import tsx server/index.ts`, not `npm start`: so the
+server is the process a stop signal reaches, as on Fly above), and both are simpler to click through than Fly. Either is a
+fine alternative.
 
 - Use exactly one instance, for the same reason as above.
 - Avoid tiers that sleep when idle (Render's free web services do): sleeping loses every table and makes the first visitor
@@ -1290,9 +1293,11 @@ From there it is passed on wherever the server was told, to both if both are set
   number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `feedback` (each
   label made if the team has none of that name), with the screenshots in its description. If its sender was signed in
   as an admin (an address in `ADMIN_EMAILS`, as the session says, never as the report says), it is labelled `auto` too,
-  and with `#art` in its text, `art` as well. The issue ends in the server's own lines, which nothing in a report can
-  pass for: `**Report:**`, `**Sender:**` (who sent it, hashed: their account if they were signed in, else the name they
-  gave, in any case, else nobody, all of whom are one sender) and `**Discord:**`.
+  and with `#art` in its text, `art` as well. (A report says who was signed in as it was written, `as`: one kept by the
+  browser and sent later with someone else signed in, or from a page that does not say, is nobody's.) The issue ends in
+  the server's own lines, which nothing in a report can pass for: `**Report:**`, `**Sender:**` (who sent it, hashed:
+  their account if they were signed in, else the name they gave, in any case, else nobody, all of whom are one sender)
+  and `**Discord:**`.
   Optional: `LINEAR_PRIORITY`, `LINEAR_ASSIGNEE`, `LINEAR_STATE` and `LINEAR_PROJECT` say how the issue is filed.
 - `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, says whether
   it is a bug or an idea (the Bug or Feature label, Discord's 🐞 or 💡, the row's `kind`), and sets the issue's priority
