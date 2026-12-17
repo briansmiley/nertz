@@ -1,6 +1,6 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, roomInUrl, showPage, showWayIn } from './address';
+import { goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
 import { useRef, useState, type FormEvent } from 'react';
@@ -129,6 +129,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const nameField = useRef<HTMLInputElement>(null);
   const typed = code.trim().toUpperCase();
   const ready = !!sitAs && !busy;
+  /** Come by an invite link with a name already there: Join has the focus, so Enter (or a tap) sits you down. */
+  const joinFirst = !!invited && ready && isRoomCode(invited);
   /** A table picked off the list: as if its code were typed and Join pressed; without a name yet, the code waits in its field for one. */
   const pick = (room: string) => {
     if (busy) return;
@@ -139,7 +141,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const field = (
     <input
       ref={nameField}
-      autoFocus
+      autoFocus={!joinFirst}
       aria-label="Name"
       placeholder="Name"
       value={name}
@@ -175,6 +177,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
           <SignIn ways={ways} head={<Back onClick={() => goBack()} />} />
         ) : (
           <form onSubmit={submit}>
+            {/* The form has two text fields, so without a submit button Enter submits nothing. */}
+            <button type="submit" hidden />
             <h2>Pull up a chair</h2>
             {sits === 'you' && signedIn ? (
               <div className="named">
@@ -249,12 +253,20 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     value={code}
                     maxLength={ROOM_CODE_LENGTH}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    onPaste={(e) => {
+                      // A whole invite link pasted here is its table's code, not the link's first four letters. A link
+                      // copied as a link alone may come as a URL with no plain text.
+                      const linked = roomIn(e.clipboardData.getData('text') || e.clipboardData.getData('text/uri-list'));
+                      if (!linked) return;
+                      e.preventDefault();
+                      setCode(linked);
+                    }}
                     placeholder="ABCD"
                     autoCapitalize="characters"
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <button type="button" className="go" disabled={!ready || !isRoomCode(typed)} onClick={() => go(typed)}>
+                  <button type="button" className="go" autoFocus={joinFirst} disabled={!ready || !isRoomCode(typed)} onClick={() => go(typed)}>
                     {busy && typed ? '…' : 'Join'}
                   </button>
                 </div>
