@@ -1,8 +1,8 @@
 // The aids for trying things out (README, "Trying things out"; never in production): a table
 // laid out by a code (`?setup=`) or opened straight into a screen a code cannot say (`?screen=`), and a bot going out on demand (Shift+N). All of them are here, so that the
 // room (server/room.ts) holds only the game: it hands an aid its own steps, as whoever asked takes them (`Aided`), and
-// each aid is a recipe over those. Nothing of Node's own but `testing`'s default: a window that plays offline runs
-// these with its room (client/local.ts).
+// each aid is a recipe over those. Nothing of Node's own: a window that plays offline runs these with its room
+// (client/local.ts; client/bundle.test.ts holds every such file to it).
 import { isLive, type Rng } from '../shared/engine';
 import { MIN_PLAYERS, type ScreenAsked } from '../shared/protocol';
 import { parseSetup, setUpBusy, setUpCoded, setUpFinished, setUpStuck, type CodedTable } from '../shared/setups';
@@ -13,7 +13,7 @@ import type { BotLevel, GameState, Phase } from '../shared/types';
  * (`?screen=`), the table's pace, and a bot going out on demand (Shift+N). On in local development (any NODE_ENV but production) and wherever `TESTING=1` is
  * set (previews and staging); off on production. Read each time, so that a test can set it. Every window is told, in `RoomView.testing`.
  */
-export const testing = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
+export const testing = (env: NodeJS.ProcessEnv = typeof process === 'undefined' ? {} : process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
 
 /**
  * A room, as an aid is handed it for whoever asked (server/room.ts `aided`): what it reads of the table, the room's own
@@ -36,6 +36,10 @@ export interface Aided {
   /** The seats of the bots dealt into the round, in the order they came to the table. */
   bots(): number[];
 
+  /** Whoever asked gets up from the table to watch it, as their own word does (`sit`, off). */
+  watch(): void;
+  /** The table is someone else's, called `name`, who sits down at it (with a seat free) and is away: whoever asked hosts it no more. */
+  hostAway(name: string): void;
   /** A bot sits down: slow if not said. */
   addBot(level?: BotLevel): void;
   /** Start: the round is dealt, by `rng` if given (the room's own if not). */
@@ -108,11 +112,15 @@ export function botOut(room: Aided, nth = 0): void {
  * until `seated` are at it, and the table is taken there by the room's own steps, each timed one done at once
  * (`hurry`): the deal, the dealer's Start, a bot going out, a pause. Each is dealt the same every time (`screenRng`).
  * A round played out on the way (to a sheet) is one well under way (`underWay`), each its own: another bot goes out
- * of each, after another time (`SCREEN_ROUND_MS`).
+ * of each, after another time (`SCREEN_ROUND_MS`). `watch`: whoever asked gets up first, so `seated` bots sit at it, and
+ * they watch. `away`: once the table is there, it is someone else's, who is away (`hostAway`): what a table that waits
+ * for its host looks like to the others, until it is theirs (only between rounds: the lobby, where `full` keeps a seat
+ * for them, and the sheets).
  */
-export function screen(room: Aided, { screen, seated = 2, long = false, busy = false }: ScreenAsked): void {
+export function screen(room: Aided, { screen, seated = 2, long = false, busy = false, watch = false, away = false }: ScreenAsked): void {
   if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
-  const want = screen === 'full' ? room.capacity() : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
+  if (watch) room.watch();
+  const want = screen === 'full' ? room.capacity() - (away ? 1 : 0) : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
   while (room.seated() < want && room.free()) room.addBot();
   if (long) room.nameBots(LONG_NAMES);
   const rng = screenRng();
@@ -140,6 +148,8 @@ export function screen(room: Aided, { screen, seated = 2, long = false, busy = f
     if (busy) underWay(room, 0);
   }
   if (screen === 'paused') room.pause();
+  // (Last: nothing above is theirs to do once the table is someone else's.)
+  if (away && room.phase() !== 'playing') room.hostAway(long ? LONG_NAMES.at(-1)! : 'Sam');
   room.changed();
 }
 

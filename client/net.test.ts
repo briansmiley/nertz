@@ -677,6 +677,7 @@ describe('against the real Room', () => {
     expect(sync.server!.rounds).toEqual(wire(room.rounds));
     expect(predict(sync)!.rounds.map((r) => r.round)).toEqual([1, 2, 3]);
     // The line drops and a round is played meanwhile: the next connection is sent them all, and what the window kept gives way to them.
+    told(room, me, { t: 'host', id: 1 }); // (theirs to deal from here: nobody deals for a host who is away)
     room.disconnect(me);
     startRound(room, them);
     told(room, them, { t: 'intent', seq: 6, intent: { k: 'draw' } });
@@ -689,7 +690,7 @@ describe('against the real Room', () => {
     expect(sync.server!.rounds).toEqual(wire(room.rounds));
     expect(sync.server!.rounds.map((r) => r.round)).toEqual([1, 2, 3, 4]);
     // Started over: none.
-    told(room, back, { t: 'reset' });
+    told(room, them, { t: 'reset' });
     hear(back);
     expect(sync.server!.rounds).toEqual([]);
     room.close();

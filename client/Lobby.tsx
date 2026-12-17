@@ -6,11 +6,11 @@ import type { RoomView } from '../shared/types';
 import { linkTo } from './address';
 import { backOf, Face } from './cards/Face';
 import { useBackColour, useYourColour } from './colours';
-import { BackPicker, YourBackPicker, YourColour } from './BackPicker';
-import { lookOf, usePrefs } from './prefs';
+import { BackPicker, OwnBacks } from './BackPicker';
+import { usePrefs } from './prefs';
 import { FollowOrGuest } from './Profile';
 import { useEscape } from './dismiss';
-import { Name } from './Host';
+import { hostNamed, Name } from './Host';
 import { botBack, sit, start, useReach } from './net';
 import { TableRules } from './Settings';
 import { Check, LinkIcon, Robot, Sit } from './icons';
@@ -48,14 +48,13 @@ export function Lobby({ room }: { room: RoomView }) {
     <main className="solo">
       <Pad className="lobby">
         <TableHead room={room} />
-        <Sitters room={room} />
-        <TableRules room={room} />
+        <Sitters room={room} rules />
         {me?.isHost ? (
           <button className="go" disabled={!ready} onClick={start} aria-label={ready ? 'Deal the first round' : undefined}>
             {ready ? <><span className="full">Deal the first round</span><span className="brief">Deal</span></> : <Short />}
           </button>
         ) : (
-          <p className="wait">Waiting for {host?.name ?? 'the host'} to deal.</p>
+          <p className="wait">Waiting for {hostNamed(host)} to deal.</p>
         )}
       </Pad>
     </main>
@@ -126,13 +125,12 @@ function TableHead({ room }: { room: RoomView }) {
   );
 }
 
-/** Everyone at the table and watching: you under the head, the others' places, then who watches; and the backs being chosen. */
-function Sitters({ room }: { room: RoomView }) {
+/** Everyone at the table and watching: you under the head (in the lobby, the table's rules beside you), the others' places, then who watches; and the backs being chosen. */
+function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
   const backColour = useBackColour();
   const me = room.players.find((p) => p.id === room.me);
-  const prefs = usePrefs();
-  /** Whose backs are being chosen, if the sheet of backs is open: yours (seated or watching), or a bot's (by its seat). */
-  const [picking, setPicking] = useState<'you' | number | null>(null);
+  /** Whose backs are being chosen, if the sheet of backs is open: a bot's, by its seat. (Yours open from your card: `OwnBacks`.) */
+  const [picking, setPicking] = useState<number | null>(null);
   const picked = room.players.filter(hasSeat).find((p) => p.seat === picking && me?.isHost && p.bot);
   /** The back a bot whose backs are being chosen has now: plain, for a lot not drawn yet. */
   const botHas = (picked && shownBack(picked.look.backs)) ?? 'plain';
@@ -159,11 +157,11 @@ function Sitters({ room }: { room: RoomView }) {
       </span>
       <span className="note">
         {[p.id === room.me && 'you', whereabouts(p)].filter(Boolean).join(', ')}
-        {/* A bot: the robot, and how quick it is; or, played by a language model, which (its name, short of the provider's). */}
+        {/* A bot: the robot, and how quick it is. */}
         {p.bot && (
-          <span className="botnote" data-tip={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`} aria-label={p.model ? `LLM bot: ${p.model}` : `${p.bot} bot`}>
+          <span className="botnote" data-tip={`${p.bot} bot`} aria-label={`${p.bot} bot`}>
             <Robot />
-            {p.model ? <span className="model">{p.model.slice(p.model.indexOf(':') + 1)}</span> : p.bot === 'medium' ? 'med' : p.bot}
+            {p.bot === 'medium' ? 'med' : p.bot}
           </span>
         )}
       </span>
@@ -177,25 +175,13 @@ function Sitters({ room }: { room: RoomView }) {
 
   return (
     <>
-        {/* Under the title: you. Your colour, your backs (the card, which changes them) and your name; or, watching, the same in grey,
-            with a tag that says so. You keep this place whether you sit or watch. */}
+        {/* Under the title: you. Your backs (the card, which changes them) with your colour over its corner, and your name; or,
+            watching, the same in grey, with a tag that says so. You keep this place whether you sit or watch. */}
         {me && (
           <div className={`top${me.connected ? '' : ' away'}${hasSeat(me) ? '' : ' watcher'}`}>
-            {/* Your colour: the one you chose, or your seat's. Until the first deal a dot of it, and behind the dot every
-                colour, to choose another. Watching, you have none: the dot is grey and still. */}
-            {room.phase === 'lobby' && room.round === 0 &&
-              (hasSeat(me) ? (
-                <YourColour />
-              ) : (
-                <span className="colour">
-                  <button type="button" className="dot" disabled aria-label="No colour while watching" />
-                </span>
-              ))}
-            {/* One button: the card, and tucked under its bottom edge a small yellow tag saying what pressing it does. Watching, in grey. */}
-            <button type="button" className="change" aria-label="Change your card back" data-tip={prefs.random ? 'Your card backs: drawn by lot when the round is dealt. Change them' : 'Change your card backs'} onClick={() => setPicking('you')}>
-              <Mini look={lookOf(prefs)} />
-              <span>Change</span>
-            </button>
+            {/* As on the first page and in your settings. The colour is the one you chose, or your seat's; until the first deal
+                its dot opens every colour, to choose another. Watching, you have none: the dot is grey and still. */}
+            <OwnBacks compact table colour={room.phase !== 'lobby' || room.round > 0 ? 'none' : hasSeat(me) ? 'choose' : 'still'} />
             <span className="who">
               <span className="person" data-tip={me.name}>
                 <Name host={me.isHost} room={room} className="name">
@@ -225,6 +211,7 @@ function Sitters({ room }: { room: RoomView }) {
                 )}
               </span>
             </span>
+            {rules && <TableRules room={room} />}
           </div>
         )}
         {/* Every other place a table can ever have, so the sheet is one size however many sit down (or seats there are):
@@ -238,7 +225,6 @@ function Sitters({ room }: { room: RoomView }) {
           ))}
         </ul>
         <Watching room={room} butYou />
-        {picking === 'you' && me && <YourBackPicker onClose={() => setPicking(null)} />}
         {picked && (
           <BackPicker
             title="Card backs"

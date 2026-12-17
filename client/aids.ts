@@ -53,7 +53,8 @@ const KEYS: Record<string, Aid> = { KeyF: 'freeze', KeyS: 'slower', KeyN: 'botOu
 
 /**
  * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&busy` for a round in
- * play), which this window asks of the table it has just opened, where `testing` is on. The
+ * play, `&watch` to watch it without a seat, `&away` for its host to be someone else, who is away), which this window
+ * asks of the table it has just opened, where `testing` is on. The
  * server builds it (server/aids.ts `screen`); the seats sheet and the corner's slips the window opens itself (`useAids`).
  */
 export function screenInUrl(): ScreenAsked | undefined {
@@ -62,7 +63,7 @@ export function screenInUrl(): ScreenAsked | undefined {
   const screen = SCREENS.find((s) => s === q.get('screen'));
   const count = (k: string): { n: number } | null => (Number.isInteger(Number(q.get(k) ?? '-')) ? { n: Number(q.get(k)) } : null);
   const seated = count('seated');
-  return screen && { screen, ...(seated && { seated: seated.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }) };
+  return screen && { screen, ...(seated && { seated: seated.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }), ...(q.has('watch') && { watch: true }), ...(q.has('away') && { away: true }) };
 }
 
 /** The set-up code the address lays a new table out by (`?setup=10_nA`; shared/setups.ts `parseSetup`), which this window asks of the table it has just opened, where `testing` is on. */

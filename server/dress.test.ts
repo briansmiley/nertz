@@ -3,14 +3,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deal } from '../shared/engine';
 import { backPool, DEAL_MS, isBack, parseClientMsg, PLAIN_LOOK, START_MS, type Back, type Backs, type Look } from '../shared/protocol';
-import { faceUps, lehmer, rig } from '../shared/testkit';
+import { faceUps, rig } from '../shared/testkit';
 import type { PlayerView } from '../shared/types';
 import type { Room } from './room';
 import { FakeConn, roomWith as seated, send } from './testkit';
 
 /** `n` at a table whose every round is dealt with no nertz pile for seat 0 (see `callNertz`). */
 function roomWith(n: number): { room: Room; conns: FakeConn[]; everyone: () => PlayerView[]; kept: (i: number) => PlayerView; shown: (seat: number) => PlayerView } {
-  const { room, conns } = seated(n, { rng: lehmer(7), deal: (seats, rng) => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] }) });
+  const { room, conns } = seated(n, { deal: (seats, rng) => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] }) });
   /** Everyone in the room, as the table shows them to the first of them. */
   const everyone = (): PlayerView[] => {
     room.flush();
