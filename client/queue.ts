@@ -8,8 +8,8 @@ export const newId = (): string => randomHex(12);
 
 /**
  * POSTs `body` to `path` as JSON, and what came back is what `read` makes of it; or, where nothing did, what `lost`
- * makes of whether it is worth trying again in a while: so if it was not answered within `patience`, not so with no
- * network to send on (which says when it is back).
+ * makes of whether it is worth trying again in a while: so if it was not answered within `patience`, or was cut off
+ * while the browser says it is online; not so with no network to send on (which says when it is back).
  */
 export async function send<A>(path: string, body: unknown, patience: number, read: (res: Response) => Promise<A>, lost: (again: boolean) => A): Promise<A> {
   const waiting = new AbortController();
@@ -17,7 +17,7 @@ export async function send<A>(path: string, body: unknown, patience: number, rea
   try {
     return await read(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: waiting.signal }));
   } catch {
-    return lost(waiting.signal.aborted);
+    return lost(waiting.signal.aborted || (typeof navigator !== 'undefined' && navigator.onLine === true));
   } finally {
     clearTimeout(late);
   }
@@ -25,10 +25,11 @@ export async function send<A>(path: string, body: unknown, patience: number, rea
 
 /**
  * What is kept under `key`. `flush` sends it, under the lock, the one `next` picks of it each time (read anew: another
- * window may have sent some while this one waited its turn), as `go` does, until there is none or `go` says to stop.
+ * window may have sent some while this one waited its turn), as `go` does, until there is none or `go` says to stop
+ * (false). One `go` passes over ('pass': not now, but go on) is left where it is, and not picked again in this flush.
  * `again` flushes it in `againMs`: once, however often that is asked.
  */
-export function queue<T extends { id: string }>(key: string, againMs: number, next: (kept: T[]) => T | undefined, go: (item: T) => Promise<boolean>) {
+export function queue<T extends { id: string }>(key: string, againMs: number, next: (kept: T[]) => T | undefined, go: (item: T) => Promise<boolean | 'pass'>) {
   function kept(): T[] {
     try {
       const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
@@ -67,7 +68,13 @@ export function queue<T extends { id: string }>(key: string, againMs: number, ne
     flushing = true;
     try {
       await alone(async () => {
-        for (let item = next(kept()); item; item = next(kept())) if (!(await go(item))) return;
+        const passed = new Set<string>();
+        const left = (): T | undefined => next(kept().filter((r) => !passed.has(r.id)));
+        for (let item = left(); item; item = left()) {
+          const went = await go(item);
+          if (went === 'pass') passed.add(item.id);
+          else if (!went) return;
+        }
       });
     } finally {
       flushing = false;

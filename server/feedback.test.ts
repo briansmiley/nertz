@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, type FeedbackSetup } from '../shared/feedback';
-import { addressKey, MAX_WAITING, parseReport, senderKey } from './feedback';
+import { addressKey, MAX_WAITING, parseReport, readingMs, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
 import { imageFile, openReports } from './reports';
@@ -542,6 +542,15 @@ describe('feedback', () => {
     expect(await chunked(['{"text":', '"it broke"}'])).toBe(200);
     await settled(1);
     expect(await chunked(['{"text":"x","images":["data:image/jpeg;base64,', ...Array<string>(10).fill('A'.repeat(1 << 20)), '"]}'])).toBe(413);
+  });
+
+  it('a report is given as long to arrive as the browser waits for it: two screenshots at 100 kB a second are not cut off at 30 seconds', () => {
+    expect(readingMs(1000)).toBe(30_010);
+    // Two full-size screenshots, as base64 in JSON: about 4.2 MB, 42 seconds at the slowest the browser allows for.
+    expect(readingMs(2 * Math.ceil(FEEDBACK_MAX_IMAGE_BYTES / 3) * 4)).toBeGreaterThan(30_000 + 41_000);
+    // No longer than two minutes, however much it says it is; and with no size said, 30 seconds.
+    expect(readingMs(9 << 20)).toBe(120_000);
+    expect(readingMs(Number(undefined))).toBe(30_000);
   });
 
   it('no more than three reports are read at once: the next is put off, for the browser to send again', async () => {

@@ -6,12 +6,15 @@
 // What is kept is every window's of this browser, and goes once (client/queue.ts). It is sent with its id, so that one
 // that got there unheard (the answer lost, or late) and is sent again is taken again, and kept by the server once.
 import { FEEDBACK_PATH } from '../shared/paths';
-import type { FeedbackReport } from '../shared/feedback';
+import { FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackReport } from '../shared/feedback';
 import { newId, queue, send as sent } from './queue';
 
 export type Report = Omit<FeedbackReport, 'id'>;
-/** A report as it is kept: with an id of its own, which is how it is taken out again. */
-type Kept = Report & { id: string };
+/**
+ * A report as it is kept: with an id of its own, which is how it is taken out again; and how many times it has been
+ * tried from here and put off (none: never, or kept before these were counted).
+ */
+type Kept = Report & { id: string; tries?: number };
 /** `kept` without its screenshots. */
 const bare = (kept: Kept): Kept => ({ ...kept, images: [] });
 const pictured = (kept: Kept): boolean => kept.images.length > 0;
@@ -25,11 +28,12 @@ const MOST = 20;
 const FAILED = 'That did not go through. Try again in a moment.';
 /**
  * How long whoever is waiting at the slip is kept waiting for an answer; and what was kept, sent with nobody waiting.
- * Each with as long again as the report takes to go up at `UPLOAD_BYTES_PER_MS`: a phone's, with four screenshots, can take a while.
+ * Each with as long again as the report takes to go up at `FEEDBACK_UPLOAD_BYTES_PER_MS`: a phone's, with four screenshots, can take a while.
  */
 const PATIENCE_MS = 5_000;
 const KEPT_PATIENCE_MS = 60_000;
-const UPLOAD_BYTES_PER_MS = 100;
+/** How many times what is kept is tried with its screenshots and put off before it goes without them: on a slow line they may never get there. */
+const PICTURED_TRIES = 3;
 /** How long after the server put a report off (`Answer.again`) what is kept is tried again. */
 const AGAIN_MS = 60_000;
 
@@ -43,7 +47,7 @@ const send = (report: Kept, patience: number): Promise<Answer> =>
   sent<Answer>(
     FEEDBACK_PATH,
     report,
-    patience + JSON.stringify(report).length / UPLOAD_BYTES_PER_MS,
+    patience + JSON.stringify(report).length / FEEDBACK_UPLOAD_BYTES_PER_MS,
     async (res) => {
       const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
       if (res.ok && body?.ok) return { k: 'taken' };
@@ -54,15 +58,19 @@ const send = (report: Kept, patience: number): Promise<Answer> =>
   );
 
 /**
- * What was kept is sent, the oldest first, until one does not get there (it and the rest wait for next time). One the
- * server refuses for good is tried once more without its screenshots (too big a picture must not cost the words), and
- * then dropped.
+ * What was kept is sent, the oldest first. One put off waits for next time, and the rest go on without it; with no
+ * network to send on, all of them wait. One the server refuses for good is tried once more without its screenshots (too
+ * big a picture must not cost the words), and then dropped; one put off `PICTURED_TRIES` times with them goes on without
+ * them (on a slow line they may never get there).
  */
 const { kept, write, settle, again, flush } = queue<Kept>(KEY, AGAIN_MS, (all) => all[0], async (next) => {
   const answer = await send(next, KEPT_PATIENCE_MS);
   if (answer.k === 'later') {
-    if (answer.again) again();
-    return false;
+    if (!answer.again) return false;
+    again();
+    const tries = (next.tries ?? 0) + 1;
+    settle(next.id, pictured(next) && tries >= PICTURED_TRIES ? bare({ ...next, tries }) : { ...next, tries });
+    return 'pass';
   }
   if (answer.k === 'refused' && pictured(next)) settle(next.id, bare(next));
   else settle(next.id);
