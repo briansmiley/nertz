@@ -16,7 +16,7 @@ import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState
 export function seeded(seed: number): Rng {
   let a = seed >>> 0;
   return () => {
-    a = (a + 0x9e3779b9) >>> 0;
+    a = (a + 0x2545f491) >>> 0;
     let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
@@ -27,14 +27,14 @@ export function seeded(seed: number): Rng {
 /** A linear congruential generator (Numerical Recipes' constants). */
 export function lcg(seed: number): Rng {
   return () => {
-    seed = (seed * 1664525 + 12345) >>> 0;
+    seed = (seed * 22695477 + 1) >>> 0;
     return seed / 2 ** 32;
   };
 }
 
 /** Park and Miller's minimal standard generator. */
 export function lehmer(seed: number): Rng {
-  return () => ((seed = (seed * 48271) % 2147483647) - 1) / 2147483646;
+  return () => ((seed = (seed * 69621) % 2147483647) - 1) / 2147483646;
 }
 
 // ---------------------------------------------------------------- rounds
