@@ -566,7 +566,7 @@ describe("this window's session", () => {
   });
 
   it.each([
-    ['sent away by whoever deals', 'You were removed from the table by whoever deals.'],
+    ['sent away by whoever deals', 'You were removed from the table by the host.'],
     ['the table joined in another window', 'Joined the table in another window.'],
   ])('%s: the window goes home, says why, does not come back by itself, and a reload stays at home', async (_, reason) => {
     vi.useFakeTimers();
@@ -583,7 +583,7 @@ describe("this window's session", () => {
 
   it('sent away, the window may still sit down at that table again when its player asks to', async () => {
     const net = await seated();
-    last().closed(CLOSE_OVER, 'You were removed from the table by whoever deals.');
+    last().closed(CLOSE_OVER, 'You were removed from the table by the host.');
     net.join('ABCD', 'Ada');
     expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     last().open();

@@ -1002,8 +1002,9 @@ is a few kilobytes and a busy table is a few messages a second.
   signs you in as Main, with a picture and people followed and following. There, `/dev/as/` signs in only as one of
   these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
-  and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`), and
-  **feedback**, which is sent nowhere: a preview has no `FEEDBACK_WEBHOOK`, `LINEAR_*` or `ANTHROPIC_API_KEY`.
+  and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`).
+- **Feedback** from a preview is delivered as production's is (`FEEDBACK_WEBHOOK`, `LINEAR_*` and `ANTHROPIC_API_KEY`,
+  from the repo's secrets), its title marked with the preview's name, like `[FEEDBACK] [nertz-pr-123] ...`.
 - What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?deal=`, Shift+D,
   Shift+N, Shift+B). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
 - Setup, once:
@@ -1180,8 +1181,8 @@ and both times answered 200. Played with nobody but bots, they count as such: in
 Humans and bots. A table carried offline mid-sitting is still that one sitting, if the account sat at it online; any
 other sitting named is kept as one of the account's own, so nobody's rounds go into someone else's.
 
-`/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or a 401 naming the ways in, for
-nobody signed in); `PUT {name?, handle?, private?}` a new name to go by, a handle of their own (in any case: kept in
+`/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or, for nobody signed in, just the ways
+in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?}` a new name to go by, a handle of their own (in any case: kept in
 lower), whether their page is private, or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and

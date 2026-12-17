@@ -597,7 +597,7 @@ export class Room {
         // Whoever deals may send a person away, at any time (a round in play too): wherever they are in the room, and whether they are here or away.
         const out = this.players.find((p) => p.id === msg.id);
         if (player !== this.host || !out || out.bot || out === player || out.out === 'kicked') return;
-        return this.sendAway(out, 'You were removed from the table by whoever deals.');
+        return this.sendAway(out, 'You were removed from the table by the host.');
       }
       case 'addBot':
         // (A level they are not offered: asked for by hand, and not given.)

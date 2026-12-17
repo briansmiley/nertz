@@ -44,7 +44,9 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const said = method === 'PUT' ? await readJson(req, MAX_BODY_BYTES) : null;
     if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
     const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, { ways: accounts.ways }); // (nobody: and the ways in there are)
+    // (Nobody: and the ways in there are. Asked who is signed in, that is an answer, not a refusal, so a guest's every
+    // page load does not log an error; anything else asked of nobody is refused.)
+    if (!me) return json(res, method === 'GET' ? 200 : 401, { ways: accounts.ways });
     if (method === 'GET') return json(res, 200, me);
     if (method === 'PUT') {
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
