@@ -528,6 +528,48 @@ describe('feedback', () => {
     expect(told().title).toBe('🐞 a ready button · NRZ-8');
   });
 
+  it('a report says which server it came from: production as it was, staging and any other app named first in its titles, local with no app name', async () => {
+    const run = async (name: string | undefined) => {
+      const calls: { url: string; body: unknown }[] = [];
+      const fake = (async (url: unknown, init?: RequestInit) => {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+        calls.push({ url: String(url), body });
+        if (String(url).startsWith(HOOK)) return posted();
+        const q = (body as { query: string }).query;
+        const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feedback1', name: 'feedback', team: null }] } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
+        return Response.json({ data });
+      }) as typeof fetch;
+      const real = fetch;
+      const had = process.env.FLY_APP_NAME;
+      delete process.env.FLY_APP_NAME;
+      server = await startServer({ port: 0, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', server: name, onDelivered, fetch: fake } });
+      try {
+        expect((await real(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'a ready button' }) })).status).toBe(200);
+        await settled(1);
+      } finally {
+        if (had !== undefined) process.env.FLY_APP_NAME = had;
+      }
+      const input = (calls.find((c) => (c.body as { query?: string })?.query?.includes('issueCreate'))!.body as { variables: { input: { title: string; description: string } } }).variables.input;
+      const post = JSON.parse((calls.find((c) => c.url.startsWith(HOOK))!.body as FormData).get('payload_json') as string) as { embeds: { title: string; fields: { name: string; value: string }[] }[] };
+      await server.close();
+      server = undefined;
+      return { input, embed: post.embeds[0]! };
+    };
+    const production = await run('production');
+    expect(production.input.title).toBe('[FEEDBACK] a ready button');
+    expect(production.input.description).toMatch(/\n\*\*Server:\*\* production {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16}/);
+    expect(production.embed.title).toBe('🐞 a ready button · NRZ-7');
+    expect(production.embed.fields).toContainEqual({ name: 'Server', value: 'production', inline: true });
+    const staging = await run('staging');
+    expect(staging.input.title).toBe('[FEEDBACK] [staging] a ready button');
+    expect(staging.input.description).toContain('\n**Server:** staging  \n**Report:**');
+    expect(staging.embed.title).toBe('[staging] 🐞 a ready button · NRZ-7');
+    const local = await run(undefined);
+    expect(local.input.title).toBe('[FEEDBACK] a ready button');
+    expect(local.input.description).toContain('\n**Server:** local  \n**Report:**');
+    expect(local.embed.title).toBe('🐞 a ready button · NRZ-7');
+  });
+
   it('what is too big, or not JSON, is refused before it is read, and the browser hears so: the answer is not cut off', async () => {
     server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
     const url = `http://localhost:${server.port}/feedback`;

@@ -194,7 +194,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       (err: unknown) => console.error('the seed failed', err),
     );
   }
-  const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });
+  const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who, build });
   /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. Their directory is made here, so a data directory that cannot be written turns them off, not the game. */
   const perfLogs = reportDir
     ? await attempt('frame-rate logs are off: their directory could not be made', () =>

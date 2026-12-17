@@ -232,6 +232,8 @@ export interface FeedbackOptions {
   linear?: { key: string; team: string; priority?: number; assignee?: string; state?: string; project?: string };
   /** An Anthropic API key: Claude names each report and judges its priority. */
   anthropic?: string;
+  /** Which server this is, as a report says (`Server:`): defaults to what Fly's app name says (`serverName`). */
+  server?: string;
   /** For tests. */
   fetch?: typeof fetch;
   /** For tests: told when a report has been delivered (or failed to be), after the sender was answered. */
@@ -284,9 +286,17 @@ export interface FeedbackKeeping {
   reports?: Reports | null;
   /** Who a request's cookie says is signed in (server/accounts.ts): a report they send is kept as theirs (and an admin's filed as `auto`). */
   who?: (headers: IncomingHttpHeaders) => Promise<Account | null>;
+  /** The build this server runs (shared/build.ts), as a report says (`Build:`): none with no client built. */
+  build?: string | null;
 }
 
-export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }: FeedbackKeeping = {}) {
+/** Which server a report came from: Fly's app name, `nertz` being `production` and `nertz-staging` `staging`; `local` with no app name. */
+export const serverName = (app: string | undefined): string => (!app ? 'local' : app === 'nertz' ? 'production' : app === 'nertz-staging' ? 'staging' : app);
+
+export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, build }: FeedbackKeeping = {}) {
+  const server = options.server ?? serverName(process.env.FLY_APP_NAME);
+  /** What a title says first of a report from anywhere but production (and not a laptop): `[staging] `. */
+  const origin = server === 'production' || server === 'local' ? '' : `[${server}] `;
   const webhook = options.webhook ?? process.env.FEEDBACK_WEBHOOK;
   const outward = options.fetch ?? fetch;
   /** Every call out to Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. (Claude's client keeps its own time.) */
@@ -397,12 +407,12 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     const picture = pictures.length ? `\n\n${pictures.join('\n')}` : '';
     const { title, kind, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
     const from = senderKey(r, sender?.id ?? null);
-    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
+    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Server:** ${plain(server)}`, build && `**Build:** ${build}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
     const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
     const uuid = issueUuid(id);
     try {
-      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
+      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${origin}${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
       return { ...made.issueCreate.issue, description };
     } catch (e) {
       // (Filed already, perhaps, by a try that never heard it was, and so refused: then that one is it.)
@@ -435,11 +445,11 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       allowed_mentions: { parse: [] }, // what a stranger typed never pings anyone
       embeds: [
         {
-          title: `${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
+          title: `${origin}${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
           color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
-          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
+          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
         },
