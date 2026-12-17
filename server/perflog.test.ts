@@ -9,6 +9,7 @@ import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle } from './testkit';
 let server: NertzServer | undefined;
 let dir: string | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   await server?.close();
@@ -47,7 +48,6 @@ describe('perf logs', () => {
     expect(said).toHaveBeenCalledWith('nothing is kept: the database could not be opened', expect.anything());
     expect(said).toHaveBeenCalledWith('frame-rate logs are off: their directory could not be made', expect.anything());
     expect((await fetch(`http://localhost:${server.port}/healthz`)).status).toBe(200);
-    said.mockRestore();
   });
 
   it('a log posted is kept and read back, listed newest first by its summary; what is not a log is refused', async () => {
