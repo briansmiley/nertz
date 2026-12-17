@@ -61,6 +61,12 @@ svg.host text {
   left: 0;
 }
 
+/* (Without room below, as on the last line of a sheet on a phone on its side, above: `HandOn` says so.) */
+.host-at > .pop.up {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
 /* In the lobby the gap of the line already stands between name and mark. */
 .seats .name + svg.host {
   margin-left: -0.35rem;
