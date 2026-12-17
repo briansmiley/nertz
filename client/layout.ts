@@ -367,7 +367,7 @@ interface HandSpec {
   w: number; // card width
   gap: number; // between neighbouring piles
   wide: number; // between the groups (nertz | work | stock+waste)
-  fan: number; // room kept free to the right of the waste (it was once fanned; the pile itself is squared up)
+  fan: number; // room kept free to the right of the waste
   workFan: number; // preferred vertical offset in a work pile
   workRoom: number; // height available to a work pile below its first card
   /** That height pile by pile, where it is not the same for all four: each of your own fans down as far as the first thing under it (`furnish`). */
