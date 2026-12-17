@@ -198,7 +198,7 @@ function Sitters({ room }: { room: RoomView }) {
             </button>
             <span className="who">
               <span className="person" data-tip={me.name}>
-                <Name host={me.isHost} className="name">
+                <Name host={me.isHost} room={room} className="name">
                   {me.name}
                 </Name>
                 {!hasSeat(me) && <span className="badge">{me.queued ? 'Waiting' : 'Spectating'}</span>}

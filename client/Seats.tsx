@@ -7,10 +7,10 @@ import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
-import { AskKick, AskStandUp } from './Host';
+import { AskKick, AskStandUp, handsOn, NewHost } from './Host';
 import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
-import { addBot, nameBot, passHost, removeBot, sit, useReach } from './net';
+import { addBot, nameBot, removeBot, sit, useReach } from './net';
 import { nameOf, PROVIDER_NAMES, ProviderLogo, providerOf } from './logos';
 import { FollowOrGuest } from './Profile';
 
@@ -203,7 +203,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   const may = useReach().others;
   const mine = who.id === room.me;
   const says = mine ? 'Stand up (spectate)' : `Stand ${who.name} up (spectate)`;
-  const heirs = mine && who.isHost ? room.players.filter((p) => hasSeat(p) && !p.bot && p.id !== who.id) : [];
+  const handing = mine && handsOn(room);
   const [step, setStep] = useState<'ask' | 'pick' | null>(null);
   const [asking, setAsking] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
@@ -212,7 +212,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   if (!may) return null;
   return (
     <span className="pop-at" ref={root}>
-      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (heirs.length ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
+      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (handing ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
         <Chair />
       </button>
       {asking && <AskStandUp who={who} done={() => setAsking(false)} />}
@@ -231,16 +231,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
               </div>
             </>
           ) : (
-            <>
-              <h3>New host</h3>
-              <div>
-                {heirs.map((p) => (
-                  <button key={p.id} type="button" className="plain" onClick={() => (passHost(p.id), up())}>
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-            </>
+            <NewHost room={room} then={up} />
           )}
         </div>
       )}

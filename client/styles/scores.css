@@ -404,9 +404,15 @@
   left: 0;
 }
 
+/* The host's mark's likewise, from the name's left edge. */
+.scores .who > .host-at {
+  position: static;
+}
+
 /* A phone on its side has the width and not the height: the names it may go to side by side, so it is not above the screen. */
 @media (orientation: landscape) and (max-height: 499px) {
-  .scores .who > .pop-at .pop {
+  .scores .who > .pop-at .pop,
+  .scores .who > .host-at > .pop {
     max-width: min(44rem, calc(100vw - 8rem));
   }
 }
