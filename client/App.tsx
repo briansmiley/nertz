@@ -20,7 +20,7 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
-import { Eye, PocketWatch, Sit } from './icons';
+import { Eye, Hourglass, Sit } from './icons';
 import { perfOn, turnOnPerf } from './perf';
 
 /**
@@ -188,7 +188,7 @@ function Screen() {
                   </>
                 ) : (
                   <>
-                    <PocketWatch />
+                    <Hourglass />
                     Join the queue
                   </>
                 )}
