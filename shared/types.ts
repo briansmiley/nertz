@@ -455,6 +455,8 @@ export interface Person {
   handle: string | null;
   picture: string | null;
   versus: Versus | null;
+  /** The code of the listed table they are at just now (seated or watching), if they are at one and their page is not private. */
+  table: string | null;
   /** You follow them. */
   following: boolean;
   /** They follow you. */

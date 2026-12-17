@@ -9,7 +9,7 @@ import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
-import { handleOf } from '../shared/protocol';
+import { handleOf, isRoomCode } from '../shared/protocol';
 import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
@@ -277,14 +277,15 @@ export function usePage(handle: string, among: Among): Page | 'nobody' | 'none' 
 export function readPeople(status: number, body: unknown): Person[] | null {
   if (status !== 200) return null;
   const read = (f: unknown): Person | null => {
-    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown; following?: unknown; follower?: unknown } | null;
+    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown; table?: unknown; following?: unknown; follower?: unknown } | null;
     if (!v || (v.name !== null && typeof v.name !== 'string') || typeof v.following !== 'boolean' || typeof v.follower !== 'boolean') return null;
     const { following, follower } = v;
     const name = v.name || null;
-    if (v.handle === null) return { name, handle: null, picture: null, versus: null, following, follower };
+    if (v.handle === null) return { name, handle: null, picture: null, versus: null, table: null, following, follower };
     if (typeof v.handle !== 'string' || handleOf(v.handle) !== v.handle) return null;
     const versus = v.versus === null ? null : readVersus(v.versus);
-    return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus, following, follower };
+    const table = typeof v.table === 'string' && isRoomCode(v.table) ? v.table : null; // (from a server before there were tables here: none)
+    return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus, table, following, follower };
   };
   return each(body, read);
 }

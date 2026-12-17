@@ -157,7 +157,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
 
       <Pad side={side} up={up} onUp={setUp}>
         {(side === 'following' || side === 'followers') && signedIn ? (
-          <PeopleList list={side} head={<Back onClick={() => goBack(signedIn.handle)} />} />
+          <PeopleList list={side} head={<Back onClick={() => goBack(signedIn.handle)} />} onTable={pick} />
         ) : side === 'page' && signedIn ? (
           <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
         ) : at.side === 'theirs' ? (

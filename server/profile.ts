@@ -30,9 +30,11 @@ export interface ProfileKeeping {
   gone: (account: string) => void;
   /** Tells every table what an account now is: its page made private or not, its picture put up or taken down. */
   changed: (account: Account) => void;
+  /** The listed table someone is at just now (server/index.ts), if any. */
+  tableOf?: (account: string) => string | null;
 }
 
-export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed }: ProfileKeeping) {
+export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf }: ProfileKeeping) {
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
     const method = req.method ?? 'GET';
     if (path === PICTURE_PATH) return picture(req, res);
@@ -95,7 +97,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       accounts.follow(me.id, them.id, true);
     }
     if (method === 'DELETE' && them) accounts.follow(me.id, them.id, false);
-    const known: Person[] = accounts.people(me.id).map(({ id, name, handle, picture, following, follower }) => ({ name, handle, picture, versus: handle && rounds ? rounds.versus(me.id, id) : null, following, follower }));
+    const known: Person[] = accounts.people(me.id).map(({ id, name, handle, picture, following, follower }) => ({ name, handle, picture, versus: handle && rounds ? rounds.versus(me.id, id) : null, table: (handle && tableOf?.(id)) || null, following, follower }));
     json(res, 200, known);
   }
 

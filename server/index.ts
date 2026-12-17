@@ -207,7 +207,11 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     for (const [ws, as] of signed) if (as.id === account.id) signed.set(ws, account);
     rooms.forEach((room) => room.reaccount(account));
   };
-  const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed }) : null;
+  /** A table anyone may see listed (`/tables`): someone at it just now, not private, and not just opened (its host may be about to make it private). */
+  const listed = (room: Room, now = Date.now()): boolean => room.connected > 0 && !room.unlisted && now - room.openedAt >= listAfterMs;
+  /** The listed table someone is at just now, if they are at one: whoever follows them, or they follow, may go to it. */
+  const tableOf = (account: string): string | null => [...rooms.values()].find((room) => listed(room) && room.hasHere(account))?.code ?? null;
+  const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf }) : null;
   // A table is kept in the database from one server to the next: while a round of it is on, every KEEP_MS if anything
   // at it has changed since (so what a crash costs is the last half minute), and whatever it is doing as the server
   // goes down (`update`). Kept no longer once that round is scored (what is kept is never a round already in the
@@ -267,7 +271,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         // Only tables someone is at just now: one left behind is kept for a while for whoever was there, not for anyone else.
         // Nor a private one, nor one just opened (its host may be about to make it private).
         const now = Date.now();
-        const open = [...rooms.values()].filter((room) => room.connected > 0 && !room.unlisted && now - room.openedAt >= listAfterMs);
+        const open = [...rooms.values()].filter((room) => listed(room, now));
         const body: OpenTables = {
           open: open.length,
           tables: open

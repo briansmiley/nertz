@@ -92,14 +92,14 @@ describe('who you follow and who follows you, as the server says it', () => {
   it('are each a name, and where their page is, their picture and you against them, but for a private page: its name alone', () => {
     expect(
       readPeople(200, [
-        { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, following: true, follower: true, extra: 'x' },
+        { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true, extra: 'x' },
         { name: 'Cy', handle: null, picture: null, versus: null, following: false, follower: true },
-        { name: null, handle: 'k3f9x2', picture: 'https://elsewhere.example/x.png', versus: null, following: true, follower: false },
+        { name: null, handle: 'k3f9x2', picture: 'https://elsewhere.example/x.png', versus: null, table: '../x', following: true, follower: false },
       ]),
     ).toEqual([
-      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, following: true, follower: true },
-      { name: 'Cy', handle: null, picture: null, versus: null, following: false, follower: true },
-      { name: null, handle: 'k3f9x2', picture: null, versus: null, following: true, follower: false }, // (a picture not ours is no picture)
+      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true },
+      { name: 'Cy', handle: null, picture: null, versus: null, table: null, following: false, follower: true },
+      { name: null, handle: 'k3f9x2', picture: null, versus: null, table: null, following: true, follower: false }, // (a picture not ours, or a table that is no code, is none)
     ]);
     expect(readPeople(200, [])).toEqual([]);
   });

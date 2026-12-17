@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DRAWN_HANDLE_LENGTH, firstName, giveHandle, HANDLE_ALPHABET, handleFrom, handlesFor, NAMED_TRIES, RESERVED_HANDLES } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
-import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows as allRows, type Googler } from './testkit';
+import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, rows as allRows, type Googler } from './testkit';
 
 /** A handle as one is drawn: `k3f9x2`. */
 const DRAWN = new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`);
@@ -18,7 +18,7 @@ describe('profile', () => {
   let dir: string;
   const file = (): string => join(dir, 'nertz.db');
   const rows = (table: string): Record<string, unknown>[] => allRows(file(), table);
-  const start = async (): Promise<void> => void (server = await startServer({ port: 0, dist: '/nonexistent', data: file(), accounts: ACCOUNTS }));
+  const start = async (more: { listAfterMs?: number } = {}): Promise<void> => void (server = await startServer({ port: 0, dist: '/nonexistent', data: file(), accounts: ACCOUNTS, ...more }));
   /** Writes to the database from beside the server, as nothing in the game would. */
   const write = (sql: string, ...args: (string | number | null)[]): void => {
     const db = new DatabaseSync(file());
@@ -357,8 +357,8 @@ describe('profile', () => {
     const unfollow = (browser: Browser, handle: string): Promise<Response> => browser.ask(`${FOLLOWING}/${handle}`, undefined, { method: 'DELETE' });
     const NONE = { rounds: 0, ahead: 0, behind: 0, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 };
     /** Someone listed (followed, unless said): a page anyone signed in can see, with you against them (no rounds here), or one that is theirs alone. */
-    const seen = (name: string, handle: string, way = { following: true, follower: false }) => ({ name, handle, picture: null, versus: NONE, ...way });
-    const hidden = (name: string, way = { following: true, follower: false }) => ({ name, handle: null, picture: null, versus: null, ...way });
+    const seen = (name: string, handle: string, way = { following: true, follower: false }, table: string | null = null) => ({ name, handle, picture: null, versus: NONE, table, ...way });
+    const hidden = (name: string, way = { following: true, follower: false }) => ({ name, handle: null, picture: null, versus: null, table: null, ...way });
     const FOLLOWS_YOU = { following: false, follower: true };
     const BOTH = { following: true, follower: true };
     const CY: Googler = { sub: 'google-789', email: 'cy@example.com', name: 'Cyrus Young' };
@@ -432,6 +432,29 @@ describe('profile', () => {
       expect((await ada.ask(`${FOLLOWING}/bob`)).status).toBe(405);
       expect(await followingOf(ada)).toEqual([]);
       expect(rows('follow')).toEqual([]);
+    });
+
+    it('says the table each one is at just now, only where anyone may see it listed and their page is not private', async () => {
+      await server.close();
+      await start({ listAfterMs: 0 });
+      const ada = await signedIn(ADA);
+      const bob = await signedIn(BOB);
+      await follow(ada, 'bob');
+      const at = await Client.open(server.port, null, 'Bob', undefined, true, bob.cookie);
+      try {
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob', undefined, at.code)]));
+        at.send({ t: 'unlisted', on: true }); // (a private table: where it is, never said)
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob')]));
+        at.send({ t: 'unlisted', on: false });
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob', undefined, at.code)]));
+        await bob.ask('/profile', { private: true }, { method: 'PUT' }); // (nor theirs, private)
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([hidden('Bob')]));
+        await bob.ask('/profile', { private: false }, { method: 'PUT' });
+        at.ws.close(); // (gone from it: at none)
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob')]));
+      } finally {
+        at.ws.close();
+      }
     });
 
     it('says you against each one, over every round you both played', async () => {

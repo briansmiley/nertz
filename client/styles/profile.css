@@ -839,7 +839,45 @@
 }
 
 .peoplelist li {
+  position: relative;
   scroll-snap-align: start;
+}
+
+/* Someone at a table just now: its code, by their W–L, a way there. (The W–L as wide on every line, for it to stand in one place.) */
+.peoplelist li > a .wl {
+  min-width: 2.4rem;
+  text-align: right;
+}
+
+.peoplelist li > .attable {
+  position: absolute;
+  top: 50%;
+  right: 3rem;
+  display: block;
+  height: auto;
+  padding: 0.4rem 0.3rem;
+  border: 0;
+  background: none;
+  translate: 0 -50%;
+  font: 700 0.8rem/1 var(--num);
+  letter-spacing: 0.06em;
+  color: var(--felt-light);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+/* (A long name, cut short before it.) */
+.peoplelist li:has(> .attable) .name {
+  padding-right: 3.4rem;
+}
+
+@media (hover: hover) {
+  .peoplelist li > .attable:hover {
+    color: var(--felt);
+    text-decoration-color: currentColor;
+  }
 }
 
 /* Among who follows you, following them back: a figure out in the pad's margin, left of the red line, by each line.
@@ -848,10 +886,6 @@
 .peoplelist.followers ul {
   margin-left: calc(-1 * var(--pad-in));
   padding-left: var(--pad-in);
-}
-
-.peoplelist.followers li {
-  position: relative;
 }
 
 .peoplelist.followers li > .follow.small {
@@ -1032,4 +1066,5 @@
 .calm .profile .private .lever::after {
   transition: none;
 }
+
 

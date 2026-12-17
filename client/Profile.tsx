@@ -276,6 +276,15 @@ const LISTS: readonly List[] = ['following', 'followers'];
 const TITLE: Record<List, string> = { following: 'Following', followers: 'Followers' };
 const inList = (list: List) => (p: Person): boolean => (list === 'following' ? p.following : p.follower);
 
+/** Someone at a table just now: its code, and pressed, you there too. */
+function AtTable({ code, name, onTable }: { code: string; name: string; onTable: (code: string) => void }) {
+  return (
+    <button type="button" className="attable" aria-label={`Join ${name} at ${code}`} data-tip={`Join ${name}`} onClick={() => onTable(code)}>
+      {code}
+    </button>
+  );
+}
+
 /** How many you follow, and how many follow you, under your name: each a way to its list (none, still there, to show it is none). */
 function ListCounts({ handle }: { handle: string }) {
   const people = usePeople();
@@ -296,7 +305,7 @@ function ListCounts({ handle }: { handle: string }) {
  * Among who follows you, in the margin by each whose page you can see, following them back (or not). One whose page is theirs
  * alone is their name and nothing more.
  */
-export function PeopleList({ list, head }: { list: List; head?: React.ReactNode }) {
+export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
   const people = usePeople()?.filter(inList(list));
   return (
     <div className={`profile peoplelist ${list}`}>
@@ -317,7 +326,7 @@ export function PeopleList({ list, head }: { list: List; head?: React.ReactNode 
       </div>
       {people && (
         <ul>
-          {people.map(({ name, handle, picture, versus }, i) => {
+          {people.map(({ name, handle, picture, versus, table }, i) => {
             const called = name ?? handle ?? '';
             return (
               <li key={handle ?? `private ${i}`}>
@@ -338,6 +347,7 @@ export function PeopleList({ list, head }: { list: List; head?: React.ReactNode 
                   </span>
                 )}
                 {list === 'followers' && handle && <Follow handle={handle} name={called} small />}
+                {table && onTable && <AtTable code={table} name={called} onTable={onTable} />}
               </li>
             );
           })}
