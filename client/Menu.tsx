@@ -28,7 +28,11 @@ export const useCorner = corner.use;
 export const sheetUp = store(false);
 
 /** A slip of the corner's, or a sheet, covers the table. */
-export const useCovered = () => useCorner() !== null || sheetUp.use();
+export function useCovered(): boolean {
+  const slip = useCorner();
+  const sheet = sheetUp.use();
+  return slip !== null || sheet;
+}
 
 /** Each action's icon, before its name. */
 /** The ones whose name is on the button, beside the icon: where you play is not a thing a picture says. */
