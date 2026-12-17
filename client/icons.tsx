@@ -60,6 +60,16 @@ export function Sit() {
   return <img className="art" src="/icons/sit.png" alt="" aria-hidden="true" />;
 }
 
+/** Waiting your turn (joining the queue for a seat): an hourglass. */
+export function Hourglass() {
+  return <img className="art" src="/icons/hourglass.png" alt="" aria-hidden="true" />;
+}
+
+/** Watching (spectating): an eye, a spade for its pupil. */
+export function Eye() {
+  return <img className="art" src="/icons/eye.png" alt="" aria-hidden="true" />;
+}
+
 /** Standing up: the chair pushed back from the table. */
 export function Chair() {
   return <img className="art" src="/icons/stand.png" alt="" aria-hidden="true" />;
