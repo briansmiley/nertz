@@ -433,6 +433,21 @@ describe('table layout', () => {
     expect(bad).toEqual([]);
   });
 
+  it('whoever watches on a phone on its side sees every hand whole, up to 7 at the table (8 from 360 high): the tray leaves the right-hand column its height (SMI-588)', () => {
+    const bad: string[] = [];
+    const fit: Fittings = { ...NO_FITTINGS, chat: ['text', 'icon'], clock: true, name: 80, eye: 'count' };
+    const on = (a: Rect, b: Rect) => overlap({ x: a.x + 0.25, y: a.y + 0.25, w: a.w - 0.5, h: a.h - 0.5 }, b);
+    for (const [W, H] of [[568, 320], [640, 360], [667, 375], [740, 360], [800, 360], [844, 390], [844, 340], [852, 393], [932, 430], [932, 380]] as const) {
+      for (let n = 2; n <= (H >= 360 ? 8 : 7); n++) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), -1, 'live', null, undefined, [], fit);
+        expect(L.shape).toBe('low');
+        const hands = L.opponents.map(tagged);
+        hands.forEach((a, i) => hands.slice(i + 1).forEach((b) => on(a, b) && bad.push(`${W}x${H}, ${n} playing`)));
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('maps table space to the screen and back exactly, on the felt and off it, the same from every chair', () => {
     const game = inPlay(seats(5), lcg(5));
     const L = computeLayout(1280, 720, game, 3);
