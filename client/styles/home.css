@@ -41,6 +41,32 @@
   box-shadow: 0 3px 0 var(--marigold-edge);
 }
 
+/* Offline, by Join: the struck-through globe, faded, that a tap takes online (Play online). */
+.pair .reach {
+  flex: none;
+  align-self: center;
+  display: grid;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 0.45;
+  cursor: pointer;
+  transition: opacity 0.12s ease-out, transform 0.12s ease-out;
+}
+
+.pair .reach img.art {
+  width: 2rem;
+  height: 2rem;
+}
+
+@media (hover: hover) {
+  .pair .reach:hover {
+    opacity: 0.8;
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+
 /* Home: the tables someone is at, a line each, written on the pad's own rules. */
 .tables {
   display: grid;
