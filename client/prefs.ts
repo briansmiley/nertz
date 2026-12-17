@@ -7,8 +7,6 @@ import { store } from './store';
 import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type Look } from '../shared/protocol';
 import type { Whose } from './level';
 
-export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
-
 /** Whose faces you see on the cards in the middle: their owners', your own deck's, or Big print. Hands keep their owners'. */
 export const FACES = ['owner', 'mine', 'big'] as const;
 export type Faces = (typeof FACES)[number];

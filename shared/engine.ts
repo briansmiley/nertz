@@ -8,7 +8,7 @@ import { faceDown } from './settings';
 import { openPlace, roomAt, staysRoomy, tiltAt, type Pt } from './table';
 import type { AnyCard, Card, CentrePile, GameState, HiddenCard, Intent, PileRef, PlayerState, PlayerView, RoomView, RoundEnd, RoundScore, Suit, WorkPile } from './types';
 
-export { DEAL_MS, GRACE_MS, SLOTS_PER_PLAYER, START_BEAT_MS, START_BEATS, START_MS, WORK_PILES } from './protocol';
+export { DEAL_MS, GRACE_MS, WORK_PILES } from './protocol';
 export const SUITS: readonly Suit[] = ['S', 'H', 'D', 'C'];
 export const NERTZ_SIZE = 13;
 /** Cards in a group dealt off the stock by one `draw`. */
