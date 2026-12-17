@@ -149,6 +149,64 @@ describe("someone's page, as the server says it", () => {
     expect(readPage(200, { name: 'Bob', stats })).toBe('none');
     expect(readPage(200, { name: 7, stats, versus })).toBe('none');
   });
+
+  it('could not be had for no answer at all, or the server failing: worth asking again, and not "no page"', () => {
+    expect(readPage(0, null)).toBe('failed');
+    expect(readPage(500, null)).toBe('failed');
+    expect(readPage(502, { name: 'Bob', stats, versus })).toBe('failed');
+    expect(readPage(503, null)).toBe('failed');
+    expect(readPage(429, null)).toBe('none');
+  });
+});
+
+describe('a signing in that has ended (signed out in another window, or the cookie run out)', () => {
+  const you = { id: 'u1', name: 'Ada', handle: 'ada', picture: null, private: false };
+  /** What was asked of the server, as `METHOD path`; and whether the cookie is still good there (else everything is a 401). */
+  let asked: string[];
+  let good: boolean;
+  beforeEach(() => {
+    asked = [];
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string }) => {
+      const method = init?.method ?? 'GET';
+      asked.push(`${method} ${url}`);
+      return new Response(JSON.stringify(good ? you : { ways: ['email'] }), { status: good ? 200 : 401 });
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Until what was answered last has been read, and what it says taken in. */
+  const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
+
+  /** This window, signed in as Ada (by a new name taken), and then signed out of elsewhere, with nothing asked since. */
+  async function signedInHere(): Promise<typeof import('./account')> {
+    vi.resetModules();
+    const account = await import('./account');
+    good = true;
+    expect(await account.rename('Ada')).toBe(true);
+    good = false;
+    asked.length = 0;
+    return account;
+  }
+
+  it('asks who is signed in again when a follow comes back 401, and learns it is nobody', async () => {
+    const account = await signedInHere();
+    expect(await account.follow('jen', true)).toBe(false);
+    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']));
+    await settled();
+    expect(await account.follow('jen', true)).toBe(false); // (nobody signed in now: not even asked)
+    expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']);
+  });
+
+  it('asks again when a change to the profile comes back 401, but not when nobody is signed in to begin with', async () => {
+    const account = await signedInHere();
+    expect(await account.setPrivate(true)).toBe(false);
+    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile', 'GET /profile']));
+    await settled();
+    asked.length = 0;
+    expect(await account.setPrivate(true)).toBe(false);
+    await settled();
+    expect(asked).toEqual(['PUT /profile']); // (a 401 is no news for nobody: /profile is not asked over and over)
+  });
 });
 
 describe('who you follow and who follows you, as the server says it', () => {
