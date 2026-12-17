@@ -94,9 +94,9 @@ Controls:
 | Do this | To |
 | --- | --- |
 | Drag a card (or a run from a work pile) onto the exact pile it fits | move it there. Anywhere else, it goes back |
-| ...or tap or click it, then the pile (if the table moves without dragging) | the same, without carrying it |
+| ...or tap or click it, then the pile (with **Tap to play** on in your settings) | the same, without carrying it |
 | Let an Ace go anywhere on the felt in the middle where there is room for the card | start a centre pile right there (or, over a pile or too near one, at the nearest room, however far: its outline shows where) |
-| Drag a finished pile (one you put the King on) to the tray, bottom right (or tap or click it, then the tray, if the table moves without dragging) | clear it and free its place. Until you have, you can do nothing else but call Nertz |
+| Drag a finished pile (one you put the King on) to the tray, bottom right (or tap or click it, then the tray, with **Tap to play** on) | clear it and free its place. Until you have, you can do nothing else but call Nertz |
 | **Start**, or Space or Enter (the dealer, once the cards are dealt) | count "1, 2, 3, NERTZ!" and open play |
 | Click the empty stock | turn the waste back over into the stock |
 | Click the stock, or press Space | draw a group of three: they come off one at a time, a sixth of a second apart, and turn up together |
