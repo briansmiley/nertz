@@ -1451,24 +1451,30 @@ export class Room {
   forgetAccount(account: string): void {
     const theirs = this.players.filter((p) => p.account?.id === account);
     for (const p of theirs) p.account = null;
-    if (this.scrub(account) || theirs.length) this.changed();
+    if (this.reline(account, null) || theirs.length) this.changed();
   }
 
   /** `account` has changed (server/profile.ts): whoever here is signed in as it is it as it now is. */
   reaccount(account: SignedAs): void {
     const theirs = this.players.filter((p) => p.account?.id === account.id);
     for (const p of theirs) p.account = kept(account);
-    if ((account.private && this.scrub(account.id)) || theirs.length) this.changed();
+    if (this.reline(account.id, account.private ? null : account.handle) || theirs.length) this.changed();
   }
 
-  /** The score sheet's lines of `account` (their players may have left) lose the page they were scored with: it is no longer told, even to those who join later. True if there were any. */
-  private scrub(account: string): boolean {
+  /**
+   * The score sheet's lines of `account` (their players may have left) link its page as it now is: `handle`, or none
+   * (and no account) for a page made private or gone, even to those who join later. Every window is sent the whole
+   * sheet again (`told`), so the earlier rounds it has change too. True if any line changed.
+   */
+  private reline(account: string, handle: string | null): boolean {
+    const theirs = (l: RoundResult['scores'][number]): boolean => l.account === account && l.handle !== handle;
     let any = false;
     this.rounds = this.rounds.map((r) => {
-      if (!r.scores.some((l) => l.account === account)) return r;
+      if (!r.scores.some(theirs)) return r;
       any = true;
-      return { ...r, scores: r.scores.map((l) => (l.account === account ? (({ handle, account: _, ...rest }) => rest)(l) : l)) };
+      return { ...r, scores: r.scores.map((l) => (!theirs(l) ? l : handle === null ? (({ handle: _, account: __, ...rest }) => rest)(l) : { ...l, handle })) };
     });
+    if (any) for (const p of this.players) p.told = 0;
     return any;
   }
 
