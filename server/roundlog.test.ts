@@ -191,10 +191,10 @@ describe("a round's log", () => {
 
   it('played back a slice at a time, it comes to the same, and the game has its turn in between (SMI-601)', async () => {
     const { dealt, events, ended } = over(3);
-    expect(events.length).toBeGreaterThan(400); // (more than two slices)
-    const soon = asKeptNowSoon({ dealt, events: old(events) }, ended);
+    expect(events.length).toBeGreaterThan(200); // (more than a slice)
     let between = false;
-    setImmediate(() => (between = true));
+    setImmediate(() => (between = true)); // (asked for before it starts: had in the first pause it makes)
+    const soon = asKeptNowSoon({ dealt, events: old(events) }, ended);
     expect(await soon).toEqual(asKeptNow({ dealt, events: old(events) }, ended));
     expect(between).toBe(true); // (played back in one go, it would be over before anything else had its turn)
   });
