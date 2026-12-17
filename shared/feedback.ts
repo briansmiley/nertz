@@ -7,6 +7,11 @@ export const FEEDBACK_MAX_TEXT = 2000;
 export const FEEDBACK_MAX_IMAGES = 4;
 /** How large each screenshot may be, as a JPEG, in bytes. (The browser scales a picture down until it fits.) */
 export const FEEDBACK_MAX_IMAGE_BYTES = 1536 << 10;
+/**
+ * How slowly a report may go up, at the slowest, in bytes a millisecond (about 0.8 Mbit/s): the browser waits for an
+ * answer, and the server for the whole of the report, as long again as it takes at that.
+ */
+export const FEEDBACK_UPLOAD_BYTES_PER_MS = 100;
 
 /** The sender's settings, as JSON, in characters. */
 export const FEEDBACK_MAX_SETTINGS = 2000;
@@ -40,6 +45,11 @@ export interface FeedbackReport {
   images: string[];
   /** (None from a browser before there was one.) */
   setup?: FeedbackSetup;
+  /**
+   * Who was signed in as it was written: their account's id, or null for nobody. It may be sent later, with whoever is
+   * signed in then (client/outbox.ts): it is theirs only if they are who wrote it. (None from a browser before there was one.)
+   */
+  as?: string | null;
 }
 
 /** The bytes of the picture a data URL carries. */

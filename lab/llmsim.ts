@@ -1,22 +1,26 @@
-// Bots played by language models against each other and against the built-in bots, headless, to compare them:
-//   npx tsx --env-file-if-exists=.env scripts/llmsim.ts [rounds] <seat> <seat> [...]
+// The language-model benchmark (lab/README.md): bots played by language models against each other and against the
+// built-in bots, headless, to compare them:
+//   npx tsx --env-file-if-exists=.env lab/llmsim.ts [rounds] <seat> <seat> [...]
 // Each seat is a built-in level (slow, medium, fast, faster) or a model's code (openai:<model>, stub:first, ...; see
-// server/models.ts: its provider's BOTS_*_KEY must be set). Default: 10 rounds of
+// lab/models.ts: its provider's BOTS_*_KEY must be set). Default: 10 rounds of
 // `stub:first stub:random fast medium`. Seats are rotated round by round. Prints, per seat kind, what it scored and, for
-// a model, how its asking went (server/llm.ts `LlmStats`).
-// Straight on the engine, as scripts/botsim.ts is, and in the table's own time: a model's answer is waited for, and
-// the time it really took is how much later its bot acts, as at a table (server/room.ts `consult`). So a round takes as
-// long as its models take to answer, one at a time; the built-in bots cost nothing.
+// a model, how its asking went (lab/llm.ts `LlmStats`).
+// Straight on the engine, as server/simulate.ts is, and in the table's own time: a model's answer is waited for, and
+// the time it really took is how much later its bot acts, as at a table. So a round takes as long as its models take
+// to answer, one at a time; the built-in bots cost nothing.
 import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openPlay, startCountdown, viewFor } from '../shared/engine';
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
-import { BOT_LEVELS, LLM_LEVEL } from '../shared/protocol';
+import { BOT_LEVELS } from '../shared/protocol';
 import type { BotLevel, GameState, Intent } from '../shared/types';
 import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot';
-import { count, decide, encode, freshTally, PASS, stats, turn, type Tally } from '../server/llm';
-import { llmFromEnv } from '../server/models';
 import { BOT_REACT_MS } from '../server/room';
 import { settled, type Settled } from '../server/roundlog';
-import { seeded } from './botsim';
+import { seeded } from '../server/simulate';
+import { count, decide, encode, freshTally, PASS, stats, turn, type Tally } from './llm';
+import { llmFromEnv } from './models';
+
+/** A model's bot plays at the pace of the quickest built-in bot that every dealer may seat: never quicker than one, however fast its model answers. */
+const LLM_LEVEL: BotLevel = 'faster';
 
 /** A round still going after this long (of the table's time) is called off. */
 const LIMIT_MS = 20 * 60_000;
@@ -52,10 +56,10 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
   const at = (b: Bot) => botAt(b.level, order.length, state.slots.filter((pile) => pile !== null).length);
   const bots: Bot[] = order.map((kind) => ({ kind, level: isLevel(kind) ? kind : LLM_LEVEL, memory: freshMemory(), pending: null, plan: [], next: 0 }));
   for (const b of bots) b.next = at(b).delayMs * (0.5 + rng());
-  /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it; as scripts/botsim.ts has it.) */
+  /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it; as server/simulate.ts has it.) */
   const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [] };
 
-  /** Its look (server/room.ts `decide`, `consult`): what it will do next, and when. */
+  /** Its look (as server/room.ts `decide` has a built-in bot's): what it will do next, and when. */
   const look = async (seat: number, now: number, spent: number): Promise<void> => {
     const b = bots[seat]!;
     const draw = state.players[seat]!.draw;

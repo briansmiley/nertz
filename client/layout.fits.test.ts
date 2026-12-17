@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
 import type { Card, GameState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { computeLayout, countBox, NO_FITTINGS, TAG_H, type Fittings, type Insets, type Layout, type Rect } from './layout';
+import { computeLayout, countBox, NO_FITTINGS, shapeOf, TAG_H, tagged, tagOf, type Fittings, type Insets, type Layout, type Rect } from './layout';
+import { pillsAt } from './fittings';
 
 /** Phones upright and on their sides, small and low desktop windows, and the usual ones. */
 const WINDOWS: [number, number][] = [
@@ -31,7 +32,7 @@ const WINDOWS: [number, number][] = [
 ];
 const PLAYERS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 /** No notch; or the notch and the bar of a phone, at the sides and the bottom when it is on its side, at the bottom when it is upright. */
-const insetsOf = (W: number, H: number): Insets[] => [{ l: 0, r: 0, b: 0 }, W > H ? { l: 47, r: 47, b: 21 } : { l: 0, r: 0, b: 34 }];
+const insetsOf = (W: number, H: number): Insets[] => [{ t: 0, l: 0, r: 0, b: 0 }, W > H ? { t: 0, l: 47, r: 47, b: 21 } : { t: 0, l: 0, r: 0, b: 34 }];
 
 /** A round in play in which every one of your work piles is a long run: `long` cards more than it was dealt. */
 function longPiles(n: number, long: number): GameState {
@@ -97,7 +98,7 @@ describe('your cards and what stands round them', () => {
         for (const keep of insetsOf(W, H)) {
           const L = computeLayout(W, H, longPiles(n, 8), 0, 'live', null, keep);
           const me = L.me!;
-          const others = L.opponents.map((o) => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H }));
+          const others = L.opponents.map(tagged);
           const yours: Record<string, Rect[]> = {
             count: [countBox(me.count, W, H, L.keep)],
             cards: [...drawn(L, true), me.nertz, ...me.workAt, me.stockPad, me.waste],
@@ -109,6 +110,49 @@ describe('your cards and what stands round them', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('keeps the felt clear of every hand on a small phone held upright with eight to ten at the table: the rows of hands give up the height (SMI-610)', () => {
+    // (Eight at the table on an iPhone SE in Safari, 375x553: the felt was drawn at its least height all the same, its
+    // rim on the last row of hands and on your own.)
+    const bad: string[] = [];
+    for (const [W, H] of [[375, 553], [360, 560], [320, 568], [390, 664]] as const) {
+      for (const n of [8, 9, 10]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { t: 0, l: 0, r: 0, b: 0 });
+        const above = Math.max(...L.opponents.map((o) => o.box.y + o.box.h));
+        const where = `${W}x${H}, ${n} players`;
+        expect(L.shape, where).toBe('tall');
+        if (L.middle.y - above < 14 - 0.01) bad.push(`${where}: ${(L.middle.y - above).toFixed(1)}px between the hands and the felt`);
+        if (L.me!.box.y - (L.middle.y + L.middle.h) < 14 - 0.01) bad.push(`${where}: ${(L.me!.box.y - L.middle.y - L.middle.h).toFixed(1)}px between the felt and your hand`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('spreads those smaller hands across their rows, so each name line keeps the room a hand of the least size would have: the names still read (SMI-610)', () => {
+    const bad: string[] = [];
+    for (const [W, H] of [[375, 553], [360, 560], [320, 568]] as const) {
+      for (const n of [8, 9, 10]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { t: 0, l: 0, r: 0, b: 0 });
+        const where = `${W}x${H}, ${n} players`;
+        const tags = L.opponents.map(tagOf);
+        tags.forEach((t, i) => {
+          if (t.w < 90) bad.push(`${where}: a name line ${t.w.toFixed(0)}px wide`);
+          if (t.x < 0 || t.x + t.w > W) bad.push(`${where}: a name line off the side`);
+          if (tags.some((u, j) => j > i && meets(t, u))) bad.push(`${where}: two name lines meet`);
+          const o = L.opponents[i]!;
+          if (Math.abs(o.box.x + o.box.w / 2 - (t.x + t.w / 2)) > 0.01) bad.push(`${where}: a hand off the middle of its name line`);
+        });
+      }
+    }
+    expect(bad).toEqual([]);
+    // Where the cards are as large as the rows allow, a name line is as wide as its hand, as it always was.
+    for (const [W, H] of [[375, 553], [320, 568], [390, 664], [393, 852], [390, 844]] as const) {
+      for (const n of [4, 5, 6, 7, ...(W >= 390 ? [8, 9, 10] : [])]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { t: 0, l: 0, r: 0, b: 0 });
+        expect(L.opponents.every((o) => !o.tag), `${W}x${H}, ${n} players`).toBe(true);
+      }
+    }
   });
 
   it("writes everyone's name clear of the cards above it in the columns of a phone on its side, up to four in a column", () => {
@@ -136,5 +180,66 @@ describe('your cards and what stands round them', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('keeps the foot of your stock in the window, in a tall window where your cards are wide (SMI-615)', () => {
+    // (An iPad in split view, a narrow desktop window, a small tablet, 600x960: the stock's lowest card ended at 962.)
+    const sizes: [number, number][] = [[600, 960], [480, 900], [639, 1000], ...WINDOWS];
+    const bad: string[] = [];
+    for (const [W, H] of sizes) {
+      for (const n of [2, 5, 10]) {
+        for (const keep of insetsOf(W, H)) {
+          const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, keep);
+          const low = Math.max(...L.cards.filter((c) => c.mine).map((c) => c.y + c.s * CARD_H));
+          if (low > H - keep.b + 0.01) bad.push(`${W}x${H}, ${n} players${keep.b ? ', notched' : ''}: ${low.toFixed(1)}`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('has everyone in the window and room for "I\'m stuck" whole on a folding phone\'s cover screen, 280 wide, up to ten at the table (SMI-615)', () => {
+    // (Three hands to a row ran 13 px off each side, and "I'm stuck" was 58 px wide.)
+    for (const n of [2, 5, 8, 9, 10]) {
+      const L = computeLayout(280, 653, inPlay(seats(n), lcg(n)), 0, 'live', null, { t: 0, l: 0, r: 0, b: 0 });
+      const where = `${n} players`;
+      expect(L.shape, where).toBe('tall');
+      for (const o of L.opponents) {
+        expect(o.box.x, where).toBeGreaterThanOrEqual(0);
+        expect(o.box.x + o.box.w, where).toBeLessThanOrEqual(280);
+      }
+      expect(pillsAt(L)!.w, where).toBeGreaterThanOrEqual(84 - 0.01); // (layout.ts `STUCK_LEAST`)
+    }
+  });
+
+  it('spreads the others\' hands across their rows at 280 wide, where a row holds two because three don\'t fit (SMI-615)', () => {
+    // (Two hands to a row stood together in the middle, 40 px from each side.)
+    for (const [W, H] of [[280, 653]] as const) {
+      for (const n of [5, 8, 9, 10]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        for (const y of new Set(L.opponents.map((o) => o.box.y))) {
+          const xs = L.opponents.filter((o) => o.box.y === y).map((o) => o.box).sort((a, b) => a.x - b.x);
+          if (xs.length < 2) continue;
+          const side = Math.min(xs[0]!.x, W - xs.at(-1)!.x - xs.at(-1)!.w);
+          const between = Math.min(...xs.slice(1).map((b, i) => b.x - xs[i]!.x - xs[i]!.w));
+          expect(side, `${W}x${H}, ${n} players`).toBeGreaterThanOrEqual(0);
+          expect(side, `${W}x${H}, ${n} players`).toBeLessThanOrEqual(between);
+        }
+      }
+    }
+  });
+
+  it('lowers the bar of a phone held upright under a camera\'s cutout at the top, and everyone under it; with none, it is where it was (SMI-615)', () => {
+    // (The bar's buttons stand under the cutout by the stylesheet, `--keep-t`.)
+    for (const [W, H] of WINDOWS.filter(([w, h]) => shapeOf(w, h) === 'tall')) {
+      for (const n of [2, 5, 10]) {
+        const game = longPiles(n, 8);
+        const where = `${W}x${H}, ${n} players`;
+        expect(computeLayout(W, H, game, 0, 'live', null, { t: 0, l: 0, r: 0, b: 34 }).bar, where).toBe(50);
+        const L = computeLayout(W, H, game, 0, 'live', null, { t: 30, l: 0, r: 0, b: 34 });
+        expect(L.bar, where).toBe(73);
+        for (const o of L.opponents) expect(o.box.y - TAG_H, where).toBeGreaterThanOrEqual(L.bar);
+      }
+    }
   });
 });

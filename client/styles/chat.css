@@ -7,7 +7,7 @@
   position: fixed;
   left: max(10px, var(--keep-l, 0px));
   top: 10px;
-  z-index: 45000;
+  z-index: var(--z-corner);
   font-size: 14px;
   line-height: 1.35;
 }
@@ -40,7 +40,7 @@
 
 .chat.top {
   left: max(8px, var(--keep-l, 0px));
-  top: 7px;
+  top: max(7px, var(--keep-t, 0px)); /* (under a camera's cutout, lower: layout.ts `barOf`) */
 }
 
 .chat-bar {
@@ -87,6 +87,11 @@
   overflow-wrap: anywhere;
   transform-origin: left center;
   animation: passing 9s linear both;
+}
+
+/* Under an open slip or a sheet (Menu.tsx `useCovered`): out of sight, while each line's fade runs on. */
+.passing.covered {
+  visibility: hidden;
 }
 
 .chat:not(.aside) .passing:not(.still) li {
@@ -433,6 +438,7 @@
 }
 
 .chat-under form {
+  position: relative;
   pointer-events: auto;
 }
 
@@ -453,6 +459,32 @@
 .chat-under input:focus {
   outline: none;
   border-color: var(--marigold);
+}
+
+/* A line too fast to send: said in a word at the field's end, what is typed kept clear of it, then let go (Chat.tsx, `SLOW_MS`). */
+.chat-under .slow {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font: italic 500 13px/1.3 var(--ui);
+  color: var(--chalk-dim);
+  pointer-events: none;
+  animation: slow 2s ease-in both;
+}
+
+.chat-under form:has(.slow) input {
+  padding-right: 84px;
+}
+
+@keyframes slow {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .chat-under .passing {

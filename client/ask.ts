@@ -37,7 +37,11 @@ export async function askJson(url: string, method = 'GET'): Promise<Answer> {
  */
 export function asking<T>(url: string, read: Read<T>, heard: (value: T) => void, every?: number): () => void {
   let stale = false;
-  const ask = (): void => void askJson(url).then(({ status, body }) => stale || heard(read(status, body)));
+  const ask = (): void =>
+    void askJson(url).then(({ status, body }) => {
+      const value = read(status, body); // (read even when no longer heard: what a reader notes of it, as client/account.ts notes a sign-in ended, still counts)
+      if (!stale) heard(value);
+    });
   ask();
   const again = every ? setInterval(ask, every) : undefined;
   return () => {

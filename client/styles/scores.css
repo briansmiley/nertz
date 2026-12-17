@@ -145,7 +145,7 @@
 .scores .sort::before {
   content: '';
   position: absolute;
-  inset: -1.2rem -0.25rem 0;
+  inset: -1.2rem -0.35rem -0.4rem;
 }
 
 .scores th[aria-sort] {
@@ -288,7 +288,8 @@
 }
 
 /* The round's best: the crown (finale.css) on its figure, as in the finale: a little left of its middle, a little
-   askew, on its top edge. It hangs off the number, so the sheet's lines and columns don't move for it. */
+   askew, on its top edge, and small enough to rest there clear of the Rnd heading above. It hangs off the number, so
+   the sheet's lines and columns don't move for it. */
 .scores td.round span {
   position: relative;
 }
@@ -296,9 +297,9 @@
 .scores td.round .crown {
   position: absolute;
   left: 42%;
-  bottom: calc(100% - 9px);
-  width: 16px;
-  height: 12px;
+  bottom: calc(100% - 9.5px);
+  width: 13px;
+  height: 10px;
   translate: -50% 0;
   rotate: -8deg;
 }
@@ -364,13 +365,6 @@
   .scores td.round {
     font-size: 1.25rem;
     padding-right: 0.5rem;
-  }
-
-  /* (A smaller figure: a smaller crown.) */
-  .scores td.round .crown {
-    bottom: calc(100% - 7px);
-    width: 13px;
-    height: 10px;
   }
 
   .scores thead tr + tr th,
@@ -440,6 +434,17 @@
 
 .scores .who .unseat {
   flex: none;
+}
+
+/* (The sheet's rows are 32px apart: a box as tall as that, so one row's meets the next's at the midpoint. The × comes
+   straight after the name or its follow figure, so its box is no wider than it.) */
+.scores .who .standup,
+.scores .who .unseat {
+  --hit-h: 32px;
+}
+
+.scores .who .unseat {
+  --hit-w: 100%;
 }
 
 /* The score sheet stands from a fixed top, not centred: stepping through the rounds (‹ ›) changes its height, and

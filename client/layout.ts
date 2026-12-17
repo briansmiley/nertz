@@ -8,6 +8,7 @@ import { cardSize, feltHw, offFelt, pileGap, roundedEdge, TABLE, type Pt } from 
 import type { AnyCard, GameState, PlayerState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { clamp } from '../shared/numbers';
+import { IN_HAND, LAYERS } from './layers';
 
 export interface Rect {
   x: number;
@@ -135,6 +136,8 @@ export interface Seat {
   waste: CardRect;
   /** Bounding box of the whole hand. */
   box: Rect;
+  /** Someone else's name line, where it is wider than their hand (`tagOf`). */
+  tag?: Rect;
   /** Laid out the other way round, nertz pile on the right: how the hand of someone sitting across the table looks from here. */
   flip: boolean;
   /** A neighbour's hand runs down the side of the window, turned to face the felt: 90 on your left, -90 on your right. */
@@ -282,6 +285,14 @@ export const turnedOver = <T>(pile: readonly T[]): T[] => [...pile].reverse();
 
 /** Height of the name line above an opponent's hand. */
 export const TAG_H = 26;
+/** The name line above someone else's hand: as wide as the hand, unless the layout gave it more. */
+export const tagOf = (o: Seat): Rect => o.tag ?? { x: o.box.x, y: o.box.y - TAG_H, w: o.box.w, h: TAG_H };
+/** Someone else's hand with its name line above it. */
+export function tagged(o: Seat): Rect {
+  const t = tagOf(o);
+  const x = Math.min(t.x, o.box.x);
+  return { x, y: t.y, w: Math.max(t.x + t.w, o.box.x + o.box.w) - x, h: o.box.y + o.box.h - t.y };
+}
 /**
  * How wide the name line of a neighbour whose hand runs down the side may be. It is wider than the turned hand under
  * it, so the line is only as long as what is on it, from the hand's outer edge: nothing on it stands off by itself.
@@ -297,7 +308,7 @@ export function countdownTop(L: Layout): number {
   const { countdown: box, eye } = L.fit;
   const from = L.shape === 'tall' ? L.bar + 4 : eye ? eye.y + eye.h + 6 : 12; // upright, the corner belongs to the buttons in the bar; on its side, to the eye where it is there
   if (!box) return from;
-  const hands = L.opponents.map((o) => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H })); // with the name above it
+  const hands = L.opponents.map(tagged); // with the name above it
   const clear = (y: number) => !hands.some((r) => r.x + r.w > box.x && r.y < y + box.h && y < r.y + r.h);
   return [from, ...hands.flatMap((r) => [r.y, r.y + r.h + 6]).filter((y) => y > from)].sort((a, b) => a - b).find(clear) ?? from;
 }
@@ -325,8 +336,6 @@ const STOCK_FULL_EDGES = 10;
 const WASTE_SHOWN = 4;
 /** Where a group is held while it is counted off the stock, in card widths / heights from the stock's place. */
 const HELD = { x: 0.12, y: 0.16 };
-/** The held cards are this far above the stock they came off in the stacking: never level with its top card, whatever is on the move. */
-const HELD_Z = 100;
 /** The held group is a nearly square stack: each card a touch off the one under it (card widths, card heights, degrees). */
 const HELD_OFF = [
   { x: 0, y: 0, rot: -2.5 },
@@ -359,9 +368,9 @@ interface HandSpec {
   fan: number; // room kept free to the right of the waste (it was once fanned; the pile itself is squared up)
   workFan: number; // preferred vertical offset in a work pile
   workRoom: number; // height available to a work pile below its first card
-  /** That height pile by pile, where it is not the same for all four: each of your own fans down as far as the first thing under it (`furnish`). */
+  /** That height pile by pile, where it is not the same for all four: each of your own fans down as far as the first thing under it (`roomRound`). */
   rooms?: readonly number[];
-  /** The count on the nertz pile stands at its top right corner, not its bottom right (`furnish`: the bottom one is taken). */
+  /** The count on the nertz pile stands at its top right corner, not its bottom right (`roomRound`: the bottom one is taken). */
   countUp?: boolean;
   /** How far above the row each pile, too long for its room, may start instead: as far up as the cloth over it is clear of the felt and of everyone else's hands. */
   workRise: readonly number[];
@@ -494,7 +503,7 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
       // middle's cards) as far as the top of the window. Its drop area and its top card stay where they were.
       const up = clamp(wanted - room, 0, h.y - 8);
       const full = fanOut(show, h.workFan, h.minStrip, room + up);
-      pile.forEach((c, j) => put(c, x, h.y - up + full[j]!, PEEK_Z + j, 'work', h.open.work && j >= down, i));
+      pile.forEach((c, j) => put(c, x, h.y - up + full[j]!, IN_HAND.peek + j, 'work', h.open.work && j >= down, i));
     } else pile.forEach((c, j) => put(c, x, h.y - rise + at[j]!, 40 + i * 20 + j, 'work', h.open.work && j >= down, i));
     workHit.push({ x: mx(x - margin, h.w + 2 * margin), y: h.y - rise - margin, w: h.w + 2 * margin, h: ch + room + rise + 2 * margin });
     return rect(x, h.y - rise + (at.at(-1) ?? 0));
@@ -530,7 +539,7 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   // they are held at: each under the ones already held. See level.ts.)
   p.waste.slice(n).forEach((c, k) => {
     const o = HELD_OFF[k % HELD_OFF.length]!;
-    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + HELD_Z + (lifted - 1 - k), 'stock', false); // well above the stock and the waste
+    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + IN_HAND.counting + (lifted - 1 - k), 'stock', false); // well above the stock and the waste
     out.at(-1)!.rot = (h.flip ? -1 : 1) * o.rot;
   });
   // The waste is one squared-up pile: only its top card shows. (The few cards under the top are drawn too, exactly
@@ -604,14 +613,6 @@ const OPP_MAX = 96;
 const OPP_LEAST = 11;
 /** The widest a card in the middle is drawn, in widths of your own. */
 const CENTRE_MAX = 1.2;
-/**
- * Your own hand lies over the middle's cards (z 5000 to 6000, the tray's among them): what of it reaches onto the felt
- * (the group held over the stock, above all) covers a pile lying at your edge of it. It lies over everyone else's cards
- * in the air too, which come between the two (level.ts).
- */
-const OWN_Z = 6400;
-/** A work pile being looked at is drawn above the rest of your hand and below anything flying or held. */
-const PEEK_Z = 1000;
 /** Width of a hand in card widths, for the gaps used below. */
 const OWN = { gap: 0.2, wide: 0.5, fan: 0.3 };
 const OWN_UNITS = 7 + 4 * OWN.gap + 2 * OWN.wide + 2 * OWN.fan;
@@ -639,12 +640,12 @@ const TRAY_SCATTER = [
 ];
 /** Slid out (for a finished pile in hand, or to be looked at), the tray comes `in` card widths further in and rises `up` of a card's height. */
 const TRAY_OUT = { in: 2, up: 1 };
-/** Over your hand while it is out, the tray and its piles (OWN_Z and above), under anything in the air. */
-const TRAY_OUT_Z = 8000;
 /** This much of the top of the window at each side is kept clear of hands: the chat's buttons stand on the left, the grace countdown on the right. */
 const CORNER = 190;
 /** Clear cloth kept between the felt and every hand. */
 const CLEAR = 14;
+/** The felt is never drawn less than twice this high (its `u`). */
+const FELT_LEAST = 40;
 /**
  * The felt has a walnut rim round it, like a card table's, in the cloth kept clear round it: `full` wide on a felt
  * drawn `from` px wide or more, half that on a smaller one, where there is less of that room (a phone's, upright or on
@@ -700,25 +701,38 @@ export function seating(others: number, W: number, H: number): { left: number; t
 const U = { top: 60, share: 0.17 } as const;
 /**
  * Whoever watches without a seat has no hand of their own along the bottom edge: the line that says they are watching
- * stands there instead (App.tsx, `.banner.low` in base.css: one line 40 high, in the middle, 12 above the bottom). `h` is
+ * stands there instead (App.tsx, `.spectating` in base.css: one line 40 high, in the middle, 12 above the bottom). `h` is
  * kept for it over those 12 (the line, and 10 clear above it), and the table is laid out over that: the hand they watch
  * from behind, the felt, the right-hand column of a crowded table. (The left-hand column comes down beside the line as
  * it does beside a hand, as far as the menu's button: LOW.)
  */
 export const WATCH = { h: 50 } as const;
 
-/** What the screen keeps for itself at its edges (a notch at the side of a phone on its side, the bar at the bottom): nothing is put there. */
+/** What the screen keeps for itself at its edges (a notch at the side of a phone on its side, the bar at the bottom, a camera's cutout at the top of an installed app upright): nothing is put there. */
 export interface Insets {
+  t: number;
   l: number;
   r: number;
   b: number;
 }
-const NO_INSETS: Insets = { l: 0, r: 0, b: 0 };
+const NO_INSETS: Insets = { t: 0, l: 0, r: 0, b: 0 };
+/** How high the bar across the top of an upright phone is: lower by as much as its buttons are, under a camera's cutout (`--keep-t`: chat.css, settings.css). */
+const barOf = (keep: Insets): number => TALL.bar + Math.max(0, keep.t - 7);
+
+/**
+ * Upright, the widest your own cards may be and leave "I'm stuck" `STUCK_LEAST` wide between the count on your nertz
+ * pile and your stock (fittings.ts `pillsAt`): the width less its two edges, the 10 kept before the stock and the 4
+ * after the count, over the nertz pile, the stock and the waste, the gap between those two, and how far the count
+ * reaches past the pile (0.9 of its own width, which is 13 and 0.27 of a card's, rounded: `countD`). Only a window
+ * narrower than most phones (a folding phone's cover screen, an old 320) has it smaller than the rest of the hand does.
+ */
+const STUCK_LEAST = 84;
+const ownBeside = (W: number): number => (W - 2 * TALL.edge - 14 - 0.9 * 13.5 - STUCK_LEAST) / (3 + TALL.gap + 0.9 * 0.27);
 
 /** How wide your own cards are in a window (`tall`: laid out for a phone held upright), as far as the window alone decides it. */
 const ownWidth = (W: number, H: number, tall: boolean): number =>
   tall
-    ? clamp(Math.min((W - 2 * TALL.edge) / (4 + 3 * TALL.gap + TALL.tray), (H * TALL.share) / (RATIO * (2 + TALL.room + TALL.between))), 30, OWN_MAX)
+    ? clamp(Math.min((W - 2 * TALL.edge) / (4 + 3 * TALL.gap + TALL.tray), (H * TALL.share) / (RATIO * (2 + TALL.room + TALL.between)), ownBeside(W)), 30, OWN_MAX)
     : clamp(Math.min((W - 2 * 16) / (OWN_UNITS + 0.4), H * OWN_K), 34, OWN_MAX);
 
 // ---------------------------------------------------------------- what stands round the cards
@@ -814,7 +828,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const ow = mine ? ownWidth(W, H, tall) : 0;
   const oh = ow * RATIO;
   /** Upright: the second row, where the nertz pile, the stock and the waste lie. */
-  const rowY = H - 10 - oh;
+  const rowY = H - Math.max(10, stockDrop(ow) + 2) - oh; // (the foot of the stock, which lies below the row, in the window too)
   // Room below the row for work piles to fan into is kept short: a long pile squeezes, or rises into the cloth above.
   // (Watching without a seat: where the table ends, above the line that says so.)
   const ownTop = !mine ? H - 12 - WATCH.h : tall ? rowY - oh * (TALL.between + TALL.room + 1) : H - 12 - oh * 1.85;
@@ -824,7 +838,75 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // yours: (0, 1) is straight down, towards you. (Whoever watches without a seat does so from behind the first player,
   // whose hand is then at the bottom; on a phone it is in the rows or the columns with the rest.)
   const behind = mine || tall || low ? 0 : Math.min(1, others.length);
-  const round = seating(others.length - behind, W, H);
+  // The felt is sized for the larger cards a round starts out with, so that it holds still when they step down (`GameState.roomy`).
+  const size = cardSize(n, true);
+  const hw = feltHw(n);
+  // In rows, the felt runs the width of the screen, and how high that makes it is known before anything else is placed.
+  const feltRoom = W - 2 * (tall ? 6 : edge);
+  // On its side: the felt is sized first (it has the height above your hand, and the width the two columns leave),
+  // then the hands of the others, as large as their columns and the number in each allow.
+  const sideL = Math.max(8, keep.l);
+  const sideR = Math.max(8, keep.r);
+  const col = { u: 0, w: 0, topL: LOW.top, botL: H - LOW.knobs, topR: fit.eye ? LOW.top : 6, botR: ownTop - 6 };
+  /**
+   * Where the tray begins, when the middle's cards are `fh` high: beside your hand; watching, as high as its piles need.
+   * (On a phone on its side, a pile and a little of the next: the right-hand column of hands stops above the tray, and
+   * a cascade as tall would leave its hands lying over each other where the left-hand column's do not, SMI-588.)
+   */
+  const trayTopAt = (fh: number) => (mine ? ownTop : H - 12 - (low ? Math.max(fh * 1.4, fh + 2 * (TRAY_RAIL + TRAY_GAP)) : fh * 2.6));
+  // Where a column that stops above your hand ends: above the count on your nertz pile too, which may stand at the
+  // pile's top corner.
+  const ends = Math.min(H - LOW.knobs, col.botR - (mine ? (0.5 + COUNT_OUT) * countD(ow) + 2 : 0));
+  /** How wide the cards of `k` hands sharing `room` of a column's height may be. */
+  const each = (room: number, k: number) => (k ? (room / k - TAG_H - 6) / (RATIO * 1.85) : Infinity);
+  /** How wide the others' cards are, seated round the felt as `r` has them (in a window that is no phone's). */
+  const around = (r: { left: number; top: number; right: number }): number => {
+    const cols = r.left > 1;
+    const sides = !cols && r.left > 0;
+    return clamp(
+      Math.min(
+        H * OPP_SIZE[Math.min(5, others.length)]!,
+        mine ? ow * 0.62 : OPP_MAX,
+        (W - 2 * CORNER - (r.top - 1) * 18) / (Math.max(1, r.top) * OPP_UNITS), // the top row fits between the corners
+        sides ? (W * 0.16 - edge) / (1.85 * RATIO) : OPP_MAX, // two side hands, turned, leave most of the width to the felt
+        sides ? (H * 0.62) / OPP_UNITS : OPP_MAX, // and run down no more than most of its height
+        // A U: a column's hands are no wider than its share of the window, the row fits between the two columns, and
+        // each column holds its hands above your own.
+        cols ? Math.min(W * U.share, (W - sideL - sideR - (r.top + 1) * 18) / (r.top + 2)) / OPP_UNITS : OPP_MAX,
+        cols ? Math.min(each(ends - U.top, r.left), each(ends - U.top, r.right)) : OPP_MAX,
+      ),
+      cols ? OPP_LEAST : 16,
+      OPP_MAX,
+    );
+  };
+  // Rows: the others under the buttons at the top, the felt the full width of the window under them, and as few hands
+  // to a row as leaves the cards largest in the height that leaves (one to a row is twice the size of two, while the
+  // rows fit). A phone held upright always seats them so. Any other window with a hand of your own does where that
+  // leaves their cards larger than round the felt (`seating`): an upright tablet, whose felt is held by its width.
+  const bar = tall ? barOf(keep) : U.top;
+  /** Does a row of `cols` hands fit across the window at the smallest cards? (More to a row than that: fewer.) */
+  const holds = (cols: number) => cols === 1 || W - (cols - 1) * 14 >= cols * OPP_UNITS * OPP_LEAST;
+  const grid = { cols: 1, w: -Infinity, most: Infinity }; // (however small the cards come out, the most to a row that leaves them largest)
+  if (tall || (shape === 'wide' && mine)) {
+    const above = ownTop - CLEAR - 4 - Math.min(feltRoom / hw, (ow * CENTRE_MAX * 2) / size.w || Infinity) - CLEAR - bar;
+    for (let cols = Math.min(tall ? TALL.cols : Infinity, Math.max(1, others.length)); cols >= 1; cols--) {
+      if (!holds(cols)) continue;
+      const rows = Math.ceil(others.length / cols);
+      const w = Math.min((W - 2 * edge - (cols - 1) * 14) / (cols * OPP_UNITS), (above / rows - TAG_H - 10) / (RATIO * 1.85), mine ? ow * TALL.oppShare : OPP_MAX);
+      if (w > grid.w + 0.5) Object.assign(grid, { cols, w });
+    }
+    if (tall) {
+      // The felt keeps its least height and its clearance above and below: where the rows of hands would leave it less,
+      // their cards are smaller (down to half OPP_LEAST: in a window lower still, the felt gives way too), never the felt
+      // nor your own hand.
+      const rows = Math.max(1, Math.ceil(others.length / grid.cols));
+      const high = ownTop - CLEAR - 4 - 2 * FELT_LEAST - CLEAR - bar - TAG_H - (rows - 1) * (TAG_H + 10); // (for the rows' cards)
+      grid.most = Math.max(OPP_LEAST / 2, high / (rows * RATIO * 1.85));
+    }
+  }
+  const seated = seating(others.length - behind, W, H);
+  const inRows = tall || (shape === 'wide' && grid.w > around(seated) + 0.5);
+  const round = inRows ? { left: 0, top: others.length, right: 0 } : seated;
   // More than one at a side: they stand upright in a column, and those across the top are spread evenly between the
   // two columns. Otherwise each is where their chair stands, and the one at a side lies turned to face the felt.
   const cols = low || round.left > 1;
@@ -836,34 +918,6 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     const x = where !== 'top' ? 0 : cols ? (2 * (nth - round.left) + 1) / round.top - 1 : dir.x;
     return { p, dir, nth, where, x };
   });
-  // The felt is sized for the larger cards a round starts out with, so that it holds still when they step down (`GameState.roomy`).
-  const size = cardSize(n, true);
-  const hw = feltHw(n);
-  // Upright, the felt runs the width of the screen, and how high that makes it is known before anything else is placed.
-  const feltRoom = W - 2 * (tall ? 6 : edge);
-  // Upright: the hands of the others in rows under the bar. As few to a row as leaves the cards largest in the room
-  // there is above the felt (one opponent to a row is twice the size of two, while the rows fit).
-  const grid = { cols: 1, w: -Infinity }; // (however small the cards come out, the most to a row that leaves them largest)
-  if (tall) {
-    const above = ownTop - CLEAR - 4 - Math.min(feltRoom / hw, (ow * CENTRE_MAX * 2) / size.w || Infinity) - CLEAR - TALL.bar;
-    for (let cols = Math.min(TALL.cols, Math.max(1, seats.length)); cols >= 1; cols--) {
-      const rows = Math.ceil(seats.length / cols);
-      const w = Math.min((W - 2 * edge - (cols - 1) * 14) / (cols * OPP_UNITS), (above / rows - TAG_H - 10) / (RATIO * 1.85), mine ? ow * TALL.oppShare : OPP_MAX);
-      if (w > grid.w + 0.5) Object.assign(grid, { cols, w });
-    }
-  }
-  // On its side: the felt is sized first (it has the height above your hand, and the width the two columns leave),
-  // then the hands of the others, as large as their columns and the number in each allow.
-  const sideL = Math.max(8, keep.l);
-  const sideR = Math.max(8, keep.r);
-  const col = { u: 0, w: 0, topL: LOW.top, botL: H - LOW.knobs, topR: fit.eye ? LOW.top : 6, botR: ownTop - 6 };
-  /** Where the tray begins, when the middle's cards are `fh` high: beside your hand; watching, as high as its piles need. */
-  const trayTopAt = (fh: number) => (mine ? ownTop : H - 12 - fh * 2.6);
-  // Where a column that stops above your hand ends: above the count on your nertz pile too, which may stand at the
-  // pile's top corner.
-  const ends = Math.min(H - LOW.knobs, col.botR - (mine ? (0.5 + COUNT_OUT) * countD(ow) + 2 : 0));
-  /** How wide the cards of `k` hands sharing `room` of a column's height may be. */
-  const each = (room: number, k: number) => (k ? (room / k - TAG_H - 6) / (RATIO * 1.85) : Infinity);
   if (low) {
     const most = W - sideL - sideR - 2 * (LOW.col + CLEAR);
     col.u = Math.max(40, Math.min(most / (2 * hw), (ownTop - CLEAR - 4 - 6) / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
@@ -883,33 +937,15 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   } else if (cols) Object.assign(col, { topL: U.top, topR: U.top, botL: ends, botR: ends }); // a U: both stop above your hand
   const tops = seats.filter((s) => s.where === 'top');
   const sides = !cols && round.left > 0; // a hand at each side, turned
-  const mw = tall
-    ? clamp(grid.w, OPP_LEAST, OPP_MAX)
-    : low
-      ? col.w // (as drawn already: see `beside` and `above`)
-      : clamp(
-    Math.min(
-      H * OPP_SIZE[Math.min(5, others.length)]!,
-      mine ? ow * 0.62 : OPP_MAX,
-      (W - 2 * CORNER - (tops.length - 1) * 18) / (Math.max(1, tops.length) * OPP_UNITS), // the top row fits between the corners
-      sides ? (W * 0.16 - edge) / (1.85 * RATIO) : OPP_MAX, // two side hands, turned, leave most of the width to the felt
-      sides ? (H * 0.62) / OPP_UNITS : OPP_MAX, // and run down no more than most of its height
-      // A U: a column's hands are no wider than its share of the window, the row fits between the two columns, and
-      // each column holds its hands above your own.
-      cols ? Math.min(W * U.share, (W - sideL - sideR - (tops.length + 1) * 18) / (tops.length + 2)) / OPP_UNITS : OPP_MAX,
-      cols ? Math.min(each(col.botL - col.topL, round.left), each(col.botR - col.topR, round.right)) : OPP_MAX,
-    ),
-    cols ? OPP_LEAST : 16,
-    OPP_MAX,
-  );
+  const mw = inRows ? Math.min(clamp(grid.w, OPP_LEAST, OPP_MAX), grid.most) : low ? col.w /* (as drawn already: see `beside` and `above`) */ : around(round);
   const mh = mw * RATIO;
   const handW = OPP_UNITS * mw;
   const handH = mh * 1.85;
-  const topY = (tall ? TALL.bar : 10) + TAG_H;
+  const topY = (inRows ? bar : 10) + TAG_H;
   const rowStep = handH + TAG_H + 10; // upright: from one row of hands to the next
-  const rows = tall ? Math.ceil(seats.length / grid.cols) : 1;
+  const rows = inRows ? Math.ceil(seats.length / grid.cols) : 1;
   // The band of the window the felt may use: under the top row, above your hand.
-  const bandTop = tall ? topY + (rows - 1) * rowStep + handH + CLEAR : low ? 6 : tops.length ? topY + handH + CLEAR : 30;
+  const bandTop = inRows ? topY + (rows - 1) * rowStep + handH + CLEAR : low ? 6 : tops.length ? topY + handH + CLEAR : 30;
   const bandBottom = (!mine && seats.some((s) => s.where === 'bottom') ? ownTop - handH - TAG_H : ownTop) - CLEAR - 4;
   const cy = (bandTop + bandBottom) / 2;
   // The top row is spread out when there is room (three across the top sit shoulder to shoulder), and stays out of the corners.
@@ -922,9 +958,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // The felt: centred in the band, as large as fits in it and between the hands at the sides, but no larger than
   // makes its cards the size of your own.
-  const room = tall ? feltRoom : W - 2 * (cols ? Math.max(sideL, sideR) + handW + CLEAR : sides ? edge + handH + CLEAR : edge);
+  const room = inRows ? feltRoom : W - 2 * (cols ? Math.max(sideL, sideR) + handW + CLEAR : sides ? edge + handH + CLEAR : edge);
   const band = bandBottom - bandTop;
-  const fits = (across: number, high: number) => Math.max(40, Math.min(across / (2 * hw), high / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
+  const fits = (across: number, high: number) => Math.max(FELT_LEAST, Math.min(across / (2 * hw), high / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
   // A hand at each side keeps its name line off the felt (SMI-552), where that costs the felt least: beside it (the
   // felt keeps clear of the line's width), or above it (the felt keeps a line's height clear over it, and the hand
   // comes up beside its top).
@@ -996,7 +1032,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       workRoom: mh * 0.85,
       workRise: [],
       minStrip: 0,
-      z: 1000 + i * 200,
+      z: LAYERS.hands + i * 200,
       mine: false,
       // Across the table a hand is seen from the other side: its owner's left is your right.
       flip: where === 'top',
@@ -1026,12 +1062,19 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       // (On the right the hand is mirrored: either way the nertz pile is at the outer edge.)
       return placeHand(p, { ...spec, flip: !left, x: left ? sideL : W - sideR - handW, y }, cards);
     }
-    if (tall) {
+    if (inRows) {
       // In seat order, left to right and row by row: whoever is on your left comes first. A short last row is centred.
+      // Where the felt has made the cards smaller than the row has room for, or the row has a hand fewer than it would
+      // because the window can't hold another at the smallest cards, each hand is spread out to the middle of its share
+      // of the row, and its name line has all of that share, so the name still reads.
       const row = Math.floor(i / grid.cols);
       const inRow = Math.min(grid.cols, seats.length - row * grid.cols);
-      const x0 = W / 2 - (inRow * handW + (inRow - 1) * 14) / 2;
-      return placeHand(p, { ...spec, x: x0 + (i - row * grid.cols) * (handW + 14), y: topY + row * rowStep }, cards);
+      const fewer = tall && grid.cols < Math.min(TALL.cols, seats.length) && !holds(grid.cols + 1);
+      const share = mw < clamp(grid.w, OPP_LEAST, OPP_MAX) || fewer ? Math.max(handW, (W - 2 * edge - (grid.cols - 1) * 14) / grid.cols) : handW;
+      const x = W / 2 - (inRow * share + (inRow - 1) * 14) / 2 + (i - row * grid.cols) * (share + 14);
+      const y = topY + row * rowStep;
+      const seat = placeHand(p, { ...spec, x: x + (share - handW) / 2, y }, cards);
+      return share > handW ? { ...seat, tag: { x, y: y - TAG_H, w: share, h: TAG_H } } : seat;
     }
     return placeHand(p, { ...spec, x: W / 2 + (where === 'top' ? x * spread : 0) - handW / 2, y: where === 'top' ? topY : ownTop - handH }, cards);
   });
@@ -1049,7 +1092,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     rows: tall ? { y: rowY, nertzX: edge, stockX: W - edge - 2 * ow - gapT, box: { x: edge, y: ownTop, w: W - 2 * edge, h: H - 10 - ownTop } } : undefined,
     workRise: [],
     minStrip: oh * 0.21,
-    z: OWN_Z,
+    z: LAYERS.own,
     mine: true,
     open,
     peek,
@@ -1078,12 +1121,12 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       if (!pile || !r) return;
       if (stage === 'live') {
         const shown = [...(completedBy(pile) === null ? [] : [pile.cards[0]]), ...pile.cards.slice(-2)];
-        shown.forEach((card, k) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: 5000 + i * 4 + k, face: 'up', pile: 'slot', mine: false, at: i, rot: r.rot }));
+        shown.forEach((card, k) => cards.push({ card, x: r.x, y: r.y, s: r.w / CARD_W, z: LAYERS.middle + i * 4 + k, face: 'up', pile: 'slot', mine: false, at: i, rot: r.rot }));
         return;
       }
       pile.cards.forEach((card, j) => {
         const o = slotStack(i, j, r.w);
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: 5000 + i * 14 + j, face: stage === 'ruffle' ? 'up' : 'down', pile: 'slot', mine: false, at: i, rot: r.rot + o.rot, from: { x: r.x, y: r.y, rot: r.rot } });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: LAYERS.middle + i * 14 + j, face: stage === 'ruffle' ? 'up' : 'down', pile: 'slot', mine: false, at: i, rot: r.rot + o.rot, from: { x: r.x, y: r.y, rot: r.rot } });
       });
     });
   }
@@ -1103,13 +1146,13 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
         if (stage === 'live' && j > 0 && j < all.length - 1) return;
         const o = trayIs === 'out' ? trayStack(k, j, r.w) : { x: 0, y: 0, rot: slid ? sc.rot : 0 };
         // (Out on the table they lie on the spread cards, which are on the finale's canvas: above it.)
-        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (trayIs === 'out' ? 20100 : slid ? TRAY_OUT_Z : 5200) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
+        cards.push({ card, x: r.x + o.x, y: r.y + o.y, s: r.w / CARD_W, z: (trayIs === 'out' ? LAYERS.washTray : slid ? LAYERS.trayOut : LAYERS.tray) + k * 20 + j, face: 'down', pile: 'tray', mine: false, at: k, rot: o.rot });
       });
     });
   }
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, keep, fit };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? barOf(keep) : 0, cols, keep, fit };
 }
 
 // ---------------------------------------------------------------- an Ace in hand

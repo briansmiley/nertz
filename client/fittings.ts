@@ -5,7 +5,7 @@
 // and the hand's own piles: never from a size written down twice. None of these places follows from how the cards
 // fan round them, so measuring settles at once.
 import { useSyncExternalStore } from 'react';
-import { countBox, meets, NO_FITTINGS, TAG_H, type Fittings, type Layout, type Rect } from './layout';
+import { countBox, meets, NO_FITTINGS, tagged, type Fittings, type Layout, type Rect } from './layout';
 
 type Piece = keyof Fittings;
 const drawn = new Map<Piece, HTMLElement>();
@@ -170,7 +170,7 @@ export function clockAt(L: Layout): ClockAt | null {
     L.shape === 'tall'
       ? [{ x: knobs.x - 10 - clock.w, y: beside(knobs), small: false }]
       : [after, { x: knobs.x, y: knobs.y - 8 - clock.h, small: false }, ...(chat ? [{ x: right(chat) + 8, y: beside(chat), small: true }] : [])];
-  const taken: Rect[] = [...L.opponents.map((o) => ({ x: o.box.x, y: o.box.y - TAG_H, w: o.box.w, h: o.box.h + TAG_H })), L.middle];
+  const taken: Rect[] = [...L.opponents.map(tagged), L.middle];
   if (L.shape === 'tall' && chat) taken.push({ ...chat, w: chat.w + 4 });
   else if (L.me) taken.push({ x: L.me.box.x, y: L.me.box.y - 6, w: L.me.box.w, h: L.window.h });
   const nertzR = L.me && L.shape !== 'tall' ? right(L.me.nertz) : null;

@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BUILD_META } from '../shared/build';
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_SETTINGS, type FeedbackSetup } from '../shared/feedback';
-import { addressKey, MAX_WAITING, parseReport, senderKey } from './feedback';
+import { addressKey, MAX_WAITING, parseReport, readingMs, senderKey } from './feedback';
 import { startServer, type NertzServer } from './index';
 import { openDb } from './db';
 import { imageFile, openReports } from './reports';
@@ -208,7 +209,7 @@ describe('feedback', () => {
     await ada.signIn(ADA);
     const { user } = (await (await ada.ask('/api/auth/get-session')).json()) as { user: { id: string } };
 
-    expect((await ada.ask('/feedback', { text: 'a ready button' })).status).toBe(200);
+    expect((await ada.ask('/feedback', { text: 'a ready button', as: user.id })).status).toBe(200);
     expect((await new Browser(server.port).ask('/feedback', { text: 'it broke' })).status).toBe(200);
     await settled(2);
     expect(kept()).toMatchObject([
@@ -241,40 +242,53 @@ describe('feedback', () => {
       const [ada, bob] = [new Browser(server!.port), new Browser(server!.port)];
       await ada.signIn(ADA);
       await bob.signIn(BOB);
-      expect((await ada.ask('/feedback', { text: 'from ada' })).status).toBe(200);
-      expect((await bob.ask('/feedback', { text: 'from bob' })).status).toBe(200);
+      const id = async (b: Browser) => ((await (await b.ask('/api/auth/get-session')).json()) as { user: { id: string } }).user.id;
+      const [adaId, bobId] = [await id(ada), await id(bob)];
+      expect((await ada.ask('/feedback', { text: 'from ada', as: adaId })).status).toBe(200);
+      expect((await bob.ask('/feedback', { text: 'from bob', as: bobId })).status).toBe(200);
       // Signed out, with an admin's name and anything else it likes: not an admin.
       expect((await new Browser(server!.port).ask('/feedback', { text: 'from nobody', name: ADA.name, admin: true })).status).toBe(200);
       // `#art` in an admin's report adds `art`; in anyone else's, nothing.
-      expect((await ada.ask('/feedback', { text: 'ada draws #art please' })).status).toBe(200);
-      expect((await bob.ask('/feedback', { text: 'bob draws #art please' })).status).toBe(200);
-      expect((await new Browser(server!.port).ask('/feedback', { text: 'nobody draws #art please', admin: true })).status).toBe(200);
-      await settled(6);
+      expect((await ada.ask('/feedback', { text: 'ada draws #art please', as: adaId })).status).toBe(200);
+      expect((await bob.ask('/feedback', { text: 'bob draws #art please', as: bobId })).status).toBe(200);
+      expect((await new Browser(server!.port).ask('/feedback', { text: 'nobody draws #art please', admin: true, as: adaId })).status).toBe(200);
+      // Written by someone else (kept, and sent once the admin was signed in there), or by a page that does not say who
+      // wrote it: taken, but nobody's, and no admin's.
+      expect((await ada.ask('/feedback', { text: 'bob wrote #art', as: bobId })).status).toBe(200);
+      expect((await ada.ask('/feedback', { text: 'a guest wrote #art', as: null })).status).toBe(200);
+      expect((await ada.ask('/feedback', { text: 'an old page wrote #art' })).status).toBe(200);
+      await settled(9);
       expect(labels('from ada')).toEqual(['bug1', 'feedback1', 'auto1']);
       expect(labels('from bob')).toEqual(['bug1', 'feedback1']);
       expect(labels('from nobody')).toEqual(['bug1', 'feedback1']);
       expect(labels('ada draws #art please')).toEqual(['bug1', 'feedback1', 'auto1', 'art1']);
       expect(labels('bob draws #art please')).toEqual(['bug1', 'feedback1']);
       expect(labels('nobody draws #art please')).toEqual(['bug1', 'feedback1']);
-      expect(kept().map((r) => [r.text, r.admin])).toEqual([
-        ['from ada', 1],
-        ['from bob', 0],
-        ['from nobody', 0],
-        ['ada draws #art please', 1],
-        ['bob draws #art please', 0],
-        ['nobody draws #art please', 0],
+      expect(labels('bob wrote #art')).toEqual(['bug1', 'feedback1']);
+      expect(labels('a guest wrote #art')).toEqual(['bug1', 'feedback1']);
+      expect(labels('an old page wrote #art')).toEqual(['bug1', 'feedback1']);
+      expect(kept().map((r) => [r.text, r.account, r.admin])).toEqual([
+        ['from ada', adaId, 1],
+        ['from bob', bobId, 0],
+        ['from nobody', null, 0],
+        ['ada draws #art please', adaId, 1],
+        ['bob draws #art please', bobId, 0],
+        ['nobody draws #art please', null, 0],
+        ['bob wrote #art', null, 0],
+        ['a guest wrote #art', null, 0],
+        ['an old page wrote #art', null, 0],
       ]);
 
       // Linear down: kept, an admin's, and filed as one once the server starts anew and Linear is back.
       up = false;
-      expect((await ada.ask('/feedback', { text: 'ada again' })).status).toBe(200);
-      await settled(7);
-      expect(kept()[6]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
+      expect((await ada.ask('/feedback', { text: 'ada again', as: adaId })).status).toBe(200);
+      await settled(10);
+      expect(kept()[9]).toMatchObject({ text: 'ada again', status: 'kept', admin: 1, issue_id: null });
       up = true;
       await start();
-      await settled(8);
+      await settled(11);
       expect(labels('ada again')).toEqual(['bug1', 'feedback1', 'auto1']);
-      expect(kept()[6]).toMatchObject({ status: 'passed on' });
+      expect(kept()[9]).toMatchObject({ status: 'passed on' });
     } finally {
       said.mockRestore();
     }
@@ -296,7 +310,7 @@ describe('feedback', () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       // (A webhook may already say something of its own, like the thread it posts in: that is kept.)
-      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: `${HOOK}?thread_id=9`, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), feedback: { webhook: `${HOOK}?thread_id=9`, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
       const send = (body: unknown) => fetch(`http://localhost:${server!.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(body) });
 
       expect((await send({ text: 'it broke', name: 'Sam' })).status).toBe(200);
@@ -308,7 +322,7 @@ describe('feedback', () => {
       expect((filed as unknown as { labelIds: string[] }).labelIds).toEqual(['bug1', 'feedback1']);
       const noted = calls.find((c) => c.query?.includes('issueUpdate'))!.variables!;
       expect(noted).toEqual({ id: 'issue9', input: { description: `${filed.description}  \n**Discord:** 1500000000000000002` } });
-      expect(noted.input.description).toMatch(/\*\*From:\*\* Sam {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000002$/);
+      expect(noted.input.description).toMatch(/\*\*From:\*\* Sam {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000002$/);
       expect(kept()[0]).toMatchObject({ issue: 'https://linear.invalid/NRZ-9', post: '1500000000000000002' });
 
       discord = 'refuses';
@@ -408,6 +422,31 @@ describe('feedback', () => {
     db.close();
   });
 
+  it("a report whose sender's account is deleted before it is kept (as it arrives, or while its screenshot is written) is kept as nobody's, with no name (SMI-630)", async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-feedback-'));
+    const db = openDb(':memory:');
+    const reports = openReports(db, { dir });
+    for (const account of ['ada', 'bob']) db.prepare("insert into profile (account, name, handle) values (?, '', ?)").run(account, account);
+    const sent = (name: string) => ({ text: 'hello', name, images: [Buffer.from('x')] });
+    const adding = reports.add('0123456789ab', 1, sent('Ada'), { id: 'ada', admin: true });
+    // (Deleted as server/profile.ts deletes it: the profile goes, and the reports kept so far are nobody's.)
+    db.prepare("delete from profile where account = 'ada'").run();
+    reports.forget('ada');
+    await adding;
+    // Bob's, still there, is his; a guest's keeps the name they gave.
+    await reports.add('0123456789ac', 2, sent('Bob'), { id: 'bob', admin: true });
+    await reports.add('0123456789ad', 3, sent('Cy'), null);
+    // One Ada wrote, arriving after she is gone (her session gone with her), is nobody's too.
+    await reports.add('0123456789ae', 4, { ...sent('Ada'), as: 'ada' }, null);
+    expect(db.prepare('select name, account, admin from report order by id').all()).toEqual([
+      { name: null, account: null, admin: 0 },
+      { name: 'Bob', account: 'bob', admin: 1 },
+      { name: 'Cy', account: null, admin: 0 },
+      { name: null, account: null, admin: 0 },
+    ]);
+    db.close();
+  });
+
   it('a sender is their account whatever their name, else their name in any case, else nobody; and an account is never written in plain', () => {
     expect(senderKey({ name: 'Sam' }, null)).toMatch(/^[0-9a-f]{16}$/);
     // One name is one sender, trimmed and in any case; another name is another.
@@ -466,15 +505,16 @@ describe('feedback', () => {
   });
 
   it('with an Anthropic key, Claude names the report, says whether it is a bug or an idea, and sets its priority; if Claude fails, the report goes on unnamed, a bug', async () => {
-    const calls: { url: string; body: unknown }[] = [];
-    let claudeAnswers: { kind: string; title: string; priority: number } | 'broken' = { kind: 'bug', title: 'Ace  will not drop on a foundation', priority: 2 };
+    const calls: { url: string; body: unknown; headers: Headers }[] = [];
+    let claudeAnswers: { kind: string; title: string; priority: number } | 'broken' | { text: string } = { kind: 'bug', title: 'Ace  will not drop on a foundation', priority: 2 };
     const fake = (async (url: unknown, init?: RequestInit) => {
       const u = String(url);
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
-      calls.push({ url: u, body });
+      calls.push({ url: u, body, headers: new Headers(init?.headers) });
       if (u.startsWith('https://api.anthropic.com/')) {
         if (claudeAnswers === 'broken') return new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'no' } }), { status: 400, headers: { 'content-type': 'application/json' } });
-        return new Response(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(claudeAnswers) }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+        const text = 'text' in claudeAnswers ? claudeAnswers.text : JSON.stringify(claudeAnswers);
+        return new Response(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text }] }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       if (u.startsWith(HOOK)) return posted();
       if ((body as { query: string }).query.includes('issueUpdate')) return Response.json({ data: { issueUpdate: { success: true } } });
@@ -491,9 +531,21 @@ describe('feedback', () => {
     // (Sent as an idea, by an older client: Claude's word is the one.)
     expect((await send({ kind: 'idea', text: 'so i was playing and then the ace i tried to put down just would not go anywhere??', context: 'table, 1280x800' })).status).toBe(200);
     await settled(1);
-    const asked = calls.find((c) => c.url.startsWith('https://api.anthropic.com/'))!.body as { model: string; messages: { content: string }[]; output_config: { format: { type: string } } };
+    const call = calls.find((c) => c.url.startsWith('https://api.anthropic.com/'))!;
+    expect(call.url).toBe('https://api.anthropic.com/v1/messages');
+    expect(call.headers.get('x-api-key')).toBe('sk-ant-test');
+    expect(call.headers.get('anthropic-version')).toBe('2026-10-21');
+    expect(call.headers.get('content-type')).toBe('application/json');
+    const asked = call.body as { model: string; max_tokens: number; system: string; messages: { role: string; content: string }[]; output_config: unknown };
     expect(asked.model).toBe('claude-haiku-5-5');
-    expect(asked.output_config.format.type).toBe('json_schema');
+    expect(asked.max_tokens).toBe(1024);
+    expect(asked.system).toContain('You file player feedback from Nertz');
+    expect(asked.messages[0]!.role).toBe('user');
+    // The answer's shape is asked for as structured output: a JSON schema of kind, title and priority, at low effort.
+    expect(asked.output_config).toEqual({
+      effort: 'low',
+      format: { type: 'json_schema', schema: { type: 'object', properties: { kind: { type: 'string', enum: ['bug', 'idea'] }, title: { type: 'string' }, priority: { type: 'integer', enum: [2, 3, 4] } }, required: ['kind', 'title', 'priority'], additionalProperties: false } },
+    });
     // Where they were is the player's word too: inside the report.
     expect(asked.messages[0]!.content).toBe('<report>\nWhere: table, 1280x800\n\nso i was playing and then the ace i tried to put down just would not go anywhere??\n</report>');
     expect(asked.messages[0]!.content).not.toContain('Kind');
@@ -513,6 +565,73 @@ describe('feedback', () => {
     await settled(3);
     expect(filed()).toMatchObject({ title: '[FEEDBACK] a ready button', priority: 3, labelIds: ['bug1', 'feedback1'] });
     expect(told().title).toBe('🐞 a ready button · NRZ-8');
+
+    // An answer that is not JSON, or JSON with no title in it, is no heading either.
+    claudeAnswers = { text: 'Ready button before dealing' };
+    expect((await send({ kind: 'idea', text: 'a ready button\nplease' })).status).toBe(200);
+    await settled(4);
+    expect(filed()).toMatchObject({ title: '[FEEDBACK] a ready button', priority: 3, labelIds: ['bug1', 'feedback1'] });
+    claudeAnswers = { kind: 'idea', title: '  ', priority: 4 };
+    expect((await send({ kind: 'idea', text: 'a ready button\nplease' })).status).toBe(200);
+    await settled(5);
+    expect(filed()).toMatchObject({ title: '[FEEDBACK] a ready button', priority: 3, labelIds: ['bug1', 'feedback1'] });
+  });
+
+  it("a report says which server it came from, by Fly's app name, and its build: production as it was, staging and any other app named first in its titles, local with no app name", async () => {
+    let sent = 0;
+    const built = mkdtempSync(join(tmpdir(), 'nertz-dist-'));
+    writeFileSync(join(built, 'index.html'), `<!doctype html><head><meta name="${BUILD_META}" content="0123456789abcdef"><title>Nertz</title></head>`);
+    const run = async (app: string | undefined, dist = built) => {
+      const calls: { url: string; body: unknown }[] = [];
+      const fake = (async (url: unknown, init?: RequestInit) => {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+        calls.push({ url: String(url), body });
+        if (String(url).startsWith(HOOK)) return posted();
+        const q = (body as { query: string }).query;
+        const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feedback1', name: 'feedback', team: null }] } } : q.includes('issueLabelCreate') ? { issueLabelCreate: { issueLabel: { id: 'made1' } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
+        return Response.json({ data });
+      }) as typeof fetch;
+      const real = fetch;
+      const had = process.env.FLY_APP_NAME;
+      if (app === undefined) delete process.env.FLY_APP_NAME;
+      else process.env.FLY_APP_NAME = app;
+      try {
+        server = await startServer({ port: 0, dist, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      } finally {
+        if (had === undefined) delete process.env.FLY_APP_NAME;
+        else process.env.FLY_APP_NAME = had;
+      }
+      expect((await real(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'a ready button' }) })).status).toBe(200);
+      await settled(++sent);
+      const input = (calls.find((c) => (c.body as { query?: string })?.query?.includes('issueCreate'))!.body as { variables: { input: { title: string; description: string } } }).variables.input;
+      const post = JSON.parse((calls.find((c) => c.url.startsWith(HOOK))!.body as FormData).get('payload_json') as string) as { embeds: { title: string; fields: { name: string; value: string }[] }[] };
+      await server.close();
+      server = undefined;
+      return { input, embed: post.embeds[0]! };
+    };
+    try {
+      const production = await run('nertz');
+      expect(production.input.title).toBe('[FEEDBACK] a ready button');
+      expect(production.input.description).toMatch(/\n\*\*Server:\*\* production {2}\n\*\*Build:\*\* 0123456789abcdef {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16}/);
+      expect(production.embed.title).toBe('🐞 a ready button · NRZ-7');
+      expect(production.embed.fields).toContainEqual({ name: 'Server', value: 'production', inline: true });
+      expect(production.embed.fields).toContainEqual({ name: 'Build', value: '0123456789abcdef', inline: true });
+      const staging = await run('nertz-staging');
+      expect(staging.input.title).toBe('[FEEDBACK] [staging] a ready button');
+      expect(staging.input.description).toContain('\n**Server:** staging  \n**Build:** 0123456789abcdef  \n**Report:**');
+      expect(staging.embed.title).toBe('[staging] 🐞 a ready button · NRZ-7');
+      const other = await run('nertz-pr-528');
+      expect(other.input.title).toBe('[FEEDBACK] [nertz-pr-528] a ready button');
+      expect(other.input.description).toContain('\n**Server:** nertz-pr-528  \n**Build:**');
+      // With no client built there is no build to say.
+      const local = await run(undefined, '/nonexistent');
+      expect(local.input.title).toBe('[FEEDBACK] a ready button');
+      expect(local.input.description).toContain('\n**Server:** local  \n**Report:**');
+      expect(local.embed.title).toBe('🐞 a ready button · NRZ-7');
+      expect(local.embed.fields.map((f) => f.name)).not.toContain('Build');
+    } finally {
+      rmSync(built, { recursive: true, force: true });
+    }
   });
 
   it('what is too big, or not JSON, is refused before it is read, and the browser hears so: the answer is not cut off', async () => {
@@ -542,6 +661,41 @@ describe('feedback', () => {
     expect(await chunked(['{"text":', '"it broke"}'])).toBe(200);
     await settled(1);
     expect(await chunked(['{"text":"x","images":["data:image/jpeg;base64,', ...Array<string>(10).fill('A'.repeat(1 << 20)), '"]}'])).toBe(413);
+  });
+
+  it('a report is given as long to arrive as the browser waits for it: two screenshots at 100 kB a second are not cut off at 30 seconds', () => {
+    expect(readingMs(1000)).toBe(30_010);
+    // Two full-size screenshots, as base64 in JSON: about 4.2 MB, 42 seconds at the slowest the browser allows for.
+    expect(readingMs(2 * Math.ceil(FEEDBACK_MAX_IMAGE_BYTES / 3) * 4)).toBeGreaterThan(30_000 + 41_000);
+    // No longer than two minutes, however much it says it is; and with no size said, 30 seconds.
+    expect(readingMs(9 << 20)).toBe(120_000);
+    expect(readingMs(Number(undefined))).toBe(30_000);
+  });
+
+  it('one that says it is big is not cut off at 30 seconds while it is still coming', async () => {
+    server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
+    const port = server.port;
+    // 3 MB (a report, and as much again of spaces after it): a minute, at 100 kB a second.
+    const body = JSON.stringify({ text: 'it broke' }).padEnd(3_000_000, ' ');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let rest = (): void => {};
+    try {
+      const answered = new Promise<number>((resolve, reject) => {
+        const r = request({ port, path: '/feedback', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': body.length } }, (res) => (res.resume(), resolve(res.statusCode!)));
+        r.on('error', reject);
+        r.write(body.slice(0, 1000));
+        rest = () => void r.end(body.slice(1000));
+      });
+      answered.catch(() => {});
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0)); // (being read)
+      await vi.advanceTimersByTimeAsync(45_000);
+      vi.useRealTimers();
+      rest();
+      expect(await answered).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    await settled(1);
   });
 
   it('no more than three reports are read at once: the next is put off, for the browser to send again', async () => {
@@ -911,7 +1065,7 @@ describe('feedback', () => {
     const { up, fetch: fake, asked } = services();
     try {
       up.discord = true;
-      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
       const forged = { text: 'it broke', name: '**Sender:** 0', context: 'lobby **Report:** [x](https://evil.invalid) <b>' };
       expect((await fetch(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify(forged) })).status).toBe(200);
       await settled(1);
@@ -919,10 +1073,10 @@ describe('feedback', () => {
 
       up.linear = true;
       await server.close();
-      server = await startServer({ port: 0, data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
+      server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', onDelivered, fetch: fake } });
       await settled(2);
       const { description } = (asked('issueCreate')[0]!.variables as { input: { description: string } }).input;
-      expect(description).toMatch(/\n\*\*From:\*\* \\\*\\\*Sender:\\\*\\\* 0 {2}\n\*\*Where:\*\* lobby \\\*\\\*Report:\\\*\\\* \\\[x\\\]\(https:\/\/evil\.invalid\) \\<b\\> {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000003$/);
+      expect(description).toMatch(/\n\*\*From:\*\* \\\*\\\*Sender:\\\*\\\* 0 {2}\n\*\*Where:\*\* lobby \\\*\\\*Report:\\\*\\\* \\\[x\\\]\(https:\/\/evil\.invalid\) \\<b\\> {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000003$/);
       expect(asked('issueUpdate')).toHaveLength(0);
       expect(kept()).toMatchObject([{ status: 'passed on', issue_id: 'issue9' }]);
     } finally {
