@@ -162,7 +162,7 @@ export function Demo({ setup, from, done, steps }: Lesson & { steps: string[] })
     const k = kept.current;
     if (k && k.of === of && k.dealt === dealt && k.W === W && k.tray === tray) return k;
     const game = seen === mine ? of : { ...of, players: of.players.map((p) => (p === mine ? seen : p)) };
-    const made = computeLayout(W, Math.ceil(W * UPRIGHT), game, YOU, 'live', null, { l: 0, r: 0, b: 0 }, [], NO_FITTINGS, [seen], tray);
+    const made = computeLayout(W, Math.ceil(W * UPRIGHT), game, YOU, 'live', null, { t: 0, l: 0, r: 0, b: 0 }, [], NO_FITTINGS, [seen], tray);
     const L = nearer(made, made.me!.box.y - NEAR - made.rim - (made.middle.y + made.middle.h));
     return (kept.current = { of, dealt, W, tray, game, L, byId: new Map(L.cards.map((c) => [c.card.id, c])) });
   };
