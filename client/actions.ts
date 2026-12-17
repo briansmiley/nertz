@@ -159,7 +159,6 @@ export function perform(id: ActionId, room: RoomView | null): void {
     case 'online':
       return playOnline();
     case 'leave':
-      asked.set(null);
       return leave();
   }
 }
