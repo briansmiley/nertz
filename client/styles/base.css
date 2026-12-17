@@ -208,20 +208,24 @@ body:has(main.home):has(.corner.top) .banner.net {
   bottom: 12px;
   translate: -50% 0;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   height: 40px;
   margin: 0;
+  padding: 0 20px;
   width: max-content;
   max-width: calc(100vw - 24px);
   color: var(--chalk);
-  font: 600 15px/1.1 var(--ui);
+  font: 600 15px/40px var(--ui); /* (the line's height, so the button below sits on its baseline in the middle of it) */
   white-space: nowrap;
   text-shadow: 0 1px 2px rgba(4, 18, 22, 0.9);
+  /* (A pool of darker felt under it, fading out at its ends, so it reads over whatever lies there: a hand on the sheet.) */
+  background: radial-gradient(farthest-side, rgba(14, 44, 51, 0.94) 72%, rgba(14, 44, 51, 0));
 }
 
 .spectating img.art {
   flex: none;
+  align-self: center;
   width: 28px;
   height: 28px;
   filter: drop-shadow(0 1px 1.5px rgba(4, 18, 22, 0.7));
@@ -238,7 +242,7 @@ body:has(main.home):has(.corner.top) .banner.net {
 .spectating button {
   flex: none;
   display: inline-flex;
-  align-items: center;
+  align-items: baseline; /* (its words, not its chair, are what it stands on the line by) */
   gap: 4px;
   margin-left: 6px;
   padding: 5px 10px 6px;
@@ -251,6 +255,7 @@ body:has(main.home):has(.corner.top) .banner.net {
 }
 
 .spectating button img.art {
+  align-self: center;
   width: 22px;
   height: 22px;
   margin: -4px 0 -4px -4px;

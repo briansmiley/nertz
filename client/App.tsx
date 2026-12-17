@@ -143,11 +143,12 @@ function Screen() {
   const free = freeSeats(room.seats);
   /** How many are before you in the queue for a seat (the list is in the order they will be seated). */
   const ahead = room.players.filter((p) => p.queued && p.connected).findIndex((p) => p.id === room.me);
-  /** Watching (and `note`, why: the table full, your place in the queue), or sitting down when the next round is dealt. */
-  type Watch = { sitting: boolean; note?: string };
-  const next: Watch = { sitting: true };
-  const watching = (note?: string): Watch => ({ sitting: false, note });
-  const spectating: Watch | null = !me
+  /** What you are (`said`: watching, waiting in the queue, or sitting down when the next round is dealt, the chair), and why (`note`: the table full). */
+  type Watch = { said: string; sitting?: true; note?: string };
+  const next: Watch = { said: 'Sitting next round', sitting: true };
+  const watching = (note?: string): Watch => ({ said: 'Spectating', note });
+  // (In the lobby your own line on its pad says the same, and offers the same, beside your name.)
+  const spectating: Watch | null = !me || room.phase === 'lobby'
     ? null
     : hasSeat(me)
       ? !plays(me)
@@ -159,7 +160,7 @@ function Screen() {
         ? watching(free > 0 ? undefined : 'Table full')
         : ahead < free
           ? next
-          : watching(ahead === free ? 'Table full, next in line' : 'Table full, in the queue');
+          : { said: ahead === free ? 'Next in line' : 'In the queue', note: 'Table full' };
   return (
     <>
       <Corner room={room} />
@@ -173,7 +174,7 @@ function Screen() {
         spectating && (
           <p className="spectating">
             {spectating.sitting ? <Sit /> : <Eye />}
-            <b>{spectating.sitting ? 'Sitting next round' : 'Spectating'}</b>
+            <b>{spectating.said}</b>
             {spectating.note && <span className="note">{spectating.note}</span>}
             {/* A seat is had only by asking for it; and whoever asked can think again. */}
             {me && !hasSeat(me) && (
