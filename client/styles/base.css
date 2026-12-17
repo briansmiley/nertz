@@ -223,6 +223,15 @@ body:has(main.home):has(.corner.top) .banner.net {
   background: radial-gradient(farthest-side, rgba(14, 44, 51, 0.94) 72%, rgba(14, 44, 51, 0));
 }
 
+/* (On a narrow phone, 360 wide, it is closer in, so that Table full is not cut short.) */
+@media (max-width: 379px) {
+  .spectating {
+    gap: 6px;
+    padding: 0 6px;
+    max-width: calc(100vw - 12px);
+  }
+}
+
 .spectating img.art {
   flex: none;
   align-self: center;

@@ -102,11 +102,13 @@ export function botOut(room: Aided, nth = 0): void {
  * (`hurry`): the deal, the dealer's Start, a bot going out, a pause. Each is dealt the same every time (`screenRng`).
  * A round played out on the way (to a sheet) is one well under way (`setUpBusy`), each its own: another bot goes out
  * of each, after another time (`SCREEN_ROUND_MS`). `watch`: whoever asked gets up first, so `seated` bots sit at it, and
- * they watch (a screen of their own hand, `finished`, `jam`, `stuck`, is not for watching).
+ * they watch (not on a screen of their own hand, `finished`, `jam`, `stuck`: there it is not heeded).
  */
 export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false, busy = false, watch = false }: ScreenAsked): void {
   if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
-  if (watch) room.watch();
+  // (Whoever deals for a host who is away deals only from a seat: up from it, they may not, and the bots would never sit.)
+  if (watch && screen !== 'finished' && screen !== 'jam' && screen !== 'stuck') room.watch();
+  if (!room.allowed()) return;
   const want = screen === 'full' ? room.capacity() : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
   while (room.seated() < want && room.free()) room.addBot();
   if (long) room.nameBots(LONG_NAMES);
