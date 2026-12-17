@@ -28,8 +28,8 @@
     0 14px 30px rgba(0, 0, 0, 0.4);
 }
 
-/* A slip opened from the pad is paper again, in the page's own inks. */
-.pad :is(.pop, .paper-card, .slip) {
+/* A slip opened from the pad is paper again, and a tip ink, in the page's own inks. */
+.pad :is(.pop, .paper-card, .slip, .tip) {
   --ink: #1b2733;
   --ink-soft: #55616c;
   --paper: #f6efdc;
