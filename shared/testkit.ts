@@ -4,7 +4,6 @@
 import { expect } from 'vitest';
 import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied, finishDeal, finishedOn, grab, hasOpened, inGrace, isComplete, isHidden, isOver, KING, landed, legalDrops, mustClear, NERTZ_SIZE, openPlay, piled, stacksOn, startCountdown, SUITS, viewFor, wentOut, type Rng } from './engine';
 import { PLAIN_LOOK, SLOTS_PER_PLAYER, WORK_PILES } from './protocol';
-import { DEFAULT_SETTINGS } from './settings';
 import { MAX_PLAYERS } from './protocol';
 import { openPlace, roomAt, type Spot } from './table';
 import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState, RoomView, Suit, WorkPile } from './types';
@@ -342,7 +341,6 @@ export const roomOf = (game: GameState, you: number, extra: Partial<RoomView> = 
   me: you,
   seat: you,
   players: game.players.map((p) => ({ id: p.seat, seat: p.seat, name: `p${p.seat}`, connected: true, score: 0, rounds: 0, calls: 0, isHost: p.seat === 0, look: PLAIN_LOOK })),
-  settings: DEFAULT_SETTINGS,
   seats: { of: MAX_PLAYERS, taken: game.players.length },
   unlisted: false,
   game: viewFor(game, you),

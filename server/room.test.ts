@@ -4012,6 +4012,20 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
+  it('kept by a server of version 10 (with its empty table settings), comes back just as one kept by this server does, without them', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    startRound(room, conns[0]!);
+    const now = wire(room.kept());
+    room.close();
+    const old = Room.restored({ ...now, v: 10, settings: {} } as typeof now, { rng: seeded(2), schedule: () => {} })!;
+    const back = Room.restored(now, { rng: seeded(2), schedule: () => {} })!;
+    expect(old.kept()).not.toHaveProperty('settings');
+    expect(wire(old.kept())).toEqual(wire(back.kept()));
+    old.close();
+    back.close();
+  });
+
   it('keeps no chat, and kept from before an account went or was made private, comes back with it as it now is', () => {
     vi.useFakeTimers();
     const room = new Room('TEST', { rng: seeded(1), schedule: () => {} });

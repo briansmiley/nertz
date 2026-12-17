@@ -1,6 +1,5 @@
 // Wire protocol (JSON over one websocket) and inbound validation.
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
-import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
@@ -250,8 +249,6 @@ export type ClientMsg =
   | { t: 'go' }
   /** Once the cards are dealt, before Start: I am ready (or, off, not after all). Shown to everyone; the dealer still says when. */
   | { t: 'ready'; on: boolean }
-  /** Host only, between rounds: change some table settings. They apply from the next deal. */
-  | { t: 'settings'; patch: Partial<TableSettings> }
   /** Host only, between rounds: one seat more (1) or fewer (-1). The server keeps the number within `fewestSeats` and `MAX_PLAYERS`, so taps sent faster than the snapshots come back each count. */
   | { t: 'seats'; step: 1 | -1 }
   /** Whoever deals, at any time: keep the table off the home page's list of tables (on), or put it back there (off). Its code still lets anyone in. */
@@ -693,7 +690,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
     case 'removeBot':
       return isIndex(v.seat, MAX_PLAYERS) ? { t: 'removeBot', seat: v.seat } : null;
     case 'tried':
-      if (isId(v.card) && isIndex(v.slot, MAX_SLOTS) && (v.seen === null || isId(v.seen))) return { t: 'sniped' }; // (an older window's: one pile only)
       return isId(v.card) && Array.isArray(v.seen) && v.seen.length <= MAX_SLOTS && v.seen.every((c) => c === null || isId(c)) ? { t: 'tried', card: v.card, seen: v.seen } : null;
     case 'sniped':
       return { t: 'sniped' };
@@ -715,10 +711,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return v.step === 1 || v.step === -1 ? { t: 'seats', step: v.step } : null;
     case 'unlisted':
       return typeof v.on === 'boolean' ? { t: 'unlisted', on: v.on } : null;
-    case 'settings': {
-      const patch = parseSettings(v.patch);
-      return patch ? { t: 'settings', patch } : null;
-    }
     case 'drag': {
       const at = parseDrag(v);
       return at ? { t: 'drag', ...at } : null;

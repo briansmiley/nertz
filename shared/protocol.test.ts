@@ -30,7 +30,6 @@ describe('parseClientMsg', () => {
     }
     expect(parseClientMsg({ t: 'tried', card: 'c1', seen: ['c2', null], by: 0 })).toEqual({ t: 'tried', card: 'c1', seen: ['c2', null] }); // (who did it is the server's to say)
     expect(parseClientMsg({ t: 'tried', card: 'c1', seen: [] })).toEqual({ t: 'tried', card: 'c1', seen: [] });
-    expect(parseClientMsg({ t: 'tried', card: 'c1', slot: 3, seen: 'c2' })).toEqual({ t: 'sniped' }); // a window from before a snipe counted wherever the card is let go: taken, and ignored
     expect(parseClientMsg({ t: 'sniped', slot: 2 })).toEqual({ t: 'sniped' }); // a window from before the server judged snipes: taken, and ignored
     expect(parseClientMsg({ t: 'watchBots', on: true, seat: 1 })).toEqual({ t: 'watchBots', on: true });
   });
@@ -64,7 +63,7 @@ describe('parseClientMsg', () => {
       { t: 'intent', seq: 1, intent: { k: 'move', cardId: 'c', count: 1, to: { k: 'foundation', id: 'f' } } }, { t: 'intent', seq: 1, intent: { k: 'move', cardId: 'c', count: 1, to: { k: 'newFoundation' } } },
       { t: 'intent', seq: 1, intent: { k: 'hold' } }, { t: 'intent', seq: 1, intent: { k: 'hold', cardId: 'x'.repeat(65) } },
       { t: 'intent', seq: 1, intent: { k: 'clear' } }, { t: 'intent', seq: 1, intent: { k: 'clear', slot: 40 } }, { t: 'intent', seq: 1, intent: { k: 'clear', slot: -1 } },
-      { t: 'tried', seen: [] }, { t: 'tried', card: 'c', slot: 40, seen: null }, { t: 'tried', card: 'c' }, { t: 'tried', card: 'c', seen: [7] }, { t: 'tried', card: 'c', seen: Array(41).fill(null) },
+      { t: 'tried', seen: [] }, { t: 'tried', card: 'c' }, { t: 'tried', card: 'c', seen: [7] }, { t: 'tried', card: 'c', seen: Array(41).fill(null) },
       { t: 'watchBots' }, { t: 'watchBots', on: 'yes' },
       { t: 'create' }, { t: 'create', name: 'A' }, { t: 'create', name: '  ', token: TOKEN }, { t: 'create', name: 'A', token: 'short' }, { t: 'create', name: 7, token: TOKEN },
       `{"t":"start","pad":"${'x'.repeat(MAX_MESSAGE_BYTES)}"}`,
