@@ -203,6 +203,9 @@ const MIGRATIONS: string[] = [
   // where it is not known: a round from before this, until scripts/fill-logs.ts plays its log back (one with no log, or
   // one that no longer plays back, stays so), or one played offline in a browser from before this.
   `alter table round add column reshuffles integer;`,
+  // Whether the picture Google has for them has been taken up as theirs (server/accounts.ts, `takeGooglePicture`): once,
+  // so that one they take down stays down. Not yet, for an account with no picture from Google (one made by email).
+  `alter table profile add column google_picture integer not null default 0 check (google_picture in (0, 1));`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
