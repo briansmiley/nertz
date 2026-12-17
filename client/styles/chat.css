@@ -4,7 +4,7 @@
    wide each of its buttons is, is the layout's to say (client/layout.ts, `corners`). */
 .chat {
   position: fixed;
-  z-index: 45000;
+  z-index: var(--z-corner);
   font-size: 14px;
   line-height: 1.35;
 }
