@@ -185,19 +185,24 @@ function Record({ among, choose }: { among: Among; choose: (a: Among) => void })
 /**
  * Someone's page, for you signed in: the name they go by, which rounds count (chosen over everything under it), their
  * record, and under it yours against them (on your own page, nobody to be against). A page that is nobody's (gone, or
- * never was) says so.
+ * never was) says so; one that could not be had (no answer, or the server failing) says that, with a way to ask again.
  */
 export function Theirs({ handle, head }: { handle: string; head?: React.ReactNode }) {
   const [among, choose] = useAmong();
-  const page = usePage(handle, among);
+  const [page, again] = usePage(handle, among);
   const known = typeof page === 'object' ? page : null;
   return (
     <div className="profile theirs">
       <div className="you">
         {head}
         {known && <TheirPicture picture={known.picture} name={known.name} />}
-        <h2>{page === 'none' ? 'Not found' : (known?.name ?? '')}</h2>
+        <h2>{page === 'none' ? 'Not found' : page === 'failed' ? 'Couldn’t load' : (known?.name ?? '')}</h2>
         {known && <Follow handle={handle} name={known.name ?? handle} />}
+        {page === 'failed' && (
+          <button type="button" className="again" onClick={again}>
+            Try again
+          </button>
+        )}
       </div>
       {known && (
         <div className="stats">

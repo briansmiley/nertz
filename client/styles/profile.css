@@ -707,8 +707,10 @@
   grid-column: 3;
 }
 
-/* Follow them, or unfollow them: a word at the far end of the head's line, level with their name. */
-.profile .you > .follow {
+/* Follow them, or unfollow them (or, for a page that could not be had, try again): a word at the far end of the head's
+   line, level with their name. */
+.profile .you > .follow,
+.theirs .you > .again {
   grid-column: 4;
   grid-row: 1 / span 2;
   justify-self: end;
@@ -724,7 +726,8 @@
 }
 
 @media (hover: hover) {
-  .profile .you > .follow:hover {
+  .profile .you > .follow:hover,
+  .theirs .you > .again:hover {
     color: var(--ink);
   }
 }
@@ -734,7 +737,8 @@
     grid-column: 3 / span 2;
   }
 
-  .profile .you > .follow {
+  .profile .you > .follow,
+  .theirs .you > .again {
     grid-area: private;
     justify-self: start;
     margin-top: 0.8rem;
