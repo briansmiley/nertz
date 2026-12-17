@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
 import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
@@ -234,24 +234,20 @@ describe('what came of claiming a handle', () => {
 });
 
 describe('a picture put up', () => {
+  /** What was asked of the server. */
+  const sent = vi.fn();
+  beforeEach(() => (sent.mockReset(), vi.stubGlobal('fetch', sent)));
+  afterEach(() => vi.unstubAllGlobals());
+
   it('is unread, and nothing sent, for a file that cannot be read as a picture', async () => {
-    const sent = vi.fn();
-    vi.stubGlobal('fetch', sent);
     vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
-    try {
-      expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
-      expect(sent).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it('did not go when there is no answer', async () => {
-    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
-    try {
-      expect(await repicture(null)).toBe(false);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    sent.mockRejectedValue(new TypeError('offline'));
+    expect(await repicture(null)).toBe(false);
+    expect(sent).toHaveBeenCalledOnce();
   });
 });
