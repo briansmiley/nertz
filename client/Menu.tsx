@@ -7,10 +7,10 @@
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isLive } from '../shared/engine';
-import { SPEEDS, speedText, type Speed } from '../shared/protocol';
+import { SPEEDS, speedText } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { answer, press, useAsked, type ActionId, type TableAction } from './actions';
-import { aid, testing, useSight, type Aid } from './aids';
+import { aid, speedOf, testing, useSight, type Aid } from './aids';
 import { post } from './net';
 import { useEscape } from './dismiss';
 import { store } from './store';
@@ -109,15 +109,14 @@ export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone
  * For trying things out, where the server has its aids on (`testing`): the keys' aids as buttons, for a phone, at the
  * foot of the menu, each with its word under it (a phone shows no tooltips). What a button has on says so: the table
  * frozen, how fast its time runs, what the bots see shown. The snail opens a slider under the row, stopped at every
- * speed there is (protocol.ts SPEEDS), and the menu stays up while it is used; the rest put the menu away, to see what
+ * speed there is (protocol.ts SPEEDS; moved, it sends the same `pace` the keys do), and the menu stays up while it is used; the rest put the menu away, to see what
  * they did. A bot goes out only from a round in play with a bot in it.
  */
 function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
   const sight = useSight();
   const [sliding, setSliding] = useState(false);
-  const pace = room.clock?.pace;
-  const frozen = !!pace?.frozen;
-  const speed = pace?.speed ?? 1;
+  const frozen = room.clock?.pace === 0;
+  const speed = speedOf(room);
   const playing = !!room.game && isLive(room.game) && room.players.some((p) => p.bot && p.seat !== null && room.game!.players.some((g) => g.seat === p.seat));
   const buttons: { which: Aid | 'speed'; Icon: () => React.JSX.Element; word: string; tip: string; on?: boolean; off?: boolean }[] = [
     { which: 'freeze', Icon: Freeze, word: frozen ? 'Frozen' : 'Freeze', tip: frozen ? 'Let time go (Shift+F)' : 'Freeze time (Shift+F)', on: frozen },
@@ -142,7 +141,7 @@ function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
             e.currentTarget.blur(); // keep Space for the cards
             if (off) return;
             if (which === 'speed') return setSliding(!sliding);
-            aid(which, post);
+            aid(which, room, post);
             onDone();
           }}
         >
@@ -157,7 +156,7 @@ function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
             min={0}
             max={SPEEDS.length - 1}
             step={1}
-            value={SPEEDS.indexOf(speed as Speed)}
+            value={SPEEDS.indexOf(speed)}
             aria-label="Speed"
             aria-valuetext={speedText(speed)}
             onChange={(e) => post({ t: 'pace', speed: SPEEDS[Number(e.currentTarget.value)]! })}

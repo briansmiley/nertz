@@ -85,9 +85,8 @@ export function BotSight({ room }: { room: RoomView }) {
 export function BotWait({ room, seat }: { room: RoomView; seat: number }) {
   const sight = useSight();
   const watching = testing(room) && sight;
-  const pace = room.clock?.pace;
   const rate = useRef(1);
-  rate.current = room.paused || pace?.frozen ? 0 : (pace?.speed ?? 1);
+  rate.current = room.paused ? 0 : (room.clock?.pace ?? 1);
   /** How much of the pause is left, of all of it. */
   const [left, setLeft] = useState(0);
 

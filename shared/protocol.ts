@@ -213,35 +213,28 @@ export function anotherBack(had: Back | undefined, pool: readonly Back[] = Objec
   return others[Math.min(others.length - 1, Math.floor(roll * others.length))]!;
 }
 
-/** For trying things out (never in production): the set-up deals Start may ask for (`?deal=aces`), each dealt by `setUpDeal`. */
-export const SET_UPS = ['aces', 'two-piles', 'out', 'run'] as const;
-export type SetUp = (typeof SET_UPS)[number];
 /**
  * For trying things out (never in production): the screens a new table can be opened straight into (`?screen=sheet`),
  * each built by the server's aids (server/aids.ts `screen`) with `seated` at the table (you and bots), the bots' names long if
- * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `nertz`: a bot goes out a moment after play
- * opens, so the banner and the end of the round play out; `paused`; `finished`: your King just put on a pile of your
- * spades, with `tray` finished piles in the tray; `stalemate`: the score sheet after a round everyone agreed to end;
- * `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with every seat taken; `feedback`, `settings`: a round
- * in play with that slip open (the window opens those itself); `jam`: a round in play where nobody can move but you,
- * once, with an Ace, and the bots have said they are stuck, so that it jams; `stuck`: one where nobody can move, but
- * once everyone has said so the reshuffle turns your Ace up (shared/setups.ts `setUpStuck`). `busy`:
- * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
- * table so opened is dealt the same every time.
+ * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `stalemate`: the score sheet after a round
+ * everyone agreed to end; `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with every seat taken;
+ * `paused`: a round in play, paused; `feedback`, `settings`: a round in play with that slip open (the window opens
+ * those itself). `busy`: a round in play (`paused`, `feedback`, `settings`) has its middle full of piles and a few in
+ * the tray. Each table so opened is dealt the same every time. Only what a set-up code (`?setup=`, shared/setups.ts
+ * `parseSetup`) cannot say is a screen: the cards of a round in play, and a bot going out of it, are a code's.
  */
-export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings', 'jam', 'stuck'] as const;
+export const SCREENS = ['sheet', 'later', 'stalemate', 'seats', 'full', 'paused', 'feedback', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
 export const MAX_SETUP_CODE = 2000;
-export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
+export type ScreenAsked = { screen: Screen; seated?: number; long?: boolean; busy?: boolean };
 
 export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
   | { t: 'create'; name: string; token: string }
   /** Come into (or reconnect to) an existing table: to a seat if one is free and no round is being played, and else to watch, until you ask for one (`sit`). An unknown code is an error. */
   | { t: 'join'; room: string; name: string; token: string }
-  /** `deal`: a set-up deal instead of a random one, refused by a server in production. */
-  | { t: 'start'; deal?: SetUp }
+  | { t: 'start' }
   /** For trying things out, refused by a server in production: the table, just opened, is built into a screen at once (`SCREENS`). Whoever deals, in the lobby before the first round. */
   | ({ t: 'screen' } & ScreenAsked)
   /** For trying things out, refused by a server in production: the table, just opened, is laid out as a set-up code says (`?setup=`, shared/setups.ts `parseSetup`), in play at once. Whoever deals, in the lobby before the first round. */
@@ -270,11 +263,8 @@ export type ClientMsg =
   | { t: 'debugBotOut' }
   /** For trying things out, refused by a server in production: this window is shown what the bots see (Shift+B, on), or no longer (off). */
   | { t: 'watchBots'; on: boolean }
-  /** For trying things out (testing only): the table's time is frozen or let go (Shift+F), or made slower, round 1, ½, ¼ (Shift+S). */
-  | { t: 'freeze' }
-  | { t: 'slower' }
-  /** For trying things out (testing only): the table's time runs at `speed`, one of SPEEDS (the menu's slider). */
-  | { t: 'pace'; speed: Speed }
+  /** For trying things out (testing only): the table's time runs at `speed` (`Pace`: 0, frozen). The keys (Shift+F, Shift+S) and the menu's buttons and slider all send it (client/aids.ts). */
+  | { t: 'pace'; speed: Pace }
   /** Whoever deals, during a round: deal it over. Nothing of it is scored, and everyone who is at the table now is dealt in. */
   | { t: 'redeal' }
   /** Pause the round for everyone (on), or unpause it (off). */
@@ -501,6 +491,8 @@ export const isModelCode = (v: unknown): v is string => typeof v === 'string' &&
 /** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
 export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;
 export type Speed = (typeof SPEEDS)[number];
+/** How fast a table's time runs: a speed, or 0, frozen. The one thing said of it, by whoever sets it (`pace`) and to every window (`RoomView.clock`). */
+export type Pace = Speed | 0;
 /** A speed as it is shown: ⅛×, ½×, 1½×, 3×. */
 export const speedText = (speed: number): string => `${({ 0.125: '⅛', 0.25: '¼', 0.5: '½', 1.5: '1½' } as Record<number, string>)[speed] ?? speed}×`;
 
@@ -647,16 +639,13 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const room = typeof v.room === 'string' ? v.room.trim().toUpperCase() : '';
       return isRoomCode(room) ? { t: 'join', room, name, token: v.token } : null;
     }
-    case 'start': {
-      const setUp = SET_UPS.find((s) => s === v.deal);
-      return setUp ? { t: 'start', deal: setUp } : { t: 'start' };
-    }
+    case 'start':
+      return { t: 'start' };
     case 'screen': {
       const screen = SCREENS.find((s) => s === v.screen);
       const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_PLAYERS * 2 ? { n: n as number } : null);
       const seated = count(v.seated);
-      const tray = count(v.tray);
-      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }) } : null;
+      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }) } : null;
     }
     case 'setup':
       return typeof v.code === 'string' && v.code.length <= MAX_SETUP_CODE ? { t: 'setup', code: v.code } : null;
@@ -672,12 +661,8 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'debugBotOut' };
     case 'watchBots':
       return typeof v.on === 'boolean' ? { t: 'watchBots', on: v.on } : null;
-    case 'freeze':
-      return { t: 'freeze' };
-    case 'slower':
-      return { t: 'slower' };
     case 'pace': {
-      const speed = SPEEDS.find((s) => s === v.speed);
+      const speed = v.speed === 0 ? 0 : SPEEDS.find((s) => s === v.speed);
       return speed === undefined ? null : { t: 'pace', speed };
     }
     case 'redeal':

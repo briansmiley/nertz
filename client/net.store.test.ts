@@ -310,7 +310,7 @@ describe('the connection', () => {
     vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
     const testingAt = (code: string) => ({ ...at(code), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code, testing: true }) });
     const screens = () => last().sent.filter((m) => m.t === 'screen');
-    page.search = '?screen=nertz&seated=5&busy';
+    page.search = '?screen=paused&seated=5&busy';
     await reload();
     await asked.at(-1)!.answer({ build: null, testing: false });
     expect(sockets()).toBe(0); // testing off: it stays at home
@@ -321,8 +321,8 @@ describe('the connection', () => {
     last().open();
     expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
     last().deliver(testingAt('ABCD'));
-    expect(screens()).toEqual([{ t: 'screen', screen: 'nertz', seated: 5, busy: true }]);
-    expect(address()).toBe('?screen=nertz&seated=5&busy=&room=ABCD');
+    expect(screens()).toEqual([{ t: 'screen', screen: 'paused', seated: 5, busy: true }]);
+    expect(address()).toBe('?screen=paused&seated=5&busy=&room=ABCD');
 
     await reload(); // sits back down at it
     last().open();
