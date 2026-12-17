@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
 import type { Card, GameState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { computeLayout, countBox, nameWidth, shapeOf, TAG_H, type Fittings, type Insets, type Layout, type Rect } from './layout';
+import { computeLayout, countBox, nameWidth, shapeOf, TAG_H, tagged, tagOf, type Fittings, type Insets, type Layout, type Rect } from './layout';
 
 /** Phones upright and on their sides, small and low desktop windows, and the usual ones. */
 const WINDOWS: [number, number][] = [
@@ -63,7 +63,7 @@ function things(L: Layout, W: number, H: number, vote: boolean): Record<string, 
     cards: [...L.cards.filter((c) => c.mine).map((c) => ({ x: c.x, y: c.y, w: c.s * CARD_W, h: c.s * CARD_H })), me.nertz, ...me.workAt, me.stockPad, me.waste],
     tray: [{ x: L.tray.x, y: L.tray.y, w: W - L.tray.x, h: L.tray.h }],
     // (Seven and more at the table at a middling width: the column on your left ran down beside your hand, and over it.)
-    others: L.opponents.map((o) => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H })),
+    others: L.opponents.map(tagged),
   };
 }
 
@@ -139,6 +139,32 @@ describe('what stands round the cards', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it('spreads those smaller hands across their rows, so each name line keeps the room a hand of the least size would have: the names still read (SMI-610)', () => {
+    const bad: string[] = [];
+    for (const [W, H] of [[375, 553], [360, 560], [320, 568]] as const) {
+      for (const n of [8, 9, 10]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
+        const where = `${W}x${H}, ${n} players`;
+        const tags = L.opponents.map(tagOf);
+        tags.forEach((t, i) => {
+          if (t.w < 90) bad.push(`${where}: a name line ${t.w.toFixed(0)}px wide`);
+          if (t.x < 0 || t.x + t.w > W) bad.push(`${where}: a name line off the side`);
+          if (tags.some((u, j) => j > i && meets(t, u))) bad.push(`${where}: two name lines meet`);
+          const o = L.opponents[i]!;
+          if (Math.abs(o.box.x + o.box.w / 2 - (t.x + t.w / 2)) > 0.01) bad.push(`${where}: a hand off the middle of its name line`);
+        });
+      }
+    }
+    expect(bad).toEqual([]);
+    // Where the cards are as large as the rows allow, a name line is as wide as its hand, as it always was.
+    for (const [W, H] of [[375, 553], [320, 568], [390, 664], [393, 852], [390, 844]] as const) {
+      for (const n of [4, 5, 6, 7, ...(W >= 390 ? [8, 9, 10] : [])]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
+        expect(L.opponents.every((o) => !o.tag), `${W}x${H}, ${n} players`).toBe(true);
+      }
+    }
   });
 
   it('has the clock on a phone held upright: in the bar, by the menu\'s button', () => {

@@ -5,7 +5,7 @@ import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, stay
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, toScreen, toTable, trayOf, undealt, WATCH, type Fittings, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Fittings, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -42,8 +42,6 @@ const WINDOWS: [number, number][] = [
 ];
 const grow = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m });
 const slotsOf = (L: Layout) => L.slots.filter((r) => r !== null);
-/** An opponent's hand with the name line above it. */
-const tagged = (o: { box: Rect }): Rect => ({ ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H });
 /** Is any point of the rectangle on the felt as drawn? (Nearer than the corner radius to the felt's inner box.) */
 /** How many are at the table a layout was made for. */
 const nOf = (L: Layout): number => L.opponents.length + (L.me ? 1 : 0);
@@ -1657,7 +1655,7 @@ describe('a phone held upright', () => {
         expect(L.middle.x >= 0 && L.middle.x + L.middle.w <= W, at).toBe(true);
         expect(L.middle.y + L.middle.h <= me.box.y, at).toBe(true);
         for (const o of L.opponents) {
-          const box = { ...o.box, y: o.box.y - TAG_H, h: o.box.h + TAG_H };
+          const box = tagged(o);
           expect(box.x >= 0 && box.x + box.w <= W && box.y >= L.bar, at).toBe(true); // under the bar of buttons
           expect(box.y + box.h <= L.middle.y, at).toBe(true);
           expect(L.opponents.every((p) => p === o || apart(o.box, p.box)), at).toBe(true);
