@@ -73,7 +73,7 @@ const right = (r: Rect): number => r.x + r.w;
 /** `r` stands in the row of `of`: beside it, not above or below. */
 const level = (r: Rect, of: Rect): boolean => r.y < of.y + of.h && r.y + r.h > of.y;
 
-/** The end of what stands from the left in the row of the menu's button: the button, the clock where it is in line after it, and Skip after them (`skip`). */
+/** The end of what stands from the left in the row of the menu's button: the button, the clock where it is in line after it, and Skip after them (`skip`: on a phone, where it stands there). */
 export function rowEnd(fit: Fittings, skip = true): number {
   const k = fit.knobs;
   if (!k) return 0;
@@ -116,12 +116,13 @@ export function nameAt(L: Layout): NameAt | null {
   if (L.shape === 'tall') return { ...gapOf(L), y: me.nertz.y + 2, from: 'centre' };
   const base = me.nertz.y + me.nertz.h;
   const badge = badgeOf(L)!;
-  const wall = rowEnd(fit) + 4;
+  const end = rowEnd(fit, L.shape !== 'wide');
+  const wall = end + 4;
   const foot = L.window.h - 4 - h;
   const under = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
   if (right(me.nertz) - wall >= NAME.room && under <= foot) return { x: wall, y: under, w: right(me.nertz) - wall, from: 'end' };
   if (!fit.knobs) return null;
-  const x = rowEnd(fit) + 10;
+  const x = end + 10;
   const row: Rect = { x, y: fit.knobs.y + (fit.knobs.h - h) / 2, w: L.window.w - x, h };
   const stop = Math.min(L.window.w - L.keep.r - 8, ...[fit.stuck, fit.vote, badge].flatMap((p) => (p && p.x > x && meets(row, p, 8) ? [p.x - 8] : [])));
   return stop - x >= NAME.least ? { x, y: row.y, w: stop - x, from: 'start' } : null;

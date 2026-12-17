@@ -46,7 +46,7 @@ describe('your own line', () => {
     const pile = L.me!.nertz;
     expect(at.from).toBe('end');
     expect(at.x + at.w).toBeCloseTo(pile.x + pile.w, 6);
-    expect(at.x).toBe(rowEnd(L.fit) + 4);
+    expect(at.x).toBe(rowEnd(L.fit, false) + 4);
     expect(at.y).toBeGreaterThanOrEqual(pile.y + pile.h);
   });
 

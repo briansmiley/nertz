@@ -2,7 +2,6 @@
 import { Activity, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
-import type { RoomView } from '../shared/types';
 import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
 import { Colours, shownAt, type Shown } from './colours';
