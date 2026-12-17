@@ -2,7 +2,7 @@
 
 Real-time multiplayer [Nertz](https://en.wikipedia.org/wiki/Nertz) for 2 to 10 friends in the browser. Everybody plays their own
 solitaire at the same time and races to play onto shared piles in the middle. One person starts a table, sends the link, and
-everyone else joins from it. One small Node process runs every table; accounts (sign-in is optional) and what has to outlive the process are kept in one SQLite file.
+everyone else joins from it. One small Node process runs every table; accounts (sign-in is optional) and what has to outlive the process are kept on disk, most of it in one SQLite file.
 
 Deployed to Fly.io from this repo on every push to `staging` and to `main`: see [Hosting](#hosting).
 
@@ -471,7 +471,7 @@ lobby's sheet, over the table, and Done puts it away), pick a speed, from **slow
 bot sits down and gets up as a person does: it is dealt its seat's hand, and taken off, that hand is put aside; nobody
 else's face-up cards change. A bot takes a seat
 with its own back colour and a name picked at random ("🤖 Ada", "🤖 Wren", ...) that nobody at the table has, its letter one no other bot there has, is marked "bot" in the lobby list and beside its name on
-the table, and counts as a connected player everywhere: for the two-player minimum, for the ten seats, for the "everyone is
+the table, and counts as a connected player everywhere: for the two-player minimum, for the table's seats, for the "everyone is
 stuck" vote and for scoring. A bot never deals, cannot be added once Start is pressed nor removed once play is open (taken off in the "1, 2, 3", it stops the count as a person getting up does), and does not keep a table alive:
 a lobby with only bots left is forgotten at once, and a table nobody is connected to expires as usual, bots or not.
 
@@ -998,14 +998,13 @@ is a few kilobytes and a busy table is a few messages a second.
      has no accounts, only play.
   4. To be an admin there (Played), add `ADMIN_EMAILS` as well: the same addresses as staging's, comma-separated.
 
-Any other host works if it runs the `Dockerfile` as exactly one always-on instance that does not sleep when idle.
+Any other host works if it runs the `Dockerfile` as exactly one always-on instance, with websockets and a lasting disk at `/data`.
 
 ## Known limits
 
 - **Someone who never comes back** is stood up when the next round's play opens, and stays on the table's list,
-  watching, until they press Leave, whoever deals sends them away, or the table expires. Until then they count towards
-  the ten seats. Someone connected but not looking is not away: only whoever deals can stand them up, and if that is the
-  one not looking, nobody can.
+  watching, until they press Leave, whoever deals sends them away, or the table expires. Someone connected but not
+  looking is not away: only whoever deals can stand them up, and if that is the one not looking, nobody can.
 - **Every table is on the home page, unless its host makes it private.** **Tables** lists, to anyone, each table someone
   is at just now (the twenty where something happened last): its code, the names at it, and its round. A new table is
   listed only once it has been open 8 seconds, so a host who ticks **Private table** (in the settings, under Host, at any
@@ -1018,9 +1017,8 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 - **Leaving during a round** is in the menu (☰), and asks twice: whoever leaves does not come back
   to their cards. Between rounds the lobby and the results sheet have their own Leave. Closing the tab holds the seat.
 - **Fonts come from Google Fonts** at runtime. Offline they fall back to system fonts; everything still works.
-- **Small screens.** Laid out for desktop windows from 1280 x 720 up, and checked at 1280 x 720,
-  1440 x 900 and 1920 x 1080 with 2 to 6 players. Narrower than that your hand reaches the settings corner. There is no phone layout yet,
-  and touch input has not been tested on a real device.
+- **Small screens.** Laid out for phones, upright and on their side, as well as desktop windows, and checked in windows
+  from 320 x 568 to 1920 x 1080 with 2 to 10 players.
 - **The middle is not turned to your chair.** Every pile is at the same place of the felt for everyone, so a pile
   that is right in front of you is at the far side from the player drawn opposite you, although on their own screen
   it is right in front of them too. It is what makes "is there room here" the same question on every screen.
@@ -1042,7 +1040,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 - **The labels at the end of the round are tight with five or six players at 1280 x 720.** Six piles and six labels
   (176 px wide each) share the felt with the wash, so one or two labels sit above or below their pile, or half a
   label higher or lower beside it, instead of level with it; each has its player's colour chip. Label placement is
-  checked with 2 to 6 players at 1280 x 720 and 1440 x 900; in a smaller window labels may overlap something. The
+  checked for 2 to 6 players at 1280 x 720 and 1440 x 900; in a smaller window labels may overlap something. The
   NERTZ! stamp across your own hand is large and stays up through the sequence.
 - **The wash is two canvases.** At the end of a round up to ~300 card backs move, so they are drawn on canvases rather
   than as elements: the sorted piles on one, and over it the wash and the cards on their way out of it. A frame draws
