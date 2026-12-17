@@ -149,6 +149,7 @@
 }
 
 .named .you span {
+  min-width: max-content; /* Guest keeps its whole word; the room comes from Sign in's gap (.guest) */
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -181,7 +182,7 @@
 .named .guest {
   display: flex;
   align-items: center;
-  gap: 0.9rem;
+  gap: clamp(0.3rem, 4vw - 0.4rem, 0.9rem);
   min-width: 0;
 }
 
