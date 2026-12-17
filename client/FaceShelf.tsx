@@ -1,9 +1,9 @@
 // The decks of faces to choose among, on the page of your cards (BackPicker): every deck as a fanned hand, light or
 // dark, with the whole deck behind "See all 52". Each is shown with its small rendition too: what other players' piles are drawn with.
-import { Fragment, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import { DECKS, type Deck } from '../shared/protocol';
 import type { Suit } from '../shared/types';
-import { Face } from './cards/Face';
+import { Face, warm } from './cards/Face';
 import { setPrefs, usePrefs } from './prefs';
 import { riffle } from './sound';
 
@@ -38,6 +38,8 @@ export function FaceShelf() {
   const prefs = usePrefs();
   /** The deck whose 52 cards are laid out, if any: one at a time, across the whole page, the other decks faded. */
   const [all, setAll] = useState<Deck | null>(null);
+  // Every deck shown here draws from its picture sheet, so fetch them all: until one is in, its cards are in large print.
+  useEffect(() => void Object.keys(DECKS).forEach((d) => warm(d as Deck)), []);
   return (
     <>
       <div className={`decks${all ? ' one' : ''}`}>
