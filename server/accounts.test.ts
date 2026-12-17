@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_PATH } from '../shared/paths';
 import sharp from 'sharp';
-import { accountsFromEnv, EMAIL_FROM, googlePictureUrl, openAccounts } from './accounts';
+import { accountsFromEnv, EMAIL_FROM, fetchPicture, googlePictureUrl, openAccounts } from './accounts';
 import { dataFromEnv, openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
-import { openPictures } from './pictures';
+import { MAX_SENT_BYTES, openPictures } from './pictures';
 import { ACCOUNTS, ADA, Browser, fakeGoogle, rows as allRows } from './testkit';
 
 
@@ -152,7 +152,7 @@ describe('the picture Google has for someone', () => {
   let dir: string;
   let db: Db;
   beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'nertz-googled-'))));
-  afterEach(() => (db?.isOpen && db.close(), rmSync(dir, { recursive: true, force: true })));
+  afterEach(() => (vi.unstubAllGlobals(), db?.isOpen && db.close(), rmSync(dir, { recursive: true, force: true })));
 
   const red = (): Promise<Buffer> => sharp({ create: { width: 96, height: 96, channels: 3, background: '#c33' } }).png().toBuffer();
   /** Accounts as they were before this: Ann with a picture from Google, Bo with one of their own as well, Cy by email with none. */
@@ -196,6 +196,32 @@ describe('the picture Google has for someone', () => {
     });
     await new Promise((r) => setTimeout(r, 20));
     expect(profiles()[0]).toEqual({ account: 'ann', picture: null, google_picture: 0 });
+  });
+
+  it('is read no further than a byte past the most a picture may be, with no size said', async () => {
+    const at = 'https://lh3.googleusercontent.com/a/x=s256-c';
+    vi.stubGlobal('fetch', async () => new Response(new Uint8Array([1, 2, 3])));
+    expect(await fetchPicture(at)).toEqual(Buffer.from([1, 2, 3]));
+    vi.stubGlobal('fetch', async () => new Response('x', { headers: { 'content-length': String(MAX_SENT_BYTES + 1) } }));
+    expect(await fetchPicture(at)).toBeNull();
+    // As much as may be, then a byte at a time for ever (and none of it sent before it is asked for).
+    let sent = 0;
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          const chunk = new Uint8Array(sent < MAX_SENT_BYTES ? 64 << 10 : 1);
+          sent += chunk.length;
+          controller.enqueue(chunk);
+        },
+        cancel: () => void (cancelled = true),
+      },
+      { highWaterMark: 0 },
+    );
+    vi.stubGlobal('fetch', async () => new Response(endless));
+    expect(await fetchPicture(at)).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(sent).toBeLessThanOrEqual(MAX_SENT_BYTES + 1);
   });
 
   it('is only ever fetched from Google, at the size it is kept', () => {
