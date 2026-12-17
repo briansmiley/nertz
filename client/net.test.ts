@@ -254,7 +254,7 @@ describe('prediction', () => {
     expect([out.room!.game!.players[1]!.draw!.off, out.wait, out.dealing.at]).toEqual([1, null, 1000]);
     // No table: nothing in flight and nothing remembered, but that the window was looking.
     out = dealOut(out.dealing, freshSync, 60_000);
-    expect([out.room, out.wait, out.dealing]).toEqual([null, null, { flights: new Map(), led: null, looking: true, at: null }]);
+    expect([out.room, out.wait, out.dealing]).toEqual([null, null, { flights: new Map(), led: null, pace: 1, looking: true, at: null }]);
   });
 
   it('reckons the round\'s clock from the snapshot that came quickest: steadily, never backwards, and afresh when it has been stopped or the round is another', () => {
@@ -275,6 +275,46 @@ describe('prediction', () => {
     expect(roundNow(sync, 30_040)).toBe(40);
     // An intent is sent with what the clock read.
     expect(onSend(sync, { k: 'draw' }, 77).pending.at(-1)).toMatchObject({ at: 77 });
+  });
+
+  it('reckons the round\'s clock at the pace its snapshot says (testing): slower at a slower one, still while frozen, and afresh at each change', () => {
+    const s = server(inPlay([0, 1], lcg(6)), 0);
+    const snap = (ms: number, pace?: number) => ({ ...s.snapshot(), room: { ...s.snapshot().room, clock: { ms, running: true, ...(pace !== undefined && { pace }) } } });
+    let sync = onSnapshot(freshSync, snap(1000, 0.5), 5000);
+    expect(roundNow(sync, 5200)).toBe(1100); // 200 ms here, 100 on the round's clock
+    sync = onSnapshot(sync, snap(1100, 0.5), 5250); // 50 ms slower on the way: the clock is not put back
+    expect(roundNow(sync, 5300)).toBe(1150);
+    sync = onSnapshot(sync, snap(1200, 0), 5500); // frozen: it reads what the server said, however long the window looks
+    expect([roundNow(sync, 5500), roundNow(sync, 65_000)]).toEqual([1200, 1200]);
+    sync = onSnapshot(sync, snap(1200, 3), 70_000);
+    expect(roundNow(sync, 70_100)).toBe(1500);
+    sync = onSnapshot(sync, snap(1500), 70_200); // full speed again
+    expect(roundNow(sync, 70_300)).toBe(1600);
+  });
+
+  it('deals a group in flight out at the clock\'s pace: at half speed a card a step takes twice as long here, and none leaves while the table is frozen', () => {
+    const start = inPlay([0, 1], lcg(2));
+    const AT = 1000;
+    const r = applyIntent(start, 1, { k: 'draw' }, AT);
+    if (!r.ok) throw new Error(r.reason);
+    const snap = (rev: number, game: GameState, ms: number, pace: number) => ({ rev, ack: -1, room: { ...roomOf(game, 0), clock: { ms, running: true, pace } } });
+    const off = (out: ReturnType<typeof dealOut>) => out.room!.game!.players[1]!.draw?.off;
+    // On screen before the draw, at half speed; their draw comes 1000 ms later here, 500 on the round's clock.
+    let sync = onSnapshot(freshSync, snap(0, start, AT - 500, 0.5), 4000);
+    let out = dealOut(freshDealing, sync, 4000);
+    sync = onSnapshot(sync, snap(1, r.state, AT, 0.5), 5000);
+    out = dealOut(out.dealing, sync, 5000);
+    expect([off(out), out.wait]).toEqual([1, 2 * STOCK_CARD_MS]);
+    out = dealOut(out.dealing, sync, 5000 + STOCK_CARD_MS); // half a step of the round's clock: still its first card
+    expect(off(out)).toBe(1);
+    out = dealOut(out.dealing, sync, 5000 + 2 * STOCK_CARD_MS);
+    expect([off(out), out.wait]).toEqual([2, 2 * STOCK_CARD_MS]);
+    // Frozen: the group stays as it lies, however long the window looks, and nothing is due.
+    sync = onSnapshot(sync, snap(2, r.state, AT + STOCK_CARD_MS, 0), 5000 + 2 * STOCK_CARD_MS);
+    out = dealOut(out.dealing, sync, 5000 + 2 * STOCK_CARD_MS);
+    expect([off(out), out.wait]).toEqual([2, null]);
+    out = dealOut(out.dealing, sync, 600_000);
+    expect([off(out), out.wait]).toEqual([2, null]);
   });
 
   it('turns up a buried work card at once for a move between your own piles, and only once confirmed for a move to the middle', () => {

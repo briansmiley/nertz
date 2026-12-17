@@ -1,60 +1,17 @@
-// The set-ups for trying things out (never in production): a deal or a round in play rearranged into one that shows
-// something at once (`?deal=`, `?screen=`, `?setup=`: README, "Trying things out"). Pure, like the engine, and no part of the rules:
+// The set-ups for trying things out (never in production): a round in play rearranged into one that shows
+// something at once (`?setup=`, `?screen=`: README, "Trying things out"). Pure, like the engine, and no part of the rules:
 // only the server's aids (server/aids.ts) call them.
 import { isHidden, isRed, KING, NERTZ_SIZE, piled, SUITS } from './engine';
-import { MAX_PLAYERS, MIN_PLAYERS, type SetUp } from './protocol';
+import { MAX_PLAYERS, MIN_PLAYERS } from './protocol';
 import { faceDown } from './settings';
 import { openPlace, tiltAt } from './table';
 import type { AnyCard, BotLevel, Card, CentrePile, GameState, PlayerState, Suit } from './types';
-
-/**
- * For trying things out (never in production): what each set-up puts on top of each hand's piles (`nertz`, or a work
- * pile by number), and how many cards it leaves in the nertz pile (the rest go under the stock).
- */
-const SET_UP_TOPS: Record<SetUp, { tops: [pile: 'nertz' | number, suit: Suit, rank: number][]; nertz?: number }> = {
-  // An Ace to put down and a 2 to put on it, twice over.
-  aces: { tops: [[0, 'S', 1], [1, 'S', 2], [2, 'H', 1], [3, 'H', 2]] },
-  // Everyone's Ace of spades is up, and their 2 of spades waits on their nertz pile: once two of the Aces are down, each 2 has two piles to go to.
-  'two-piles': { tops: [[0, 'S', 1], ['nertz', 'S', 2]] },
-  // Two Aces left in the nertz pile: put them down and call.
-  out: { tops: [['nertz', 'D', 1], ['nertz', 'C', 1]], nertz: 2 },
-  // A King of spades up, and the nertz pile from the Queen down to the Ace in alternate colours: play it all onto the King, the longest work pile there is.
-  run: { tops: [[0, 'S', 13], ...Array.from({ length: 12 }, (_, i): ['nertz', Suit, number] => ['nertz', i % 2 ? 'S' : 'H', 12 - i])] },
-};
-
-/**
- * A freshly dealt round (`deal`) rearranged into a set-up: within each hand, each card the set-up names is swapped
- * onto the top it names (for several on one pile, the first named on top and the next under it), and the card that
- * lay there goes where it came from. Everything else stays as dealt.
- */
-export function setUpDeal(state: GameState, name: SetUp): GameState {
-  const { tops, nertz: left } = SET_UP_TOPS[name];
-  const players = state.players.map((p): PlayerState => {
-    const nertz = [...p.nertz];
-    const work = p.work.map((w) => ({ ...w, cards: [...w.cards] }));
-    const stock = [...p.stock];
-    const piles = [nertz, ...work.map((w) => w.cards), stock];
-    const placed = new Map<AnyCard[], number>();
-    for (const [at, suit, rank] of tops) {
-      const to = at === 'nertz' ? nertz : work[at]!.cards;
-      const i = to.length - 1 - (placed.get(to) ?? 0);
-      placed.set(to, (placed.get(to) ?? 0) + 1);
-      const is = (c: AnyCard) => !isHidden(c) && c.suit === suit && c.rank === rank;
-      const from = piles.find((pile) => pile.some(is))!;
-      const j = from.findIndex(is);
-      [to[i], from[j]] = [from[j]!, to[i]!];
-    }
-    const under = left === undefined ? [] : nertz.splice(0, nertz.length - left);
-    return { ...p, nertz, work, stock: [...under, ...stock] };
-  });
-  return { ...state, players };
-}
 
 /** For trying things out (`setUpMiddle`): `seat`'s cards of `suit` from the Ace up to `top`, as one pile. */
 type Run = { seat: number; suit: Suit; top: number };
 
 /**
- * For trying things out (never in production, server/aids.ts `screen`): a round in play rearranged so that the middle
+ * For trying things out (never in production, server/aids.ts): a round in play rearranged so that the middle
  * holds the `centre` piles (each where a new pile may next go, in turn; one there is no room for is left out) and the
  * tray the `tray` piles (each up to its King). Their cards come out of wherever they lay in the hands, the gaps they
  * leave filled from the stock while it lasts (the waste goes back onto it).
@@ -113,7 +70,7 @@ export function setUpBusy(state: GameState, variant = 0): GameState {
 }
 
 /**
- * For trying things out (server/aids.ts `screen`): a round just opened, rearranged so that no hand can do anything,
+ * For trying things out (a set-up code's `jam` or `stuck`): a round just opened, rearranged so that no hand can do anything,
  * and the hands at `said` (the bots) have said they are stuck. Each hand's work piles show the red Kings and Queens,
  * and its nertz top and stock hold nothing that goes on them or in the middle: the cards that could (every Ace, the
  * black Queens and Jacks, the 2 of spades) lie under the nertz pile's top. Face-down cards stay as many as dealt. Only
@@ -153,8 +110,18 @@ export type CodedPile = { cards: { suit: Suit; rank: number }[]; rest: boolean }
 const PILE_KEYS = ['n', '1', '2', '3', '4', 'w', 's', 'm'] as const;
 type PileKey = (typeof PILE_KEYS)[number];
 export type CodedHand = Partial<Record<PileKey, CodedPile>>;
-/** For trying things out (`?setup=`): a table as a set-up code gives it. One hand is everyone's; several, one each in seat order. */
-export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel };
+/**
+ * What a set-up code may say of the whole table in a word, in place of hands: `busy`, a round well under way
+ * (`setUpBusy`); `finished`, your King just put on a pile of your spades, with `tray` finished piles in the tray
+ * (`finished3`; `setUpFinished`); `jam` and `stuck`, nobody can move (`setUpStuck`).
+ */
+export type CodedLayout = { as: 'busy' } | { as: 'jam' | 'stuck' } | { as: 'finished'; tray: number };
+/**
+ * For trying things out (`?setup=`): a table as a set-up code gives it. One hand is everyone's; several, one each in
+ * seat order; or none, and the table laid out whole (`laid`). `out`: a bot goes out a moment after play opens.
+ * `long`: the bots' names are as long as a name may be.
+ */
+export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel; laid?: CodedLayout; out?: true; long?: true };
 
 /** The letter after the seat count that says how fast the bots it seats play (`10f`): Slow if none. */
 const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster', i: 'insane' };
@@ -162,6 +129,8 @@ const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x:
 const RANKS = 'A23456789TJQK';
 // A rank with no suit (or with *) is all four suits: a link often loses a trailing *.
 const CARD = /^(10|[A2-9TJQK])([SHDC*]?)/;
+/** A part of a code that is a word, not a hand (none of them reads as one): `finished` may have the tray's piles after it. */
+const WORD = /^(?:(out|long|busy|jam|stuck)|(finished)(\d{0,2}))$/i;
 
 /**
  * For trying things out (README, "Trying things out"): a table set up from a code in the address, `?setup=10_nA`.
@@ -169,7 +138,9 @@ const CARD = /^(10|[A2-9TJQK])([SHDC*]?)/;
  * then the hands. The number may have a letter after it for how fast the bots it seats play (`LEVELS`). A hand is its piles separated by `.`, each a letter (`PILE_KEYS`) and its cards, top first: a rank
  * (A 2-9 T or 10 J Q K) and a suit (S H D C; none, or `*`, for all four). The deal's own cards lie under them, as many as are
  * dealt there; `-` after the cards, none. Whatever a hand does not name is dealt as usual from the rest of its deck.
- * A bad code is said why (`error`).
+ * A part that is a word is no hand: `out` and `long` (`CodedTable`), which go with anything, and one of `busy`,
+ * `finished` (`finished3`: three piles in the tray), `jam` and `stuck`, which lay the whole table out (`CodedLayout`)
+ * and so go with no hands. A bad code is said why (`error`).
  */
 export function parseSetup(code: string): CodedTable | { error: string } {
   const parts = code.trim().split('_');
@@ -180,7 +151,16 @@ export function parseSetup(code: string): CodedTable | { error: string } {
   const level = letter ? LEVELS[letter] : undefined;
   if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f, x or i` };
   const hands: CodedHand[] = [];
+  const said: Pick<CodedTable, 'laid' | 'out' | 'long'> = {};
   for (const part of parts) {
+    const word = WORD.exec(part);
+    if (word) {
+      const name = (word[1] ?? word[2])!.toLowerCase();
+      if (name === 'out' || name === 'long') said[name] = true;
+      else if (said.laid) return { error: `"${part}": the table is laid out as ${said.laid.as} already` };
+      else said.laid = name === 'finished' ? { as: 'finished', tray: Number(word[3]) } : name === 'busy' ? { as: 'busy' } : { as: name as 'jam' | 'stuck' };
+      continue;
+    }
     const hand: CodedHand = {};
     const seen = new Set<string>();
     for (const field of part ? part.split('.') : []) {
@@ -215,23 +195,12 @@ export function parseSetup(code: string): CodedTable | { error: string } {
   const seated = count ?? Math.max(MIN_PLAYERS, hands.length > 1 ? hands.length : 0);
   if (seated < MIN_PLAYERS || seated > MAX_PLAYERS) return { error: `${seated} at the table: from ${MIN_PLAYERS} to ${MAX_PLAYERS}` };
   if (hands.length > seated) return { error: `${hands.length} hands for ${seated} at the table` };
-  return { seated, hands, ...(level && { level }) };
+  if (said.laid && hands.some((hand) => Object.keys(hand).length)) return { error: `${said.laid.as} lays out every hand: no hands with it` };
+  return { seated, hands, ...(level && { level }), ...said };
 }
 
-/** A table as its set-up code (`parseSetup`), written out in full: how many at the table, and each card by itself (`T` for 10). */
-export const setupCode = ({ seated, hands, level }: CodedTable): string =>
-  [
-    `${seated}${level ? Object.keys(LEVELS).find((k) => LEVELS[k] === level) : ''}`,
-    ...hands.map((hand) =>
-      PILE_KEYS.flatMap((k) => {
-        const pile = hand[k];
-        return pile ? [`${k}${pile.cards.map((c) => `${RANKS[c.rank - 1]}${c.suit}`).join('')}${pile.rest ? '' : '-'}`] : [];
-      }).join('.'),
-    ),
-  ].join('_');
-
 /**
- * For trying things out (server/aids.ts `setUpCoded`): a round just opened, laid out as a set-up code says
+ * For trying things out (server/aids.ts `setup`): a round just opened, laid out as a set-up code's hands say
  * (`parseSetup`), hand by hand in seat order (one hand given: every hand). The middle's piles first (`setUpMiddle`),
  * then each pile named, with as many of the deal's own under it as are dealt there (face down, under a work pile's),
  * then those not named as dealt; the stock takes whatever is left, under any it names.
