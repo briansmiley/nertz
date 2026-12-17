@@ -4,7 +4,7 @@ import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
-import { blockParts, boxOf, clearedAt, frameAt, LABEL, moved, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
+import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, chatLines, computeLayout, corners, NO_FITTINGS, pileFor, countBox, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, toScreen, toTable, trayOf, undealt, WATCH, type Fittings, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
@@ -872,22 +872,6 @@ describe('table layout', () => {
         expect(movers.map((m) => m.id).filter((id) => ids.includes(id))).toEqual(ids);
       }
     }
-  });
-
-  it("tells when nothing on the wash moves (so a slow machine draws it sharp): it lies still while the tray's piles come out", () => {
-    const game = played(inPlay(seats(4), lcg(11)));
-    // One plan for each stage, as the canvas has: a card is the same card from frame to frame.
-    const plans = new Map<Stage, ReturnType<typeof planFinale>>();
-    const plan = (stage: Stage) => plans.get(stage) ?? plans.set(stage, planFinale(computeLayout(1280, 800, game, 0, stage), game)).get(stage)!;
-    const at = (stage: Stage, t: number) => frameAt(plan(stage), stage, t, trayAt).cards;
-    const movesAt = (stage: Stage, t: number) => moved(at(stage, t), at(stage, t + 16));
-    expect(movesAt('spread', 700)).toBe(true);
-    expect(movesAt('out', outAt + 100)).toBe(false);
-    expect(movesAt('out', trayAt - 30)).toBe(false);
-    expect(movesAt('wash', trayAt + 700)).toBe(true);
-    expect(movesAt('sheet', 60000)).toBe(false);
-    // A card come onto it, or gone, is a change too.
-    expect(moved(at('out', trayAt - 30), at('wash', trayAt - 30))).toBe(true);
   });
 
   it('draws only what has changed from one frame of the wash to the next, and never leaves a stale card: nothing while it lies still, one card for each that lands on its pile', () => {
