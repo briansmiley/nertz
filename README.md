@@ -64,6 +64,9 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).
+  - `&away` with `full` or a sheet (`sheet`, `later`, `stalemate`): the table is then someone else's, Sam's, who sits at
+    it and is away, so it waits for its host (`?screen=full&away`, `?screen=sheet&away&seated=5`); after a minute it is
+    yours again, as it would be anyone's who was first at it and here.
 - `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main). Main
   follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
@@ -315,8 +318,11 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   theirs lie in a round not over: at once with none, and otherwise when it is over, their cards lying as they are
   until then. Getting up (any of those ways, not just dropping off) in the dealer's "1, 2, 3" takes the count back to
   waiting for Start, so it is before Start for them too: up at once, and the dealer presses Start again.
-- **Table management**: the person who opened the table deals. If they are not connected, the first connected player may deal
-  instead; the role returns when they are back. A round is dealt only to players who are connected at that moment. Someone
+- **Table management**: the person who opened the table deals: the host. While they are not connected they are still
+  the host, and nobody stands in for them: the round goes on, and whatever only the host does (the deal, Start, seats,
+  bots, settings) waits for them. Away for a minute (`HOST_AWAY_MS`), they have lost the table for good: it falls to the
+  first player at it who is connected, as when a host leaves, and back later they are a player like any other. A round is
+  dealt only to players who are connected at that moment. Someone
   still away when play opens (the dealer's Start and its count) is stood up then: they keep their score, watch once they
   are back, and take a seat again by asking. Dealt in and away only from the count on, their cards lie as they are,
   untouched and so not scored, and they are watching once the round is over. (Not the first round played after a server restart,
@@ -761,8 +767,8 @@ the work tops are shown and every nertz top is still hidden, the owner's include
 screen are the ones that turn over later. The server owns the clock and the button, exactly as for grace, with the same one round timer:
 
 - `dealing` is timed for `DEAL_MS` (3 s); when it runs out, `finishDeal` and one flush. Snapshots carry `timerMs`.
-- `ready` has no timer at all. `{ t: 'go' }` from whoever may deal (the host, or the acting dealer while the host is away,
-  even if they are sitting the round out) applies `startCountdown`; from anyone else, or in any other stage, it is ignored.
+- `ready` has no timer at all. `{ t: 'go' }` from the host (even if they are sitting the round out) applies
+  `startCountdown`; from anyone else, or in any other stage, it is ignored.
 - `countdown` is timed for `START_MS` (3 beats of `START_BEAT_MS`, 2.1 s); when it runs out, `openPlay`, the bots are
   woken, and every player's view with the nertz tops goes out in the same flush. Snapshots carry the same `timerMs`, so a
   window that reloads mid-count shows the right number and nothing is replayed.
