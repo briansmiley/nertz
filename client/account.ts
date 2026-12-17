@@ -71,21 +71,23 @@ const AGAIN_MS = [1000, 2000, 5000, 30_000];
 /** The next try, while the last ask got no answer (one at a time: any ask puts it off), and how many in a row got none. */
 let again: ReturnType<typeof setTimeout> | undefined;
 let unanswered = 0;
+/** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
+let asks = 0;
 
 /** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
 async function ask(): Promise<void> {
+  const n = ++asks;
   clearTimeout(again);
   again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
   const { status, body } = await askJson(PROFILE_PATH);
-  if (!reach().server) return; // (offline meanwhile: that asks again itself)
+  if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
   const said = read(status, body);
   if (said !== 'unknown') {
     unanswered = 0;
     return set(said);
   }
-  clearTimeout(again);
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
 
