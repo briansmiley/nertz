@@ -442,10 +442,15 @@
   flex: none;
 }
 
-/* (The sheet's rows are 32px apart: a box as tall as that, so one row's meets the next's at the midpoint.) */
+/* (The sheet's rows are 32px apart: a box as tall as that, so one row's meets the next's at the midpoint. The × comes
+   straight after the name or its follow figure, so its box is no wider than it.) */
 .scores .who .standup,
 .scores .who .unseat {
   --hit-h: 32px;
+}
+
+.scores .who .unseat {
+  --hit-w: 100%;
 }
 
 /* The score sheet stands from a fixed top, not centred: stepping through the rounds (‹ ›) changes its height, and

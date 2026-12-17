@@ -209,13 +209,14 @@
 }
 
 /* The small buttons of the lobby and the score sheet are a finger's size to press (about 40px) though their art is not: a box
-   of that size, centred on each and drawn nowhere, takes the taps beside it. Where two lie close, a rule near them narrows it
-   to meet its neighbour's at the midpoint. (Not the in-play name tags', whose neighbours are the cards.) */
+   of that size, centred on each and drawn nowhere, takes the taps beside it. Where it would reach over another control, a
+   rule near them narrows it (`--hit-w`, `--hit-h`). (Not the in-play name tags', whose neighbours are the cards; nor your
+   colour's dot over your card in your settings and on the first page.) */
 .pad .unseat,
 .pad .standup,
 .results h2 .step,
 .usage .window .step,
-.colour .dot {
+.top .colour .dot {
   position: relative;
 }
 
@@ -223,7 +224,7 @@
 .pad .standup::after,
 .results h2 .step::after,
 .usage .window .step::after,
-.colour .dot::after {
+.top .colour .dot::after {
   content: '';
   position: absolute;
   top: 50%;
