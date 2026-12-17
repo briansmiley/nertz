@@ -213,6 +213,7 @@ Other scripts:
 ```sh
 npm test          # vitest, the fast part: rules engine, protocol, room, client prediction, the pointer (press, carry, tap)
 npm run test:all  # and the real-socket server tests too (a hostile hand-written client among them), as CI runs them
+npm run test:lab  # vitest: the lab's own tests (lab/README.md), apart from the game's
 npm run typecheck # tsc --noEmit, strict
 npm run build     # builds the client into dist/
 npm start         # production mode: one process serves dist/ and the websocket on PORT (default 8787)
@@ -422,7 +423,7 @@ across the top between the two.
 
 Your own cards are 0.108 of the window's height wide (with room for 0.85 of a card below the row: a work pile of more
 than about eight cards squeezes its older cards to slivers), up to 150 px; an opponent's up to 96 px; a centre card up to 1.2
-times your own. `npx tsx scripts/sizes.ts` prints this table (a centre card as a round starts out, larger).
+times your own. `npx tsx lab/sizes.ts` prints this table (a centre card as a round starts out, larger).
 
 (While the felt was a round table turned to each chair these were, at 1280 x 720, 49/37/36/25/28.)
 
@@ -545,7 +546,7 @@ model of it (a run from any of its cards, not only a whole one), each move worth
 nertz pile, 1 for a card in the middle, ½ for a face-down card turned up), sooner being better, and it makes the first
 move of the best sequence, then looks again. So it moves a card out of the way to get at the one under it, or to make
 a place for its nertz card. With nothing to gain it builds the waste's top down on a work pile, and else draws. It
-still goes only by what a person in its seat is shown. In simulation (`scripts/botsim.ts`) four of them play a round
+still goes only by what a person in its seat is shown. In simulation (`lab/botsim.ts`) four of them play a round
 out in about 40 seconds, and two up, one beats **faster** more than nine rounds in ten.
 
 A bot does not drag: its card is placed in the instant it decides. So it never sends `hold`, and can never be in the
@@ -905,7 +906,7 @@ server/   Node http + ws
   llm.ts        a bot played by a language model: what the model is shown, what it may answer, how that is read and counted. No IO.
   models.ts     the models such a bot can be played by: each provider's request, its key, and which are suggested (SUGGESTED)
   chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
-  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list), /api/auth, /profile, /stats and /stats/<handle>
+  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted
@@ -926,6 +927,8 @@ client/   Vite + React
   Sheet.tsx     the score sheet
   prefs.ts      your settings, and reduced motion (`calm`, the system's)
   styles/       the stylesheet, one file per screen or part
+scripts/  what a deployed server may need run by hand (in the production image)
+lab/      code the game never runs: hand-run tools, measurements, work in progress; lab/README.md lists them
 ```
 
 Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves),

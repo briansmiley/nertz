@@ -13,7 +13,7 @@ import { create, join, type Reach } from './net';
 import { SignInDoor } from './icons';
 import { Pad } from './Pad';
 import { Spread } from './Spread';
-import { useTables } from './tables';
+import { useGone, useTables } from './tables';
 import { lastName, rememberedName, rememberName, satDownAs } from './name';
 import { forget, useRemembered } from './record';
 import type { HomeView, Side } from './view';
@@ -87,7 +87,10 @@ function Avatar({ picture: src, name }: { picture: string | null; name: string |
  * you follow; someone else's; or the way in.
  */
 export function Home({ error, busy, at, reach }: { error: string | null; busy: boolean; at: HomeView; reach: Reach }) {
-  const invited = reach.others ? roomInUrl() : '';
+  /** The table the address named as this page came up: kept, though a join it refuses takes it out of the address. */
+  const [invited] = useState(reach.others ? roomInUrl() : '');
+  /** That the table an invite link named is gone (`useGone`), until you sit down somewhere. */
+  const [gone, setGone] = useState<string | null>(null);
   /** The name written in the field: a guest's own (the browser remembers it), or the first for an account with none yet. Never an account's name. With no server to say who is signed in: the one you last sat down under. */
   const [name, setName] = useState(reach.server ? rememberedName : lastName);
   const account = useAccount();
@@ -104,6 +107,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const sitAs = sits === 'you' ? (signedIn ?? offlineYou)!.name! : sits === 'wait' ? '' : clean;
   /** Sits down. Signed in with no name yet, the one written becomes the name you go by. */
   const go = (room: string | null): void => {
+    setGone(null);
     if (signedIn && sits === 'name') void rename(sitAs);
     enter(room, sitAs, !signedIn && reach.server);
   };
@@ -117,6 +121,11 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
    */
   const signInNow = () => (ways?.length === 1 && ways[0] === 'google' ? void signIn() : showWayIn());
   const [code, setCode] = useState(invited);
+  // The table an invite link named is gone: said at once, as joining it would, and its code taken out of the field.
+  useGone(invited, () => {
+    setGone(`Table ${invited} not found.`);
+    setCode((c) => (c === invited ? '' : c));
+  });
   const nameField = useRef<HTMLInputElement>(null);
   const typed = code.trim().toUpperCase();
   const ready = !!sitAs && !busy;
@@ -222,9 +231,9 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
             ) : (
               <div className="named" />
             )}
-            {error && (
+            {(error ?? gone) && (
               <p className="error" role="alert">
-                {error}
+                {error ?? gone}
               </p>
             )}
             <div className="ways">
