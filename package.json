@@ -9,17 +9,15 @@
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green \"tsx watch --env-file-if-exists=.env server/index.ts\" \"vite\"",
     "build": "vite build",
-    "start": "NODE_ENV=production tsx server/index.ts",
+    "start": "NODE_ENV=production exec node --import tsx server/index.ts",
     "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
-    "test": "vitest run",
+    "test": "vitest run --project unit",
+    "test:all": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
     "better-auth": "^1.7.25",
-    "motion": "^14.12.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "sharp": "^0.35.5",
     "tsx": "^4.23.15",
     "ws": "^8.22.2"
@@ -31,6 +29,9 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
+    "motion": "^14.12.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
