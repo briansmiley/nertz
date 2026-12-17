@@ -538,18 +538,17 @@ function Private({ room, mine }: { room: RoomView; mine: boolean }) {
   );
 }
 
-/** The seats and house rules on the lobby sheet: everyone sees what the table plays by; whoever hosts can change them there too. */
+/** The seats and house rules on the lobby sheet, beside your backs: everyone sees what the table plays by; whoever hosts can change them there too. */
 export function TableRules({ room }: { room: RoomView }) {
   const mine = room.players.find((p) => p.isHost)?.id === room.me;
   /** Where nobody else can come there is nothing here: the seats are as many as you seat, and the table is on no list. */
   if (!useReach().others) return null;
   return (
-    <>
+    <div className="table-rules">
       <SeatCount room={room} mine={mine} />
       <fieldset className={`rules${mine ? '' : ' locked'}`} data-tip={mine ? undefined : 'Only the room host can set these.'} aria-label="Table rules">
-        <legend>Table rules</legend>
         <Private room={room} mine={mine} />
       </fieldset>
-    </>
+    </div>
   );
 }
