@@ -6,7 +6,7 @@
    `corners`), clear of a notch and of the bar at the bottom of the screen. */
 .corner {
   position: fixed;
-  z-index: 45000; /* over the score sheet, under the connection banner */
+  z-index: var(--z-corner);
   display: flex;
   align-items: center;
 }
@@ -35,7 +35,7 @@
 /* The round's clock: after them or above them, or in small figures after the chat's buttons, wherever the table has a free place for it. */
 .clock {
   position: fixed;
-  z-index: 39000; /* over the cards and the cloth, under the score sheet (40000): the clock belongs to the table */
+  z-index: var(--z-clock);
   font: 700 22px/1 var(--num);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -58,13 +58,11 @@
   font-size: 16px;
 }
 
-/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
+/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, over everything and in nobody's way. */
 .ping {
   position: fixed;
-  /* (On a phone held upright. Elsewhere it stands level with the menu's button: App.tsx, `Ping`.) */
-  right: 10px;
-  bottom: 6px;
-  z-index: 45000;
+  /* (Where it stands is App.tsx, `Ping`'s.) */
+  z-index: var(--z-corner);
   font: 600 13px/1 var(--num);
   font-variant-numeric: tabular-nums;
   color: var(--chalk);
@@ -466,7 +464,7 @@ label.check {
 .info .tip {
   display: none;
   position: absolute; /* (where it hangs; as it shows it is fixed there, over what would cut it off: Settings.tsx, lift) */
-  z-index: 50;
+  z-index: 50; /* (over the slip's other rows) */
   left: 0;
   top: calc(100% + 4px);
   width: max-content;
@@ -634,7 +632,7 @@ fieldset.rules .check {
 
   /* (Open, the slip reaches the top of the screen: it lies over the chat button.) */
   .corner:has(.slip) {
-    z-index: 45001;
+    z-index: var(--z-slip);
   }
 }
 
