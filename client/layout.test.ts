@@ -1772,4 +1772,12 @@ describe('dropTarget, one chain for a mouse and a finger', () => {
     expect(dropTarget([near, under], off, clear)).toBeUndefined();
     expect(dropTarget([near, under], off, clear, 40)).toBe(near);
   });
+
+  it('a pile that does not take the card is returned when the pointer or the card\'s middle is over it, and is never picked for lying under the card or within reach', () => {
+    const refuses = { ...near, takes: false };
+    expect(dropTarget([refuses, under], { x: 10, y: 10 }, card, 40)).toBe(refuses);
+    expect(dropTarget([refuses, under], off, { x: -20, y: -28, w: 60, h: 84 }, 40)).toBe(refuses); // its middle at (10, 14)
+    expect(dropTarget([refuses], off, card)).toBeUndefined();
+    expect(dropTarget([refuses], off, { x: 22, y: 40, w: 30, h: 42 }, 40)).toBeUndefined();
+  });
 });

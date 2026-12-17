@@ -227,25 +227,30 @@ export const overlap = (a: Rect, b: Rect): number =>
  * two; one that only touches an area has not been put down on it, and between two piles as large as itself it goes
  * back.) Last, the nearest area within `reach`. One chain for every hand, and always one
  * specific pile.
+ *
+ * An area that does not take the card (`takes: false`) counts only when the pointer, or failing it the card's centre,
+ * is over it: then that is the pile it was let go on, and it is returned for the caller to refuse. It is never picked
+ * for lying mostly under the card or within reach, and never makes way for a pile beside it that does take the card.
  */
-export function dropTarget<T extends { hit: Rect }>(targets: readonly T[], pointer: Pt, card: Rect | null, reach = 0): T | undefined {
+export function dropTarget<T extends { hit: Rect; takes?: boolean }>(targets: readonly T[], pointer: Pt, card: Rect | null, reach = 0): T | undefined {
   const centre = card && middle(card);
   const over = targets.find((t) => inside(t.hit, pointer.x, pointer.y)) ?? (centre ? targets.find((t) => inside(t.hit, centre.x, centre.y)) : undefined);
   if (over) return over;
-  // Neither is over an area: the one that lies mostly under the card (more than half of the area, or of the card if
-  // that is the smaller: a card that only touches an area is not over it).
+  // Neither is over an area: the one that takes the card and lies mostly under it (more than half of the area, or of
+  // the card if that is the smaller: a card that only touches an area is not over it).
+  const taking = targets.filter((t) => t.takes !== false);
   let best: T | undefined;
   let most = 0;
-  for (const t of card ? targets : []) {
+  for (const t of card ? taking : []) {
     const covered = overlap(card!, t.hit);
     if (covered > most && 2 * covered > Math.min(card!.w * card!.h, t.hit.w * t.hit.h)) [best, most] = [t, covered];
   }
   if (best) return best;
   // Nothing is aimed to the pixel, least of all under a finger: failing all of that, the nearest area within `reach` of
-  // where it points. (Only areas that would take the card are ever asked about, so nothing is misplaced.)
+  // where it points, of those that take the card.
   const at = centre ?? pointer;
   let least = reach;
-  for (const t of reach > 0 ? targets : []) {
+  for (const t of reach > 0 ? taking : []) {
     const d = Math.hypot(Math.max(t.hit.x - at.x, 0, at.x - t.hit.x - t.hit.w), Math.max(t.hit.y - at.y, 0, at.y - t.hit.y - t.hit.h));
     if (d <= least) [best, least] = [t, d];
   }

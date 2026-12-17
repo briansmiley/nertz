@@ -768,6 +768,62 @@ describe('a finger', () => {
   });
 });
 
+describe('let go on a pile that will not take it, the card goes back: it is never put on the pile beside it that would', () => {
+  /** Two piles side by side in the middle, as close as the felt allows: `left` and `right`, the latter a Spade Ace that takes Two of Spades. Seats 0 and 1 each have a Two of Spades on the waste. */
+  const pair = (left: string) => {
+    const dx = cardSize(3, true).w + pileGap(3, true) + 0.01;
+    return table([{ waste: 'S2' }, { waste: 'S2' }, {}], { slots: [{ cards: pile(left, 1), x: -dx / 2, y: 0 }, { cards: pile('S1', 2), x: dx / 2, y: 0 }] });
+  };
+
+  it('held still under a finger on a pile someone else then plays on: let go there, it goes back, and the server is asked whether that was a snipe', () => {
+    const t = seatAt(pair('S1'), phone);
+    t.down(t.at('0:S2'));
+    bring(t, t.slot(0));
+    t.plays(1, hold('1:S2'));
+    t.plays(1, move('1:S2', slot(0)));
+    t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
+    expect(t.did).toEqual([tried('0:S2', pair('S1'))]);
+    expect(t.sent).toEqual([hold('0:S2'), release]);
+  });
+
+  it('a mouse on the top card of a pile someone else then plays on, near its edge by the other pile: let go there, it goes back, and the server is asked', () => {
+    const t = seatAt(pair('S1'));
+    const p = by(t.slot(0), 0.48 * t.L.slots[0]!.w, 0);
+    t.down(t.at('0:S2'));
+    t.move(p);
+    t.plays(1, hold('1:S2'));
+    t.plays(1, move('1:S2', slot(0)));
+    t.up(p);
+    expect(t.did).toEqual([tried('0:S2', pair('S1'))]);
+    expect(t.sent).toEqual([hold('0:S2'), release]);
+  });
+
+  it('let go squarely on a pile that never took it, beside one that does, it goes back, by finger and by mouse; on the one that does, it goes there', () => {
+    const finger = seatAt(pair('H1'), phone);
+    finger.down(finger.at('0:S2'));
+    bring(finger, finger.slot(0));
+    expect(finger.sight?.pile).toBeUndefined();
+    finger.up(finger.hand?.phase === 'carried' ? { x: finger.hand.px, y: finger.hand.py } : off);
+    expect(finger.sent).toEqual([hold('0:S2'), release]);
+    expect(finger.did).toEqual([tried('0:S2', pair('H1'))]);
+
+    const mouse = seatAt(pair('H1'));
+    const p = by(mouse.slot(0), 0.48 * mouse.L.slots[0]!.w, 0);
+    mouse.down(mouse.at('0:S2'));
+    mouse.move(p);
+    expect(mouse.sight?.pile).toBeUndefined();
+    mouse.up(p);
+    expect(mouse.sent).toEqual([hold('0:S2'), release]);
+
+    const on = seatAt(pair('H1'), phone);
+    on.down(on.at('0:S2'));
+    bring(on, on.slot(1));
+    expect(on.sight?.pile).toEqual(on.L.slots[1]);
+    on.up(on.hand?.phase === 'carried' ? { x: on.hand.px, y: on.hand.py } : off);
+    expect(on.sent).toEqual([hold('0:S2'), move('0:S2', slot(1))]);
+  });
+});
+
 describe('a finished pile of yours', () => {
   it('until it is in the tray nothing else is taken up or dealt: the player is told instead', () => {
     const t = seatAt(finished());
