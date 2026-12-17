@@ -167,6 +167,7 @@ describe("a round's log", () => {
 
   it('past LOG_BYTES is dropped: the round is kept without one', () => {
     const { room, conns: [, b], kept, end } = table();
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'hold', cardId: room.game!.players[1]!.work[0]!.cards.at(-1)!.id } }); // (someone played it: it is kept)
     for (let i = 0; i * 20 < LOG_BYTES; i++) room.lagged(b, 42); // (each written, and more than 20 bytes of it)
     end();
     expect(room.phase).toBe('results');
