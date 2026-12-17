@@ -250,7 +250,7 @@ export function BackShelf({ colour, bare, back, random, onPick, onRandom }: { co
     runs.push(...lots);
     twoFramesOn(() => {
       runs.forEach((run) => run.play());
-      gatherIn(Math.max(0, ...runs.map(left)) / 1000);
+      gatherIn(Math.max(0, ...runs.map(left)) / 1000, lays.length - lots.length);
     });
     Promise.all(runs.map((run) => run.finished)).then(
       () => {

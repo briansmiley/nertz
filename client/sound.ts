@@ -338,9 +338,9 @@ export function layOut(count = 5, gap = 0.062, after = 0): Stop {
   return () => stops.forEach((stop) => stop());
 }
 
-/** The backs dealt out going back into their pile (the decks page), over `over` seconds: a quick run of whispers, fewer than the cards dealt out, from the first card back to the last and a little closer together as they speed up into it (no lull after the first). */
-export function gatherIn(over = 0.26): void {
-  const n = 10;
+/** The `cards` backs dealt out going back into their pile (the decks page), over `over` seconds: a quick run of whispers, fewer than the cards (ten at most), from the first card back to the last and a little closer together as they speed up into it (no lull after the first). */
+export function gatherIn(over: number, cards: number): void {
+  const n = Math.max(2, Math.min(10, cards - 1));
   for (let i = 0; i < n; i++) whisper({ delay: over * (i / (n - 1)) ** 0.8 + rand(0, 0.012), rate: rand(1.3, 1.6) });
 }
 
