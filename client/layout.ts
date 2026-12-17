@@ -656,6 +656,8 @@ const TRAY_OUT_Z = 8000;
 const CORNER = COUNTDOWN.w + COUNTDOWN.right + 8;
 /** Clear cloth kept between the felt and every hand. */
 const CLEAR = 14;
+/** The felt is never drawn less than twice this high (its `u`). */
+const FELT_LEAST = 40;
 /**
  * The felt has a walnut rim round it, like a card table's, in the cloth kept clear round it: `full` wide on a felt
  * drawn `from` px wide or more, half that on a smaller one, where there is less of that room (a phone's, upright or on
@@ -1101,7 +1103,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const feltRoom = W - 2 * (tall ? 6 : edge);
   // Upright: the hands of the others in rows under the bar. As few to a row as leaves the cards largest in the room
   // there is above the felt (one opponent to a row is twice the size of two, while the rows fit).
-  const grid = { cols: 1, w: -Infinity }; // (however small the cards come out, the most to a row that leaves them largest)
+  const grid = { cols: 1, w: -Infinity, most: Infinity }; // (however small the cards come out, the most to a row that leaves them largest)
   if (tall) {
     const above = ownTop - CLEAR - 4 - Math.min(feltRoom / hw, (ow * CENTRE_MAX * 2) / size.w || Infinity) - CLEAR - TALL.bar;
     for (let cols = Math.min(TALL.cols, Math.max(1, seats.length)); cols >= 1; cols--) {
@@ -1109,6 +1111,12 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       const w = Math.min((W - 2 * edge - (cols - 1) * 14) / (cols * OPP_UNITS), (above / rows - TAG_H - 10) / (RATIO * 1.85), mine ? ow * TALL.oppShare : OPP_MAX);
       if (w > grid.w + 0.5) Object.assign(grid, { cols, w });
     }
+    // The felt keeps its least height and its clearance above and below: where the rows of hands would leave it less,
+    // their cards are smaller (down to half OPP_LEAST: in a window lower still, the felt gives way too), never the felt
+    // nor your own hand.
+    const rows = Math.max(1, Math.ceil(seats.length / grid.cols));
+    const high = ownTop - CLEAR - 4 - 2 * FELT_LEAST - CLEAR - TALL.bar - TAG_H - (rows - 1) * (TAG_H + 10); // (for the rows' cards)
+    grid.most = Math.max(OPP_LEAST / 2, high / (rows * RATIO * 1.85));
   }
   // On its side: the felt is sized first (it has the height above your hand, and the width the two columns leave),
   // then the hands of the others, as large as their columns and the number in each allow.
@@ -1143,7 +1151,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const tops = seats.filter((s) => s.where === 'top');
   const sides = !cols && round.left > 0; // a hand at each side, turned
   const mw = tall
-    ? clamp(grid.w, OPP_LEAST, OPP_MAX)
+    ? Math.min(clamp(grid.w, OPP_LEAST, OPP_MAX), grid.most)
     : low
       ? col.w // (as drawn already: see `beside` and `above`)
       : clamp(
@@ -1183,7 +1191,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // makes its cards the size of your own.
   const room = tall ? feltRoom : W - 2 * (cols ? Math.max(sideL, sideR) + handW + CLEAR : sides ? edge + handH + CLEAR : edge);
   const band = bandBottom - bandTop;
-  const fits = (across: number, high: number) => Math.max(40, Math.min(across / (2 * hw), high / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
+  const fits = (across: number, high: number) => Math.max(FELT_LEAST, Math.min(across / (2 * hw), high / 2, (mine ? ow * CENTRE_MAX : 90) / size.w));
   // A hand at each side keeps its name line off the felt (SMI-552), where that costs the felt least: beside it (the
   // felt keeps clear of the line's width), or above it (the felt keeps a line's height clear over it, and the hand
   // comes up beside its top).

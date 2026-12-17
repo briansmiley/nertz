@@ -124,6 +124,23 @@ describe('what stands round the cards', () => {
     expect(bad).toEqual([]);
   });
 
+  it('keeps the felt clear of every hand on a small phone held upright with eight to ten at the table: the rows of hands give up the height (SMI-610)', () => {
+    // (Eight at the table on an iPhone SE in Safari, 375x553: the felt was drawn at its least height all the same, its
+    // rim on the last row of hands and on your own.)
+    const bad: string[] = [];
+    for (const [W, H] of [[375, 553], [360, 560], [320, 568], [390, 664]] as const) {
+      for (const n of [8, 9, 10]) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, { l: 0, r: 0, b: 0 }, [], { ...CHATS.out, clock: true, vote: false, name: nameWidth('Brian', '120') });
+        const above = Math.max(...L.opponents.map((o) => o.box.y + o.box.h));
+        const where = `${W}x${H}, ${n} players`;
+        expect(L.shape, where).toBe('tall');
+        if (L.middle.y - above < 14 - 0.01) bad.push(`${where}: ${(L.middle.y - above).toFixed(1)}px between the hands and the felt`);
+        if (L.me!.box.y - (L.middle.y + L.middle.h) < 14 - 0.01) bad.push(`${where}: ${(L.me!.box.y - L.middle.y - L.middle.h).toFixed(1)}px between the felt and your hand`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('has the clock on a phone held upright: in the bar, by the menu\'s button', () => {
     for (const [W, H] of WINDOWS.filter(([w, h]) => h > w * 1.4)) {
       for (const n of PLAYERS) {
