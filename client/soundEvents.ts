@@ -96,6 +96,21 @@ function places(game: GameState): Map<string, Place> {
   return at;
 }
 
+/** The cue for the cards just dealt: the flicks follow your hand's work piles (someone sitting out hears the first hand's). */
+function dealCue(b: RoomView): Cue[] {
+  if (b.phase !== 'playing' || !b.game) return [];
+  const hand = b.game.players.find((p) => p.seat === b.seat) ?? b.game.players[0];
+  return [{ k: 'deal', work: hand?.work.flatMap((w) => w.cards).length ?? 10 }];
+}
+
+/** The same round dealt again: it went into `dealing` from another status, or was already dealing and its cards are new. */
+function redealt(a: RoomView, b: RoomView): boolean {
+  if (a.phase !== 'playing' || b.game?.status.at !== 'dealing' || !a.game) return false;
+  if (a.game.status.at !== 'dealing') return true;
+  const dealt = b.game.players[0]?.nertz[0]?.id;
+  return dealt !== undefined && !places(a.game).has(dealt);
+}
+
 /** The round is over, and by a jam. */
 const jammed = (game: GameState): boolean => game.status.at === 'over' && game.status.end.by === 'jam';
 
@@ -104,11 +119,9 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
   const a = prev?.room;
   const b = next.room;
   if (!a || !b || !prev.online || !next.online || a.code !== b.code) return [];
-  if (a.round !== b.round) {
-    if (b.phase !== 'playing' || !b.game) return [];
-    const hand = b.game.players.find((p) => p.seat === b.seat) ?? b.game.players[0];
-    return [{ k: 'deal', work: hand?.work.flatMap((w) => w.cards).length ?? 10 }];
-  }
+  // A round is dealt: a new round, or this one dealt again (Restart round: into `dealing` from another status, or
+  // from `dealing` with other cards).
+  if (a.round !== b.round || redealt(a, b)) return dealCue(b);
   if (!a.game || !b.game || a.phase !== 'playing') return []; // nothing moves on a table that was already scored
   const you = b.seat;
   const who = (seat: number): Who => (seat === you ? 'me' : 'other');

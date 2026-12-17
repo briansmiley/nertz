@@ -408,6 +408,20 @@ describe('sound cues from rendered state', () => {
     expect(soundCues({ room: sheet, online: true }, { room: { ...sheet, players: [] }, online: true })).toEqual([]);
   });
 
+  it('the same round dealt again (Restart round) gives the deal cue, once, and nothing else', () => {
+    const play = roomOf(rigged(), 0);
+    const again = roomOf(dealRound([0, 1], lcg(8)), 0);
+    expect(again.game!.status.at).toBe('dealing');
+    expect(soundCues({ room: play, online: true }, { room: again, online: true })).toEqual([{ k: 'deal', work: 4 }]);
+    // Pressed during the deal itself: other cards, so again.
+    const third = roomOf(dealRound([0, 1], lcg(9)), 0);
+    expect(soundCues({ room: again, online: true }, { room: third, online: true })).toEqual([{ k: 'deal', work: 4 }]);
+    // The same snapshot twice, a reconnect, another table: nothing.
+    expect(soundCues({ room: again, online: true }, { room: roomOf(dealRound([0, 1], lcg(8)), 0), online: true })).toEqual([]);
+    expect(soundCues({ room: play, online: false }, { room: again, online: true })).toEqual([]);
+    expect(soundCues({ room: play, online: true }, { room: { ...again, code: 'WXYZ' }, online: true })).toEqual([]);
+  });
+
   it('before play, cards reburied between your hand\'s stock and work piles are one whisper cue with their count; other hands\' are silent', () => {
     const ready = finishDeal(dealRound([0, 1], lcg(7)));
     const [two, one] = [ready.players[0]!.stock.slice(0, 2), ready.players[1]!.work[0]!.cards.slice(0, 1)];
