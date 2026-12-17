@@ -572,7 +572,7 @@ describe('Room with bots', () => {
     room.close();
   });
 
-  it('where testing is on, the table can be frozen (bots and clock stop, people still play) and slowed (½, ¼)', () => {
+  it('where testing is on, the table\'s pace can be set: frozen (0: bots and clock stop, people still play), slowed or hurried', () => {
     vi.useFakeTimers();
     const { room } = roomWith(0, { rng: seeded(4), testing: () => true });
     const host = new FakeConn();
@@ -582,33 +582,26 @@ describe('Room with bots', () => {
     opening(room, host);
     const clock = () => (room.flush(), host.last.room.clock!);
     vi.advanceTimersByTime(5_000);
-    room.handle(host, { t: 'freeze' });
+    room.handle(host, { t: 'pace', speed: 0 });
     const [game, ms] = [room.game, clock().ms];
-    expect(clock()).toMatchObject({ running: true, pace: { speed: 1, frozen: true } });
+    expect(clock()).toMatchObject({ running: true, pace: 0 }); // (every window is told, with the clock)
     vi.advanceTimersByTime(60_000);
     expect(room.game).toBe(game); // the bot has done nothing, and no draw has landed
     expect(clock().ms).toBe(ms);
     room.handle(host, { t: 'intent', seq: 0, intent: { k: 'draw' } }); // a person still plays
     expect(room.game).not.toBe(game);
-    room.handle(host, { t: 'freeze' });
+    room.handle(host, { t: 'pace', speed: 1 });
     expect(clock().pace).toBeUndefined();
     const after = room.game;
     vi.advanceTimersByTime(5_000);
     expect(room.game).not.toBe(after); // the bot plays on
     // Half speed: ten seconds go by as five on the round's clock.
-    room.handle(host, { t: 'slower' });
+    room.handle(host, { t: 'pace', speed: 0.5 });
     const half = clock();
-    expect(half.pace).toEqual({ speed: 0.5, frozen: false });
+    expect(half.pace).toBe(0.5);
     vi.advanceTimersByTime(10_000);
     expect(clock().ms - half.ms).toBeCloseTo(5_000, -1);
-    // Shift+S steps on slower, and round to full speed again.
-    for (const speed of [0.25, 0.125]) {
-      room.handle(host, { t: 'slower' });
-      expect(clock().pace?.speed).toBe(speed);
-    }
-    room.handle(host, { t: 'slower' });
-    expect(clock().pace).toBeUndefined();
-    // The slider sets any speed: three times, ten seconds go by as thirty.
+    // Any speed there is: three times, ten seconds go by as thirty.
     room.handle(host, { t: 'pace', speed: 3 });
     const fast = clock();
     vi.advanceTimersByTime(10_000);
@@ -616,13 +609,13 @@ describe('Room with bots', () => {
     room.handle(host, { t: 'pace', speed: 1 });
     expect(clock().pace).toBeUndefined();
     room.close();
-    // Where testing is off, neither does anything.
+    // Where testing is off, it does nothing.
     const plain = { room: roomWith(0, { rng: seeded(4), testing: () => false }).room, host: new FakeConn() };
     expect(plain.room.join(plain.host, 'Ann', 'tok-host', true)).toBeNull();
     plain.room.handle(plain.host, { t: 'addBot', level: 'faster' });
     plain.room.handle(plain.host, { t: 'start' });
     opening(plain.room, plain.host);
-    plain.room.handle(plain.host, { t: 'freeze' });
+    plain.room.handle(plain.host, { t: 'pace', speed: 0 });
     plain.room.handle(plain.host, { t: 'pace', speed: 2 });
     plain.room.flush();
     expect(plain.host.last.room.clock!.pace).toBeUndefined();

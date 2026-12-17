@@ -34,30 +34,21 @@ second player, not "Duplicate tab": a duplicate copies the identity, takes over 
 Trying things out, locally and on [previews](#previews) (wherever the server has `TESTING=1`, or any `NODE_ENV` but
 `production`; on staging too, never on production):
 
-- `?deal=aces`, `?deal=two-piles`, `?deal=out` or `?deal=run` in the address: the dealer's Start deals every hand that
-  set-up (Aces and 2s up; an A♠ to put down with a 2♠ that two A♠ piles would take; a nertz pile of just two Aces; a K♠
-  up with Q♥ down to A♠ on the nertz pile, to build the longest work pile). It stays in the address when the table's code
-  is added.
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
+- **Shift+F** freezes the table's time, and again lets it go; **Shift+S** slows it, ½, ¼, ⅛ and round to full speed
+  (the menu has both as buttons, with a slider from ⅛× to 3×). Bots, draws, the deal and the round's clock all go by
+  it, in every window at the table, and the clock says so under its time; frozen, the people there may still play.
 - **Shift+B** outlines, round each bot's cards, what it has seen: green, the card it is about to move; red, each card of
   a move it looked at and is overlooking. Shift+B again puts them away.
 - `?screen=<name>` in the address: the page opens a new table, with you as "You", straight into that screen (or, at
   home, a name and **New Table** do), with bots seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
-  as a name may be. The table is dealt the same every time. The screens:
+  as a name may be. The table is dealt the same every time. The screens are those a set-up code (`?setup=`, below)
+  cannot say; the cards of a round in play are a code's:
   - `sheet`: the score sheet after round 1; `later`: after round 3, each round its own (‹ › on the sheet): other
     points, another time, and another bot gone out where there are several.
-  - `nertz`: a bot goes out a moment after play opens: the "got Nertz!" banner, and the end of the round played out on
-    the table, then the sheet. `&busy`: the middle is already full of everyone's piles, with a few finished in the tray,
-    so the end of the round has a real wash to sort (`?screen=nertz&busy&seated=5`). (`&busy` does the same for
-    `paused`, `feedback` and `settings`.)
   - `stalemate`: the score sheet after a round that everyone agreed to end.
-  - `jam`: a round in play where nobody can move but you, once: the A♠ on your nertz pile. The bots have said they are
-    stuck; put the Ace down and say so too, and the round ends jammed (Stalemate on the sheet).
-  - `stuck`: a round in play where nobody can move, and the bots have said so. Say so too: the stocks are turned over,
-    and your next draw turns up your A♠, so play goes on.
-  - `paused`: a round in play, paused by you.
-  - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
-    finished piles in the tray already (none if not said).
+  - `paused`: a round in play, paused by you. `&busy`: the middle is already full of everyone's piles, with a few
+    finished in the tray (`?screen=paused&busy&seated=5`); the same for `feedback` and `settings`.
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
@@ -93,6 +84,18 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     twice in one deck, a card that isn't one) is said why in the console and the server's log, and the table is dealt
     as usual. Example: `?setup=3_nADAC-.1QHKS.w2S3S.m5H_n-` (yours: two Aces left, a K♠ with the Q♥ on it, the 2♠
     and 3♠ on your waste, your hearts up to the 5 in the middle; the second seat's nertz pile empty).
+  - a part that is a word says something of the whole table. With any hands, or none: `out`, a bot goes out a moment
+    after play opens (the "got Nertz!" banner, the end of the round played out on the table, then the sheet:
+    `?setup=out`); `long`, the bots' names are as long as a name may be (`?setup=3_long_out`). In place of hands, one
+    of:
+    - `busy`: the middle is already full of everyone's piles, with a few finished in the tray, so with `out` the end
+      of the round has a real wash to sort (`?setup=5_busy_out`).
+    - `finished`: you have just put the King on a pile of your spades, to carry to the tray; a number after it puts
+      that many finished piles in the tray already (`?setup=finished3`; none if not said).
+    - `jam`: nobody can move but you, once: the A♠ on your nertz pile. The bots have said they are stuck; put the Ace
+      down and say so too, and the round ends jammed (Stalemate on the sheet). `?setup=jam`.
+    - `stuck`: nobody can move, and the bots have said so. Say so too: the stocks are turned over, and your next draw
+      turns up your A♠, so play goes on. `?setup=3_stuck`.
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:
@@ -938,7 +941,7 @@ is a few kilobytes and a busy table is a few messages a second.
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`).
 - **Feedback** from a preview is delivered as production's is (`FEEDBACK_WEBHOOK`, `LINEAR_*` and `ANTHROPIC_API_KEY`,
   from the repo's secrets), its title marked with the preview's name, like `[FEEDBACK] [nertz-pr-123] ...`.
-- What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?deal=`, Shift+D,
+- What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?setup=`, Shift+D,
   Shift+N, Shift+B). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
 - Setup, once:
   1. `fly tokens create org -o personal -n "nertz previews"`: a token for the whole org, since app tokens cannot make
