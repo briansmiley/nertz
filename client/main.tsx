@@ -1,3 +1,4 @@
+import { domAnimation, LazyMotion } from 'motion/react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { resume } from './net';
@@ -14,4 +15,10 @@ startOutbox(); // feedback that could not be sent goes once it can
 startRecord(); // so do rounds played offline, to the record of whoever played them
 startTips(); // the game's own tooltips, for every data-tip
 startPerf(); // the frame-rate readout, with ?fps only
-createRoot(document.getElementById('root')!).render(<App />);
+// Motion's animations, and only those: its layout and drag engines are left out of the script (`strict`: a `motion.`
+// component, which would bring them back, is an error; `m.` it is).
+createRoot(document.getElementById('root')!).render(
+  <LazyMotion features={domAnimation} strict>
+    <App />
+  </LazyMotion>,
+);
