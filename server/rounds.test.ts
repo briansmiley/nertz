@@ -333,6 +333,31 @@ describe('rounds kept', () => {
     expect(kept()).toEqual([{ engine: null, ...log, seats: [{ seat: 0, account: null, bot: null }, log.seats[1]] }]);
   });
 
+  it('keeps so much of logs and no more: past it the oldest kept go, each a log alone, its round and hands as they were (SMI-623)', () => {
+    const log = (draws: number): RoundRecord['log'] => ({ size: 2, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: null, bot: 'slow' }], dealt: deal([0, 1], () => 0.5), events: Array.from({ length: draws }, (_, i): [number, number, { k: 'draw' }] => [1000 + i, 0, { k: 'draw' }]) });
+    const played = (number: number, draws = 0): RoundRecord => ({ ...round([hand(0, 'ada', 4), hand(1, null, 2, 'slow')], undefined, number), ...(draws ? { log: log(draws) } : {}) });
+    const logs = () => db.prepare('select round, length(cast(header as blob)) + length(cast(events as blob)) as bytes from round_log order by round').all() as { round: number; bytes: number }[];
+    const kept = () => logs().map((l) => l.round);
+    openRounds(db).keep(played(1, 100));
+    const one = logs()[0]!.bytes;
+    // Room for three like it, the one kept already among them.
+    const rounds = openRounds(db, 3 * one);
+    rounds.keep(played(2, 100));
+    rounds.keep(played(3, 100));
+    expect(kept()).toEqual([1, 2, 3]);
+    rounds.keep(played(4, 100));
+    expect(kept()).toEqual([2, 3, 4]);
+    rounds.keep(played(5)); // (one with no log: nothing goes for it)
+    expect(kept()).toEqual([2, 3, 4]);
+    rounds.keep(played(6, 150)); // a longer one: two go for it
+    expect(kept()).toEqual([4, 6]);
+    expect(logs().reduce((sum, l) => sum + l.bytes, 0)).toBeLessThanOrEqual(3 * one);
+    // Every round is there still, as it was scored: the first without its log.
+    expect(rounds.stats('ada').rounds).toBe(6);
+    expect(rounds.sitting('g1')).toHaveLength(6);
+    expect(JSON.parse(rounds.logged(1, 'all')!)).toMatchObject({ round: 1, hands: [{ seat: 0, delta: 4 }, { seat: 1, delta: 2 }], log: null });
+  });
+
   it("gives a round back as a line to look over: how it came out and its log, whose hands they are said only of whoever is shown", () => {
     const rounds = openRounds(db);
     const log: RoundRecord['log'] = { size: 2, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: 'bob', bot: null }], dealt: deal([0, 1], () => 0.5), events: [[700, 0, { k: 'draw' }]] };

@@ -378,8 +378,8 @@ export class Room {
   private snipes: { by: number; of: number; card: string }[] = [];
   /** The middle's piles over the last moment, from the deal on, each game as `changed` sees it (shared/tops.ts). */
   private past: ReturnType<typeof pastTops> | null = null;
-  /** For each seat, the middle's tops from before it took up the card it last did (`past`): how far back its snipes go. */
-  private took = new Map<number, Tops>();
+  /** For each seat, of the card it last took up: the middle's tops from before it did (`past`: how far back its snipes go), and whether its window has said what it saw of it (`tried`: once a hold, `sniped`). */
+  private took = new Map<number, { tops: Tops; tried: boolean }>();
   /** The round being played, to play back (server/roundlog.ts): the cards as play opened, each thing done since, and how much that comes to (`logged`). None for a round come back to after the server was started anew, or rearranged by the aids: it could not be played back whole. Nor for one whose log ran past LOG_BYTES. */
   private log: { dealt: GameState; events: Entry[]; bytes: number } | null = null;
   /** This sitting at the table (see `RoundRecord.game`): made when the table opens, and again when it starts over. */
@@ -949,13 +949,20 @@ export class Room {
    * pile's top a moment before the card was taken up, shared/tops.ts `PICKUP_GRACE`). Only while the card is in their
    * hand, and never of a card played before `took` says, whatever the window says. Counted once for each card that
    * did it, shown with the round's scores, and told to everyone in the room at once, and where the chat is.
+   * A window has one say of each card it takes up (`took`), and of no more piles than the round has: what it says is
+   * written in the round's log, which is not a window's to fill.
    */
   private sniped(victim: Player, card: string, seen: (string | null)[], at?: number): void {
     if (this.phase !== 'playing' || !this.state || !taking(victim)) return;
     const { state } = this;
-    const took = this.took.get(victim.seat);
-    if (!took || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
-    if (at === undefined) this.note(victim, { k: 'tried', held: card, seen });
+    const hold = this.took.get(victim.seat);
+    if (!hold || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
+    const took = hold.tops;
+    if (at === undefined) {
+      if (hold.tried) return;
+      hold.tried = true;
+      this.note(victim, { k: 'tried', held: card, seen: seen.slice(0, state.slots.length) });
+    }
     // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
     const since = (i: number): string | null => {
       const cards = state.slots[i]?.cards ?? [];
@@ -1087,7 +1094,7 @@ export class Room {
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
     if (taking(player)) this.logged(intentEntry(this.state, now, at(player), intent, result)); // (someone with no hand: nothing of theirs is the round's)
-    if (result.ok && intent.k === 'hold') this.took.set(at(player), this.pastOf(this.state).then());
+    if (result.ok && intent.k === 'hold') this.took.set(at(player), { tops: this.pastOf(this.state).then(), tried: false });
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
     if (result.ok && !player.bot && intent.k !== 'heard') this.playedAt = now;
