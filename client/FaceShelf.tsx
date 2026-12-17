@@ -38,8 +38,8 @@ export function FaceShelf() {
   const prefs = usePrefs();
   /** The deck whose 52 cards are laid out, if any: one at a time, across the whole page, the other decks faded. */
   const [all, setAll] = useState<Deck | null>(null);
-  // Every deck shown here draws from its picture sheet, so fetch them all: until one is in, its cards are in large print.
-  useEffect(() => void Object.keys(DECKS).forEach((d) => warm(d as Deck)), []);
+  // Every deck is shown here, chosen or not, so a deck of pictures is fetched too: until it is in, its cards are in large print.
+  useEffect(() => (Object.keys(DECKS) as Deck[]).forEach((deck) => warm(deck)), []);
   return (
     <>
       <div className={`decks${all ? ' one' : ''}`}>
