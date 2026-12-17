@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle } from './testkit';
 let server: NertzServer | undefined;
 let dir: string | undefined;
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   await server?.close();
@@ -25,11 +26,30 @@ const LOG: PerfLog = {
   at: 1795800000000,
   ms: 2000,
   frames: [0, 16.7, 33.4, 120.1],
-  events: [{ t: 5, k: 'msg', type: 'state', bytes: 4200, ms: 6.1 }, { t: 7, k: 'status', at: 'play' }],
-  summary: { fps: 58.2, low: 31, frames: 4 },
+  events: [
+    { t: 0, k: 'conn', effectiveType: '4g', downlink: 10, rtt: 50 },
+    { t: 5, k: 'msg', type: 'state', bytes: 4200, ms: 6.1 },
+    { t: 7, k: 'status', at: 'play' },
+    { t: 9, k: 'ping', ms: 62 },
+    { t: 700, k: 'silent', ms: 6400 },
+    { t: 900, k: 'drop', why: 'lost' },
+    { t: 1900, k: 'back', ms: 1000 },
+  ],
+  summary: { fps: 58.2, low: 31, frames: 4, net: { ping: { min: 62, avg: 62, max: 62 }, reconnects: 1, silentMs: 6400 } },
 };
 
 describe('perf logs', () => {
+  it('a data directory that cannot be written starts the game all the same, keeping nothing', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
+    writeFileSync(join(dir, 'file'), 'a file where the data directory should be');
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'file', 'nertz.db') });
+    expect(server.kept).toBe(false);
+    expect(said).toHaveBeenCalledWith('nothing is kept: the database could not be opened', expect.anything());
+    expect(said).toHaveBeenCalledWith('frame-rate logs are off: their directory could not be made', expect.anything());
+    expect((await fetch(`http://localhost:${server.port}/healthz`)).status).toBe(200);
+  });
+
   it('a log posted is kept and read back, listed newest first by its summary; what is not a log is refused', async () => {
     vi.stubEnv('PERF_LOGS_KEY', KEY);
     dir = mkdtempSync(join(tmpdir(), 'nertz-perf-'));
@@ -39,7 +59,7 @@ describe('perf logs', () => {
 
     const first = (await (await post(LOG)).json()) as { ok: boolean; id: string };
     expect(first.ok).toBe(true);
-    const second = (await (await post({ ...LOG, summary: { fps: 40, low: 12, frames: 4 } })).json()) as { id: string };
+    const second = (await (await post({ ...LOG, summary: { ...LOG.summary, fps: 40, low: 12 } })).json()) as { id: string };
 
     const list = (await (await at('/perf-logs')).json()) as { id: string; host: string; summary: PerfLog['summary'] }[];
     expect(list.map((l) => l.id)).toEqual([second.id, first.id]);

@@ -4,10 +4,10 @@
 // remembered in localStorage when there is one (without it they last as long
 // as the page).
 import { store } from './store';
-import { isBack, isDeck, isLot, type Back, type Deck, type Look } from '../shared/protocol';
+import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type Look } from '../shared/protocol';
 import type { Whose } from './level';
 
-export { backGroups, CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
+export { CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
 
 /** Whose faces you see on the cards in the middle: their owners', your own deck's, or Big print. Hands keep their owners'. */
 export const FACES = ['owner', 'mine', 'big'] as const;
@@ -64,6 +64,8 @@ export interface Prefs {
   saveStats: boolean;
   /** Your backs without the white edge: the pattern runs to the edge of the card. */
   bare: boolean;
+  /** The colour you would have your cards in, at every table (which of client/cards/Face.tsx `BACKS`): the table is told (`Look.colour`). Null: whichever your seat has. */
+  colour: number | null;
   /**
    * A back drawn by lot for each table (when its first round is dealt), in place of `back`: from all of them ('all'),
    * or from one kind (the name of a group in `BACK_GROUPS`). Null: always `back`.
@@ -109,11 +111,12 @@ export const CHANNELS = ['mine', 'others', 'voice'] as const satisfies readonly 
 export const loudness = (p: Pick<Prefs, 'muted' | 'levels'>, ch: Channel): number => (p.muted && ch !== 'voice' ? 0 : (p.levels.master * p.levels[ch]) ** 2);
 
 /** Your cards as you chose them: by lot, a lot not drawn yet (the table draws it, and says what it drew). */
-export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random'>): Look => ({
+export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour'>): Look => ({
   deck: p.deck,
   night: p.night,
   backs: p.random ? { k: 'lot', lot: p.random, drawn: null } : { k: 'own', back: p.back },
   bare: p.bare,
+  ...(p.colour !== null && { colour: p.colour }),
 });
 
 /**
@@ -129,16 +132,7 @@ export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'middleFaces'>, look:
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback);
 
-/**
- * The levels from when there was one volume, for the game's sounds only (`volume`: voice chat was always at full), and
- * other players' cards as a share of it (`others`): everything just as loud as it was. Unset, as they were by default.
- */
-function fromOne(volume?: unknown, others?: unknown): Levels {
-  const mine = unit(volume, 0.8);
-  return { master: 1, mine, others: mine * Math.sqrt(unit(others, 0.25)), voice: 1 };
-}
-
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: fromOne(), mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -177,10 +171,10 @@ export const keyName = (code: string): string => code.replace(/^(Key|Digit)/, ''
 /** A hotkey as a button's tooltip names it: not on a phone, nor when there is none. */
 export const hotkeyName = (code: string | null): string | null => (code && !touchOnly() ? keyName(code) : null);
 
-function cleanLevels(v: Record<string, unknown>): Levels {
-  const was = fromOne(v.volume, v.others);
-  const l = typeof v.levels === 'object' && v.levels !== null ? (v.levels as Record<string, unknown>) : {};
-  return { master: unit(l.master, was.master), mine: unit(l.mine, was.mine), others: unit(l.others, was.others), voice: unit(l.voice, was.voice) };
+function cleanLevels(v: unknown): Levels {
+  const d = DEFAULT_PREFS.levels;
+  const l = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
+  return { master: unit(l.master, d.master), mine: unit(l.mine, d.mine), others: unit(l.others, d.others), voice: unit(l.voice, d.voice) };
 }
 
 function cleanMic(v: unknown): Mic {
@@ -199,16 +193,17 @@ export function cleanPrefs(raw: unknown): Prefs {
   const v = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   return {
     muted: typeof v.muted === 'boolean' ? v.muted : DEFAULT_PREFS.muted,
-    levels: cleanLevels(v),
+    levels: cleanLevels(v.levels),
     mic: cleanMic(v.mic),
     deck: isDeck(v.deck) ? v.deck : DEFAULT_PREFS.deck,
-    night: typeof v.night === 'boolean' ? v.night : v.deck === 'night', // ("night" was once a deck of its own)
+    night: v.night === true,
     // (Stored as `faces` before, with Owner's saved along with everything else, chosen or not: so that counts as never
     // chosen. Before that `myFaces`, a box, was ticked or not.)
     middleFaces: FACES.find((f) => f === v.middleFaces) ?? (v.faces === 'big' ? 'big' : v.faces === 'mine' || v.myFaces === true ? 'mine' : null),
     fourColour: v.fourColour === true,
     back: isBack(v.back) ? v.back : DEFAULT_PREFS.back,
     bare: v.bare === true,
+    colour: Number.isInteger(v.colour) && (v.colour as number) >= 0 && (v.colour as number) < MAX_PLAYERS ? (v.colour as number) : null, // (a colour to each seat)
     botVoice: v.botVoice !== false,
     chatOver: v.chatOver !== false,
     tapToMove: v.tapToMove === true,

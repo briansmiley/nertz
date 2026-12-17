@@ -6,7 +6,7 @@
 import { CALL_OFF_MS, MAX_PLAYERS, parseIntent, SLOTS_PER_PLAYER, STOCK_CARD_MS, WORK_PILES } from './protocol';
 import { faceDown } from './settings';
 import { openPlace, roomAt, staysRoomy, tiltAt, type Pt } from './table';
-import type { AnyCard, Card, CentrePile, GameState, HiddenCard, Intent, PileRef, PlayerState, PlayerView, RoomView, RoundEnd, RoundScore, Suit, WorkPile } from './types';
+import type { AnyCard, Card, CentrePile, GameState, HiddenCard, Intent, PileRef, PlayerState, PlayerView, RoundEnd, RoundScore, Suit, WorkPile } from './types';
 
 export { DEAL_MS, GRACE_MS, SLOTS_PER_PLAYER, START_BEAT_MS, START_BEATS, START_MS, WORK_PILES } from './protocol';
 export const SUITS: readonly Suit[] = ['S', 'H', 'D', 'C'];
@@ -182,9 +182,9 @@ export function pileOf(state: GameState, seat: number, cardId: string): Source |
  * any kind: if that pile does not take the card, the move is illegal. Returns
  * what was grabbed, or the reason it is illegal. `count` is how many cards the
  * mover believes they lifted (omitted: whatever lies there). Ignores whether
- * the round is still on.
+ * the round is still on. `placed`: see `applyIntent`.
  */
-function planMove(state: GameState, seat: number, cardId: string, to: PileRef, count?: number): Grab | string {
+function planMove(state: GameState, seat: number, cardId: string, to: PileRef, count?: number, placed = false): Grab | string {
   const me = state.players.find((p) => p.seat === seat);
   const g = grab(state, seat, cardId);
   if (!me || !g) return 'That card cannot be moved';
@@ -193,7 +193,7 @@ function planMove(state: GameState, seat: number, cardId: string, to: PileRef, c
   if (to.k !== 'work' && g.cards.length > 1) return 'Only single cards go to the middle';
   if (to.k === 'felt') {
     if (card.rank !== 1) return 'Only an Ace starts a pile';
-    return feltFree(state, to) ? g : 'No room for a pile there';
+    return (placed ? state.slots.includes(null) : feltFree(state, to)) ? g : 'No room for a pile there';
   }
   if (to.k === 'slot') {
     const pile = state.slots[to.i];
@@ -258,7 +258,7 @@ const putOn = (pile: WorkPile, cards: readonly Card[]): WorkPile => ({ ...pile, 
  * caller has already dealt with the round being over or in grace). Returns the
  * next state or the reason for refusing. `now`: the round's clock. Never mutates `state`.
  */
-function play(state: GameState, index: number, intent: Intent, now: number): GameState | string {
+function play(state: GameState, index: number, intent: Intent, now: number, placed: boolean): GameState | string {
   if (intent.k === 'hold' || intent.k === 'move') state = calledOff(state, index, intent, now);
   const old = state.players[index]!;
   const seat = old.seat;
@@ -331,7 +331,7 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
       break;
     }
     case 'move': {
-      const g = planMove(state, seat, intent.cardId, intent.to, intent.count);
+      const g = planMove(state, seat, intent.cardId, intent.to, intent.count, placed);
       if (typeof g === 'string') return g;
       const { from, cards } = g;
       // (A card turned over on a redacted view keeps its face unknown until the next snapshot.)
@@ -540,8 +540,12 @@ const CLOSED = { dealing: 'The cards are still being dealt', ready: 'Waiting for
  * seat's last move, which emptied its hand, and it has not been able to pick
  * anything up since. If Nertz is called first (by that seat or another) the pile
  * simply stays where it is and scores as it lies.
+ *
+ * `placed`: the move was taken when it was made (a round played back from its log, server/roundlog.ts), so whether
+ * there is room on the felt where its Ace starts a pile is not asked again: that is a matter of how the table is laid
+ * out, which may have been otherwise then, and the pile lies where it lay. Everything else is judged as ever.
  */
-export function applyIntent(state: GameState, seat: number, rawIntent: Intent, now = 0): Result {
+export function applyIntent(state: GameState, seat: number, rawIntent: Intent, now = 0, placed = false): Result {
   const intent = parseIntent(rawIntent);
   if (!intent) return fail('Malformed intent');
   state = landed(state, now);
@@ -569,7 +573,7 @@ export function applyIntent(state: GameState, seat: number, rawIntent: Intent, n
     case 'play':
       if (intent.k !== 'clear' && intent.k !== 'end' && intent.k !== 'nertz' && mustClear(state, seat)) return fail(CLEAR_FIRST);
   }
-  const next = play(state, index, intent, now);
+  const next = play(state, index, intent, now, placed);
   if (typeof next === 'string') return fail(next);
   // A card in hand at the call has one play: once it is made, that window is not waited for either.
   return { ok: true, state: settleGrace(intent.k === 'move' || intent.k === 'release' ? hears(next, seat) : next) };
@@ -758,12 +762,6 @@ export function whereabouts(p: PlayerView): 'left' | 'kicked' | 'watching' | 'aw
 
 /** The `people` of `endVote` as a room view lists them: those with a say who are not bots. */
 export const seatedPeople = (players: readonly PlayerView[]): number[] => players.flatMap((p) => (hasSay(p) && !p.bot ? [p.seat!] : []));
-
-/**
- * Are you the only person in the room: nobody else at the table or watching, here or away, but bots? Such a table can
- * be taken offline (the server's rule is its own, server/room.ts `carried`: the same one).
- */
-export const alone = (room: Pick<RoomView, 'players' | 'me'>): boolean => room.players.every((p) => p.bot || p.id === room.me);
 
 /**
  * If everyone with a say in the `endVote` has voted to end the round, it ends there, to be scored as it stands

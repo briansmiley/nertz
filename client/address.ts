@@ -1,5 +1,6 @@
 // The address, and the one place it is written. `/u/<handle>` is someone's page (yours or anyone's, on the home page's
-// pad turned over), `/u/<handle>/following` who they follow (yours alone to see: on anyone else's it is their page),
+// pad turned over), `/u/<handle>/following` who they follow and `/u/<handle>/followers` who follows them (yours alone
+// to see: on anyone else's it is their page),
 // `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), and anything else is no
 // one's: home, with `?room=` the table this window is at, or was sent a link to. What is up is worked out from it in
 // client/view.ts, and the service worker keeps the page at every address made here (public/sw.js). The address itself is
@@ -10,28 +11,41 @@ import { useSyncExternalStore } from 'react';
 import { handleOf, isRoomCode } from '../shared/protocol';
 import { signal } from './store';
 
-/** Where the address is: whose page, and whether on it who they follow. */
+/** A list on someone's page: who they follow, or who follows them. */
+export type List = 'following' | 'followers';
+
+/** Where the address is: whose page, and which of its lists, if one. */
 export interface Addressed {
   handle: string;
-  following: boolean;
+  list: List | null;
 }
 
-/** Where `path` is (`/u/<handle>`, in any case, and `/following` after it), if it is a page. */
+/** Where `path` is (`/u/<handle>`, in any case, and `/following` or `/followers` after it), if it is a page. */
 export function addressIn(path: string): Addressed | null {
-  const [, at, following] = /^\/u\/([^/]+)(\/following)?\/?$/.exec(path) ?? [];
+  const [, at, list] = /^\/u\/([^/]+)(?:\/(following|followers))?\/?$/.exec(path) ?? [];
   const handle = at ? handleOf(at) : null;
-  return handle ? { handle, following: !!following } : null;
+  return handle ? { handle, list: (list as List | undefined) ?? null } : null;
 }
 
-const pathOf = ({ handle, following }: Addressed): string => `/u/${handle}${following ? '/following' : ''}`;
+const pathOf = ({ handle, list }: Addressed): string => `/u/${handle}${list ? `/${list}` : ''}`;
 
 /** Whether `path` is the decks page (`/decks`, in any case): your deck style. */
 export const decksIn = (path: string): boolean => /^\/decks\/?$/i.test(path);
 
 /** The table named in the address, if any: the link someone was sent, or the table this window is at. */
-export function roomInUrl(): string {
-  const code = (new URLSearchParams(location.search).get('room') ?? '').trim().toUpperCase();
-  return isRoomCode(code) ? code : '';
+export const roomInUrl = (): string => roomIn(location.search);
+
+/**
+ * The table a link (`https://…/?room=ABCD`, or only its query) names, if any, even among other words: a pasted invite
+ * link, say, or a message with one in it.
+ */
+export function roomIn(text: string): string {
+  for (const word of text.split(/\s+/)) {
+    const query = word.slice(word.indexOf('?') + 1).split('#')[0]!;
+    const code = (new URLSearchParams(query).get('room') ?? '').trim().toUpperCase();
+    if (isRoomCode(code)) return code;
+  }
+  return '';
 }
 
 /** The link to table `code`, to send someone. */
@@ -73,12 +87,20 @@ function go(path: string, mark = FROM_HERE): void {
 }
 
 /**
- * Goes to `handle`'s page (or, `following`, who they follow), from here: the browser's back comes back. Already there
+ * Goes to `handle`'s page (or one of its lists), from here: the browser's back comes back. Already there
  * (pressed again while the pad turns to it), it stays, so one back still leaves it.
  */
-export function showPage(handle: string, following = false): void {
-  const path = pathOf({ handle, following });
+export function showPage(handle: string, list: List | null = null): void {
+  const path = pathOf({ handle, list });
   if (location.pathname !== path) go(path);
+}
+
+/** From one of a page's lists to its other, in its place: back still leaves the lists, not the other one. */
+export function switchList(list: List): void {
+  const at = addressIn(location.pathname);
+  if (!at?.list || at.list === list) return;
+  history.replaceState(history.state, '', pathOf({ ...at, list }));
+  changed();
 }
 
 /** Goes to the decks page, from here (unless already on it): the browser's back comes back. */
@@ -94,7 +116,7 @@ export function showWayIn(): void {
 /** Signed in as `handle`, at the way in: their page in its place, so that back from it is still back from here. */
 export function cameIn(handle: string): void {
   if (typeof history === 'undefined' || history.state !== WAY_IN) return;
-  history.replaceState(FROM_HERE, '', pathOf({ handle, following: false }));
+  history.replaceState(FROM_HERE, '', pathOf({ handle, list: null }));
   changed();
 }
 
@@ -112,7 +134,7 @@ export function moved(was: string, now: string): void {
  */
 export function goBack(to: string | null = null): void {
   if (fromHere()) return history.back();
-  history.replaceState(null, '', to ? pathOf({ handle: to, following: false }) : '/');
+  history.replaceState(null, '', to ? pathOf({ handle: to, list: null }) : '/');
   changed();
 }
 
@@ -135,7 +157,8 @@ export function setRoom(code: string | null): void {
   const query = new URLSearchParams(location.search);
   if (code) query.set('room', code);
   else query.delete('room');
-  history.replaceState(null, '', query.size ? `/?${query}` : '/');
+  const q = query.toString(); // (not `query.size`: Safari has it only from 17)
+  history.replaceState(null, '', q ? `/?${q}` : '/');
   changed();
 }
 

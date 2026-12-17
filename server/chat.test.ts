@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_HISTORY, CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, SIGNAL_MAX_LENGTH, VOICE_GATHER_MS, type ChatLine } from '../shared/chat';
+import { CHAT_HISTORY, CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, SIGNAL_MAX_LENGTH, VOICE_GATHER_MS } from '../shared/chat';
 import { MAX_MESSAGE_BYTES, parseClientMsg, type ClientMsg } from '../shared/protocol';
 import type { RoundLine } from '../shared/types';
 import { roundOver } from './chat';
@@ -106,7 +106,7 @@ describe('text chat', () => {
     expect(b2.of('chat')[1]).toMatchObject({ history: false, lines: [{ text: 'after' }] });
   });
 
-  it('shows whoever comes to the table only what is said (and told) from then on, over their reconnects and a restart of the server', () => {
+  it('shows whoever comes to the table only what is said (and told) from then on, over their reconnects, and none of it over a restart of the server', () => {
     const { room, conns } = roomWith(2);
     const [a, b] = conns as [FakeConn, FakeConn];
     send(room, a, { t: 'chat', text: 'before you came' });
@@ -123,14 +123,16 @@ describe('text chat', () => {
     room.join(c2, 'P2', 'tok-0002', true);
     expect(c2.lines).toEqual(c.lines);
 
-    // A restart of the server keeps where each one's chat begins.
+    // A restart of the server keeps where each one's chat begins, and nothing that was said.
     const back = Room.restored(JSON.parse(JSON.stringify(room.kept())) as Kept, { schedule: () => {} })!;
     room.close();
     const [a3, c3] = [new FakeConn(), new FakeConn()];
     back.join(a3, 'P0', 'tok-0000');
     back.join(c3, 'P2', 'tok-0002');
-    expect(a3.said).toEqual(['before you came', 'hi P2']);
-    expect(c3.lines).toEqual(c.lines);
+    expect(a3.lines).toEqual([]);
+    expect(c3.lines).toEqual([]);
+    send(back, a3, { t: 'chat', text: 'back' });
+    expect(c3.said).toEqual(['back']);
 
     // Gone and back, they are someone new: a new join, from now.
     back.handle(c3, { t: 'leave' });
@@ -197,11 +199,12 @@ describe('the host switches', () => {
     room.close();
   });
 
-  it('follow the host role when the host is away', () => {
+  it("are nobody else's while the host is away", () => {
     const { room, conns } = roomWith(2);
     room.disconnect(conns[0]!);
     send(room, conns[1]!, { t: 'social', text: false });
-    expect(room.social.text).toBe(false);
+    expect(room.social.text).toBe(true);
+    room.close();
   });
 
   it('text off refuses new messages but keeps the history, which is still handed out; on resumes with it intact', () => {
@@ -337,11 +340,11 @@ describe('voice', () => {
     back.join(c4, 'P2', 'tok-0002');
     join(back, c4);
     gather();
-    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in']);
+    expect(voiced(a4)).toEqual([]); // (and none of what was said before it is kept)
     // Leaving the table while in voice is leaving it.
     back.handle(c4, { t: 'leave' });
     gather();
-    expect(voiced(a4)).toEqual(['P1 in', 'P1 out', 'P2 in', 'P2 out']);
+    expect(voiced(a4)).toEqual(['P2 out']);
     back.close();
   });
 
@@ -424,20 +427,6 @@ describe('voice', () => {
     back.join(b, 'P1', 'tok-0001');
     join(back, b);
     gather();
-    expect(voiced(a)).toEqual(['P1 in']);
-    back.close();
-  });
-
-  it('brings back a table kept before voice lines were gathered, each of its voice lines naming one', () => {
-    const { room } = roomWith(2);
-    const kept = { ...(JSON.parse(JSON.stringify(room.kept())) as Kept), v: 9 };
-    const old = { k: 'voice', by: { who: 1, name: 'P1' }, on: true, id: 7, at: 0 } as unknown as ChatLine;
-    kept.social = { ...kept.social, lines: [...kept.social.lines, old], nextId: 8 };
-    room.close();
-    const back = Room.restored(kept, { schedule: () => {} })!;
-    const a = new FakeConn();
-    back.join(a, 'P0', 'tok-0000');
-    expect(a.lines.filter((l) => l.k === 'voice')).toEqual([{ k: 'voice', by: [{ who: 1, name: 'P1' }], on: true, id: 7, at: 0 }]);
     expect(voiced(a)).toEqual(['P1 in']);
     back.close();
   });

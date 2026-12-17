@@ -1,14 +1,14 @@
 // How someone plays: a `Profile`, taken of the hands they played, each round played back from its log
-// (server/roundlog.ts). All of the measuring is here and in server/notice.ts (how a hand notices its moves, which is
+// (server/roundlog.ts). All of the measuring is here and in lab/notice.ts (how a hand notices its moves, which is
 // one part of a profile): each measure is one small function over one hand's round (`Hand`), adding what it finds to
 // what is `Taken` of every hand so far, and `Profile` is all of it in a few numbers. Kept nowhere: worked out from the
-// logs when asked for (scripts/notice.ts prints one beside each bot level's). A bot can be given one to play from
-// (server/bot.ts `botLike`), and reads nothing of this file but the `Profile` type.
+// logs when asked for (lab/noticesim.ts prints one beside each bot level's). A bot can be given one to play from
+// (`botLike`); the game seats levels only, and never reads this file (lab/README.md).
 import { isHidden, isLive, landed, landsAt, pileOf } from '../shared/engine';
 import type { Card, GameState, PlayerState } from '../shared/types';
-import { candidates, ENOUGH, fullness, type Candidate } from './bot';
+import { botOf, BOTS, BUSY_FULL, candidates, CROWD, FOCUS, fullness, MOVE_KINDS, type BotPlay, type Candidate, type MoveKind } from '../server/bot';
 import { downAt, noticedOf, pooled, spread, summary, type Notice, type Spread, type Summary } from './notice';
-import { replay, type Entry, type RoundLog } from './roundlog';
+import { replay, type Entry, type RoundLog } from '../server/roundlog';
 
 /** How full the middle is, in thirds of its slots holding a pile (`fullness`: a share, so not how many are seated). */
 export const FILLS = ['low', 'mid', 'high'] as const;
@@ -52,7 +52,7 @@ export interface Profile {
   hands: number;
   /**
    * How their moves are noticed, by kind of move (made, drawn past, played elsewhere, gone), the time between their
-   * actions (`gap`), and before a draw made with nothing to play (`idle`): server/notice.ts.
+   * actions (`gap`), and before a draw made with nothing to play (`idle`): lab/notice.ts.
    */
   notice: Summary;
   /**
@@ -193,13 +193,13 @@ const did = (h: Hand, i: number, kinds: readonly string[]): boolean => {
   const [, seat, what, refused] = h.events[i]!;
   return seat === h.seat && typeof refused !== 'string' && kinds.includes(what.k);
 };
-/** Its actions, what its pace is counted in: a card played, a draw, as server/notice.ts has them (`Notice.gaps`). */
+/** Its actions, what its pace is counted in: a card played, a draw, as lab/notice.ts has them (`Notice.gaps`). */
 const ACTIONS = ['move', 'draw'];
 
 /**
  * Its pace and its misses (`Tempo`), each action counted in every one of the `buckets` the table as it acted is in:
  * how full the middle was, how many were dealt in, how low its nertz pile was. While the round is live, as
- * server/notice.ts watches it.
+ * lab/notice.ts watches it.
  */
 function paced(h: Hand, buckets: (state: GameState) => Tempo[]): void {
   /** Its last action: when, and from when it was free to pause for the next (a draw's group down). */
@@ -381,5 +381,83 @@ export function profiling(): { saw(log: Pick<RoundLog, 'dealt' | 'events'>, seat
         stuck: spread(taken.stuck),
       };
     },
+  };
+}
+
+/**
+ * Fewer than this many of a thing say nothing of how someone plays: a share of 20 is good to about a tenth either way
+ * (one standard error, at a half), which is the step between two levels' observance; of one or two it is 0 or 1. The
+ * one line between a figure read off a profile and a medium bot's in its place (`botLike`), and what a profile itself
+ * wants of a pace before it measures another against it (`Profile.full`).
+ */
+export const ENOUGH = 20;
+
+/**
+ * What a bot read off a profile is kept within, however the profile reads: a pause no shorter than a person can
+ * react in nor longer than a few of a slow bot's, a full middle that slows it from not at all to four times as much
+ * as it does a level (`BUSY_FULL`), a focus from half the keenest of a level's to more than twice the dullest, and a
+ * chance of coming to see a move overlooked from a quarter of the slow level's to half again the fastest's.
+ */
+const SANE = { delayMs: [250, 15_000], busyFull: [1, 3], focus: [0.25, 4], release: [0.05, 0.5] } as const;
+const within = (x: number, [least, most]: readonly [number, number]): number => Math.min(most, Math.max(least, x));
+
+/**
+ * A bot that plays like `p`, as far as a bot's numbers go: read off the profile, not tuned till
+ * the bot's own profile reads as `p` does (read off a level's own bots, its pace comes out close to the level's and
+ * its noticing lower: lab/noticesim.ts prints a person and the bots like them side by side).
+ * - A full middle slows it by as much as theirs did: their middle pause with the middle at its fullest third over
+ *   that at its emptiest, table size taken out (`Profile.full`), each third taken at its middle.
+ * - Its pause: their middle pause (`Pace.pause`: a draw's coming down is not in it, as a bot waits for its draw, then
+ *   pauses) with the middle at its emptiest, at each size of table they played at, brought back to a table of two by
+ *   what a bigger table does to a level (`CROWD`) and to an empty middle by the slowing above; or, with too little at
+ *   the emptiest, their pause however full the middle was, taken as at a middle half full.
+ * - It notices a move, kind by kind, as often as they went straight to one of the moves they got a look at (made, at
+ *   once or after others, or drawn past).
+ * - It comes to see a move it overlooked (`release`) as soon as they came back to one, counted in looks. A profile has
+ *   no looks in it, so a look is taken to be an action of theirs (a bot acts on every look), and a move to be
+ *   overlooked once two of their actions have gone by with it lying there (`Summary.back`, which says why two). Of all
+ *   the chances they then had, the share at which they made the move is their chance per look of coming back to it
+ *   AND then noticing it; a move never made (drawn past, gone) counts for the chances it had and no more, not as one
+ *   they would never have made. That share over their chance of noticing a move is `release`. (In times instead: with
+ *   a look every d ms and overlooked moves made after a middle T ms, it is about 1 - 0.5^(d/T), over the same.)
+ *   An approximation, of every kind of move together: a move made late because likelier ones were made first was not
+ *   overlooked, and reads as one come back to at once, so a hand that seldom overlooks anything reads high (read off
+ *   the levels' own bots, a few rounds of four: slow and medium within 0.1, fast and faster up to 0.2 over).
+ * Whatever `p` has too little of to say (`ENOUGH`) is a medium bot's, and every number is kept within `SANE`.
+ */
+export function botLike(p: Profile): BotPlay {
+  const share = (n: number, of: number): number | null => (of >= ENOUGH ? Math.min(0.99, Math.max(0.01, n / of)) : null);
+  const moves = p.notice.moves;
+  const looked = (k: MoveKind): number => moves[k].made.n + moves[k].after.n + moves[k].drew.n;
+  const sum = (of: (k: MoveKind) => number): number => MOVE_KINDS.reduce((n, k) => n + of(k), 0);
+  // The tables they played at, by how many players beyond two; and how many beyond two they sat with, on average over their actions.
+  const tables = Object.entries(p.seats).map(([seats, table]) => ({ more: Math.max(0, Number(seats) - 2), table }));
+  const acted = tables.reduce((n, { table }) => n + table.gap.n, 0);
+  const extra = acted > 0 ? tables.reduce((n, { more, table }) => n + more * table.gap.n, 0) / acted : 0;
+  // A third of the way to full is taken at its middle, a sixth full and five sixths: r = (1 + 5s/6) / (1 + s/6), for s.
+  const [quiet, busy] = [p.full.low, p.full.high];
+  const r = quiet.n >= ENOUGH && busy.n >= ENOUGH && quiet.p50 ? busy.p50! / quiet.p50 : null;
+  const busyFull = r === null ? BUSY_FULL : within(r < 5 ? 1 + (r - 1) / (5 / 6 - r / 6) : Infinity, SANE.busyFull);
+  /** Their middle pause at every size of table that has enough of them, `full` being how full the middle was then, as it would be at a table of two with nothing in the middle. */
+  const paused = (of: (table: Profile['seats'][number]) => Pace, full: number): number | null => {
+    const had = tables.map(({ more, table }) => ({ more, ...of(table).pause })).filter((x) => x.n >= ENOUGH);
+    const n = had.reduce((sum, x) => sum + x.n, 0);
+    return n > 0 ? had.reduce((ms, x) => ms + (x.n * x.p50!) / (1 + CROWD.delay * x.more), 0) / n / (1 + (busyFull - 1) * full) : null;
+  };
+  // (As they noticed at the tables they played at; a kind's `focus` is taken against this, as `botAt` puts it back there.)
+  const seen = share(sum((k) => moves[k].made.n), sum(looked));
+  const focus = (k: MoveKind): number => {
+    const made = seen === null ? null : share(moves[k].made.n, looked(k));
+    return made === null ? FOCUS[k] : within(Math.log(made) / Math.log(seen!), SANE.focus);
+  };
+  const [came, chances] = [sum((k) => moves[k].back.came), sum((k) => moves[k].back.chances)];
+  return {
+    ...botOf('medium'),
+    delayMs: within(paused((table) => table.full.low, 1 / 6) ?? paused((table) => table, 1 / 2) ?? BOTS.medium.delayMs, SANE.delayMs),
+    observance: seen === null ? BOTS.medium.observance : seen ** (1 / (1 + CROWD.miss * extra)),
+    release: seen === null || chances < ENOUGH ? BOTS.medium.release : within(came / chances / seen, SANE.release),
+    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, focus(k)])) as Record<MoveKind, number>,
+    crowd: CROWD,
+    busyFull,
   };
 }

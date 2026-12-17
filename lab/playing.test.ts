@@ -1,14 +1,14 @@
-// How someone plays, measured (server/playing.ts): of logs written by hand, on tables built by hand; and of a round of
+// How someone plays, measured (lab/playing.ts): of logs written by hand, on tables built by hand; and of a round of
 // bots simulated.
 import { describe, expect, it } from 'vitest';
-import { round as simulated } from '../scripts/botsim';
+import { round as simulated } from '../server/simulate';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { card, hold, move, pile, slot, table, work, type Hand } from '../shared/testkit';
 import type { GameState } from '../shared/types';
-import { botAt, botLike, botOf, BOTS, BUSY_FULL, ENOUGH, MOVE_KINDS } from './bot';
+import { botAt, botOf, BOTS, BUSY_FULL, MOVE_KINDS } from '../server/bot';
 import { noticed, pooled, summary } from './notice';
-import { profiling, type Profile } from './playing';
-import type { Entry } from './roundlog';
+import { botLike, ENOUGH, profiling, type Profile } from './playing';
+import type { Entry } from '../server/roundlog';
 
 const id = (owner: number, face: string) => card(face, owner).id;
 /** Work piles with nowhere to go and nothing to take. */

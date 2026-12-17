@@ -15,15 +15,17 @@ import { Pixel, PIXEL, PIXEL_NIGHT } from './pixel';
 export const CARD_W = 90;
 export const CARD_H = 126;
 
-/** Back colour per seat. */
-export const BACKS = ['#c9303f', '#2b5fd9', '#e2a019', '#1c9468', '#7d4fc7', '#272b35', '#d4428e', '#0f8a9c', '#d2601a', '#7a5c40'] as const;
-export const backColour = (seat: number): string => BACKS[((seat % BACKS.length) + BACKS.length) % BACKS.length]!;
 /**
- * A seat's colour as its player's name is written on the cloth, before the brightening that the chat and the snipe
- * notice give it (styles/chat.css, styles/table.css): a colour too dark for that to lift (the near-black seat) is first made light enough to
+ * The back colours, one to a seat, in the seats' order: a seat's own is its player's unless they, or someone else,
+ * chose otherwise (client/colours.ts says whose is which on this screen).
+ */
+export const BACKS = ['#c9303f', '#2b5fd9', '#e2a019', '#1c9468', '#7d4fc7', '#272b35', '#d4428e', '#0f8a9c', '#d2601a', '#7a5c40'] as const;
+/**
+ * A back colour as its player's name is written on the cloth, before the brightening that the chat and the snipe
+ * notice give it (styles/chat.css, styles/table.css): a colour too dark for that to lift (the near-black one) is first made light enough to
  * come out slate. The rest are as they are.
  */
-export const nameColour = (seat: number): string => atLeastLight(backColour(seat), 0.5);
+export const nameColour = (back: string): string => atLeastLight(back, 0.5);
 
 /**
  * Each picture file's issue (a hash of it, from vite.config.ts): put after its address, so that a browser that has an
@@ -197,11 +199,12 @@ const FILES = new Set<Deck>(['classic']);
 const CODE = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K'];
 const picture = (deck: Deck, suit: Suit, rank: number): string => `/cards/${deck}/${CODE[rank]}${suit}.svg`;
 
-// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table), and put into the
-// page: one hidden <svg> holding a <symbol> a card, which each card's face then draws (`<use>`). Drawn that way, a face
-// is painted with the rest of the page. As an <img>, it was a picture the browser painted on its own time, so Safari
-// could show a card blank for a moment whenever one was drawn anew or at a new size (into the middle from someone's
-// hand, or a whole hand when the phone is turned). Until the deck is in, its cards are drawn in its large print.
+// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table) or shown to be
+// chosen (FaceShelf), and put into the page: one hidden <svg> holding a <symbol> a card, which each card's face then
+// draws (`<use>`). Drawn that way, a face is painted with the rest of the page. As an <img>, it was a picture the
+// browser painted on its own time, so Safari could show a card blank for a moment whenever one was drawn anew or at a
+// new size (into the middle from someone's hand, or a whole hand when the phone is turned). Until the deck is in, its
+// cards are drawn in its large print.
 const sheets = new Map<Deck, boolean>(); // false while fetching
 const sheetWatchers = new Set<() => void>();
 const SVG_NS = 'http://www.w3.org/2000/svg';

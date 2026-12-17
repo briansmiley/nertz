@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { hasSay, plays } from '../shared/engine';
 import { MIN_PLAYERS, START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
 import type { PlayerView, RoomView } from '../shared/types';
-import { backColour } from './cards/Face';
+import { useBackColour } from './colours';
 import { Dots } from './Dots';
 import { Unplugged } from './icons';
 import { Name } from './Host';
@@ -90,6 +90,7 @@ function useBeat(startMs: number | null): number {
  * Start's keys are the sheet's).
  */
 export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: number; y: number }; chat: Rect; onSeats?: () => void }) {
+  const backColour = useBackColour();
   const stage = room.game?.status.at;
   const dealer = room.players.find((p) => p.isHost);
   const mine = stage === 'ready' && dealer?.id === room.me;

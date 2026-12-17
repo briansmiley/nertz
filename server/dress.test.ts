@@ -3,14 +3,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deal } from '../shared/engine';
 import { backPool, DEAL_MS, isBack, parseClientMsg, PLAIN_LOOK, START_MS, type Back, type Backs, type Look } from '../shared/protocol';
-import { faceUps, lehmer, rig } from '../shared/testkit';
+import { faceUps, rig } from '../shared/testkit';
 import type { PlayerView } from '../shared/types';
 import type { Room } from './room';
 import { FakeConn, roomWith as seated, send } from './testkit';
 
 /** `n` at a table whose every round is dealt with no nertz pile for seat 0 (see `callNertz`). */
 function roomWith(n: number): { room: Room; conns: FakeConn[]; everyone: () => PlayerView[]; kept: (i: number) => PlayerView; shown: (seat: number) => PlayerView } {
-  const { room, conns } = seated(n, { rng: lehmer(7), deal: (seats, rng) => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] }) });
+  const { room, conns } = seated(n, { deal: (seats, rng) => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] }) });
   /** Everyone in the room, as the table shows them to the first of them. */
   const everyone = (): PlayerView[] => {
     room.flush();
@@ -261,5 +261,37 @@ describe('sent away', () => {
     send(room, a, { t: 'kick', id: 1 });
     expect(seats()).toEqual([0]);
     expect(kept(0).seat).toBe(0);
+  });
+});
+
+describe('a colour chosen', () => {
+  it('is told to the table with the rest of the look, and given up by a look that says none', () => {
+    const { room, conns, shown } = roomWith(2);
+    const [, b] = conns as [FakeConn, FakeConn];
+    expect(parseClientMsg(deck({ colour: 9 }))).toEqual(deck({ colour: 9 }));
+    for (const colour of [10, -1, 1.5, '3', null]) expect(parseClientMsg({ t: 'deck', look: { ...PLAIN_LOOK, colour } })).toEqual(deck({})); // no such colour: none chosen
+    send(room, b, deck({ colour: 0 })); // the colour of seat 0, whose player keeps their seat
+    expect(shown(1).look).toEqual({ ...PLAIN_LOOK, colour: 0 });
+    expect([shown(0).seat, shown(1).seat]).toEqual([0, 1]);
+    send(room, b, deck({}));
+    expect(shown(1).look).toEqual(PLAIN_LOOK);
+  });
+
+  it('is kept with their line of the round just scored, as they last had it, so their cards on the finished table stay theirs once they have left', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    /** P1's line of the latest round, as P0 is told it. */
+    const line = () => (room.flush(), a.room.rounds.at(-1)!.scores.find((l) => l.seat === 1)!);
+    send(room, b, deck({ colour: 7 }));
+    send(room, a, { t: 'start' });
+    vi.advanceTimersByTime(DEAL_MS);
+    callNertz(room, a, [b]);
+    expect(line().look).toEqual({ ...PLAIN_LOOK, colour: 7 });
+    send(room, b, deck({ colour: 5 })); // chosen again, with the finished table up
+    expect(line().look).toEqual({ ...PLAIN_LOOK, colour: 5 });
+    room.handle(b, { t: 'leave' });
+    expect(line().look).toEqual({ ...PLAIN_LOOK, colour: 5 });
+    expect(a.room.players.some((p) => p.seat === 1)).toBe(false);
   });
 });

@@ -6,23 +6,28 @@ import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
 import { whereabouts } from '../shared/engine';
 import type { PlayerView, RoomView } from '../shared/types';
-import { backColour, nameColour } from './cards/Face';
+import { hasSeat } from '../shared/protocol';
+import { nameColour } from './cards/Face';
+import { useColourOf } from './colours';
 import { useDismiss } from './dismiss';
 import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
-import { RobotBroken, Sit, Speaker } from './icons';
+import { Eye, RobotBroken, Sit, Speaker } from './icons';
 import { AskKick } from './Host';
 import { AwayMark } from './Seats';
 import { MicLevels } from './MicLevels';
 import { useCorners } from './fittings';
+import { useCovered } from './Menu';
 import { chatLines } from './layout';
 import { sit } from './net';
-import { PASSING_MS, readPassing, say, setOpen, useSocial, type Open, type SocialState } from './social';
+import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
 
 /** How many of the last lines stand under the line you type in, at most: fewer where the felt is near (layout.ts, `chatLines`). */
 const SHOWN = 8;
+/** How long "Slow down" stays in the line you type in, when a line is too fast to send (the stylesheet's `slow` runs as long). */
+const SLOW_MS = 2000;
 
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
@@ -76,8 +81,8 @@ function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
   return <em className="notice">{notice}</em>;
 }
 
-/** What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a while. Only the words take the pointer: a tap on one reads them all and sends them away. */
-function Passing({ lines, colour, most }: { lines: SocialState['passing']; colour: Colour; most: number }) {
+/** What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a while. Only the words take the pointer: a tap on one reads them all and sends them away. `covered`: a slip or a sheet is over the table, and the lines are hidden under it, not taken away, so each fades on its own clock. */
+function Passing({ lines, colour, most, covered }: { lines: SocialState['passing']; colour: Colour; most: number; covered: boolean }) {
   const [, tick] = useState(0);
   const now = Date.now();
   const shown = lines.filter((p) => now - p.at < PASSING_MS).slice(-most);
@@ -89,7 +94,7 @@ function Passing({ lines, colour, most }: { lines: SocialState['passing']; colou
   }, [next, lines]);
   if (!shown.length) return null;
   return (
-    <ol className="passing" aria-live="polite">
+    <ol className={covered ? 'passing covered' : 'passing'} aria-live="polite">
       {shown.map(({ line }) => (
         <li key={line.id} onClick={readPassing}>
           <Line line={line} colour={colour} />
@@ -101,10 +106,18 @@ function Passing({ lines, colour, most }: { lines: SocialState['passing']; colou
 
 /** `lost`: the line is down and its card put away (App.tsx): the broken robot is in the bar, says what the card did (`words`), and brings it back (`show`). */
 export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; show: () => void } }) {
+  const colourOf = useColourOf();
   const social = useSocial();
   const prefs = usePrefs();
   const voice = useVoice();
   const [draft, setDraft] = useState('');
+  /** Which line refused as too fast is being answered "Slow down" (each anew), or none. */
+  const [slow, setSlow] = useState<number | null>(null);
+  useEffect(() => {
+    if (slow === null) return;
+    const t = setTimeout(() => setSlow(null), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [slow]);
   /** The watcher whoever hosts is asked about sending away. */
   const [sending, setSending] = useState<PlayerView | null>(null);
   const { open } = social;
@@ -112,10 +125,14 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const hosting = !!room.players.find((p) => p.id === room.me)?.isHost;
   const root = useRef<HTMLElement>(null);
   const name = (who: number) => room.players.find((p) => p.id === who)?.name ?? 'Someone';
-  const seat = (who: number) => room.players.find((p) => p.id === who)?.seat ?? null;
+  /** Their colour, if they have a seat: it is the person's, not the seat's (client/colours.ts). */
+  const seated = (who: number) => {
+    const p = room.players.find((q) => q.id === who);
+    return p && hasSeat(p) ? colourOf(p) : undefined;
+  };
   const colour: Colour = (who) => {
-    const s = seat(who);
-    return s === null ? undefined : nameColour(s);
+    const c = seated(who);
+    return c && nameColour(c);
   };
   // With a card in hand everything here lets the pointer through, so it can never take a drop or a click meant for the table.
   const holding = room.phase === 'playing' && !!room.game?.players.find((p) => p.seat === room.seat)?.holding;
@@ -128,6 +145,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const typing = open === 'chat' && mayText;
   /** Where the buttons stand, and how wide each is, left to right (layout.ts: the table keeps clear of exactly that). */
   const at = useCorners(room);
+  const covered = useCovered();
   const { W } = useWindow();
   const wide = (i: number) => ({ minWidth: at.chatParts[i] });
   const voiceAt = mayText ? 1 : 0;
@@ -138,7 +156,9 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (social.text && draft.trim() && say(draft)) setDraft('');
+    if (!social.text || !draft.trim()) return;
+    if (say(draft)) setDraft('');
+    else if (tooFast()) setSlow((n) => (n ?? 0) + 1); // (kept in the field, to send again in a moment)
   };
 
   const headset = <img className="art" src="/icons/headset.png" alt="" aria-hidden="true" />;
@@ -163,18 +183,60 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
     </button>
   );
 
+  /** Who is watching (no seat): an eye and how many; their names on hover, and in the lobby and on the score sheet. */
+  const eye = watchers.length > 0 && (
+    <button type="button" className={`mic eye${open === 'watchers' ? ' open' : ''}`} style={at.eye ? { minWidth: at.eye.w } : wide(at.chatParts.length - 1)} aria-expanded={open === 'watchers'} aria-label={`Spectating: ${watchers.length}. Who`} data-tip={`Spectating: ${watchers.map((p) => p.name).join(', ')}`} onClick={() => toggle('watchers')}>
+      <Eye />
+      {watchers.length}
+    </button>
+  );
+  /** Who is watching: a slip like the voice one, under the eye. Whoever hosts can send one of them away. */
+  const whoWatches = open === 'watchers' && (
+    <section className="voice-slip" aria-label="Spectating">
+      <header>
+        <h3>Spectating</h3>
+      </header>
+      <ul>
+        {watchers.map((p) => (
+          <li key={p.id} className={p.id === room.me ? 'you' : ''}>
+            {p.name}
+            {p.queued && p.connected && <small>wants a seat</small>}
+            {whereabouts(p) === 'away' ? <AwayMark /> : whereabouts(p) && <small>{whereabouts(p)}</small>}
+            {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
+            {!p.queued && (p.id === room.me || hosting) && (
+              <button type="button" className="seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
+                <Sit />
+              </button>
+            )}
+            {p.queued && p.id === room.me && (
+              <button type="button" onClick={() => sit(false)}>
+                Just watch
+              </button>
+            )}
+            {hosting && p.id !== room.me && (
+              <button type="button" className="mic-at" aria-label={`Kick ${p.name}`} data-tip={`Kick ${p.name}`} onClick={() => setSending(p)}>
+                ×
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {sending && <AskKick who={sending} done={() => setSending(null)} />}
+    </section>
+  );
+
   return (
     <aside
       ref={root}
       className={`chat${holding ? ' aside' : ''}${at.shape === 'tall' ? ' top' : ''}`}
       style={{ left: at.chat.x, top: at.chat.y }}
       aria-label="Chat"
-      // Keys typed here are not game hotkeys (Space draws off the stock), and a button pressed here must not keep the focus for the same reason.
+      // Keys typed here are not game hotkeys (Space draws off the stock), and a button clicked here with the pointer must not keep the focus for the same reason (one pressed by key keeps it: that is the keyboard's place).
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') setOpen(null);
       }}
-      onClick={(e) => (e.target as HTMLElement).closest<HTMLElement>('button')?.blur()}
+      onClick={(e) => e.detail > 0 && (e.target as HTMLElement).closest<HTMLElement>('button')?.blur()}
     >
       <div className="chat-bar">
         {mayText && (
@@ -210,48 +272,16 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
             <RobotBroken />
           </button>
         )}
-        {/* Who is watching (no seat): an eye and how many; their names on hover, and in the lobby and on the score sheet. */}
-        {watchers.length > 0 && (
-          <button type="button" className={`mic eye${open === 'watchers' ? ' open' : ''}`} style={wide(at.chatParts.length - 1)} aria-expanded={open === 'watchers'} aria-label={`Spectating: ${watchers.length}. Who`} data-tip={`Spectating: ${watchers.map((p) => p.name).join(', ')}`} onClick={() => toggle('watchers')}>
-            <img className="art" src="/icons/eye.png" alt="" aria-hidden="true" />
-            {watchers.length}
-          </button>
-        )}
+        {!at.eye && eye}
       </div>
+      {!at.eye && whoWatches}
 
-      {/* Who is watching: a slip like the voice one. Whoever hosts can send one of them away. */}
-      {open === 'watchers' && (
-        <section className="voice-slip" aria-label="Spectating">
-          <header>
-            <h3>Spectating</h3>
-          </header>
-          <ul>
-            {watchers.map((p) => (
-              <li key={p.id} className={p.id === room.me ? 'you' : ''}>
-                {p.name}
-                {p.queued && p.connected && <small>wants a seat</small>}
-                {whereabouts(p) === 'away' ? <AwayMark /> : whereabouts(p) && <small>{whereabouts(p)}</small>}
-                {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
-                {!p.queued && (p.id === room.me || hosting) && (
-                  <button type="button" className="seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
-                    <Sit />
-                  </button>
-                )}
-                {p.queued && p.id === room.me && (
-                  <button type="button" onClick={() => sit(false)}>
-                    Just watch
-                  </button>
-                )}
-                {hosting && p.id !== room.me && (
-                  <button type="button" className="mic-at" aria-label={`Kick ${p.name}`} data-tip={`Kick ${p.name}`} onClick={() => setSending(p)}>
-                    ×
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {sending && <AskKick who={sending} done={() => setSending(null)} />}
-        </section>
+      {/* On a phone on its side the eye is top right, on its own (layout.ts, `Corners.eye`), and its slip opens under it. */}
+      {at.eye && eye && (
+        <div className="eye-at" style={{ left: at.eye.x, top: at.eye.y }}>
+          <div className="chat-bar">{eye}</div>
+          {whoWatches}
+        </div>
       )}
 
       {/* Join where Leave will be; leaving keeps the slip open, Join back in its place. */}
@@ -275,10 +305,9 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
               {social.inVoice.map((m) => {
                 const me = m.id === room.me;
                 const off = me ? voice.muted : m.muted;
-                const at = seat(m.id);
                 return (
                   <li key={m.id} className={`${voice.speaking.includes(m.id) && !off ? 'speaking' : ''}${me ? ' you' : ''}`}>
-                    <i style={{ background: at === null ? undefined : backColour(at) }} />
+                    <i style={{ background: seated(m.id) }} />
                     {name(m.id)}
                     {/* Beside your own name the microphone is a button: it mutes you. Beside another's it only says that they are muted. */}
                     {me ? (
@@ -309,6 +338,11 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
           {typing && (
             <form onSubmit={submit}>
               <input autoFocus value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} placeholder="Say something" aria-label="Message" autoComplete="off" enterKeyHint="send" />
+              {slow !== null && (
+                <em key={slow} className="slow" role="status">
+                  Slow down
+                </em>
+              )}
             </form>
           )}
           {typing ? (
@@ -322,7 +356,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
               </ol>
             )
           ) : (
-            prefs.chatOver && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} />
+            prefs.chatOver && <Passing lines={social.passing} colour={colour} most={chatLines(at, W, social.board, false, Infinity)} covered={covered} />
           )}
         </div>
       )}

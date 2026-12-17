@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed, resolveStuck, SUITS, viewFor, type Rng } from '../shared/engine';
+import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
 import type { BotLevel, GameState, Intent, Suit } from '../shared/types';
 import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
-import { Client, FakeConn, opening, roomWith } from './testkit';
+import { Client, FakeConn, opening, roomWith, signedAs } from './testkit';
 
 // ---------------------------------------------------------------- helpers
 
@@ -250,6 +251,25 @@ describe('chooseIntent', () => {
     expect([blindCard('ax2x3>w1:q9x1'), blindCard('ax2x1>w0:-'), blindCard('bx4>mid:0,felt')]).toEqual(['ax2', 'ax2', 'bx4']);
   });
 
+  it('a bot that plans looks ahead: it moves part of a run to get at a card the middle takes, gets the nertz card off before all else, and with nothing to gain builds, then draws', () => {
+    const plans = (state: GameState) => chooseIntent(viewFor(state, 0), 0, freshMemory(), always, 1, 1, undefined, true)?.intent;
+    // The Spade 8 goes on the pile in the middle once the 7 on it is out of the way, and the Club 8 takes that.
+    const buried = table({ nertz: ['D13'], work: [['H9', 'S8', 'D7'], ['C8'], ['S13'], ['C13']] }, [{ owner: 1, suit: 'S', upTo: 7 }]);
+    expect(look(buried)?.intent).toEqual({ k: 'draw' }); // (the list has no such move)
+    expect(plans(buried)).toEqual(move('D7', work(1)));
+    const after = applyIntent(buried, 0, plans(buried)!);
+    expect(after.ok && plans(after.state)).toEqual(move('S8', slot(0)));
+    // The nertz card first, though the waste's top goes out too; and by the quickest way off its pile, a work pile, before it goes on to the middle.
+    const both = table({ nertz: ['C13', 'S5'], waste: ['D3'], work: [['H6'], ['C9'], ['S13'], ['H13']] }, [{ owner: 1, suit: 'S', upTo: 4 }, { owner: 1, suit: 'D', upTo: 2 }]);
+    expect(plans(both)).toEqual(move('S5', work(0)));
+    expect(plans(table({ nertz: ['S9', 'S5'], waste: ['D3'], work: DEAD }, [{ owner: 1, suit: 'S', upTo: 4 }, { owner: 1, suit: 'D', upTo: 2 }]))).toEqual(move('S5', slot(0)));
+    // Nothing to gain in three moves: the waste's top where it builds down; and with not even that, a draw.
+    expect(plans(table({ nertz: ['D13'], waste: ['H5'], stock: ['C2'], work: [['S6'], ['C9'], ['S13'], ['C13']] }))).toEqual(move('H5', work(0)));
+    expect(plans(table({ nertz: ['S9'], waste: ['H2'], stock: ['C2'], work: DEAD }))).toEqual({ k: 'draw' });
+    // Out of nertz cards it calls, as any bot.
+    expect(plans(table({ nertz: [], work: [['S1'], ['H2'], [], []] }))).toEqual({ k: 'nertz' });
+  });
+
   it('does nothing when the round is called, when it is not in the round, before play opens, or when it cannot see its own face-up cards', () => {
     const state = table({ nertz: ['S5'], work: [['H6'], [], [], []] });
     for (const stage of ['dealing', 'ready', 'countdown'] as const) expect(look({ ...state, status: { at: stage } })).toBeNull();
@@ -274,7 +294,7 @@ describe('chooseIntent', () => {
         state = stepDraws(state, rng); // (the round's clock: the groups in flight come down)
         const seat = seats[Math.floor(rng() * seats.length)]!;
         const before = memory.get(seat)!;
-        const choice = chooseIntent(viewFor(state, seat), seat, before, rng, observance);
+        const choice = chooseIntent(viewFor(state, seat), seat, before, rng, observance, 1, undefined, seed % 2 === 0); // (every other deal, bots that plan)
         if (!choice) continue;
         const result = applyIntent(state, seat, choice.intent);
         if (!result.ok) throw new Error(`seed ${seed}: ${JSON.stringify(choice.intent)} refused: ${result.reason}`);
@@ -296,10 +316,11 @@ describe('chooseIntent', () => {
 
 // ---------------------------------------------------------------- Room
 
-function hosted(seed = 1): { room: Room; host: FakeConn } {
+/** A table and whoever deals at it: `admin`, signed in as one, who alone may seat a bot of every level (`levelsFor`). */
+function hosted(seed = 1, admin = false): { room: Room; host: FakeConn } {
   const { room } = roomWith(0, { rng: seeded(seed) });
   const host = new FakeConn();
-  expect(room.join(host, 'Ann', 'tok-host', true)).toBeNull();
+  expect(room.join(host, 'Ann', 'tok-host', true, admin ? { ...signedAs('ann'), admin: true } : null)).toBeNull();
   return { room, host };
 }
 const names = (room: Room, conn: FakeConn) => {
@@ -345,13 +366,15 @@ describe('Room with bots', () => {
     room.flush();
     expect(host.last.room.players[2]).toMatchObject({ seat: 2, name: expect.not.stringMatching(second), bot: 'medium' });
 
-    // The host goes away: the next person deals, never a bot. The host leaves for good: the same.
+    // The host goes away: the table is still theirs. The host leaves for good: the next person's, never a bot's.
     room.disconnect(host);
     room.flush();
-    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
+    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Ann');
     const back = new FakeConn();
     room.join(back, 'Ann', 'tok-host', true);
     room.handle(back, { t: 'leave' });
+    room.flush();
+    expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
     room.handle(guest, { t: 'leave' });
     expect(room.empty).toBe(true); // only bots are left: nobody is
     expect(room.connected).toBe(0);
@@ -610,11 +633,13 @@ describe('Room with bots', () => {
   it("a bot decides at its level's pace (half to one and a half times the mean), and after a draw waits out its group's time, as everyone must", () => {
     vi.useFakeTimers();
     for (const level of BOT_LEVELS) {
-      const { room, host } = hosted(3);
+      const { room, host } = hosted(3, true);
       room.handle(host, { t: 'addBot', level });
       room.handle(host, { t: 'start' });
       opening(room, host); // the deal and the count: bots wake when play opens
       const delay = BOTS[level].delayMs;
+      // (The busier the middle, the longer: `BUSY_FULL`. A bot with no pause, 'insane', looks again a step after its card is down, and waits a moment before a draw.)
+      const most = Math.max(delay * 1.5 * BUSY_FULL, FLIGHT_MS.centre * BOTS[level].hand + 2 * FLIGHT_STEP_MS + BOTS[level].pageMs * 1.5);
       const bot = () => room.game!.players.find((p) => p.seat === 1)!;
       const gaps = { look: [] as number[], step: [] as number[] };
       let last = Date.now();
@@ -643,7 +668,7 @@ describe('Room with bots', () => {
           gaps.step.push(gap);
         } else {
           expect(gap).toBeGreaterThanOrEqual(delay * 0.5);
-          expect(gap).toBeLessThanOrEqual(delay * 1.5 * BUSY_FULL); // (the busier the middle, the longer: `BUSY_FULL`)
+          expect(gap).toBeLessThanOrEqual(most); // (the busier the middle, the longer: `BUSY_FULL`)
           gaps.look.push(gap);
         }
       }
@@ -652,7 +677,7 @@ describe('Room with bots', () => {
       expect(groups).toBeGreaterThan(5); // one draw each, its time waited out
       expect(flights).toBeGreaterThan(3); // it did carry cards over
       expect(mean(gaps.look)).toBeGreaterThan(delay * 0.7);
-      expect(mean(gaps.look)).toBeLessThan(delay * 1.3);
+      expect(mean(gaps.look)).toBeLessThan(delay > 0 ? delay * 1.3 : most); // (with no pause there is no mean to hold to: only the most a look takes)
       room.close();
     }
   });
@@ -669,7 +694,7 @@ describe('bots on the real server', () => {
 
   const connect = (name: string) => Client.open(server.port, null, name);
 
-  it('a lobby of only bots is forgotten at once, and a game of only bots is swept like any abandoned table', { timeout: 60_000 }, async () => {
+  it('a lobby of only bots is forgotten at once, and a game of only bots is swept like any abandoned table', async () => {
     const a = await connect('Ann');
     const code = a.last.room.code;
     a.send({ t: 'addBot', level: 'fast' });
@@ -681,38 +706,48 @@ describe('bots on the real server', () => {
 
     const b = await connect('Bob');
     const room = server.rooms.get(b.last.room.code)!;
-    b.send({ t: 'addBot', level: 'fast' });
-    b.send({ t: 'start' });
-    await vi.waitFor(() => expect(b.last.room.phase).toBe('playing'));
-    expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: expect.stringMatching(/^🤖 /u), bot: 'fast', connected: true }]);
-    // The bot waits for Bob like anyone: cards dealt, nothing happens until he presses Start and the count is done.
-    const dealt = JSON.stringify(room.game!.players[1]);
-    await vi.waitFor(() => expect(b.last.room.game!.status.at).toBe('ready'), { timeout: 5000 });
-    await new Promise((done) => setTimeout(done, 1200)); // (a fast bot would have looked twice by now)
-    expect(JSON.stringify(room.game!.players[1])).toBe(dealt);
-    b.send({ t: 'go' });
-    await vi.waitFor(() => expect(b.last.room).toMatchObject({ game: { status: { at: 'countdown' } } }));
-    expect(b.last.room.timerMs).toBeGreaterThan(START_MS - 500);
-    await vi.waitFor(() => expect(b.last.room).toMatchObject({ timerMs: null, game: { status: { at: 'play' } } }), { timeout: 4000 });
-    // Then the bot plays by itself.
-    await vi.waitFor(() => expect(JSON.stringify(room.game!.players[1])).not.toBe(dealt), { timeout: 25_000 });
-    b.ws.close();
-    await vi.waitFor(() => expect(room.connected).toBe(0));
-    server.sweep(Date.now() + 60 * 60_000);
-    expect(server.rooms.size).toBe(0);
-    // Deleted means stopped: the bot never moves again.
-    const frozen = JSON.stringify(room.game);
-    await new Promise((done) => setTimeout(done, 2500));
-    expect(JSON.stringify(room.game)).toBe(frozen);
+    // The table's time is faked from here (the sockets keep real time), so the deal, the count and the bot's pauses take no time at all.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      b.send({ t: 'addBot', level: 'fast' });
+      b.send({ t: 'start' });
+      await vi.waitFor(() => expect(b.last.room.phase).toBe('playing'));
+      expect(b.last.room.players).toMatchObject([{ name: 'Bob' }, { name: expect.stringMatching(/^🤖 /u), bot: 'fast', connected: true }]);
+      // The bot waits for Bob like anyone: cards dealt, nothing happens until he presses Start and the count is done.
+      const dealt = JSON.stringify(room.game!.players[1]);
+      vi.advanceTimersByTime(DEAL_MS);
+      await vi.waitFor(() => expect(b.last.room.game!.status.at).toBe('ready'));
+      vi.advanceTimersByTime(10_000); // (a fast bot would have looked several times by now)
+      expect(JSON.stringify(room.game!.players[1])).toBe(dealt);
+      b.send({ t: 'go' });
+      await vi.waitFor(() => expect(b.last.room).toMatchObject({ game: { status: { at: 'countdown' } } }));
+      expect(b.last.room.timerMs).toBeGreaterThan(START_MS - 500);
+      vi.advanceTimersByTime(START_MS);
+      await vi.waitFor(() => expect(b.last.room).toMatchObject({ timerMs: null, game: { status: { at: 'play' } } }));
+      // Then the bot plays by itself.
+      await vi.waitFor(() => expect(JSON.stringify(room.game!.players[1])).not.toBe(dealt), { timeout: 25_000 });
+      b.ws.close();
+      await vi.waitFor(() => expect(room.connected).toBe(0));
+      server.sweep(Date.now() + 60 * 60_000);
+      expect(server.rooms.size).toBe(0);
+      // Deleted means stopped: the bot never moves again.
+      const frozen = JSON.stringify(room.game);
+      vi.advanceTimersByTime(60_000);
+      expect(JSON.stringify(room.game)).toBe(frozen);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
 describe('a bot at a crowded table', () => {
+  const PAUSING = BOT_LEVELS.filter((level) => level !== 'insane');
   it('is exactly its level at two players, and slower and less observant for every player more: a careful bot loses less', async () => {
     const { botAt: at, botOf, BOTS } = await import('./bot');
-    const botAt = (level: BotLevel, players: number) => at(botOf(level), players);
-    for (const level of BOT_LEVELS) {
-      // (Exactly its level's three numbers, and the focus every level has: nothing else.)
+    const botAt = (level: BotLevel, players: number, piles = 0) => at(botOf(level), players, piles);
+    expect(botAt('insane', 10, 40)).toEqual({ ...BOTS.insane, focus: botOf('insane').focus }); // (no pause to lengthen, and nothing missed)
+    for (const level of PAUSING) {
+      // (Exactly its level's numbers, and the focus every level has: nothing else.)
       expect(botAt(level, 2)).toEqual({ ...BOTS[level], focus: botOf(level).focus });
       expect(botAt(level, 1)).toEqual({ ...BOTS[level], focus: botOf(level).focus });
       for (let n = 3; n <= 10; n++) {
@@ -729,19 +764,20 @@ describe('a bot at a crowded table', () => {
   it('a level plays from the numbers it always has, through what any bot plays from', async () => {
     const { botAt, botOf } = await import('./bot');
     const focus = { 'nertz-middle': 0.5, 'nertz-work': 0.5, 'top-middle': 1.25, run: 1.5, 'waste-work': 1 };
-    const rest = { focus, crowd: { delay: 0.05, miss: 0.07 }, busyFull: 1.5 };
+    const human = { hand: 1, pageMs: 0, plans: false };
+    const rest = { ...human, focus, crowd: { delay: 0.05, miss: 0.07 }, busyFull: 1.5 };
     expect(botOf('slow')).toEqual({ delayMs: 3200, observance: 0.6, release: 0.2, ...rest });
     expect(botOf('medium')).toEqual({ delayMs: 2200, observance: 0.75, release: 0.25, ...rest });
     expect(botOf('fast')).toEqual({ delayMs: 1400, observance: 0.9, release: 0.3, ...rest });
     expect(botOf('faster')).toEqual({ delayMs: 900, observance: 0.96, release: 0.35, ...rest });
     // At a table of ten with the middle half full: eight players more, and half of the slowing of a full middle.
-    expect(botAt(botOf('fast'), 10, 20)).toEqual({ delayMs: 1400 * (1 + 0.05 * 8) * (1 + (1.5 - 1) * 0.5), observance: 0.9 ** (1 + 0.07 * 8), release: 0.3, focus });
+    expect(botAt(botOf('fast'), 10, 20)).toEqual({ delayMs: 1400 * (1 + 0.05 * 8) * (1 + (1.5 - 1) * 0.5), observance: 0.9 ** (1 + 0.07 * 8), release: 0.3, ...human, focus });
   });
 
   it('pauses longer the more centre piles are out, every level by the same share, and sees as well as ever', async () => {
     const { botAt: bot, botOf } = await import('./bot');
     const botAt = (level: BotLevel, players: number, piles = 0) => bot(botOf(level), players, piles);
-    for (const level of BOT_LEVELS)
+    for (const level of PAUSING)
       for (const players of [2, 4, 6]) {
         const at = (piles: number) => botAt(level, players, piles);
         const slots = 4 * players;

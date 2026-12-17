@@ -6,7 +6,7 @@
    `corners`), clear of a notch and of the bar at the bottom of the screen. */
 .corner {
   position: fixed;
-  z-index: 45000; /* over the score sheet, under the connection banner */
+  z-index: var(--z-corner);
   display: flex;
   align-items: center;
 }
@@ -35,7 +35,7 @@
 /* The round's clock: after them or above them, or in small figures after the chat's buttons, wherever the table has a free place for it. */
 .clock {
   position: fixed;
-  z-index: 39000; /* over the cards and the cloth, under the score sheet (40000): the clock belongs to the table */
+  z-index: var(--z-clock);
   font: 700 22px/1 var(--num);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -58,22 +58,16 @@
   font-size: 16px;
 }
 
-/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
+/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, over everything and in nobody's way. */
 .ping {
   position: fixed;
-  right: 10px;
-  bottom: 6px;
-  z-index: 45000;
+  /* (Where it stands is App.tsx, `Ping`'s.) */
+  z-index: var(--z-corner);
   font: 600 13px/1 var(--num);
   font-variant-numeric: tabular-nums;
   color: var(--chalk);
   opacity: 0.55;
   pointer-events: none;
-}
-
-/* (Where feedback has its own button in that corner, the time stands to the left of it.) */
-body:has(.corner.right) .ping {
-  right: 56px;
 }
 
 /* (The frames a second, a tap away from the full readout: only its own words take the tap.) */
@@ -371,6 +365,23 @@ label.check {
   gap: 1rem;
 }
 
+/* Your backs and the dot of their colour (styles/backs.css), at the start of the line: the name may shrink, not the card. */
+.deck .ownbacks {
+  min-width: 0;
+}
+
+/* Its colours open beside it and upward, over the name: the card stays in sight to change under them, and under the dot
+   the slip may end (a phone on its side), which would cut them off. */
+.deck .colour .free {
+  left: calc(100% + 8px);
+  top: auto;
+  bottom: -4px;
+}
+
+.deck .mybacks .what {
+  margin-left: 0.55rem; /* (past the dot) */
+}
+
 .deck .mybacks {
   min-width: 0;
 }
@@ -380,6 +391,14 @@ label.check {
   position: static;
   flex-direction: column;
   align-items: flex-start;
+}
+
+/* Under 340px the card and the faces' choice don't fit side by side: the faces go under the card. */
+@media (max-width: 340px) {
+  .deck {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 /* A part of your settings slip set off by a rule above it (what whoever hosts allows at the table). */
@@ -413,15 +432,30 @@ label.check {
 
 /* The (i) beside a setting: its explanation drops down under the whole row on hover, focus or tap. */
 .info {
+  /* A finger's size to press (about 40px) though the ring is 17: the rest is padding, taken back by the margin, with the
+     ring drawn within it. (Not a pseudo-element over it: the tip below hangs from the row, which a positioned (i) would change.) */
+  --ring: 1.05rem;
+  --reach: 0.725rem;
+  --line: var(--ink-soft);
+  --fill: transparent;
   display: inline-grid;
   place-items: center;
-  width: 1.05rem;
-  height: 1.05rem;
-  margin-left: 0.3rem;
+  box-sizing: content-box;
+  width: var(--ring);
+  height: var(--ring);
+  padding: var(--reach);
+  margin: calc(-1 * var(--reach));
+  margin-left: calc(0.3rem - var(--reach));
   vertical-align: 0.05rem;
-  border-radius: 50%;
-  border: 1.5px solid var(--ink-soft);
-  color: var(--ink-soft);
+  background: radial-gradient(
+      closest-side,
+      var(--fill) calc(100% - 1.6px),
+      var(--line) calc(100% - 1.4px),
+      var(--line) calc(100% - 0.1px),
+      transparent 100%
+    )
+    content-box;
+  color: var(--line);
   font: italic 700 0.72rem/1 Georgia, serif;
   cursor: help;
   outline: none;
@@ -429,15 +463,15 @@ label.check {
 
 .info:focus-visible,
 .info:focus {
-  background: var(--ink);
-  border-color: var(--ink);
+  --line: var(--ink);
+  --fill: var(--ink);
   color: var(--paper);
 }
 
 @media (hover: hover) {
   .info:hover {
-    background: var(--ink);
-    border-color: var(--ink);
+    --line: var(--ink);
+    --fill: var(--ink);
     color: var(--paper);
   }
 }
@@ -445,7 +479,7 @@ label.check {
 .info .tip {
   display: none;
   position: absolute; /* (where it hangs; as it shows it is fixed there, over what would cut it off: Settings.tsx, lift) */
-  z-index: 50;
+  z-index: 50; /* (over the slip's other rows) */
   left: 0;
   top: calc(100% + 4px);
   width: max-content;
@@ -494,10 +528,6 @@ fieldset.rules {
   align-items: center;
   column-gap: 1.4rem;
   row-gap: 0.5rem;
-}
-
-fieldset.rules legend {
-  width: 100%;
 }
 
 /* On a narrow sheet each (i) opens under the whole line, as wide as the sheet; once the sheet is wide, under its own rule. */
@@ -613,7 +643,7 @@ fieldset.rules .check {
 
   /* (Open, the slip reaches the top of the screen: it lies over the chat button.) */
   .corner:has(.slip) {
-    z-index: 45001;
+    z-index: var(--z-slip);
   }
 }
 

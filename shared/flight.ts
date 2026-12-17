@@ -54,13 +54,14 @@ function target(state: GameState, to: PileRef): { x: number; y: number } | null 
  *   the card lifts a little out of the hand (`h`) as it goes;
  * - along its own row (to a work pile): `h` slides it the width of piles
  *   between, with a small hop, and `p` is off the felt so it never lingers there.
+ * `hand`: how long this bot's hand takes over it, as a share of FLIGHT_MS (server/bot.ts `BotLevelOf`).
  */
-export function flightFrames(state: GameState, seat: number, intent: Intent): DragAt[] {
+export function flightFrames(state: GameState, seat: number, intent: Intent, hand = 1): DragAt[] {
   if (intent.k !== 'move') return [];
   const from = source(state, seat, intent.cardId);
   if (from === null) return [];
   const there = target(state, intent.to);
-  const ms = there ? FLIGHT_MS.centre : FLIGHT_MS.row;
+  const ms = (there ? FLIGHT_MS.centre : FLIGHT_MS.row) * hand;
   const n = Math.max(2, Math.round(ms / FLIGHT_STEP_MS));
   const frames: DragAt[] = [];
   for (let k = 1; k <= n; k++) {

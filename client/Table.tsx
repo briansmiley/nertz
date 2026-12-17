@@ -7,15 +7,16 @@
 // each dragging client reports where its card is (`drag` messages, about 18 a
 // second), and `tick` below glides the very same card element after those
 // reports until the snapshot that ends the hold lets it land or go home.
-import { animate, motion, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
+import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
-import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
-import { clearedAt, Finale, finaleSteps, planFinale, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
+import { useBackColour } from './colours';
+import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
+import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -28,7 +29,7 @@ import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
 import { BotWait } from './BotSight';
 import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
-import { openCorner } from './Menu';
+import { openCorner, sheetUp } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
@@ -36,7 +37,7 @@ import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
 import { Follow } from './Profile';
-import { useFollowing } from './account';
+import { usePeople } from './account';
 import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
@@ -191,6 +192,7 @@ interface CardProps {
 const drawn = (look: Look): Pick<CardProps, 'deck' | 'night' | 'back' | 'bare'> => ({ deck: look.deck, night: look.night, back: shownBack(look.backs), bare: look.bare });
 
 const CardView = memo(function CardView(p: CardProps) {
+  const backColour = useBackColour();
   const dealt = useRef(p.deal).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
   const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
@@ -391,20 +393,21 @@ const CardView = memo(function CardView(p: CardProps) {
   }, [p.id, p.handles, x, y, s, o, r, go, be]);
 
   return (
-    <motion.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
+    <m.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
       <div className="flip" ref={flipEl} data-side={turn.get() > 90 ? 'back' : 'front'} style={{ transform: flat(r.get(), turn.get()) }}>
         <div className="front">{p.suit && p.rank ? <Face suit={p.suit} rank={p.rank} mini={mini} deck={p.deck} night={p.night} four={p.four} /> : null}</div>
         <div {...backOf(backColour(p.owner), p.back, p.bare, mini)} />
       </div>
-    </motion.div>
+    </m.div>
   );
 });
 
 /** Where a reburied card left from (`REBURY`): its back, fading as it slides `off` out from behind its place. Gone when it has. */
 const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; look: Look; gone: () => void }) {
+  const backColour = useBackColour();
   const mini = drawnMini(c.s * CARD_W);
   return (
-    <motion.div
+    <m.div
       className="card ghost"
       style={{ scale: c.s, zIndex: c.z }}
       initial={{ x: c.x, y: c.y, opacity: 1 }}
@@ -416,7 +419,7 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
         <div className="front" />
         <div {...backOf(backColour(c.card.owner), shownBack(look.backs), look.bare, mini)} />
       </div>
-    </motion.div>
+    </m.div>
   );
 });
 
@@ -525,7 +528,7 @@ function useDimming(jammed: boolean, round: number): boolean {
 /**
  * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`). `skip` jumps to the sheet.
  */
-function useStage(results: boolean, round: number, trayPiles: number, players: number, clear: boolean): [Stage, () => void] {
+function useStage(results: boolean, round: number, trayPiles: number, turns: number, clear: boolean): [Stage, () => void] {
   const [step, setStep] = useState(() => stepAtMount(results, round));
   const stage = stageOf(results, round, step, calm());
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -534,7 +537,7 @@ function useStage(results: boolean, round: number, trayPiles: number, players: n
     if (!results || step?.round === round) return;
     setStep({ round, stage }); // the first step, as it was drawn: reduced motion switched on now does not cut it short
     if (stage === 'sheet') return;
-    timers.current = finaleSteps(trayPiles, players, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
+    timers.current = finaleSteps(trayPiles, turns, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
     return stop;
   }, [results, round]); // the tray cannot change once the round is scored, so `trayPiles` is not a dependency
   return [
@@ -586,17 +589,13 @@ type Said = { k: 'snipe'; by: number; of: number } | { k: 'reshuffle' };
 
 /** A running total, with a real minus sign. */
 const points = (n: number) => (n < 0 ? `−${-n}` : `${n}`);
-/**
- * How wide the name line of a neighbour whose hand runs down the side may be. It is wider than the turned hand under
- * it, so the line is only as long as what is on it, from the hand's outer edge: nothing on it stands off by itself.
- */
-const TAG_SIDE_W = 210;
 /** A plain place: just where and how large. */
 const box0 = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
 const box = (r: Rect & { rot?: number }): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: Math.min(r.w, r.h) * 0.08, rotate: r.rot ? `${r.rot}deg` : undefined });
 
 /** Beside a name: the picture they put up, ringed in their colour; or, for none (or one that will not load), their colour's chip. */
 function PictureBy({ picture, seat }: { picture: string | undefined; seat: number }) {
+  const backColour = useBackColour();
   const shown = usePicture(picture);
   if (shown.src) return <img className="face" src={shown.src} alt="" style={{ borderColor: backColour(seat) }} onError={shown.onError} />;
   return <i className="chip" style={{ background: backColour(seat) }} />;
@@ -648,6 +647,7 @@ function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; chil
  * is played, and the table can still be seated as in the lobby.
  */
 export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode; seats: (close: () => void) => ReactNode }) {
+  const backColour = useBackColour();
   const game = room.game!;
   // The aids for trying things out: a table opened into a screen has its seats sheet open as it comes; Shift+D replays the deal.
   const { seats: screened, replay, replaying } = useAids(room, post, openCorner);
@@ -663,7 +663,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const you = room.seat ?? -1;
   const results = room.phase === 'results';
   /** Who you follow: null unless you are signed in (and it is known), when nobody's name offers it. */
-  const following = useFollowing();
+  const following = usePeople();
   const { W, H, pad } = useWindow();
   const prefs = usePrefs();
   // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
@@ -681,17 +681,25 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const clears = plan?.clears === 'sort';
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
-  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, game.players.length, clears);
+  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);
+  const covered = stage === 'sheet' || seatsOpen;
+  useEffect(() => {
+    sheetUp.set(covered);
+    return () => sheetUp.set(false);
+  }, [covered]);
   const cleared = clearedAt(plan, stage);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);
   useEffect(() => {
     if (!playingOut) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') skip();
-    };
+    // Escape that shuts an open slip (the menu, say) is not meant for the round's end. Whether one was open is noted as
+    // the key comes in, as the slip may have shut on it by the time it gets here; and one the chat keeps never does.
+    let slipped = false;
+    const note = () => (slipped = document.documentElement.hasAttribute('data-slipped'));
+    const onKey = (e: KeyboardEvent) => e.code === 'Escape' && !slipped && skip();
+    window.addEventListener('keydown', note, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => (window.removeEventListener('keydown', note, true), window.removeEventListener('keydown', onKey));
   }, [playingOut]);
   // The chat holds the notice of a round's end back until it is shown here; before the browser paints, so the two come together.
   const yetToShow = unrevealed(stage, room.round);
@@ -963,14 +971,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const lastRound = room.rounds.at(-1);
   const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
   /**
-   * Whose faces and backs the cards from `seat` have: yours, if it is yours; the player's who sits there, as they have them now; but on the
+   * Whose faces and backs the cards from `seat` have: yours, if it is yours (and the round's cards there are: not a leaver's whose seat you took); the player's who sits there, as they have them now; but on the
    * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
    * when the round ended.
    */
   const dress = (seat: number): Look => {
     const l = line(seat);
     const p = info(seat);
-    return (seat === you ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
+    return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
   /** Each seat's look (`dress`), worked out once, not for each of its cards. */
   const looks = useMemo(() => new Map(game.players.map((p) => [p.seat, dress(p.seat)])), [room, prefs]);
@@ -1062,11 +1070,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     return d;
   };
 
-  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw').
+  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw'). A control the
+  // keyboard has reached keeps Space to press or tick itself (one clicked with the mouse blurs, so Space still draws).
   useEffect(() => {
     if (frozen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return;
+      const control = e.target instanceof Element ? e.target.closest('input,textarea,select,button,[role=button],a[href]') : null;
+      if (control?.matches(':focus-visible')) return;
       e.preventDefault();
       act({ k: 'draw', mouse: mouseAt.current });
     };
@@ -1224,10 +1235,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       })}
       {/* It slides on the clock its piles keep (`SLID`), moved on the same frames as their cards: so they go together. */}
       {/* (Put away once the wash has its piles; with none in it, as soon as the wash begins.) */}
-      <motion.div className={`tray${tray !== 'rest' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${onCanvas(stage, 'tray') || (finale && game.tray.length === 0) ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayBox.borderRadius, '--rail-w': `${L.trayRail}px` } as CSSProperties} initial={false} animate={{ left: trayBox.left, top: trayBox.top, width: trayBox.width, height: trayBox.height }} transition={SLID()} />
+      <m.div className={`tray${tray !== 'rest' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${onCanvas(stage, 'tray') || (finale && game.tray.length === 0) ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayBox.borderRadius, '--rail-w': `${L.trayRail}px` } as CSSProperties} initial={false} animate={{ left: trayBox.left, top: trayBox.top, width: trayBox.width, height: trayBox.height }} transition={SLID()} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
+        const tag = tagOf(o);
         const st = hands.find((g) => g.seat === o.seat);
         const where = p && whereabouts(p);
         const hosts = dealer && !!p && !p.bot && where !== 'left' && where !== 'kicked' && !results;
@@ -1237,7 +1249,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
           <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
               className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
-              style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
+              style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: tag.x, top: tag.y, width: tag.w, justifyContent: o.tag ? 'center' : undefined }}
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
               {p && (hosts || follows) ? (
@@ -1253,7 +1265,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               )}
               <span className="pts">{points(total(o.seat))}</span>
               {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
-              {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && <em className="bot">bot</em>}
+              {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && (
+                <em className="bot" data-tip={p.bot} data-tip-tap="">
+                  bot
+                </em>
+              )}
               {p?.bot && st && <BotWait room={room} seat={o.seat} />}
               {where ? <em className="flag">{where}</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
             </div>
@@ -1397,7 +1413,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         <div ref={asideBox} className="gotnertz sniped aside" style={{ left: L.middle.x, top: L.middle.y + L.middle.h - clamp(L.middle.w * 0.026, 13, 24) * 0.9, width: L.middle.w, height: clamp(L.middle.w * 0.026, 13, 24) * 1.8, fontSize: clamp(L.middle.w * 0.026, 13, 24) }}>
           {asides.map((a) => (
             <span key={a.id} onAnimationEnd={(e) => e.target === e.currentTarget && asideDone(a.id)}>
-              <b style={{ color: nameColour(a.by) }}>{name(a.by)}</b> sniped <b style={{ color: nameColour(a.of) }}>{name(a.of)}</b>
+              <b style={{ color: nameColour(backColour(a.by)) }}>{name(a.by)}</b> sniped <b style={{ color: nameColour(backColour(a.of)) }}>{name(a.of)}</b>
             </span>
           ))}
         </div>

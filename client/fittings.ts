@@ -11,11 +11,10 @@ import { useWindow } from './viewport';
 import { useVoice } from './voice';
 
 /** A button with a count on it: by how many digits the count has. */
-const counted = (n: number): ChatButton => (n > 9 ? 'count2' : 'count');
+const counted = (n: number): 'count' | 'count2' => (n > 9 ? 'count2' : 'count');
 
-/** The chat's buttons for someone at `room`, left to right, as Chat.tsx draws them. */
+/** The chat's buttons for someone at `room`, left to right, as Chat.tsx draws them (but the eye of those watching: `fittingsOf`). */
 export function chatButtons(room: RoomView, social: Pick<SocialState, 'text' | 'voice' | 'watchText' | 'watchVoice' | 'inVoice'>, inVoice: boolean, muted = false): ChatButton[] {
-  const watchers = room.players.filter((p) => p.seat === null).length;
   const watching = room.seat === null;
   const mayText = social.text && (!watching || social.watchText);
   const mayVoice = social.voice && (!watching || social.watchVoice);
@@ -23,15 +22,16 @@ export function chatButtons(room: RoomView, social: Pick<SocialState, 'text' | '
     ...(mayText ? (['text'] as const) : []),
     ...(inVoice ? [counted(social.inVoice.length), 'mute' as const] : mayVoice ? [social.inVoice.length ? counted(social.inVoice.length) : ('icon' as const)] : []),
     ...(muted ? (['badge'] as const) : []),
-    ...(watchers ? [counted(watchers)] : []),
   ];
 }
 
 export function fittingsOf(room: RoomView | null | undefined, social: Parameters<typeof chatButtons>[1], inVoice: boolean, muted = false): Fittings {
   if (!room) return NO_FITTINGS;
   const me = room.players.find((p) => p.id === room.me);
+  const watchers = room.players.filter((p) => p.seat === null).length;
   return {
     chat: chatButtons(room, social, inVoice, muted),
+    eye: watchers ? counted(watchers) : null,
     clock: !!room.clock && room.phase !== 'lobby',
     vote: !!ballot(room)?.pressing,
     name: me ? lineWidth(room, me) : 0,

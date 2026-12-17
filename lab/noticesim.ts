@@ -1,16 +1,17 @@
-// How people play, beside the bots: `npx tsx scripts/notice.ts [rounds] [nertz.db] [who]`.
-// A `Profile` each (server/playing.ts; how moves are noticed is server/notice.ts), taken of rounds played back from
+// How people play, beside the bots: `npx tsx lab/noticesim.ts [rounds] [nertz.db] [who]`.
+// A `Profile` each (lab/playing.ts; how moves are noticed is lab/notice.ts), taken of rounds played back from
 // their logs (server/roundlog.ts): of people, the rounds the server kept the logs of (`nertz.db`: a copy of the
 // database, only read; everyone's hands together, guests' too, and `who` alone, by handle or account id); and of each
-// bot level, `rounds` rounds of four of that level simulated here (default 50; scripts/botsim.ts); and, with a `who`,
+// bot level, `rounds` rounds of four of that level simulated here (default 50; server/simulate.ts); and, with a `who`,
 // of four bots given their profile to play from (`botLike`). For tuning `BOTS` (server/bot.ts) against people: a
 // level plays like them where its line reads like theirs.
 import { DatabaseSync } from 'node:sqlite';
-import { botLike, MOVE_KINDS, type BotPlay, type MoveKind } from '../server/bot';
-import type { Spread } from '../server/notice';
-import { FILLS, PLACES, profiling, SOURCES, type Pace, type Profile } from '../server/playing';
+import { MOVE_KINDS, type BotPlay, type MoveKind } from '../server/bot';
+import { botLike, FILLS, PLACES, profiling, SOURCES, type Pace, type Profile } from './playing';
 import type { RoundLog } from '../server/roundlog';
-import { LEVELS, round } from './botsim';
+import { round } from '../server/simulate';
+import { LEVELS } from './botsim';
+import type { Spread } from './notice';
 
 const [rounds = '50', file, who] = process.argv.slice(2);
 

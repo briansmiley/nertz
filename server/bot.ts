@@ -3,11 +3,11 @@
 // intent, or nothing. The Room owns the timers and submits the intent through
 // the same path as a human's, so the engine may still refuse it (a lost race):
 // the bot then simply looks again later.
-import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops, type Rng } from '../shared/engine';
+import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops, piled, type Rng } from '../shared/engine';
 import { SLOTS_PER_PLAYER } from '../shared/protocol';
-import { feltHw, type Pt } from '../shared/table';
-import type { AnyCard, BotLevel, GameState, Intent, PileRef } from '../shared/types';
-import type { Pace, Profile } from './playing';
+import { feltHw, openPlace, type Pt } from '../shared/table';
+import { plan } from './plan';
+import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerState } from '../shared/types';
 
 /**
  * A level is three numbers: the mean pause between looks, the chance of noticing a move on a look, and the chance,
@@ -15,12 +15,18 @@ import type { Pace, Profile } from './playing';
  * who has missed a play does not usually see it a moment later, but goes on with something else until the play wears
  * on them, the pile it goes on changes, or they are stuck and look the table over properly (see `BotMemory.blind`).
  */
-export type BotLevelOf = { delayMs: number; observance: number; release: number };
+export type BotLevelOf = { delayMs: number; observance: number; release: number; hand: number; pageMs: number; plans: boolean };
+/** The levels that play as a person does: a hand that takes its time over a card (`FLIGHT_MS`), and the first move it notices. */
+const HUMAN = { hand: 1, pageMs: 0, plans: false } as const;
 export const BOTS: Record<BotLevel, BotLevelOf> = {
-  slow: { delayMs: 3200, observance: 0.6, release: 0.2 },
-  medium: { delayMs: 2200, observance: 0.75, release: 0.25 },
-  fast: { delayMs: 1400, observance: 0.9, release: 0.3 },
-  faster: { delayMs: 900, observance: 0.96, release: 0.35 },
+  slow: { delayMs: 3200, observance: 0.6, release: 0.2, ...HUMAN },
+  medium: { delayMs: 2200, observance: 0.75, release: 0.25, ...HUMAN },
+  fast: { delayMs: 1400, observance: 0.9, release: 0.3, ...HUMAN },
+  faster: { delayMs: 900, observance: 0.96, release: 0.35, ...HUMAN },
+  // Nearly as fast as the table allows, and as well as we know how: no pause, nothing missed, a quicker hand (`hand`,
+  // a share of FLIGHT_MS), and the move chosen by looking ahead (server/plan.ts). Before a draw alone it waits a moment
+  // (`pageMs`, jittered as a pause is): nobody deals the next three the instant the last are down.
+  insane: { delayMs: 0, observance: 1, release: 1, hand: 0.75, pageMs: 150, plans: true },
 };
 
 /**
@@ -46,7 +52,8 @@ export const fullness = (players: number, piles: number): number => Math.min(1, 
  * What a bot plays from. A level's three numbers, as they are at a table of two with nothing in the middle; `focus`,
  * for each kind of move an exponent on the observance (under 1, that kind is noticed more reliably; over, less); and
  * what a bigger table (`crowd`: as `CROWD`) and a full middle (`busyFull`: as `BUSY_FULL`) do to it. A level gives
- * one (`botOf`), and so does how a person plays (`botLike`): whichever, it is played the same (`botAt`, `chooseIntent`).
+ * one (`botOf`), and so does how a person plays (lab/playing.ts `botLike`): whichever, it is played the same
+ * (`botAt`, `chooseIntent`).
  */
 export interface BotPlay extends BotLevelOf {
   focus: Record<MoveKind, number>;
@@ -61,83 +68,6 @@ export type BotNow = BotLevelOf & Pick<BotPlay, 'focus'>;
 export const botOf = (level: BotLevel): BotPlay => ({ ...BOTS[level], focus: FOCUS, crowd: CROWD, busyFull: BUSY_FULL });
 
 /**
- * Fewer than this many of a thing say nothing of how someone plays: a share of 20 is good to about a tenth either way
- * (one standard error, at a half), which is the step between two levels' observance; of one or two it is 0 or 1. The
- * one line between a figure read off a profile and a medium bot's in its place (`botLike`), and what a profile itself
- * wants of a pace before it measures another against it (server/playing.ts `Profile.full`).
- */
-export const ENOUGH = 20;
-
-/**
- * What a bot read off a profile is kept within, however the profile reads: a pause no shorter than a person can
- * react in nor longer than a few of a slow bot's, a full middle that slows it from not at all to four times as much
- * as it does a level (`BUSY_FULL`), a focus from half the keenest of a level's to more than twice the dullest, and a
- * chance of coming to see a move overlooked from a quarter of the slow level's to half again the fastest's.
- */
-const SANE = { delayMs: [250, 15_000], busyFull: [1, 3], focus: [0.25, 4], release: [0.05, 0.5] } as const;
-const within = (x: number, [least, most]: readonly [number, number]): number => Math.min(most, Math.max(least, x));
-
-/**
- * A bot that plays like `p` (server/playing.ts), as far as a bot's numbers go: read off the profile, not tuned till
- * the bot's own profile reads as `p` does (read off a level's own bots, its pace comes out close to the level's and
- * its noticing lower: scripts/notice.ts prints a person and the bots like them side by side).
- * - A full middle slows it by as much as theirs did: their middle pause with the middle at its fullest third over
- *   that at its emptiest, table size taken out (`Profile.full`), each third taken at its middle.
- * - Its pause: their middle pause (`Pace.pause`: a draw's coming down is not in it, as a bot waits for its draw, then
- *   pauses) with the middle at its emptiest, at each size of table they played at, brought back to a table of two by
- *   what a bigger table does to a level (`CROWD`) and to an empty middle by the slowing above; or, with too little at
- *   the emptiest, their pause however full the middle was, taken as at a middle half full.
- * - It notices a move, kind by kind, as often as they went straight to one of the moves they got a look at (made, at
- *   once or after others, or drawn past).
- * - It comes to see a move it overlooked (`release`) as soon as they came back to one, counted in looks. A profile has
- *   no looks in it, so a look is taken to be an action of theirs (a bot acts on every look), and a move to be
- *   overlooked once two of their actions have gone by with it lying there (`Summary.back`, which says why two). Of all
- *   the chances they then had, the share at which they made the move is their chance per look of coming back to it
- *   AND then noticing it; a move never made (drawn past, gone) counts for the chances it had and no more, not as one
- *   they would never have made. That share over their chance of noticing a move is `release`. (In times instead: with
- *   a look every d ms and overlooked moves made after a middle T ms, it is about 1 - 0.5^(d/T), over the same.)
- *   An approximation, of every kind of move together: a move made late because likelier ones were made first was not
- *   overlooked, and reads as one come back to at once, so a hand that seldom overlooks anything reads high (read off
- *   the levels' own bots, a few rounds of four: slow and medium within 0.1, fast and faster up to 0.2 over).
- * Whatever `p` has too little of to say (`ENOUGH`) is a medium bot's, and every number is kept within `SANE`.
- */
-export function botLike(p: Profile): BotPlay {
-  const share = (n: number, of: number): number | null => (of >= ENOUGH ? Math.min(0.99, Math.max(0.01, n / of)) : null);
-  const moves = p.notice.moves;
-  const looked = (k: MoveKind): number => moves[k].made.n + moves[k].after.n + moves[k].drew.n;
-  const sum = (of: (k: MoveKind) => number): number => MOVE_KINDS.reduce((n, k) => n + of(k), 0);
-  // The tables they played at, by how many players beyond two; and how many beyond two they sat with, on average over their actions.
-  const tables = Object.entries(p.seats).map(([seats, table]) => ({ more: Math.max(0, Number(seats) - 2), table }));
-  const acted = tables.reduce((n, { table }) => n + table.gap.n, 0);
-  const extra = acted > 0 ? tables.reduce((n, { more, table }) => n + more * table.gap.n, 0) / acted : 0;
-  // A third of the way to full is taken at its middle, a sixth full and five sixths: r = (1 + 5s/6) / (1 + s/6), for s.
-  const [quiet, busy] = [p.full.low, p.full.high];
-  const r = quiet.n >= ENOUGH && busy.n >= ENOUGH && quiet.p50 ? busy.p50! / quiet.p50 : null;
-  const busyFull = r === null ? BUSY_FULL : within(r < 5 ? 1 + (r - 1) / (5 / 6 - r / 6) : Infinity, SANE.busyFull);
-  /** Their middle pause at every size of table that has enough of them, `full` being how full the middle was then, as it would be at a table of two with nothing in the middle. */
-  const paused = (of: (table: Profile['seats'][number]) => Pace, full: number): number | null => {
-    const had = tables.map(({ more, table }) => ({ more, ...of(table).pause })).filter((x) => x.n >= ENOUGH);
-    const n = had.reduce((sum, x) => sum + x.n, 0);
-    return n > 0 ? had.reduce((ms, x) => ms + (x.n * x.p50!) / (1 + CROWD.delay * x.more), 0) / n / (1 + (busyFull - 1) * full) : null;
-  };
-  // (As they noticed at the tables they played at; a kind's `focus` is taken against this, as `botAt` puts it back there.)
-  const seen = share(sum((k) => moves[k].made.n), sum(looked));
-  const focus = (k: MoveKind): number => {
-    const made = seen === null ? null : share(moves[k].made.n, looked(k));
-    return made === null ? FOCUS[k] : within(Math.log(made) / Math.log(seen!), SANE.focus);
-  };
-  const [came, chances] = [sum((k) => moves[k].back.came), sum((k) => moves[k].back.chances)];
-  return {
-    delayMs: within(paused((table) => table.full.low, 1 / 6) ?? paused((table) => table, 1 / 2) ?? BOTS.medium.delayMs, SANE.delayMs),
-    observance: seen === null ? BOTS.medium.observance : seen ** (1 / (1 + CROWD.miss * extra)),
-    release: seen === null || chances < ENOUGH ? BOTS.medium.release : within(came / chances / seen, SANE.release),
-    focus: Object.fromEntries(MOVE_KINDS.map((k) => [k, focus(k)])) as Record<MoveKind, number>,
-    crowd: CROWD,
-    busyFull,
-  };
-}
-
-/**
  * `bot` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its chance of
  * noticing a move.
  */
@@ -148,6 +78,9 @@ export function botAt(bot: BotPlay, players: number, piles = 0): BotNow {
     delayMs: bot.delayMs * (1 + bot.crowd.delay * extra) * (1 + (bot.busyFull - 1) * full),
     observance: bot.observance ** (1 + bot.crowd.miss * extra),
     release: bot.release,
+    hand: bot.hand,
+    pageMs: bot.pageMs,
+    plans: bot.plans,
     focus: bot.focus,
   };
 }
@@ -161,7 +94,7 @@ const RUN_FOCUS = 1.5;
 /** The kinds of move a hand has to make, in the order a bot looks for them: rules c to g of `chooseIntent`. */
 export const MOVE_KINDS = ['nertz-middle', 'nertz-work', 'top-middle', 'run', 'waste-work'] as const;
 export type MoveKind = (typeof MOVE_KINDS)[number];
-const FOCUS: Record<MoveKind, number> = { 'nertz-middle': NERTZ_FOCUS, 'nertz-work': NERTZ_FOCUS, 'top-middle': CENTRE_FOCUS, run: RUN_FOCUS, 'waste-work': 1 };
+export const FOCUS: Record<MoveKind, number> = { 'nertz-middle': NERTZ_FOCUS, 'nertz-work': NERTZ_FOCUS, 'top-middle': CENTRE_FOCUS, run: RUN_FOCUS, 'waste-work': 1 };
 
 /** What a bot carries from one look to the next. */
 export interface BotMemory {
@@ -204,7 +137,7 @@ export interface Candidate {
 /**
  * Every move of rules c to g (see `chooseIntent`) that `seat` could make in `view`, in that order, going purely by the
  * cards (as `legalDrops` does). The one list of what there is to notice: a bot looks it over, and a hand is measured
- * against it (server/notice.ts).
+ * against it (lab/notice.ts).
  */
 export function candidates(view: GameState, seat: number): Candidate[] {
   const me = view.players.find((p) => p.seat === seat);
@@ -252,6 +185,46 @@ export function candidates(view: GameState, seat: number): Candidate[] {
 }
 
 /**
+ * A place in the middle that takes the card: any of them, if several do. An
+ * Ace starts its pile anywhere there is room: of a handful of places it
+ * glances at all over the felt, the clear one nearest the middle; and if none
+ * of those is clear, wherever the engine says there is room.
+ */
+export function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng): PileRef | undefined {
+  const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
+  const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
+  if (any?.k !== 'felt') return any;
+  let best: Pt = any;
+  let nearest = Infinity;
+  for (let look = 0; look < 5; look++) {
+    // (To the thousandth, as it goes over the wire: the place that is checked is the very place that is asked for.)
+    const at = { x: Math.round((rng() * 2 - 1) * feltHw(view.players.length) * 1000) / 1000, y: Math.round((rng() * 2 - 1) * 1000) / 1000 };
+    const d = Math.hypot(at.x / feltHw(view.players.length), at.y);
+    if (d < nearest && feltFree(view, at)) [best, nearest] = [at, d];
+  }
+  return { k: 'felt', x: best.x, y: best.y };
+}
+
+/** The intent that makes the move `c` (one of `candidates(view, seat)`): onto its work pile, or out to a place in the middle that takes it (`slotFor`). */
+export function candidateIntent(view: GameState, seat: number, c: Candidate, rng: Rng): Intent {
+  return { k: 'move', cardId: c.card.id, count: c.count, to: c.to ?? slotFor(view, seat, c.card, rng)! };
+}
+
+/**
+ * Rule h of `chooseIntent`, for a hand with no move to make (or none it noticed): draw off the stock, or, once it has
+ * drawn all the way round without a move, say "stuck". With the memory to keep if the intent is accepted; null when
+ * it is stuck with nothing left to draw.
+ */
+export function drawOn(me: PlayerState, memory: BotMemory): { intent: Intent; memory: BotMemory } | null {
+  if (me.stuck) return me.stock.length + me.waste.length > 0 ? { intent: { k: 'draw' }, memory } : null;
+  // From any point, this many draws (one per group, and one to turn the waste over) bring the stock and waste back to
+  // the same state: every waste top has been seen.
+  const cycle = Math.ceil(me.stock.length / DRAW_COUNT) + Math.ceil(me.waste.length / DRAW_COUNT) + 1;
+  if (memory.draws >= cycle || cycle === 1) return { intent: { k: 'stuck', on: true }, memory: { ...memory, draws: 0 } };
+  return { intent: { k: 'draw' }, memory: { ...memory, draws: memory.draws + 1 } };
+}
+
+/**
  * One look at the table. Rules in priority order; every candidate move is
  * noticed with a probability, and the highest-priority noticed one is taken. While its draw is in flight it does
  * nothing but a and b: it waits to see what comes up (the Room has it look again when the group is down).
@@ -266,6 +239,9 @@ export function candidates(view: GameState, seat: number): Candidate[] {
  *   g. waste top onto a work pile it builds down on
  *   h. draw off the stock (always noticed); after a whole fruitless cycle, say "stuck" instead
  *
+ * A bot that `plans` (its level says: `BotLevelOf`) notices everything and has no such list for c to g: it makes the
+ * first move of the best few it can see ahead (server/plan.ts), and g when nothing gains.
+ *
  * Returns the intent and the memory to keep IF the intent is accepted, or null
  * when there is nothing to do: play has not opened, the round is called, it is
  * not in it, or it cannot see its own face-up cards.
@@ -278,6 +254,7 @@ export function chooseIntent(
   observance = 1,
   release = 1,
   focus: Record<MoveKind, number> = FOCUS,
+  plans = false,
   fresh = false,
 ): { intent: Intent; memory: BotMemory } | null {
   const me = view.players.find((p) => p.seat === seat);
@@ -292,27 +269,6 @@ export function chooseIntent(
   const ace = (card: AnyCard): boolean => !isHidden(card) && card.rank === 1;
   const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last, blind: memory.blind } });
   const withBlind = (choice: { intent: Intent; memory: BotMemory }, blind: string[]) => ({ ...choice, memory: { ...choice.memory, blind } });
-  const move = (card: AnyCard, to: PileRef, count = 1): Intent => ({ k: 'move', cardId: card.id, count, to });
-  /**
-   * A place in the middle that takes the card: any of them, if several do. An
-   * Ace starts its pile anywhere there is room: of a handful of places it
-   * glances at all over the felt, the clear one nearest the middle; and if none
-   * of those is clear, wherever the engine says there is room.
-   */
-  const slotFor = (card: AnyCard): PileRef | undefined => {
-    const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
-    const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
-    if (any?.k !== 'felt') return any;
-    let best: Pt = any;
-    let nearest = Infinity;
-    for (let look = 0; look < 5; look++) {
-      // (To the thousandth, as it goes over the wire: the place that is checked is the very place that is asked for.)
-      const at = { x: Math.round((rng() * 2 - 1) * feltHw(view.players.length) * 1000) / 1000, y: Math.round((rng() * 2 - 1) * 1000) / 1000 };
-      const d = Math.hypot(at.x / feltHw(view.players.length), at.y);
-      if (d < nearest && feltFree(view, at)) [best, nearest] = [at, d];
-    }
-    return { k: 'felt', x: best.x, y: best.y };
-  };
 
   // a
   if (!nertz) return acted({ k: 'nertz' });
@@ -320,18 +276,28 @@ export function chooseIntent(
   const finished = view.slots.findIndex((pile) => completedBy(pile) === seat);
   if (finished >= 0) return acted({ k: 'clear', slot: finished });
   if (me.draw) return null;
+  if (plans) {
+    // In place of c to g: the first move of the best few it can see ahead (server/plan.ts), never its own last run undone.
+    const room = view.slots.includes(null) && openPlace(piled(view.slots), view.players.length, view.roomy) !== null;
+    const step = plan(view, seat, room, (s) => s.from !== undefined && memory.last?.cardId === s.card.id && memory.last.from === s.to);
+    const to: PileRef | undefined = step ? (step.to === undefined ? slotFor(view, seat, step.card, rng) : { k: 'work', i: step.to }) : undefined;
+    if (step && to) return acted({ k: 'move', cardId: step.card.id, count: step.count, to }, step.from === undefined ? null : { cardId: step.card.id, from: step.from });
+    // Nothing gains: g, the waste's top onto a work pile it builds down on (in reach there, and the card under it up).
+    const dig = candidates(view, seat).find((c) => c.kind === 'waste-work');
+    if (dig) return acted(candidateIntent(view, seat, dig, rng));
+  }
   // c to g: every move it could make, in priority order. Each is looked at in turn until one is noticed and taken;
   // the ones below it are not looked at, so not overlooked either. One it overlooked before stays overlooked unless it
   // comes to see it now (`release`); one it looks at and does not notice is overlooked from now on.
   type Option = { key: string; always: boolean; focus: number; take: () => { intent: Intent; memory: BotMemory } };
-  const options = candidates(view, seat)
+  const options = (plans ? [] : candidates(view, seat))
     .filter((c) => !(c.kind === 'run' && memory.last?.cardId === c.card.id && memory.last.from === c.to!.i)) // never undo its own last move
     .map(
       (c): Option => ({
         key: c.key,
         always: !c.to && ace(c.card),
         focus: focus[c.kind],
-        take: () => acted(c.to ? move(c.card, c.to, c.count) : move(c.card, slotFor(c.card)!), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
+        take: () => acted(candidateIntent(view, seat, c, rng), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
       }),
     );
 
@@ -352,14 +318,8 @@ export function chooseIntent(
   }
   memory = { ...memory, blind: keep() };
   // h
-  if (me.stuck) return me.stock.length + me.waste.length > 0 ? { intent: { k: 'draw' }, memory } : null;
-  // From any point, this many draws (one per group, and one to turn the waste over) bring the stock and waste back to
-  // the same state: every waste top has been seen.
-  const cycle = Math.ceil(me.stock.length / DRAW_COUNT) + Math.ceil(me.waste.length / DRAW_COUNT) + 1;
-  if (memory.draws >= cycle || cycle === 1) {
-    // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
-    if (!fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, focus, true);
-    return { intent: { k: 'stuck', on: true }, memory: { ...memory, draws: 0 } };
-  }
-  return { intent: { k: 'draw' }, memory: { ...memory, draws: memory.draws + 1 } };
+  const pass = drawOn(me, memory);
+  // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
+  if (pass?.intent.k === 'stuck' && !fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, focus, plans, true);
+  return pass;
 }
