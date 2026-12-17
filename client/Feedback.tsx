@@ -176,8 +176,8 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
   };
 
   return (
-    // (Keys typed here are not the game's: Space deals, M mutes.)
-    <form ref={form} className={`slip feedback${pad ? ' writing' : ''}${done ? ' sent' : ''}`} style={pad ? ({ left: pad.x, top: pad.y, width: pad.w, '--under': `${Math.max(0, document.documentElement.clientHeight - pad.y - pad.h)}px` } as CSSProperties) : undefined} aria-label="Feedback" onSubmit={submit} onPaste={onPaste} onDragOver={(e) => e.preventDefault()} onDrop={onDrop} onKeyDown={(e) => e.stopPropagation()}>
+    // (Keys typed here are not the game's: Space deals, M mutes. Escape is the slip's own, and goes no further, or the menu would be put away with it: back to the menu, or away.)
+    <form ref={form} className={`slip feedback${pad ? ' writing' : ''}${done ? ' sent' : ''}`} style={pad ? ({ left: pad.x, top: pad.y, width: pad.w, '--under': `${Math.max(0, document.documentElement.clientHeight - pad.y - pad.h)}px` } as CSSProperties) : undefined} aria-label="Feedback" onSubmit={submit} onPaste={onPaste} onDragOver={(e) => e.preventDefault()} onDrop={onDrop} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && (back ?? close)())}>
       <header className="slip-head">
         {back && <Back onClick={back} />}
         <h3>Feedback</h3>
