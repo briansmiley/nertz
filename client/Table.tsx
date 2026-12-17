@@ -42,7 +42,6 @@ import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
 import { pastTops } from '../shared/tops';
-import { botTip } from './logos';
 
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
 const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as const;
@@ -1267,7 +1266,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               <span className="pts">{points(total(o.seat))}</span>
               {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && (
-                <em className="bot" data-tip={botTip(p.bot, p.model)} data-tip-tap="">
+                <em className="bot" data-tip={p.bot} data-tip-tap="">
                   bot
                 </em>
               )}

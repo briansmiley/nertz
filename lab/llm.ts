@@ -1,6 +1,6 @@
-// A bot that asks a language model what to do (see the README's "LLM bots"). The harness only: what the model is
-// shown, what it may answer and how that is read. No IO of its own: whoever asks is handed in (`Ask`; the providers
-// are in server/models.ts), so this also runs where a table is played in the browser, which offers no model.
+// A bot that asks a language model what to do, for the benchmark (lab/README.md, lab/llmsim.ts). The harness only:
+// what the model is shown, what it may answer and how that is read. No IO of its own: whoever asks is handed in
+// (`Ask`; the providers are in lab/models.ts).
 //
 // It plays as fair as the built-in bot does (server/bot.ts): it is shown only the view a person in its seat is sent,
 // and nothing else: not the moves there are. It has to see them for itself, and writes the one it makes (a card, and
@@ -8,7 +8,7 @@
 import { completedBy, faceUp, grab, isHidden, legalDrops, type Rng } from '../shared/engine';
 import { WORK_PILES } from '../shared/protocol';
 import type { AnyCard, Card, GameState, Intent } from '../shared/types';
-import { chooseIntent, drawOn, freshMemory, slotFor, type BotMemory } from './bot';
+import { chooseIntent, drawOn, freshMemory, slotFor, type BotMemory } from '../server/bot';
 
 /**
  * What a model is asked: who it is and how to answer (`system`), and the table (`user`). With them, never in what it
@@ -31,13 +31,9 @@ export interface Asked {
 }
 /** Asks the model `model` (a code, `provider:name`). Rejects if it cannot be asked or `signal` aborts. */
 export type Ask = (model: string, prompt: Prompt, signal: AbortSignal) => Promise<Asked>;
-/**
- * The language models a server can ask: any of a provider it has the key of (`can`), which is whatever an admin types
- * at the seat; those `providers`; a few `suggested` to fill the code in with; and the way to ask one.
- */
+/** The language models that can be asked: any of a provider whose key is set (`can`); those `providers`; and the way to ask one. */
 export interface Llm {
   providers(): string[];
-  suggested(): readonly { code: string; note: string }[];
   can(code: string): boolean;
   ask: Ask;
 }
@@ -217,7 +213,7 @@ export async function decide(ask: Ask, model: string, prompt: Prompt, signal: Ab
   }
 }
 
-/** What a bot that asks has run up in the round being played: each decision's outcome, time and cost. */
+/** What a bot that asks has run up: each decision's outcome, time and cost. */
 export interface Tally {
   decisions: number;
   illegal: number;
@@ -227,13 +223,6 @@ export interface Tally {
   tokensIn: number;
   tokensOut: number;
 }
-/** How long a bot whose model could not be asked waits before it asks again, ms: doubled with each failure in a row, so that a key revoked or a provider's limit reached is not asked about every second. */
-export const BACKOFF_MS = 2000;
-/** The longest it waits, ms: once a minute is as slow as it gets. */
-export const BACKOFF_MOST_MS = 60_000;
-/** The wait after `failures` in a row (1 or more). */
-export const backoff = (failures: number): number => Math.min(BACKOFF_MOST_MS, BACKOFF_MS * 2 ** (failures - 1));
-
 export const freshTally = (): Tally => ({ decisions: 0, illegal: 0, late: 0, errors: 0, ms: [], tokensIn: 0, tokensOut: 0 });
 
 export function count(tally: Tally, d: Decision): void {
@@ -247,9 +236,8 @@ export function count(tally: Tally, d: Decision): void {
 }
 
 /**
- * A round of one model's play, as it is kept with the round (server/roundlog.ts `RoundLog.seats`): how often it was
- * asked, how many answers were no move on the list, late, or never came, how long it took to answer (mean and 95th
- * percentile, ms), and the tokens it was sent and wrote. (What it scored and played is the hand's.)
+ * One model's play, as lab/llmsim.ts prints it: how often it was asked, how many answers were no move on the list,
+ * late, or never came, how long it took to answer (mean and 95th percentile, ms), and the tokens it was sent and wrote. (What it scored and played is the hand's.)
  */
 export interface LlmStats {
   model: string;

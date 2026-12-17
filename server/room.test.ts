@@ -12,7 +12,7 @@ import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
-import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, type Conn } from './room';
+import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, startRound, type StateMsg } from './testkit';
 
@@ -4009,6 +4009,34 @@ describe('a table kept over a restart of the server', () => {
     back.flush();
     expect(a2.room.players.find((p) => p.name === 'P2')).toMatchObject({ seat: 2 });
     expect(back.game!.players.map((p) => p.seat)).toEqual([0, 2]); // (P1 still away: their hand put aside until they are back)
+    back.close();
+  });
+
+  it('kept by a server of version 10 (when a bot could be played by a language model), such a bot comes back as the built-in bot of its pace, and plays on', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    room.handle(conns[0]!, { t: 'addBot', level: 'faster' });
+    startRound(room, conns[0]!);
+    const now = wire(room.kept());
+    room.close();
+    const tally = { decisions: 3, illegal: 1, late: 0, errors: 0, ms: [400, 500, 600], tokensIn: 900, tokensOut: 30 };
+    const old = { ...now, v: 10, players: now.players.map((p) => (p.bot ? { ...p, model: 'openai:gpt-x', tally } : p)) };
+    const back = Room.restored(old as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    expect(back.kept().v).toBe(KEPT);
+    const kept = back.kept().players.find((p) => p.bot)!;
+    expect(kept.bot).toBe('faster');
+    expect(kept).not.toHaveProperty('model');
+    expect(kept).not.toHaveProperty('tally');
+    const b = new FakeConn();
+    back.join(b, 'P1', 'tok-0001');
+    back.flush();
+    const shown = b.room.players.find((p) => p.bot)!;
+    expect(shown).toMatchObject({ bot: 'faster', seat: 2 });
+    expect(shown).not.toHaveProperty('model');
+    const was = hand(back.game!, 2);
+    back.handle(b, { t: 'pause', on: false });
+    vi.advanceTimersByTime(10_000);
+    expect(hand(back.game!, 2)).not.toEqual(was); // (it looks for itself, and plays)
     back.close();
   });
 
