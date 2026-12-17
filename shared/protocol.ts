@@ -4,7 +4,6 @@ import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
-import type { Kept } from '../server/room'; // (only its shape: the table as the server hands it over, `carried`)
 
 /**
  * The card faces there are to choose from (client/cards/Face.tsx): this project's own, large print, one with faces on
@@ -258,12 +257,6 @@ export type ClientMsg =
   | { t: 'unlisted'; on: boolean }
   | { t: 'intent'; seq: number; intent: Intent }
   | { t: 'leave' }
-  /**
-   * Take the table offline, into this window (client/local.ts): answered with `carried`, and the table is the server's no
-   * longer. Only for the one person in the room, with bots: with anyone else there, at the table or watching, here or
-   * away, nothing happens.
-   */
-  | { t: 'carry' }
   /** Whoever deals, between rounds: start over. Everyone's score goes back to nothing and the table to its lobby, as before the first deal. */
   | { t: 'reset' }
   /** For trying things out, refused by a server in production: make a bot go out now (its nertz pile is put under its stock, and it calls). */
@@ -323,8 +316,6 @@ export type ServerMsg =
   | ({ t: 'drag'; seat: number } & DragAt)
   /** The answer to `ping`, with its `at`. */
   | { t: 'pong'; at?: number }
-  /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
-  | { t: 'carried'; kept: Kept }
   /**
    * To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), the cards
    * of the moves it is overlooking, and the pause it is thinking through, if it is (`thinks`): how long, and how much is
@@ -664,8 +655,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'go' };
     case 'leave':
       return { t: 'leave' };
-    case 'carry':
-      return { t: 'carry' };
     case 'reset':
       return { t: 'reset' };
     case 'debugBotOut':

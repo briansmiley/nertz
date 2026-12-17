@@ -1,14 +1,14 @@
 // What can be done to the table, as opposed to your own settings (Settings.tsx): during a round, pause it or
 // unpause it, vote to end it, restart it, stand up from it for now; between rounds, reset it; at any time, leave. And
-// where you play: offline (at home; or alone at a table with bots, which comes along) or online (at home; or from the
-// lobby of an offline table, for one like it on the server). Each has one rule here for whether it is open to you now; the menu
+// where you play: offline (at home) or online (at home; or from the lobby of an offline table, for one like it on the
+// server). Each has one rule here for whether it is open to you now; the menu
 // (Menu.tsx), the pause key, the card over a paused table and the "End round" button at the table all ask it here. One that
 // cannot be undone is asked first (`press`), wherever it was pressed: the menu or the score sheet.
 import { dragsOn, endVote, hasOpened, inRound, isLive, plays, seatedPeople } from '../shared/engine';
 import type { RoomView } from '../shared/types';
 import { send } from './clearFirst';
 import { store } from './store';
-import { connected, leave, pause, playOffline, playOnline, portable, reach, redeal, resetTable, returnable, sit, type Reach } from './net';
+import { connected, leave, pause, playOffline, playOnline, reach, redeal, resetTable, returnable, sit, type Reach } from './net';
 
 const meOf = (room: RoomView) => room.players.find((p) => p.id === room.me);
 
@@ -123,9 +123,7 @@ export function tableActions(room: RoomView, r: Reach = reach(), linked: boolean
     canRedeal(room) && { id: 'redeal' as const, label: 'Restart round', sure: true },
     canReset(room) && { id: 'reset' as const, label: 'Reset table', sure: true },
     up !== null && { id: 'stand' as const, label: up ? 'Sit back down' : 'Stand up', on: up },
-    // (Alone with bots at a table of the server's: it can be yours, and played on with no line. The connection banner offers the same.)
-    portable(room, r) && OFFLINE,
-    // (And back, from an offline table nothing has been dealt at. Once it has, neither: there is no taking a game online.)
+    // (From an offline table nothing has been dealt at. Once it has, no: there is no taking a game online. Nor a table of the server's offline: Play offline is for no table.)
     returnable(room, r) && online(linked),
     // (Whoever leaves in the middle of a round does not come back to their cards: they lie there, and are scored.)
     { id: 'leave' as const, label: 'Leave table', sure: true },

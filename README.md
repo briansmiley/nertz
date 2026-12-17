@@ -784,7 +784,7 @@ client can play the end-of-round sequence and draw the score sheet from it, even
 does not repeat: each goes to a connection once. Its first snapshot has them all (joining, coming to watch, back after
 a dropped line or a restart of the server), and every one after has only those scored since, and always the latest,
 which says where they go. The window keeps what it was sent (`withRounds` in `shared/protocol.ts`, as each snapshot
-comes: `onSnapshot`), so the score sheet steps back through all of them, and a table taken offline has them.
+comes: `onSnapshot`), so the score sheet steps back through all of them.
 
 **One intent per draw, one step, one snapshot.** `{ k: 'draw' }` puts the whole group (three cards, or what the stock has
 left) on the waste and records the group in flight: `PlayerState.draw` is `{ n, at }`, how many cards and when the draw
@@ -820,7 +820,9 @@ its seat back and a fresh snapshot; sequence numbers and pending intents belong 
 table and its clock belong to the window's session and stay (`Link` and `Sync` in `client/net.ts`). Until that
 first snapshot arrives the client sends and predicts nothing: the table stays on screen as it was, and input is ignored.
 While the line is down the store says since when and why (`down`: the server stopped for an update, or the line is lost),
-and one card at the top of the window says it, the one place a line that is down offers **Play offline**.
+and one card at the top of the window says it. At no table (the server cannot be reached from the home page) the card
+offers **Play offline**; at a table it never does: a table of the server's stays the server's, and the window goes on
+reconnecting to it.
 
 **Hardening.** Every inbound message is parsed into a clean copy or dropped. Frames are capped at 2 KB, names at 20
 characters, connections at 40 messages a second sustained with a burst of 120 (a draw is one message). A slow client that falls 1 MB behind is disconnected. A table
@@ -1201,8 +1203,7 @@ hand is the account's whatever was sent. Its log goes with it only if it plays b
 and the scores sent; any other, the round is kept without it (and in the browser, short of room, the oldest logs give
 way, never a round). A round sent twice is kept once (`round.offline`, the browser's id for it),
 and both times answered 200. Played with nobody but bots, they count as such: in All and Bots, never in Humans or
-Humans and bots. A table carried offline mid-sitting is still that one sitting, if the account sat at it online; any
-other sitting named is kept as one of the account's own, so nobody's rounds go into someone else's.
+Humans and bots. Whatever sitting one names, it is kept as one of the account's own, so nobody's rounds go into someone else's.
 
 `/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or a 401 naming the ways in, for
 nobody signed in); `PUT {name?, handle?, private?}` a new name to go by, a handle of their own (in any case: kept in
