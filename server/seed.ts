@@ -1,10 +1,8 @@
-// Accounts to try things out with, in local development (`npm run seed`, scripts/seed.ts) and on every preview, at boot
-// (server/index.ts), over its copy of staging's database: Main, and others around them,
+// Accounts to try things out with in local development (`npm run seed`, scripts/seed.ts): Main, and others around them,
 // each with a picture or not, a page anyone's or theirs alone, a name short or as long as a name can be, or none, and
 // who follows whom: Main follows most of them, and many follow Main, not all of them followed back. Signed in as any of
 // them at `/dev/as/<handle>` (server/index.ts). Made again from nothing each time: every account here, and only these,
-// is `seed-<handle>`, and nothing else in the database is touched. A handle someone else has already (someone real,
-// copied from staging) is left theirs: the one made here is then `seed-<handle>`.
+// is `seed-<handle>`.
 import sharp from 'sharp';
 import { transaction, type Db } from './db';
 import type { Pictures } from './pictures';
@@ -77,14 +75,8 @@ export function portrait(n: number): Promise<Buffer> {
 
 const idOf = (handle: string): string => `seed-${handle}`;
 
-/** Whether `account` is one of the accounts made here. */
-export const isSeeded = (account: string): boolean => account.startsWith('seed-');
-
-/**
- * Makes the accounts of `SEEDED` afresh in `db` (one whose tables accounts have made: server/accounts.ts), their
- * pictures in `pictures`. Main's handle, as it came out.
- */
-export async function seed(db: Db, pictures: Pictures): Promise<string> {
+/** Makes the accounts of `SEEDED` afresh in `db` (one whose tables accounts have made: server/accounts.ts), their pictures in `pictures`. How many. */
+export async function seed(db: Db, pictures: Pictures): Promise<number> {
   const had = db.prepare("select picture from profile where account like 'seed-%' and picture is not null").all() as { picture: string }[];
   const drawn = new Map<string, string>();
   for (const [n, s] of SEEDED.entries()) if (s.picture) drawn.set(s.handle, (await pictures.put(await portrait(n)))!);
@@ -100,11 +92,9 @@ export async function seed(db: Db, pictures: Pictures): Promise<string> {
     const user = db.prepare('insert into "user" (id, name, email, emailVerified, image, createdAt, updatedAt) values (?, ?, ?, 1, null, ?, ?)');
     const profile = db.prepare('insert into profile (account, name, handle, picture, private, handle_chosen) values (?, ?, ?, ?, ?, 1)');
     const follow = db.prepare('insert into follow (account, followed) values (?, ?)');
-    const taken = db.prepare('select 1 from profile where handle = ?');
     for (const s of SEEDED) {
-      const handle = taken.get(s.handle) ? idOf(s.handle) : s.handle;
       user.run(idOf(s.handle), s.name ?? '', `${s.handle}@seed.test`, now, now);
-      profile.run(idOf(s.handle), s.name, handle, drawn.get(s.handle) ?? null, s.private ? 1 : 0);
+      profile.run(idOf(s.handle), s.name, s.handle, drawn.get(s.handle) ?? null, s.private ? 1 : 0);
     }
     for (const s of SEEDED) {
       if (s.followed) follow.run(idOf(MAIN), idOf(s.handle));
@@ -114,5 +104,5 @@ export async function seed(db: Db, pictures: Pictures): Promise<string> {
     for (const [a, b] of [['rosie', 'aella'], ['aella', 'rosie'], ['drake', 'becca'], ['jen', 'rosie'], ['kai', 'yuki']] as const) follow.run(idOf(a), idOf(b));
   });
   for (const { picture } of had) pictures.remove(picture);
-  return (db.prepare('select handle from profile where account = ?').get(idOf(MAIN)) as { handle: string }).handle;
+  return SEEDED.length;
 }

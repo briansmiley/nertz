@@ -28,7 +28,7 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 Accounts to try things out with: `npm run seed` makes 27 test accounts in the local database (server/seed.ts): Main,
 and others around them, with pictures or not, pages private or not, names short and long, and follows both ways. With
 `npm run dev` up, **http://localhost:5173/dev/as/main** signs the window in as Main (`/dev/as/<handle>` as anyone else).
-Only in local development and on [previews](#previews) (there, only as these accounts); never on staging or production.
+Only in local development, never deployed.
 
 On your own? In the lobby press **Add bot** and deal: one person and one bot make a round (see [Bots](#bots)).
 
@@ -981,10 +981,6 @@ is a few kilobytes and a busy table is a few messages a second.
   snapshots": [Fly, Delete an app](https://fly.io/docs/apps/delete/)). `.github/workflows/preview-sweep.yml` destroys,
   daily, any `nertz-pr-<number>` whose PR is closed, in case a teardown failed. (Scheduled runs start once it is on
   `main`; before then, run it by hand from the Actions tab.)
-- Over the copy, each preview makes the same made-up accounts as `npm run seed` (server/seed.ts), afresh at every boot:
-  **https://nertz-pr-&lt;number&gt;.fly.dev/dev/as/main** signs you in as Main, with pictures and people followed and
-  following (`PREVIEW=1`, which only previews deploy with). There, `/dev/as/` signs in only as one of these, never as
-  anyone copied from staging, and a handle someone copied already has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`), and
   **feedback**, which is sent nowhere: a preview has no `FEEDBACK_WEBHOOK`, `LINEAR_*` or `ANTHROPIC_API_KEY`.
