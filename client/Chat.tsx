@@ -220,12 +220,12 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
       className={`chat${holding ? ' aside' : ''}${at.shape === 'tall' ? ' top' : ''}`}
       style={{ left: at.chat.x, top: at.chat.y }}
       aria-label="Chat"
-      // Keys typed here are not game hotkeys (Space draws off the stock), and a button pressed here must not keep the focus for the same reason.
+      // Keys typed here are not game hotkeys (Space draws off the stock), and a button clicked here with the pointer must not keep the focus for the same reason (one pressed by key keeps it: that is the keyboard's place).
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') setOpen(null);
       }}
-      onClick={(e) => (e.target as HTMLElement).closest<HTMLElement>('button')?.blur()}
+      onClick={(e) => e.detail > 0 && (e.target as HTMLElement).closest<HTMLElement>('button')?.blur()}
     >
       <div className="chat-bar">
         {mayText && (
