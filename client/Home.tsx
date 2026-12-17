@@ -15,7 +15,7 @@ import { press } from './actions';
 import { Pad } from './Pad';
 import { Spread } from './Spread';
 import { useGone, useTables } from './tables';
-import { lastName, rememberedName, rememberName, satDownAs } from './name';
+import { keepTyped, lastName, rememberedName, rememberName, satDownAs } from './name';
 import { forget, useRemembered } from './record';
 import type { HomeView, Side } from './view';
 
@@ -147,7 +147,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
       placeholder="Name"
       value={name}
       maxLength={MAX_NAME_LENGTH}
-      onChange={(e) => setName(e.target.value)}
+      onChange={(e) => (setName(e.target.value), signedIn || keepTyped(e.target.value, !reach.server))}
       autoComplete="nickname"
     />
   );

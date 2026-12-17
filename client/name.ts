@@ -26,3 +26,11 @@ export const satDownAs = (name: string): void => write(LAST_KEY, name);
 
 export const rememberedName = (): string => read(KEY);
 export const rememberName = (name: string): void => write(KEY, name);
+
+/** A guest's name as it is typed on the home page: kept as theirs at once (offline, as who they are there too), so a page that comes up again has it. An empty one keeps what was. */
+export function keepTyped(typed: string, offline: boolean): void {
+  const name = cleanName(typed);
+  if (!name) return;
+  rememberName(name);
+  if (offline) satDownAs(name);
+}
