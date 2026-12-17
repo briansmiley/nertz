@@ -1,6 +1,7 @@
 // Rounds kept, one person's record of them, and how much the game is played: the table by itself, a room handing its
 // rounds over, and the whole way round over the wire (signed in, a round played, the record asked for).
 import { mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -806,12 +807,16 @@ describe('over the wire', () => {
       { ...log, events: [[0, 0, { k: 'chatter', of: 'x'.repeat(1000) }], ...log.events] }, // nothing a room writes
       { ...log, events: [[0, 9, { k: 'draw' }], ...log.events] }, // of a seat with no hand
       { ...log, events: [[0, 0, { k: 'draw' }, { why: 'x' }], ...log.events] },
-      // Longer than a room lets a log be (server/room.ts `LOG_BYTES`), of entries that play back as nothing.
-      { ...log, events: [...Array.from({ length: 84_000 }, () => [0, 0, { k: 'lag', ms: 1 }]), ...log.events] },
+      { ...log, events: [[0, 0, { k: 'draw' }, 'x'.repeat(81)], ...log.events] }, // a refusal longer than any the engine says
+      // Longer than a room lets a log be (server/room.ts `LOG_BYTES`), of refusals as long as they may be.
+      { ...log, events: [...Array.from({ length: 25_000 }, () => [0, 0, { k: 'draw' }, 'x'.repeat(80)]), ...log.events] },
     ];
     for (const [i, log] of unlike.entries()) expect((await ada.ask('/stats', { id: i.toString(16).padStart(24, '0'), account: me, at: Date.now(), round: { ...played, log } })).status, JSON.stringify(log).slice(0, 200)).toBe(200);
     // (Reshuffles that are no count, from a browser that says none of its own: once an insert that failed, a 500 its browser sent again for ever.)
     expect((await ada.ask('/stats', { id: 'ef'.repeat(12), account: me, at: Date.now(), round: { ...played, reshuffles: undefined, log: unlike[0] } })).status).toBe(200);
+    // More entries than any round has (`MOST_ENTRIES`), however short each: no round at all (SMI-601).
+    const padded = { ...log, events: [...Array.from({ length: 40_001 }, () => [0, 0, { k: 'lag', ms: 1 }]), ...log.events] };
+    expect((await ada.ask('/stats', { id: 'fe'.repeat(12), account: me, at: Date.now(), round: { ...played, log: padded } })).status).toBe(400);
     expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: unlike.length + 1 });
     expect(rows(join(dir, 'nertz.db'), 'round_log')).toEqual([]);
   });
@@ -854,19 +859,71 @@ describe('over the wire', () => {
       // Rounds as they are played, sixty one after another: a browser's backlog, a minute's worth of it.
       for (let n = 0; n < 60; n++) expect((await send(bob, bobs, n)).status).toBe(200);
       expect((await send(bob, bobs, 60)).status).toBe(429);
-      // One a megabyte long counts as eleven: so do those the 40 above was (too big to read) and these, to sixty and past it.
-      for (let n = 0; n < 2; n++) expect((await send(ada, adas, n, { pad: 'x'.repeat(1_000_000) })).status).toBe(200);
-      expect((await send(ada, adas, 2)).status).toBe(429);
+      // One a megabyte long counts as eleven, on top of the 40 above (too big to read): another does not fit in what is
+      // left, and is not read; smaller ones do, to sixty.
+      expect((await send(ada, adas, 0, { pad: 'x'.repeat(1_000_000) })).status).toBe(200);
+      expect((await send(ada, adas, 1, { pad: 'x'.repeat(1_000_000) })).status).toBe(429);
+      for (let n = 1; n < 10; n++) expect((await send(ada, adas, n)).status).toBe(200);
+      expect((await send(ada, adas, 10)).status).toBe(429);
       // A minute after it was told to wait, when its browser tries again (client/record.ts), there is room for as much again.
       now.mockReturnValue(at + 59_999);
       expect((await send(bob, bobs, 60)).status).toBe(429);
       now.mockReturnValue(at + 60_000);
       for (let n = 60; n < 120; n++) expect((await send(bob, bobs, n)).status).toBe(200);
-      expect((await send(ada, adas, 2)).status).toBe(200);
+      expect((await send(ada, adas, 10)).status).toBe(200);
     } finally {
       now.mockRestore();
     }
     expect(await (await bob.ask('/stats')).json()).toMatchObject({ rounds: 120 });
+  });
+
+  it('a round played offline is charged before it is read, by the size it says it is; and an account sends one at a time (SMI-601)', async () => {
+    const [ada, bob] = [new Browser(server.port), new Browser(server.port)];
+    await ada.signIn(ADA);
+    await bob.signIn(BOB);
+    const id = async (b: Browser): Promise<string> => ((await (await b.ask('/profile')).json()) as Account).id;
+    const [adas, bobs] = [await id(ada), await id(bob)];
+    const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
+    const round = (account: string, n: number, more = {}): string => JSON.stringify({ id: n.toString(16).padStart(24, '0'), account, at: Date.now(), round: { ...played, number: n + 1 }, ...more });
+    /** A POST /stats from `b`, said to be `length` bytes long (or nothing said: sent in chunks), its body not sent until `end`. */
+    const sending = (b: Browser, length?: number) => {
+      const req = request({ port: server.port, path: '/stats', method: 'POST', headers: { cookie: b.cookie, origin: ACCOUNTS.url, 'content-type': 'application/json', ...(length === undefined ? {} : { 'content-length': length }) } });
+      const answer = new Promise<number>((done, fail) => {
+        req.on('response', (res) => {
+          res.resume();
+          done(res.statusCode!);
+        });
+        req.on('error', fail);
+      });
+      req.flushHeaders();
+      return { answer, end: (body: string) => void req.end(body), drop: () => void req.destroy() };
+    };
+
+    // While one is being read, another of the same account's is told to wait (and anyone else's is not); once it is in, the next is taken.
+    const first = round(adas, 0);
+    const slow = sending(ada, Buffer.byteLength(first));
+    await new Promise((next) => setTimeout(next, 100)); // (for it to come before any other)
+    await vi.waitFor(async () => expect((await ada.ask('/stats', {})).status).toBe(429)); // (once the first is being read)
+    expect((await bob.ask('/stats', JSON.parse(round(bobs, 0)) as object)).status).toBe(200);
+    slow.end(first);
+    expect(await slow.answer).toBe(200);
+    expect((await ada.ask('/stats', JSON.parse(round(adas, 1)) as object)).status).toBe(200);
+
+    // With no size said, it is charged the most it could be until it is read; then all but what it was is given back.
+    const chunked = sending(bob);
+    chunked.end(round(bobs, 1));
+    expect(await chunked.answer).toBe(200);
+    expect((await bob.ask('/stats', JSON.parse(round(bobs, 2, { pad: 'x'.repeat(2_500_000) })) as object)).status).toBe(200); // (28 counted)
+    // Said to be more than is left of its share: told to wait as it comes, nothing of it read.
+    const big = sending(bob, 3_500_000);
+    expect(await big.answer).toBe(429);
+    big.drop();
+    const unsaid = sending(bob);
+    expect(await unsaid.answer).toBe(429);
+    unsaid.drop();
+    // What was refused counted nothing.
+    expect((await bob.ask('/stats', JSON.parse(round(bobs, 3)) as object)).status).toBe(200);
+    expect(await (await bob.ask('/stats')).json()).toMatchObject({ rounds: 4 });
   });
 
   it("someone's page is where their handle says: their record, and the asker's against them; for someone signed in alone", async () => {
