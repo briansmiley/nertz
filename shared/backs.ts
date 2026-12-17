@@ -7,8 +7,9 @@
  * client/cards/backArt.ts (`figure`: a single figure on bare ground, fitted whole to a card without an edge, where a
  * pattern fills it); or a `picture`, public/cards/backs/<key>.png, printed in the player's own colour and shown `zoom`
  * times larger on a small card (another player's pile) so that only its middle shows: a fine pattern needs more, and
- * one that is a single figure is shown whole (1). A picture's `credit` says where it is from: a file on Wikimedia
- * Commons (`https://commons.wikimedia.org/wiki/File:<file>`), or who made it. client/cards/CREDITS.md says more, and
+ * one that is a single figure is shown whole (1). A `credit` (every picture's, and a drawn back's taken from
+ * elsewhere) says where it is from: a file on Wikimedia Commons (`https://commons.wikimedia.org/wiki/File:<file>`), or,
+ * in client/cards/CREDITS.md's own words, who made it or what it is. That page says more, and
  * client/cards/backArt.test.ts checks that it, the pictures and the drawings agree with this.
  *
  * Kept free of anything only a browser has: the server reads this too, to check a player's chosen back.
@@ -17,14 +18,15 @@
 /** The kinds, in the order they are shown; each is also a lot (shared/protocol.ts `Lot`). */
 export const BACK_KINDS = ['Patterns', 'Tilings', 'Maths', 'Plants', 'Ornate', 'Animals', 'Emblems', 'Celestial'] as const;
 
-/** A picture on Wikimedia Commons: its file's name there, who made it, and its licence. Or who made it, if not from there. */
+/** A file on Wikimedia Commons: its name there, who made it, and its licence. Or, if not from there, who made it or what it is. */
 export type Credit = { file: string; by: string; licence: string } | string;
-const MIDJOURNEY = 'the owner, in Midjourney';
-const OPENAI = "OpenAI's image model, for the owner";
+const MIDJOURNEY = 'made by the owner in Midjourney';
+const OPENAI = "generated for the owner with OpenAI's image model";
+const HATVIZ = "built by the method of Craig S. Kaplan's hatviz";
 
 type Entry = { key: string; name: string; group: (typeof BACK_KINDS)[number] } & (
   | { made: 'plain' }
-  | { made: 'drawn'; figure?: true }
+  | { made: 'drawn'; figure?: true; credit?: Credit }
   | { made: 'picture'; zoom: number; credit: Credit }
 );
 
@@ -42,7 +44,7 @@ export const BACKS = [
   { key: 'paisley', name: 'Paisley', group: 'Patterns', made: 'drawn' },
   { key: 'sashiko', name: 'Sashiko', group: 'Patterns', made: 'drawn' },
   { key: 'stars', name: 'Stars', group: 'Patterns', made: 'picture', zoom: 2.4, credit: { file: 'Swiss card deck - 1850 - Back side.jpg', by: 'Unknown author', licence: 'Public domain' } },
-  { key: 'fleur', name: 'Fleur-de-lis', group: 'Patterns', made: 'drawn' },
+  { key: 'fleur', name: 'Fleur-de-lis', group: 'Patterns', made: 'drawn', credit: { file: 'Fleur de lis flat.svg (its outline)', by: 'BrazilianInBattleofVerdun', licence: 'CC0' } },
   { key: 'frames', name: 'Frames', group: 'Tilings', made: 'drawn' },
   { key: 'check', name: 'Check', group: 'Tilings', made: 'picture', zoom: 2.2, credit: { file: 'Back03.svg', by: 'Nicu Buculei', licence: 'CC0' } },
   { key: 'diamonds', name: 'Diamond tile', group: 'Tilings', made: 'drawn' },
@@ -58,9 +60,9 @@ export const BACKS = [
   { key: 'mondrian', name: 'Mondrian', group: 'Tilings', made: 'drawn' },
   { key: 'penrose', name: 'Penrose', group: 'Tilings', made: 'drawn' },
   // (Three renditions of the hat tiling: outlines only, the turned-over hats white, and those with the hats round them shaded.)
-  { key: 'hat-lines', name: 'Einstein 1', group: 'Tilings', made: 'drawn' },
-  { key: 'hat-two', name: 'Einstein 2', group: 'Tilings', made: 'drawn' },
-  { key: 'hat', name: 'Einstein 3', group: 'Tilings', made: 'drawn' },
+  { key: 'hat-lines', name: 'Einstein 1', group: 'Tilings', made: 'drawn', credit: HATVIZ },
+  { key: 'hat-two', name: 'Einstein 2', group: 'Tilings', made: 'drawn', credit: HATVIZ },
+  { key: 'hat', name: 'Einstein 3', group: 'Tilings', made: 'drawn', credit: HATVIZ },
   { key: 'bathroom', name: 'Tiles', group: 'Tilings', made: 'drawn' },
   { key: 'corridor', name: 'Hexes', group: 'Tilings', made: 'drawn' },
   { key: 'overlook', name: 'Overlook', group: 'Tilings', made: 'drawn' },
@@ -105,9 +107,9 @@ export const BACKS = [
   { key: 'damask', name: 'Damask', group: 'Ornate', made: 'picture', zoom: 1.3, credit: OPENAI },
   { key: 'guilloche', name: 'Guilloche', group: 'Ornate', made: 'drawn', figure: true },
   { key: 'engraved', name: 'Engraved', group: 'Ornate', made: 'drawn' },
-  { key: 'deco', name: 'Deco', group: 'Ornate', made: 'picture', zoom: 1, credit: 'traced from a printed deck the owner has: its rights unknown' },
+  { key: 'deco', name: 'Deco', group: 'Ornate', made: 'picture', zoom: 1, credit: 'traced from a photo of a printed deck the owner has' },
   { key: 'bicycle', name: 'Rider', group: 'Ornate', made: 'picture', zoom: 1, credit: { file: 'USPCC card backs (Bicycle Rider).png', by: 'Mabeenot', licence: 'CC BY-SA 4.0' } },
-  { key: 'ornate', name: 'Ornate', group: 'Ornate', made: 'picture', zoom: 1.8, credit: 'unknown: a picture the owner found, to be cleared' },
+  { key: 'ornate', name: 'Ornate', group: 'Ornate', made: 'picture', zoom: 1.8, credit: 'made from a picture the owner found' },
   { key: 'rosette', name: 'Rosette', group: 'Ornate', made: 'picture', zoom: 1.8, credit: { file: 'Carta Francese retro Rosso.jpg', by: 'Trocche100 at Italian Wikipedia', licence: 'Public domain' } },
   { key: 'piatnik', name: 'Piatnik', group: 'Ornate', made: 'picture', zoom: 1.5, credit: { file: 'Kártya - Piatnik Nándor és fiai R.T. Budapest (14).jpg (its middle)', by: 'Derzsi Elekes Andor', licence: 'CC BY-SA 3.0 (attribution and share-alike: say so before deploying)' } },
   { key: 'atlas', name: 'Atlas', group: 'Ornate', made: 'picture', zoom: 1.4, credit: { file: 'Атласная колода экстра рубашка.jpg', by: 'Adolf Charlemagne, 1850', licence: 'Public domain' } },
@@ -140,11 +142,11 @@ export const BACKS = [
   { key: 'raccoon', name: 'Raccoon', group: 'Animals', made: 'picture', zoom: 1.2, credit: OPENAI },
   { key: 'otters', name: 'Otters', group: 'Animals', made: 'picture', zoom: 1.2, credit: OPENAI },
   { key: 'compass', name: 'Compass', group: 'Emblems', made: 'drawn', figure: true },
-  { key: 'lightcone', name: 'Lightcone', group: 'Emblems', made: 'drawn', figure: true },
-  { key: 'arbor', name: 'Arbor', group: 'Emblems', made: 'drawn', figure: true },
-  { key: 'giglio', name: 'Florence', group: 'Emblems', made: 'drawn', figure: true },
+  { key: 'lightcone', name: 'Lightcone', group: 'Emblems', made: 'drawn', figure: true, credit: 'the logo of Lightcone Infrastructure' },
+  { key: 'arbor', name: 'Arbor', group: 'Emblems', made: 'drawn', figure: true, credit: "the logo of Arbor, the owner's own organisation" },
+  { key: 'giglio', name: 'Florence', group: 'Emblems', made: 'drawn', figure: true, credit: { file: 'Fleur de lis of Florence.svg (its outline)', by: 'F l a n k e r', licence: 'Public domain' } },
   { key: 'earth', name: 'Earth', group: 'Emblems', made: 'drawn', figure: true },
-  { key: 'enterprise', name: 'Enterprise', group: 'Emblems', made: 'drawn', figure: true },
+  { key: 'enterprise', name: 'Enterprise', group: 'Emblems', made: 'drawn', figure: true, credit: "the delta insignia of Star Trek's Starfleet" },
   { key: 'mystic-day', name: 'Sun', group: 'Celestial', made: 'drawn', figure: true },
   { key: 'sunburst', name: 'Sunburst', group: 'Celestial', made: 'drawn', figure: true },
   { key: 'mystic-sun', name: 'Moon', group: 'Celestial', made: 'drawn', figure: true },

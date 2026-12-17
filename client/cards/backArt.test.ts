@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BACKS } from '../../shared/backs';
+import { BACKS, type Credit } from '../../shared/backs';
 import { BACK_ART, DRAW } from './backArt';
 
 // That every drawn back has its drawing, and no drawing is nobody's, is first the type's business (`DRAW`). What no
@@ -11,8 +11,8 @@ describe('the backs', () => {
   });
 
   it('every picture back has its file, and there is no file that is nobody\'s back', () => {
-    const files = readdirSync('public/cards/backs').map((f) => f.replace(/\.png$/, '')).sort();
-    const pictures = BACKS.flatMap((b) => (b.made === 'picture' ? [b.key] : [])).sort();
+    const files = readdirSync('public/cards/backs').sort();
+    const pictures = BACKS.flatMap((b) => (b.made === 'picture' ? [`${b.key}.png`] : [])).sort();
     expect(pictures).toEqual(files);
   });
 
@@ -21,14 +21,16 @@ describe('the backs', () => {
     expect(Object.keys(DRAW).sort()).toEqual(drawn);
   });
 
-  it("CREDITS.md credits every picture back: each from Commons as a row of its table, each other by name", () => {
+  it('CREDITS.md says every credit: each from Commons as a row of its table, each other in a note on its back', () => {
     const md = readFileSync('client/cards/CREDITS.md', 'utf8');
     const section = md.slice(md.indexOf('## Card backs'));
+    const credits = BACKS.flatMap((b): [string, Credit][] => ('credit' in b ? [[b.key, b.credit]] : []));
     const rows = section.split('\n').filter((l) => l.startsWith('| `'));
-    const commons = BACKS.flatMap((b) => (b.made === 'picture' && typeof b.credit !== 'string' ? [`| \`${b.key}\` | ${b.credit.file} | ${b.credit.by} | ${b.credit.licence} |`] : []));
+    const commons = credits.flatMap(([key, c]) => (typeof c === 'string' ? [] : [`| \`${key}\` | ${c.file} | ${c.by} | ${c.licence} |`]));
     expect(rows.sort()).toEqual(commons.sort());
-    const others = BACKS.flatMap((b) => (b.made === 'picture' && typeof b.credit === 'string' ? [b.key] : []));
-    expect(others.filter((key) => !section.includes(`\`${key}\``))).toEqual([]);
+    const notes = section.split('\n- ').map((note) => note.replace(/\s+/g, ' '));
+    const unsaid = credits.filter(([key, c]) => typeof c === 'string' && !notes.some((note) => note.includes(`\`${key}\``) && note.includes(c)));
+    expect(unsaid).toEqual([]);
   });
 
   it('no back is drawn with a mask, which Safari would draw blurred', () => {
