@@ -85,6 +85,14 @@ export function showPage(handle: string, list: List | null = null): void {
   if (location.pathname !== path) go(path);
 }
 
+/** From one of a page's lists to its other, in its place: back still leaves the lists, not the other one. */
+export function switchList(list: List): void {
+  const at = addressIn(location.pathname);
+  if (!at?.list || at.list === list) return;
+  history.replaceState(history.state, '', pathOf({ ...at, list }));
+  changed();
+}
+
 /** Goes to the decks page, from here (unless already on it): the browser's back comes back. */
 export function showDecks(): void {
   if (!decksIn(location.pathname)) go('/decks');

@@ -151,6 +151,20 @@ describe('going to a page, and back', () => {
     expect(trail()).toBe('[/] /u/ada-lovelace/following');
   });
 
+  it('turns from one list to the other in its place, so back leaves the lists', async () => {
+    const a = await open();
+    a.showPage('ada');
+    a.showPage('ada', 'following');
+    a.switchList('followers');
+    expect(trail()).toBe('/ /u/ada [/u/ada/followers]');
+    a.switchList('followers');
+    expect(trail()).toBe('/ /u/ada [/u/ada/followers]');
+    a.goBack();
+    expect(trail()).toBe('/ [/u/ada] /u/ada/followers');
+    a.switchList('following'); // (on no list, nothing)
+    expect(trail()).toBe('/ [/u/ada] /u/ada/followers');
+  });
+
   it('leaves a page only if it is the one up', async () => {
     const a = await open();
     a.showPage('ada');

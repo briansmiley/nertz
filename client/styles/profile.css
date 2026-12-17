@@ -741,46 +741,39 @@
   }
 }
 
-/* How many you follow, and how many follow you, on your page: a line of the pad each, the word at one end and the
-   count at the other; pressed, who they are. */
-.profile .listcount {
+/* Under your name: how many you follow, and follow you, each word underlined as the pad's other ways out are. */
+.profile .you > .listcounts {
+  grid-column: handle / -1;
+  grid-row: 3;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  height: 2rem;
+  gap: 1rem;
+  margin-top: 0.15rem;
+}
+
+.profile .listcounts button {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ink);
-  font: 400 1rem/2rem var(--ui);
+  font: 400 0.85rem/1.4 var(--ui);
+  color: var(--ink-soft);
   cursor: pointer;
 }
 
-.profile .listcount span {
-  flex: 1;
-  text-align: left;
-}
-
-.profile .listcount b {
-  font: 700 1.05rem/1 var(--num);
+.profile .listcounts b {
+  font: 700 0.9rem/1 var(--num);
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 
-.profile .listcount svg {
-  width: 0.45rem;
-  height: 0.7rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  color: var(--ink-soft);
+.profile .listcounts span {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.2em;
 }
 
 @media (hover: hover) {
-  .profile .listcount:hover span {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  .profile .listcounts button:hover span {
+    color: var(--ink);
   }
 }
 
@@ -794,6 +787,32 @@
 .peoplelist .you > h2 {
   grid-area: name;
   grid-row: auto;
+}
+
+/* Its head, the two lists side by side: the one you are on written in, the other faint, to turn to in its place. */
+.peoplelist .you > h2.lists {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  min-width: 0;
+  font-size: 1.2rem;
+  white-space: nowrap;
+}
+
+.peoplelist h2.lists button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  opacity: 0.28;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .peoplelist h2.lists button:hover {
+    opacity: 0.6;
+  }
 }
 
 .peoplelist .wl {
@@ -1013,3 +1032,4 @@
 .calm .profile .private .lever::after {
   transition: none;
 }
+

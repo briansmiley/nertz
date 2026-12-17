@@ -6,7 +6,7 @@ import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
 import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
-import { showPage, type List } from './address';
+import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
 import { PictureCrop } from './PictureCrop';
@@ -276,21 +276,18 @@ const LISTS: readonly List[] = ['following', 'followers'];
 const TITLE: Record<List, string> = { following: 'Following', followers: 'Followers' };
 const inList = (list: List) => (p: Person): boolean => (list === 'following' ? p.following : p.follower);
 
-/** How many you follow, and how many follow you, on your page: a line each; pressed, who they are. Nothing for none (or not yet known). */
+/** How many you follow, and how many follow you, under your name: each a way to its list (none, still there, to show it is none). */
 function ListCounts({ handle }: { handle: string }) {
   const people = usePeople();
-  return LISTS.map((list) => {
-    const n = people?.filter(inList(list)).length;
-    return n ? (
-      <button key={list} type="button" className="listcount" onClick={() => showPage(handle, list)}>
-        <span>{TITLE[list]}</span>
-        <b>{n}</b>
-        <svg viewBox="0 0 8 12" aria-hidden="true">
-          <path d="M1.5 1.5L6 6l-4.5 4.5" />
-        </svg>
-      </button>
-    ) : null;
-  });
+  return (
+    <div className="listcounts">
+      {LISTS.map((list) => (
+        <button key={list} type="button" onClick={() => showPage(handle, list)}>
+          <b>{people?.filter(inList(list)).length ?? 0}</b> <span>{list}</span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -305,7 +302,17 @@ export function PeopleList({ list, head }: { list: List; head?: React.ReactNode 
     <div className={`profile peoplelist ${list}`}>
       <div className="you">
         {head}
-        <h2>{TITLE[list]}</h2>
+        <h2 className="lists">
+          {LISTS.map((l) =>
+            l === list ? (
+              <span key={l} aria-current="page">{TITLE[l]}</span>
+            ) : (
+              <button key={l} type="button" onClick={() => switchList(l)}>
+                {TITLE[l]}
+              </button>
+            ),
+          )}
+        </h2>
         {!!people?.length && <span className="wl">W–L</span>}
       </div>
       {people && (
@@ -523,9 +530,9 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
           <YourHandle account={account} />
         </div>
         <Private account={account} />
+        <ListCounts handle={account.handle} />
       </div>
       <Record among={among} choose={choose} />
-      <ListCounts handle={account.handle} />
       <div className="outs">
         <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account
