@@ -861,7 +861,9 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
   who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
   gate. The microphone goes out through a Web Audio gain and a gate (an AudioWorklet) in the context made at Join; where
-  there is no running context it goes out as it is. It is a WebRTC mesh, audio only:
+  there is no running context it goes out as it is. A context that is not running (made by a page loaded again, with no
+  click; stopped by a phone that was locked or took a call) is asked to run again when it stops and at every press until
+  it does, and the microphone goes through it from then. It is a WebRTC mesh, audio only:
   every pair of players in voice has one direct peer connection (15 for a full table of 6). Offers, answers and ICE
   candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
   players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
