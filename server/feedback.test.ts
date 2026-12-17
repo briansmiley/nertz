@@ -321,7 +321,7 @@ describe('feedback', () => {
       expect((filed as unknown as { labelIds: string[] }).labelIds).toEqual(['bug1', 'feedback1']);
       const noted = calls.find((c) => c.query?.includes('issueUpdate'))!.variables!;
       expect(noted).toEqual({ id: 'issue9', input: { description: `${filed.description}  \n**Discord:** 1500000000000000002` } });
-      expect(noted.input.description).toMatch(/\*\*From:\*\* Sam {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000002$/);
+      expect(noted.input.description).toMatch(/\*\*From:\*\* Sam {2}\n\*\*Server:\*\* local {2}\n\*\*Report:\*\* [0-9a-f]{12} {2}\n\*\*Sender:\*\* [0-9a-f]{16} {2}\n\*\*Discord:\*\* 1500000000000000002$/);
       expect(kept()[0]).toMatchObject({ issue: 'https://linear.invalid/NRZ-9', post: '1500000000000000002' });
 
       discord = 'refuses';
@@ -529,6 +529,7 @@ describe('feedback', () => {
   });
 
   it('a report says which server it came from: production as it was, staging and any other app named first in its titles, local with no app name', async () => {
+    let sent = 0;
     const run = async (name: string | undefined) => {
       const calls: { url: string; body: unknown }[] = [];
       const fake = (async (url: unknown, init?: RequestInit) => {
@@ -536,7 +537,7 @@ describe('feedback', () => {
         calls.push({ url: String(url), body });
         if (String(url).startsWith(HOOK)) return posted();
         const q = (body as { query: string }).query;
-        const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feedback1', name: 'feedback', team: null }] } } : q.includes('issueLabelCreate') ? { issueLabelCreate: { issueLabel: { id: 'made1' } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
+        const data = q.includes('teams(') ? { teams: { nodes: [{ id: 'team1' }] } } : q.includes('issueLabels(') ? { issueLabels: { nodes: [{ id: 'bug1', name: 'Bug', team: null }, { id: 'feedback1', name: 'feedback', team: null }] } } : q.includes('issueLabelCreate') ? { issueLabelCreate: { issueLabel: { id: 'made1' } } } : q.includes('issueLabelCreate') ? { issueLabelCreate: { issueLabel: { id: 'made1' } } } : q.includes('issueUpdate') ? { issueUpdate: { success: true } } : { issueCreate: { issue: { id: 'issue7', identifier: 'NRZ-7', url: 'https://linear.invalid/NRZ-7' } } };
         return Response.json({ data });
       }) as typeof fetch;
       const real = fetch;
@@ -545,7 +546,7 @@ describe('feedback', () => {
       server = await startServer({ port: 0, feedback: { webhook: HOOK, linear: { key: 'lin_api_x', team: 'nrz' }, anthropic: '', server: name, onDelivered, fetch: fake } });
       try {
         expect((await real(`http://localhost:${server.port}/feedback`, { method: 'POST', headers: JSON_TYPE, body: JSON.stringify({ text: 'a ready button' }) })).status).toBe(200);
-        await settled(1);
+        await settled(++sent);
       } finally {
         if (had !== undefined) process.env.FLY_APP_NAME = had;
       }
