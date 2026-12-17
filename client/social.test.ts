@@ -425,6 +425,20 @@ describe('voice', () => {
     expect(presses.size).toBe(3);
     voice.leaveVoice();
     expect(presses.size).toBe(0);
+
+    // All of it, as a feedback report then carries it (the clock stood still).
+    const { voiceHistory } = await import('./voiceLog');
+    expect(voiceHistory()).toEqual([
+      '-0s joined',
+      '-0s audio suspended, sending raw mic',
+      '-0s link to 1 opened',
+      '-0s audio running, sending mic with level, no gate',
+      '-0s audio interrupted, sending raw mic',
+      '-0s audio running, sending mic with level, no gate',
+      '-0s audio suspended, sending raw mic',
+      '-0s link to 1 closed',
+      '-0s left',
+    ]);
   });
 
   it('is not joined by a page that was in it at another table, or in none', async () => {

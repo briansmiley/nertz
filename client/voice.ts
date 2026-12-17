@@ -145,7 +145,6 @@ export async function joinVoice(): Promise<void> {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
     void made?.close();
-    note('no microphone');
     if (ask === asks && status() === 'asking') {
       set({ status: 'off', error: 'No microphone: check the browser permission.' });
       keep();
