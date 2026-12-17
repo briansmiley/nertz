@@ -83,7 +83,7 @@ describe('a hostile client over real sockets', () => {
   beforeAll(async () => {
     dist = mkdtempSync(join(tmpdir(), 'nertz-hostile-'));
     writeFileSync(join(dist, 'index.html'), '<!doctype html><title>nertz</title>');
-    server = await startServer({ port: 0, dist, deal: (seats, rng) => dealing(seats, rng) }); // the real rate limit
+    server = await startServer({ port: 0, dist, changes: { burst: 1e9, rate: 1e9 }, deal: (seats, rng) => dealing(seats, rng) }); // the real rate limit
   });
   afterAll(async () => {
     await server.close();

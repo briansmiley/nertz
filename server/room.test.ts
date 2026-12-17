@@ -3287,7 +3287,7 @@ describe('server over real sockets', () => {
   beforeAll(async () => {
     dist = mkdtempSync(join(tmpdir(), 'nertz-dist-'));
     writeFileSync(join(dist, 'index.html'), '<!doctype html><title>nertz test</title>');
-    server = await startServer({ port: 0, dist, rate: 1e9, deal: (seats, rng) => dealing(seats, rng) }); // the swarm test floods on purpose, stock included
+    server = await startServer({ port: 0, dist, changes: { burst: 1e9, rate: 1e9 }, rate: 1e9, deal: (seats, rng) => dealing(seats, rng) }); // the swarm test floods on purpose, stock included
   });
   afterAll(async () => {
     await server.close();

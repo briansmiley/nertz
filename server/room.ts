@@ -290,6 +290,8 @@ export interface RoomOptions {
   testing?: () => boolean;
   /** The language models a bot can be played by, and the way to ask one (server/models.ts). None unless given: every bot is the built-in one. */
   llm?: Llm;
+  /** What a player may change the table by (see `CHANGE_BURST`, `CHANGE_RATE`); a test that floods on purpose raises it. */
+  changes?: { burst: number; rate: number };
 }
 
 /** A bot as it sits down, with nothing in mind: of `level`, or played by `model` at the pace of `LLM_LEVEL`. */
@@ -452,6 +454,7 @@ export class Room {
   private readonly record: RoomOptions['record'];
   private readonly testing: () => boolean;
   private readonly llm: Llm | undefined;
+  private readonly changes: { burst: number; rate: number };
 
   constructor(
     readonly code: string,
@@ -464,6 +467,7 @@ export class Room {
     this.record = options.record;
     this.testing = options.testing ?? testing;
     this.llm = options.llm;
+    this.changes = options.changes ?? { burst: CHANGE_BURST, rate: CHANGE_RATE };
   }
 
   /** Number of live connections. */
@@ -529,7 +533,7 @@ export class Room {
     const player = this.conns.get(conn);
     if (!player) return;
     // Past the allowance a message is dropped, not the socket closed: the sender is sent the table again, so its window stays right.
-    if (msg.t !== 'drag' && msg.t !== 'tried' && msg.t !== 'signal' && !(player.changes ??= bucket(CHANGE_BURST, CHANGE_RATE)).take()) return this.changed(player);
+    if (msg.t !== 'drag' && msg.t !== 'tried' && msg.t !== 'signal' && !(player.changes ??= bucket(this.changes.burst, this.changes.rate)).take()) return this.changed(player);
     switch (msg.t) {
       case 'start':
         return msg.deal ? startSetUp(this.aided(player), msg.deal) : this.start(player);
