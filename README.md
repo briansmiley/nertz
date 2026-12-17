@@ -1235,6 +1235,11 @@ Chrome and its kin (`navigator.userAgentData`): "Google Chrome 157.0.7432.12, ma
 does not say: every Mac's reads "Intel Mac OS X 10_15_7". Safari and Firefox are not to be asked, so of theirs the user
 agent is given with that part left out: the browser and its version, but not which Mac or what it runs.
 
+A report says which server it came from and which build that server runs: `Server:` (from Fly's app name: `nertz` is
+`production`, `nertz-staging` `staging`, any other app its own name, and `local` with none) and `Build:` (the build
+`/healthz` reports), before its `Report:` line, and the Discord post's fields likewise. From a server that is neither
+production nor local, the Linear title and the post's title begin with it: `[FEEDBACK] [staging] ...`, `[staging] ...`.
+
 A report is **kept** first, where there is a database (see [What is kept](#what-is-kept); `server/reports.ts`): a row of
 the `report` table, written before the sender is answered, with the report as it came and the account of whoever sent
 it if they were signed in. Each screenshot is a file beside the database, `reports/<id>.jpg` (then `<id>-2.jpg` and on) under
