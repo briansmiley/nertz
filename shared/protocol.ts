@@ -1,11 +1,9 @@
 // Wire protocol (JSON over one websocket) and inbound validation.
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
-import { parseSettings, type TableSettings } from './settings';
 import { TABLE } from './table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
 import { BACK_KINDS, BACKS, type Back } from './backs';
-import type { Kept } from '../server/room'; // (only its shape: the table as the server hands it over, `carried`)
 
 /**
  * The card faces there are to choose from (client/cards/Face.tsx): this project's own, large print, one with faces on
@@ -82,14 +80,15 @@ export type SetUp = (typeof SET_UPS)[number];
  * in play with that slip open (the window opens those itself); `jam`: a round in play where nobody can move but you,
  * once, with an Ace, and the bots have said they are stuck, so that it jams; `stuck`: one where nobody can move, but
  * once everyone has said so the reshuffle turns your Ace up (shared/setups.ts `setUpStuck`). `busy`:
- * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. Each
- * table so opened is dealt the same every time.
+ * a round in play (`nertz`, `paused`, `feedback`, `settings`) has its middle full of piles and a few in the tray. `watch`:
+ * you get up from the table first, to watch it (`seated` bots at it, without you). `away`: the table (in its lobby,
+ * or on a sheet) is then someone else's, who is away, and waits for them. Each table so opened is dealt the same every time.
  */
 export const SCREENS = ['sheet', 'later', 'nertz', 'paused', 'finished', 'stalemate', 'seats', 'full', 'feedback', 'settings', 'jam', 'stuck'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
 export const MAX_SETUP_CODE = 2000;
-export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean };
+export type ScreenAsked = { screen: Screen; seated?: number; tray?: number; long?: boolean; busy?: boolean; watch?: boolean; away?: boolean };
 
 export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
@@ -106,20 +105,12 @@ export type ClientMsg =
   | { t: 'go' }
   /** Once the cards are dealt, before Start: I am ready (or, off, not after all). Shown to everyone; the dealer still says when. */
   | { t: 'ready'; on: boolean }
-  /** Host only, between rounds: change some table settings. They apply from the next deal. */
-  | { t: 'settings'; patch: Partial<TableSettings> }
   /** Host only, between rounds: one seat more (1) or fewer (-1). The server keeps the number within `fewestSeats` and `MAX_PLAYERS`, so taps sent faster than the snapshots come back each count. */
   | { t: 'seats'; step: 1 | -1 }
   /** Whoever deals, at any time: keep the table off the home page's list of tables (on), or put it back there (off). Its code still lets anyone in. */
   | { t: 'unlisted'; on: boolean }
   | { t: 'intent'; seq: number; intent: Intent }
   | { t: 'leave' }
-  /**
-   * Take the table offline, into this window (client/local.ts): answered with `carried`, and the table is the server's no
-   * longer. Only for the one person in the room, with bots: with anyone else there, at the table or watching, here or
-   * away, nothing happens.
-   */
-  | { t: 'carry' }
   /** Whoever deals, between rounds: start over. Everyone's score goes back to nothing and the table to its lobby, as before the first deal. */
   | { t: 'reset' }
   /** For trying things out, refused by a server in production: make a bot go out now (its nertz pile is put under its stock, and it calls). */
@@ -138,7 +129,7 @@ export type ClientMsg =
   /** How my cards look: everyone sees the cards of my deck drawn that way. Every part of it is said, every time. */
   | { t: 'deck'; look: Look }
   /** Host only, between rounds: seat a bot (as it was at another table: its `name`, if nobody here has it, and its `backs`), or send the bot in `seat` away. */
-  | { t: 'addBot'; level: BotLevel; model?: string; name?: string; backs?: Backs }
+  | { t: 'addBot'; level: BotLevel; name?: string; backs?: Backs }
   | { t: 'removeBot'; seat: number }
   /** I put my one card `card` back unplayed, wherever I let it go; `seen` is the top of every pile in the middle when I took the card up (null: there was no pile). The server judges whether I was sniped meanwhile (`snipedBy`). */
   | { t: 'tried'; card: string; seen: (string | null)[] }
@@ -179,8 +170,6 @@ export type ServerMsg =
   | ({ t: 'drag'; seat: number } & DragAt)
   /** The answer to `ping`, with its `at`. */
   | { t: 'pong'; at?: number }
-  /** The answer to `carry`: the whole table, every card known, as the server keeps one (server/room.ts `Kept`). It has forgotten it: its code is nobody's now. */
-  | { t: 'carried'; kept: Kept }
   /**
    * To a window watching the bots (`watchBots`), as any of them looks: what each is about to move (`noticed`), the cards
    * of the moves it is overlooking, and the pause it is thinking through, if it is (`thinks`): how long, and how much is
@@ -295,6 +284,10 @@ export interface DragAt {
 export const DRAG_HZ = 18;
 export const DRAG_RATE = 30;
 export const DRAG_BURST = 12;
+/** What the server lets one player change the table by (everything but drags, tries and voice signalling), per second: far above what a hand can do. */
+export const CHANGE_RATE = 15;
+/** Its burst: room for a whole table joining voice at once and for a quick run of plays. */
+export const CHANGE_BURST = 30;
 
 /** The largest frame a client may send. Each message is bounded field by field in `parseClientMsg`; this is room for a voice offer in one message. */
 export const MAX_MESSAGE_BYTES = 16_384;
@@ -349,10 +342,6 @@ export const START_MS = START_BEAT_MS * START_BEATS;
 export const BOT_LEVELS: readonly BotLevel[] = ['slow', 'medium', 'fast', 'faster', 'insane'];
 /** The levels whoever deals may seat a bot of: every one for an admin (server/accounts.ts), and for anyone else all but `insane`, for now. */
 export const levelsFor = (admin: boolean): readonly BotLevel[] => (admin ? BOT_LEVELS : BOT_LEVELS.filter((level) => level !== 'insane'));
-/** The pace of a bot played by a language model: the quickest built-in bot's that every dealer may seat, so that it is never quicker than one, however fast its model answers. */
-export const LLM_LEVEL: BotLevel = 'faster';
-/** Whether `v` is shaped like a language model's code: `provider:model` (`openai:gpt-x`). Which providers a server asks is its own to say (`RoomView.models`). */
-export const isModelCode = (v: unknown): v is string => typeof v === 'string' && v.length <= 80 && /^[a-z]+:[\w.:/@-]+$/.test(v);
 
 /** How fast a table's time may be made to run, for trying things out (server/room.ts `setPace`): an eighth up to three times. */
 export const SPEEDS = [0.125, 0.25, 0.5, 1, 1.5, 2, 3] as const;
@@ -512,7 +501,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_PLAYERS * 2 ? { n: n as number } : null);
       const seated = count(v.seated);
       const tray = count(v.tray);
-      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }) } : null;
+      return screen ? { t: 'screen', screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(v.long === true && { long: true }), ...(v.busy === true && { busy: true }), ...(v.watch === true && { watch: true }), ...(v.away === true && { away: true }) } : null;
     }
     case 'setup':
       return typeof v.code === 'string' && v.code.length <= MAX_SETUP_CODE ? { t: 'setup', code: v.code } : null;
@@ -520,8 +509,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return { t: 'go' };
     case 'leave':
       return { t: 'leave' };
-    case 'carry':
-      return { t: 'carry' };
     case 'reset':
       return { t: 'reset' };
     case 'debugBotOut':
@@ -554,13 +541,11 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       const level = v.level === undefined ? 'medium' : BOT_LEVELS.find((l) => l === v.level);
       const name = typeof v.name === 'string' && v.name.length <= 200 ? cleanName(v.name) : '';
       const backs = parseBacks(v.backs);
-      const model = v.model === undefined ? undefined : isModelCode(v.model) ? v.model : null;
-      return level && model !== null ? { t: 'addBot', level, ...(model && { model }), ...(name && { name }), ...(backs && { backs }) } : null;
+      return level ? { t: 'addBot', level, ...(name && { name }), ...(backs && { backs }) } : null;
     }
     case 'removeBot':
       return isIndex(v.seat, MAX_PLAYERS) ? { t: 'removeBot', seat: v.seat } : null;
     case 'tried':
-      if (isId(v.card) && isIndex(v.slot, MAX_SLOTS) && (v.seen === null || isId(v.seen))) return { t: 'sniped' }; // (an older window's: one pile only)
       return isId(v.card) && Array.isArray(v.seen) && v.seen.length <= MAX_SLOTS && v.seen.every((c) => c === null || isId(c)) ? { t: 'tried', card: v.card, seen: v.seen } : null;
     case 'sniped':
       return { t: 'sniped' };
@@ -582,10 +567,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return v.step === 1 || v.step === -1 ? { t: 'seats', step: v.step } : null;
     case 'unlisted':
       return typeof v.on === 'boolean' ? { t: 'unlisted', on: v.on } : null;
-    case 'settings': {
-      const patch = parseSettings(v.patch);
-      return patch ? { t: 'settings', patch } : null;
-    }
     case 'drag': {
       const at = parseDrag(v);
       return at ? { t: 'drag', ...at } : null;

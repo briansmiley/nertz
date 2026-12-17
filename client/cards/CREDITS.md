@@ -78,6 +78,10 @@ pattern that is printed in each player's colour.
 The "Cute" and "Pixel" decks (and every deck's dark version but Classic's) are drawn in code like the first, and are
 original to this project. The Pixel deck is in the manner of old video-game cards; it uses no other game's artwork.
 
+The interface icon `public/icons/hourglass.png` (the hourglass beside Join the queue) was generated for the owner with
+OpenAI's image API (17 Dec 2026) from a written description only, with existing icons of this project as references
+for its style.
+
 Typefaces are loaded from Google Fonts and are licensed under the SIL Open
 Font License 1.1:
 
