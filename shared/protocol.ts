@@ -3,6 +3,7 @@ import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isP
 import { TABLE } from './table';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
 import { round3 } from './numbers';
+import { BACK_KINDS, BACKS, type Back } from './backs';
 
 /**
  * The card faces there are to choose from (client/cards/Face.tsx): this project's own, large print, one with faces on
@@ -15,161 +16,22 @@ export type Deck = keyof typeof DECKS;
 export const isDeck = (v: unknown): v is Deck => typeof v === 'string' && Object.hasOwn(DECKS, v);
 
 /**
- * The backs there are to choose from (drawn by `backOf` in client/cards/Face.tsx; where each is from: CREDITS.md). The
- * plain cross-hatch; patterns drawn in code; and patterns of one colour, each a single picture printed in the player's own colour.
+ * The backs there are to choose from (each described in shared/backs.ts; drawn by `backOf` in client/cards/Face.tsx):
+ * the name each is shown by, by its key.
  */
-export const CARD_BACKS = {
-  plain: 'Plain',
-  // Drawn in code (client/cards/backArt.ts):
-  hilbert: 'Hilbert',
-  key: 'Greek key',
-  braid: 'Braids',
-  loops: 'Loops',
-  rings: 'Rings',
-  guilloche: 'Guilloche',
-  engraved: 'Engraved',
-  voronoi: 'Voronoi',
-  bubbles: 'Circles',
-  tree: 'Binary',
-  dragon: 'Dragon',
-  koch: 'Koch',
-  mandelbrot: 'Mandelbrot',
-  walk: 'Walk',
-  mondrian: 'Mondrian',
-  diamonds: 'Diamond tile',
-  herringbone: 'Herringbone',
-  honeycomb: 'Hexes',
-  starcross: 'Starcrossed',
-  houndstooth: 'Houndstooth',
-  shards: 'Shards',
-  pinwheel: 'Pinwheel',
-  mosaic: 'Mosaic',
-  flowers: 'Flowers',
-  compass: 'Compass',
-  lightcone: 'Lightcone',
-  arbor: 'Arbor',
-  earth: 'Earth',
-  enterprise: 'Enterprise',
-  fleur: 'Fleur-de-lis',
-  giglio: 'Florence',
-  lotus: 'Lotus',
-  'flower-of-life': 'Flower',
-  'mystic-moons': 'Moons',
-  'mystic-sun': 'Moon',
-  'mystic-eye': 'Eye',
-  'mystic-day': 'Sun',
-  'mystic-star': 'Star',
-  bathroom: 'Tiles',
-  corridor: 'Hexes',
-  overlook: 'Overlook',
-  frames: 'Frames',
-  facets: 'Facets',
-  hatch: 'Hatch',
-  sunburst: 'Sunburst',
-  'penrose-triangle': 'Tribar',
-  blocks: 'Blocks',
-  fans: 'Fans',
-  tripods: 'Tripods',
-  paisley: 'Paisley',
-  sashiko: 'Sashiko',
-  waves: 'Waves',
-  flow: 'Flow',
-  life: 'Life',
-  penrose: 'Penrose',
-  hat: 'Einstein 3',
-  // (Three renditions of the hat tiling: outlines only, the turned-over hats white, and those with the hats round them shaded.)
-  'hat-two': 'Einstein 2',
-  'hat-lines': 'Einstein 1',
-  chain: 'Chain',
-  pulsar: 'Pulsar',
-  // Pictures (public/cards/backs):
-  bicycle: 'Rider',
-  deco: 'Deco',
-  ornate: 'Ornate',
-  rosette: 'Rosette',
-  cobble: 'Cobble',
-  stars: 'Stars',
-  lion: 'Lion',
-  piatnik: 'Piatnik',
-  atlas: 'Atlas',
-  check: 'Check',
-  'carpet-tint': 'Carpet',
-  damask: 'Damask',
-  seraph: 'Seraph',
-  ophan: 'Ophan',
-  flaming: 'Flaming',
-  shatter: 'Shatter',
-  // Made by the owner in Midjourney: in their own colours, and as one-colour prints of the same pictures.
-  acanthus: 'Acanthus',
-  fern: 'Fern',
-  ginkgo: 'Ginkgo',
-  'ginkgo-ring': 'Ginkgo ring',
-  'ginkgo-scatter': 'Ginkgos',
-  fronds: 'Fronds',
-  daisy: 'Daisy',
-  tulip: 'Tulip',
-  oak: 'Oak',
-  thistle: 'Thistle',
-  clover: 'Clover',
-  'clover-2': 'Clover 2',
-  lily: 'Lily',
-  rose: 'Rose',
-  iris: 'Iris',
-  sunflower: 'Sunflower',
-  waterlily: 'Water lily',
-  lilypads: 'Lily pads',
-  maple: 'Maple',
-  'dandelion-1': 'Dandelion',
-  poppies: 'Poppies',
-  sequoia: 'Sequoia',
-  birch: 'Birch',
-  fox: 'Fox',
-  owl: 'Owl',
-  loong: 'Loong',
-  rabbit: 'Rabbit',
-  crane: 'Crane',
-  phoenix: 'Phoenix',
-  deer: 'Deer',
-  koi: 'Koi',
-  falcon: 'Falcon',
-  swallowtail: 'Swallowtail',
-  butterflies: 'Butterflies',
-  ants: 'Ants',
-  aster: 'Aster',
-  giraffes: 'Giraffes',
-  python: 'Python',
-  sphinx: 'Sphinx',
-  panda: 'Panda',
-  elephant: 'Elephant',
-  wolf: 'Wolf',
-  whale: 'Whale',
-  seahorse: 'Seahorse',
-  raccoon: 'Raccoon',
-  otters: 'Otters',
-  'tarot-star-tint': 'Medallion',
-  'tarot-eye-tint': 'Vision',
-} as const;
-export type Back = keyof typeof CARD_BACKS;
-/** The backs by kind, as they are shown to choose among (the gallery, your settings). One left out of every group is shown last, under "Other". */
-export const BACK_GROUPS: readonly { name: string; backs: readonly Back[] }[] = [
-  { name: 'Patterns', backs: ['plain', 'key', 'braid', 'loops', 'chain', 'waves', 'flow', 'rings', 'bubbles', 'flower-of-life', 'paisley', 'sashiko', 'stars', 'fleur'] },
-  { name: 'Tilings', backs: ['frames', 'check', 'diamonds', 'herringbone', 'honeycomb', 'starcross', 'houndstooth', 'shards', 'pinwheel', 'mosaic', 'flowers', 'voronoi', 'mondrian', 'penrose', 'hat-lines', 'hat-two', 'hat', 'bathroom', 'corridor', 'overlook', 'facets', 'hatch', 'blocks', 'fans', 'tripods'] },
-  { name: 'Maths', backs: ['hilbert', 'tree', 'dragon', 'koch', 'mandelbrot', 'walk', 'life', 'pulsar', 'penrose-triangle'] },
-  { name: 'Plants', backs: ['acanthus', 'fern', 'ginkgo', 'ginkgo-ring', 'ginkgo-scatter', 'fronds', 'daisy', 'tulip', 'poppies', 'rose', 'iris', 'lily', 'sunflower', 'thistle', 'clover', 'clover-2', 'waterlily', 'lotus', 'lilypads', 'oak', 'maple', 'dandelion-1', 'sequoia', 'birch'] },
-  { name: 'Ornate', backs: ['damask', 'guilloche', 'engraved', 'deco', 'bicycle', 'ornate', 'rosette', 'piatnik', 'atlas', 'lion', 'cobble', 'carpet-tint', 'tarot-star-tint', 'tarot-eye-tint'] },
-  { name: 'Animals', backs: ['fox', 'owl', 'loong', 'rabbit', 'crane', 'phoenix', 'deer', 'koi', 'falcon', 'swallowtail', 'butterflies', 'ants', 'aster', 'giraffes', 'python', 'sphinx', 'panda', 'elephant', 'wolf', 'whale', 'seahorse', 'raccoon', 'otters'] },
-  { name: 'Emblems', backs: ['compass', 'lightcone', 'arbor', 'giglio', 'earth', 'enterprise'] },
-  { name: 'Celestial', backs: ['mystic-day', 'sunburst', 'mystic-sun', 'mystic-moons', 'mystic-star', 'mystic-eye', 'seraph', 'ophan', 'flaming', 'shatter'] },
-];
+export const CARD_BACKS = Object.fromEntries(BACKS.map((b) => [b.key, b.name])) as Record<Back, string>;
+export type { Back };
+/** The backs by kind, as they are shown to choose among (the gallery, your settings). */
+export const BACK_GROUPS: readonly { name: string; backs: readonly Back[] }[] = BACK_KINDS.map((name) => ({ name, backs: BACKS.filter((b) => b.group === name).map((b) => b.key) }));
 /**
  * A lot: backs to draw one from by chance, in place of a back of one's own choosing: once for a table, when its first
  * round is dealt (or the first after the lot was chosen), and kept there for every round after. 'all' is every back;
- * otherwise the name of a kind (a group above, or "Other" if there are backs in none: `backGroups`). Until it is drawn, such a player's back is shown as a
- * card with a question mark.
+ * otherwise the name of a kind (a group above). Until it is drawn, such a player's back is shown as a card with a question
+ * mark.
  */
 export type Lot = string;
-export const isLot = (v: unknown): v is Lot => typeof v === 'string' && (v === 'all' || backGroups().some((g) => g.name === v));
-export const backPool = (lot: Lot): readonly Back[] => backGroups().find((g) => g.name === lot)?.backs ?? (Object.keys(CARD_BACKS) as Back[]);
+export const isLot = (v: unknown): v is Lot => typeof v === 'string' && (v === 'all' || BACK_GROUPS.some((g) => g.name === v));
+export const backPool = (lot: Lot): readonly Back[] => BACK_GROUPS.find((g) => g.name === lot)?.backs ?? (Object.keys(CARD_BACKS) as Back[]);
 
 /**
  * Where a player's backs come from: their own choice, or a lot. A back is drawn from a lot once for the table and kept
@@ -195,12 +57,6 @@ export interface Look {
 /** The look of a bot's cards, and of anyone's until they say theirs. */
 export const PLAIN_LOOK: Look = { deck: 'modern', night: false, backs: { k: 'own', back: 'plain' }, bare: false };
 
-/** `BACK_GROUPS`, with any back that is in none of them gathered at the end. */
-export function backGroups(): { name: string; backs: Back[] }[] {
-  const seen = new Set(BACK_GROUPS.flatMap((g) => g.backs));
-  const rest = (Object.keys(CARD_BACKS) as Back[]).filter((b) => !seen.has(b));
-  return [...BACK_GROUPS.map((g) => ({ name: g.name, backs: [...g.backs] })), ...(rest.length ? [{ name: 'Other', backs: rest }] : [])];
-}
 export const isBack = (v: unknown): v is Back => typeof v === 'string' && Object.hasOwn(CARD_BACKS, v);
 /**
  * A back drawn by chance from `pool` (all of them, unless a lot is given), never `had` while the pool has another:
