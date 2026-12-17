@@ -1,20 +1,25 @@
 // The service worker: what lets the game load, and be played offline (client/local.ts), with no network at all.
 //
-// It keeps a copy of the whole built app (`FILES`: the page, its scripts and styles, the cards, the sounds, the icons),
-// taken when it is installed, and of the fonts the page asks Google for. The build writes `BUILD` and `FILES` in
-// (vite.config.ts), each file by an address with its issue in it; this file is not run from the dev server.
+// It keeps a copy of the built app (`FILES`: the page, its scripts and styles, the cards, the sounds, the icons), taken
+// when it is installed, and of the fonts the page asks Google for. The card backs (`BACKS`, most of the build's weight,
+// most never seen by a player) are not among them: each is kept as it is first shown. The build writes `BUILD`, `FILES`
+// and `BACKS` in (vite.config.ts), each file by an address with its issue in it; this file is not run from the dev server.
 //
 // - The page itself is the network's, always, so a window online has the newest however slow its line: the copy kept
 //   here only when the network gives no answer at all, or the server none of its own (a 5xx: it is down, or a proxy
 //   stands there with nothing behind it). Never for being slow: after a deploy the copy kept is the old build (a
 //   window given that finds out from the server, and loads the page again: client/net.ts `renew`).
 // - A file of the app is the copy kept here (those of one build never change), else the network's.
+// - A back is the copy kept here at its exact address (one address, one picture), else the network's, kept from then
+//   on. Offline, one never shown before fails to load.
 // - Anything else of the server's (who is signed in, records, pictures, the tables, feedback, the game's socket) is
 //   never touched: it is the network's to answer or not.
 // A new build is a new worker with a cache of its own, which takes over at once and drops the old one's. Into it go the
-// old one's copies of the files at the same address (the same contents), and only the rest from the network.
+// old one's copies of the files at the same address (the same contents), and only the rest from the network; and the
+// old one's copies of the backs still at the same address, so the backs a player has seen stay theirs offline.
 const BUILD = '__BUILD__';
 const FILES = __FILES__;
+const BACKS = __BACKS__;
 const PATHS = FILES.map((f) => f.split('?')[0]);
 const CACHE = `nertz-${BUILD}`;
 const FONTS = 'nertz-fonts';
@@ -39,6 +44,10 @@ self.addEventListener('install', (e) =>
       await Promise.all(FILES.map(async (f) => {
         const had = await caches.match(f);
         await (had ? cache.put(f, had) : cache.add(f));
+      }));
+      await Promise.all(BACKS.map(async (b) => {
+        const had = await caches.match(b);
+        if (had) await cache.put(b, had);
       }));
       await keepFonts(await kept('/')).catch(() => {});
       await self.skipWaiting();
@@ -69,6 +78,16 @@ async function page(request) {
   return (await kept('/')) ?? answer ?? Response.error();
 }
 
+/** A back: the copy kept at its exact address, else the network's (kept from then on). */
+async function back(request) {
+  const cache = await caches.open(CACHE);
+  const had = await cache.match(request.url);
+  if (had) return had;
+  const got = await fetch(request);
+  if (got.ok) await cache.put(request.url, got.clone());
+  return got;
+}
+
 /** A font: the one kept, else the network's (kept from then on). */
 async function font(request) {
   const fonts = await caches.open(FONTS);
@@ -87,5 +106,6 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   // The app's own pages: home (with or without a table's code), someone's page and the decks page: every address client/address.ts makes (client/sw.test.ts holds this to it). Not a file, nor anything the server answers itself (signing in comes back through `/api/auth`).
   if (request.mode === 'navigate' && (url.pathname === '/' || /^\/decks\/?$/i.test(url.pathname) || url.pathname.startsWith('/u/'))) return e.respondWith(page(request));
+  if (url.pathname.startsWith('/cards/backs/')) return e.respondWith(back(request));
   if (url.pathname !== '/' && PATHS.includes(url.pathname)) return e.respondWith(kept(url.pathname).then((had) => had ?? fetch(request)));
 });
