@@ -532,8 +532,12 @@ export class Room {
   handle(conn: Conn, msg: Exclude<ClientMsg, { t: 'join' | 'create' | 'ping' | 'carry' }>): void {
     const player = this.conns.get(conn);
     if (!player) return;
-    // Past the allowance a message is dropped, not the socket closed: the sender is sent the table again, so its window stays right.
-    if (msg.t !== 'drag' && msg.t !== 'tried' && msg.t !== 'signal' && !(player.changes ??= bucket(this.changes.burst, this.changes.rate)).take()) return this.changed(player);
+    // Past the allowance a message is dropped, not the socket closed: the sender is sent the table again, so its window stays
+    // right. A dropped intent is answered as a refused one is (its ack moves), or the window would go on showing it played.
+    if (msg.t !== 'drag' && msg.t !== 'tried' && msg.t !== 'signal' && !(player.changes ??= bucket(this.changes.burst, this.changes.rate)).take()) {
+      if (msg.t === 'intent') player.ack = Math.max(player.ack, msg.seq);
+      return this.changed(player);
+    }
     switch (msg.t) {
       case 'start':
         return msg.deal ? startSetUp(this.aided(player), msg.deal) : this.start(player);

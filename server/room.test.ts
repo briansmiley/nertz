@@ -4050,6 +4050,7 @@ describe('one connection may change a table only so often (SMI-602)', () => {
     expect(taken).toBeGreaterThan(30); // the burst, and what filled again
     expect(taken).toBeLessThanOrEqual(30 + 15 + 1);
     expect(me.states.length - mine).toBe(60); // every message heard back, taken or not
+    expect(me.states.slice(mine).map((s) => s.ack)).toEqual(Array.from({ length: 60 }, (_, i) => i + 1)); // and answered, so the window lets go of those dropped
     expect(me.closed).toBe(false);
   });
 
