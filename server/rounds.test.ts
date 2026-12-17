@@ -884,6 +884,7 @@ describe('over the wire', () => {
     const id = async (b: Browser): Promise<string> => ((await (await b.ask('/profile')).json()) as Account).id;
     const [adas, bobs] = [await id(ada), await id(bob)];
     const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
+    // (Each its own id: one sent twice, by anyone, is kept once.)
     const round = (account: string, n: number, more = {}): string => JSON.stringify({ id: n.toString(16).padStart(24, '0'), account, at: Date.now(), round: { ...played, number: n + 1 }, ...more });
     /** A POST /stats from `b`, said to be `length` bytes long (or nothing said: sent in chunks), its body not sent until `end`. */
     const sending = (b: Browser, length?: number) => {
@@ -904,16 +905,16 @@ describe('over the wire', () => {
     const slow = sending(ada, Buffer.byteLength(first));
     await new Promise((next) => setTimeout(next, 100)); // (for it to come before any other)
     await vi.waitFor(async () => expect((await ada.ask('/stats', {})).status).toBe(429)); // (once the first is being read)
-    expect((await bob.ask('/stats', JSON.parse(round(bobs, 0)) as object)).status).toBe(200);
+    expect((await bob.ask('/stats', JSON.parse(round(bobs, 10)) as object)).status).toBe(200);
     slow.end(first);
     expect(await slow.answer).toBe(200);
     expect((await ada.ask('/stats', JSON.parse(round(adas, 1)) as object)).status).toBe(200);
 
     // With no size said, it is charged the most it could be until it is read; then all but what it was is given back.
     const chunked = sending(bob);
-    chunked.end(round(bobs, 1));
+    chunked.end(round(bobs, 11));
     expect(await chunked.answer).toBe(200);
-    expect((await bob.ask('/stats', JSON.parse(round(bobs, 2, { pad: 'x'.repeat(2_500_000) })) as object)).status).toBe(200); // (28 counted)
+    expect((await bob.ask('/stats', JSON.parse(round(bobs, 12, { pad: 'x'.repeat(2_500_000) })) as object)).status).toBe(200); // (28 counted)
     // Said to be more than is left of its share: told to wait as it comes, nothing of it read.
     const big = sending(bob, 3_500_000);
     expect(await big.answer).toBe(429);
@@ -922,7 +923,7 @@ describe('over the wire', () => {
     expect(await unsaid.answer).toBe(429);
     unsaid.drop();
     // What was refused counted nothing.
-    expect((await bob.ask('/stats', JSON.parse(round(bobs, 3)) as object)).status).toBe(200);
+    expect((await bob.ask('/stats', JSON.parse(round(bobs, 13)) as object)).status).toBe(200);
     expect(await (await bob.ask('/stats')).json()).toMatchObject({ rounds: 4 });
   });
 
