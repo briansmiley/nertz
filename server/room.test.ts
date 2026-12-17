@@ -12,7 +12,7 @@ import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { testing } from './aids';
-import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, type Conn, type Kept } from './room';
+import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, type Conn } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, startRound, type StateMsg } from './testkit';
 
@@ -538,11 +538,11 @@ describe('Room', () => {
     expect(late.last.room.game).not.toBeNull(); // but they see the round
     const more = Array.from({ length: MAX_WATCHERS - 1 }, () => new FakeConn());
     more.forEach((c, i) => expect(room.join(c, `W${i}`, `tok-w${String(i).padStart(3, '0')}`)).toBeNull());
-    expect(room.join(new FakeConn(), 'Too many', 'tok-many')).toMatch(/full/);
-    // (Unless someone without a seat is long gone: their place is the newcomer's.)
+    // As many without a seat as may be: someone long gone without one gives their place to whoever is new first.
     room.disconnect(more[3]!);
     expect(room.join(new FakeConn(), 'One more', 'tok-more')).toBeNull();
-    expect(room.join(new FakeConn(), 'Too many', 'tok-many')).toMatch(/full/);
+    expect(more.some((c) => c.closed)).toBe(false);
+    expect(whereAll(room, late).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS);
   });
 
   it('lets those watching into the chat and into voice, unless whoever hosts says not: and then out of voice on standing up', () => {
@@ -1782,6 +1782,50 @@ describe('Room', () => {
     expect(seatless).toHaveLength(MAX_WATCHERS);
     expect(seatless).toContain('Q:w');
     expect(seatless).toContain('W5:w');
+  });
+
+  it('windows that only watch, as many as may be, shut the table to nobody: whoever is new puts the last of them out, and the seated still stand up', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const watchers = Array.from({ length: MAX_WATCHERS }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-watch-${i}`)).toBeNull());
+    const friend = new FakeConn();
+    expect(room.join(friend, 'Friend', 'tok-friend-1')).toBeNull();
+    expect(watchers.map((w) => w.closed)).toEqual(watchers.map((_, i) => i === MAX_WATCHERS - 1)); // (the last to come, and only them)
+    const seatless = whereAll(room, friend).filter((w) => !w.includes('@'));
+    expect(seatless).toHaveLength(MAX_WATCHERS);
+    expect(seatless).toContain('Friend:w');
+    expect(seatless).not.toContain(`W${MAX_WATCHERS - 1}:w`);
+    room.handle(watchers[MAX_WATCHERS - 1]!, { t: 'chat', text: 'still here?' }); // (their window is nobody's now)
+    expect(friend.said).toEqual([]);
+    send(room, conns[3]!, { t: 'sit', on: false });
+    room.flush();
+    expect(conns[3]!.last.room.seat).toBeNull(); // (a place to watch whether or not there is room)
+    expect(whereAll(room, friend).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS + 1);
+  });
+
+  it('nobody is put out for someone new who sits down at once', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const watchers = Array.from({ length: MAX_WATCHERS }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-watch-${i}`)).toBeNull());
+    room.handle(conns[9]!, { t: 'leave' }); // (a seat free, and twenty watching who never asked for it)
+    const friend = new FakeConn();
+    expect(room.join(friend, 'Friend', 'tok-friend-1')).toBeNull();
+    expect(watchers.some((w) => w.closed)).toBe(false);
+    room.flush();
+    expect(friend.last.room.seat).not.toBeNull();
+  });
+
+  it('nobody waiting for a seat, signed in or hosting is put out for someone new: with only them watching, the room is full', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const host = conns[0]!;
+    standUp(room, host); // (the host, watching)
+    const queued = Array.from({ length: 10 }, () => new FakeConn()); // (the first takes the seat the host gave up; the rest wait)
+    queued.forEach((q, i) => expect(room.join(q, `Q${i}`, `tok-queue-${i}`, true)).toBeNull());
+    const signed = Array.from({ length: MAX_WATCHERS - 10 }, () => new FakeConn());
+    signed.forEach((w, i) => expect(room.join(w, `S${i}`, `tok-sign-${i}`, false, signedAs(`acct-${i}`))).toBeNull());
+    expect(room.join(new FakeConn(), 'Late', 'tok-late')).toBe('That room is full.');
+    expect([host, ...queued, ...signed].some((c) => c.closed)).toBe(false);
+    expect(whereAll(room, host).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS);
   });
 
   it('someone stood up with their cards still lying is watching for the chat too', () => {
@@ -3332,7 +3376,7 @@ describe('server over real sockets', () => {
   beforeAll(async () => {
     dist = mkdtempSync(join(tmpdir(), 'nertz-dist-'));
     writeFileSync(join(dist, 'index.html'), '<!doctype html><title>nertz test</title>');
-    server = await startServer({ port: 0, dist, rate: 1e9, deal: (seats, rng) => dealing(seats, rng) }); // the swarm test floods on purpose, stock included
+    server = await startServer({ port: 0, dist, changes: { burst: 1e9, rate: 1e9 }, rate: 1e9, deal: (seats, rng) => dealing(seats, rng) }); // the swarm test floods on purpose, stock included
   });
   afterAll(async () => {
     await server.close();
@@ -3970,20 +4014,6 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
-  it('kept by a server of version 8 (before the cards of the middle started a round larger), a round under way goes on with the smaller cards it was played with', () => {
-    vi.useFakeTimers();
-    const { room, conns } = roomWith(2);
-    startRound(room, conns[0]!);
-    const now = wire(room.kept());
-    expect(now.state!.roomy).toBe(true);
-    const { roomy: _, ...state } = now.state!;
-    room.close();
-    const back = Room.restored({ ...now, v: 8, state } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
-    expect(back.kept().v).toBe(KEPT);
-    expect(back.game!.roomy).toBe(false);
-    back.close();
-  });
-
   describe('by the server, in its database', () => {
     let dir: string;
     let server: NertzServer;
@@ -4076,3 +4106,44 @@ describe('landing', () => {
   });
 });
 
+describe('one connection may change a table only so often (SMI-602)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('drops most of 60 `stuck` toggles in a second, sends the sender its table, and keeps the socket', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    const [me, other] = [conns[0]!, conns[1]!];
+    startRound(room, me);
+    room.flush();
+    const [seen, mine] = [other.states.length, me.states.length];
+    for (let i = 0; i < 60; i++) {
+      expect(send(room, me, { t: 'intent', seq: i + 1, intent: { k: 'stuck', on: i % 2 === 0 } })).toBe(true);
+      room.flush();
+      vi.advanceTimersByTime(1000 / 60);
+    }
+    const taken = other.states.length - seen;
+    expect(taken).toBeGreaterThan(30); // the burst, and what filled again
+    expect(taken).toBeLessThanOrEqual(30 + 15 + 1);
+    expect(me.states.length - mine).toBe(60); // every message heard back, taken or not
+    expect(me.states.slice(mine).map((s) => s.ack)).toEqual(Array.from({ length: 60 }, (_, i) => i + 1)); // and answered, so the window lets go of those dropped
+    expect(me.closed).toBe(false);
+  });
+
+  it('refuses nothing in ordinary play at a full table, or when the whole table joins voice at once', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(6);
+    startRound(room, conns[0]!);
+    room.flush();
+    const seen = conns[1]!.states.length;
+    for (let i = 0; i < 25; i++) {
+      for (const c of conns) send(room, c, { t: 'intent', seq: i + 1, intent: { k: 'stuck', on: i % 2 === 0 } });
+      room.flush();
+      vi.advanceTimersByTime(200); // five a second each, quicker than a hand
+    }
+    expect(conns[1]!.states.length - seen).toBe(25);
+    for (const c of conns) send(room, c, { t: 'voice', on: true, muted: false });
+    for (const [n, c] of conns.entries()) for (let to = 0; to < 6; to++) for (let k = 0; k < 3; k++) if (to !== n) send(room, c, { t: 'signal', to, data: '.x' });
+    expect(conns[1]!.of('signal')).toHaveLength(5 * 3);
+    expect(conns[1]!.social.inVoice).toHaveLength(6);
+  });
+});

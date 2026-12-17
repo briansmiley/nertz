@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { hasSeat } from '../shared/protocol';
 import type { PlayerView, RoomView } from '../shared/types';
 import { useDismiss } from './dismiss';
@@ -49,18 +49,31 @@ export function NewHost({ room, then }: { room: RoomView; then: () => void }) {
   );
 }
 
-/** The host's mark, by your own name while you may hand the table on: pressed, it does, and you stay where you are. (Gone, with its slip, the moment there is nobody to hand it to.) */
+/**
+ * The host's mark, by your own name while you may hand the table on: pressed, it does, and you stay where you are. (Gone,
+ * with its slip, the moment there is nobody to hand it to.) The slip opens under the line, or above it where there is
+ * less room below than it needs and more above (the last line of a sheet on a phone on its side).
+ */
 function HandOn({ room }: { room: RoomView }) {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
+  const slip = useRef<HTMLDivElement>(null);
   useDismiss(root, open, () => setOpen(false));
+  useLayoutEffect(() => {
+    const el = slip.current;
+    if (!el) return setUp(false);
+    const { top, bottom } = (el.offsetParent ?? root.current!).getBoundingClientRect();
+    const below = innerHeight - bottom;
+    setUp(below < el.offsetHeight + 16 && top > below);
+  }, [open]);
   return (
     <span className="host-at" ref={root}>
       <button type="button" className="handover" aria-expanded={open} aria-label="Make someone else host" data-tip="Make someone else host" onClick={() => setOpen(!open)}>
         <HostMark />
       </button>
       {open && (
-        <div className="pop handon" role="dialog" aria-label="Transfer host role">
+        <div ref={slip} className={`pop handon${up ? ' up' : ''}`} role="dialog" aria-label="Transfer host role">
           <NewHost room={room} then={() => setOpen(false)} />
         </div>
       )}

@@ -58,12 +58,10 @@
   font-size: 16px;
 }
 
-/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
+/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, over everything and in nobody's way. */
 .ping {
   position: fixed;
-  /* (On a phone held upright. Elsewhere it stands level with the menu's button: App.tsx, `Ping`.) */
-  right: 10px;
-  bottom: 6px;
+  /* (Where it stands is App.tsx, `Ping`'s.) */
   z-index: var(--z-corner);
   font: 600 13px/1 var(--num);
   font-variant-numeric: tabular-nums;
@@ -393,6 +391,14 @@ label.check {
   position: static;
   flex-direction: column;
   align-items: flex-start;
+}
+
+/* Under 340px the card and the faces' choice don't fit side by side: the faces go under the card. */
+@media (max-width: 340px) {
+  .deck {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 /* A part of your settings slip set off by a rule above it (what whoever hosts allows at the table). */
