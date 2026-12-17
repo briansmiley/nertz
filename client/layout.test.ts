@@ -358,8 +358,8 @@ describe('table layout', () => {
     }
   });
 
-  it('sits a neighbour\'s hand beside the felt, level with its middle, and their name off the felt, in a tall window as in a wide one (SMI-552)', () => {
-    for (const [W, H] of [...WINDOWS, [1280, 800], [1600, 900], [900, 1043]] as [number, number][]) {
+  it('sits a neighbour\'s hand beside the felt, level with its middle, and their name off the felt (SMI-552)', () => {
+    for (const [W, H] of [...WINDOWS, [1280, 800], [1600, 900]] as [number, number][]) {
       for (let n = 4; n <= 6; n++) {
         const at = `${W}x${H}, ${n} players`;
         const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
@@ -376,6 +376,31 @@ describe('table layout', () => {
           // Beside the felt it is level with the felt's middle (over it, above the felt's top).
           if (name.x + name.w <= felt.x || name.x >= felt.x + felt.w) expect(Math.abs(mid - (L.middle.y + L.middle.h / 2)), at).toBeLessThan(1);
         }
+      }
+    }
+  });
+
+  it('an upright tablet seats the others in rows above a felt the width of the window, their cards larger than round the felt; a desktop keeps them round it (SMI-679)', () => {
+    for (const [W, H] of [[768, 1024], [820, 1180], [1024, 1366]] as const) {
+      for (let n = 3; n <= 10; n++) {
+        const at = `${W}x${H}, ${n} players`;
+        const L = computeLayout(W, H, aced(inPlay(seats(n), lcg(n))), 0);
+        expect([L.cols, L.opponents.some((o) => o.turn)], at).toEqual([false, false]);
+        expect(L.middle.w, at).toBeCloseTo(W - 32); // (the felt is held by the window's width alone)
+        for (const o of L.opponents) expect(o.nertz.w, at).toBeGreaterThanOrEqual(n <= 6 ? 36 : 28);
+        const things = [...L.opponents.map(tagged), L.me!.box];
+        for (const [i, a] of things.entries()) for (const [j, b] of things.slice(i + 1).entries()) expect(overlap(a, b), `${at}: thing ${i} and thing ${i + 1 + j}`).toBe(false);
+        for (const o of L.opponents) {
+          expect(onFelt(L, tagged(o)), at).toBe(false);
+          expect(o.box.x >= 0 && o.box.x + o.box.w <= W && o.box.y + o.box.h < L.middle.y, at).toBe(true);
+          expect(o.box.y - TAG_H, at).toBeGreaterThanOrEqual(COUNTDOWN.h); // under the buttons in the corners
+        }
+      }
+    }
+    for (const [W, H] of [[1024, 768], [1280, 800], [1440, 900]] as const) {
+      for (let n = 4; n <= 8; n++) {
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        expect(L.cols || L.opponents.filter((o) => o.turn).length === 2, `${W}x${H}, ${n} players`).toBe(true);
       }
     }
   });
