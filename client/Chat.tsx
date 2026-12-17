@@ -12,7 +12,7 @@ import { useColourOf } from './colours';
 import { useDismiss } from './dismiss';
 import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
-import { RobotBroken, Sit, Speaker } from './icons';
+import { Eye, RobotBroken, Sit, Speaker } from './icons';
 import { AskKick } from './Host';
 import { AwayMark } from './Seats';
 import { MicLevels } from './MicLevels';
@@ -184,7 +184,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   /** Who is watching (no seat): an eye and how many; their names on hover, and in the lobby and on the score sheet. */
   const eye = watchers.length > 0 && (
     <button type="button" className={`mic eye${open === 'watchers' ? ' open' : ''}`} style={at.eye ? { minWidth: at.eye.w } : wide(at.chatParts.length - 1)} aria-expanded={open === 'watchers'} aria-label={`Spectating: ${watchers.length}. Who`} data-tip={`Spectating: ${watchers.map((p) => p.name).join(', ')}`} onClick={() => toggle('watchers')}>
-      <img className="art" src="/icons/eye.png" alt="" aria-hidden="true" />
+      <Eye />
       {watchers.length}
     </button>
   );

@@ -1,4 +1,4 @@
-// The tables someone is at just now, as the home page lists them (`GET /tables`, server/index.ts).
+// The tables someone is at just now, as the home page lists them (`GET /tables`, server/index.ts), and whether one an invite link names is there (`GET /tables/<code>`).
 import { useState } from 'react';
 import { TABLES_PATH } from '../shared/paths';
 import type { OpenTables, TableSummary } from '../shared/types';
@@ -27,4 +27,9 @@ export function useTables(open: boolean): OpenTables | null {
   const [known, setKnown] = useState<OpenTables | null>(null);
   useAnswer(TABLES_PATH, readTables, (tables) => tables && setKnown(tables), { again: open, every: TABLES_MS });
   return known;
+}
+
+/** Whether table `code` is there to join (`GET /tables/<code>`), asked once: `gone` is told only if the server says it is not. Nothing is asked for no code. */
+export function useGone(code: string, gone: () => void): void {
+  useAnswer(code ? `${TABLES_PATH}/${code}` : null, (status) => status === 404, (missing) => missing && gone());
 }

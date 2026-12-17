@@ -1,14 +1,15 @@
-// How people notice their moves, beside the bots: `npx tsx scripts/notice.ts [rounds] [nertz.db] [who]`.
-// The one measure (server/notice.ts), taken of rounds played back from their logs (server/roundlog.ts): of people, the
+// How people notice their moves, beside the bots: `npx tsx lab/noticesim.ts [rounds] [nertz.db] [who]`.
+// The one measure (lab/notice.ts), taken of rounds played back from their logs (server/roundlog.ts): of people, the
 // rounds the server kept the logs of (`nertz.db`: a copy of the database, only read; everyone's hands together,
 // guests' too, and `who` alone, by handle or account id); and of each bot level, `rounds` rounds of four of that
-// level simulated here (default 50; scripts/botsim.ts). For tuning `BOTS` (server/bot.ts) against people: a level
+// level simulated here (default 50; server/simulate.ts). For tuning `BOTS` (server/bot.ts) against people: a level
 // plays like them where its line reads like theirs.
 import { DatabaseSync } from 'node:sqlite';
 import { MOVE_KINDS, type MoveKind } from '../server/bot';
-import { noticed, pooled, summary, type Notice, type Spread } from '../server/notice';
 import type { RoundLog } from '../server/roundlog';
-import { LEVELS, round } from './botsim';
+import { round } from '../server/simulate';
+import { LEVELS } from './botsim';
+import { noticed, pooled, summary, type Notice, type Spread } from './notice';
 
 const [rounds = '50', file, who] = process.argv.slice(2);
 

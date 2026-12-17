@@ -61,6 +61,23 @@ describe('so many in any stretch of time', () => {
     expect(w.full('a')).toBe(true);
   });
 
+  it('takes several at once only if that many more fit, and gives back the last several', () => {
+    let t = 0;
+    const w = windowed<string>(5, 1000, () => t);
+    expect(w.take('a', 0, 3)).toBe(true);
+    expect(w.take('a', 0, 3)).toBe(false); // (two left: none of the three taken)
+    expect(w.full('a')).toBe(false);
+    w.give('a', 2);
+    expect(w.take('a', 0, 4)).toBe(true);
+    expect(w.full('a')).toBe(true);
+    w.give('a', 0); // (nothing)
+    expect(w.full('a')).toBe(true);
+    w.give('a', 99); // (all there is)
+    expect(w.take('a', 0, 5)).toBe(true);
+    t = 1000; // (each counted when it was taken: all a stretch ago)
+    expect(w.take('a', t, 5)).toBe(true);
+  });
+
   it('a limit of none is always full', () => {
     const w = windowed<string>(0, 1000, () => 0);
     expect([w.full('a'), w.take('a')]).toEqual([true, false]);
