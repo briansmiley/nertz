@@ -20,12 +20,14 @@ import { useCorners } from './fittings';
 import { useCovered } from './Menu';
 import { chatLines } from './layout';
 import { sit } from './net';
-import { PASSING_MS, readPassing, say, setOpen, useSocial, type Open, type SocialState } from './social';
+import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
 
 /** How many of the last lines stand under the line you type in, at most: fewer where the felt is near (layout.ts, `chatLines`). */
 const SHOWN = 8;
+/** How long "Slow down" stays in the line you type in, when a line is too fast to send (the stylesheet's `slow` runs as long). */
+const SLOW_MS = 2000;
 
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
@@ -109,6 +111,13 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const prefs = usePrefs();
   const voice = useVoice();
   const [draft, setDraft] = useState('');
+  /** Which line refused as too fast is being answered "Slow down" (each anew), or none. */
+  const [slow, setSlow] = useState<number | null>(null);
+  useEffect(() => {
+    if (slow === null) return;
+    const t = setTimeout(() => setSlow(null), SLOW_MS);
+    return () => clearTimeout(t);
+  }, [slow]);
   /** The watcher whoever hosts is asked about sending away. */
   const [sending, setSending] = useState<PlayerView | null>(null);
   const { open } = social;
@@ -147,7 +156,9 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (social.text && draft.trim() && say(draft)) setDraft('');
+    if (!social.text || !draft.trim()) return;
+    if (say(draft)) setDraft('');
+    else if (tooFast()) setSlow((n) => (n ?? 0) + 1); // (kept in the field, to send again in a moment)
   };
 
   const headset = <img className="art" src="/icons/headset.png" alt="" aria-hidden="true" />;
@@ -327,6 +338,11 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
           {typing && (
             <form onSubmit={submit}>
               <input autoFocus value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} placeholder="Say something" aria-label="Message" autoComplete="off" enterKeyHint="send" />
+              {slow !== null && (
+                <em key={slow} className="slow" role="status">
+                  Slow down
+                </em>
+              )}
             </form>
           )}
           {typing ? (
