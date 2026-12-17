@@ -1309,8 +1309,8 @@ browser waits for an answer for five seconds, and as long again as the report ta
 
 ### Auto-fanout
 
-The `auto` label hands an issue to the auto-fanout, which runs outside this repo (`/root/projects/auto-fanout` on the
-`hetz` server): every five minutes it implements the waiting `auto` issues, a reviewed PR to `staging` for each, and opens a thread
+The `auto` label hands an issue to the auto-fanout, which runs outside this repo (`~/projects/auto-fanout` on the
+droplet): every hour it implements the waiting `auto` issues, a reviewed PR to `staging` for each, and opens a thread
 on the report's Discord post (the `**Discord:**` line) to say the PR is ready. It never merges. Add the label to any
 issue to hand it over; take it off to keep one back. A report from the game is given `auto` when it is filed only if
 its sender was signed in as an admin (an address in `ADMIN_EMAILS`, as the server's session says; never a name typed
