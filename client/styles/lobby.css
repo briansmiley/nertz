@@ -354,6 +354,28 @@
   }
 }
 
+/* A laptop or a wider screen: the sheet takes more of it, wider still and all on it written larger, so names, the ×
+   and the controls grow with it and a long name has room to be whole. */
+@media (min-width: 1100px) and (min-height: 700px) {
+  .pad.lobby {
+    width: min(100%, 46rem);
+    zoom: 1.2;
+  }
+
+  /* (Written larger, a slip opened from your own row would run off the top of the screen: it goes under it, as the
+     tools' do.) */
+  .pad.lobby > .top .pop {
+    top: calc(100% + 8px);
+    bottom: auto;
+  }
+}
+
+@media (min-width: 1700px) and (min-height: 950px) {
+  .pad.lobby {
+    zoom: 1.4;
+  }
+}
+
 /* A bot's name where whoever deals may write another over it: it looks like the name, with a line under it to say so. */
 .pad input.botname {
   width: auto;
@@ -383,48 +405,6 @@
     outline: none;
     box-shadow: none;
   }
-}
-
-.top .change {
-  display: grid;
-  justify-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: var(--ink);
-  background: none;
-  cursor: pointer;
-  transition: transform 0.12s ease-out;
-}
-
-.top .change:focus-visible {
-  transform: translateY(-2px) rotate(-4deg);
-}
-
-@media (hover: hover) {
-  .top .change:hover {
-    transform: translateY(-2px) rotate(-4deg);
-  }
-}
-
-.top .change:active {
-  transform: translateY(1px);
-}
-
-.top .change .mini {
-  zoom: 0.42;
-}
-
-/* The tag overlaps the card's bottom edge, so it reads as stuck on the card rather than as a line of its own. */
-.top .change > span:not(.mini) {
-  position: relative;
-  margin-top: -7px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--marigold);
-  font: 700 0.7rem/1.35 var(--ui);
-  letter-spacing: 0.02em;
-  transform: rotate(-5deg);
 }
 
 /* The table's code in the lobby's heading is a button: pressed, it is copied. */
@@ -521,7 +501,7 @@ button.code.copy small {
   height: 16px;
 }
 
-/* The lobby: a dot of your colour beside the card back; behind it, every colour, to choose yours. */
+/* A dot of your colour, over the card of your backs (styles/backs.css); behind it, every colour, to choose yours. */
 .colour {
   position: relative;
   display: inline-flex;
@@ -544,7 +524,7 @@ button.code.copy small {
 
 .colour .free {
   position: absolute;
-  z-index: 30;
+  z-index: 30; /* (over the rows under it) */
   left: -8px;
   top: calc(100% + 8px);
   display: flex;
@@ -670,13 +650,14 @@ button.code.copy small {
 }
 
 /* Watching: your card and colour in grey (the card still changes your backs), and beside your name a tag that says so. */
-.top.watcher .change .mini,
-.top.watcher .colour .dot {
+.top.watcher .mybacks .mini {
   filter: grayscale(1) opacity(0.55);
 }
 
+/* (The dot as faded as the card, but solid: it lies over the card's corner, which would show through it.) */
 .top.watcher .colour .dot {
-  background: #b9b3a6;
+  background: #d4cebe;
+  box-shadow: 0 0 0 1.5px #7e817f;
 }
 
 .top .badge {

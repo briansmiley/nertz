@@ -1,4 +1,4 @@
-// Prints how big cards come out in various windows: `npx tsx scripts/sizes.ts`
+// Prints how big cards come out in various windows: `npx tsx lab/sizes.ts`
 import { deal } from '../shared/engine';
 import { cardSize } from '../shared/table';
 import { computeLayout } from '../client/layout';

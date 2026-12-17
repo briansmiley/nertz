@@ -1,12 +1,12 @@
 // Rounds kept before a log named its cards and said where each move came from, brought to how they are kept now
 // (server/fill.ts, which scripts/fill-logs.ts runs): a round at a time, on a database the server may be writing to.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { round as simulated } from '../scripts/botsim';
 import { scoreRound } from '../shared/engine';
 import { openDb, type Db } from './db';
 import { fillLogs } from './fill';
 import { faces, renamed, replay, type Entry, type RoundLog } from './roundlog';
 import { openRounds, type RoundRecord, type Rounds } from './rounds';
+import { round as simulated } from './simulate';
 
 describe('filling in the logs kept before', () => {
   let db: Db;
