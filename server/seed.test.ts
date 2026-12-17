@@ -86,6 +86,8 @@ describe('signing in as anyone', () => {
   it('signs a browser in as whoever it names, in local development', async () => {
     const res = await as(MAIN);
     expect(res.status).toBe(302);
+    // (Served over https, the cookies are named __Secure-, which a browser takes only marked Secure.)
+    for (const c of res.headers.getSetCookie()) expect(c).toMatch(/^__Secure-.*; Secure$/);
     const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
     const me = (await (await fetch(`http://127.0.0.1:${server.port}${PROFILE_PATH}`, { headers: { cookie } })).json()) as { name: string };
     expect(me.name).toBe('Main');

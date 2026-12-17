@@ -413,8 +413,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const { token } = await ctx.internalAdapter.createSession(them.id);
       // (Signed as Better Auth signs it: the token, a dot, and its HMAC-SHA256 under the secret, in base64.)
       const signed = encodeURIComponent(`${token}.${createHmac('sha256', ctx.secret).update(token).digest('base64')}`);
+      // (Secure as Better Auth's own are, over https: there their names start __Secure-, which a browser refuses without it.)
       const { sessionToken, sessionData } = ctx.authCookies;
-      return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}`, `${sessionData.name}=; Path=/; Max-Age=0`];
+      const secure = sessionToken.attributes.secure ? '; Secure' : '';
+      return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}${secure}`, `${sessionData.name}=; Path=/; Max-Age=0${secure}`];
     },
     signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
     forget: (account) => forgets.forEach((f) => f.run(account)),
