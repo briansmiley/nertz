@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE_OVER, CLOSE_UPDATE } from '../shared/protocol';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
-import type { Health, RoomView } from '../shared/types';
+import type { Health } from '../shared/types';
 
 /** Just enough of a browser WebSocket: the test plays the server. */
 class FakeSocket {
