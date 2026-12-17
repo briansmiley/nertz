@@ -317,7 +317,7 @@ export interface RoomView {
   seat: number | null;
   /** Those at the table by seat; then those waiting for a seat, first to be seated first; then those just watching. */
   players: PlayerView[];
-  /** The table's house rules. Only the host changes them, between rounds. */
+  /** The table's settings: an empty object today (shared/settings.ts). */
   settings: TableSettings;
   seats: Seats;
   /** The table is kept off the home page's list (and its count): the host's to set, at any time. */
@@ -385,7 +385,6 @@ export interface Account {
  * people or more, and bots (`mixed`); one person or none, the rest bots (`bots`).
  */
 export const GAME_KINDS = ['humans', 'mixed', 'bots'] as const;
-export type GameKind = (typeof GAME_KINDS)[number];
 
 /** Which rounds are counted, for someone's record and for how much the game is played: every one, or one kind. */
 export const AMONG = ['all', ...GAME_KINDS] as const;
