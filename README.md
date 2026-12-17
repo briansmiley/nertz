@@ -897,7 +897,7 @@ server/   Node http + ws
   llm.ts        a bot played by a language model: what the model is shown, what it may answer, how that is read and counted. No IO.
   models.ts     the models such a bot can be played by: each provider's request, its key, and which are suggested (SUGGESTED)
   chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
-  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list), /api/auth, /profile, /stats and /stats/<handle>
+  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted

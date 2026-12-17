@@ -158,6 +158,34 @@ describe('GET /tables', () => {
     expect(cy.code).toBe(ann.code);
   });
 
+  it('says whether one table is there to join, exactly as joining it would find, private or not, and nothing else of it', async () => {
+    server = await startServer({ port: 0, listAfterMs: 0 });
+    const port = server.port;
+    const there = async (code: string, method = 'GET') => {
+      const res = await fetch(`http://127.0.0.1:${port}/tables/${code}`, { method });
+      return { status: res.status, text: await res.text() };
+    };
+    expect(await there('ZZZZ')).toEqual({ status: 404, text: 'null' });
+    expect((await there('not-a-code')).status).toBe(404);
+
+    const ann = await Client.open(port, null, 'Ann');
+    sockets.push(ann.ws);
+    expect(await there(ann.code)).toEqual({ status: 200, text: 'null' });
+    expect((await there(ann.code.toLowerCase())).status).toBe(200); // (as a join takes it)
+
+    // Private: off the list, but its invite link still lets anyone in, so it is there all the same.
+    ann.send({ t: 'unlisted', on: true });
+    await vi.waitFor(() => expect(server!.rooms.get(ann.code)?.unlisted).toBe(true));
+    expect(await there(ann.code)).toEqual({ status: 200, text: 'null' });
+
+    // Nobody at it just now, but kept for whoever was there: a join would find it, so it is there.
+    ann.ws.close();
+    await vi.waitFor(() => expect(server!.rooms.get(ann.code)?.connected).toBe(0));
+    expect((await there(ann.code)).status).toBe(server.rooms.has(ann.code) ? 200 : 404);
+
+    expect((await there(ann.code, 'POST')).status).toBe(405);
+  });
+
   it('lists at most twenty, and counts them all', async () => {
     server = await startServer({ port: 0, listAfterMs: 0 });
     const port = server.port;
