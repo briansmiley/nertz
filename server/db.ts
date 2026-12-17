@@ -85,7 +85,7 @@ const MIGRATIONS: string[] = [
      name text
    ) strict, without rowid;`,
   // The picture they put up of themselves, null for none: its id, the name of a file in the pictures directory beside the
-  // database (server/pictures.ts). Without one they are shown by Google's, or by their initial.
+  // database (server/pictures.ts). Without one they are shown by their initial.
   `alter table profile add column picture text;`,
   // The Discord message a report was posted as (server/feedback.ts): its id, null where it was not posted (or was
   // before this). BinaryBot opens a thread on it once a PR for the report is ready (the auto-fanout, kept outside this repo).

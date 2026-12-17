@@ -360,7 +360,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
       const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number } | undefined);
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, image: session.user.image ?? null, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
+      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
     },
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;

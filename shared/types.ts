@@ -362,20 +362,15 @@ export interface RoomView {
   models?: { providers: string[]; suggested: { code: string; note: string }[] };
 }
 
-/**
- * Someone signed in (server/accounts.ts): `id` is who they are, for good. Their name and picture are what Google had
- * for them when they last signed in.
- */
 /** A way to sign in: with Google, or with a code sent to one's email. */
 export type Way = 'google' | 'email';
 
+/** Someone signed in (server/accounts.ts): `id` is who they are, for good. */
 export interface Account {
   id: string;
   /** The name they go by, theirs to change (server/profile.ts): null for none chosen yet. */
   name: string | null;
-  /** Google's picture of them, if it has one. */
-  image: string | null;
-  /** Where the picture they put up of themselves is (server/pictures.ts), if they did: shown before Google's, and the only one shown to anyone else. */
+  /** Where their picture is (server/pictures.ts), if they have one: the one they put up, or the one Google had for them, taken up as theirs (server/accounts.ts). The only one shown, to them or anyone else. */
   picture: string | null;
   /** Where their page is: `/u/<handle>`. Drawn at random, and what anyone else is shown of them, as `id` never is. */
   handle: string;
@@ -445,7 +440,7 @@ export interface Versus {
 /** Someone's page, as someone signed in sees it (`GET /stats/<handle>`): the name they go by, their record, and yours against them (null on your own). */
 export interface Page {
   name: string | null;
-  /** The picture they put up (server/pictures.ts), if they did: never Google's, as at a table. */
+  /** The picture they put up (server/pictures.ts), if they have one: as at a table. */
   picture: string | null;
   stats: Stats;
   versus: Versus | null;

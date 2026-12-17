@@ -50,7 +50,7 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, name: 'Ada', image: ADA.picture, picture: null, handle: 'ada', private: false });
+    expect(await profile(ada)).toEqual({ id, name: 'Ada', picture: null, handle: 'ada', private: false });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
     expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1 }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
@@ -296,7 +296,7 @@ describe('profile', () => {
       expect(res.status).toBe(200);
       const { picture } = (await res.json()) as { picture: string };
       expect(picture).toMatch(/^\/pictures\/[0-9a-f]{16}\.webp$/);
-      expect(await profile(ada)).toMatchObject({ picture, image: ADA.picture });
+      expect(await profile(ada)).toMatchObject({ picture });
 
       const got = await fetch(`http://localhost:${server.port}${picture}`);
       expect(got.status).toBe(200);
@@ -318,7 +318,7 @@ describe('profile', () => {
       expect((await fetch(`http://localhost:${server.port}${first}`)).status).toBe(404);
       expect(kept()).toHaveLength(1);
       const down = await ada.ask(PICTURE, undefined, { method: 'DELETE' });
-      expect(await down.json()).toMatchObject({ picture: null, image: ADA.picture });
+      expect(await down.json()).toMatchObject({ picture: null });
       expect(kept()).toEqual([]);
     });
 
