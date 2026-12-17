@@ -9,7 +9,7 @@ import type { PlayerView, RoomView } from '../shared/types';
 import { useBackColour } from './colours';
 import { Dots } from './Dots';
 import { Unplugged } from './icons';
-import { hostNamed, Name } from './Host';
+import { Name } from './Host';
 import type { Rect } from './layout';
 import { go, ready } from './net';
 
@@ -182,10 +182,10 @@ export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: 
         ) : me ? (
           <button type="button" className={`kickoff readyup${me.ready ? ' on' : ''}`} aria-pressed={!!me.ready} onClick={(e) => (ready(!me.ready), e.currentTarget.blur())}>
             {me.ready ? 'Ready ✓' : 'Ready?'}
-            {me.ready && <small>Waiting for {hostNamed(dealer)} to start</small>}
+            {me.ready && <small>Waiting for {dealer?.name ?? 'the dealer'} to start</small>}
           </button>
         ) : (
-          <p className="waiting">Waiting for {hostNamed(dealer)} to start</p>
+          <p className="waiting">Waiting for {dealer?.name ?? 'the dealer'} to start</p>
         )}
         {/* Everyone dealt in: colour and name; the dealer first, with the host's mark (nobody waits on them); the rest, three
             dots until they have said ready, then a tick; someone away, a plug pulled out (Start does not wait on them). Under them, how many have (`readyCount`).
