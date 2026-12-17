@@ -495,7 +495,7 @@ describe('feedback', () => {
     const call = calls.find((c) => c.url.startsWith('https://api.anthropic.com/'))!;
     expect(call.url).toBe('https://api.anthropic.com/v1/messages');
     expect(call.headers.get('x-api-key')).toBe('sk-ant-test');
-    expect(call.headers.get('anthropic-version')).toBe('2023-06-01');
+    expect(call.headers.get('anthropic-version')).toBe('2026-10-21');
     expect(call.headers.get('content-type')).toBe('application/json');
     const asked = call.body as { model: string; max_tokens: number; system: string; messages: { role: string; content: string }[]; output_config: unknown };
     expect(asked.model).toBe('claude-haiku-5-5');

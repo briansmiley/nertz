@@ -39,7 +39,7 @@ const anthropic: Provider = async (model, key, prompt, signal, fetch) => {
   const got = await post(
     fetch,
     'https://api.anthropic.com/v1/messages',
-    { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    { 'x-api-key': key, 'anthropic-version': '2026-10-21' },
     { model, max_tokens: MAX_TOKENS, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] },
     signal,
   );

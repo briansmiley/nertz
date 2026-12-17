@@ -230,7 +230,7 @@ describe('the models a server offers', () => {
     expect(calls[0]!.url).toBe('https://api.anthropic.com/v1/messages');
     const headers = new Headers(calls[0]!.init.headers);
     expect(headers.get('x-api-key')).toBe('k4');
-    expect(headers.get('anthropic-version')).toBe('2023-06-01');
+    expect(headers.get('anthropic-version')).toBe('2026-10-21');
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ model: 'claude-z', max_tokens: 4096, system: 's', messages: [{ role: 'user', content: 'u' }] });
   });
 
