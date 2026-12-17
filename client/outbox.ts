@@ -4,10 +4,12 @@
 // minute after a try the server put off.
 //
 // What is kept is every window's of this browser, and goes once (client/queue.ts). It is sent with its id, so that one
-// that got there unheard (the answer lost, or late) and is sent again is taken again, and kept by the server once.
+// that got there unheard (the answer lost, or late) and is sent again is taken again, and kept by the server once. And
+// with who was signed in as it was written (`as`): it is sent with whoever is signed in by then, perhaps someone else.
 import { FEEDBACK_PATH } from '../shared/paths';
 import type { FeedbackReport } from '../shared/feedback';
 import { newId, queue, send as sent } from './queue';
+import { remembered } from './record';
 
 export type Report = Omit<FeedbackReport, 'id'>;
 /** A report as it is kept: with an id of its own, which is how it is taken out again. */
@@ -72,7 +74,7 @@ export { flush };
 
 /** Sends `report`; or, if it cannot be sent just now, keeps it for later: all of it, or (with no room for it in the browser) none. */
 export async function post(report: Report): Promise<Posted> {
-  const mine: Kept = { ...report, id: newId() };
+  const mine: Kept = { ...report, id: newId(), as: remembered()?.id ?? null };
   const answer = await send(mine, PATIENCE_MS);
   if (answer.k === 'taken') return { k: 'sent' };
   if (answer.k === 'later') {

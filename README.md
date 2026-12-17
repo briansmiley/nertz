@@ -61,6 +61,9 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
+  - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
+    the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
+    queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).
 - `/dev/as/<handle>`: signs the window in as a made-up account (server/seed.ts) and goes home, or to `?to=<path>`:
   `/dev/as/main?to=/u/main/following` is Main's Following list, signed in as Main (`/followers`, who follows Main). Main
   follows 21 of the others and 14 follow Main, not all of them followed back; they have pictures or not, pages private or not (`jen`, `anastasia`, `wren`), names short and as long as
@@ -205,7 +208,8 @@ What you see around a round:
 Other scripts:
 
 ```sh
-npm test          # vitest: rules engine, protocol, room, real-socket server tests (a hostile hand-written client among them), client prediction, the pointer (press, carry, tap)
+npm test          # vitest, the fast part: rules engine, protocol, room, client prediction, the pointer (press, carry, tap)
+npm run test:all  # and the real-socket server tests too (a hostile hand-written client among them), as CI runs them
 npm run typecheck # tsc --noEmit, strict
 npm run build     # builds the client into dist/
 npm start         # production mode: one process serves dist/ and the websocket on PORT (default 8787)
@@ -1247,9 +1251,11 @@ From there it is passed on wherever the server was told, to both if both are set
   number, like `NRZ`). An issue is filed there, titled `[FEEDBACK] ...` and labelled Bug or Feature, and `feedback` (each
   label made if the team has none of that name), with the screenshots in its description. If its sender was signed in
   as an admin (an address in `ADMIN_EMAILS`, as the session says, never as the report says), it is labelled `auto` too,
-  and with `#art` in its text, `art` as well. The issue ends in the server's own lines, which nothing in a report can
-  pass for: `**Report:**`, `**Sender:**` (who sent it, hashed: their account if they were signed in, else the name they
-  gave, in any case, else nobody, all of whom are one sender) and `**Discord:**`.
+  and with `#art` in its text, `art` as well. (A report says who was signed in as it was written, `as`: one kept by the
+  browser and sent later with someone else signed in, or from a page that does not say, is nobody's.) The issue ends in
+  the server's own lines, which nothing in a report can pass for: `**Report:**`, `**Sender:**` (who sent it, hashed:
+  their account if they were signed in, else the name they gave, in any case, else nobody, all of whom are one sender)
+  and `**Discord:**`.
   Optional: `LINEAR_PRIORITY`, `LINEAR_ASSIGNEE`, `LINEAR_STATE` and `LINEAR_PROJECT` say how the issue is filed.
 - `ANTHROPIC_API_KEY` (optional): Claude Haiku names each report, for the issue and the Discord message, says whether
   it is a bug or an idea (the Bug or Feature label, Discord's 🐞 or 💡, the row's `kind`), and sets the issue's priority

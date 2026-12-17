@@ -190,8 +190,12 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     );
   }
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });
-  /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. */
-  const perfLogs = reportDir ? perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null, async (req) => keyed(req, process.env.PERF_LOGS_KEY) || !!(await accounts?.who(req.headers))?.admin) : null;
+  /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. Their directory is made here, so a data directory that cannot be written turns them off, not the game. */
+  const perfLogs = reportDir
+    ? await attempt('frame-rate logs are off: their directory could not be made', () =>
+        perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null, async (req) => keyed(req, process.env.PERF_LOGS_KEY) || !!(await accounts?.who(req.headers))?.admin),
+      )
+    : null;
   const stats = accounts && rounds && statsHandler({ accounts, rounds, home });
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
   const logs = accounts && rounds && logsHandler({ accounts, rounds });

@@ -45,7 +45,7 @@ export function setUpInUrl(): SetUp | undefined {
 
 /**
  * The screen the address asks a new table to be opened into (`?screen=sheet&seated=5&long`; `&tray=3` for `finished`,
- * `&busy` for a round in play), which this window asks of the table it has just opened, where `testing` is on. The
+ * `&busy` for a round in play, `&watch` to watch it without a seat), which this window asks of the table it has just opened, where `testing` is on. The
  * server builds it (server/aids.ts `screen`); the seats sheet and the corner's slips the window opens itself (`useAids`).
  */
 export function screenInUrl(): ScreenAsked | undefined {
@@ -55,7 +55,7 @@ export function screenInUrl(): ScreenAsked | undefined {
   const count = (k: string): { n: number } | null => (Number.isInteger(Number(q.get(k) ?? '-')) ? { n: Number(q.get(k)) } : null);
   const seated = count('seated');
   const tray = count('tray');
-  return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }) };
+  return screen && { screen, ...(seated && { seated: seated.n }), ...(tray && { tray: tray.n }), ...(q.has('long') && { long: true }), ...(q.has('busy') && { busy: true }), ...(q.has('watch') && { watch: true }) };
 }
 
 /** The set-up code the address lays a new table out by (`?setup=10_nA`; shared/setups.ts `parseSetup`), which this window asks of the table it has just opened, where `testing` is on. */
