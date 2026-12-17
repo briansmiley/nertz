@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isHidden, NERTZ_SIZE } from './engine';
-import { parseSetup, setupCode, setUpCoded, type CodedTable } from './setups';
+import { parseSetup, setUpCoded, type CodedTable } from './setups';
 import { faceDown } from './settings';
 import { checkInvariants, inPlay, seats, seeded } from './testkit';
 import type { AnyCard, GameState } from './types';
@@ -39,19 +39,50 @@ describe('a set-up code (`?setup=`)', () => {
     });
   });
 
-  it('writes a table back as the code it was read from, in full', () => {
-    for (const code of ['10_nASAHADAC', '3_nADAC-.1QHKS.4TD.wJC.s2H3H.m5S_n-_', '2', '4__1AS_2_3']) {
-      expect(setupCode(table(code))).toBe(code);
-      expect(table(setupCode(table(code)))).toEqual(table(code));
-    }
-    expect(setupCode(table('10_nA*'))).toBe('10_nASAHADAC');
+  it('reads each code as written: every hand and empty one, the bots\' speed, a rank alone as all four suits', () => {
+    const cards = (...faces: string[]) => faces.map((f) => ({ suit: f[1], rank: 'A23456789TJQK'.indexOf(f[0]!) + 1 }));
+    expect(table('3_nADAC-.1QHKS.4TD.wJC.s2H3H.m5S_n-_')).toEqual({
+      seated: 3,
+      hands: [
+        {
+          n: { cards: cards('AD', 'AC'), rest: false },
+          '1': { cards: cards('QH', 'KS'), rest: true },
+          '4': { cards: cards('TD'), rest: true },
+          w: { cards: cards('JC'), rest: true },
+          s: { cards: cards('2H', '3H'), rest: true },
+          m: { cards: cards('5S'), rest: true },
+        },
+        { n: { cards: [], rest: false } },
+        {},
+      ],
+    });
+    expect(table('2')).toEqual({ seated: 2, hands: [] });
+    expect(table('4__1AS_2_3')).toEqual({ seated: 4, hands: [{}, { '1': { cards: cards('AS'), rest: true } }, { '2': { cards: [], rest: true } }, { '3': { cards: [], rest: true } }] });
+    expect(table('10_nA')).toEqual(table('10_nASAHADAC'));
     expect(table('10_nA')).toEqual(table('10_nA*'));
     expect(table('10f_nA')).toEqual({ ...table('10_nA'), level: 'fast' });
     expect(table('2i_nA')).toEqual({ ...table('2_nA'), level: 'insane' });
     expect(table('3X')).toEqual({ seated: 3, hands: [], level: 'faster' });
+    expect(table('4m_nKS')).toEqual({ seated: 4, hands: [{ n: { cards: cards('KS'), rest: true } }], level: 'medium' });
     expect(table('3_nA').level).toBeUndefined();
-    expect(setupCode(table('4m_nKS'))).toBe('4m_nKS');
     expect(table('n2A')).toEqual(table('n2*A*'));
+  });
+
+  it('reads a word as what it says of the whole table: a bot going out, long names, and the table laid out whole', () => {
+    expect(table('out')).toEqual({ seated: 2, hands: [], out: true });
+    expect(table('5_busy_out')).toEqual({ seated: 5, hands: [], laid: { as: 'busy' }, out: true });
+    expect(table('3f_long_OUT')).toEqual({ seated: 3, hands: [], level: 'fast', long: true, out: true });
+    expect(table('finished')).toEqual({ seated: 2, hands: [], laid: { as: 'finished', tray: 0 } });
+    expect(table('4_finished3')).toEqual({ seated: 4, hands: [], laid: { as: 'finished', tray: 3 } });
+    expect(table('jam')).toEqual({ seated: 2, hands: [], laid: { as: 'jam' } });
+    expect(table('3_stuck')).toEqual({ seated: 3, hands: [], laid: { as: 'stuck' } });
+    // A word is no hand: it seats nobody, and goes with hands only if it lays none out itself.
+    expect(table('nA_n-_n-_out')).toMatchObject({ seated: 3, out: true });
+    expect(table('3_nA_out').hands).toEqual(table('3_nA').hands);
+    const bad = (code: string) => (parseSetup(code) as { error: string }).error;
+    expect(bad('3_nA_busy')).toMatch(/busy lays out every hand/);
+    expect(bad('jam_stuck')).toMatch(/laid out as jam already/);
+    expect(bad('busy3')).toMatch(/a pile is/);
   });
 
   it('says what is wrong with a bad code', () => {
