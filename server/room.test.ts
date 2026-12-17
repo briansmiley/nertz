@@ -4026,6 +4026,33 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
+  it('keeps no chat, and kept from before an account went or was made private, comes back with it as it now is', () => {
+    vi.useFakeTimers();
+    const room = new Room('TEST', { rng: seeded(1), schedule: () => {} });
+    const [a, b] = [new FakeConn(), new FakeConn()];
+    const bo = { id: 'account-bo', handle: 'bo', picture: null, private: false };
+    room.join(a, 'Ann', 'tok-aaaa', true, { id: 'account-ann', handle: 'ann', picture: null, private: false });
+    room.join(b, 'Bo', 'tok-bbbb', true, bo);
+    room.handle(a, { t: 'chat', text: 'early' });
+    startRound(room, a);
+    const blob = JSON.stringify(room.kept()); // what server/index.ts writes to the `room` table
+    expect(blob).not.toContain('early');
+    expect(blob).toContain('tok-aaaa'); // (a window sits back down by its token)
+    expect(blob).toContain('account-ann');
+    room.close();
+
+    // The server dies before it keeps the table again: since then, Ann's account has gone and Bo's page is private.
+    const now = (id: string) => (id === bo.id ? { ...bo, private: true } : null);
+    const back = Room.restored(JSON.parse(blob) as Kept, { schedule: () => {} }, now)!;
+    expect(JSON.stringify(back.kept())).not.toContain('account-ann');
+    const c = new FakeConn();
+    back.join(c, 'Cy', 'tok-cccc', false, { id: 'account-cy', handle: 'cy', picture: null, private: false });
+    back.flush();
+    expect(c.last.room.players.find((p) => p.name === 'Ann')).not.toHaveProperty('handle');
+    expect(c.last.room.players.find((p) => p.name === 'Bo')).not.toHaveProperty('handle');
+    back.close();
+  });
+
   it('kept by a server of version 10 (when a bot could be played by a language model), such a bot comes back as the built-in bot of its pace, and plays on', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);

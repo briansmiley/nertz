@@ -196,13 +196,13 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 12;
+export const KEPT = 13;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '590133abb1e1' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -211,8 +211,10 @@ export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   // No bot is played by a language model any more (SMI-626): one that was comes back as the built-in bot of its pace, without its model and what it had run up asking it.
   10: (kept) => ({ ...kept, players: kept.players.map(({ model: _, tally: __, ...p }: KeptPlayer & { model?: string; tally?: unknown }) => p) }),
+  // The chat is not kept (SMI-631): one kept with its lines comes back without them.
+  11: (kept) => ({ ...kept, social: { ...kept.social, lines: [] } }),
   // A table has no settings (SMI-591): the empty ones it kept are dropped.
-  11: (kept) => {
+  12: (kept) => {
     const { settings: _, ...rest } = kept as Kept & { settings?: unknown };
     return rest;
   },
@@ -711,9 +713,11 @@ export class Room {
   /**
    * The table that was kept, back in a server started anew: everyone where they were and away (each comes back to
    * their place by their token, signed in or not), the bots with nothing in mind, and the round stopped (`halt`).
-   * One kept by a server from before is upgraded first (`UPGRADES`); null for one that cannot be (`KEPT`).
+   * One kept by a server from before is upgraded first (`UPGRADES`); null for one that cannot be (`KEPT`). Each
+   * account it holds (at it, or on its score sheet) is as `now` says it is (null for one gone), as if the table had
+   * been here as it changed: what was kept of it before then is never told.
    */
-  static restored(kept: Kept, options: RoomOptions = {}): Room | null {
+  static restored(kept: Kept, options: RoomOptions = {}, now?: (account: string) => Pick<SignedAs, 'handle' | 'picture' | 'private'> | null): Room | null {
     for (let up = UPGRADES[kept.v]; up; up = UPGRADES[kept.v]) kept = { ...up(kept), v: kept.v + 1 };
     if (kept.v !== KEPT) return null;
     const room = new Room(kept.code, options);
@@ -737,6 +741,13 @@ export class Room {
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
     room.back = true;
     room.dealIn(); // (everyone is away now: before the dealer's Start, rule 1 puts their hands aside)
+    const held = new Set([...room.players.flatMap((p) => (p.account ? [p.account.id] : [])), ...room.rounds.flatMap((r) => r.scores.flatMap((l) => (l.account ? [l.account] : [])))]);
+    if (now)
+      for (const id of held) {
+        const is = now(id);
+        if (is) room.reaccount({ ...room.players.find((p) => p.account?.id === id)?.account, id, ...is });
+        else room.forgetAccount(id);
+      }
     return room;
   }
 

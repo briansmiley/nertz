@@ -202,15 +202,24 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const logs = accounts && rounds && logsHandler({ accounts, rounds });
   /** Who each open socket is signed in as: what its cookie said as it opened, for as long as it is open and the account is there. */
   const signed = new Map<WebSocket, Account>();
+  /** Does `change` to every table, and keeps at once each one it changed: what is kept of an account is never what it was before. */
+  const keepChanged = (change: (room: Room) => void): void =>
+    keep(
+      [...rooms.values()].filter((room) => {
+        const rev = room.rev;
+        change(room);
+        return room.rev !== rev;
+      }),
+    );
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
   const gone = (account: string): void => {
     for (const [ws, as] of signed) if (as.id === account) signed.delete(ws);
-    rooms.forEach((room) => room.forgetAccount(account));
+    keepChanged((room) => room.forgetAccount(account));
   };
   /** An account has changed (its page made private, its picture): its sockets are it as it now is, and so is whoever sits at a table as it. */
   const changed = (account: Account): void => {
     for (const [ws, as] of signed) if (as.id === account.id) signed.set(ws, account);
-    rooms.forEach((room) => room.reaccount(account));
+    keepChanged((room) => room.reaccount(account));
   };
   /** A table anyone may see listed (`/tables`): someone at it just now, not private, and not just opened (its host may be about to make it private). */
   const listed = (room: Room, now = Date.now()): boolean => room.connected > 0 && !room.unlisted && now - room.openedAt >= listAfterMs;
@@ -218,20 +227,20 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const tableOf = (account: string): string | null => [...rooms.values()].find((room) => listed(room) && room.hasHere(account))?.code ?? null;
   const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf }) : null;
   // A table is kept in the database from one server to the next: while a round of it is on, every KEEP_MS if anything
-  // at it has changed since (so what a crash costs is the last half minute), and whatever it is doing as the server
-  // goes down (`update`). Kept no longer once that round is scored (what is kept is never a round already in the
-  // record) or the table is forgotten.
+  // at it has changed since (so what a crash costs is the last half minute), at once as an account at it goes or
+  // changes (`keepChanged`), and whatever it is doing as the server goes down (`update`). Kept no longer once that round
+  // is scored (what is kept is never a round already in the record) or the table is forgotten.
   const kept = db && { put: db.prepare('insert or replace into room (code, kept) values (?, ?)'), drop: db.prepare('delete from room where code = ?') };
   /** The `rev` each table was last kept at. */
   const keptAt = new WeakMap<Room, number>();
   const unkeep = (code: string): void => guard('forgetting a kept table', () => void kept?.drop.run(code));
-  /** Keeps the tables as they are now, in one write: those with a round on that have changed since they were last kept, or `all` of them. */
-  const keep = (all = false): void => {
+  /** Keeps tables as they are now, in one write: `these`, or else those with a round on that have changed since they were last kept. */
+  const keep = (these?: Iterable<Room>): void => {
     if (!db || !kept) return;
     guard('keeping the tables', () =>
       transaction(db, () => {
-        for (const room of rooms.values()) {
-          if (!all && (room.phase !== 'playing' || keptAt.get(room) === room.rev)) continue;
+        const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.rev);
+        for (const room of due) {
           guard(`table ${room.code}`, () => {
             kept.put.run(room.code, JSON.stringify(room.kept()));
             keptAt.set(room, room.rev);
@@ -249,9 +258,10 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.changes && { changes: options.changes }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
-  // from it) is kept no longer.
+  // from it) is kept no longer. Each account at one is as it is now, and they are kept again so, at once: an account
+  // gone or made private after its table was last kept (by a server that then died) is not kept as it was.
   for (const { code, kept: was } of (db?.prepare('select code, kept from room').all() ?? []) as { code: string; kept: string }[]) {
-    const room = await attempt(`table ${code} could not be brought back`, () => Room.restored(JSON.parse(was) as Kept, tableOptions));
+    const room = await attempt(`table ${code} could not be brought back`, () => Room.restored(JSON.parse(was) as Kept, tableOptions, accounts ? (id) => accounts.current(id) : undefined));
     if (!room) {
       unkeep(code);
       continue;
@@ -259,6 +269,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     rooms.set(code, room);
     idleSince.set(room, Date.now());
   }
+  keep(rooms.values());
   const http = createServer((req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
@@ -456,7 +467,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const update = (): void => {
     updating = true;
     for (const room of rooms.values()) guard(`table ${room.code}`, () => (room.halt(), room.flush()));
-    keep(true);
+    keep(rooms.values());
     for (const ws of wss.clients) ws.close(CLOSE_UPDATE);
   };
 
