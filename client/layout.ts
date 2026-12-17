@@ -718,18 +718,30 @@ const U = { top: 12 + COUNTDOWN.h + 4, share: 0.17 } as const;
  */
 export const WATCH = { h: 50 } as const;
 
-/** What the screen keeps for itself at its edges (a notch at the side of a phone on its side, the bar at the bottom): nothing is put there. */
+/** What the screen keeps for itself at its edges (a notch at the side of a phone on its side, the bar at the bottom, a camera's cutout at the top of an installed app upright): nothing is put there. */
 export interface Insets {
+  t: number;
   l: number;
   r: number;
   b: number;
 }
-const NO_INSETS: Insets = { l: 0, r: 0, b: 0 };
+const NO_INSETS: Insets = { t: 0, l: 0, r: 0, b: 0 };
+/** How high the bar across the top of an upright phone is: lower by as much as its buttons are, under a camera's cutout (`corners`). */
+const barOf = (keep: Insets): number => TALL.bar + Math.max(0, keep.t - 7);
+
+/**
+ * Upright, the widest your own cards may be and leave "I'm stuck" its least width (`PILL.min`) between the count on
+ * your nertz pile and your stock (`furnish`): the width less its two edges, the pills, the 10 kept before the stock and
+ * the 4 after the count, over the nertz pile, the stock and the waste, the gap between those two, and how far the count
+ * reaches past the pile (0.9 of its own width, which is 13 and 0.27 of a card's, rounded: `countD`). Only a window
+ * narrower than most phones (a folding phone's cover screen, an old 320) has it smaller than the rest of the hand does.
+ */
+const ownBeside = (W: number): number => (W - 2 * TALL.edge - 14 - 0.9 * 13.5 - PILL.min) / (3 + TALL.gap + 0.9 * 0.27);
 
 /** How wide your own cards are in a window (`tall`: laid out for a phone held upright), as far as the window alone decides it. */
 const ownWidth = (W: number, H: number, tall: boolean): number =>
   tall
-    ? clamp(Math.min((W - 2 * TALL.edge) / (4 + 3 * TALL.gap + TALL.tray), (H * TALL.share) / (RATIO * (2 + TALL.room + TALL.between))), 30, OWN_MAX)
+    ? clamp(Math.min((W - 2 * TALL.edge) / (4 + 3 * TALL.gap + TALL.tray), (H * TALL.share) / (RATIO * (2 + TALL.room + TALL.between)), ownBeside(W)), 30, OWN_MAX)
     : clamp(Math.min((W - 2 * 16) / (OWN_UNITS + 0.4), H * OWN_K), 34, OWN_MAX);
 
 // ---------------------------------------------------------------- what stands round the cards
@@ -821,8 +833,9 @@ export function corners(W: number, fullH: number, keep: Insets = NO_INSETS, fit:
     // (Narrower still: the chat's buttons are squeezed into what is left. No phone is.)
     const squeeze = Math.min(1, Math.max(0, room) / Math.max(1, across(parts(large))));
     const chatParts = parts(large).map((w) => w * squeeze);
-    const chat: Rect = { x: l, y: 7, w: across(parts(large)) * squeeze, h: CHAT.barH };
-    const knobs: Rect = { x: W - r - KNOB.size, y: 7, w: KNOB.size, h: KNOB.size };
+    const top = Math.max(7, keep.t); // (under a camera's cutout, where the screen keeps one at the top: the bar is as much lower, `barOf`)
+    const chat: Rect = { x: l, y: top, w: across(parts(large)) * squeeze, h: CHAT.barH };
+    const knobs: Rect = { x: W - r - KNOB.size, y: top, w: KNOB.size, h: KNOB.size };
     // The clock in the bar, just left of the menu's button, where it is clear of the chat's buttons.
     const bar: ClockAt = { x: knobs.x - 10 - CLOCK.above.w, y: knobs.y + (KNOB.size - CLOCK.above.h) / 2, ...CLOCK.above, small: false };
     return { shape, chat, chatParts, eye: null, knobs, feedback: null, clocks: fit.clock && chat.x + chat.w + 8 <= bar.x ? [bar] : [] };
@@ -1072,7 +1085,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const ow = mine ? ownWidth(W, H, tall) : 0;
   const oh = ow * RATIO;
   /** Upright: the second row, where the nertz pile, the stock and the waste lie. */
-  const rowY = H - 10 - oh;
+  const rowY = H - Math.max(10, stockDrop(ow) + 2) - oh; // (the foot of the stock, which lies below the row, in the window too)
   // Room below the row for work piles to fan into is kept short: a long pile squeezes, or rises into the cloth above.
   // (Watching without a seat: where the table ends, above the line that says so.)
   const ownTop = !mine ? H - 12 - WATCH.h : tall ? rowY - oh * (TALL.between + TALL.room + 1) : H - 12 - oh * 1.85;
@@ -1103,8 +1116,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // there is above the felt (one opponent to a row is twice the size of two, while the rows fit).
   const grid = { cols: 1, w: -Infinity }; // (however small the cards come out, the most to a row that leaves them largest)
   if (tall) {
-    const above = ownTop - CLEAR - 4 - Math.min(feltRoom / hw, (ow * CENTRE_MAX * 2) / size.w || Infinity) - CLEAR - TALL.bar;
+    const above = ownTop - CLEAR - 4 - Math.min(feltRoom / hw, (ow * CENTRE_MAX * 2) / size.w || Infinity) - CLEAR - barOf(keep);
     for (let cols = Math.min(TALL.cols, Math.max(1, seats.length)); cols >= 1; cols--) {
+      if (cols > 1 && W - 2 * edge - (cols - 1) * 14 < cols * OPP_UNITS * OPP_LEAST) continue; // (more to a row than its width holds at the smallest cards: fewer)
       const rows = Math.ceil(seats.length / cols);
       const w = Math.min((W - 2 * edge - (cols - 1) * 14) / (cols * OPP_UNITS), (above / rows - TAG_H - 10) / (RATIO * 1.85), mine ? ow * TALL.oppShare : OPP_MAX);
       if (w > grid.w + 0.5) Object.assign(grid, { cols, w });
@@ -1164,7 +1178,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const mh = mw * RATIO;
   const handW = OPP_UNITS * mw;
   const handH = mh * 1.85;
-  const topY = (tall ? TALL.bar : 10) + TAG_H;
+  const topY = (tall ? barOf(keep) : 10) + TAG_H;
   const rowStep = handH + TAG_H + 10; // upright: from one row of hands to the next
   const rows = tall ? Math.ceil(seats.length / grid.cols) : 1;
   // The band of the window the felt may use: under the top row, above your hand.
@@ -1385,7 +1399,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   }
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? TALL.bar : 0, cols, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? barOf(keep) : 0, cols, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
 }
 
 /** Is any point of `r` on the felt as drawn (its corners are round)? */
