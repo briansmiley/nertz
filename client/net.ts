@@ -12,7 +12,7 @@
 // What is on screen deals it out card by card on this window's own clock
 // (`dealOut`, `dealtBy`): no snapshot sets the pace.
 import { roomInUrl, setRoom } from './address';
-import { askSetup, screenInUrl, setupInUrl, setUpInUrl, testing } from './aids';
+import { askSetup, screenInUrl, setupInUrl, testing } from './aids';
 import { calm, getPrefs, lookOf, setPrefs, watchPrefs } from './prefs';
 import { wire, type Line } from './line';
 import { local } from './local';
@@ -64,24 +64,29 @@ export interface Sync extends Link {
   /**
    * While the round's clock runs: how far ahead of this window's own (`performance.now`) it reads, going by the
    * snapshot of this round that got here quickest. So it is reckoned steadily whatever the network does to the
-   * snapshots after, never runs backwards, and is never ahead of the server's. Null while it is stopped.
+   * snapshots after, never runs backwards, and is never ahead of the server's. Null while it is stopped. Where testing
+   * has changed the clock's pace (`paceOf`), it is ahead of this window's clock run at that pace, and reckoned anew at
+   * each change of it.
    */
   lead: number | null;
 }
+
+/** How fast the round's clock runs while it runs (`RoomView.clock.pace`): 1, but where testing has slowed, hurried or frozen (0) the table. */
+const paceOf = (room: RoomView | null): number => room?.clock?.pace ?? 1;
 
 export const freshSync: Sync = { ...freshLink, server: null, lead: null };
 
 /** A snapshot arrived (at `heardAt` by this window's clock): adopt it unless it is older than what we have, and drop the intents it answers. */
 export function onSnapshot(sync: Sync, msg: { rev: number; ack: number; room: RoomView }, heardAt = performance.now()): Sync {
   if (msg.rev < sync.rev) return sync;
-  const lead = msg.room.clock?.running ? msg.room.clock.ms - heardAt : null;
-  const had = sync.server?.round === msg.room.round ? sync.lead : null;
+  const lead = msg.room.clock?.running ? msg.room.clock.ms - heardAt * paceOf(msg.room) : null;
+  const had = sync.server?.round === msg.room.round && paceOf(sync.server) === paceOf(msg.room) ? sync.lead : null;
   const room = { ...msg.room, rounds: withRounds(sync.server?.rounds ?? [], msg.room.rounds) };
   return { ...sync, rev: msg.rev, synced: true, server: room, pending: sync.pending.filter((p) => p.seq > msg.ack), lead: lead !== null && had !== null ? Math.max(lead, had) : lead };
 }
 
 /** What the round's clock reads (`RoomView.clock`) as this window reckons it, `at` by its own clock. */
-export const roundNow = (sync: Sync, at = performance.now()): number => (sync.lead !== null ? at + sync.lead : (sync.server?.clock?.ms ?? 0));
+export const roundNow = (sync: Sync, at = performance.now()): number => (sync.lead !== null ? at * paceOf(sync.server) + sync.lead : (sync.server?.clock?.ms ?? 0));
 
 /**
  * `intent` as it is sent from what is on screen, `room`: a take of the card under your own group in flight here (or
@@ -176,27 +181,30 @@ export interface Dealing {
    * apart by this window's own clock, whatever the network does.
    */
   flights: ReadonlyMap<number, { card: string; at: number }>;
-  /** `Sync.lead` when the room was last dealt out. */
+  /** `Sync.lead` when the room was last dealt out, and the pace it was reckoned at. */
   led: number | null;
+  pace: number;
   /** This connection has had the table on screen: a draw first seen from now on is seen as it is made. */
   looking: boolean;
   /** What the round's clock read when the groups in flight were last dealt on: they stay there once the round is not live (a group in flight at a call stays as it lies, until the round is over and it is back on the stock). */
   at: number | null;
 }
 
-export const freshDealing: Dealing = { flights: new Map(), led: null, looking: false, at: null };
+export const freshDealing: Dealing = { flights: new Map(), led: null, pace: 1, looking: false, at: null };
 
 /**
  * The room to put on screen `at` (this window's clock): the `predict`ed one, each group in flight dealt out as far as
  * the round's clock has it here (`dealtBy`). With it, the dealing as it now stands, and how long until it must be dealt
- * out again (its next card is due, or it lands), or null if nothing is due while the round's clock runs.
+ * out again (its next card is due, or it lands), or null if nothing is due while the round's clock runs. That is by
+ * this window's clock: longer at a slower pace, and never while the table is frozen.
  */
 export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): { dealing: Dealing; room: RoomView | null; wait: number | null } {
-  const gained = sync.lead !== null && dealing.led !== null ? sync.lead - dealing.led : 0;
+  const pace = paceOf(sync.server);
+  const gained = sync.lead !== null && dealing.led !== null && pace === dealing.pace ? sync.lead - dealing.led : 0;
   const led = sync.lead;
   const room = predict(sync);
   const game = room?.game;
-  if (!room || !game) return { dealing: { ...dealing, flights: new Map(), led, at: null }, room, wait: null };
+  if (!room || !game) return { dealing: { ...dealing, flights: new Map(), led, pace, at: null }, room, wait: null };
   const live = isLive(game);
   const now = live || dealing.at === null ? roundNow(sync, at) : dealing.at;
   const flights = new Map(dealing.flights);
@@ -213,9 +221,9 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
     if (seen.draw?.down) due = Math.min(due, downAt(p.draw, flight.at) + glideMs());
     return seen;
   });
-  const wait = live && sync.lead !== null && due > now && due < Infinity ? due - now : null;
+  const wait = live && sync.lead !== null && pace > 0 && due > now && due < Infinity ? (due - now) / pace : null;
   return {
-    dealing: { flights, led, looking: sync.synced, at: now },
+    dealing: { flights, led, pace, looking: sync.synced, at: now },
     room: players.every((p, i) => p === game.players[i]) ? room : { ...room, game: { ...game, players } },
     wait,
   };
@@ -684,10 +692,7 @@ export function leave(): void {
   stop(null);
 }
 
-export function start(): void {
-  const setUp = testing(state.get().room) ? setUpInUrl() : undefined;
-  post(setUp ? { t: 'start', deal: setUp } : { t: 'start' });
-}
+export const start = (): void => void post({ t: 'start' });
 
 /** The dealer's Start, once the cards are dealt: "1, 2, 3, Nertz!". The server ignores it from anyone else, or at any other time. */
 export const go = (): void => void post({ t: 'go' });

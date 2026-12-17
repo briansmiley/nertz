@@ -335,8 +335,8 @@ export interface RoomView {
    * time paused), and whether it is running: count on locally while it is. It stops when the round ends, and stays
    * at what the round took. Null before the first round is under way.
    */
-  /** `pace`: where testing has changed how fast the table's time runs (protocol.ts SPEEDS), or frozen it; absent at full speed. */
-  clock: { ms: number; running: boolean; pace?: { speed: number; frozen: boolean } } | null;
+  /** `pace`: where testing has changed how fast the table's time runs (protocol.ts `Pace`: 0, frozen); absent at full speed. A window counts the clock on at it (client/Clock.tsx, client/net.ts `roundNow`). */
+  clock: { ms: number; running: boolean; pace?: number } | null;
   /** The round is paused (`Pause`): every card is hidden, no move is taken and the bots wait. Null otherwise. */
   paused: Pause | null;
   /**
@@ -347,7 +347,7 @@ export interface RoomView {
    * it draws (client/net.ts) has them all.
    */
   rounds: RoundResult[];
-  /** The server has its aids for trying things out on (locally, and on previews): set-up deals (`?deal=`), Shift+N. */
+  /** The server has its aids for trying things out on (locally, and on previews): set-up codes (`?setup=`), Shift+N. */
   testing: boolean;
 }
 
