@@ -107,7 +107,7 @@ export interface ServerOptions {
   accounts?: AccountsOptions | null;
   /** How long a new table stays off the home page's list (ms). Defaults to LIST_AFTER_MS. */
   listAfterMs?: number;
-  /** Tables one address may open in any ten minutes before it is refused another. Defaults to TABLES_PER_ADDRESS. */
+  /** Tables one address may open in any ten minutes before it is refused another. Defaults to TABLES_PER_ADDRESS; with testing on, no limit. */
   tablesPerAddress?: number;
 }
 
@@ -372,9 +372,18 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   };
   // A socket that opens a table, starts a round and closes leaves it behind for whoever was there, each time as someone
   // new: so an address opens only so many in the time one is kept (an IPv6 address by its /64), and is refused the next.
-  const opened = windowed<string>(options.tablesPerAddress ?? TABLES_PER_ADDRESS, ROOM_TTL_MS);
-  /** The tables, as a connection from the address `from` comes to them. */
-  const tablesFor = (from: string): Tables => ({ ...tables, open: () => (opened.take(from) ? tables.open() : 'That is a lot of tables. Try again in a few minutes.') });
+  // (Not with testing on, where every `?screen=` link opens a table.)
+  const opened = windowed<string>(options.tablesPerAddress ?? (testing() ? Infinity : TABLES_PER_ADDRESS), ROOM_TTL_MS);
+  /** The tables, as a connection from the address `from` comes to them. (One the server is too full to open is not counted.) */
+  const tablesFor = (from: string): Tables => ({
+    ...tables,
+    open: () => {
+      if (opened.full(from)) return 'That is a lot of tables. Try again in a few minutes.';
+      const room = tables.open();
+      if (typeof room !== 'string') opened.count(from);
+      return room;
+    },
+  });
 
   wss.on('connection', (ws: WebSocket, account: Account | null, packed: boolean, from: string) => {
     alive.add(ws);

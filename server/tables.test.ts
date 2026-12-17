@@ -188,7 +188,7 @@ describe('the tables held for one connection, and for one address', () => {
   // Regression (SMI-598): a table opened, given a bot and started was left behind by the next `create`, in a game and so
   // kept for ten minutes. One socket could fill all 2000 tables in under two minutes.
   it('forgets a table whose only person goes to another, whatever it is doing; with anyone else at it, it is kept', async () => {
-    server = await startServer({ port: 0, tablesPerAddress: 1e9 });
+    server = await startServer({ port: 0 });
     const spam = await open(null, 'Spam');
     const first = spam.code;
     for (let i = 0; i < 100; i++) for (const msg of [{ t: 'addBot', level: 'slow' }, { t: 'start' }, { t: 'create', name: 'Spam', token: spam.token }]) spam.send(msg);
@@ -207,6 +207,16 @@ describe('the tables held for one connection, and for one address', () => {
     await vi.waitFor(() => expect(spam.code).not.toBe(shared));
     expect(server.rooms.size).toBe(2);
     expect(server.rooms.get(shared)!.summary().names).toEqual(['Spam', 'Bob']);
+
+    // A table that is not there is looked for before anything is given up: the round its only person is in is kept.
+    const solo = spam.code;
+    spam.send({ t: 'addBot', level: 'slow' });
+    spam.send({ t: 'start' });
+    await vi.waitFor(() => expect(spam.last.room.phase).toBe('playing'));
+    const refused = new Promise((ok) => spam.ws.once('close', ok));
+    spam.send({ t: 'join', room: first, name: 'Spam', token: spam.token });
+    await refused;
+    expect(server.rooms.get(solo)?.phase).toBe('playing');
   });
 
   it('opens only so many tables for one address in a stretch of time, and refuses the next; a table already open can still be come to', async () => {

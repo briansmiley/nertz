@@ -63,15 +63,10 @@ export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null
       if (msg?.t === 'ping') return conn.send(msg.at === undefined ? { t: 'pong' } : { t: 'pong', at: msg.at });
       if (!msg) return room ? conn.send({ t: 'error', message: 'Malformed message' }) : conn.close('Malformed message');
       if (msg.t === 'create' || msg.t === 'join') {
-        if (!(msg.t === 'join' && room?.code === msg.room)) moveOn(); // a repeated join to the same table just re-seats
-        let target: Room | string | undefined;
-        if (msg.t === 'join') {
-          target = tables.find(msg.room);
-          if (!target) return conn.close(`Table ${msg.room} not found.`);
-        } else {
-          target = tables.open();
-          if (typeof target === 'string') return conn.close(target);
-        }
+        // (The table it goes to is found first: one that is not there, or cannot be opened, takes nothing from the one it is at.)
+        const target = msg.t === 'join' ? (tables.find(msg.room) ?? `Table ${msg.room} not found.`) : tables.open();
+        if (typeof target === 'string') return conn.close(target);
+        if (target !== room) moveOn(); // a repeated join to the same table just re-seats
         const refusal = target.join(conn, msg.name, msg.token, msg.t === 'create', signed()); // (whoever opens a table sits down at it; whoever comes to one does if there is a seat and no round on, and else watches until they ask)
         if (refusal) return conn.close(refusal);
         tables.taken(target);

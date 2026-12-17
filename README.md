@@ -826,7 +826,7 @@ and one card at the top of the window says it, the one place a line that is down
 characters, connections at 40 messages a second sustained with a burst of 120 (a draw is one message). A slow client that falls 1 MB behind is disconnected. A table
 with nobody connected is deleted after 10 minutes, or after 1 minute if it never dealt a round; a lobby everyone has left
 is deleted at once. There is a cap of 2000 tables, and an address (an IPv6 one by its /64) opens at most 30 in any ten
-minutes: filling it takes many addresses. There is no limit on sockets per address.
+minutes (with testing on, any number): filling it takes many addresses. There is no limit on sockets per address.
 
 ## Chat and voice
 
