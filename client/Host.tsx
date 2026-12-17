@@ -37,7 +37,7 @@ export function NewHost({ room, then }: { room: RoomView; then: () => void }) {
   return (
     <>
       <h3>New host</h3>
-      <div>
+      <div className="heirs">
         {heirs(room).map((p) => (
           <button key={p.id} type="button" className="heir" onClick={() => (passHost(p.id), then())}>
             {p.picture && <img className="face" src={p.picture} alt="" />}
