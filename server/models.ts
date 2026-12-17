@@ -2,7 +2,6 @@
 // provider is asked. A provider is a line of `PROVIDERS`: its key's name in the environment and the request it takes.
 // A server asks any model of a provider whose key it has: an admin types the code at the seat, and `SUGGESTED` is only
 // what the seat picker offers to fill it in with. The keys are the server's; the model is the seat's.
-import Anthropic from '@anthropic-ai/sdk';
 import { isModelCode } from '../shared/protocol';
 import { testing } from './aids';
 import { RULES, type Ask, type Asked, type Llm, type Prompt } from './llm';
@@ -35,12 +34,17 @@ const openAiLike =
     return { text: String(got.choices?.[0]?.message?.content ?? ''), tokensIn: got.usage?.prompt_tokens, tokensOut: got.usage?.completion_tokens };
   };
 
-/** Claude, by Anthropic's own SDK (the server has it already, for server/feedback.ts; the key here is another, for bot play alone). */
+/** Claude, by Anthropic's Messages API (the key here is not the one server/feedback.ts titles reports with: it is for bot play alone). */
 const anthropic: Provider = async (model, key, prompt, signal, fetch) => {
-  const client = new Anthropic({ apiKey: key, fetch, maxRetries: 0 });
-  const got = await client.messages.create({ model, max_tokens: MAX_TOKENS, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] }, { signal });
-  const text = got.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
-  return { text, tokensIn: got.usage.input_tokens, tokensOut: got.usage.output_tokens };
+  const got = await post(
+    fetch,
+    'https://api.anthropic.com/v1/messages',
+    { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    { model, max_tokens: MAX_TOKENS, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] },
+    signal,
+  );
+  const blocks: { type: string; text?: string }[] = got.content ?? [];
+  return { text: blocks.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join(''), tokensIn: got.usage?.input_tokens, tokensOut: got.usage?.output_tokens };
 };
 
 const google: Provider = async (model, key, prompt, signal, fetch) => {

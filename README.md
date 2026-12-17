@@ -921,7 +921,7 @@ client/   Vite + React
 ```
 
 Dependencies at runtime: `ws`, `react`, `react-dom`, `motion` (card animation), `better-auth` (accounts), `sharp`
-(pictures people put up of themselves), `@anthropic-ai/sdk` (Claude reads each report sent) and `tsx` (runs the
+(pictures people put up of themselves) and `tsx` (runs the
 TypeScript server directly, so there is no server build step).
 
 ## Hosting

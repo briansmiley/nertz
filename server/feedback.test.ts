@@ -466,15 +466,16 @@ describe('feedback', () => {
   });
 
   it('with an Anthropic key, Claude names the report, says whether it is a bug or an idea, and sets its priority; if Claude fails, the report goes on unnamed, a bug', async () => {
-    const calls: { url: string; body: unknown }[] = [];
-    let claudeAnswers: { kind: string; title: string; priority: number } | 'broken' = { kind: 'bug', title: 'Ace  will not drop on a foundation', priority: 2 };
+    const calls: { url: string; body: unknown; headers: Headers }[] = [];
+    let claudeAnswers: { kind: string; title: string; priority: number } | 'broken' | { text: string } = { kind: 'bug', title: 'Ace  will not drop on a foundation', priority: 2 };
     const fake = (async (url: unknown, init?: RequestInit) => {
       const u = String(url);
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
-      calls.push({ url: u, body });
+      calls.push({ url: u, body, headers: new Headers(init?.headers) });
       if (u.startsWith('https://api.anthropic.com/')) {
         if (claudeAnswers === 'broken') return new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'no' } }), { status: 400, headers: { 'content-type': 'application/json' } });
-        return new Response(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(claudeAnswers) }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+        const text = 'text' in claudeAnswers ? claudeAnswers.text : JSON.stringify(claudeAnswers);
+        return new Response(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text }] }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       if (u.startsWith(HOOK)) return posted();
       if ((body as { query: string }).query.includes('issueUpdate')) return Response.json({ data: { issueUpdate: { success: true } } });
@@ -491,9 +492,21 @@ describe('feedback', () => {
     // (Sent as an idea, by an older client: Claude's word is the one.)
     expect((await send({ kind: 'idea', text: 'so i was playing and then the ace i tried to put down just would not go anywhere??', context: 'table, 1280x800' })).status).toBe(200);
     await settled(1);
-    const asked = calls.find((c) => c.url.startsWith('https://api.anthropic.com/'))!.body as { model: string; messages: { content: string }[]; output_config: { format: { type: string } } };
+    const call = calls.find((c) => c.url.startsWith('https://api.anthropic.com/'))!;
+    expect(call.url).toBe('https://api.anthropic.com/v1/messages');
+    expect(call.headers.get('x-api-key')).toBe('sk-ant-test');
+    expect(call.headers.get('anthropic-version')).toBe('2023-06-01');
+    expect(call.headers.get('content-type')).toBe('application/json');
+    const asked = call.body as { model: string; max_tokens: number; system: string; messages: { role: string; content: string }[]; output_config: unknown };
     expect(asked.model).toBe('claude-haiku-5-5');
-    expect(asked.output_config.format.type).toBe('json_schema');
+    expect(asked.max_tokens).toBe(1024);
+    expect(asked.system).toContain('You file player feedback from Nertz');
+    expect(asked.messages[0]!.role).toBe('user');
+    // The answer's shape is asked for as structured output: a JSON schema of kind, title and priority, at low effort.
+    expect(asked.output_config).toEqual({
+      effort: 'low',
+      format: { type: 'json_schema', schema: { type: 'object', properties: { kind: { type: 'string', enum: ['bug', 'idea'] }, title: { type: 'string' }, priority: { type: 'integer', enum: [2, 3, 4] } }, required: ['kind', 'title', 'priority'], additionalProperties: false } },
+    });
     // Where they were is the player's word too: inside the report.
     expect(asked.messages[0]!.content).toBe('<report>\nWhere: table, 1280x800\n\nso i was playing and then the ace i tried to put down just would not go anywhere??\n</report>');
     expect(asked.messages[0]!.content).not.toContain('Kind');
@@ -513,6 +526,16 @@ describe('feedback', () => {
     await settled(3);
     expect(filed()).toMatchObject({ title: '[FEEDBACK] a ready button', priority: 3, labelIds: ['bug1', 'feedback1'] });
     expect(told().title).toBe('🐞 a ready button · NRZ-8');
+
+    // An answer that is not JSON, or JSON with no title in it, is no heading either.
+    claudeAnswers = { text: 'Ready button before dealing' };
+    expect((await send({ kind: 'idea', text: 'a ready button\nplease' })).status).toBe(200);
+    await settled(4);
+    expect(filed()).toMatchObject({ title: '[FEEDBACK] a ready button', priority: 3, labelIds: ['bug1', 'feedback1'] });
+    claudeAnswers = { kind: 'idea', title: '  ', priority: 4 };
+    expect((await send({ kind: 'idea', text: 'a ready button\nplease' })).status).toBe(200);
+    await settled(5);
+    expect(filed()).toMatchObject({ title: '[FEEDBACK] a ready button', priority: 3, labelIds: ['bug1', 'feedback1'] });
   });
 
   it('what is too big, or not JSON, is refused before it is read, and the browser hears so: the answer is not cut off', async () => {
