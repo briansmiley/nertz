@@ -553,6 +553,32 @@ describe('feedback', () => {
     expect(readingMs(Number(undefined))).toBe(30_000);
   });
 
+  it('one that says it is big is not cut off at 30 seconds while it is still coming', async () => {
+    server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
+    const port = server.port;
+    // 3 MB (a report, and as much again of spaces after it): a minute, at 100 kB a second.
+    const body = JSON.stringify({ text: 'it broke' }).padEnd(3_000_000, ' ');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let rest = (): void => {};
+    try {
+      const answered = new Promise<number>((resolve, reject) => {
+        const r = request({ port, path: '/feedback', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': body.length } }, (res) => (res.resume(), resolve(res.statusCode!)));
+        r.on('error', reject);
+        r.write(body.slice(0, 1000));
+        rest = () => void r.end(body.slice(1000));
+      });
+      answered.catch(() => {});
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0)); // (being read)
+      await vi.advanceTimersByTimeAsync(45_000);
+      vi.useRealTimers();
+      rest();
+      expect(await answered).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    await settled(1);
+  });
+
   it('no more than three reports are read at once: the next is put off, for the browser to send again', async () => {
     server = await startServer({ port: 0, feedback: { webhook: HOOK, anthropic: '', onDelivered, fetch: (async () => posted()) as typeof fetch } });
     const port = server.port;

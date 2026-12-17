@@ -27,7 +27,8 @@ export async function send<A>(path: string, body: unknown, patience: number, rea
  * What is kept under `key`. `flush` sends it, under the lock, the one `next` picks of it each time (read anew: another
  * window may have sent some while this one waited its turn), as `go` does, until there is none or `go` says to stop
  * (false). One `go` passes over ('pass': not now, but go on) is left where it is, and not picked again in this flush.
- * `again` flushes it in `againMs`: once, however often that is asked.
+ * `again` flushes it in `againMs`: once, however often that is asked; and if this window is still flushing then, in
+ * `againMs` more (what it went on to send may have taken that long, and one put off before it is not to wait for ever).
  */
 export function queue<T extends { id: string }>(key: string, againMs: number, next: (kept: T[]) => T | undefined, go: (item: T) => Promise<boolean | 'pass'>) {
   function kept(): T[] {
@@ -56,7 +57,7 @@ export function queue<T extends { id: string }>(key: string, againMs: number, ne
   let retry: ReturnType<typeof setTimeout> | undefined;
   function again(): void {
     clearTimeout(retry);
-    retry = setTimeout(() => void flush(), againMs);
+    retry = setTimeout(() => (flushing ? again() : void flush()), againMs);
   }
 
   /** Runs `fn` while no other window of this browser is running one: under the lock they share, where the browser has such a thing. */

@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Report } from './outbox';
 
 let storage: Map<string, string>;
-/** What the server was sent, and what it answers each with (the last of them, again and again): a status; no network to send on; or nothing, for as long as it is waited for. */
+/** What the server was sent, and what it answers each with (the last of them, again and again): a status; no network to send on; nothing, for as long as it is waited for; or 200, forty seconds later. */
 let sent: (Report & { id?: string })[];
-let answers: (number | 'down' | 'silent')[];
+let answers: (number | 'down' | 'silent' | 'slow')[];
 let online: (() => void) | undefined;
 /** Whether the browser says it is online (`navigator.onLine`): a fetch that fails then is not for want of a network. */
 let onLine: boolean;
@@ -41,11 +41,13 @@ beforeEach(() => {
   });
   vi.stubGlobal('window', { addEventListener: (type: string, fn: () => void) => type === 'online' && (online = fn) });
   vi.stubGlobal('fetch', async (_url: string, init: { body: string; signal: AbortSignal }) => {
-    const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+    const said = answers.length > 1 ? answers.shift()! : answers[0]!;
     onWay?.();
     onWay = undefined;
     await new Promise((r) => setTimeout(r, 1)); // (the network takes a moment: long enough for another window to be at it too)
-    if (answer === 'down') throw new TypeError('Failed to fetch');
+    if (said === 'down') throw new TypeError('Failed to fetch');
+    if (said === 'slow') await new Promise((r) => setTimeout(r, 40_000));
+    const answer = said === 'slow' ? 200 : said;
     if (answer === 'silent') await new Promise((_, gaveUp) => init.signal.addEventListener('abort', () => gaveUp(new DOMException('Aborted', 'AbortError'))));
     sent.push(JSON.parse(init.body) as Report);
     return { ok: answer === 200, status: answer, json: async () => (answer === 200 ? { ok: true } : { ok: false, message: `No (${answer}).` }) };
@@ -217,6 +219,21 @@ describe('feedback on its way', () => {
     answers = [200];
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sent.map((r) => r.text)).toEqual(['stuck', 'two', 'slow', 'four', 'stuck', 'slow']);
+    expect(storage.has('nertz.outbox')).toBe(false);
+  });
+
+  it('one put off is tried again a minute later, though those behind it were still going then', async () => {
+    vi.useFakeTimers();
+    keep(report('one'), report('two'), report('three'));
+    answers = [503, 'slow', 'slow', 200];
+    const outbox = await load();
+    void outbox.flush();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(sent.map((r) => r.text)).toEqual(['one', 'two', 'three']);
+    expect(keptNow().map((r) => r.text)).toEqual(['one']);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sent.map((r) => r.text)).toEqual(['one', 'two', 'three', 'one']);
     expect(storage.has('nertz.outbox')).toBe(false);
   });
 
