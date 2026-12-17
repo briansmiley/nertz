@@ -166,6 +166,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
           <SignIn ways={ways} head={<Back onClick={() => goBack()} />} />
         ) : (
           <form onSubmit={submit}>
+            {/* The form has two text fields, so without a submit button Enter submits nothing. */}
+            <button type="submit" hidden />
             <h2>Pull up a chair</h2>
             {sits === 'you' && signedIn ? (
               <div className="named">
