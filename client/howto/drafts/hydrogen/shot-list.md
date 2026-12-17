@@ -32,7 +32,7 @@ Six pictures used by `draft.md`. (`shots/middle.png` and the spare `shots/nertz-
 - **Viewport & crop:** Phone upright (`393x852`, 2x). Crop from just above the felt's top walnut rim down through the top row of your work piles (`0..393` horizontally, stopping below the work piles and tray), keeping the right edge in frame.
 - **What it must show:** Your newly finished `K♠` pile on the felt being dragged toward the tray at the right edge beside the work piles, with three finished piles already in the tray (so the tray is slid out, lit up, and its three piles are fanned/scattered inside it).
 - **Labels drawn over it:** None.
-- **Setup link & gesture:** `?screen=finished&tray=3`. Press and hold the glowing `K♠` pile on the felt and drag it halfway down-right toward the tray on the right edge so both the `K♠` pile in hand and the lit, slid-out tray are clearly visible.
+- **Setup link & gesture:** `?setup=finished3`. Press and hold the glowing `K♠` pile on the felt and drag it halfway down-right toward the tray on the right edge so both the `K♠` pile in hand and the lit, slid-out tray are clearly visible.
 
 ## 5. `shots/nertz.png`
 
@@ -62,6 +62,6 @@ the cards off the page before each shot and fails if they are not the ones named
 | `shots/layout.png` | `?setup=4_nAS.16D.27C.32C.44S.wJH_` | On a phone the second row reaches the bottom of the screen, so there is no strip under it: the picture is the screen from under the felt (`y 522..852`) with 34 px added below for `Nertz pile`, `Stock`, `Waste`. `Work piles` and its bracket stand under the work piles, in the gap between the rows. |
 | `shots/work-pile.png` | `?setup=4_n7H.1KS.28S9DTC.3QH.45C.wJH_` | Nothing. The 8♠ is outlined in gold as where the 7♥ would go; the 7♥ overlaps a corner of the nertz pile's back. |
 | `shots/ace.png` | `?setup=4_nAS.17D.29C.3KH.45S.w2S.m4H_m2C_m6D_m3S` | The piles lie in the order 3♠ 2♣ 4♥ 6♦. While an Ace is carried the felt also shows dashed outlines (its edge, and round each pile: where the Ace cannot go). The Ace is shown at the middle's small size inside its gold ring. |
-| `shots/finished.png` | `?screen=finished&tray=3` | The pile is held between the felt and the tray: the tray has slid out and is outlined in gold. It glows brighter only once the pile is over it, where the pile is lost among the three already there. Slid out, the tray covers your fourth work pile, and its right side is off the screen. The table has two players. Cropped to `y 281..734`. |
+| `shots/finished.png` | `?setup=finished3` | The pile is held between the felt and the tray: the tray has slid out and is outlined in gold. It glows brighter only once the pile is over it, where the pile is lost among the three already there. Slid out, the tray covers your fourth work pile, and its right side is off the screen. The table has two players. Cropped to `y 281..734`. |
 | `shots/nertz.png` | `?setup=4_n-.17S.2TS.3QC.46C_` | Reshot on the phone (`y 524..852`) to match the others; replaces the desktop one. |
 | `shots/score-sheet.png` | `?screen=sheet&seated=4` | Kept as it was. |

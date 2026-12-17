@@ -150,7 +150,7 @@ await run('ace', async () => {
 
 // Your finished pile of spades carried from the felt toward the tray, which has slid out with three piles in it.
 await run('finished', async () => {
-  const [ctx, p] = await phone('?screen=finished&tray=3');
+  const [ctx, p] = await phone('?setup=finished3');
   const felt = await boxOf(p, '.felt');
   const on = await middle(p);
   need(on, ['KS'], 'the middle', true);
