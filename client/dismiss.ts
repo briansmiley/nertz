@@ -17,6 +17,36 @@ export function useEscape(fn: () => void, on = true): void {
   }, [fn, on]);
 }
 
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
+
+/**
+ * Keyboard focus for what is drawn over everything: while `open`, focus goes to the first control in `root`, Tab and
+ * Shift+Tab wrap at either end instead of walking the page underneath, and on close focus goes back to where it was.
+ */
+export function useModalFocus(root: RefObject<HTMLElement | null>, open: boolean): void {
+  useEffect(() => {
+    const el = root.current;
+    if (!open || !el) return;
+    const from = document.activeElement as HTMLElement | null;
+    const controls = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((c) => !c.matches(':disabled, [tabindex="-1"]'));
+    controls()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const all = controls();
+      const edge = all[e.shiftKey ? 0 : all.length - 1];
+      if (all.length && (document.activeElement === edge || !el.contains(document.activeElement))) {
+        e.preventDefault();
+        all[e.shiftKey ? all.length - 1 : 0]!.focus();
+      }
+    };
+    el.addEventListener('keydown', onKey);
+    return () => {
+      el.removeEventListener('keydown', onKey);
+      if (from?.isConnected) from.focus();
+    };
+  }, [open, root]);
+}
+
 /** An open slip: where it is, and how it is put away. */
 type Slip = { root: RefObject<Element | null>; close: RefObject<() => void> };
 
