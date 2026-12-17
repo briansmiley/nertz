@@ -61,7 +61,7 @@
 /* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
 .ping {
   position: fixed;
-  /* (On a phone held upright. Elsewhere it stands level with the menu's button: App.tsx, `Ping`.) */
+  /* (Where it stands is App.tsx, `Ping`'s: low in the corner on a phone, level with the menu's button on a wide table.) */
   right: 10px;
   bottom: 6px;
   z-index: var(--z-corner);
