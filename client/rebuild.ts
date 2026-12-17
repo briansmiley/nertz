@@ -47,7 +47,6 @@ export function rebuild(view: RoomView, token: string, rng: Rng = Math.random): 
     phase: view.phase,
     round: view.round,
     rounds: view.rounds,
-    settings: view.settings,
     capacity: view.seats.of,
     social: { text: false, voice: false, watchText: true, watchVoice: true, lines: [], nextId: 1, told: [] },
     snipes: [],

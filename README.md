@@ -121,11 +121,11 @@ pile beside it (on a phone the waste lies just below the last work pile, and the
 card let go in a work pile's column but not over its top card (in the room below it to fan into, say) with your finger
 back on the spot it was taken from, or nearer that spot than the top card.
 
-At a table that moves without dragging (the table rule "Move without dragging", on by default) a tap or a click also
+With **Tap to play** on (in your settings, off by default) a tap or a click also
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile
 it points at (or, for an Ace, that spot of the felt). A pile you finished is taken up the same way, and the next tap or
 click on the tray clears it. Anywhere else, or Escape, puts it back and does nothing more: a click on the stock with a
-card taken up does not deal. Space puts it down where the mouse is, as a click there would (played if that pile takes it, else back), and then draws; so does a card being dragged. A mouse does exactly what a finger does. A card moved so is never seen crossing the table. With the rule off, every card is dragged, on a touch
+card taken up does not deal. Space puts it down where the mouse is, as a click there would (played if that pile takes it, else back), and then draws; so does a card being dragged. A mouse does exactly what a finger does. A card moved so is never seen crossing the table. With it off, every card is dragged, on a touch
 screen too.
 
 What you see around a round:
@@ -664,12 +664,8 @@ whose a card is). It can be changed at any time, in the middle of a round too.
 `seenLook` (`client/prefs.ts`) is the one place a player's `Look` becomes what you see of it.
 Your settings are kept in `localStorage`; without storage they last until the page closes.
 
-**Table rules** (on the lobby sheet for everyone, read-only but for the host; and at the bottom of the host's settings between rounds): set by the host, stored in the room and sent in
-every snapshot (`RoomView.settings`). They change with `{ t: 'settings', patch }`, which the server takes only from
-whoever may deal and only between rounds, so a round keeps the rules it was dealt under. An option the server does not
-know is dropped (an older client asking for one changes nothing). `shared/settings.ts` holds the one object and its
-validation. It has no options today: Tap to play, the last, is each player's own now (under your settings), so "Table
-rules" lists only whether the table is private, and offline, where that means nothing, the lobby sheet has none.
+**Table rules** (on the lobby sheet for everyone, read-only but for the host; and at the bottom of the host's settings between rounds): the seats and whether the table is private, set by the host,
+each with a message of its own (`seats`, `unlisted`). Offline, where that means nothing, the lobby sheet has none.
 
 ## How concurrency works
 
@@ -885,7 +881,7 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
   table.ts      the felt everyone shares: its shape, the size of a card, which piles clash and which lie on it, where a new pile may go
   engine.ts     deal, finishDeal, startCountdown, openPlay, applyIntent, mustClear, refused, snipedBy, legalDrops, feltFree, expireGrace, isLive, hasOpened, isOver, calledBy, inGrace, yetToHear, resolveStuck, reshuffledSince, viewFor, scoreRound
   protocol.ts   message types (the `drag` report among them), limits, parsing and validation
-  settings.ts   table settings (house rules): the object, its defaults, validation
+  settings.ts   faceDown: the small-table rule, how many cards each work pile buries
   chat.ts       chat and voice messages, their limits and validation
   feedback.ts   a report from the bug button, as it is sent: its shape and its limits
   paths.ts      every HTTP path the server answers
@@ -945,7 +941,7 @@ is a few kilobytes and a busy table is a few messages a second.
   it up.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
-  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, settings, chat; no card in
+  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat; no card in
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
   then that the connection is lost) and keep trying; the next server brings the tables back with everyone away,
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A

@@ -119,7 +119,7 @@ describe('a table rebuilt from a snapshot', () => {
     expect(was.clock).toMatchObject({ running: true });
     t.room.close();
     const { room, ada, view } = back(was);
-    expect(view).toMatchObject({ code: 'TEST', phase: 'playing', round: 1, me: was.me, seat: was.seat, settings: was.settings, seats: was.seats, rounds: [] });
+    expect(view).toMatchObject({ code: 'TEST', phase: 'playing', round: 1, me: was.me, seat: was.seat, seats: was.seats, rounds: [] });
     expect(view.players).toEqual(was.players);
     expect(view.clock).toEqual({ ms: was.clock!.ms, running: false });
     expect(view.paused).toEqual({ by: 'update', done: true }); // (as any table brought back: client/local.ts starts it again)

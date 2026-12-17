@@ -17,7 +17,6 @@ import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotM
 import { backoff, count, decide, encode, freshTally, PASS, stats, turn, type Llm, type Tally } from './llm';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
-import { DEFAULT_SETTINGS, type TableSettings } from '../shared/settings';
 import { roomNear } from '../shared/table';
 import type { Named } from '../shared/chat';
 import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
@@ -209,25 +208,24 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 10;
+export const KEPT = 11;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4', 9: 'd77d3ea3223e', 10: 'd77d3ea3223e' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 2: '54d987844e44', 3: 'eb04bb1f703b', 4: '984c1401271b', 5: 'e032cac88e2e', 6: 'ae020c89bbfe', 7: '9b0caf20197d', 8: 'be06cd8ef5a4', 9: 'd77d3ea3223e', 10: 'd77d3ea3223e', 11: '590133abb1e1' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
  * takes one up step by step to `KEPT`, and puts its `v` up with each. A version with none here is not brought back.
  */
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
-  // The chat keeps who it has said is in voice (SMI-490). Nobody yet: whoever rejoins as they reconnect is said to join.
-  7: (kept) => ({ ...kept, social: { ...kept.social, told: [] } }),
-  // The middle's cards start a round larger, and step down once the table fills (SMI-483). A round under way was played with the smaller: so it goes on with them.
-  8: (kept) => ({ ...kept, state: kept.state && { ...kept.state, roomy: false } }),
-  // A line of voice names everyone who joined (or left) close together (SMI-502): one from before names one.
-  9: (kept) => ({ ...kept, social: { ...kept.social, lines: kept.social.lines.map((l) => (l.k === 'voice' && !Array.isArray(l.by) ? { ...l, by: [l.by as Named] } : l)) } }),
+  // A table has no settings (SMI-591): the empty ones it kept are dropped.
+  10: (kept) => {
+    const { settings: _, ...rest } = kept as Kept & { settings?: unknown };
+    return rest;
+  },
 };
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
@@ -251,7 +249,6 @@ export interface Kept {
   phase: Phase;
   round: number;
   rounds: RoundResult[];
-  settings: TableSettings;
   capacity: number;
   /** Only on a private table. One kept before there were any has none and comes back public, so `KEPT` stands. */
   unlisted?: boolean;
@@ -366,8 +363,6 @@ export class Room {
   get lastRound(): RoundResult | null {
     return this.rounds.at(-1) ?? null;
   }
-  /** House rules: they change only between rounds. */
-  settings: TableSettings = { ...DEFAULT_SETTINGS };
   /** How many seats the table has: the host's to set, between rounds (`resize`). See `seats`. */
   private capacity = MAX_PLAYERS;
   /** Kept off the home page's list of tables (server/index.ts `/tables`): the host's to set, at any time (`unlist`). Its code still lets anyone in. */
@@ -533,8 +528,6 @@ export class Room {
         player.ready = msg.on;
         return this.changed();
       }
-      case 'settings':
-        return this.configure(player, msg.patch);
       case 'seats':
         return this.resize(player, msg.step);
       case 'unlisted':
@@ -713,7 +706,6 @@ export class Room {
       phase: this.phase,
       round: this.round,
       rounds: this.rounds,
-      settings: this.settings,
       capacity: this.capacity,
       ...(this.unlisted ? { unlisted: true } : {}),
       snipes: this.snipes,
@@ -759,7 +751,6 @@ export class Room {
     room.phase = kept.phase;
     room.round = kept.round;
     room.rounds = kept.rounds;
-    room.settings = kept.settings;
     room.capacity = kept.capacity;
     room.unlisted = kept.unlisted ?? false;
     room.social.restore(kept.social);
@@ -830,15 +821,8 @@ export class Room {
     return this.host?.conn ? this.host : (this.table.find((p) => p.conn && !p.bot) ?? this.host);
   }
 
-  /** Table settings belong to whoever may deal, and stand still while a round is on. Anyone else is ignored. */
-  private configure(player: Player, patch: Partial<TableSettings>): void {
-    if (player !== this.dealer || this.phase === 'playing') return;
-    this.settings = { ...this.settings, ...patch };
-    this.changed();
-  }
-
   /**
-   * One seat more or fewer, for whoever may deal and between rounds, like the settings. Never fewer than are taken
+   * One seat more or fewer, for whoever may deal and between rounds. Never fewer than are taken
    * (nobody is stood up: lowered, it only leaves fewer to be had), nor than a round needs, nor more than the table
    * seats; raised, the queue sits down.
    */
@@ -2021,7 +2005,6 @@ export class Room {
         ...(p.queued !== null ? { queued: true } : {}),
         look: p.look,
       })),
-      settings: this.settings,
       seats: this.seats,
       unlisted: this.unlisted,
       game,

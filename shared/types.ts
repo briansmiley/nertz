@@ -3,7 +3,6 @@
 // Pile convention, everywhere: the TOP of a pile is the LAST array element.
 
 import type { Look } from './protocol';
-import type { TableSettings } from './settings';
 import type { Spot } from './table';
 
 export type Suit ='S' | 'H' | 'D' | 'C';
@@ -317,8 +316,6 @@ export interface RoomView {
   seat: number | null;
   /** Those at the table by seat; then those waiting for a seat, first to be seated first; then those just watching. */
   players: PlayerView[];
-  /** The table's house rules. Only the host changes them, between rounds. */
-  settings: TableSettings;
   seats: Seats;
   /** The table is kept off the home page's list (and its count): the host's to set, at any time. */
   unlisted: boolean;
