@@ -191,9 +191,23 @@
   font-size: 0.9rem;
 }
 
+/* Under 340px "Guest" and Sign in are tight: Guest keeps its word, and Sign in gives up its gaps. */
 @media (max-width: 340px) {
-  .named .guest {
+  .named {
     gap: 0.4rem;
+  }
+
+  .named .guest {
+    gap: 0.3rem;
+  }
+
+  .named .guest .you {
+    flex: none;
+  }
+
+  .named .guest .signin-now {
+    gap: 0.25rem;
+    padding-inline: 0.45rem;
   }
 }
 
