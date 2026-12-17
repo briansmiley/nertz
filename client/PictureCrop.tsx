@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import type { Crop } from './account';
-import { useEscape } from './dismiss';
+import { useEscape, useModalFocus } from './dismiss';
 
 /** The window the picture is moved about in: a square, with the circle that will show inside it. */
 const VIEW = 260;
@@ -40,7 +40,10 @@ export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; on
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const view = useRef<HTMLDivElement>(null);
 
+  const dialog = useRef<HTMLDivElement>(null);
+
   useEscape(onCancel);
+  useModalFocus(dialog, true);
 
   const loaded = (img: HTMLImageElement) => {
     const w = img.naturalWidth;
@@ -89,7 +92,7 @@ export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; on
   // Drawn at the top of the page, not inside the small picture it was opened from (whose styles are for it alone).
   return createPortal(
     <div className="asked" onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="paper-card crop" role="dialog" aria-label="Your picture: move and zoom it to fit the circle">
+      <div ref={dialog} className="paper-card crop" role="dialog" aria-modal="true" aria-label="Your picture: move and zoom it to fit the circle">
         <div ref={view} className="window" onPointerDown={down} onPointerMove={moved} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
           <img
             src={url}

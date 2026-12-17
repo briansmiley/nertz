@@ -36,6 +36,10 @@ export interface Aided {
   /** The seats of the bots dealt into the round, in the order they came to the table. */
   bots(): number[];
 
+  /** Whoever asked gets up from the table to watch it, as their own word does (`sit`, off). */
+  watch(): void;
+  /** The table is someone else's, called `name`, who sits down at it (with a seat free) and is away: whoever asked hosts it no more. */
+  hostAway(name: string): void;
   /** A bot sits down: slow if not said. */
   addBot(level?: BotLevel): void;
   /** Start: the round is dealt, by `rng` if given (the room's own if not). `rig`: the hands as dealt are rearranged by it. */
@@ -99,11 +103,15 @@ export function botOut(room: Aided, nth = 0): void {
  * until `seated` are at it, and the table is taken there by the room's own steps, each timed one done at once
  * (`hurry`): the deal, the dealer's Start, a bot going out, a pause. Each is dealt the same every time (`screenRng`).
  * A round played out on the way (to a sheet) is one well under way (`setUpBusy`), each its own: another bot goes out
- * of each, after another time (`SCREEN_ROUND_MS`).
+ * of each, after another time (`SCREEN_ROUND_MS`). `watch`: whoever asked gets up first, so `seated` bots sit at it, and
+ * they watch (not on a screen of their own hand, `finished`, `jam`, `stuck`: there it is not heeded). `away`: once the
+ * table is there, it is someone else's, who is away (`hostAway`): what a table that waits for its host looks like to
+ * the others, until it is theirs (only between rounds: the lobby, where `full` keeps a seat for them, and the sheets).
  */
-export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false, busy = false }: ScreenAsked): void {
+export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false, busy = false, watch = false, away = false }: ScreenAsked): void {
   if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
-  const want = screen === 'full' ? room.capacity() : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
+  if (watch && screen !== 'finished' && screen !== 'jam' && screen !== 'stuck') room.watch();
+  const want = screen === 'full' ? room.capacity() - (away ? 1 : 0) : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
   while (room.seated() < want && room.free()) room.addBot();
   if (long) room.nameBots(LONG_NAMES);
   const rng = screenRng();
@@ -146,6 +154,8 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
   if (screen === 'nertz') room.later(NERTZ_SCREEN_MS, () => botOut(room));
   if (screen === 'paused') room.pause();
   if (screen === 'finished') room.rearrange((game) => setUpFinished(game, room.seat(), tray));
+  // (Last: nothing above is theirs to do once the table is someone else's.)
+  if (away && room.phase() !== 'playing') room.hostAway(long ? LONG_NAMES.at(-1)! : 'Sam');
   room.changed();
 }
 
