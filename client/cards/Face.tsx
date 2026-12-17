@@ -2,28 +2,30 @@
 // card: the full face with corner indices and proper pip layouts, and a
 // "mini" face for cards shown too small for pips to read (opponents' piles),
 // which is just a big rank and suit.
-import { memo, type CSSProperties, type ReactElement } from 'react';
+import { memo, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react';
 import type { Back, Deck } from '../../shared/protocol';
 import type { Suit } from '../../shared/types';
 import { getPrefs, watchPrefs } from '../prefs';
 import { BACK_ART, drawnBack } from './backArt';
 import { CLASSIC_FIGURE, CLASSIC_SUIT } from './classicGlyphs';
-import { atLeastLight } from './ink';
+import { atLeastLight, suitInk, type SuitInks } from './ink';
 import { Pixel, PIXEL, PIXEL_NIGHT } from './pixel';
 
 /** Cards are drawn at this size (CSS px) and scaled by the table. */
 export const CARD_W = 90;
 export const CARD_H = 126;
 
-/** Back colour per seat. */
-export const BACKS = ['#c9303f', '#2b5fd9', '#e2a019', '#1c9468', '#7d4fc7', '#272b35', '#d4428e', '#0f8a9c', '#d2601a', '#7a5c40'] as const;
-export const backColour = (seat: number): string => BACKS[((seat % BACKS.length) + BACKS.length) % BACKS.length]!;
 /**
- * A seat's colour as its player's name is written on the cloth, before the brightening that the chat and the snipe
- * notice give it (styles/chat.css, styles/table.css): a colour too dark for that to lift (the near-black seat) is first made light enough to
+ * The back colours, one to a seat, in the seats' order: a seat's own is its player's unless they, or someone else,
+ * chose otherwise (client/colours.ts says whose is which on this screen).
+ */
+export const BACKS = ['#c9303f', '#2b5fd9', '#e2a019', '#1c9468', '#7d4fc7', '#272b35', '#d4428e', '#0f8a9c', '#d2601a', '#7a5c40'] as const;
+/**
+ * A back colour as its player's name is written on the cloth, before the brightening that the chat and the snipe
+ * notice give it (styles/chat.css, styles/table.css): a colour too dark for that to lift (the near-black one) is first made light enough to
  * come out slate. The rest are as they are.
  */
-export const nameColour = (seat: number): string => atLeastLight(backColour(seat), 0.5);
+export const nameColour = (back: string): string => atLeastLight(back, 0.5);
 
 /**
  * Each picture file's issue (a hash of it, from vite.config.ts): put after its address, so that a browser that has an
@@ -135,7 +137,7 @@ function Index({ suit, rank, font = INDEX_FONT }: { suit: Suit; rank: number; fo
   );
 }
 
-function Court({ suit, rank, colour, tint }: { suit: Suit; rank: number; colour: string; tint?: string }) {
+function Court({ suit, rank, colour, red, tint }: { suit: Suit; rank: number; colour: string; red: boolean; tint?: string }) {
   const half = (
     <>
       <g transform="translate(45 26)" fill={GOLD} stroke={colour} strokeWidth="0.7" strokeLinejoin="round">
@@ -150,7 +152,7 @@ function Court({ suit, rank, colour, tint }: { suit: Suit; rank: number; colour:
   );
   return (
     <>
-      <rect x="24.5" y="13.5" width="41" height="99" rx="3.5" fill={tint ?? (colour === RED ? '#fbe6e2' : '#e6e9f0')} stroke={colour} strokeWidth="0.9" />
+      <rect x="24.5" y="13.5" width="41" height="99" rx="3.5" fill={tint ?? (red ? '#fbe6e2' : '#e6e9f0')} stroke={colour} strokeWidth="0.9" />
       <rect x="27" y="16" width="36" height="94" rx="2" fill="none" stroke={GOLD} strokeWidth="0.8" />
       <path d="M27 63H63" stroke={GOLD} strokeWidth="0.8" />
       {half}
@@ -172,41 +174,73 @@ function Court({ suit, rank, colour, tint }: { suit: Suit; rank: number; colour:
 // - classic. Its large-print rendition is a white card drawn with the Classic deck's own index
 //   figures and suit marks (classicGlyphs.ts).
 
-interface Theme {
+interface Theme extends SuitInks {
   /** The card itself, when it is not the usual cream. */
   paper?: string;
   /** A dark card: the class its drawing carries, by which the stylesheet makes the card under it dark too (no light at its edge). */
   dark?: string;
-  red: string;
-  black: string;
   font: string;
   /** Behind a court card's figure: for a red suit, for a black one. */
   tint?: [string, string];
   cute?: boolean;
 }
 const CUTE_FONT = "'Fredoka', 'Baloo 2', 'Arial Rounded MT Bold', 'Helvetica Rounded', Arial, sans-serif";
-const THEMES: Record<'modern' | 'cute', Theme> = {
-  modern: { red: RED, black: BLACK, font: INDEX_FONT },
-  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', font: CUTE_FONT, cute: true },
+export const THEMES: Record<'modern' | 'cute', Theme> = {
+  modern: { red: RED, black: BLACK, four: { D: '#f5b000', C: '#0f2c94' }, font: INDEX_FONT },
+  cute: { paper: '#fff5f9', red: '#ff5a8c', black: '#4b4573', four: { D: '#f5b51a', C: '#2a5bd0' }, font: CUTE_FONT, cute: true },
 };
 /** The same decks dark: light on a dark card. */
-const NIGHT: Record<'modern' | 'cute', Theme> = {
-  modern: { paper: '#1b2132', dark: 'dark', red: '#ff6f86', black: '#e9edf7', font: INDEX_FONT, tint: ['#3b2433', '#2b334b'] },
-  cute: { paper: '#27213f', dark: 'dark dark-cute', red: '#ff7fa8', black: '#cfc8ff', font: CUTE_FONT, cute: true },
+export const NIGHT: Record<'modern' | 'cute', Theme> = {
+  modern: { paper: '#1b2132', dark: 'dark', red: '#ff6f86', black: '#e9edf7', four: { D: '#e8960a', C: '#b0d6ff' }, font: INDEX_FONT, tint: ['#3b2433', '#2b334b'] },
+  cute: { paper: '#27213f', dark: 'dark dark-cute', red: '#ff7fa8', black: '#cfc8ff', four: { D: '#f0a020', C: '#b0d6ff' }, font: CUTE_FONT, cute: true },
 };
 const FILES = new Set<Deck>(['classic']);
 
 const CODE = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', 'T', 'J', 'Q', 'K'];
 const picture = (deck: Deck, suit: Suit, rank: number): string => `/cards/${deck}/${CODE[rank]}${suit}.svg`;
 
-// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table), so that no card is
-// blank the first time it is turned up.
-const warmed = new Set<Deck>();
+// A deck of pictures is fetched whole as soon as it is chosen (by you, or by anyone at your table) or shown to be
+// chosen (FaceShelf), and put into the page: one hidden <svg> holding a <symbol> a card, which each card's face then
+// draws (`<use>`). Drawn that way, a face is painted with the rest of the page. As an <img>, it was a picture the
+// browser painted on its own time, so Safari could show a card blank for a moment whenever one was drawn anew or at a
+// new size (into the middle from someone's hand, or a whole hand when the phone is turned). Until the deck is in, its
+// cards are drawn in its large print.
+const sheets = new Map<Deck, boolean>(); // false while fetching
+const sheetWatchers = new Set<() => void>();
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const cardId = (deck: Deck, suit: Suit, rank: number) => `${deck}-${CODE[rank]}${suit}`;
 export function warm(deck: Deck = getPrefs().deck): void {
-  if (warmed.has(deck) || !FILES.has(deck) || typeof Image === 'undefined') return;
-  warmed.add(deck);
-  for (const suit of ['C', 'D', 'H', 'S'] as const) for (let rank = 1; rank <= 13; rank++) new Image().src = picture(deck, suit, rank);
+  if (sheets.has(deck) || !FILES.has(deck) || typeof document === 'undefined') return;
+  sheets.set(deck, false);
+  const cards = (['C', 'D', 'H', 'S'] as const).flatMap((suit) => Array.from({ length: 13 }, (_, i) => [suit, i + 1] as const));
+  Promise.all(cards.map(([suit, rank]) => fetch(picture(deck, suit, rank)).then((r) => (r.ok ? r.text() : Promise.reject(r.status)))))
+    .then((texts) => {
+      const sheet = document.createElementNS(SVG_NS, 'svg');
+      sheet.setAttribute('aria-hidden', 'true');
+      sheet.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
+      const defs = sheet.appendChild(document.createElementNS(SVG_NS, 'defs'));
+      const parser = new DOMParser();
+      texts.forEach((text, i) => {
+        const [suit, rank] = cards[i]!;
+        const svg = parser.parseFromString(text, 'image/svg+xml').documentElement;
+        const card = document.createElementNS(SVG_NS, 'symbol');
+        card.id = cardId(deck, suit, rank);
+        card.setAttribute('viewBox', svg.getAttribute('viewBox') ?? '');
+        card.setAttribute('preserveAspectRatio', 'none');
+        // (A file's own marks, which its card draws by name, go beside the cards: their names are already the deck's own, with the card's rank and suit in each.)
+        for (const node of [...svg.children]) {
+          if (node.localName === 'defs') defs.append(...[...node.children].map((n) => document.importNode(n, true)));
+          else card.append(document.importNode(node, true));
+        }
+        defs.append(card);
+      });
+      document.body.append(sheet);
+      sheets.set(deck, true);
+      sheetWatchers.forEach((f) => f());
+    })
+    .catch(() => sheets.delete(deck));
 }
+const watchSheets = (f: () => void) => (sheetWatchers.add(f), () => void sheetWatchers.delete(f));
 warm();
 watchPrefs(() => warm());
 
@@ -251,10 +285,13 @@ function Large({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour
   );
 }
 
+/** The Classic deck's inks, light and dark: in four colours, its diamonds and clubs as the filters in index.html print the pictures. */
+export const CLASSIC_INK: SuitInks = { red: '#ff0000', black: '#000000', four: { D: '#ffb500', C: '#002070' } };
+export const CLASSIC_NIGHT: SuitInks = { red: '#ff5d6c', black: '#f2f2f2', four: { D: '#ff920d', C: '#c1e1ff' } };
+
 /** A deck of pictures in large print: a white card with the Classic deck's index figure and suit marks. */
-function ClassicLarge({ suit, rank, night }: { suit: Suit; rank: number; night: boolean }) {
-  const red = suit === 'H' || suit === 'D';
-  const colour = night ? (red ? '#ff5d6c' : '#f2f2f2') : red ? 'red' : 'black';
+function ClassicLarge({ suit, rank, night, four }: { suit: Suit; rank: number; night: boolean; four: boolean }) {
+  const colour = suitInk(night ? CLASSIC_NIGHT : CLASSIC_INK, suit, four);
   const mark = (x: number, y: number, size: number) => <path d={CLASSIC_SUIT[suit]} fill={colour} transform={`translate(${x} ${y}) scale(${size / 1000})`} />;
   return (
     <svg viewBox={`0 0 ${CARD_W} ${CARD_H}`}>
@@ -289,15 +326,24 @@ function Cute({ suit, rank, colour, theme }: { suit: Suit; rank: number; colour:
  * The face of one card. `mini` picks the large-print rendition. A card belongs to its owner's deck, and is drawn as
  * they chose for everyone, or, in the middle, as you chose (yours or Big print) (`deck` and `night`: whoever draws the
  * card says which, client/prefs.ts `seenLook`, so that a change to your other settings does not draw every card on
- * the table again).
+ * the table again). `four`: in four colours (prefs.ts `fourColour`), passed down likewise.
  */
-export const Face = memo(function Face({ suit, rank, mini, deck, night }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean }) {
-  // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back.)
-  if (FILES.has(deck)) return mini ? <ClassicLarge suit={suit} rank={rank} night={night} /> : <img className={`art${night ? ' night' : ''}`} src={picture(deck, suit, rank)} alt="" draggable={false} />;
-  if (deck === 'pixel') return <Pixel suit={suit} rank={rank} mini={mini} ink={night ? PIXEL_NIGHT : PIXEL} />;
+export const Face = memo(function Face({ suit, rank, mini, deck, night, four }: { suit: Suit; rank: number; mini: boolean; deck: Deck; night: boolean; four: boolean }) {
+  // (A deck of pictures has no dark pictures: the light ones are turned inside out, and their colours turned back. In
+  // four colours, a diamond's or a club's is recoloured too, by a filter in index.html; styles/cards.css says when.)
+  const drawn = useSyncExternalStore(watchSheets, () => sheets.get(deck) === true);
+  if (FILES.has(deck))
+    return mini || !drawn ? (
+      <ClassicLarge suit={suit} rank={rank} night={night} four={four} />
+    ) : (
+      <svg className={`art${night ? ' night' : ''}${four && (suit === 'D' || suit === 'C') ? ` four-${suit}` : ''}`}>
+        <use href={`#${cardId(deck, suit, rank)}`} width="100%" height="100%" />
+      </svg>
+    );
+  if (deck === 'pixel') return <Pixel suit={suit} rank={rank} mini={mini} ink={night ? PIXEL_NIGHT : PIXEL} four={four} />;
   const theme = (night ? NIGHT : THEMES)[deck === 'cute' ? 'cute' : 'modern'];
   const red = suit === 'H' || suit === 'D';
-  const colour = red ? theme.red : theme.black;
+  const colour = suitInk(theme, suit, four);
   if (mini || deck === 'big') return <Large suit={suit} rank={rank} colour={colour} theme={theme} />;
   if (theme.cute) return <Cute suit={suit} rank={rank} colour={colour} theme={theme} />;
   return (
@@ -310,7 +356,7 @@ export const Face = memo(function Face({ suit, rank, mini, deck, night }: { suit
       {rank === 1 ? (
         <Pip suit={suit} x={C} y={YM} size={44} />
       ) : rank > 10 ? (
-        <Court suit={suit} rank={rank} colour={colour} tint={theme.tint?.[red ? 0 : 1]} />
+        <Court suit={suit} rank={rank} colour={colour} red={red} tint={theme.tint?.[red ? 0 : 1]} />
       ) : (
         SPOTS[rank]!.map(([x, y], i) => <Pip key={i} suit={suit} x={x} y={y} size={18} flip={y > YM} />)
       )}

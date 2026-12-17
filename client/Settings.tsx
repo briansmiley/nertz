@@ -20,7 +20,7 @@ import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
 import { Bug, Gear, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
-import { YourBacks } from './BackPicker';
+import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
@@ -29,8 +29,7 @@ import { usePush } from './push';
 import { useRemembered } from './record';
 import { useCorners } from './fittings';
 import { SaidWord, useHotkey } from './hotkey';
-import { BACKS } from './cards/Face';
-import { calm, CHANNELS, FACES, facesOf, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
+import { CHANNELS, FACES, facesOf, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
 import { MicLevels } from './MicLevels';
 import { setSocial, useSocial } from './social';
 import { store } from './store';
@@ -419,9 +418,32 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [keying]);
+  /** Whether more of them is below than shows, in whatever scrolls them (their part of the slip; on a phone on its side,
+   *  the whole slip): its foot fades out (menu.css). */
+  const yours = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  const below = (): void => {
+    const el = yours.current;
+    const box = el && getComputedStyle(el).overflowY === 'visible' ? el.parentElement : el;
+    if (box) setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 1);
+  };
+  /** Whether the host's part is at the foot of them: come or gone, it is one part more or fewer to watch. */
+  const host = !!room && hosting && others;
+  useEffect(() => {
+    const el = yours.current;
+    const slip = el?.parentElement;
+    if (!el || !slip) return;
+    const seen = new ResizeObserver(below); // (the slip, them, and each part of them: Sound opened or closed, a row come or gone)
+    for (const part of [slip, el, ...el.children]) seen.observe(part);
+    slip.addEventListener('scroll', below);
+    return () => {
+      seen.disconnect();
+      slip.removeEventListener('scroll', below);
+    };
+  }, [host]);
 
   return (
-    <section className="yours" aria-labelledby="your-settings">
+    <section className={`yours${more ? ' more' : ''}`} ref={yours} onScroll={below} aria-labelledby="your-settings">
       <h3 id="your-settings">
         <Gear />
         Settings
@@ -446,11 +468,11 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           )}
         </div>
       </details>
-      {/* The switches, as many to a line as fit. */}
+      {/* The switches, two to a line, in columns. */}
       <div className="checks">
         <label className="check">
-          <input type="checkbox" checked={calm()} onChange={(e) => setPrefs({ calm: e.target.checked })} />
-          <span>Reduce motion</span>
+          <input type="checkbox" checked={prefs.fourColour} onChange={(e) => setPrefs({ fourColour: e.target.checked })} />
+          <span>Four-colour suits</span>
         </label>
         <label className="check">
           <input type="checkbox" checked={prefs.tapToMove} onChange={(e) => setPrefs({ tapToMove: e.target.checked })} />
@@ -459,17 +481,21 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </span>
         </label>
         {others && (
-          <>
-            <label className="check">
-              <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
-              <span>Show chat over the table</span>
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={prefs.ping} onChange={(e) => setPrefs({ ping: e.target.checked })} />
-              <span>Show ping</span>
-            </label>
-          </>
+          <label className="check tall">
+            <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
+            <span>Show chat over the table</span>
+          </label>
         )}
+        {others && (
+          <label className="check">
+            <input type="checkbox" checked={prefs.ping} onChange={(e) => setPrefs({ ping: e.target.checked })} />
+            <span>Show ping</span>
+          </label>
+        )}
+        <label className="check right">
+          <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
+          <span>Show FPS</span>
+        </label>
         {!server && remembered && (
           <label className="check">
             <input type="checkbox" checked={prefs.saveStats} onChange={(e) => setPrefs({ saveStats: e.target.checked })} />
@@ -479,9 +505,9 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </label>
         )}
       </div>
-      {/* Your cards: whose faces the middle's have, and beside that your back. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
+      {/* Your cards: whose faces the middle's have, and beside that your back, and the dot that chooses its colour without leaving the menu. Any time, a round or not: the faces change the cards for nobody but you; everyone sees your cards in a new back at once. */}
       <div className="deck">
-        <YourBacks colour={BACKS[0]} table={!!room} />
+        <OwnBacks table={!!room} />
         <div className="faces">
           <span id="faces-label">
             Middle card faces{' '}
@@ -597,18 +623,17 @@ function Private({ room, mine }: { room: RoomView; mine: boolean }) {
   );
 }
 
-/** The seats and house rules on the lobby sheet: everyone sees what the table plays by; whoever hosts can change them there too. */
+/** The seats and house rules on the lobby sheet, beside your backs: everyone sees what the table plays by; whoever hosts can change them there too. */
 export function TableRules({ room }: { room: RoomView }) {
   const mine = room.players.find((p) => p.isHost)?.id === room.me;
   /** Where nobody else can come there is nothing here: the seats are as many as you seat, and the table is on no list. */
   if (!useReach().others) return null;
   return (
-    <>
+    <div className="table-rules">
       <SeatCount room={room} mine={mine} />
       <fieldset className={`rules${mine ? '' : ' locked'}`} data-tip={mine ? undefined : 'Only the room host can set these.'} aria-label="Table rules">
-        <legend>Table rules</legend>
         <Private room={room} mine={mine} />
       </fieldset>
-    </>
+    </div>
   );
 }

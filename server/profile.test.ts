@@ -1,5 +1,6 @@
 // One's own profile, end to end against a real server, signed in with Google played by a fake `fetch`.
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DRAWN_HANDLE_LENGTH, firstName, giveHandle, HANDLE_ALPHABET, handleFrom, handlesFor, NAMED_TRIES, RESERVED_HANDLES } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
-import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows as allRows, type Googler } from './testkit';
+import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, rows as allRows, type Googler } from './testkit';
 
 /** A handle as one is drawn: `k3f9x2`. */
 const DRAWN = new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`);
@@ -18,7 +19,7 @@ describe('profile', () => {
   let dir: string;
   const file = (): string => join(dir, 'nertz.db');
   const rows = (table: string): Record<string, unknown>[] => allRows(file(), table);
-  const start = async (): Promise<void> => void (server = await startServer({ port: 0, dist: '/nonexistent', data: file(), accounts: ACCOUNTS }));
+  const start = async (more: { listAfterMs?: number } = {}): Promise<void> => void (server = await startServer({ port: 0, dist: '/nonexistent', data: file(), accounts: ACCOUNTS, ...more }));
   /** Writes to the database from beside the server, as nothing in the game would. */
   const write = (sql: string, ...args: (string | number | null)[]): void => {
     const db = new DatabaseSync(file());
@@ -50,15 +51,17 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, name: 'Ada', image: ADA.picture, picture: null, handle: 'ada', private: false, beacon: 'off', pingEmail: false, discord: null });
+    expect(await profile(ada)).toEqual({ id, name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off', pingEmail: false, discord: null });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
-    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, beacon: 'off', ping_email: 0, ping_discord: 'off' }]);
+    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, beacon: 'off', ping_email: 0, ping_discord: 'off' }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
     expect(firstName('   ')).toBeNull();
   });
 
   it('is nobody for nobody signed in', async () => {
-    expect((await new Browser(server.port).ask('/profile')).status).toBe(401);
+    const asked = await new Browser(server.port).ask('/profile');
+    expect(asked.status).toBe(200); // (who is signed in is answered, not refused: a guest's console stays clear)
+    expect(await asked.json()).not.toHaveProperty('id');
     expect((await new Browser(server.port).ask('/profile', { name: 'Eve' }, { method: 'PUT' })).status).toBe(401);
   });
 
@@ -260,7 +263,7 @@ describe('profile', () => {
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);
     expect(ada.cookie).toBe(''); // (signed out in the browser too)
-    expect((await ada.ask('/profile')).status).toBe(401);
+    expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('id');
     expect(rows('user').map((u) => u.id)).toEqual([b]);
     expect(rows('profile').map((p) => p.account)).toEqual([b]);
     expect(rows('account').map((x) => x.userId)).toEqual([b]);
@@ -276,6 +279,31 @@ describe('profile', () => {
     const again = await signedIn(ADA);
     expect(await profile(again)).toMatchObject({ name: 'Ada' });
     expect(rows('user')).toHaveLength(2);
+  });
+
+  it('goes from a table it is at in what is kept of it, at once, and a table kept from before then comes back without it', async () => {
+    const ada = await signedIn(ADA);
+    const bob = await signedIn(BOB);
+    const [a] = rows('user').map((u) => u.id as string);
+    const at = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
+    const by = await Client.open(server.port, at.code, 'Bob', undefined, true, bob.cookie);
+    const kept = (): string => rows('room').map((r) => r.kept as string).join();
+    server.update(); // (kept as the server goes down, Ada's account with it)
+    const before = kept();
+    expect(before).toContain(a);
+    expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+    expect(kept()).not.toContain(a);
+
+    // A server that died before then had it kept as it was: the next brings it back as the account is now.
+    await server.close();
+    write('update room set kept = ? where code = ?', before, at.code);
+    await start();
+    expect(kept()).not.toContain(a);
+    const again = await Client.open(server.port, at.code, 'Bob', by.token, false, bob.cookie);
+    await vi.waitFor(() => expect(again.states.length).toBeGreaterThan(0));
+    expect(again.last.room.players.find((p) => p.name === 'Ada')).not.toHaveProperty('handle');
+    expect(again.last.room.players.find((p) => p.name === 'Bob')).toBeDefined();
+    await again.close();
   });
 
   describe('picture', () => {
@@ -296,7 +324,7 @@ describe('profile', () => {
       expect(res.status).toBe(200);
       const { picture } = (await res.json()) as { picture: string };
       expect(picture).toMatch(/^\/pictures\/[0-9a-f]{16}\.webp$/);
-      expect(await profile(ada)).toMatchObject({ picture, image: ADA.picture });
+      expect(await profile(ada)).toMatchObject({ picture });
 
       const got = await fetch(`http://localhost:${server.port}${picture}`);
       expect(got.status).toBe(200);
@@ -318,7 +346,7 @@ describe('profile', () => {
       expect((await fetch(`http://localhost:${server.port}${first}`)).status).toBe(404);
       expect(kept()).toHaveLength(1);
       const down = await ada.ask(PICTURE, undefined, { method: 'DELETE' });
-      expect(await down.json()).toMatchObject({ picture: null, image: ADA.picture });
+      expect(await down.json()).toMatchObject({ picture: null });
       expect(kept()).toEqual([]);
     });
 
@@ -341,6 +369,35 @@ describe('profile', () => {
       expect((await fetch(`http://localhost:${server.port}/pictures/0123456789abcdef.webp`)).status).toBe(404);
     });
 
+    it('from nobody is refused before any of it is read', async () => {
+      // A body begun and never finished, of no size said: were it read before whose it is was asked, no answer would come.
+      const put = request({ host: 'localhost', port: server.port, path: PICTURE, method: 'PUT', headers: { origin: ACCOUNTS.url, 'content-type': 'application/octet-stream' } });
+      const status = new Promise<number | undefined>((resolve, reject) => put.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', reject));
+      put.write(Buffer.alloc(1024));
+      try {
+        expect(await status).toBe(401);
+      } finally {
+        put.destroy();
+      }
+    });
+
+    it('is not kept for an account gone while it was drawn', async () => {
+      const ada = await signedIn(ADA);
+      const sent = await photo();
+      // (The account is deleted just as the picture is drawn.)
+      const toBuffer = sharp.prototype.toBuffer;
+      const drawing = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (this: unknown) {
+        expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+        return toBuffer.call(this);
+      });
+      try {
+        expect((await ada.ask(PICTURE, sent, { method: 'PUT' })).status).toBe(401);
+      } finally {
+        drawing.mockRestore();
+      }
+      expect(kept()).toEqual([]);
+    });
+
     it('goes with the account', async () => {
       const ada = await signedIn(ADA);
       await ada.ask(PICTURE, await photo(), { method: 'PUT' });
@@ -350,18 +407,20 @@ describe('profile', () => {
     });
   });
 
-  describe('following', () => {
-    const FOLLOWING = '/profile/following';
+  describe('following, and who follows you', () => {
+    const FOLLOWING = '/profile/people';
     const followingOf = async (browser: Browser): Promise<unknown> => (await browser.ask(FOLLOWING)).json();
     const follow = (browser: Browser, handle: string): Promise<Response> => browser.ask(`${FOLLOWING}/${handle}`, undefined, { method: 'PUT' });
     const unfollow = (browser: Browser, handle: string): Promise<Response> => browser.ask(`${FOLLOWING}/${handle}`, undefined, { method: 'DELETE' });
     const NONE = { rounds: 0, ahead: 0, behind: 0, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 };
-    /** Someone followed, as listed: a page anyone signed in can see, with you against them (no rounds here), or one that is theirs alone. */
-    const seen = (name: string, handle: string) => ({ name, handle, picture: null, versus: NONE });
-    const hidden = (name: string) => ({ name, handle: null, picture: null, versus: null });
+    /** Someone listed (followed, unless said): a page anyone signed in can see, with you against them (no rounds here), or one that is theirs alone. */
+    const seen = (name: string, handle: string, way = { following: true, follower: false }, table: string | null = null) => ({ name, handle, picture: null, versus: NONE, table, ...way });
+    const hidden = (name: string, way = { following: true, follower: false }) => ({ name, handle: null, picture: null, versus: null, table: null, ...way });
+    const FOLLOWS_YOU = { following: false, follower: true };
+    const BOTH = { following: true, follower: true };
     const CY: Googler = { sub: 'google-789', email: 'cy@example.com', name: 'Cyrus Young' };
 
-    it('is by their handle (in any case), and undone again, one way: the one followed is asked nothing', async () => {
+    it('is by their handle (in any case), and undone again, one way: the one followed is asked nothing, and sees who follows them', async () => {
       fakeGoogle([ADA, BOB, CY]);
       const ada = await signedIn(ADA);
       const bob = await signedIn(BOB);
@@ -375,8 +434,9 @@ describe('profile', () => {
         seen('Bob', 'bob'),
         seen('Cyrus', 'cyrus'),
       ]);
-      expect(await followingOf(bob)).toEqual([]);
+      expect(await followingOf(bob)).toEqual([seen('Ada', 'ada', FOLLOWS_YOU)]);
       expect(await (await unfollow(ada, 'bob')).json()).toEqual([seen('Cyrus', 'cyrus')]);
+      expect(await followingOf(bob)).toEqual([]);
       expect(await (await unfollow(ada, 'bob')).json()).toEqual([seen('Cyrus', 'cyrus')]); // (and unfollowing twice is once)
       expect(rows('follow')).toHaveLength(1);
     });
@@ -399,6 +459,20 @@ describe('profile', () => {
       expect(await followingOf(ada)).toEqual([seen('Bob', 'bob')]);
     });
 
+    it('lists who follows you once, followed back or not, and one whose page is private by name alone', async () => {
+      fakeGoogle([ADA, BOB, CY]);
+      const ada = await signedIn(ADA);
+      const bob = await signedIn(BOB);
+      const cy = await signedIn(CY);
+      await follow(bob, 'ada');
+      await follow(cy, 'ada');
+      await follow(ada, 'bob');
+      await cy.ask('/profile', { private: true }, { method: 'PUT' });
+      const listed = await ada.ask(FOLLOWING);
+      expect(await listed.clone().json()).toEqual([seen('Bob', 'bob', BOTH), hidden('Cyrus', FOLLOWS_YOU)]);
+      expect(await listed.text()).not.toContain('"cyrus"');
+    });
+
     it('is nobody\'s for nobody signed in, and not of yourself, of nobody, or from another site', async () => {
       const ada = await signedIn(ADA);
       await signedIn(BOB);
@@ -415,6 +489,29 @@ describe('profile', () => {
       expect((await ada.ask(`${FOLLOWING}/bob`)).status).toBe(405);
       expect(await followingOf(ada)).toEqual([]);
       expect(rows('follow')).toEqual([]);
+    });
+
+    it('says the table each one is at just now, only where anyone may see it listed and their page is not private', async () => {
+      await server.close();
+      await start({ listAfterMs: 0 });
+      const ada = await signedIn(ADA);
+      const bob = await signedIn(BOB);
+      await follow(ada, 'bob');
+      const at = await Client.open(server.port, null, 'Bob', undefined, true, bob.cookie);
+      try {
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob', undefined, at.code)]));
+        at.send({ t: 'unlisted', on: true }); // (a private table: where it is, never said)
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob')]));
+        at.send({ t: 'unlisted', on: false });
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob', undefined, at.code)]));
+        await bob.ask('/profile', { private: true }, { method: 'PUT' }); // (nor theirs, private)
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([hidden('Bob')]));
+        await bob.ask('/profile', { private: false }, { method: 'PUT' });
+        at.ws.close(); // (gone from it: at none)
+        await vi.waitFor(async () => expect(await followingOf(ada)).toEqual([seen('Bob', 'bob')]));
+      } finally {
+        at.ws.close();
+      }
     });
 
     it('says you against each one, over every round you both played', async () => {
@@ -462,6 +559,10 @@ describe('profile', () => {
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
     write('drop table device');
     for (const column of ['ping_discord', 'ping_email', 'beacon']) write(`alter table profile drop column ${column}`);
+    write('drop table offline_sitting');
+    write('alter table profile drop column google_picture');
+    write('alter table round drop column reshuffles');
+    write('drop table round_log');
     write('drop index round_created');
     write('drop index round_offline');
     write('alter table round drop column voters');
@@ -487,6 +588,10 @@ describe('profile', () => {
     // (The database as it was before the migration that adds the switch.)
     write('drop table device');
     for (const column of ['ping_discord', 'ping_email', 'beacon']) write(`alter table profile drop column ${column}`);
+    write('drop table offline_sitting');
+    write('alter table profile drop column google_picture');
+    write('alter table round drop column reshuffles');
+    write('drop table round_log');
     write('drop index round_created');
     write('drop index round_offline');
     write('alter table round drop column voters');

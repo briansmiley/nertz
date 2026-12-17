@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SLOTS_PER_PLAYER } from './protocol';
-import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, roomNear, TABLE, tiltAt, type Pt, ontoTable } from './table';
+import { cardSize, CARD_RATIO, clash, feltHw, offFelt, onTable, openPlace, pileGap, roomAt, roomNear, staysRoomy, TABLE, tiltAt, tiltRoom, type Pt, ontoTable } from './table';
 import { lcg } from './testkit';
 
 const COUNTS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -19,13 +19,21 @@ const corners = (p: Pt, n: number, roomy: boolean): Pt[] => {
   const c = rect(p, n, roomy);
   return [{ x: c.l, y: c.t }, { x: c.r, y: c.t }, { x: c.l, y: c.b }, { x: c.r, y: c.b }];
 };
-/** Is `p` on the felt, worked out the long way: in the cross of the two plain rectangles, or within the radius of a corner's centre. */
-const onFelt = (p: Pt, n: number): boolean => {
+/**
+ * Is `p` on the felt (at least `m` in from its edge), worked out the long way: in the cross of the two plain
+ * rectangles, or within the radius of a corner's centre.
+ */
+const onFelt = (p: Pt, n: number, m = 0): boolean => {
   const [x, y] = [Math.abs(p.x), Math.abs(p.y)];
   const hw = feltHw(n);
-  if (x > hw || y > 1) return false;
+  if (x > hw - m || y > 1 - m) return false;
   if (x <= hw - TABLE.corner || y <= 1 - TABLE.corner) return true;
-  return Math.hypot(x - (hw - TABLE.corner), y - (1 - TABLE.corner)) <= TABLE.corner;
+  return Math.hypot(x - (hw - TABLE.corner), y - (1 - TABLE.corner)) <= TABLE.corner - m;
+};
+/** The four corners of a card at `p` turned by `deg` degrees about its middle. */
+const turned = (p: Pt, n: number, roomy: boolean, deg: number): Pt[] => {
+  const [cos, sin] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+  return corners(p, n, roomy).map((c) => ({ x: p.x + (c.x - p.x) * cos - (c.y - p.y) * sin, y: p.y + (c.x - p.x) * sin + (c.y - p.y) * cos }));
 };
 
 describe('the felt', () => {
@@ -112,25 +120,29 @@ describe('where piles may go', () => {
     }
   });
 
-  it('a pile is on the table exactly when all four corners of its card are on the felt', () => {
+  it('a pile is on the table exactly when all four corners of its card are on the felt, the room for its tilt in from the edge', () => {
     for (const roomy of [true, false]) for (const n of COUNTS) {
       const { w, h } = cardSize(n, roomy);
+      const m = tiltRoom(n, roomy);
       const r = lcg(50 + n);
       let on = 0;
       for (let k = 0; k < 4000; k++) {
         const p = anywhere(r, 1.1, n);
-        const inside = corners(p, n, roomy).every((c) => onFelt(c, n));
+        const inside = corners(p, n, roomy).every((c) => onFelt(c, n, m));
         if (inside) on++;
         expect(onTable(p, n, roomy), `${n}: ${p.x}, ${p.y}`).toBe(inside);
       }
       expect(on).toBeGreaterThan(1000);
       expect(onTable({ x: 0, y: 0 }, n, roomy)).toBe(true);
-      // Right up to the edge, and not over it.
-      expect(onTable({ x: 0, y: 1 - h / 2 }, n, roomy)).toBe(true);
-      expect(onTable({ x: 0, y: 1 - h / 2 + 0.002 }, n, roomy)).toBe(false);
-      expect(onTable({ x: -(feltHw(n) - w / 2), y: 0 }, n, roomy)).toBe(true);
-      expect(onTable({ x: -(feltHw(n) - w / 2) - 0.002, y: 0 }, n, roomy)).toBe(false);
-      expect(onTable({ x: feltHw(n) - w / 2, y: 1 - h / 2 }, n, roomy)).toBe(false); // the corner of the box is rounded off
+      // Right up to that line, and not over it.
+      expect(onTable({ x: 0, y: 1 - m - h / 2 }, n, roomy)).toBe(true);
+      expect(onTable({ x: 0, y: 1 - m - h / 2 + 0.002 }, n, roomy)).toBe(false);
+      expect(onTable({ x: -(feltHw(n) - m - w / 2), y: 0 }, n, roomy)).toBe(true);
+      expect(onTable({ x: -(feltHw(n) - m - w / 2) - 0.002, y: 0 }, n, roomy)).toBe(false);
+      expect(onTable({ x: feltHw(n) - m - w / 2, y: 1 - m - h / 2 }, n, roomy)).toBe(false); // the corner of the box is rounded off
+      // The room is a few thousandths of the felt: a degree or two's worth of a card, no more.
+      expect(m).toBeGreaterThan(0.005);
+      expect(m).toBeLessThan(0.02);
       for (const bad of [NaN, Infinity, -Infinity]) {
         expect(onTable({ x: bad, y: 0 }, n, roomy)).toBe(false);
         expect(onTable({ x: 0, y: bad }, n, roomy)).toBe(false);
@@ -154,12 +166,12 @@ describe('where piles may go', () => {
           if (tries.some((p) => roomAt(p, [], n, roomy))) covered++;
         }
       }
-      expect(covered / felt, `${n} players`).toBeGreaterThan(0.97); // (asked for: more than 0.85)
-      // And the rule is exactly the shape: no place where a card fits on the felt is refused, none where it does not is allowed.
+      expect(covered / felt, `${n} players`).toBeGreaterThan(0.95); // (asked for: more than 0.85; the room kept round the edge for a pile's tilt is a row or two of this grid)
+      // And the rule is exactly the shape: no place where a card fits on the felt (tilt and all) is refused, none where it does not is allowed.
       const r = lcg(70 + n);
       for (let k = 0; k < 2000; k++) {
         const p = anywhere(r, 1, n);
-        expect(roomAt(p, [], n, roomy)).toBe(corners(p, n, roomy).every((c) => onFelt(c, n)));
+        expect(roomAt(p, [], n, roomy)).toBe(corners(p, n, roomy).every((c) => onFelt(c, n, tiltRoom(n, roomy))));
       }
     }
   });
@@ -189,7 +201,7 @@ describe('where piles may go', () => {
   });
 
   it('there is room on the table for every pile the round can have, even put down carelessly', () => {
-    /** Piles put down from `placed` on, each with `next`, the cards stepping down as the engine has them do: once a pile leaves no place for another of the larger size. */
+    /** Piles put down from `placed` on, each with `next`, the cards stepping down as the engine has them do (`staysRoomy`). */
     const fill = (placed: Pt[], n: number, roomy: boolean, next: (placed: Pt[], roomy: boolean) => Pt | null | undefined, most: number): Pt[] => {
       while (placed.length < most) {
         const at = next(placed, roomy);
@@ -197,7 +209,7 @@ describe('where piles may go', () => {
         if (!at) continue;
         expect(roomAt(at, placed, n, roomy)).toBe(true);
         placed.push(at);
-        roomy &&= openPlace(placed, n, true) !== null;
+        roomy &&= staysRoomy(placed, n);
       }
       return placed;
     };
@@ -218,12 +230,12 @@ describe('where piles may go', () => {
         expect(fill(row, n, roomy, tidily, 60).length, `${n} players, after a careless row`).toBeGreaterThanOrEqual(all);
       }
       // Careless: each Ace let go anywhere at random, landing where the game lands it (client/hand.ts): there if that is
-      // clear, else the nearest place within two cards that is. All four per player fit, every time.
+      // clear, else the nearest place that is. All four per player fit, every time.
       const r = lcg(100 + n);
       const trials = 60;
       for (let t = 0; t < trials; t++) {
         let tries = 0;
-        const anyhow = (placed: Pt[], roomy: boolean) => (++tries > 4000 ? undefined : roomNear(anywhere(r, 1, n), placed, n, roomy, 2 * cardSize(n, roomy).w));
+        const anyhow = (placed: Pt[], roomy: boolean) => (++tries > 4000 ? undefined : roomNear(anywhere(r, 1, n), placed, n, roomy));
         expect(fill([], n, true, anyhow, all).length, `${n} players, careless`).toBe(all);
       }
     }
@@ -263,10 +275,98 @@ describe('where piles may go', () => {
     }
   });
 
-  it('roomNear finds a gap a little wider than a card between piles, out of two cards it looks within', () => {
+  it('roomNear finds the clear place nearest to a point, exactly and however far, and only says the table is full when it is', () => {
+    for (const n of [2, 4, 6]) for (const roomy of [true, false]) {
+      const r = lcg(300 + n);
+      const placed: Pt[] = [];
+      while (placed.length < 3 * n) {
+        const p = anywhere(r, 1, n);
+        if (roomAt(p, placed, n, roomy)) placed.push(p);
+      }
+      for (let k = 0; k < 40; k++) {
+        const p = anywhere(r, 1.1, n);
+        const at = roomNear(p, placed, n, roomy)!;
+        expect(roomAt(at, placed, n, roomy)).toBe(true);
+        expect(roomNear(p, placed, n, roomy)).toEqual(at); // deterministic
+        // Nowhere nearer is clear (but for the thousandths it keeps off the lines it lies on).
+        const d = Math.hypot(at.x - p.x, at.y - p.y);
+        for (let j = 0; j < 400; j++) {
+          const [a, e] = [r() * 2 * Math.PI, Math.sqrt(r()) * (d - 0.003)];
+          const q = { x: p.x + e * Math.cos(a), y: p.y + e * Math.sin(a) };
+          if (e > 0) expect(roomAt(q, placed, n, roomy), `${q.x}, ${q.y}`).toBe(false);
+        }
+      }
+      const full = [...placed];
+      for (let at = roomNear({ x: 0, y: 0 }, full, n, roomy); at; at = roomNear({ x: 0, y: 0 }, full, n, roomy)) full.push(at);
+      expect(roomNear({ x: 0.3, y: -0.2 }, full, n, roomy)).toBeNull();
+      expect(openPlace(full, n, roomy)).toBeNull();
+    }
+  });
+
+  it('roomNear finds a gap barely wider than a card and the gap, from wherever round it it is aimed: a grid a tenth of a card fine would miss it', () => {
+    const n = 2;
+    const { w, h } = cardSize(n, true);
+    const gap = pileGap(n, true);
+    // Four piles round a hole that leaves a pile's middle 0.006 units to move in, each way.
+    const hole = { x: 0.3, y: 0.1 };
+    const placed = [
+      { x: hole.x - (w + gap + 0.003), y: hole.y },
+      { x: hole.x + w + gap + 0.003, y: hole.y },
+      { x: hole.x, y: hole.y - (h + gap + 0.003) },
+      { x: hole.x, y: hole.y + h + gap + 0.003 },
+    ];
+    let missed = 0;
+    for (let a = 0; a < 360; a += 7.5) for (const e of [0.05, 0.13, 0.21, 0.29]) {
+      const p = { x: hole.x + e * Math.cos((a * Math.PI) / 180), y: hole.y + e * Math.sin((a * Math.PI) / 180) };
+      const at = roomNear(p, placed, n, true)!;
+      expect(Math.hypot(at.x - hole.x, at.y - hole.y), `${a}°, ${e}`).toBeLessThan(0.005);
+      // The grid the old search laid out from the pointer, a tenth of a card apart: does any point of it fall in the hole?
+      const step = (2 * w) / 20;
+      const hits = (c: number, h0: number) => Math.abs((c - h0) / step - Math.round((c - h0) / step)) * step <= 0.003;
+      if (!(hits(p.x, hole.x) && hits(p.y, hole.y))) missed++;
+    }
+    expect(missed).toBeGreaterThan(100); // (of 192)
+  });
+
+  it('staysRoomy: the larger size while the table has under 80% of the round\'s piles and a place for one more that size', () => {
+    for (const n of COUNTS) {
+      const all = SLOTS_PER_PLAYER * n;
+      expect(staysRoomy([], n)).toBe(true); // every round starts out roomy
+      // Put down tidily: the pile that brings the table to 80% steps the cards down.
+      const tidy: Pt[] = [];
+      for (let at = openPlace(tidy, n, true); at && tidy.length < all; at = openPlace(tidy, n, true)) tidy.push(at);
+      expect(tidy.length).toBeGreaterThan(0.8 * all);
+      for (let k = 0; k <= tidy.length; k++) expect(staysRoomy(tidy.slice(0, k), n), `${n} players, ${k} piles`).toBe(k < 0.8 * all);
+      // Put down wherever there is room until there is none: never larger once no place is left for one.
+      const r = lcg(400 + n);
+      const crowded: Pt[] = [];
+      for (let k = 0; k < 2000; k++) {
+        const p = anywhere(r, 1, n);
+        if (!roomAt(p, crowded, n, true)) continue;
+        crowded.push(p);
+        if (staysRoomy(crowded, n)) expect(openPlace(crowded, n, true)).not.toBeNull();
+      }
+      expect(staysRoomy(crowded, n)).toBe(false);
+      // Aces let go at random, landing as the game lands them: every one finds a place and lands clear, at either size.
+      for (let t = 0; t < 12; t++) {
+        const placed: Pt[] = [];
+        let roomy = true;
+        while (placed.length < all) {
+          const at = roomNear(anywhere(r, 1, n), placed, n, roomy);
+          expect(at, `${n} players: every Ace finds a place`).not.toBeNull();
+          expect(roomAt(at!, placed, n, roomy)).toBe(true);
+          placed.push(at!);
+          roomy &&= staysRoomy(placed, n);
+        }
+        expect(roomy).toBe(false);
+      }
+    }
+  });
+
+  it('roomNear finds a gap a little wider than a card between piles', () => {
     const n = 2;
     const placed = [{ x: 0, y: 0 }, { x: 0.91, y: 0 }, { x: -0.91, y: 0 }, { x: -0.42, y: 0.62 }, { x: 0.5, y: 0.62 }];
-    const near = roomNear({ x: 0, y: 0.26 }, placed, n, true, 2 * cardSize(n, true).w);
+    const near = roomNear({ x: 0, y: 0.26 }, placed, n, true);
     expect(near).not.toBeNull();
     expect(roomAt(near!, placed, n, true)).toBe(true);
     expect(near!.y).toBeCloseTo(0.62, 1); // in the gap between the two lower piles
@@ -281,9 +381,25 @@ describe('where piles may go', () => {
     for (const roomy of [true, false]) for (const n of COUNTS) expect(Math.sin((2.5 * Math.PI) / 180) * (cardSize(n, roomy).h / 2)).toBeLessThan(pileGap(n, roomy) / 2);
   });
 
+  it('a pile pushed hard against the edge of the felt, tilted as far as a pile ever is either way, keeps every corner of its card on the felt', () => {
+    // Regression: the rule held the upright card on the felt, and a pile started right at the edge had a tilted corner
+    // over the walnut rim round it.
+    for (const roomy of [true, false]) for (const n of COUNTS) {
+      // Off the felt on every side and round every corner, brought onto it as far out as the rule allows.
+      const edge = Array.from({ length: 72 }, (_, i) => ontoTable({ x: (feltHw(n) + 1) * Math.cos((i * Math.PI) / 36), y: 2 * Math.sin((i * Math.PI) / 36) }, n, roomy)!);
+      for (const p of edge) {
+        expect(onTable(p, n, roomy)).toBe(true);
+        for (const deg of [-2.5, -1.25, 1.25, 2.5, tiltAt(p)]) for (const c of turned(p, n, roomy, deg)) expect(onFelt(c, n), `${n}: ${p.x}, ${p.y} at ${deg}`).toBe(true);
+      }
+      // And it is really out at the edge: a hair further out, tilted, and a corner would be off the felt.
+      const further = edge.map((p) => ({ x: p.x * 1.01, y: p.y * 1.01 }));
+      expect(further.some((p) => [-2.5, 2.5].some((deg) => turned(p, n, roomy, deg).some((c) => !onFelt(c, n))))).toBe(true);
+    }
+  });
+
   it('brings a place off the table to the nearest one on it, smoothly round a corner, so an Ace there does not flick between two', () => {
     for (const roomy of [true, false]) for (const n of [2, 4, 7, 10]) {
-      let was: { x: number; y: number } | null = null;
+      let [was, near]: (Pt | null)[] = [null, null];
       for (let a = 0; a <= 90; a += 0.5) {
         const t = (a * Math.PI) / 180;
         const p = { x: 3 * Math.cos(t), y: 1.4 * Math.sin(t) };
@@ -291,7 +407,11 @@ describe('where piles may go', () => {
         expect(onTable(q, n, roomy)).toBe(true);
         if (was) expect(Math.hypot(q.x - was.x, q.y - was.y)).toBeLessThan(0.1);
         was = q;
-        expect(roomNear(p, [], n, roomy, 10 * cardSize(n, roomy).w)).toEqual(q);
+        // So does the nearest room on an empty table: as near as that place (to the thousandths a place is rounded to).
+        const r = roomNear(p, [], n, roomy)!;
+        expect(Math.abs(Math.hypot(r.x - p.x, r.y - p.y) - Math.hypot(q.x - p.x, q.y - p.y))).toBeLessThan(0.001);
+        if (near) expect(Math.hypot(r.x - near.x, r.y - near.y)).toBeLessThan(0.1);
+        near = r;
       }
     }
   });

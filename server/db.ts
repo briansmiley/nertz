@@ -85,10 +85,10 @@ const MIGRATIONS: string[] = [
      name text
    ) strict, without rowid;`,
   // The picture they put up of themselves, null for none: its id, the name of a file in the pictures directory beside the
-  // database (server/pictures.ts). Without one they are shown by Google's, or by their initial.
+  // database (server/pictures.ts). Without one they are shown by their initial.
   `alter table profile add column picture text;`,
   // The Discord message a report was posted as (server/feedback.ts): its id, null where it was not posted (or was
-  // before this). BinaryBot opens a thread on it once a PR for the report is ready (the auto-fanout, kept outside this repo).
+  // before this).
   `alter table report add column post text;`,
   // Where someone's page is (/u/<handle>, server/stats.ts): made with the profile from the name it goes by (server/accounts.ts),
   // `ada`, `ada-2` on a clash, or six letters and digits drawn at random for a profile with no name; theirs to change for one of their own, nobody else's. It
@@ -105,7 +105,7 @@ const MIGRATIONS: string[] = [
   // name, and a profile made with no name has its handle follow the first name it is given (server/accounts.ts).
   `alter table profile add column handle_chosen integer not null default 0 check (handle_chosen in (0, 1));`,
   // Who someone follows (server/profile.ts): one way, theirs alone to follow and unfollow, and nothing the one followed
-  // is asked or told. Both are rows of Better Auth's `user`, as for `hand`, and go with either account
+  // is asked; they see who follows them, as names, in their Followers. Both are rows of Better Auth's `user`, as for `hand`, and go with either account
   // (server/accounts.ts). (Not declared as rows of `profile`: an account deleted by hand, with foreign keys off, would
   // leave rows that a later migration's check refuses.)
   `create table follow (
@@ -156,11 +156,81 @@ const MIGRATIONS: string[] = [
    alter table report_new rename to report;
    create index report_kept on report (created_at) where status = 'kept';`,
   // Whether a report's sender was signed in as an admin (server/accounts.ts, ADMIN_EMAILS) when they sent it: then its
-  // issue is labelled `auto` too, for the auto-fanout to take on without waiting for "go" (server/feedback.ts).
+  // issue is labelled `auto` too (server/feedback.ts).
   `alter table report add column admin integer not null default 0 check (admin in (0, 1));`,
   // How many had a say in a round ended by vote (`RoundEnd`): more than one is an end by agreement, a stalemate. Null for
   // any round that was not ended by vote, and for one before this, whose voters were not kept.
   `alter table round add column voters integer;`,
+  // What a report's sender had set, and how their line and their screen were going (shared/feedback.ts `FeedbackSetup`),
+  // as JSON; null where they said nothing of it (a browser from before this).
+  `alter table report add column setup text;`,
+  // A round as it was played, to play back (server/roundlog.ts `RoundLog`, as JSON): `header`, who played it and every
+  // card as play opened; `events`, everything done since, in order. Every measure of how anyone plays is taken from
+  // these afterwards (lab/noticesim.ts), so none is kept (`notice`, which kept one, was only ever in
+  // a preview of this, and goes where it is). A round played offline has one only if it plays back here
+  // (server/stats.ts); none has one the server was started anew in the middle of. An account deleted is taken out of
+  // its headers (server/rounds.ts `forget`).
+  `drop table if exists notice;
+   create table round_log (
+     round integer primary key references round (id) on delete cascade,
+     header text not null,
+     events text not null
+   ) strict;`,
+  // A bot's speed is whatever the game says one can be (shared/protocol.ts `BOT_LEVELS`), and no longer listed here:
+  // the list was three speeds long when a fourth came, and every round with a bot of it failed to be kept. So `hand`
+  // is made again without it, every row as it was.
+  `create table hand_new (
+     round integer not null references round (id) on delete cascade,
+     seat integer not null,
+     player integer not null,
+     name text not null,
+     account text,
+     bot text,
+     out text check (out in ('stood', 'left', 'kicked')),
+     played integer not null,
+     nertz_left integer not null,
+     delta integer not null,
+     nertz integer not null check (nertz in (0, 1)),
+     primary key (round, seat),
+     unique (round, player),
+     check (bot is null or account is null)
+   ) strict, without rowid;
+   insert into hand_new select round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz from hand;
+   drop table hand;
+   alter table hand_new rename to hand;
+   create unique index hand_account on hand (account, round) where account is not null;`,
+  // How many times a round's table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended). Null
+  // where it is not known: a round from before this with no log, or one whose log no longer plays back, or one played
+  // offline in a browser from before this.
+  `alter table round add column reshuffles integer;`,
+  // Whether the picture Google has for them has been taken up as theirs (server/accounts.ts, `takeGooglePicture`): once,
+  // so that one they take down stays down. Not yet, for an account with no picture from Google (one made by email).
+  `alter table profile add column google_picture integer not null default 0 check (google_picture in (0, 1));`,
+  // A sitting played offline (server/stats.ts `offlineRound`) is kept under an id drawn for it, not one made from its
+  // account's: here, which account's and which of its browser's sittings each is, until the account goes (server/rounds.ts
+  // `forget`). Those kept before (`<account>/<the browser's id>`) are given theirs now. And what an account deleted
+  // before this left behind (its id in a round log's header, or a hand's or a report's, or the name of a sitting of its)
+  // is let go of: an account kept anywhere that has no profile is one deleted. (Not where there are no profiles at all:
+  // a database kept without accounts.)
+  `create table offline_sitting (
+     account text not null,
+     game text not null,
+     id text not null,
+     primary key (account, game)
+   ) strict, without rowid;
+   insert into offline_sitting (account, game, id)
+     select distinct substr(game, 1, instr(game, '/') - 1), substr(game, instr(game, '/') + 1), '' from round where instr(game, '/') > 0;
+   update offline_sitting set id = lower(hex(randomblob(16)));
+   update round set game = (select s.id from offline_sitting s where s.account = substr(round.game, 1, instr(round.game, '/') - 1) and s.game = substr(round.game, instr(round.game, '/') + 1))
+    where instr(game, '/') > 0;
+   delete from offline_sitting where account not in (select account from profile) and exists (select 1 from profile);
+   update hand set account = null, name = '' where account not in (select account from profile) and exists (select 1 from profile);
+   update report set account = null, admin = 0, name = null where account not in (select account from profile) and exists (select 1 from profile);
+   update round_log
+      set header = json_set(header, '$.seats', json((select json_group_array(iif(s.value ->> 'account' in (select account from profile), json(s.value), json_set(s.value, '$.account', null)))
+                                                       from json_each(header, '$.seats') s)))
+    where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
+      and exists (select 1 from profile);`,
   // Beacon (server/beacon.ts). `beacon`: who of their followers is pinged when they sit down at a public table, nobody
   // unless they say. `ping_email`: whether the pings of those they follow come to their address. `ping_discord`: whether
   // they come by Discord DM, and if so whether the last one could not be delivered ('failed'). `device`: a browser
@@ -187,9 +257,10 @@ export function dataFromEnv(env: NodeJS.ProcessEnv = process.env): string | null
 /**
  * Runs `does` in a transaction of its own: committed if it returns, undone if it throws. Only what it began is undone
  * (Better Auth runs transactions of its own on this connection), and a failure to begin is a throw like any other.
+ * `writing`: it holds the file to write from its first word (BEGIN IMMEDIATE), so what it reads is what it writes over.
  */
-export function transaction<T>(db: Db, does: () => T): T {
-  db.exec('BEGIN');
+export function transaction<T>(db: Db, does: () => T, writing = false): T {
+  db.exec(writing ? 'BEGIN IMMEDIATE' : 'BEGIN');
   try {
     const done = does();
     db.exec('COMMIT');

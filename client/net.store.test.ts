@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE_OVER, CLOSE_UPDATE } from '../shared/protocol';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
-import type { GameState, Health, RoomView } from '../shared/types';
+import type { Health } from '../shared/types';
+import { fakeDocument } from './testkit';
 
 /** Just enough of a browser WebSocket: the test plays the server. */
 class FakeSocket {
@@ -98,7 +99,7 @@ describe('the connection', () => {
     const net = await reload();
     net.create('Ada');
     expect(sockets()).toBe(1);
-    expect(last().url).toBe('wss://nertz.example/ws');
+    expect(last().url).toBe('wss://nertz.example/ws?packed');
     expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     expect(last().sent).toEqual([]); // nothing goes before it is open
 
@@ -307,7 +308,7 @@ describe('the connection', () => {
   });
 
   it('a page loaded with a screen in the address (`?screen=`) opens a new table into it where testing is on, and asks it once: not again on a reload', async () => {
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
+    vi.stubGlobal('document', fakeDocument());
     const testingAt = (code: string) => ({ ...at(code), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code, testing: true }) });
     const screens = () => last().sent.filter((m) => m.t === 'screen');
     page.search = '?screen=nertz&seated=5&busy';
@@ -330,6 +331,17 @@ describe('the connection', () => {
     last().deliver(testingAt('ABCD'));
     expect(screens()).toEqual([]);
   });
+
+  it('a page loaded with a set-up code in the address (`?setup=`) opens a new table and asks it to be laid out so, where testing is on', async () => {
+    vi.stubGlobal('document', fakeDocument());
+    page.search = '?setup=10_nA*';
+    await reload();
+    await asked.at(-1)!.answer({ build: null, testing: true });
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
+    last().deliver({ ...at('ABCD'), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code: 'ABCD', testing: true }) });
+    expect(last().sent.filter((m) => m.t === 'setup')).toEqual([{ t: 'setup', code: '10_nA*' }]);
+  });
 });
 
 describe('a line that dies without a word', () => {
@@ -339,7 +351,7 @@ describe('a line that dies without a word', () => {
     on = new Map();
     const listen = (event: string, fn: () => void) => void on.set(event, fn);
     vi.stubGlobal('window', { addEventListener: listen });
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen });
+    vi.stubGlobal('document', fakeDocument({ addEventListener: listen }));
   });
   const pings = () => last().sent.filter((m) => m.t === 'ping').length;
 
@@ -438,6 +450,88 @@ describe('a line that dies without a word', () => {
     expect(rtt()).toBeNull();
   });
 
+  it('with the frame-rate readout on (client/perf.ts), the window asks even a busy line: the readout shows the time too', async () => {
+    vi.useFakeTimers();
+    page.search = '?fps';
+    await seated();
+    for (let i = 0; i < 15; i++) {
+      vi.advanceTimersByTime(1_000);
+      last().deliver({ t: 'drag', seat: 1, id: 'S1', w: 0.5, h: [1, 1], p: [0.1, 0.2] });
+    }
+    expect(pings()).toBe(3); // (one at each look, as with the time shown: a busy line is otherwise never asked)
+  });
+
+  it('with the frame-rate readout on, its log has the line: each ping, a long silence mid-round, and each drop and how long it was down', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('devicePixelRatio', 1);
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    page.search = '?fps';
+    await seated();
+    const { log } = await import('./perf');
+    const drag = () => last().deliver({ t: 'drag', seat: 1, id: 'S1', w: 0.5, h: [1, 1], p: [0.1, 0.2] });
+    last().deliver({ t: 'pong', at: performance.now() - 40 });
+    vi.advanceTimersByTime(4_000);
+    drag(); // (quiet, but not for long)
+    vi.advanceTimersByTime(7_000);
+    drag(); // a silence, on a line still up
+    last().closed();
+    vi.advanceTimersByTime(300);
+    last().closed(); // (the same outage)
+    vi.advanceTimersByTime(600);
+    last().open();
+    last().deliver(at('ABCD'));
+    const line = log().events.filter((e) => ['ping', 'silent', 'drop', 'back'].includes(e.k));
+    expect(line).toMatchObject([
+      { k: 'ping', ms: 40 },
+      { k: 'silent', ms: 7_000 },
+      { k: 'drop', why: 'lost' },
+      { k: 'back', ms: 900 },
+    ]);
+    expect(log().summary.net).toEqual({ ping: { min: 40, avg: 40, max: 40 }, reconnects: 1, silentMs: 7_000 });
+  });
+
+  it('with the frame-rate readout on, a line that was never up is not back from anything: its log has no drop, and no back', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('devicePixelRatio', 1);
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    page.search = '?fps';
+    const net = await reload();
+    const { log } = await import('./perf');
+    net.create('Ada');
+    last().closed(); // (its first try fails)
+    vi.advanceTimersByTime(300);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(net.current().status).toBe('online');
+    expect(log().events.filter((e) => e.k === 'drop' || e.k === 'back')).toEqual([]);
+  });
+
+  it('for a report: one ping when asked, the pings of the last minute, and each time the line went down, however many tries it took to get back', async () => {
+    vi.useFakeTimers();
+    const net = await seated();
+    expect(net.lineNow()).toEqual({ reconnects: 0 }); // no recent pings
+    net.pingNow();
+    expect(pings()).toBe(1);
+    const pong = (ms: number) => last().deliver({ t: 'pong', at: performance.now() - ms });
+    pong(40);
+    pong(100);
+    pong(70);
+    const now = performance.now();
+    expect(net.lineNow(now)).toEqual({ ping: 70, pings: { min: 40, avg: 70, max: 100, n: 3 }, reconnects: 0 });
+
+    // Down, two tries failing, and back: once. The pings outlive the line; the time now does not.
+    last().closed();
+    vi.advanceTimersByTime(300);
+    last().closed();
+    vi.advanceTimersByTime(600);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(net.lineNow(now)).toEqual({ pings: { min: 40, avg: 70, max: 100, n: 3 }, reconnects: 1 });
+    expect(net.lineNow(now + 60_000)).toEqual({ reconnects: 1 });
+  });
+
   it('leaving stops the asking', async () => {
     vi.useFakeTimers();
     const net = await seated();
@@ -472,8 +566,8 @@ describe("this window's session", () => {
   });
 
   it.each([
-    ['sent away by whoever deals', 'You were removed from the table by whoever deals.'],
-    ['its seat opened in another tab', 'This seat was opened in another tab.'],
+    ['sent away by whoever deals', 'You were removed from the table by the host.'],
+    ['the table joined in another window', 'Joined the table in another window.'],
   ])('%s: the window goes home, says why, does not come back by itself, and a reload stays at home', async (_, reason) => {
     vi.useFakeTimers();
     const net = await seated();
@@ -489,7 +583,7 @@ describe("this window's session", () => {
 
   it('sent away, the window may still sit down at that table again when its player asks to', async () => {
     const net = await seated();
-    last().closed(CLOSE_OVER, 'You were removed from the table by whoever deals.');
+    last().closed(CLOSE_OVER, 'You were removed from the table by the host.');
     net.join('ABCD', 'Ada');
     expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
     last().open();
@@ -569,12 +663,21 @@ describe('a window that plays offline', () => {
   };
 
   it('a page loaded with the settings saying offline asks the server nothing, not even its build', async () => {
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: () => {} });
+    vi.stubGlobal('document', fakeDocument());
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ offline: true }), setItem: () => {} });
     const net = await reload();
     expect(net.current().offline).toBe(true);
     expect(sockets()).toBe(0);
     expect(asked).toEqual([]);
+  });
+
+  it('times no ping at a table of its own, the time shown or not: there is no line to the server', async () => {
+    const { net, prefs } = await offline();
+    prefs.setPrefs({ ping: true });
+    net.create('Ada');
+    await told();
+    expect(net.current().status).toBe('online');
+    expect(net.rttNow()).toBeNull();
   });
 
   it('is offline as its settings say while it is at no table', async () => {
@@ -680,6 +783,24 @@ describe('a window that plays offline', () => {
     expect(again.current()).toMatchObject({ status: 'connecting', offline: false });
   });
 
+  it('a link to a table opened with the settings saying Offline: the address names it at home, nothing is asked of the server until Play online, and then its code is joined there', async () => {
+    page.search = '?room=WXYZ';
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ offline: true }), setItem: () => {} });
+    const net = await reload();
+    const { roomInUrl } = await import('./address');
+    expect(net.current()).toMatchObject({ status: 'idle', room: null, offline: true });
+    expect(roomInUrl()).toBe('WXYZ'); // (what client/Home.tsx shows in the join field, Join waiting for Play online)
+    expect(sockets()).toBe(0);
+    (await import('./actions')).press('online', null); // (the globe beside Join, as the menu's Play online)
+    expect((await import('./prefs')).getPrefs().offline).toBe(false);
+    expect(net.current()).toMatchObject({ status: 'idle', room: null, offline: false });
+    net.join(roomInUrl(), 'Ada');
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'WXYZ', name: 'Ada' });
+    last().deliver(at('WXYZ'));
+    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'WXYZ' }, offline: false, error: null });
+  });
+
   it('Offline pressed while the table a reload went back to cannot be reached, the settings saying offline already: the window gives the table up, and is offline', async () => {
     vi.useFakeTimers();
     // The page loads as a window that was at ABCD left it, with the settings as they are kept.
@@ -745,7 +866,7 @@ describe('a window that plays offline', () => {
     const listeners = new Map<string, () => void>();
     const listen = (type: string, fn: () => void) => void listeners.set(type, fn);
     vi.stubGlobal('window', { addEventListener: listen });
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen });
+    vi.stubGlobal('document', fakeDocument({ addEventListener: listen }));
     const { net } = await offline();
     net.create('Ada');
     await vi.advanceTimersByTimeAsync(0);
@@ -766,7 +887,7 @@ describe('a window that plays offline', () => {
     vi.useFakeTimers();
     const listeners = new Map<string, () => void>();
     const listen = (type: string, fn: () => void) => void listeners.set(type, fn);
-    const doc = { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen };
+    const doc = fakeDocument({ addEventListener: listen });
     vi.stubGlobal('window', { addEventListener: listen });
     vi.stubGlobal('document', doc);
     const { net, prefs } = await offline();
@@ -851,7 +972,7 @@ describe('Play offline and Play online, in the menu', () => {
     vi.stubGlobal('navigator', browser);
     const listen = (e: string, l: () => void) => void heard.set(e, l);
     vi.stubGlobal('window', { addEventListener: listen });
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => null, addEventListener: listen });
+    vi.stubGlobal('document', fakeDocument({ addEventListener: listen }));
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ offline: true }), setItem: () => {} });
     const net = await reload();
     const prefs = await import('./prefs');
@@ -975,233 +1096,23 @@ describe('Play offline and Play online, in the menu', () => {
   });
 });
 
-describe('a table taken offline', () => {
-  const told = async (): Promise<void> => {
-    for (let i = 0; i < 20; i++) await Promise.resolve();
-  };
-  /** A snapshot of the table ABCD, in play, as seat 0 sees it: everyone else at it a bot. */
-  const withBots = (rev = 0, extra: Partial<RoomView> = {}) => {
-    const room = roomOf(inPlay([0, 1, 2], lcg(8)), 0, { clock: { ms: 4000, running: true }, ...extra });
-    return { t: 'state', rev, ack: -1, room: { ...room, players: room.players.map((p) => (p.id === 0 ? { ...p, name: 'Ada' } : { ...p, name: `Bot ${p.id}`, bot: 'fast' as const })) } };
-  };
-  /** A window at a table of the server's where nobody else is but bots. */
-  async function alone(extra: Partial<RoomView> = {}) {
+describe("a table of the server's where nobody else is but bots", () => {
+  it('stays the server\'s: its line lost, the window goes on trying the server, whatever the settings come to say, and Play offline is not offered at it', async () => {
+    vi.useFakeTimers();
     const net = await reload();
     const prefs = await import('./prefs');
-    net.create('Ada');
-    last().open();
-    const snapshot = withBots(0, extra);
-    last().deliver(snapshot);
-    expect(net.current()).toMatchObject({ status: 'online', offline: false });
-    return { net, prefs, was: snapshot.room, token: last().sent[0]!.token as string };
-  }
-  const game = (net: typeof import('./net')): GameState => net.current().room!.game!;
-
-  it('with the line up, the server is asked for it and hands it over: the window plays on at the same table, its own now, and the settings say Offline', async () => {
-    const { net, prefs, was, token } = await alone();
-    const { rebuild } = await import('./rebuild');
-    const wire = last();
-    expect(net.portable(net.current().room)).toBe(true);
     const actions = await import('./actions');
-    expect(actions.tableActions(net.current().room!).map((a) => a.id)).toEqual(['pause', 'vote', 'redeal', 'stand', 'offline', 'leave']);
-    actions.press('offline', net.current().room!); // (the menu's: done at once, not asked about)
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    // Until the server answers, nothing has changed.
-    expect(net.current()).toMatchObject({ status: 'online', offline: false });
-    expect(prefs.getPrefs().offline).toBe(false);
-    expect(wire.shut).toBe(false);
-    const statuses: string[] = [];
-    net.subscribe(() => statuses.push(net.current().status));
-    wire.deliver({ t: 'carried', kept: rebuild(was, token, lcg(2)) });
-    expect(net.current()).toMatchObject({ offline: true, room: { code: 'ABCD' } }); // (the table stays on screen meanwhile)
-    await told();
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', phase: 'playing', round: 1, me: 0, seat: 0, paused: null } });
-    expect(net.current().room!.players.map((p) => [p.name, p.bot ?? null, p.connected])).toEqual([['Ada', null, true], ['Bot 1', 'fast', true], ['Bot 2', 'fast', true]]);
-    expect(game(net).slots).toEqual(was.game!.slots);
-    expect(game(net).players.map((p) => p.work.map((w) => w.cards.at(-1)))).toEqual(was.game!.players.map((p) => p.work.map((w) => w.cards.at(-1))));
-    expect(statuses).not.toContain('reconnecting');
-    expect(prefs.getPrefs().offline).toBe(true);
-    expect(net.reach()).toEqual({ others: false, server: false });
-    expect(net.portable(net.current().room)).toBe(false);
-    expect(actions.tableActions(net.current().room!).map((a) => a.id)).toEqual(['pause', 'vote', 'redeal', 'leave']);
-    // The server's table is done with: its socket shut, nothing of it for a reload, and no other socket ever.
-    expect(wire.shut).toBe(true);
-    expect(address()).toBe('');
-    expect(storage.has('nertz.seat')).toBe(false);
-    const had = sockets();
-    // What the window does now goes to its own table.
-    net.pause(true);
-    await told();
-    expect(net.current().room!.paused).toEqual({ by: 'player', id: 0 });
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    // There is no going back at the table: Online pressed, it is offline until it is left.
-    prefs.setPrefs({ offline: false });
-    await told();
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
-    net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
-    expect(sockets()).toBe(had);
-  });
-
-  it('Offline switched on in the settings takes such a table along; one that others are at stays the server\'s, as does one the server will not hand over', async () => {
-    vi.useFakeTimers();
-    const { net, prefs } = await alone();
-    prefs.setPrefs({ offline: true });
-    expect(last().sent.at(-1)).toEqual({ t: 'carry' });
-    expect(net.current()).toMatchObject({ status: 'online', offline: false, room: { code: 'ABCD' } });
-    // (Someone came meanwhile: the server says nothing, and the table goes on as it was, its line and all.)
-    last().deliver(at('ABCD', 1));
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(net.current()).toMatchObject({ status: 'online', offline: false, room: { code: 'ABCD' } });
-    expect(last().shut).toBe(false);
-    expect(net.portable(net.current().room)).toBe(false);
-    const said = last().sent.length;
-    net.takeOffline();
-    prefs.setPrefs({ offline: false });
-    prefs.setPrefs({ offline: true });
-    expect(last().sent).toHaveLength(said);
-    expect(last().shut).toBe(false);
-  });
-
-  it('the line the server was asked on goes before its answer: the table is put back together here, not looked for on a server that may have forgotten it', async () => {
-    vi.useFakeTimers();
-    const { net, prefs } = await alone();
-    const wire = last();
-    net.playOffline();
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    const had = sockets();
-    wire.closed();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0 } });
-    expect(prefs.getPrefs().offline).toBe(true);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(sockets()).toBe(had); // (no reconnect, so no join to be told the table is not found)
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
-    net.leave();
-  });
-
-  it('a line that has died without a word: with no answer soon, the table is put back together here, and an answer that comes after all is not heard', async () => {
-    vi.useFakeTimers();
-    const { net, prefs, was, token } = await alone();
-    const { rebuild } = await import('./rebuild');
-    const wire = last();
-    net.playOffline();
-    expect(wire.sent.at(-1)).toEqual({ t: 'carry' });
-    net.playOffline(); // (pressed again while asking: still the one ask)
-    expect(wire.sent.filter((m) => m.t === 'carry')).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(net.current()).toMatchObject({ status: 'online', offline: false });
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0 } });
-    expect(prefs.getPrefs().offline).toBe(true);
-    expect(wire.shut).toBe(true);
-    const had = sockets();
-    const now = net.current();
-    wire.deliver({ t: 'carried', kept: rebuild(was, token, lcg(2)) });
-    expect(net.current()).toBe(now);
-    expect(sockets()).toBe(had);
-    net.leave();
-  });
-
-  it('with the line lost, the table is put back together from the last snapshot: what was in sight is where it was, what was sent and not answered is not in it, and the window stops trying the server', async () => {
-    vi.useFakeTimers();
-    const { net, prefs, was } = await alone();
-    expect(net.send({ k: 'draw' })).toBe(true); // (never answered)
-    expect(game(net).players[0]!.draw).not.toBeNull();
-    last().closed();
-    expect(net.current()).toMatchObject({ status: 'reconnecting', offline: false });
-    expect(net.portable(net.current().room)).toBe(true);
-    await vi.advanceTimersByTimeAsync(300);
-    const tried = sockets();
-    last().closed(); // (still no server)
-    const statuses: string[] = [];
-    net.subscribe(() => statuses.push(net.current().status));
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(statuses[0]).toBe('connecting'); // (never `online` straight out of `reconnecting`: the line is not back)
-    expect(net.current()).toMatchObject({ status: 'online', error: null, offline: true, room: { code: 'ABCD', me: 0, seat: 0, paused: null, clock: { running: true } } });
-    expect(prefs.getPrefs().offline).toBe(true);
-    const mine = game(net).players[0]!;
-    expect(mine.draw).toBeNull();
-    expect(mine.stock.map((c) => c.id)).toEqual(was.game!.players[0]!.stock.map((c) => c.id));
-    expect(game(net).players.map((p) => [p.nertz.at(-1), p.work.map((w) => w.cards.at(-1))])).toEqual(was.game!.players.map((p) => [p.nertz.at(-1), p.work.map((w) => w.cards.at(-1))]));
-    expect(address()).toBe('');
-    expect(storage.has('nertz.seat')).toBe(false);
-    // Its own table: a card can be played at once, and the bots play theirs.
-    expect(net.send({ k: 'draw' })).toBe(true);
-    const lay = JSON.stringify(game(net).players.slice(1));
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(JSON.stringify(game(net).players.slice(1))).not.toBe(lay);
-    expect(sockets()).toBe(tried);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true });
-    net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
-  });
-
-  it("the round's clock is the table's own from then on: put back together a minute after the line went, a draw is timed by what it reads here, not a minute on", async () => {
-    vi.useFakeTimers();
-    const { net } = await alone();
-    last().closed();
-    await vi.advanceTimersByTimeAsync(60_000);
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { clock: { running: true } } });
-    expect(net.send({ k: 'draw' })).toBe(true);
-    expect(game(net).players[0]!.draw!.at).toBeLessThan(net.current().room!.clock!.ms + 1000);
-    net.leave();
-  });
-
-  it('with the server stopped for an update, likewise: the round it stopped goes on here, and the page is not loaded anew for it', async () => {
-    vi.useFakeTimers();
-    const { net } = await alone();
-    last().deliver(withBots(1, { paused: { by: 'update', done: false }, clock: { ms: 5000, running: false } }));
-    last().closed(CLOSE_UPDATE);
-    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'update' }, room: { paused: { by: 'update', done: false } } });
-    expect(net.portable(net.current().room)).toBe(true);
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD', paused: null, clock: { running: true } } });
-    expect(page.reload).not.toHaveBeenCalled();
-    net.leave();
-  });
-
-  it("taken offline on its way back to a server of another build, it is not lost to the page being loaded again: that waits until the table is left", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('document', { visibilityState: 'visible', documentElement: { classList: { toggle: () => {} } }, querySelector: () => ({ content: '0123456789abcdef' }), addEventListener: () => {} });
-    const { net } = await alone();
-    last().closed(CLOSE_UPDATE);
-    await vi.advanceTimersByTimeAsync(300);
-    last().deliver({ t: 'welcome', build: 'fedcba9876543210' });
-    net.takeOffline(); // (before the server has taken it back in)
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { code: 'ABCD' } });
-    expect(page.reload).not.toHaveBeenCalled();
-    net.leave();
-    expect(page.reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('a round you had paused yourself is still paused by you; and a table with anyone else at it is not taken, line or no line', async () => {
-    vi.useFakeTimers();
-    const { net } = await alone();
-    last().deliver(withBots(1, { paused: { by: 'player', id: 0 }, clock: { ms: 5000, running: false } }));
-    last().closed();
-    net.takeOffline();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'online', offline: true, room: { paused: { by: 'player', id: 0 }, clock: { ms: 5000, running: false } } });
-    net.leave();
-
-    const prefs = await import('./prefs');
-    prefs.setPrefs({ offline: false });
     net.create('Ada');
     last().open();
-    last().deliver(at('ABCD'));
+    const room = roomOf(inPlay([0, 1, 2], lcg(8)), 0);
+    last().deliver({ t: 'state', rev: 0, ack: -1, room: { ...room, players: room.players.map((p) => (p.id === 0 ? p : { ...p, bot: 'fast' as const })) } });
+    expect(actions.tableActions(net.current().room!).map((a) => a.id)).toEqual(['pause', 'vote', 'redeal', 'stand', 'leave']);
     last().closed();
-    expect(net.portable(net.current().room)).toBe(false);
-    net.takeOffline();
-    prefs.setPrefs({ offline: true });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(net.current()).toMatchObject({ status: 'reconnecting', offline: false, room: { code: 'ABCD' } });
+    expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'lost' }, offline: false, room: { code: 'ABCD' } });
+    expect(actions.openAction(net.current().room, 'offline')).toBeUndefined();
+    prefs.setPrefs({ offline: true }); // (Offline switched on in another window)
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(net.current()).toMatchObject({ status: 'reconnecting', offline: false, room: { code: 'ABCD' } });
     expect(last().sent).toEqual([]); // (still trying the server)
     net.leave();
   });
@@ -1220,12 +1131,7 @@ describe("a page that is not the server's build", () => {
   beforeEach(() => {
     built = OLD;
     const listeners: (() => void)[] = [];
-    vi.stubGlobal('document', {
-      visibilityState: 'visible',
-      documentElement: { classList: { toggle: () => {} } }, // (client/prefs.ts)
-      querySelector: () => built && { content: built },
-      addEventListener: (_: string, fn: () => void) => void listeners.push(fn),
-    });
+    vi.stubGlobal('document', fakeDocument({ querySelector: () => built && { content: built }, addEventListener: (_: string, fn: () => void) => void listeners.push(fn) }));
     front = () => listeners.at(-1)!();
   });
   /** A page just loaded at home: it has asked the server its build, and been told `build`. With no socket: it only asked. */
@@ -1322,6 +1228,31 @@ describe("a page that is not the server's build", () => {
     welcome(last(), 'aaaaaaaaaaaaaaaa');
     last().open();
     last().deliver(at('ABCD'));
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not loaded while a feedback report is being written or sent: at home or at a table, it is loaded once that is let go', async () => {
+    vi.useFakeTimers();
+    const net = await home(OLD);
+    const release = net.holdReload();
+    front();
+    await asked.at(-1)!.answer({ build: NEW });
+    expect(page.reload).not.toHaveBeenCalled();
+    release();
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    release(); // (twice is once)
+    expect(page.reload).toHaveBeenCalledTimes(1);
+
+    storage.clear();
+    const seated = await table(OLD);
+    const again = seated.holdReload();
+    last().closed(CLOSE_UPDATE);
+    await vi.advanceTimersByTimeAsync(300);
+    welcome(last(), NEW);
+    last().open();
+    last().deliver(at('ABCD'));
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    again();
     expect(page.reload).toHaveBeenCalledTimes(2);
   });
 

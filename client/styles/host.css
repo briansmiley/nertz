@@ -7,6 +7,7 @@ svg.host {
   margin-left: 0.35em;
   vertical-align: -0.2em;
   overflow: visible;
+  cursor: default;
 }
 
 /* The host's mark: a white puck with an H, its edge showing under it. */
@@ -23,6 +24,47 @@ svg.host .edge {
 svg.host text {
   font: 800 9.5px/1 var(--ui);
   fill: var(--ink);
+}
+
+/* Yours, if you host and someone else is seated (Host.tsx, `HandOn`): pressed, it hands the table on. Bare, the puck
+   tilting under the pointer as the chairs do. Its slip opens from the mark rightwards and downwards, clear of the chat's
+   buttons and the sheet's head above; the lobby and the sheet anchor it further left. */
+.host-at {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.host-at > .handover {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.handover svg.host {
+  cursor: pointer;
+  transition: transform 0.12s ease-out;
+}
+
+@media (hover: hover) {
+  .handover:hover svg.host {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+
+.host-at > .pop {
+  top: calc(100% + 8px);
+  right: auto;
+  bottom: auto;
+  left: 0;
+}
+
+/* (Without room below, as on the last line of a sheet on a phone on its side, above: `HandOn` says so.) */
+.host-at > .pop.up {
+  top: auto;
+  bottom: calc(100% + 8px);
 }
 
 /* In the lobby the gap of the line already stands between name and mark. */

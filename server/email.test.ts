@@ -40,7 +40,7 @@ describe('signing in by email', () => {
     expect(sent[0]!.text).toContain(code);
 
     expect((await enter(browser, 'grace@example.com', code)).status).toBe(200);
-    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, image: null, picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off', pingEmail: false, discord: null });
+    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off', pingEmail: false, discord: null });
     expect(rows('user')).toMatchObject([{ email: 'grace@example.com', emailVerified: 1 }]);
     // Kept hashed: the code is not in the database.
     expect(JSON.stringify(rows('verification'))).not.toContain(code);
@@ -77,7 +77,7 @@ describe('signing in by email', () => {
     const wrong = code === '000000' ? '111111' : '000000';
     for (let i = 0; i < 3; i++) expect((await enter(browser, 'grace@example.com', wrong)).status).toBeGreaterThanOrEqual(400);
     expect((await enter(browser, 'grace@example.com', code)).status).toBeGreaterThanOrEqual(400);
-    expect((await browser.ask('/profile')).status).toBe(401);
+    expect(await (await browser.ask('/profile')).json()).toEqual({ ways: ['google', 'email'] });
   });
 
   it('is one account for one email, whichever way they come in', async () => {
@@ -125,7 +125,7 @@ describe('signing in by email', () => {
     await send(browser, 'grace@example.com');
     const res = await browser.ask(`${AUTH_PATH}/sign-in/email-otp`, { email: 'grace@example.com', otp: codeIn(sent, 'grace@example.com'), name: 'Mallory', image: 'https://example.com/x.png' });
     expect(res.status).toBe(200);
-    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, image: null, picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off', pingEmail: false, discord: null });
+    expect(await profile(browser)).toEqual({ id: expect.any(String), name: null, picture: null, handle: expect.stringMatching(new RegExp(`^[${HANDLE_ALPHABET}]{${DRAWN_HANDLE_LENGTH}}$`)), private: false, beacon: 'off', pingEmail: false, discord: null });
     expect(rows('user')).toMatchObject([{ name: '', image: null }]);
   });
 

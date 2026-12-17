@@ -1,25 +1,34 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { claimedBy, read, readFollowing, readPage, readSitting, readStats, readUsage, signedIn, sitter, waysIn } from './account';
+import { PROFILE_PATH } from '../shared/paths';
+import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
-  it('is no signing in at all where the server keeps no accounts, or there is no good answer', () => {
+  it('is no signing in at all where the server keeps no accounts, or answers with no profile', () => {
     expect(read(404, null)).toBe('off');
-    expect(read(502, null)).toBe('off'); // the dev proxy, with the server not up yet
-    expect(read(500, { id: 'u1', name: 'Ada' })).toBe('off');
     expect(read(200, null)).toBe('off');
     expect(read(200, {})).toBe('off');
   });
 
-  it('is nobody signed in for a 401, with the ways in it names', () => {
+  it('is not known yet for no answer: none at all, the server gone wrong or restarting, too many asks', () => {
+    expect(read(0, null)).toBe('unknown');
+    expect(read(502, null)).toBe('unknown'); // the dev proxy, with the server not up yet; a deploy's restart
+    expect(read(500, { id: 'u1', name: 'Ada' })).toBe('unknown');
+    expect(read(429, null)).toBe('unknown');
+  });
+
+  it('is nobody signed in for only the ways in, with the ways it names; or for a 401, as a server from before says it', () => {
+    expect(read(200, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
+    expect(read(200, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
+    expect(read(200, { ways: [] })).toBe('off'); // (no way in named: nothing to offer)
     expect(read(401, { ways: ['google', 'email'] })).toEqual({ ways: ['google', 'email'] });
     expect(read(401, { ways: ['email', 'carrier pigeon'] })).toEqual({ ways: ['email'] });
     expect(read(401, null)).toBe('off'); // (no way in named: nothing to offer)
   });
 
   it('tells who is signed in from the ways in', () => {
-    const ada = { id: 'u1', name: 'Ada', image: null, picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const, pingEmail: null, discord: null };
+    const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const, pingEmail: null, discord: null };
     expect(signedIn(ada)).toBe(ada);
     expect(waysIn(ada)).toBeNull();
     expect(signedIn({ ways: ['email'] })).toBeNull();
@@ -30,16 +39,71 @@ describe('who the server says is signed in', () => {
 
   it('is whoever the profile is', () => {
     const handle = '0123456789abcdef';
-    expect(read(200, { id: 'u1', name: 'Ada', image: 'https://example.com/a.png', handle, private: false, extra: 'x' })).toEqual({ id: 'u1', name: 'Ada', image: 'https://example.com/a.png', picture: null, handle, private: false, beacon: 'off', pingEmail: null, discord: null });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, private: false, extra: 'x' })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off', pingEmail: null, discord: null });
     expect(read(200, { id: 'u1', name: 'Ada', handle, private: true })).toMatchObject({ private: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, private: 'yes' })).toMatchObject({ private: false }); // (only a yes that is one)
-    expect(read(200, { id: 'u1', name: 'Ada', image: null, picture: '/pictures/0123456789abcdef.webp', handle })).toMatchObject({ picture: '/pictures/0123456789abcdef.webp' });
-    expect(read(200, { id: 'u1', name: 'Ada', image: null, picture: 'https://evil.example/me.webp', handle })).toMatchObject({ picture: null }); // (only ever one of ours)
-    expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', image: null, picture: null, handle, private: false, beacon: 'off', pingEmail: null, discord: null });
-    expect(read(200, { id: 'u1', name: null, image: null, handle })).toEqual({ id: 'u1', name: null, image: null, picture: null, handle, private: false, beacon: 'off', pingEmail: null, discord: null });
+    expect(read(200, { id: 'u1', name: 'Ada', picture: '/pictures/0123456789abcdef.webp', handle })).toMatchObject({ picture: '/pictures/0123456789abcdef.webp' });
+    expect(read(200, { id: 'u1', name: 'Ada', picture: 'https://evil.example/me.webp', handle })).toMatchObject({ picture: null }); // (only ever one of ours)
+    expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off', pingEmail: null, discord: null });
+    expect(read(200, { id: 'u1', name: null, handle })).toEqual({ id: 'u1', name: null, picture: null, handle, private: false, beacon: 'off', pingEmail: null, discord: null });
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: 'yes' })).not.toHaveProperty('admin'); // (only a yes that is one)
+  });
+});
+
+describe('asking who is signed in, of a server that does not answer', () => {
+  const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false };
+  /** What `/profile` answers, in turn (the last again and again): a status, or no answer at all. */
+  let answers: (number | 'down')[];
+  /** When each `/profile` was asked, in ms of the fake clock. */
+  let asked: number[];
+
+  /** A page with nobody remembered, signed in with a code that is taken: who it ends up taking to be signed in (client/record.ts). */
+  async function signIn(): Promise<{ who: () => string | null }> {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url !== PROFILE_PATH) return new Response('{}');
+      asked.push(Date.now());
+      const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+      if (answer === 'down') throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify(answer === 200 ? ada : null), { status: answer });
+    });
+    const account = await import('./account');
+    const record = await import('./record');
+    expect(await account.enterCode('ada@example.com', '123456')).toBe('in');
+    return { who: () => record.remembered()?.id ?? null };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('a 502 is asked again a moment later, and then it is whoever signed in', async () => {
+    answers = [502, 200];
+    asked = [];
+    const { who } = await signIn();
+    expect(who()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked).toHaveLength(2);
+    expect(who()).toBe('u1');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toHaveLength(2); // (answered: asked no more)
+  });
+
+  it('is asked again later each time, then every 30s, one try at a time; a 404 is no accounts, and asked no more', async () => {
+    answers = ['down', 503, 502, 'down', 'down', 404];
+    asked = [];
+    const { who } = await signIn();
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 5000 + 30_000 + 30_000);
+    expect(asked.map((at, i) => at - asked[i - 1]!).slice(1)).toEqual([1000, 2000, 5000, 30_000, 30_000]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(asked).toHaveLength(6);
+    expect(who()).toBeNull();
   });
 });
 
@@ -85,32 +149,92 @@ describe("someone's page, as the server says it", () => {
     expect(readPage(200, { name: 'Bob', stats })).toBe('none');
     expect(readPage(200, { name: 7, stats, versus })).toBe('none');
   });
+
+  it('could not be had for no answer at all, or the server failing: worth asking again, and not "no page"', () => {
+    expect(readPage(0, null)).toBe('failed');
+    expect(readPage(500, null)).toBe('failed');
+    expect(readPage(502, { name: 'Bob', stats, versus })).toBe('failed');
+    expect(readPage(503, null)).toBe('failed');
+    expect(readPage(429, null)).toBe('none');
+  });
 });
 
-describe('who you follow, as the server says it', () => {
+describe('a signing in that has ended (signed out in another window, or the cookie run out)', () => {
+  const you = { id: 'u1', name: 'Ada', handle: 'ada', picture: null, private: false };
+  /** What was asked of the server, as `METHOD path`; and whether the cookie is still good there (else everything is a 401). */
+  let asked: string[];
+  let good: boolean;
+  beforeEach(() => {
+    asked = [];
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string }) => {
+      const method = init?.method ?? 'GET';
+      asked.push(`${method} ${url}`);
+      return new Response(JSON.stringify(good ? you : { ways: ['email'] }), { status: good ? 200 : 401 });
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Until what was answered last has been read, and what it says taken in. */
+  const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
+
+  /** This window, signed in as Ada (by a new name taken), and then signed out of elsewhere, with nothing asked since. */
+  async function signedInHere(): Promise<typeof import('./account')> {
+    vi.resetModules();
+    const account = await import('./account');
+    good = true;
+    expect(await account.rename('Ada')).toBe(true);
+    good = false;
+    asked.length = 0;
+    return account;
+  }
+
+  it('asks who is signed in again when a follow comes back 401, and learns it is nobody', async () => {
+    const account = await signedInHere();
+    expect(await account.follow('jen', true)).toBe(false);
+    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']));
+    await settled();
+    expect(await account.follow('jen', true)).toBe(false); // (nobody signed in now: not even asked)
+    expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']);
+  });
+
+  it('asks again when a change to the profile comes back 401, but not when nobody is signed in to begin with', async () => {
+    const account = await signedInHere();
+    expect(await account.setPrivate(true)).toBe(false);
+    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile', 'GET /profile']));
+    await settled();
+    asked.length = 0;
+    expect(await account.setPrivate(true)).toBe(false);
+    await settled();
+    expect(asked).toEqual(['PUT /profile']); // (a 401 is no news for nobody: /profile is not asked over and over)
+  });
+});
+
+describe('who you follow and who follows you, as the server says it', () => {
   const versus = { rounds: 3, ahead: 2, behind: 1, edge: -0.25, points: 40, theirs: 31, snipes: 0, sniped: 0 };
   it('are each a name, and where their page is, their picture and you against them, but for a private page: its name alone', () => {
     expect(
-      readFollowing(200, [
-        { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, extra: 'x' },
-        { name: 'Cy', handle: null, picture: null, versus: null },
-        { name: null, handle: 'k3f9x2', picture: 'https://elsewhere.example/x.png', versus: null },
+      readPeople(200, [
+        { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true, extra: 'x' },
+        { name: 'Cy', handle: null, picture: null, versus: null, following: false, follower: true },
+        { name: null, handle: 'k3f9x2', picture: 'https://elsewhere.example/x.png', versus: null, table: '../x', following: true, follower: false },
       ]),
     ).toEqual([
-      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus },
-      { name: 'Cy', handle: null, picture: null, versus: null },
-      { name: null, handle: 'k3f9x2', picture: null, versus: null }, // (a picture not ours is no picture)
+      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true },
+      { name: 'Cy', handle: null, picture: null, versus: null, table: null, following: false, follower: true },
+      { name: null, handle: 'k3f9x2', picture: null, versus: null, table: null, following: true, follower: false }, // (a picture not ours, or a table that is no code, is none)
     ]);
-    expect(readFollowing(200, [])).toEqual([]);
+    expect(readPeople(200, [])).toEqual([]);
   });
 
   it('are none to show for nobody signed in, or an answer that is not a list of them', () => {
-    expect(readFollowing(401, { ways: ['google'] })).toBeNull();
-    expect(readFollowing(200, null)).toBeNull();
-    expect(readFollowing(200, [{ name: 'Bob', handle: '../stats', picture: null, versus: null }])).toBeNull(); // (only ever a handle)
-    expect(readFollowing(200, [{ name: 7, handle: 'bob', picture: null, versus: null }])).toBeNull();
-    expect(readFollowing(200, [{ name: 'Bob' }])).toBeNull();
-    expect(readFollowing(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: { rounds: 'many' } }])).toBeNull();
+    expect(readPeople(401, { ways: ['google'] })).toBeNull();
+    expect(readPeople(200, null)).toBeNull();
+    const way = { following: true, follower: false };
+    expect(readPeople(200, [{ name: 'Bob', handle: '../stats', picture: null, versus: null, ...way }])).toBeNull(); // (only ever a handle)
+    expect(readPeople(200, [{ name: 7, handle: 'bob', picture: null, versus: null, ...way }])).toBeNull();
+    expect(readPeople(200, [{ name: 'Bob', ...way }])).toBeNull();
+    expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: { rounds: 'many' }, ...way }])).toBeNull();
+    expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: null }])).toBeNull(); // (which way, always said)
   });
 });
 
@@ -182,11 +306,11 @@ describe('what the server really answers (server/rounds.ts), as it comes over th
     try {
       const rounds = openRounds(db);
       const now = Date.parse('2026-11-22T15:00:00Z');
-      rounds.keep({ game: 'g1', code: 'TEST', number: 1, end: { by: 'nertz', seat: 0, out: [0, 2] }, ms: 60_000, hands: [hand(0, 'ada', 5), hand(1, null, -4), hand(2, null, 1, 'slow')], snipes: [{ by: 0, of: 1, card: 'H3' }] }, now - 3000);
-      rounds.keep({ game: 'g1', code: 'TEST', number: 2, end: { by: 'jam' }, ms: 61_500, hands: [hand(0, 'ada', 3), hand(2, null, 2, 'slow')], snipes: [] }, now - 2000);
-      rounds.keep({ game: 'g1', code: 'TEST', number: 3, end: { by: 'vote', voters: 2 }, ms: 62_000, hands: [hand(0, 'ada', -2), hand(2, null, 6, 'slow')], snipes: [] }, now - 1000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 1, end: { by: 'nertz', seat: 0, out: [0, 2] }, ms: 60_000, hands: [hand(0, 'ada', 5), hand(1, null, -4), hand(2, null, 1, 'slow')], snipes: [{ by: 0, of: 1, card: 'H3' }], reshuffles: 0 }, now - 3000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 2, end: { by: 'jam' }, ms: 61_500, hands: [hand(0, 'ada', 3), hand(2, null, 2, 'slow')], snipes: [], reshuffles: 0 }, now - 2000);
+      rounds.keep({ game: 'g1', code: 'TEST', number: 3, end: { by: 'vote', voters: 2 }, ms: 62_000, hands: [hand(0, 'ada', -2), hand(2, null, 6, 'slow')], snipes: [], reshuffles: 0 }, now - 1000);
       rounds.forget('ada'); // (an account gone leaves its hands with no name)
-      rounds.keep({ game: 'g2', code: 'NEXT', number: 1, end: { by: 'jam' }, ms: 1000, hands: [hand(0, 'bob', 1)], snipes: [] }, now);
+      rounds.keep({ game: 'g2', code: 'NEXT', number: 1, end: { by: 'jam' }, ms: 1000, hands: [hand(0, 'bob', 1)], snipes: [], reshuffles: 0 }, now);
 
       const usage = rounds.usage('UTC', 'all', now);
       expect(usage.games).toHaveLength(2);
@@ -206,7 +330,7 @@ describe('what the server really answers (server/rounds.ts), as it comes over th
 
 describe('who sits down, on the first page', () => {
   const ways = { ways: ['google', 'email'] } as const;
-  const named = { id: 'u', name: 'Ada', image: null, picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const, pingEmail: null, discord: null };
+  const named = { id: 'u', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const, pingEmail: null, discord: null };
   it('signed in with a name: you; signed in without one: a name to write', () => {
     expect(sitter(named, false)).toBe('you');
     expect(sitter({ ...named, name: null }, false)).toBe('name');
@@ -228,5 +352,24 @@ describe('what came of claiming a handle', () => {
     expect(claimedBy(true)).toBe('yours');
     expect(claimedBy(409)).toBe('taken');
     for (const no of [0, 400, 401, 403, 500, 502]) expect(claimedBy(no)).toBe('failed');
+  });
+});
+
+describe('a picture put up', () => {
+  /** What was asked of the server. */
+  const sent = vi.fn();
+  beforeEach(() => (sent.mockReset(), vi.stubGlobal('fetch', sent)));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is unread, and nothing sent, for a file that cannot be read as a picture', async () => {
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
+    expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('did not go when there is no answer', async () => {
+    sent.mockRejectedValue(new TypeError('offline'));
+    expect(await repicture(null)).toBe(false);
+    expect(sent).toHaveBeenCalledOnce();
   });
 });

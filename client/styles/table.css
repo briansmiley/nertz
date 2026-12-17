@@ -52,10 +52,11 @@
     linear-gradient(#000 0 0);
 }
 
-/* While an Ace is in hand that may start a pile anywhere: the edge it has to stay within, drawn up. */
+/* While an Ace is in hand that may start a pile anywhere: the edge it has to stay within, drawn up (--tilt-room in
+   from the felt's, set by Table.tsx from shared/table.ts: room for the pile's tilt). */
 .felt.placing {
   outline: 1.5px dashed rgba(241, 234, 216, 0.5);
-  outline-offset: -1.5px;
+  outline-offset: calc(-1.5px - var(--tilt-room));
 }
 
 /* ...and around every pile, the room it keeps: the Ace's outline may come up to this line and no nearer. */
@@ -71,7 +72,7 @@
    broken red one, struck through, with a cross where there is none. */
 .landing {
   position: absolute;
-  z-index: 31000;
+  z-index: var(--z-landing);
   border-radius: 6px;
   pointer-events: none;
   box-shadow:
@@ -133,14 +134,14 @@
    a stacking context of its own: so it is the place that is lifted over the cards, with nothing of its own to hide them. */
 .slot.centre.done,
 .slot.centre.yours {
-  z-index: 9000;
+  z-index: var(--z-marks);
 }
 
 /* Somebody else's finished pile: ticked off, waiting for them to clear it. */
 .slot.centre.done::after {
   content: '';
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   left: 50%;
   top: 50%;
   width: 34%;
@@ -158,7 +159,7 @@
 
 .slot.centre.yours em {
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   left: 50%;
   bottom: 7%;
   translate: -50% 0;
@@ -212,9 +213,9 @@
 }
 
 /* Slid out to meet a finished pile in hand, it lies over your hand (all but hidden under it), under its own piles
-   (layout.ts TRAY_OUT_Z). */
+   (`trayOut`, layers.ts). */
 .tray.open {
-  z-index: 7990;
+  z-index: calc(var(--z-tray-out) - 10);
   box-shadow:
     var(--rail),
     inset 0 0 0 1.5px rgba(242, 179, 32, 0.85),
@@ -260,7 +261,7 @@
 /* Round the slid-out tray, over its piles, while a finished pile is carried: a brass edge to its rail, lit up over it. */
 .ring {
   position: absolute;
-  z-index: 9500;
+  z-index: var(--z-ring);
   pointer-events: none;
   box-shadow:
     0 0 0 1.5px rgba(242, 179, 32, 0.7),
@@ -353,16 +354,53 @@
   opacity: 0.45;
 }
 
-/* Whoever deals: someone's name at the table is a button; pressed, the eye and the × beside it. */
-.tag .hosting {
+/* With their untouched hand (cards.css `.card.idle`): their picture, name, total and count fade with it. Not what
+   pressing the name opens. */
+.table > .idle > .tag > :not(.deeds),
+.table > .idle > .tag .name,
+.table > .idle > .tag .host,
+.table > .idle > .count {
+  opacity: 0.4;
+  transition: opacity 0.8s ease-in;
+}
+
+.calm .table > .idle > .tag > :not(.deeds),
+.calm .table > .idle > .tag .name,
+.calm .table > .idle > .tag .host,
+.calm .table > .idle > .count {
+  transition: none;
+}
+
+/* Someone's name at the table, with something to do about them, is a button; pressed, a row just under it: follow
+   them, and for whoever deals, the eye and the ×. Under, not beside: a tag on a phone has no room for them and the
+   name both. Over the top of their hand, as their count is (and under your own). */
+.tag .deeds {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
   min-width: 0;
 }
 
-.tag .hosting .who {
+.tag .deeds .acts {
+  position: absolute;
+  z-index: var(--z-their-marks);
+  top: calc(100% + 3px);
+  left: -6px;
+  display: flex;
+  gap: 2px;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: var(--felt-dark);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+/* Down the right-hand side, it runs back from the end of the name: from its start, it would run off the window. */
+.tag.east .deeds .acts {
+  left: auto;
+  right: -6px;
+}
+
+.tag .deeds .who {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -376,9 +414,11 @@
   cursor: pointer;
 }
 
-.tag .hosting .standup,
-.tag .hosting .unseat {
+.tag .deeds .follow.small,
+.tag .deeds .standup,
+.tag .deeds .unseat {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 30px;
   height: 26px;
@@ -388,13 +428,14 @@
   opacity: 0.9;
 }
 
-.tag .hosting .unseat {
+.tag .deeds .unseat {
   font-size: 22px;
 }
 
 @media (hover: hover) {
-  .tag .hosting .standup:hover,
-  .tag .hosting .unseat:hover {
+  .tag .deeds .follow.small:hover,
+  .tag .deeds .standup:hover,
+  .tag .deeds .unseat:hover {
     opacity: 1;
     color: var(--marigold);
   }
@@ -402,7 +443,7 @@
 
 .count {
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   min-width: var(--d);
   padding: 0 4px;
   border-radius: 99px;
@@ -416,9 +457,9 @@
 }
 
 /* Someone else's count is theirs like the rest of their hand: over everyone else's cards, the middle's and any of
-   theirs in the air (client/level.ts), and under your own hand (layout.ts OWN_Z) and the tray slid out over it. */
+   theirs in the air (client/level.ts), and under your own hand (`own`) and the tray slid out over it. */
 .count.theirs {
-  z-index: 6390;
+  z-index: var(--z-their-marks);
 }
 
 /* Your own line (your picture, name and total), in the place the layout keeps for it (client/layout.ts, `furnish`).
@@ -488,7 +529,7 @@
    `furnish`), as a full button or, where there is less room, a small pill. Wording too long for its place is cut. */
 .stuck {
   position: absolute;
-  z-index: 9000;
+  z-index: var(--z-marks);
   display: flex;
   align-items: baseline;
   justify-content: center;
@@ -540,7 +581,7 @@
 /* The call. It stands exactly where the nertz pile stood, card-sized. */
 .nertz {
   position: absolute;
-  z-index: 9600;
+  z-index: var(--z-call);
   display: grid;
   place-items: center;
   padding: 0;
@@ -576,7 +617,7 @@
 /* "NERTZ!" across the hand of whoever called it, on every board. */
 .shout {
   position: absolute;
-  z-index: 19000;
+  z-index: var(--z-shout);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -607,7 +648,7 @@
 /* "Ann got Nertz!" across the middle of the table, for everyone: large, there for a moment, then gone. */
 .gotnertz {
   position: absolute;
-  z-index: 40000; /* over every card, also those gathered and washed at the end of the round (under the chat and the score sheet) */
+  z-index: var(--z-sheet); /* over every card, those washed at the end of the round too */
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -708,7 +749,7 @@
 /* The held-card grace window: top right for you, while your card in hand may still land, for at most four seconds. */
 .grace {
   position: fixed;
-  z-index: 18000; /* under the NERTZ! stamp and under a card in hand */
+  z-index: var(--z-grace);
   right: 14px; /* COUNTDOWN in layout.ts */
   box-sizing: border-box;
   height: 44px;
@@ -789,7 +830,7 @@
 
 .paper-card {
   position: fixed;
-  z-index: 40000;
+  z-index: var(--z-sheet);
   left: 50%;
   top: 50%;
   translate: -50% -50%;
@@ -852,7 +893,7 @@
 .asked {
   position: fixed;
   inset: 0;
-  z-index: 49000; /* over the menu and everything it opens, under the connection banner */
+  z-index: var(--z-asked);
   background: rgba(0, 0, 0, 0.35);
 }
 
@@ -1002,4 +1043,57 @@
 .paper-card p.done {
   color: var(--yours);
   font-weight: 600;
+}
+
+/* Trying things out (Shift+B, client/BotSight.tsx): each bot's cards, what it has seen. A wash of colour over the whole
+   card, so it shows at a glance, and a ring at its edge, with a dark hairline outside that, so it reads on the felt and
+   against any face or back. */
+.botsight {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.botsight > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: color-mix(in srgb, var(--seen) 30%, transparent);
+  box-shadow:
+    0 0 0 2px var(--seen),
+    0 0 0 3px rgba(4, 18, 22, 0.8);
+}
+
+/* The card it is about to move. */
+.botsight > .noticed {
+  --seen: #5ce08c;
+}
+
+/* A card whose move it looked at and missed. */
+.botsight > .missed {
+  --seen: #ff4f42;
+}
+
+/* Beside a bot's name: the pause it is thinking through, running down. */
+.tag .thinks {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.tag .thinks svg {
+  display: block;
+  rotate: -90deg;
+}
+
+.tag .thinks circle {
+  fill: rgba(8, 28, 33, 0.55);
+  stroke: rgba(92, 224, 140, 0.45);
+  stroke-width: 1.5;
+}
+
+.tag .thinks circle + circle {
+  fill: none;
+  stroke: #5ce08c;
+  stroke-width: 9;
 }

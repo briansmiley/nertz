@@ -1,19 +1,19 @@
 // The aids for trying things out (README, "Trying things out"; never in production): a set-up deal (`?deal=`), a table
-// opened straight into a screen (`?screen=`) and a bot going out on demand (Shift+N). All of them are here, so that the
+// opened straight into a screen (`?screen=`) or laid out by a code (`?setup=`), and a bot going out on demand (Shift+N). All of them are here, so that the
 // room (server/room.ts) holds only the game: it hands an aid its own steps, as whoever asked takes them (`Aided`), and
-// each aid is a recipe over those. Nothing of Node's own but `testing`'s default: a window that plays offline runs
-// these with its room (client/local.ts).
+// each aid is a recipe over those. Nothing of Node's own: a window that plays offline runs these with its room
+// (client/local.ts; client/bundle.test.ts holds every such file to it).
 import { isLive, type Rng } from '../shared/engine';
 import { MIN_PLAYERS, type ScreenAsked, type SetUp } from '../shared/protocol';
-import { setUpBusy, setUpDeal, setUpFinished, setUpStuck } from '../shared/setups';
-import type { GameState, Phase } from '../shared/types';
+import { parseSetup, setUpBusy, setUpCoded, setUpDeal, setUpFinished, setUpStuck } from '../shared/setups';
+import type { BotLevel, GameState, Phase } from '../shared/types';
 
 /**
  * Whether the aids for trying things out are on: set-up deals (`?deal=`), tables built into a screen (`?screen=`) and a
  * bot going out on demand (Shift+N). On in local development (any NODE_ENV but production) and wherever `TESTING=1` is
  * set (previews and staging); off on production. Read each time, so that a test can set it. Every window is told, in `RoomView.testing`.
  */
-export const testing = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
+export const testing = (env: NodeJS.ProcessEnv = typeof process === 'undefined' ? {} : process.env): boolean => env.TESTING === '1' || env.NODE_ENV !== 'production';
 
 /**
  * A room, as an aid is handed it for whoever asked (server/room.ts `aided`): what it reads of the table, the room's own
@@ -36,8 +36,12 @@ export interface Aided {
   /** The seats of the bots dealt into the round, in the order they came to the table. */
   bots(): number[];
 
-  /** A slow bot sits down. */
-  addBot(): void;
+  /** Whoever asked gets up from the table to watch it, as their own word does (`sit`, off). */
+  watch(): void;
+  /** The table is someone else's, called `name`, who sits down at it (with a seat free) and is away: whoever asked hosts it no more. */
+  hostAway(name: string): void;
+  /** A bot sits down: slow if not said. */
+  addBot(level?: BotLevel): void;
   /** Start: the round is dealt, by `rng` if given (the room's own if not). `rig`: the hands as dealt are rearranged by it. */
   start(rng?: Rng, rig?: (dealt: GameState) => GameState): void;
   /** The dealer's "1, 2, 3...". */
@@ -99,11 +103,15 @@ export function botOut(room: Aided, nth = 0): void {
  * until `seated` are at it, and the table is taken there by the room's own steps, each timed one done at once
  * (`hurry`): the deal, the dealer's Start, a bot going out, a pause. Each is dealt the same every time (`screenRng`).
  * A round played out on the way (to a sheet) is one well under way (`setUpBusy`), each its own: another bot goes out
- * of each, after another time (`SCREEN_ROUND_MS`).
+ * of each, after another time (`SCREEN_ROUND_MS`). `watch`: whoever asked gets up first, so `seated` bots sit at it, and
+ * they watch (not on a screen of their own hand, `finished`, `jam`, `stuck`: there it is not heeded). `away`: once the
+ * table is there, it is someone else's, who is away (`hostAway`): what a table that waits for its host looks like to
+ * the others, until it is theirs (only between rounds: the lobby, where `full` keeps a seat for them, and the sheets).
  */
-export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false, busy = false }: ScreenAsked): void {
+export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false, busy = false, watch = false, away = false }: ScreenAsked): void {
   if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
-  const want = screen === 'full' ? room.capacity() : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
+  if (watch && screen !== 'finished' && screen !== 'jam' && screen !== 'stuck') room.watch();
+  const want = screen === 'full' ? room.capacity() - (away ? 1 : 0) : Math.min(Math.max(seated, MIN_PLAYERS), room.capacity());
   while (room.seated() < want && room.free()) room.addBot();
   if (long) room.nameBots(LONG_NAMES);
   const rng = screenRng();
@@ -146,5 +154,27 @@ export function screen(room: Aided, { screen, seated = 2, tray = 0, long = false
   if (screen === 'nertz') room.later(NERTZ_SCREEN_MS, () => botOut(room));
   if (screen === 'paused') room.pause();
   if (screen === 'finished') room.rearrange((game) => setUpFinished(game, room.seat(), tray));
+  // (Last: nothing above is theirs to do once the table is someone else's.)
+  if (away && room.phase() !== 'playing') room.hostAway(long ? LONG_NAMES.at(-1)! : 'Sam');
+  room.changed();
+}
+
+/**
+ * A table just opened, laid out as a set-up code says (`?setup=10_nA`, shared/setups.ts `parseSetup`): only where the
+ * aids are on, for whoever deals. Bots sit down until as many are at it as the code says (as fast as it says), and the round is dealt (the
+ * same every time, `screenRng`) and opened at once, as a screen's is, then laid out. A bad code is said why in the
+ * server's log, and the table dealt as usual.
+ */
+export function setup(room: Aided, code: string): void {
+  if (!room.allowed() || room.phase() !== 'lobby' || room.round() > 0) return;
+  const table = parseSetup(code);
+  if ('error' in table) console.warn(`?setup=${code}: ${table.error}. Dealt as usual.`);
+  const want = Math.min('error' in table ? MIN_PLAYERS : table.seated, room.capacity());
+  while (room.seated() < want && room.free()) room.addBot('error' in table ? undefined : table.level);
+  room.start(screenRng());
+  room.hurry(); // dealt
+  room.go();
+  room.hurry(); // "...NERTZ!"
+  if (!('error' in table)) room.rearrange((game) => setUpCoded(game, table));
   room.changed();
 }

@@ -10,6 +10,31 @@ export function Speaker({ off }: { off: boolean }) {
   return <img className="art" src={off ? '/icons/muted.png' : '/icons/volume.png'} alt="" aria-hidden="true" />;
 }
 
+/** For trying things out (the menu's testing buttons, Menu.tsx `Aids`): the table's time frozen, a snowflake. */
+export function Freeze() {
+  return <img className="art" src="/icons/freeze.png" alt="" aria-hidden="true" />;
+}
+
+/** The table's time made slower: a snail. */
+export function Slower() {
+  return <img className="art" src="/icons/slower.png" alt="" aria-hidden="true" />;
+}
+
+/** What the bots see shown: a robot's head, one eye green and one red, as the marks it puts on the cards. */
+export function SeeBots() {
+  return <img className="art" src="/icons/botsight.png" alt="" aria-hidden="true" />;
+}
+
+/** A bot goes out now: the robot, with a burst. */
+export function BotOut() {
+  return <img className="art" src="/icons/botout.png" alt="" aria-hidden="true" />;
+}
+
+/** The deal shown again: cards fanned, and a play mark. */
+export function DealAgain() {
+  return <img className="art" src="/icons/deal-again.png" alt="" aria-hidden="true" />;
+}
+
 /** The menu: three bars. */
 export function MenuIcon() {
   return <img className="art" src="/icons/menu.png" alt="" aria-hidden="true" />;
@@ -33,6 +58,16 @@ export function SignInDoor() {
 /** Taking a seat: the chair tucked in at the table (standing up's, the other way). */
 export function Sit() {
   return <img className="art" src="/icons/sit.png" alt="" aria-hidden="true" />;
+}
+
+/** Waiting your turn (joining the queue for a seat): an hourglass. */
+export function Hourglass() {
+  return <img className="art" src="/icons/hourglass.png" alt="" aria-hidden="true" />;
+}
+
+/** Watching (spectating): an eye, a spade for its pupil. */
+export function Eye() {
+  return <img className="art" src="/icons/eye.png" alt="" aria-hidden="true" />;
 }
 
 /** Standing up: the chair pushed back from the table. */
@@ -218,6 +253,18 @@ export function WholeScreenIcon({ full }: { full: boolean }) {
         <path className={`pip ${full ? 'diamond' : 'heart'}`} />
       </svg>
     </span>
+  );
+}
+
+/** The round's best (the finale's label, the score sheet): a crown, set on their score for the round. */
+export function Crown() {
+  return (
+    <svg className="crown" viewBox="0 0 24 18" role="img" aria-label="wins the round">
+      <path d="M4 15.5 2.6 6.2l5.2 4L12 3.6l4.2 6.6 5.2-4L20 15.5Z" />
+      <circle cx="2.6" cy="5.4" r="1.9" />
+      <circle cx="12" cy="3" r="1.9" />
+      <circle cx="21.4" cy="5.4" r="1.9" />
+    </svg>
   );
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK, type Look } from '../shared/protocol';
-import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, loudness, micGain, seenLook, takeKey, type Levels, type Prefs } from './prefs';
+import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, lookOf, loudness, micGain, seenLook, takeKey } from './prefs';
 
 describe('cleanPrefs: Tap to play', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
@@ -9,6 +9,24 @@ describe('cleanPrefs: Tap to play', () => {
     expect(cleanPrefs({ muted: true }).tapToMove).toBe(false);
     expect(cleanPrefs({ tapToMove: true }).tapToMove).toBe(true);
     for (const bad of ['true', 1, null]) expect(cleanPrefs({ tapToMove: bad }).tapToMove).toBe(false);
+  });
+});
+
+describe('cleanPrefs: Show frame rate', () => {
+  it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
+    expect(DEFAULT_PREFS.fps).toBe(false);
+    expect(cleanPrefs({ ping: true }).fps).toBe(false);
+    expect(cleanPrefs({ fps: true }).fps).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ fps: bad }).fps).toBe(false);
+  });
+});
+
+describe('cleanPrefs: four-colour suits', () => {
+  it('is off unless you ticked it', () => {
+    expect(DEFAULT_PREFS.fourColour).toBe(false);
+    expect(cleanPrefs({ muted: true }).fourColour).toBe(false);
+    expect(cleanPrefs({ fourColour: true }).fourColour).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ fourColour: bad }).fourColour).toBe(false);
   });
 });
 
@@ -55,37 +73,17 @@ describe('cleanPrefs: hotkeys', () => {
 });
 
 describe('cleanPrefs: levels', () => {
-  const close = (got: Levels, want: Levels) => {
-    for (const k of ['master', 'mine', 'others', 'voice'] as const) expect(got[k]).toBeCloseTo(want[k], 9);
-  };
-  /** What played before there were levels: the game's sounds at volume², other players' cards at volume² × others (× sound.ts's OTHERS), voice chat at full. */
-  const before = (volume: number, others: number) => ({ mine: volume ** 2, others: volume ** 2 * others, voice: 1 });
-  const now = (p: Prefs) => ({ mine: loudness(p, 'mine'), others: loudness(p, 'others'), voice: loudness(p, 'voice') });
-
-  it('carries a volume and a share for other players over just as loud, and defaults as loud as they were', () => {
-    for (const [volume, others] of [[0.8, 0.25], [0.3, 1], [1, 0], [0.55, 0.6], [0, 0.5]] as const) {
-      const p = cleanPrefs({ volume, others });
-      const was = before(volume, others);
-      const is = now(p);
-      expect(is.mine).toBeCloseTo(was.mine, 9);
-      expect(is.others).toBeCloseTo(was.others, 9);
-      expect(is.voice).toBe(1);
-      expect(p).not.toHaveProperty('volume');
-    }
-    const fresh = now(cleanPrefs(null));
-    expect(fresh.mine).toBeCloseTo(before(0.8, 0.25).mine, 9);
-    expect(fresh.others).toBeCloseTo(before(0.8, 0.25).others, 9);
-    expect(DEFAULT_PREFS.levels).toMatchObject({ master: 1, voice: 1 });
-    close(cleanPrefs({ volume: 0.5 }).levels, cleanPrefs({ volume: 0.5, others: 0.25 }).levels);
+  it('default to everything at full but the cards, yours a little under and others\' quieter', () => {
+    expect(cleanPrefs(null).levels).toEqual({ master: 1, mine: 0.8, others: 0.4, voice: 1 });
   });
 
-  it('keeps levels stored as such, over any old volume, and mends a damaged one', () => {
+  it('keeps levels stored as such, and mends a damaged one', () => {
     const levels = { master: 0.6, mine: 0.2, others: 0.9, voice: 0.45 };
-    expect(cleanPrefs({ levels, volume: 0.1, others: 0.1 }).levels).toEqual(levels);
+    expect(cleanPrefs({ levels }).levels).toEqual(levels);
     expect(cleanPrefs({ levels: { ...levels, voice: 7, mine: 'loud' } }).levels).toEqual({ ...levels, voice: 1, mine: DEFAULT_PREFS.levels.mine });
     expect(cleanPrefs({ levels: { master: -1 } }).levels).toEqual({ ...DEFAULT_PREFS.levels, master: 0 });
     expect(cleanPrefs({ levels: 'all of them' }).levels).toEqual(DEFAULT_PREFS.levels);
-    expect(cleanPrefs(cleanPrefs({ volume: 0.3, others: 0.7 }))).toEqual(cleanPrefs({ volume: 0.3, others: 0.7 }));
+    expect(cleanPrefs(cleanPrefs({ levels: { mine: 0.3, others: 0.7 } }))).toEqual(cleanPrefs({ levels: { mine: 0.3, others: 0.7 } }));
   });
 });
 
@@ -217,12 +215,15 @@ describe("seenLook: someone's cards on your screen", () => {
     expect(cleanPrefs({ myFaces: 'yes' }).middleFaces).toBeNull();
   });
 
-  it("is Big print in the middle on a small screen and the owners' on a large one, when not chosen", () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  it("is Big print in the middle on a small screen and the owners' on a large one, when not chosen", async () => {
+    const small = { matches: true };
+    vi.stubGlobal('matchMedia', () => small);
+    vi.resetModules(); // (the screen's size is asked of one query, made as the module loads)
+    const { seenLook } = await import('./prefs');
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toEqual({ deck: 'big', night: false, backs: theirs.backs, bare: true });
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'theirs')).toBe(theirs);
     expect(seenLook({ ...mine, middleFaces: 'owner' }, theirs, 'table')).toBe(theirs);
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    small.matches = false;
     expect(seenLook({ ...mine, middleFaces: null }, theirs, 'table')).toBe(theirs);
     expect(seenLook({ ...mine, middleFaces: 'big' }, theirs, 'table').deck).toBe('big');
     vi.unstubAllGlobals();
@@ -235,5 +236,17 @@ describe('cleanPrefs: offline', () => {
     expect(cleanPrefs(null).offline).toBe(false);
     expect(cleanPrefs({ offline: 'yes' }).offline).toBe(false);
     expect(cleanPrefs({ offline: true }).offline).toBe(true);
+  });
+});
+
+describe('cleanPrefs: your colour', () => {
+  it('is none unless one of the ten was chosen, and the table is told only of one chosen', () => {
+    expect(DEFAULT_PREFS.colour).toBeNull();
+    expect(cleanPrefs({ muted: true }).colour).toBeNull();
+    expect(cleanPrefs({ colour: 0 }).colour).toBe(0);
+    expect(cleanPrefs({ colour: 9 }).colour).toBe(9);
+    for (const bad of [10, -1, 2.5, '2', true]) expect(cleanPrefs({ colour: bad }).colour).toBeNull();
+    expect(lookOf(DEFAULT_PREFS)).not.toHaveProperty('colour');
+    expect(lookOf({ ...DEFAULT_PREFS, colour: 0 }).colour).toBe(0);
   });
 });

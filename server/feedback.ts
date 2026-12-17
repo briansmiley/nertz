@@ -3,15 +3,12 @@
 // the sender is answered; and kept until it has been passed on, so that one the server could not pass on just now (a
 // deploy, Linear or Discord down, past the hour's budget) is passed on later. It is passed on to whichever of these is set up:
 // - FEEDBACK_WEBHOOK: a Discord webhook URL. The report is posted to its channel, the screenshots attached. The post's
-//   id is kept (on the report's row, and as a `**Discord:**` line on the issue): it is where BinaryBot opens a thread
-//   once a PR for it is ready (the auto-fanout, kept outside this repo).
+//   id is kept (on the report's row, and as a `**Discord:**` line on the issue).
 // - LINEAR_API_KEY and LINEAR_TEAM (a team's key, like NRZ): an issue is filed in that team, titled "[FEEDBACK] ...",
 //   labelled Bug or Feature (as Claude judged it, below) and `feedback` (each label made if the team has none of that
 //   name), the screenshots in its description. One sent by someone signed in as an admin (ADMIN_EMAILS, as the session
-//   says: never as the report says) is labelled `auto` too, and the auto-fanout (kept outside this repo) takes it on at
-//   once; with `#art` in its text, `art` as well, which lets the fanout generate images for it. Any other is not: it is
-//   implemented only once the owner has read it and said "go" on its Discord post, which gives it `auto`. The fanout
-//   decides how many it takes on at once (of everyone's, and of one sender's, by the issue's `**Sender:**` line).
+//   says: never as the report says) is labelled `auto` too; with `#art` in its text, `art` as well. The issue says who
+//   sent it, hashed, on a `**Sender:**` line.
 //   Optional, each left alone if unset: LINEAR_PRIORITY (1 urgent, 2 high, 3 medium, 4 low), LINEAR_ASSIGNEE (an
 //   email address, or `me` for whoever the key belongs to), LINEAR_STATE (a status of the team by name, like Todo)
 //   and LINEAR_PROJECT (a project by name).
@@ -20,18 +17,16 @@
 //   over LINEAR_PRIORITY; never Urgent, since it is the player's word). If it cannot, or there is no key, a report is a
 //   bug, titled by its first line.
 // With no database and none of them, the sender is told that feedback is not set up.
-import Anthropic from '@anthropic-ai/sdk';
-import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_TEXT } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
-import { clientIp, json, readUpTo, TOO_BIG } from './http';
+import { clientIp, json, READ_MS, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { GIVE_UP_MS, newReportId, type Progress, type Reports, type Sender } from './reports';
 
 /**
- * Who sent a report, as the auto-fanout counts them: their account if they were signed in (whatever name they gave), else the
+ * Who sent a report: their account if they were signed in (whatever name they gave), else the
  * name they gave, trimmed and in any case (one name is one person), else nobody, all of whom are one sender. Hashed:
  * it is written on the issue (`**Sender:**`), where an account's id must not be.
  */
@@ -66,6 +61,19 @@ const MAX_BODY_BYTES = 9 << 20;
  * table plays in: past it a report is put off (503), and the browser keeps it and tries again.
  */
 const MAX_READING = 3;
+/** The longest a report is given to arrive in (`readingMs`): `MAX_READING` slow senders hold that much up for no longer. */
+const MAX_READ_MS = 120_000;
+/**
+ * How long a report that says it is `length` bytes (`content-length`) is given to arrive: `READ_MS`, and as long again
+ * as it takes to go up at the rate the browser waits for (`FEEDBACK_UPLOAD_BYTES_PER_MS`), so that a phone's screenshots
+ * on a slow line are not cut off while the browser still waits; but no longer than `MAX_READ_MS`. One with no size said: `READ_MS`.
+ */
+export const readingMs = (length: number): number => Math.min(READ_MS + (length > 0 ? length / FEEDBACK_UPLOAD_BYTES_PER_MS : 0), MAX_READ_MS);
+/**
+ * How many reports may wait to be passed on (a few hours of `PASS_ON_PER_HOUR`). Past it a report is put off (503), and
+ * the browser keeps it and tries again: a flood is not to queue real reports behind it until they are given up on.
+ */
+export const MAX_WAITING = 100;
 /** Per address (an IPv6 one by its /64): this many reports in this long. */
 const RATE_MAX = 10;
 const RATE_WINDOW_MS = 60_000;
@@ -74,6 +82,12 @@ const PASS_ON_PER_HOUR = 30;
 const HOUR_MS = 3_600_000;
 /** How often what is kept and not yet passed on is tried again. */
 const SWEEP_MS = 10 * 60_000;
+/**
+ * How long a server stopped waits for a report being passed on: fly.toml's kill_timeout (15 s), less what the windows
+ * are given to hear why (server/index.ts), and more than any one call out (`PATIENCE_MS`), so that a post to Discord
+ * under way is heard and noted, not posted again by the next server.
+ */
+const STOP_WAIT_MS = 12_000;
 const IMAGE_RE = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/;
 /** How every JPEG starts. */
 const JPEG_START = Buffer.from([0xff, 0xd8, 0xff]);
@@ -91,6 +105,10 @@ export interface Report {
   context?: string;
   /** The screenshots, one to `FEEDBACK_MAX_IMAGES` (none: left out): always JPEGs, which is what the bug button makes of any picture (client/Feedback.tsx). */
   images?: Buffer[];
+  /** What they had set, and how their line and their screen were going. */
+  setup?: FeedbackSetup;
+  /** Whose account the browser says was signed in as it was written: null for nobody. (None from a browser before there was one.) */
+  as?: string | null;
 }
 
 /** What `does` gives; or, if it throws, undefined, with why in the log. */
@@ -127,6 +145,53 @@ export function addressKey(ip: string): string {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
+/** A whole number from 0 to `most`; or none. */
+const whole = (v: unknown, most: number): number | undefined => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most ? (v as number) : undefined);
+/** The longest a ping is believed to take, in ms. */
+const MAX_PING_MS = 60_000;
+
+/** What the sender had set and how their line was, each part of it as far as it can be read: one that cannot is left out, and the report goes on without it. None if no part could be. */
+function parseSetup(v: unknown): FeedbackSetup | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const s = v as Record<string, unknown>;
+  const json = typeof s.settings === 'object' && s.settings !== null && !Array.isArray(s.settings) ? JSON.stringify(s.settings) : '';
+  // (Words, numbers and JSON's own marks alone, which is all the settings are: none can end the code block they are
+  // shown in, nor pass for one of the issue's own lines, like `**Sender:**`.)
+  const settings = json && json.length <= FEEDBACK_MAX_SETTINGS && /^[\w {}[\]":,.+-]*$/.test(json) ? (s.settings as Record<string, unknown>) : undefined;
+  const ping = whole(s.ping, MAX_PING_MS);
+  const p = typeof s.pings === 'object' && s.pings !== null ? (s.pings as Record<string, unknown>) : {};
+  const [min, avg, max, n] = [whole(p.min, MAX_PING_MS), whole(p.avg, MAX_PING_MS), whole(p.max, MAX_PING_MS), whole(p.n, 1000)];
+  const pings = min !== undefined && avg !== undefined && max !== undefined && n && min <= avg && avg <= max ? { min, avg, max, n } : undefined;
+  const reconnects = whole(s.reconnects, 1_000_000);
+  const network = typeof s.network === 'string' && /^[a-z0-9 -]{1,24}$/.test(s.network) ? s.network : undefined;
+  const fps = whole(s.fps, 1000);
+  const setup = { ...(settings && { settings }), ...(ping !== undefined && { ping }), ...(pings && { pings }), ...(reconnects !== undefined && { reconnects }), ...(network && { network }), ...(fps !== undefined && { fps }) };
+  return Object.keys(setup).length ? setup : undefined;
+}
+
+/** The pings, as the issue says them. */
+const pingsSaid = (s: FeedbackSetup): string => `${s.ping !== undefined ? `${s.ping} ms` : 'none'} now · ${s.pings ? `${s.pings.min} / ${s.pings.avg} / ${s.pings.max} ms min / avg / max over the last minute (${s.pings.n})` : 'no recent pings'}`;
+
+/** How the sender's setup is opened, collapsed, at the end of the issue: Linear's `>>>`, closed by another. */
+const SETUP_HEAD = ">>> Sender's setup";
+
+/** The sender's setup, all of it, as the issue ends with it: collapsed, out of the way of the report. */
+const setupSection = (s: FeedbackSetup): string => {
+  const said = [`**Ping:** ${pingsSaid(s)}`, s.reconnects !== undefined && `**Reconnects:** ${s.reconnects}`, s.network && `**Network:** ${s.network}`, s.fps !== undefined && `**Frame rate:** ${s.fps} fps`].filter(Boolean).join('  \n');
+  const settings = s.settings ? `\n\n**Settings:**\n\n\`\`\`json\n${JSON.stringify(s.settings, null, 2)}\n\`\`\`` : '';
+  return `${SETUP_HEAD}\n\n${said}${settings}\n\n>>>`;
+};
+
+/** The same, as the Discord post says it: one short line. */
+const setupLine = (s: FeedbackSetup): string => [s.pings ? `ping ${s.pings.avg} ms` : 'no recent pings', s.fps !== undefined && `${s.fps} fps`, s.network].filter(Boolean).join(' · ');
+
+/** The issue's description with the Discord post's line put last of what is said about the report: before the sender's setup, which ends it. */
+const withPost = (description: string, post: string): string => {
+  const at = description.lastIndexOf(`\n\n${SETUP_HEAD}`);
+  const said = `  \n**Discord:** ${post}`;
+  return at < 0 ? description + said : description.slice(0, at) + said + description.slice(at);
+};
+
 /** What was sent, if it is a report: null otherwise. */
 export function parseReport(raw: string): Report | null {
   let v: Record<string, unknown>;
@@ -138,8 +203,7 @@ export function parseReport(raw: string): Report | null {
   if (typeof v !== 'object' || v === null) return null;
   if (v.id !== undefined && !(typeof v.id === 'string' && SENT_ID.test(v.id))) return null;
   // Only the text has lines, and each ends in a newline alone: the issue quotes it line by line (`toLinear`), and its
-  // own lines about the report follow, each on one line. So nothing sent can end a line early and pass for those
-  // lines, which the auto-fanout reads as the server's.
+  // own lines about the report follow, each on one line. So nothing sent can end a line early and pass for those lines.
   const text = short(typeof v.text === 'string' ? v.text.replace(BREAKS, '\n') : v.text, FEEDBACK_MAX_TEXT);
   if (!text) return null; // (A `kind`, from a browser before Claude judged it, is not read: Claude's is the one.)
   if (v.images !== undefined && !Array.isArray(v.images)) return null;
@@ -155,7 +219,9 @@ export function parseReport(raw: string): Report | null {
   const name = line(v.name, 40);
   const room = line(v.room, 8);
   const context = line(v.context, 400);
-  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}) };
+  const setup = parseSetup(v.setup);
+  const as = v.as === null || (typeof v.as === 'string' && v.as.length <= 64) ? v.as : undefined;
+  return { ...(typeof v.id === 'string' ? { sent: v.id } : {}), text, ...(name ? { name } : {}), ...(room ? { room } : {}), ...(context ? { context } : {}), ...(images.length ? { images } : {}), ...(setup ? { setup } : {}), ...(as !== undefined ? { as } : {}) };
 }
 
 export interface FeedbackOptions {
@@ -184,6 +250,14 @@ export interface Heading {
 const TITLE_MAX = 80;
 /** How long any one call to another service is waited for. */
 const PATIENCE_MS = 10_000;
+/**
+ * The id the issue for report `id` is filed under (Linear takes one of ours, a UUID v4 in form: IssueCreateInput.id). The
+ * same each time it is tried, so that an issue filed by a try cut off before it was noted (a deploy) is not filed again.
+ */
+const issueUuid = (id: string): string => {
+  const h = createHash('sha256').update(`nertz report ${id}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
 /** At most `max` characters (not UTF-16 halves), with an ellipsis where it was cut. */
 const clip = (s: string, max: number): string => {
   const chars = Array.from(s);
@@ -208,15 +282,22 @@ export interface FeedbackKeeping {
   reports?: Reports | null;
   /** Who a request's cookie says is signed in (server/accounts.ts): a report they send is kept as theirs (and an admin's filed as `auto`). */
   who?: (headers: IncomingHttpHeaders) => Promise<Account | null>;
+  /** The build this server runs (shared/build.ts), as a report says (`Build:`): none with no client built. */
+  build?: string | null;
 }
 
-export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }: FeedbackKeeping = {}) {
+/** Which server a report came from: Fly's app name, `nertz` being `production` and `nertz-staging` `staging`; `local` with no app name. */
+const serverName = (app: string | undefined): string => (!app ? 'local' : app === 'nertz' ? 'production' : app === 'nertz-staging' ? 'staging' : app);
+
+export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, build }: FeedbackKeeping = {}) {
+  const server = serverName(process.env.FLY_APP_NAME);
+  /** What a title says first of a report from anywhere but production (and not a laptop): `[staging] `. */
+  const origin = server === 'production' || server === 'local' ? '' : `[${server}] `;
   const webhook = options.webhook ?? process.env.FEEDBACK_WEBHOOK;
   const outward = options.fetch ?? fetch;
-  /** Every call out to Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. (Claude's client keeps its own time.) */
+  /** Every call out to Claude, Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. */
   const post: typeof fetch = (input, init) => outward(input, { ...init, signal: AbortSignal.timeout(PATIENCE_MS) });
   const anthropicKey = options.anthropic ?? process.env.ANTHROPIC_API_KEY;
-  const claude = anthropicKey ? new Anthropic({ apiKey: anthropicKey, fetch: outward, timeout: PATIENCE_MS, maxRetries: 0 }) : null;
   const recent = windowed<string>(RATE_MAX, RATE_WINDOW_MS);
   const env = process.env;
   const linear =
@@ -282,16 +363,23 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   /** The report's heading: Claude's if there is a key and it manages, else the report's first line. Never fails. */
   const head = async (id: string, r: Report): Promise<Heading> => {
     const own: Heading = { title: clip(r.text.split('\n')[0]!.trim(), TITLE_MAX), kind: 'bug' };
-    if (!claude) return own;
+    if (!anthropicKey) return own;
     try {
-      const said = await claude.messages.parse({
-        model: 'claude-haiku-5-5',
-        max_tokens: 1024,
-        output_config: { effort: 'low', format: jsonSchemaOutputFormat(HEADING_SCHEMA) },
-        system: NAMING_PROMPT,
-        messages: [{ role: 'user', content: `<report>\n${r.context ? `Where: ${r.context}\n\n` : ''}${r.text}\n</report>` }],
+      const res = await post('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': anthropicKey, 'anthropic-version': '2026-10-21' },
+        body: JSON.stringify({
+          model: 'claude-haiku-5-5',
+          max_tokens: 1024,
+          output_config: { effort: 'low', format: { type: 'json_schema', schema: HEADING_SCHEMA } },
+          system: NAMING_PROMPT,
+          messages: [{ role: 'user', content: `<report>\n${r.context ? `Where: ${r.context}\n\n` : ''}${r.text}\n</report>` }],
+        }),
       });
-      const v = said.stop_reason === 'end_turn' ? said.parsed_output : null;
+      if (!res.ok) throw new Error(`Claude answered ${res.status}`);
+      const said = (await res.json()) as { stop_reason?: string; content?: { type: string; text?: string }[] };
+      // (The answer is the schema's object, written as JSON in its text.)
+      const v = said.stop_reason === 'end_turn' ? (JSON.parse((said.content ?? []).map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('')) as { kind: string; title: string; priority: Heading['priority'] } | null) : null;
       const title = v ? clip(v.title.replace(/\s+/g, ' ').trim(), TITLE_MAX) : '';
       if (!v || !title) throw new Error(`stopped: ${said.stop_reason}`);
       return { title, kind: v.kind === 'idea' ? 'idea' : 'bug', priority: v.priority };
@@ -321,20 +409,28 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     const picture = pictures.length ? `\n\n${pictures.join('\n')}` : '';
     const { title, kind, priority } = await heading; // (asked for while the team was looked up and the screenshots went up)
     const from = senderKey(r, sender?.id ?? null);
-    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
+    const about = [r.name && `**From:** ${plain(r.name)}`, r.room && `**Table:** ${plain(r.room)}`, r.context && `**Where:** ${plain(r.context)}`, `**Server:** ${plain(server)}`, build && `**Build:** ${build}`, `**Report:** ${id}`, `**Sender:** ${from}`, discord && `**Discord:** ${discord}`].filter(Boolean).join('  \n');
     // (What a stranger typed is quoted, so that it cannot pass for the issue's own text.)
-    const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}`;
-    const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { teamId: t.id, title: `[FEEDBACK] ${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
-    return { ...made.issueCreate.issue, description };
+    const description = `${r.text.split('\n').map((l) => `> ${l}`).join('\n')}${picture}\n\n${about}${r.setup ? `\n\n${setupSection(r.setup)}` : ''}`;
+    const uuid = issueUuid(id);
+    try {
+      const made = await gql<{ issueCreate: { issue: Omit<Filed, 'description'> } }>('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }', { input: { id: uuid, teamId: t.id, title: `[FEEDBACK] ${origin}${title}`, description, labelIds: [t.labels[kind], t.labels.feedback, ...(sender?.admin ? [t.labels.auto, ...(/(^|\s)#art\b/i.test(r.text) ? [t.labels.art] : [])] : [])], ...t.extra, ...(priority ? { priority } : {}) } });
+      return { ...made.issueCreate.issue, description };
+    } catch (e) {
+      // (Filed already, perhaps, by a try that never heard it was, and so refused: then that one is it.)
+      const filed = await reopen(uuid).catch(() => null);
+      if (filed) return filed;
+      throw e;
+    }
   };
 
   /**
-   * Adds the Discord post to the issue, as the last line of what is said about the report: where BinaryBot is to open
-   * its thread once a PR for it is ready. (The issue is filed first, so that the post can link it; the post's id is
+   * Adds the Discord post to the issue, as the last line of what is said about the report (`withPost`).
+   * (The issue is filed first, so that the post can link it; the post's id is
    * only known once it is made. So the description is filed again with the line, from the text it was filed with.)
    */
   const notePost = async (issue: Filed, post: string): Promise<void> => {
-    await gql('mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: issue.id, input: { description: `${issue.description}  \n**Discord:** ${post}` } });
+    await gql('mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }', { id: issue.id, input: { description: withPost(issue.description, post) } });
   };
 
   /** An issue filed for a report before, as Linear has it now. (Its description is null once someone clears it: then it is empty.) */
@@ -351,11 +447,11 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       allowed_mentions: { parse: [] }, // what a stranger typed never pings anyone
       embeds: [
         {
-          title: `${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
+          title: `${origin}${heading.kind === 'bug' ? '🐞' : '💡'} ${heading.title}${issue ? ` · ${issue.identifier}` : ''}`,
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
           color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
-          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
+          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
         },
@@ -373,12 +469,14 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     return made.id;
   };
 
+  let stopped = false;
   /**
    * Passes a report on from wherever it had got to (`done`): named, filed in Linear, posted to Discord (linking the
    * issue), and the post noted on the issue. Each step is `noted` as soon as it is taken, so that none is taken twice.
-   * True once every place it goes has it. Never fails: what goes wrong is logged.
+   * True once every place it goes has it. Never fails: what goes wrong is logged. Stopped, it posts nothing new of what is `kept`:
+   * the next server does. (What is not kept has no next server, so it is posted all the same.)
    */
-  const deliver = async (id: string, report: Report, sender: Sender | null, done: Progress, noted: (step: Partial<Progress>) => void): Promise<boolean> => {
+  const deliver = async (id: string, report: Report, sender: Sender | null, done: Progress, noted: (step: Partial<Progress>) => void, kept: boolean): Promise<boolean> => {
     const note = (step: Partial<Progress>): void => void attempt(id, 'noting how far it got', () => noted(step));
     // Named while Linear is readied; Linear before Discord, so that the post can point at the issue. If Linear fails, Discord still gets the report.
     const heading = done.heading ? Promise.resolve(done.heading) : head(id, report).then((h) => (note({ heading: h }), h));
@@ -391,7 +489,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
       if (issue) note({ issue: { id: issue.id, url: issue.url } });
     }
     const named = await heading;
-    const posted = webhook ? (done.post ?? (await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
+    const posted = webhook ? (done.post ?? (stopped && kept ? null : await toDiscord(id, report, named, issue ?? undefined).catch(logged(id, 'posting to Discord')))) : null;
     if (posted && posted !== done.post) note({ post: posted });
     // The issue says where the post is, however it got here: filed with the line, noted just now, or (the server stopped, or
     // Linear failed, between the post and the note) not yet, and noted now. Not passed on until it does.
@@ -404,8 +502,15 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
   /** Reports whose passing on started in the last hour, from everyone. */
   const passings = windowed<'all'>(options.perHour ?? PASS_ON_PER_HOUR, HOUR_MS);
   const spent = (): boolean => passings.full('all');
+  /** Reports being passed on just now, for a server stopped to wait on. */
+  const underWay = new Set<Promise<boolean>>();
+  const tracked = (delivery: Promise<boolean>): Promise<boolean> => {
+    underWay.add(delivery);
+    const done = (): boolean => underWay.delete(delivery);
+    void delivery.then(done, done);
+    return delivery;
+  };
   let passing = false;
-  let stopped = false;
   /**
    * Passes on what is kept and not yet passed on, one at a time and the oldest first (a report just kept among them),
    * each tried once, for as long as the hour's budget lasts. What is left waits for the next time.
@@ -425,7 +530,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
           // Counted against the hour as its first try starts (nothing of it done yet), whether or not it gets anywhere: tries again are free.
           const { heading, issue, post } = waiting.progress;
           if (!heading && !issue && !post) passings.count('all');
-          if (await deliver(id, waiting.report, waiting.sender, waiting.progress, (step) => reports.note(id, step))) {
+          if (await tracked(deliver(id, waiting.report, waiting.sender, waiting.progress, (step) => reports.note(id, step), true))) {
             if (!stopped) attempt(id, 'noting it passed on', () => reports.passedOn(id));
           }
         }
@@ -460,6 +565,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (recent.full(from, now)) return refuse(429, 'That is a lot of reports. Try again in a minute.');
     // (Put off before it counts toward the sender's rate: it was not taken.)
     if (reading >= MAX_READING) return refuse(503, 'Too many reports at once. Try again in a moment.');
+    if (reports && (attempt('waiting', 'counting the reports waiting', () => reports.waiting().length) ?? 0) >= MAX_WAITING) return refuse(503, 'Too many reports just now. Try again later.');
     recent.count(from, now);
 
     // Kept first, then the sender is answered: received is all they hear. Naming it and passing it on are this server's
@@ -471,12 +577,14 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     let kept: boolean | 'again' | null = false;
     reading++;
     try {
-      const bytes = await readUpTo(req, MAX_BODY_BYTES);
+      const bytes = await readUpTo(req, MAX_BODY_BYTES, readingMs(Number(req.headers['content-length'])));
       if (bytes === TOO_BIG) return answer(413, TOO_LARGE, true);
       report = parseReport(bytes.toString('utf8'));
       if (!report) return answer(400, 'That report could not be read.');
-      // (Who sent it, and whether as an admin, is the session's word alone: nothing in the report says.)
-      sender = (await who?.(req.headers)) ?? null;
+      // (Who sent it, and whether as an admin, is the session's word: the report's `as` cannot make it anyone. But one kept
+      // to send later goes with whoever is signed in by then: if that is not who was as it was written, it is nobody's.)
+      const session = (await who?.(req.headers)) ?? null;
+      sender = session && report.as === session.id ? session : null;
       if (reports) kept = await reports.add(id, now, report, sender).then((added) => added || 'again', logged(id, 'keeping it'));
     } finally {
       reading--;
@@ -487,7 +595,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
     if (spent()) return answer(503, 'Too many reports just now. Try again later.');
     passings.count('all', now);
     answer(200);
-    void deliver(id, report, sender, { heading: null, issue: null, post: null }, () => {})
+    void tracked(deliver(id, report, sender, { heading: null, issue: null, post: null }, () => {}, false))
       .then((passed) => {
         if (!passed) console.error('feedback', id, 'not passed on everywhere; the report was', JSON.stringify({ ...report, images: undefined }));
       })
@@ -497,10 +605,13 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who }:
 
   return {
     handle,
-    /** Stops trying again what is kept. */
-    close: (): void => {
+    /** Stops trying again what is kept; once what is being passed on just now has got as far as it goes (`STOP_WAIT_MS` at most). */
+    close: async (): Promise<void> => {
       stopped = true;
       clearInterval(sweeper);
+      let waited: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.allSettled(underWay), new Promise((done) => (waited = setTimeout(done, STOP_WAIT_MS)))]);
+      clearTimeout(waited);
     },
   };
 }

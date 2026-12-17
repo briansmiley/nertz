@@ -3,7 +3,7 @@
 
 .wash {
   position: absolute;
-  z-index: 20000; /* over the sorted piles' blocks and labels: a card on its way to its pile passes over the words, never under them */
+  z-index: var(--z-wash); /* over the sorted piles' blocks and labels: a card on its way to its pile passes over the words, never under them */
   pointer-events: none;
 }
 
@@ -12,7 +12,7 @@
 .heap-block {
   position: absolute;
   inset: 0;
-  z-index: 19998;
+  z-index: var(--z-heap-block);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.3s;
@@ -35,7 +35,7 @@
    Name on top; under it "+N played" and the nertz penalty, the same size; beside those the net score, largest. */
 .heap {
   position: absolute;
-  z-index: 19999;
+  z-index: var(--z-heap);
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, max-content) auto;
@@ -71,14 +71,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.25;
-}
-
-.heap .who em {
-  flex: none;
-  font-style: normal;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--marigold);
 }
 
 .heap .line {
@@ -117,6 +109,7 @@
 /* The score for the round is the biggest thing beside a pile, a bare number on the block, shown as soon as that pile is
    in; once every pile is, the best of them is picked out. */
 .heap .net {
+  position: relative; /* for the winner's crown */
   grid-column: 2;
   grid-row: 2 / 4;
   justify-self: end;
@@ -170,6 +163,42 @@
   scale: 1.1;
   color: var(--marigold);
   text-shadow: 0 0 10px rgba(244, 180, 40, 0.7), 0 0 24px rgba(244, 180, 40, 0.45);
+}
+
+/* ...and wears a crown (icons.tsx), set a little askew on its top edge. It hangs off the number, so the label's layout
+   doesn't move for it. */
+.heap .crown {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 9px);
+  width: 16px;
+  height: 12px;
+  translate: -50% 0;
+  rotate: -8deg;
+  animation: crown-on 0.35s both;
+}
+
+/* The crown, here and on the score sheet: drawn like the icons, a marigold shape, points and all, in a slate outline. */
+.crown {
+  overflow: visible;
+  stroke: #4a525b;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.crown path {
+  fill: var(--marigold);
+}
+
+.crown circle {
+  fill: var(--marigold);
+}
+
+@keyframes crown-on {
+  from {
+    opacity: 0;
+    translate: -50% -6px;
+  }
 }
 
 .heap.all:not(.best) .line,
@@ -246,7 +275,7 @@
    caller's block (`stampAt` in Finale.tsx), once the places are set out. */
 .restamp {
   position: absolute;
-  z-index: 20002;
+  z-index: var(--z-restamp);
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -290,7 +319,7 @@
    buttons. */
 .skip {
   position: absolute;
-  z-index: 20001;
+  z-index: var(--z-skip);
   left: 50%;
   translate: -50% -50%; /* (its middle on the menu's button's: `top` is set where it is drawn) */
   display: flex;
@@ -339,7 +368,8 @@
 }
 
 /* Reduced motion. A class rather than a media query: the player's own setting (prefs.ts) overrules the system's either way. */
-.calm .restamp span {
+.calm .restamp span,
+.calm .heap .crown {
   animation: none;
 }
 

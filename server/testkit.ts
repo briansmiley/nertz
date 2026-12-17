@@ -6,13 +6,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, vi } from 'vitest';
 import WebSocket from 'ws';
 import type { ChatLine } from '../shared/chat';
-import { yetToHear } from '../shared/engine';
+import { deal, yetToHear, type Rng } from '../shared/engine';
 import { DEAL_MS, parseClientMsg, START_MS, withRounds, type ServerMsg } from '../shared/protocol';
-import { seeded, wire } from '../shared/testkit';
-import type { GameState, RoomView, RoundResult } from '../shared/types';
+import { rig, seeded, wire } from '../shared/testkit';
+import type { GameState, Intent, RoomView, RoundResult } from '../shared/types';
 import { AUTH_PATH } from '../shared/paths';
 import { type AccountsOptions } from './accounts';
 import { Room, type Conn, type RoomOptions, type SignedAs } from './room';
+import type { RoundRecord } from './rounds';
 
 export type Of<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>;
 export type StateMsg = Of<'state'>;
@@ -79,7 +80,7 @@ export function roomWith(n: number, { code = 'TEST', ...options }: RoomOptions &
 /** What a client sends, through the same validation as the real server. False if that refuses it. */
 export function send(room: Room, conn: Conn, raw: unknown): boolean {
   const msg = parseClientMsg(JSON.stringify(raw));
-  if (!msg || msg.t === 'join' || msg.t === 'create' || msg.t === 'ping' || msg.t === 'carry') return false;
+  if (!msg || msg.t === 'join' || msg.t === 'create' || msg.t === 'ping') return false;
   room.handle(conn, msg);
   return true;
 }
@@ -99,6 +100,64 @@ export function startRound(room: Room, dealer: Conn): void {
   opening(room, dealer);
   if (!faked) vi.useRealTimers();
   expect(room.game!.status.at).toBe('play');
+}
+
+/**
+ * A round at a table of two people and a bot, played to its end (fake timers, put back after): Ada (seat 0) has only to
+ * call; the guest (seat 1) draws, has a move refused, tries a card and puts it back, lags, pauses and never says it
+ * heard the call; the bot (seat 2) plays on until it is stuck too, and the stocks are turned over once. `see` is shown
+ * the room as play opens and after everything that happens. Its round is in `kept`. (server/roundlog.test.ts; and the
+ * lab's, lab/notice.test.ts, which measures it as it is played.)
+ */
+export function aRoundAtATable(see: (room: Room) => void = () => {}): { room: Room; kept: RoundRecord[] } {
+  vi.useFakeTimers();
+  // Everyone's work piles are the Ace and Two of spades, the Ace of hearts and the Five of diamonds; Ada (seat 0) has only to call.
+  const rigged = (seats: readonly number[], rng: Rng): GameState => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] });
+  const kept: RoundRecord[] = [];
+  const { room } = roomWith(0, { deal: rigged, record: (r) => kept.push(r), hearMs: 500 });
+  const [a, b] = [new FakeConn(), new FakeConn()];
+  room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
+  room.join(b, 'Guest', 'tok-000b', true);
+  room.handle(a, { t: 'addBot', level: 'fast' });
+  startRound(room, a);
+
+  const seqs = new Map<FakeConn, number>();
+  const does = (conn: FakeConn, intent: Intent) => {
+    room.handle(conn, { t: 'intent', seq: seqs.set(conn, (seqs.get(conn) ?? -1) + 1).get(conn)!, intent });
+    see(room);
+  };
+  /** The bot's timers, and the table's, one at a time. */
+  const wait = (timers: number) => {
+    for (let i = 0; i < timers && room.phase === 'playing'; i++) (vi.advanceTimersToNextTimer(), see(room));
+  };
+  const top = (seat: number, i: number) => room.game!.players[seat]!.work[i]!.cards.at(-1)!.id;
+  see(room);
+
+  vi.advanceTimersByTime(700);
+  does(a, { k: 'hold', cardId: top(0, 0) });
+  does(a, { k: 'move', cardId: top(0, 0), count: 1, to: { k: 'felt', x: 0, y: 0 } }); // Ada's Ace of spades, out
+  does(b, { k: 'draw' });
+  does(b, { k: 'hold', cardId: top(1, 3) });
+  does(b, { k: 'move', cardId: top(1, 3), count: 1, to: { k: 'slot', i: 0 } }); // the guest's Five on that Ace: refused
+  does(b, { k: 'hold', cardId: top(1, 2) });
+  room.handle(b, { t: 'tried', card: top(1, 2), seen: [room.game!.slots[0]!.cards.at(-1)!.id] }); // (their window says it put the card back)
+  does(b, { k: 'release' });
+  room.lagged(b, 42);
+  wait(40);
+  room.handle(b, { t: 'pause', on: true });
+  see(room);
+  room.handle(b, { t: 'pause', on: false });
+  see(room);
+  wait(40);
+  does(a, { k: 'stuck', on: true });
+  does(b, { k: 'stuck', on: true });
+  for (let i = 0; i < 5000 && room.game!.reshuffles === 0; i++) wait(1); // (the bot plays on until it is stuck too: then the stocks are turned over)
+  expect(room.game!.reshuffles).toBe(1);
+  wait(40);
+  does(a, { k: 'nertz' });
+  wait(1000); // (the guest's window never says it heard)
+  vi.useRealTimers();
+  return { room, kept };
 }
 
 /**

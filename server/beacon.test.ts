@@ -158,7 +158,7 @@ describe('beacon, end to end', () => {
     await start();
     const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];
     expect(await (await ada.ask('/profile')).json()).toMatchObject({ beacon: 'off', pingEmail: false });
-    for (const follower of [bob, cyd]) expect(await put(follower, '/profile/following/ada')).toBe(200);
+    for (const follower of [bob, cyd]) expect(await put(follower, '/profile/people/ada')).toBe(200);
     expect(await put(bob, '/profile', { pingEmail: true })).toBe(200);
     for (const not of [{ beacon: 'everyone' }, { beacon: true }, { pingEmail: 'yes' }]) expect(await put(ada, '/profile', not)).toBe(400);
 
@@ -175,10 +175,10 @@ describe('beacon, end to end', () => {
     await start();
     const [ada, bob, cyd] = [await signedIn(ADA), await signedIn(BOB), await signedIn(CYD)];
     for (const follower of [bob, cyd]) {
-      expect(await put(follower, '/profile/following/ada')).toBe(200);
+      expect(await put(follower, '/profile/people/ada')).toBe(200);
       expect(await put(follower, '/profile', { pingEmail: true })).toBe(200);
     }
-    expect(await put(ada, '/profile/following/bob')).toBe(200);
+    expect(await put(ada, '/profile/people/bob')).toBe(200);
     expect(await put(ada, '/profile', { beacon: 'mutuals' })).toBe(200);
     const first = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(mailed).toHaveLength(1));
@@ -194,7 +194,7 @@ describe('beacon, end to end', () => {
   it('never pings for a table made private in its first moments', async () => {
     await start({ listAfterMs: LIST_AFTER_MS });
     const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
-    expect(await put(bob, '/profile/following/ada')).toBe(200);
+    expect(await put(bob, '/profile/people/ada')).toBe(200);
     expect(await put(bob, '/profile', { pingEmail: true })).toBe(200);
     expect(await put(ada, '/profile', { beacon: 'followers' })).toBe(200);
     const hidden = await opens(ada, 'Ada');
@@ -222,7 +222,7 @@ describe('beacon, end to end', () => {
     expect((await bob.ask('/profile/push', subscription, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
     expect(await put(bob, '/profile/push', subscription)).toBe(204);
     expect(rows(join(dir, 'nertz.db'), 'device')).toMatchObject([DEVICE]);
-    expect(await put(bob, '/profile/following/ada')).toBe(200);
+    expect(await put(bob, '/profile/people/ada')).toBe(200);
     expect(await put(ada, '/profile', { beacon: 'followers' })).toBe(200);
     const table = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
@@ -260,7 +260,7 @@ describe('beacon, end to end', () => {
     expect(rows(join(dir, 'nertz.db'), 'account').filter((a) => a.providerId === 'discord')).toMatchObject([{ accountId: '4242', accessToken: null, refreshToken: null }]);
 
     expect(await put(bob, '/profile', { pingDiscord: true })).toBe(200);
-    expect(await put(bob, '/profile/following/ada')).toBe(200);
+    expect(await put(bob, '/profile/people/ada')).toBe(200);
     expect(await put(ada, '/profile', { beacon: 'followers' })).toBe(200);
     const table = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(written).toHaveLength(1));

@@ -49,15 +49,15 @@ describe('the stage of the table', () => {
   });
 
   it('the end of a round is one schedule: its steps in order, the sorting when the canvas has washed, the sheet a hold after the winner', () => {
-    for (const [tray, players, clear] of [[3, 4, false], [0, 2, false], [5, 10, true], [0, 3, true]] as const) {
-      const steps = finaleSteps(tray, players, clear);
+    for (const [tray, turns, clear] of [[3, 4, false], [0, 2, false], [5, 10, true], [0, 3, true]] as const) {
+      const steps = finaleSteps(tray, turns, clear);
       const at = Object.fromEntries(steps) as Record<string, number>;
       // (With nothing in the tray it does not slide out.)
       expect(steps.map(([stage]) => stage)).toEqual(['flip', 'spread', ...(tray ? ['open'] : []), 'out', 'wash', 'sort', 'won', 'sheet']);
       expect(steps.map(([, ms]) => ms)).toEqual([...steps.map(([, ms]) => ms)].sort((a, b) => a - b)); // never backwards
       // The canvas counts from 'spread': it has washed, and sorted everyone's cards, when these say so.
       expect(at.sort! - at.spread!).toBe(washedAt(tray));
-      expect(at.won! - at.spread!).toBe(sortAt(tray, clear) + sortMs(players));
+      expect(at.won! - at.spread!).toBe(sortAt(tray, clear) + sortMs(turns));
       expect(at.out! - at.spread!).toBe(TIMING.spread + TIMING.open);
       if (tray) expect(at.out! - at.open!).toBe(TIMING.open);
       expect(at.wash! - at.out!).toBe(tray ? TIMING.out : 0); // (nothing in the tray: nothing to come out of it)

@@ -1,15 +1,16 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
 import { Fragment, useRef, useState, type ReactNode } from 'react';
-import { BOT_LEVELS, cleanName, freeSeats, hasSeat, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
+import { signedIn, useAccount } from './account';
+import { cleanName, freeSeats, hasSeat, levelsFor, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
 import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
-import { AskKick, AskStandUp } from './Host';
+import { AskKick, AskStandUp, handsOn, NewHost } from './Host';
 import { Chair, Door, RobotPlus, Sit } from './icons';
 import { ICONS } from './Menu';
-import { addBot, nameBot, passHost, removeBot, sit, useReach } from './net';
+import { addBot, nameBot, removeBot, sit, useReach } from './net';
 import { FollowOrGuest } from './Profile';
 
 /**
@@ -36,6 +37,7 @@ export const enoughToDeal = (room: RoomView): boolean => room.players.filter((p)
 /** For whoever deals, between rounds and before their Start: a robot's head and a plus, bare, a button that opens a slip for seating a bot. */
 export function AddBot({ room }: { room: RoomView }) {
   const [level, setLevel] = useState<BotLevel>('medium');
+  const levels = levelsFor(!!signedIn(useAccount())?.admin);
   // A full table has no slip to open: the robot is there, faded, and says why.
   if (freeSeats(room.seats) === 0) {
     return (
@@ -50,7 +52,7 @@ export function AddBot({ room }: { room: RoomView }) {
     <Pop icon={<RobotPlus />} label="Add a bot" bare>
       <h3>Add a bot</h3>
       <div className="bots">
-        <Dropdown value={level} options={BOT_LEVELS} choose={setLevel} label="Bot speed" />
+        <Dropdown value={level} options={levels} choose={setLevel} label="Bot speed" />
         <button type="button" className="plain" onClick={() => addBot(level)}>
           Add
         </button>
@@ -111,7 +113,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   const may = useReach().others;
   const mine = who.id === room.me;
   const says = mine ? 'Stand up (spectate)' : `Stand ${who.name} up (spectate)`;
-  const heirs = mine && who.isHost ? room.players.filter((p) => hasSeat(p) && !p.bot && p.id !== who.id) : [];
+  const handing = mine && handsOn(room);
   const [step, setStep] = useState<'ask' | 'pick' | null>(null);
   const [asking, setAsking] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
@@ -120,7 +122,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   if (!may) return null;
   return (
     <span className="pop-at" ref={root}>
-      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (heirs.length ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
+      <button type="button" className="standup" aria-label={says} data-tip={says} onClick={() => (handing ? setStep(step ? null : 'ask') : mine ? up() : setAsking(true))}>
         <Chair />
       </button>
       {asking && <AskStandUp who={who} done={() => setAsking(false)} />}
@@ -139,16 +141,7 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
               </div>
             </>
           ) : (
-            <>
-              <h3>New host</h3>
-              <div>
-                {heirs.map((p) => (
-                  <button key={p.id} type="button" className="plain" onClick={() => (passHost(p.id), up())}>
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-            </>
+            <NewHost room={room} then={up} />
           )}
         </div>
       )}

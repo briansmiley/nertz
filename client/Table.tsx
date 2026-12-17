@@ -7,15 +7,16 @@
 // each dragging client reports where its card is (`drag` messages, about 18 a
 // second), and `tick` below glides the very same card element after those
 // reports until the snapshot that ends the hold lets it land or go home.
-import { animate, motion, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
+import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
-import { offFelt, TABLE, type Pt } from '../shared/table';
+import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
-import { backColour, backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
-import { clearedAt, Finale, finaleSteps, planFinale, sortings } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage } from './layout';
+import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
+import { useBackColour } from './colours';
+import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
+import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -26,15 +27,18 @@ import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
+import { BotWait } from './BotSight';
 import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
-import { openCorner } from './Menu';
-import { Clock } from './Clock';
+import { openCorner, sheetUp } from './Menu';
+import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
-import { calm, lookOf, seenLook, usePrefs } from './prefs';
+import { Follow } from './Profile';
+import { usePeople } from './account';
+import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
 import { pastTops } from '../shared/tops';
@@ -162,6 +166,8 @@ interface CardProps {
   /** The faces of the deck this card came from, and whether they are dark: its owner's choice (`Look`). */
   deck: Deck;
   night: boolean;
+  /** In four colours, as you see every card (prefs.ts `fourColour`). */
+  four: boolean;
   /** And its backs: null for a back by lot not drawn yet. */
   back: Back | null;
   bare: boolean;
@@ -186,6 +192,7 @@ interface CardProps {
 const drawn = (look: Look): Pick<CardProps, 'deck' | 'night' | 'back' | 'bare'> => ({ deck: look.deck, night: look.night, back: shownBack(look.backs), bare: look.bare });
 
 const CardView = memo(function CardView(p: CardProps) {
+  const backColour = useBackColour();
   const dealt = useRef(p.deal).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
   const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
@@ -386,20 +393,21 @@ const CardView = memo(function CardView(p: CardProps) {
   }, [p.id, p.handles, x, y, s, o, r, go, be]);
 
   return (
-    <motion.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
+    <m.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
       <div className="flip" ref={flipEl} data-side={turn.get() > 90 ? 'back' : 'front'} style={{ transform: flat(r.get(), turn.get()) }}>
-        <div className="front">{p.suit && p.rank ? <Face suit={p.suit} rank={p.rank} mini={mini} deck={p.deck} night={p.night} /> : null}</div>
+        <div className="front">{p.suit && p.rank ? <Face suit={p.suit} rank={p.rank} mini={mini} deck={p.deck} night={p.night} four={p.four} /> : null}</div>
         <div {...backOf(backColour(p.owner), p.back, p.bare, mini)} />
       </div>
-    </motion.div>
+    </m.div>
   );
 });
 
 /** Where a reburied card left from (`REBURY`): its back, fading as it slides `off` out from behind its place. Gone when it has. */
 const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; look: Look; gone: () => void }) {
+  const backColour = useBackColour();
   const mini = drawnMini(c.s * CARD_W);
   return (
-    <motion.div
+    <m.div
       className="card ghost"
       style={{ scale: c.s, zIndex: c.z }}
       initial={{ x: c.x, y: c.y, opacity: 1 }}
@@ -411,11 +419,93 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
         <div className="front" />
         <div {...backOf(backColour(c.card.owner), shownBack(look.backs), look.bare, mini)} />
       </div>
-    </motion.div>
+    </m.div>
   );
 });
 
+interface CardsProps {
+  cards: readonly Placed[];
+  game: GameState;
+  byId: ReadonlyMap<string, Placed>;
+  /** The table as it was drawn before this game came, for the cards reburied since (`REBURY`). */
+  before: { game: GameState; byId: ReadonlyMap<string, Placed> } | null;
+  reburied: ReadonlyMap<string, number>;
+  deck: ReadonlyMap<string, Dealt>;
+  /** Each seat's faces and backs (Table's `dress`). */
+  looks: ReadonlyMap<number, Look>;
+  prefs: Prefs;
+  replay: number;
+  replaying: boolean;
+  results: boolean;
+  stage: Stage;
+  tray: Tray;
+  cardClass: (c: Placed) => string;
+  handles: Handles;
+}
+
+/**
+ * Every card on the table, a layer of its own: whatever else the table is drawn again for (the voice, the chat's
+ * buttons, a setting) does not go through every card, only a change to something the cards go by.
+ */
+const Cards = memo(function Cards({ cards, game, byId, before, reburied, deck, looks, prefs, replay, replaying, results, stage, tray, cardClass, handles }: CardsProps) {
+  /** How far the hand at `seat` has moved round the table since `before` (px): by its nertz pile, which nothing reburies. */
+  const handMoved = (seat: number): number => {
+    const id = game.players.find((p) => p.seat === seat)?.nertz.at(-1)?.id ?? '';
+    const [a, b] = [before?.byId.get(id), byId.get(id)];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+  /**
+   * How a seat's cards are drawn where they lie (`seenLook`): worked out once for each seat and place, not for every
+   * card. Its props are passed one by one: spread among the others, they make every card's props slower to build and compare.
+   */
+  const seen = new Map<string, ReturnType<typeof drawn>>();
+  const lookAt = (owner: number, whose: Whose) => {
+    const key = `${owner} ${whose}`;
+    let d = seen.get(key);
+    if (!d) seen.set(key, (d = drawn(seenLook(prefs, looks.get(owner) ?? PLAIN_LOOK, whose))));
+    return d;
+  };
+  return cards.map((c) => {
+    const known = isHidden(c.card) ? null : c.card;
+    const whose = whoseOf(c);
+    const look = lookAt(c.card.owner, whose);
+    return (
+      <CardView
+        key={replay ? `${c.card.id}:${replay}` : c.card.id}
+        id={c.card.id}
+        owner={c.card.owner}
+        suit={known?.suit}
+        rank={known?.rank}
+        x={c.x}
+        y={c.y}
+        s={c.s}
+        z={c.z}
+        rot={c.rot}
+        whose={whose}
+        face={replaying ? 'down' : c.face}
+        deck={look.deck}
+        night={look.night}
+        back={look.back}
+        bare={look.bare}
+        four={prefs.fourColour}
+        slow={results && (c.pile === 'slot' || c.pile === 'tray')}
+        ruffle={stage === 'ruffle' && c.pile === 'slot'}
+        slide={c.pile === 'tray' && tray !== 'out'}
+        pile={`${c.pile} ${c.at}`}
+        cls={cardClass(c)}
+        handles={handles}
+        deal={deck.get(c.card.id)}
+        rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
+        from={c.from}
+      />
+    );
+  });
+});
+
 // ---------------------------------------------------------------- end of round
+
+/** How long a round is played before the hands nobody has touched yet fade (`idle`): long enough that nobody starts out faded. */
+const IDLE_MS = 10_000;
 
 /** How long a table that jammed stands dimming, to its low sound (sound.ts `jam`), before its end is shown (the banner, then the sequence). */
 const JAM_MS = 1100;
@@ -438,7 +528,7 @@ function useDimming(jammed: boolean, round: number): boolean {
 /**
  * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`). `skip` jumps to the sheet.
  */
-function useStage(results: boolean, round: number, trayPiles: number, players: number, clear: boolean): [Stage, () => void] {
+function useStage(results: boolean, round: number, trayPiles: number, turns: number, clear: boolean): [Stage, () => void] {
   const [step, setStep] = useState(() => stepAtMount(results, round));
   const stage = stageOf(results, round, step, calm());
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -447,7 +537,7 @@ function useStage(results: boolean, round: number, trayPiles: number, players: n
     if (!results || step?.round === round) return;
     setStep({ round, stage }); // the first step, as it was drawn: reduced motion switched on now does not cut it short
     if (stage === 'sheet') return;
-    timers.current = finaleSteps(trayPiles, players, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
+    timers.current = finaleSteps(trayPiles, turns, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
     return stop;
   }, [results, round]); // the tray cannot change once the round is scored, so `trayPiles` is not a dependency
   return [
@@ -499,28 +589,26 @@ type Said = { k: 'snipe'; by: number; of: number } | { k: 'reshuffle' };
 
 /** A running total, with a real minus sign. */
 const points = (n: number) => (n < 0 ? `−${-n}` : `${n}`);
-/**
- * How wide the name line of a neighbour whose hand runs down the side may be. It is wider than the turned hand under
- * it, so the line is only as long as what is on it, from the hand's outer edge: nothing on it stands off by itself.
- */
-const TAG_SIDE_W = 210;
 /** A plain place: just where and how large. */
 const box0 = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
 const box = (r: Rect & { rot?: number }): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: Math.min(r.w, r.h) * 0.08, rotate: r.rot ? `${r.rot}deg` : undefined });
 
 /** Beside a name: the picture they put up, ringed in their colour; or, for none (or one that will not load), their colour's chip. */
 function PictureBy({ picture, seat }: { picture: string | undefined; seat: number }) {
+  const backColour = useBackColour();
   const shown = usePicture(picture);
   if (shown.src) return <img className="face" src={shown.src} alt="" style={{ borderColor: backColour(seat) }} onError={shown.onError} />;
   return <i className="chip" style={{ background: backColour(seat) }} />;
 }
 
 /**
- * For whoever deals, someone else's name at the table, in the middle of a round too: pressed, the eye and the × beside
- * it, as on the score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they
- * watch): not someone already up from them for good, for whom there is only the ×, which sends them away.
+ * Someone else's name at the table, in the middle of a round too, when there is something to do about them: pressed,
+ * what there is, in a row just under it (beside it, the name would have no room left on a phone). Following them
+ * (`Follow`), for you signed in and their page anyone's. And for whoever deals (`hosts`), the eye and the ×, as on the
+ * score sheet, each asked once more. The eye stands them up (their cards lie there for the round, and they watch): not
+ * someone already up from them for good, for whom there is only the ×, which sends them away.
  */
-function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
+function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   /** Which of the two is being asked about. */
   const [asking, setAsking] = useState<'up' | 'away' | null>(null);
@@ -528,21 +616,24 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
   const shut = () => (setOpen(false), setAsking(null));
   useDismiss(root, open, shut);
   return (
-    <span className="hosting" ref={root} onPointerDown={(e) => e.stopPropagation()}>
+    <span className="deeds" ref={root} onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" className="who" aria-expanded={open} onClick={() => (open ? shut() : setOpen(true))}>
         {children}
       </button>
       {open && (
-        <>
-          {plays(who) && (
+        <span className="acts">
+          {who.handle && <Follow handle={who.handle} name={who.name} small />}
+          {hosts && plays(who) && (
             <button type="button" className="standup" aria-label={`Stand ${who.name} up`} data-tip={`Stand ${who.name} up`} onClick={() => setAsking('up')}>
               <Chair />
             </button>
           )}
-          <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
-            ×
-          </button>
-        </>
+          {hosts && (
+            <button type="button" className="unseat" aria-label={`Kick ${who.name}`} data-tip={`Kick ${who.name}`} onClick={() => setAsking('away')}>
+              ×
+            </button>
+          )}
+        </span>
       )}
       {asking === 'up' && <AskStandUp who={who} done={shut} no={() => setAsking(null)} />}
       {asking === 'away' && <AskKick who={who} done={shut} no={() => setAsking(null)} />}
@@ -556,6 +647,7 @@ function Hosting({ who, children }: { who: PlayerView; children: ReactNode }) {
  * is played, and the table can still be seated as in the lobby.
  */
 export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode; seats: (close: () => void) => ReactNode }) {
+  const backColour = useBackColour();
   const game = room.game!;
   // The aids for trying things out: a table opened into a screen has its seats sheet open as it comes; Shift+D replays the deal.
   const { seats: screened, replay, replaying } = useAids(room, post, openCorner);
@@ -570,6 +662,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** Your seat; or, watching without one, a seat that nobody has. */
   const you = room.seat ?? -1;
   const results = room.phase === 'results';
+  /** Who you follow: null unless you are signed in (and it is known), when nobody's name offers it. */
+  const following = usePeople();
   const { W, H, pad } = useWindow();
   const prefs = usePrefs();
   // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
@@ -587,17 +681,25 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const clears = plan?.clears === 'sort';
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
-  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, game.players.length, clears);
+  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);
+  const covered = stage === 'sheet' || seatsOpen;
+  useEffect(() => {
+    sheetUp.set(covered);
+    return () => sheetUp.set(false);
+  }, [covered]);
   const cleared = clearedAt(plan, stage);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);
   useEffect(() => {
     if (!playingOut) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') skip();
-    };
+    // Escape that shuts an open slip (the menu, say) is not meant for the round's end. Whether one was open is noted as
+    // the key comes in, as the slip may have shut on it by the time it gets here; and one the chat keeps never does.
+    let slipped = false;
+    const note = () => (slipped = document.documentElement.hasAttribute('data-slipped'));
+    const onKey = (e: KeyboardEvent) => e.code === 'Escape' && !slipped && skip();
+    window.addEventListener('keydown', note, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => (window.removeEventListener('keydown', note, true), window.removeEventListener('keydown', onKey));
   }, [playingOut]);
   // The chat holds the notice of a round's end back until it is shown here; before the browser paints, so the two come together.
   const yetToShow = unrevealed(stage, room.round);
@@ -669,12 +771,6 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     });
     if (gone.length) setGhosts((g) => [...g, ...gone]);
   }, [reburied]);
-  /** How far the hand at `seat` has moved round the table since `before` (px): by its nertz pile, which nothing reburies. */
-  const handMoved = (seat: number): number => {
-    const id = game.players.find((p) => p.seat === seat)?.nertz.at(-1)?.id ?? '';
-    const [a, b] = [before?.byId.get(id), byId.get(id)];
-    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-  };
   const ghostGone = useCallback((key: string) => setGhosts((g) => g.filter((x) => x.key !== key)), []);
   const handles = useRef<Handles>(new Map()).current;
   /** What the pointer has hold of: hand.ts decides, `act` below carries it out. */
@@ -816,6 +912,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const { others } = useReach();
   /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace.) */
   const frozen = replaying || !isLive(game) || paused;
+  /**
+   * The seats of everyone else whose player has done nothing with their cards yet (`PlayerView.acted`), once the round
+   * has been played `IDLE_MS`: so far the round is not theirs (rule 3), and their hand fades. Only while it is played.
+   * Their tag fades with it, but not the tag of anyone up from their cards, which has a look of its own (the flag and
+   * the faint name).
+   */
+  const playedAWhile = usePlayedPast(room.clock, IDLE_MS);
+  const idle = useMemo(() => new Set(playedAWhile && stage === 'live' && !frozen ? room.players.flatMap((p) => (p.seat !== null && p.seat !== you && !p.acted ? [p.seat] : [])) : []), [playedAWhile, stage, frozen, room.players, you]);
   // The tray rustles as it slides out and back, whatever slid it; not at the end of the round.
   useTraySound(tray !== 'rest', stage === 'live' && !frozen);
   // Nothing stays fanned out once the round stops being played, and no timer outlives the table.
@@ -867,15 +971,17 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const lastRound = room.rounds.at(-1);
   const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
   /**
-   * Whose faces and backs the cards from `seat` have: yours, if it is yours; the player's who sits there, as they have them now; but on the
+   * Whose faces and backs the cards from `seat` have: yours, if it is yours (and the round's cards there are: not a leaver's whose seat you took); the player's who sits there, as they have them now; but on the
    * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
    * when the round ended.
    */
   const dress = (seat: number): Look => {
     const l = line(seat);
     const p = info(seat);
-    return (seat === you ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
+    return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
+  /** Each seat's look (`dress`), worked out once, not for each of its cards. */
+  const looks = useMemo(() => new Map(game.players.map((p) => [p.seat, dress(p.seat)])), [room, prefs]);
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
   const placed = (seat: number) => (hands.some((g) => g.seat === seat) ? line(seat) : undefined);
   const name = (seat: number) => placed(seat)?.name ?? info(seat)?.name ?? `Seat ${seat + 1}`;
@@ -964,11 +1070,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     return d;
   };
 
-  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw').
+  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw'). A control the
+  // keyboard has reached keeps Space to press or tick itself (one clicked with the mouse blurs, so Space still draws).
   useEffect(() => {
     if (frozen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return;
+      const control = e.target instanceof Element ? e.target.closest('input,textarea,select,button,[role=button],a[href]') : null;
+      if (control?.matches(':focus-visible')) return;
       e.preventDefault();
       act({ k: 'draw', mouse: mouseAt.current });
     };
@@ -1044,13 +1153,13 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => void act({ k: 'up', pointer: e.pointerId, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' });
   const onPointerCancel = (e: PointerEvent<HTMLDivElement>) => void act({ k: 'cancel', pointer: e.pointerId });
 
-  const cardClass = (c: Placed): string => {
+  const cardClass = useCallback((c: Placed): string => {
     let cls = dealing && calm() ? 'card dealt' : 'card';
     // Of a finished pile only its King and its Ace are drawn while the round is played (layout.ts): the King stands for
     // the cards between them (cards.css `.card.heap`), and in the middle the Ace under the pile for none (`.card.under`).
     const rank = 'rank' in c.card ? c.card.rank : 0;
     if (c.pile === 'tray') cls += stage === 'live' && rank === 13 ? ' aside heap' : ' aside';
-    else if (c.pile !== 'slot') cls += ended === 'jam' && stage !== 'sheet' ? ' hand jammed' : ' hand';
+    else if (c.pile !== 'slot') cls += ended === 'jam' && stage !== 'sheet' ? ' hand jammed' : idle.has(c.card.owner) ? ' hand idle' : ' hand';
     else if (stage === 'live' && rank === 1 && finished(c.at)) cls += ' under';
     if (c.pile === 'slot' && finished(c.at)) cls += toClear(c.at) ? ` grab${must.cls}` : stage === 'live' ? ' done' : '';
     if (aloft.has(c.card.id)) cls += ' aloft';
@@ -1059,7 +1168,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       else if (c.face === 'up') cls += ' grab';
     }
     return cls;
-  };
+  }, [dealing, stage, ended, idle, game, must.slot, must.cls, must.blocked, aloft, frozen]);
 
   const me = L.me;
   const say = new Set(room.players.filter(hasSay).map((p) => p.seat));
@@ -1114,7 +1223,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       onPointerCancel={onPointerCancel}
       onPointerLeave={(e) => { if (e.pointerType !== 'mouse') return; mouseAt.current = null; if (!grasp.current.hand) stopPeek(); }}
     >
-      <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px` } as CSSProperties} />
+      <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px`, '--tilt-room': `${tiltRoom(game.players.length, game.roomy) * L.felt.u}px` } as CSSProperties} />
       {L.slots.map((slot, i) => {
         if (!slot) return null;
         const full = finished(i) && stage === 'live' && !(held?.k === 'pile' && held.slot === i);
@@ -1126,25 +1235,29 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       })}
       {/* It slides on the clock its piles keep (`SLID`), moved on the same frames as their cards: so they go together. */}
       {/* (Put away once the wash has its piles; with none in it, as soon as the wash begins.) */}
-      <motion.div className={`tray${tray !== 'rest' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${onCanvas(stage, 'tray') || (finale && game.tray.length === 0) ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayBox.borderRadius, '--rail-w': `${L.trayRail}px` } as CSSProperties} initial={false} animate={{ left: trayBox.left, top: trayBox.top, width: trayBox.width, height: trayBox.height }} transition={SLID()} />
+      <m.div className={`tray${tray !== 'rest' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${onCanvas(stage, 'tray') || (finale && game.tray.length === 0) ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayBox.borderRadius, '--rail-w': `${L.trayRail}px` } as CSSProperties} initial={false} animate={{ left: trayBox.left, top: trayBox.top, width: trayBox.width, height: trayBox.height }} transition={SLID()} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
+        const tag = tagOf(o);
         const st = hands.find((g) => g.seat === o.seat);
         const where = p && whereabouts(p);
+        const hosts = dealer && !!p && !p.bot && where !== 'left' && where !== 'kicked' && !results;
+        /** Not on the finished table under the name of someone who has left since, whose seat this is now. */
+        const follows = !!following && !!p?.handle && (placed(o.seat)?.id ?? p.id) === p.id;
         return (
-          <div key={o.seat} className={st ? undefined : 'vacant'}>
+          <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
-              className={`tag${where ? ' away' : ''}`}
-              style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
+              className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
+              style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: tag.x, top: tag.y, width: tag.w, justifyContent: o.tag ? 'center' : undefined }}
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
-              {dealer && p && !p.bot && where !== 'left' && where !== 'kicked' && !results ? (
-                <Hosting key={p.id} who={p}>
+              {p && (hosts || follows) ? (
+                <Deeds key={p.id} who={p} hosts={hosts}>
                   <Name host={p.isHost} className="name">
                     {name(o.seat)}
                   </Name>
-                </Hosting>
+                </Deeds>
               ) : (
                 <Name host={p?.isHost} className="name">
                   {name(o.seat)}
@@ -1152,7 +1265,12 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               )}
               <span className="pts">{points(total(o.seat))}</span>
               {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
-              {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && <em className="bot">bot</em>}
+              {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && (
+                <em className="bot" data-tip={p.bot} data-tip-tap="">
+                  bot
+                </em>
+              )}
+              {p?.bot && st && <BotWait room={room} seat={o.seat} />}
               {where ? <em className="flag">{where}</em> : !st ? <em className="flag">next round</em> : st.stuck && !frozen ? <em className="flag hot">stuck</em> : null}
             </div>
             {[o.nertz, ...o.workAt, o.stockPad, o.waste].map((r, i) => (
@@ -1261,40 +1379,12 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <div ref={preview} className="landing" hidden />
 
       {ghosts.map((g) => (
-        <Ghost key={g.key} c={g.c} off={g.off} look={dress(g.c.card.owner)} gone={() => ghostGone(g.key)} />
+        <Ghost key={g.key} c={g.c} off={g.off} look={looks.get(g.c.card.owner) ?? PLAIN_LOOK} gone={() => ghostGone(g.key)} />
       ))}
-      {L.cards.map((c) => {
-        const known = isHidden(c.card) ? null : c.card;
-        return (
-          <CardView
-            key={replay ? `${c.card.id}:${replay}` : c.card.id}
-            id={c.card.id}
-            owner={c.card.owner}
-            suit={known?.suit}
-            rank={known?.rank}
-            x={c.x}
-            y={c.y}
-            s={c.s}
-            z={c.z}
-            rot={c.rot}
-            whose={whoseOf(c)}
-            face={replaying ? 'down' : c.face}
-            {...drawn(seenLook(prefs, dress(c.card.owner), whoseOf(c)))}
-            slow={results && (c.pile === 'slot' || c.pile === 'tray')}
-            ruffle={stage === 'ruffle' && c.pile === 'slot'}
-            slide={c.pile === 'tray' && tray !== 'out'}
-            pile={`${c.pile} ${c.at}`}
-            cls={cardClass(c)}
-            handles={handles}
-            deal={deck.get(c.card.id)}
-            rebury={reburied.has(c.card.id) ? { off: behind(c, game, byId), far: handMoved(c.card.owner) } : undefined}
-            from={c.from}
-          />
-        );
-      })}
+      <Cards cards={L.cards} game={game} byId={byId} before={before} reburied={reburied} deck={deck} looks={looks} prefs={prefs} replay={replay} replaying={replaying} results={results} stage={stage} tray={tray} cardClass={cardClass} handles={handles} />
 
       {/* (Not while the pile is in hand, on its way: that is what the notice asks for.) */}
-      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
+      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.at.chat} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
 
       {/* And for everyone, across the middle of the table: who it was, or that the round was ended by agreement or the table jammed. It comes, stands a moment, and is gone before the piles are washed. */}
       {(called || ended) && stage !== 'sheet' && !dimming && (
@@ -1323,7 +1413,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         <div ref={asideBox} className="gotnertz sniped aside" style={{ left: L.middle.x, top: L.middle.y + L.middle.h - clamp(L.middle.w * 0.026, 13, 24) * 0.9, width: L.middle.w, height: clamp(L.middle.w * 0.026, 13, 24) * 1.8, fontSize: clamp(L.middle.w * 0.026, 13, 24) }}>
           {asides.map((a) => (
             <span key={a.id} onAnimationEnd={(e) => e.target === e.currentTarget && asideDone(a.id)}>
-              <b style={{ color: nameColour(a.by) }}>{name(a.by)}</b> sniped <b style={{ color: nameColour(a.of) }}>{name(a.of)}</b>
+              <b style={{ color: nameColour(backColour(a.by)) }}>{name(a.by)}</b> sniped <b style={{ color: nameColour(backColour(a.of)) }}>{name(a.of)}</b>
             </span>
           ))}
         </div>

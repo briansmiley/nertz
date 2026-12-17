@@ -5,7 +5,7 @@
 import { animate } from 'motion/react';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { anotherBack, type Back } from '../shared/protocol';
-import { backArt, backColour, backOf, Face } from './cards/Face';
+import { backArt, backOf, BACKS, Face } from './cards/Face';
 import { calm, usePrefs } from './prefs';
 import { deal } from './sound';
 
@@ -83,7 +83,7 @@ function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObj
       <span ref={scope} className="turns">
         {sides.map((back, i) => (
           <span key={i} className="turn">
-            <span {...backOf(backColour(seat), back, true)} />
+            <span {...backOf(BACKS[seat % BACKS.length]!, back, true)} />
           </span>
         ))}
       </span>
@@ -92,7 +92,7 @@ function Card({ seat, wave, turns }: { seat: number; wave: number; turns: RefObj
 }
 
 export function Spread() {
-  const { deck, night } = usePrefs(); // a card shown for its own sake is one of yours
+  const { deck, night, fourColour } = usePrefs(); // a card shown for its own sake is one of yours
   const [wave, setWave] = useState(0);
   /** The fan's deal is over (the ace, the last card, is down): shown again, it is not dealt again (home.css). */
   const [dealt, setDealt] = useState(false);
@@ -176,7 +176,7 @@ export function Spread() {
       ))}
       <span className="mini" style={{ '--i': CARDS } as CSSProperties}>
         <span className="front">
-          <Face suit="S" rank={1} mini={false} deck={deck} night={night} />
+          <Face suit="S" rank={1} mini={false} deck={deck} night={night} four={fourColour} />
         </span>
       </span>
     </div>

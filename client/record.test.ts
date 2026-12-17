@@ -1,6 +1,7 @@
 // Rounds played offline on their way to a record (client/record.ts): kept for whoever was last signed in, sent once the
 // server says they are signed in again, and each sent once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Entry } from '../server/roundlog';
 import type { RoundRecord } from '../server/rounds';
 import type { Waiting } from './record';
 
@@ -16,12 +17,12 @@ async function load(): Promise<typeof import('./record')> {
   return import('./record');
 }
 /** A round, told apart by its number. */
-const round = (number: number): RoundRecord => ({ game: 'g', code: 'ABCD', number, end: { by: 'jam' }, ms: 1000, hands: [], snipes: [] });
+const round = (number: number): RoundRecord => ({ game: 'g', code: 'ABCD', number, end: { by: 'jam' }, ms: 1000, hands: [], snipes: [], reshuffles: 0 });
 const keptNow = (): Waiting[] => JSON.parse(storage.get('nertz.rounds') ?? '[]') as Waiting[];
 /** The rounds kept, as whose and which. */
 const kept = (): [string, number][] => keptNow().map((r) => [r.account, r.round.number]);
 /** Someone signed in, as the server says. */
-const who = (id: string) => ({ id, name: id, image: null, picture: null });
+const who = (id: string) => ({ id, name: id, picture: null });
 const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 60));
 
 beforeEach(() => {
@@ -68,10 +69,10 @@ describe('rounds played offline', () => {
   it('remember who was signed in, name and picture, across a reload: who you are offline', async () => {
     let record = await load();
     answers = ['down'];
-    record.heard({ id: 'ada', name: 'Ada', image: null, picture: '/pictures/0123456789abcdef.webp' });
+    record.heard({ id: 'ada', name: 'Ada', picture: '/pictures/0123456789abcdef.webp' });
     record = await load();
     record.heard(undefined);
-    expect(record.remembered()).toEqual({ id: 'ada', name: 'Ada', image: null, picture: '/pictures/0123456789abcdef.webp' });
+    expect(record.remembered()).toEqual({ id: 'ada', name: 'Ada', picture: '/pictures/0123456789abcdef.webp' });
     expect(record.remembered()).toBe(record.remembered()); // (the same, read twice: React's to compare)
   });
 
@@ -109,7 +110,7 @@ describe('rounds played offline', () => {
     await settled();
     expect(sent.map((r) => r.round.number)).toEqual([1, 3]);
     expect(kept()).toEqual([['bob', 2]]);
-    // Not known (offline), nothing goes; then bob's goes when it is bob.
+    // Not known (offline), it is ada who is remembered: nothing of bob's goes; then it does when it is bob.
     record.heard(undefined);
     void record.flush();
     await settled();
@@ -117,6 +118,26 @@ describe('rounds played offline', () => {
     record.heard(who('bob'));
     await settled();
     expect(sent.map((r) => [r.account, r.round.number])).toEqual([['ada', 1], ['ada', 3], ['bob', 2]]);
+    expect(storage.has('nertz.rounds')).toBe(false);
+  });
+
+  it('a window still playing offline sends what it keeps as soon as there is a network, for whoever is remembered: nobody need go back online', async () => {
+    const record = await load();
+    record.heard(who('ada'));
+    await settled();
+    record.heard(undefined); // (playing offline: the server is not asked who is signed in)
+    answers = ['down'];
+    record.keep(round(1));
+    await settled();
+    expect(kept()).toEqual([['ada', 1]]);
+    answers = [200];
+    record.startRecord();
+    online!(); // the network is back, the window offline as it was
+    await settled();
+    expect(sent.map((r) => [r.account, r.round.number])).toEqual([['ada', 1]]);
+    record.keep(round(2)); // (and with a network all along, each goes as it is kept)
+    await settled();
+    expect(sent.map((r) => r.round.number)).toEqual([1, 2]);
     expect(storage.has('nertz.rounds')).toBe(false);
   });
 
@@ -160,6 +181,22 @@ describe('rounds played offline', () => {
     expect(storage.has('nertz.rounds')).toBe(false);
   });
 
+  it('told to wait part of the way through what is kept (429: an account sends so much in a minute), the rest go a minute later, none dropped (SMI-568)', async () => {
+    vi.useFakeTimers();
+    const record = await load();
+    record.heard(who('ada'));
+    record.heard(undefined);
+    for (const n of [1, 2, 3, 4]) record.keep(round(n));
+    answers = [200, 200, 429];
+    record.heard(who('ada'));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(kept()).toEqual([['ada', 3], ['ada', 4]]);
+    answers = [200];
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(storage.has('nertz.rounds')).toBe(false);
+    expect(sent.map((r) => r.round.number)).toEqual([1, 2, 3, 3, 4]);
+  });
+
   it('with several windows open, each round goes once', async () => {
     storage.set('nertz.rounds', JSON.stringify([1, 2, 3, 4].map((n) => ({ id: `r${n}`, account: 'ada', at: 0, round: round(n) }))));
     const windows = [await load(), await load(), await load()];
@@ -167,5 +204,24 @@ describe('rounds played offline', () => {
     await settled();
     expect(sent.map((r) => r.round.number)).toEqual([1, 2, 3, 4]);
     expect(storage.has('nertz.rounds')).toBe(false);
+  });
+
+  it('with no room for every log, the oldest logs give way: every round is kept (SMI-560)', async () => {
+    const full = localStorage.setItem;
+    vi.stubGlobal('localStorage', {
+      ...localStorage,
+      setItem: (k: string, v: string) => {
+        if (v.length > 25_000) throw new Error('QuotaExceededError');
+        full(k, v);
+      },
+    });
+    const record = await load();
+    answers = ['down'];
+    record.heard(who('ada'));
+    record.heard(undefined);
+    // (Some 10 KB of log each: room for two.)
+    const events = Array.from({ length: 500 }, (_, t): Entry => [t, 0, { k: 'draw' }]);
+    for (const n of [1, 2, 3, 4]) record.keep({ ...round(n), log: { size: 2, seats: [], dealt: {} as never, events: [...events] } });
+    expect(keptNow().map((r) => [r.round.number, r.round.log !== undefined])).toEqual([[1, false], [2, false], [3, true], [4, true]]);
   });
 });

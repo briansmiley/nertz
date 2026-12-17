@@ -2,10 +2,11 @@
 // `report` (server/db.ts) as it came, and how far it has got on its way. Each screenshot is a file in the reports
 // directory beside the database, `<id>.jpg` and then `<id>-2.jpg` and on, named by the report's id and its place alone:
 // nothing a sender says goes into a path, and nothing serves these files. They are there until the report is passed on.
+// The row is kept for good.
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FEEDBACK_MAX_IMAGES } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGES, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
 import type { Db } from './db';
 import type { Heading, Report } from './feedback';
@@ -37,7 +38,7 @@ export interface Progress {
   heading: Heading | null;
   /** The issue filed for it: Linear's id for it, and its address. */
   issue: { id: string; url: string } | null;
-  /** The id of the Discord message it was posted as: where BinaryBot opens a thread once a PR for it is ready. */
+  /** The id of the Discord message it was posted as. */
   post: string | null;
 }
 
@@ -89,6 +90,7 @@ interface Row {
   name: string | null;
   room: string | null;
   context: string | null;
+  setup: string | null;
   account: string | null;
   admin: number;
   image_bytes: number | null;
@@ -101,7 +103,7 @@ interface Row {
 }
 
 export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYTES }: ReportsOptions): Reports {
-  const add = db.prepare(`insert into report (id, created_at, status, sent, text, name, room, context, account, admin, image_bytes) values (?, ?, 'kept', ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const add = db.prepare(`insert into report (id, created_at, status, sent, text, name, room, context, setup, account, admin, image_bytes) values (?, ?, 'kept', ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const had = db.prepare('select 1 from report where sent = ?');
   const pictures = db.prepare(`select coalesce(sum(image_bytes), 0) as bytes from report where status = 'kept'`);
   const judged = db.prepare('update report set title = ?, kind = ?, priority = ? where id = ?');
@@ -112,6 +114,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
   const giveUp = db.prepare(`update report set status = 'given up' where status = 'kept' and created_at < ? returning id, image_bytes`);
   const row = db.prepare(`select * from report where id = ? and status = 'kept'`);
   const forget = db.prepare('update report set account = null, admin = 0, name = null where account = ?');
+  const still = db.prepare('select 1 from profile where account = ?');
   const files = (id: string, n: number): string[] => (dir ? Array.from({ length: n }, (_, i) => imageFile(dir, id, i)) : []);
   /** Lets the pictures go: any that cannot be is said in the log, and left. */
   const drop = (paths: string[]): Promise<unknown> => Promise.all(paths.map((file) => rm(file, { force: true }).catch((err: unknown) => console.error('reports: a screenshot could not be let go', file, err))));
@@ -131,8 +134,13 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
       const mine = paths.filter((_, n) => wrote[n]!.status === 'fulfilled');
       const whole = paths.length > 0 && mine.length === paths.length;
       if (!whole) await drop(mine);
+      // (Asked again: the account it was written as may have gone, while it was on its way or its pictures were written.
+      // Then the report is kept as nobody's, as `forget` keeps it.)
+      const as = sender?.id ?? r.as ?? null;
+      const gone = as !== null && !still.get(as);
+      const from = gone ? null : sender;
       try {
-        add.run(id, at, r.sent ?? null, r.text, r.name ?? null, r.room ?? null, r.context ?? null, sender?.id ?? null, sender?.admin ? 1 : 0, whole ? bytes : null);
+        add.run(id, at, r.sent ?? null, r.text, gone ? null : (r.name ?? null), r.room ?? null, r.context ?? null, r.setup ? JSON.stringify(r.setup) : null, from?.id ?? null, from?.admin ? 1 : 0, whole ? bytes : null);
         return true;
       } catch (err) {
         if (whole) await drop(mine);
@@ -171,7 +179,7 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
         if (!image) break;
         images.push(image);
       }
-      const report: Report = { text: r.text, ...(r.name ? { name: r.name } : {}), ...(r.room ? { room: r.room } : {}), ...(r.context ? { context: r.context } : {}), ...(images.length ? { images } : {}) };
+      const report: Report = { text: r.text, ...(r.name ? { name: r.name } : {}), ...(r.room ? { room: r.room } : {}), ...(r.context ? { context: r.context } : {}), ...(r.setup ? { setup: JSON.parse(r.setup) as FeedbackSetup } : {}), ...(images.length ? { images } : {}) };
       return {
         id,
         report,

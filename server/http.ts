@@ -35,23 +35,27 @@ export async function readJson(req: IncomingMessage, max: number): Promise<unkno
   }
 }
 
+/** How long `readUpTo` waits for the whole of a body (Node's own limit is five minutes): a few sent slowly hold nothing up for long. */
+export const READ_MS = 30_000;
+
 /**
  * What a request carries, read as far as `max` bytes: past that, `TOO_BIG`, the rest let go as it comes and not kept.
  * (A body may come with no size said: over HTTP/2, or chunked, as Fly's proxy passes such a one on. Read to its end, not
- * cut off as `readBytes` cuts it, so that the sender hears the answer.)
+ * cut off as `readBytes` cuts it, so that the sender hears the answer.) Not all come within `ms`: the request is cut off, and this fails.
  */
-export const readUpTo = (req: IncomingMessage, max: number): Promise<Buffer | typeof TOO_BIG> =>
+export const readUpTo = (req: IncomingMessage, max: number, ms = READ_MS): Promise<Buffer | typeof TOO_BIG> =>
   new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    const slow = setTimeout(() => req.destroy(new Error('the sender was too slow')), ms);
     req.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size <= max) chunks.push(chunk);
       else chunks.length = 0;
     });
-    req.once('end', () => resolve(size > max ? TOO_BIG : Buffer.concat(chunks)));
-    req.once('error', reject);
-    req.once('close', () => reject(new Error('the sender went away')));
+    req.once('end', () => (clearTimeout(slow), resolve(size > max ? TOO_BIG : Buffer.concat(chunks))));
+    req.once('error', (err) => (clearTimeout(slow), reject(err)));
+    req.once('close', () => (clearTimeout(slow), reject(new Error('the sender went away'))));
   });
 
 /** Whose request it is, as far as a rate goes: Fly's word for it, which a client cannot forge; with none (not behind Fly), where the socket comes from. */

@@ -12,22 +12,21 @@
 // What is on screen deals it out card by card on this window's own clock
 // (`dealOut`, `dealtBy`): no snapshot sets the pace.
 import { roomInUrl, setRoom } from './address';
-import { screenInUrl, setUpInUrl, testing } from './aids';
+import { askSetup, screenInUrl, setupInUrl, setUpInUrl, testing } from './aids';
 import { calm, getPrefs, lookOf, setPrefs, watchPrefs } from './prefs';
 import { wire, type Line } from './line';
-import { local, type Carried } from './local';
-import { rebuild } from './rebuild';
+import { local } from './local';
 import { MOTION } from './layout';
 import { signal, store } from './store';
-import { alone, applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
+import { applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
+import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, fromWire, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
-import type { Kept } from '../server/room';
-import { perfMessage, perfOn, perfStatus } from './perf';
+import { perfBack, perfDrop, perfMessage, perfOn, perfPing, perfQuiet, perfStatus } from './perf';
 
 // ---------------------------------------------------------------- pure reconciliation
 
@@ -268,8 +267,7 @@ export interface NetState {
   /**
    * This window plays offline: its tables are its own (client/local.ts), with bots and nobody else, and nothing is
    * asked of the game server. At no table it is what the settings say (`Prefs.offline`); at one, whether the table is
-   * the window's own: opened so, or taken offline since (`carry`), until it is left. Never set: reckoned (`offline`)
-   * each time the state is.
+   * the window's own (opened so), until it is left. Never set: reckoned (`offline`) each time the state is.
    */
   offline: boolean;
 }
@@ -280,8 +278,8 @@ const SEAT_KEY = 'nertz.seat';
 /**
  * This window's session: the table it is at, or on its way to, and as whom. `room` is null until the server has told
  * us the code of the table we asked it to open. It ends only in `end`: whichever way the window leaves (`stop`), or as another takes its place (`open`).
- * `local`: the table is this window's own, and so is its line: the settings said offline as the session began, or the
- * table was taken offline since (`carry`, the one place that happens). Never the other way: once local, until it ends.
+ * `local`: the table is this window's own, and so is its line: the settings said offline as the session began. As it
+ * began, so it is until it ends.
  * `company`: the bots a table it asks the server to open is opened with (`playOnline`).
  */
 let session: { room: string | null; name: string; local: boolean; company?: readonly Bot[] } | null = null;
@@ -292,8 +290,6 @@ const offline = (): boolean => session?.local ?? getPrefs().offline;
 const state = store<NetState>({ status: 'idle', down: null, room: null, error: null, offline: offline() });
 let socket: Line | null = null;
 let sync: Sync = freshSync;
-/** The line the server was asked on for the table (`takeOffline`), until it is answered or that line is done with. */
-let carrying: Line | null = null;
 let dealing: Dealing = freshDealing;
 let step: ReturnType<typeof setTimeout> | undefined;
 let attempts = 0;
@@ -301,10 +297,7 @@ let retry: ReturnType<typeof setTimeout> | undefined;
 /** When this window's socket last heard anything from the server (or was opened): see `SILENT_MS`. */
 let heard = 0;
 let watch: ReturnType<typeof setInterval> | undefined;
-/**
- * How long a window that has just come back (online again, or to the front) gives the server to answer before it reconnects;
- * and how long the server has to hand over a table asked for (`takeOffline`) before it is put back together here.
- */
+/** How long a window that has just come back (online again, or to the front) gives the server to answer before it reconnects. */
 const PROBE_MS = 3_000;
 let memoryToken: string | undefined;
 
@@ -354,6 +347,10 @@ export const onSocial = social.on;
 const drags = signal<Extract<ServerMsg, { t: 'drag' }>>();
 export const onDrag = drags.on;
 
+/** What the bots see, for a window watching them (client/BotSight.tsx). Returns the way to stop listening. */
+const botSights = signal<Extract<ServerMsg, { t: 'bots' }>>();
+export const onBots = botSights.on;
+
 // A change of deck in the settings is passed on to the table.
 let toldDeck: string | null = null;
 /** Tells the table my cards' faces and backs, if it has not been told just that already. A back by lot is drawn by the table, once: at its first deal after the lot was chosen. */
@@ -366,11 +363,10 @@ watchPrefs(tell);
 // Offline or not is the settings' to say while this window is at no table (`NetState.offline`): where they say
 // otherwise than the window has it, it goes by them. On its way to a table it has not got to (a server that cannot be
 // reached, which is when offline is wanted; or one it was at before a reload) it gives that up for what they say.
-// At a table, Offline switched on (in another window: here it is `playOffline`) takes the table along if it can be
-// (`takeOffline`); otherwise it is what it is until it is left.
+// At a table it is what it is until it is left.
 watchPrefs(() => {
   if (getPrefs().offline === state.get().offline) return;
-  if (state.get().room) return void (getPrefs().offline && takeOffline());
+  if (state.get().room) return;
   if (session) return stop(null);
   set();
   peek(); // (back online: the server may have been put up anew meanwhile)
@@ -409,7 +405,7 @@ export function resume(): void {
   }
   const room = roomInUrl();
   if (room && seat?.room === room && typeof seat.name === 'string') open(room, seat.name, 'rejoining');
-  else peek(!room && !!screenInUrl());
+  else peek(!room && (!!screenInUrl() || setupInUrl() !== undefined));
 }
 
 /** The one way out of a session but another taking its place (`open`): leaving, sent away, refused. Home at once. */
@@ -423,7 +419,6 @@ function stop(error: string | null): void {
 function end(): void {
   clearTimeout(retry);
   clearInterval(watch);
-  carrying = null;
   if (!session?.local) keep(null);
   session = null;
   const old = socket;
@@ -439,16 +434,30 @@ const BUILD = (typeof document !== 'undefined' && document.querySelector<HTMLMet
 const RENEWED_KEY = 'nertz.renewed';
 /** The build the server serves, as it last said (`welcome` to every socket, `peek` at no table); null until it has, or with none to say. */
 let serving: string | null = null;
+/** How many things (a feedback report being written or sent) are keeping the page from being loaded again. */
+let holds = 0;
+/** Keeps the page from being loaded for a new build until the returned release is called; which then loads it, if by then it is not the server's build. */
+export function holdReload(): () => void {
+  holds++;
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    holds--;
+    if (!session?.local) renew(); // (as at a first snapshot: a table of this window's own would be gone with the page)
+  };
+}
 /**
  * A page that is not the server's build draws and plays by another's rules, and says what the server may no longer
  * take: a window left open over a deploy, a phone asleep through one, or a page the service worker gave its kept copy
  * of while the server was down (public/sw.js). So it is loaded again: at no table as soon as the server has said
  * (`peek`, or the session ending: `stop`), and at a table with the first snapshot of a connection, when the seat is
  * kept for the reload to sit back down at (`resume`). Once for each build of the server's, which sessionStorage says: a
- * page that comes back the same is not loaded over and over. Whether it is being loaded again.
+ * page that comes back the same is not loaded over and over. Whether it is being loaded again. Not while something is
+ * being written that the page would lose (`holdReload`): it is loaded when that is let go.
  */
 function renew(): boolean {
-  if (!BUILD || !serving || serving === BUILD) return false;
+  if (!BUILD || !serving || serving === BUILD || holds) return false;
   try {
     if (sessionStorage.getItem(RENEWED_KEY) === serving) return false;
     sessionStorage.setItem(RENEWED_KEY, serving);
@@ -503,9 +512,14 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
       // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
       const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
       if (asked) post({ t: 'screen', ...asked });
+      // Or a set-up code to lay it out by (`?setup=`).
+      const code = opened && testing(msg.room) ? setupInUrl() : undefined;
+      if (code !== undefined) askSetup(code, post);
     }
     sync = onSnapshot(sync, msg);
     perfStatus(msg.room.game?.status.at ?? 'lobby');
+    const down = state.get().down;
+    if (down) perfBack(Date.now() - down.since);
     show({ status: 'online', error: null });
     // Nertz has been called, and this window has it now: the table is told at once, for the round waits to hear it
     // (a card taken up before this went is in hand at the call; one after it, too late).
@@ -514,10 +528,10 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
   },
   welcome: (msg) => void (serving = msg.build),
-  carried: (msg) => carry(msg.kept),
   error: (msg) => set({ error: msg.message }),
   snipe: snipes.tell,
   drag: drags.tell,
+  bots: botSights.tell,
   chat: social.tell,
   social: social.tell,
   signal: social.tell,
@@ -527,9 +541,9 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
   },
 };
 
-function connect(carried?: Carried): void {
+function connect(): void {
   if (!session) return;
-  const line: Line = (session.local ? local(carried) : wire)({
+  const line: Line = (session.local ? local : wire)({
     open: () => {
       if (socket !== line || !session) return;
       post(hello(session.room, session.name, token()));
@@ -540,10 +554,12 @@ function connect(carried?: Carried): void {
     },
     message: (text) => {
       if (socket !== line) return;
+      // (Not counting the wait for a new line's first word, nor a table of this window's own: it has no line to go quiet.)
+      if (perfOn && state.get().status === 'online' && !session?.local) perfQuiet(Date.now() - heard);
       heard = Date.now();
       let msg: ServerMsg;
       try {
-        msg = JSON.parse(text) as ServerMsg;
+        msg = fromWire(text);
       } catch {
         return;
       }
@@ -573,7 +589,7 @@ function dropped(update = false): void {
   const old = socket;
   socket = null;
   old?.close();
-  if (carrying && carrying === old && unanswered()) return;
+  if (state.get().status === 'online') (known.drops++, perfDrop(update ? 'update' : 'lost')); // (a failed reconnect drops here again: it is the same outage)
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
   sync = { ...sync, pending: [] };
@@ -586,14 +602,10 @@ function dropped(update = false): void {
 }
 
 /**
- * Play offline (actions.ts, which says when it is open). At a table: the table goes offline with you, if it can
- * (`takeOffline`). At none: the settings say Offline, which also gives up a
- * table the window was on its way to (the `watchPrefs` above).
+ * Play offline (actions.ts, which says when it is open: at no table). The settings say Offline, which also gives up
+ * a table the window was on its way to (the `watchPrefs` above).
  */
-export function playOffline(): void {
-  if (state.get().room) takeOffline();
-  else setPrefs({ offline: true });
-}
+export const playOffline = (): void => setPrefs({ offline: true });
 
 /** Can the table `room` be left for one like it on the server (`playOnline`)? One of this window's own, before its first deal: a game begun offline stays offline. */
 export const returnable = (room: RoomView | null, r: Reach = reach()): boolean => !r.others && room?.phase === 'lobby';
@@ -614,60 +626,6 @@ export function playOnline(): void {
   open(null, name, 'connecting', false, company);
 }
 
-/** Can the table `room` be taken offline (`takeOffline`)? One others could come to (`Reach`), with nobody in the room but you and bots. */
-export const portable = (room: RoomView | null, r: Reach = reach()): boolean => r.others && !!room && alone(room);
-
-/**
- * Takes the table this window is at offline, to be played on in the window itself, if it can be (`portable`). While the
- * line is up the server is asked for it (`carry`), and hands it over exactly as it is (`carried`), or, someone having
- * come meanwhile, does not. With the line down (reconnecting, or the server stopped for an update) the table is put
- * back together from the last snapshot this window had (client/rebuild.ts): what it had sent and not heard back about
- * is not in it. So it is too if the line the server was asked on goes, or has no answer within `PROBE_MS` (a line can
- * die without a word, and the server forgets a table as soon as it has handed it over): `unanswered`.
- */
-export function takeOffline(): void {
-  const table = sync.server;
-  if (!session || session.local || !table || !alone(table) || carrying) return;
-  if (state.get().status === 'online' && post({ t: 'carry' })) {
-    const line = (carrying = socket);
-    setTimeout(() => carrying === line && unanswered(), PROBE_MS);
-    return;
-  }
-  carry(rebuild(table, token()));
-}
-
-/**
- * The table was asked for (`carrying`) and is not coming. Unless someone has come meanwhile (the server's no), it is put
- * back together from the last snapshot, and true. An answer that comes after all is never heard: its line is done with.
- */
-function unanswered(): boolean {
-  carrying = null;
-  if (!sync.server || !alone(sync.server)) return false;
-  carry(rebuild(sync.server, token()));
-  return true;
-}
-
-/**
- * The one place a session becomes the window's own: its table, as `kept`, is behind a line of this window's from here
- * on (client/local.ts), and it sits back down there as who it was. Nothing of it is for a reload any more, the settings
- * say Offline, and it never goes back: it is an offline table like one opened so, its rounds on nobody's record.
- */
-function carry(kept: Kept): void {
-  if (!session || session.local) return;
-  const paused = sync.server?.paused?.by === 'player';
-  carrying = null;
-  clearTimeout(retry);
-  sync = { ...sync, lead: null }; // (the round's clock is the new table's to say: put back together, it reads what the last snapshot did)
-  socket?.close();
-  socket = null;
-  timed(null);
-  keep(null);
-  session = { room: kept.code, name: session.name, local: true };
-  set({ status: 'connecting', error: null }); // (not `online` out of `reconnecting`: the line is not back, the table is here)
-  setPrefs({ offline: true });
-  connect({ kept, paused });
-}
-
 /**
  * Every `PING_MS` while there is a session: a line silent for `SILENT_MS` is dropped. Anything the server sends says the
  * line is up, so only one that has been quiet since the last look is asked to answer: during play it never is.
@@ -677,7 +635,7 @@ function check(): void {
   if (session.local) return; // (a table of this window's own has no line to die: quiet for however long, a window frozen in the background, it is there)
   const quiet = Date.now() - heard;
   if (quiet > SILENT_MS) return dropped();
-  if (quiet >= PING_MS || getPrefs().ping) ping();
+  if (quiet >= PING_MS || getPrefs().ping || perfOn) ping(); // (the frame-rate readout shows the time too)
 }
 
 /**
@@ -742,8 +700,6 @@ export const sit = (on: boolean, id?: number): void => void post({ t: 'sit', on,
 
 export const pause = (on: boolean): void => void post({ t: 'pause', on });
 
-/** In the lobby: take another colour (a seat nobody has). */
-export const pickSeat = (seat: number): void => void post({ t: 'seat', seat });
 export const addBot = (level: BotLevel): void => void post({ t: 'addBot', level });
 export const nameBot = (seat: number, name: string): void => void post({ t: 'botName', seat, name });
 export const kick = (id: number): void => void post({ t: 'kick', id });
@@ -833,19 +789,42 @@ export const useConnected = linked.use;
 /**
  * The time the last ping took to the server and back, in ms; null when there is no line (or no answer yet). Every ping
  * carries this window's clock as it went (`at`), and the pong hands it back: a pong times its own ping, whichever that
- * was. Pings go every `PING_MS` while the time is shown (`Prefs.ping`), and otherwise only to a quiet line.
+ * was. Pings go every `PING_MS` while the time is shown (`Prefs.ping`, or the frame-rate readout), and otherwise only to a quiet line.
  */
 const rtt = store<number | null>(null);
-const timed = rtt.set;
+const timed = (ms: number | null): void => (rtt.set(ms), perfPing(ms));
 
+/**
+ * The line as this window has known it, for a report (client/Feedback.tsx): each ping answered in the last minute (when
+ * it came back, by `performance.now`, and what it took), and how many times the line has gone down since the page was
+ * loaded. Unlike the time shown, neither is forgotten when the line drops.
+ */
+const known = { pings: [] as { at: number; ms: number }[], drops: 0 };
+const MINUTE_MS = 60_000;
+
+/** A ping, if there is a line to the server: a table of this window's own has none to time, though it answers. */
 function ping(): void {
-  post({ t: 'ping', at: performance.now() });
+  if (session && !session.local) post({ t: 'ping', at: performance.now() });
 }
 
 /** A pong came back with the `at` of its ping. */
 function heardBack(at: number): void {
-  const ms = performance.now() - at;
-  if (ms >= 0) timed(ms);
+  const now = performance.now();
+  const ms = now - at;
+  if (ms < 0) return;
+  timed(ms);
+  known.pings = [...known.pings.filter((p) => now - p.at < MINUTE_MS), { at: now, ms }];
+}
+
+/** One ping now, if there is a line to the server: a report sent soon after has the time it takes, whether or not the time is shown. */
+export const pingNow = ping;
+
+/** The line, as a report says it (`now` by `performance.now`). */
+export function lineNow(now = performance.now()): Pick<FeedbackSetup, 'ping' | 'pings' | 'reconnects'> {
+  const ms = known.pings.filter((p) => now - p.at < MINUTE_MS).map((p) => p.ms);
+  const last = rtt.get();
+  const pings = ms.length ? { min: Math.round(Math.min(...ms)), avg: Math.round(ms.reduce((a, b) => a + b) / ms.length), max: Math.round(Math.max(...ms)), n: ms.length } : undefined;
+  return { ...(last !== null && { ping: Math.round(last) }), ...(pings && { pings }), reconnects: known.drops };
 }
 
 // Turned on: a reading at once, not at the next look.

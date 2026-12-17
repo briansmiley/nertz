@@ -145,7 +145,7 @@
 .scores .sort::before {
   content: '';
   position: absolute;
-  inset: -1.2rem -0.25rem 0;
+  inset: -1.2rem -0.35rem -0.4rem;
 }
 
 .scores th[aria-sort] {
@@ -287,6 +287,23 @@
   font-weight: 700;
 }
 
+/* The round's best: the crown (finale.css) on its figure, as in the finale: a little left of its middle, a little
+   askew, on its top edge, and small enough to rest there clear of the Rnd heading above. It hangs off the number, so
+   the sheet's lines and columns don't move for it. */
+.scores td.round span {
+  position: relative;
+}
+
+.scores td.round .crown {
+  position: absolute;
+  left: 42%;
+  bottom: calc(100% - 9.5px);
+  width: 13px;
+  height: 10px;
+  translate: -50% 0;
+  rotate: -8deg;
+}
+
 .scores td.total {
   position: relative; /* (the count of rounds stands after the average, outside the column: the totals stay in line) */
   color: var(--ink-soft);
@@ -375,13 +392,36 @@
   display: grid;
 }
 
+/* Its slip opens to the right of the chair, over the names, not left off the edge of the screen. */
+.scores .who > .pop-at .pop {
+  right: auto;
+  left: 0;
+}
+
+/* The host's mark's likewise, from the name's left edge. */
+.scores .who > .host-at {
+  position: static;
+}
+
+/* A phone on its side has the width and not the height: the names it may go to side by side, so it is not above the screen. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .scores .who > .pop-at .pop,
+  .scores .who > .host-at > .pop {
+    max-width: min(44rem, calc(100vw - 8rem));
+  }
+}
+
 .scores .who .standup {
   margin: 0;
   padding: 0 0.1rem;
 }
 
+/* (The name's box is a little wider than its letters, and pulled back by as much: an italic Y or J leans past its own
+   edge, and would be shaved there.) */
 .scores .who .nm {
   min-width: 0;
+  padding-inline: 0.3em;
+  margin-inline: -0.3em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -394,6 +434,17 @@
 
 .scores .who .unseat {
   flex: none;
+}
+
+/* (The sheet's rows are 32px apart: a box as tall as that, so one row's meets the next's at the midpoint. The × comes
+   straight after the name or its follow figure, so its box is no wider than it.) */
+.scores .who .standup,
+.scores .who .unseat {
+  --hit-h: 32px;
+}
+
+.scores .who .unseat {
+  --hit-w: 100%;
 }
 
 /* The score sheet stands from a fixed top, not centred: stepping through the rounds (‹ ›) changes its height, and

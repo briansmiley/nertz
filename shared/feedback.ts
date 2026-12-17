@@ -7,6 +7,30 @@ export const FEEDBACK_MAX_TEXT = 2000;
 export const FEEDBACK_MAX_IMAGES = 4;
 /** How large each screenshot may be, as a JPEG, in bytes. (The browser scales a picture down until it fits.) */
 export const FEEDBACK_MAX_IMAGE_BYTES = 1536 << 10;
+/**
+ * How slowly a report may go up, at the slowest, in bytes a millisecond (about 0.8 Mbit/s): the browser waits for an
+ * answer, and the server for the whole of the report, as long again as it takes at that.
+ */
+export const FEEDBACK_UPLOAD_BYTES_PER_MS = 100;
+
+/** The sender's settings, as JSON, in characters. */
+export const FEEDBACK_MAX_SETTINGS = 2000;
+
+/** What the sender had set, and how their line and their screen were going, as they sent it: what the server cannot take of it is left out. */
+export interface FeedbackSetup {
+  /** All of their settings (client/prefs.ts `Prefs`): `FEEDBACK_MAX_SETTINGS` characters at most, as JSON. */
+  settings?: Record<string, unknown>;
+  /** The time the last ping took to the server and back, in ms: none while there is no line. */
+  ping?: number;
+  /** The pings answered in the last minute: the quickest, the average and the slowest, in ms, and how many. None: no recent pings. */
+  pings?: { min: number; avg: number; max: number; n: number };
+  /** How many times the line has gone down since the page was loaded. */
+  reconnects?: number;
+  /** The network as the browser says (Chrome alone, `navigator.connection`): its kind where it says one, and how quick, as `wifi 4g`. */
+  network?: string;
+  /** Frames a second (client/perf.ts `sampleFps`). */
+  fps?: number;
+}
 
 /** A report on the wire. */
 export interface FeedbackReport {
@@ -19,6 +43,13 @@ export interface FeedbackReport {
   context: string;
   /** Its screenshots, as JPEG data URLs: none to `FEEDBACK_MAX_IMAGES`. */
   images: string[];
+  /** (None from a browser before there was one.) */
+  setup?: FeedbackSetup;
+  /**
+   * Who was signed in as it was written: their account's id, or null for nobody. It may be sent later, with whoever is
+   * signed in then (client/outbox.ts): it is theirs only if they are who wrote it. (None from a browser before there was one.)
+   */
+  as?: string | null;
 }
 
 /** The bytes of the picture a data URL carries. */
