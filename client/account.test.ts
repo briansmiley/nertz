@@ -110,6 +110,9 @@ describe('a signing in that has ended (signed out in another window, or the cook
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  /** Until what was answered last has been read, and what it says taken in. */
+  const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
+
   /** This window, signed in as Ada (by a new name taken), and then signed out of elsewhere, with nothing asked since. */
   async function signedInHere(): Promise<typeof import('./account')> {
     vi.resetModules();
@@ -125,6 +128,7 @@ describe('a signing in that has ended (signed out in another window, or the cook
     const account = await signedInHere();
     expect(await account.follow('jen', true)).toBe(false);
     await vi.waitFor(() => expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']));
+    await settled();
     expect(await account.follow('jen', true)).toBe(false); // (nobody signed in now: not even asked)
     expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']);
   });
@@ -133,9 +137,10 @@ describe('a signing in that has ended (signed out in another window, or the cook
     const account = await signedInHere();
     expect(await account.setPrivate(true)).toBe(false);
     await vi.waitFor(() => expect(asked).toEqual(['PUT /profile', 'GET /profile']));
+    await settled();
     asked.length = 0;
     expect(await account.setPrivate(true)).toBe(false);
-    await new Promise((done) => setTimeout(done, 0));
+    await settled();
     expect(asked).toEqual(['PUT /profile']); // (a 401 is no news for nobody: /profile is not asked over and over)
   });
 });
