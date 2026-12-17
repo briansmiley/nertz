@@ -287,6 +287,9 @@ function cameTo(state: GameState, ended: Ended): boolean {
   return ended.hands.every((h) => scores.some((s) => s.seat === h.seat && s.played === h.played && s.nertzLeft === h.nertzLeft));
 }
 
+/** How many entries are played back at a go by `asKeptNowSoon`: some milliseconds' worth. */
+const SLICE = 200;
+
 /**
  * A log kept before its cards were named and its moves said where they came from, as it is kept now: each card named
  * (`faces` of its deal) and each `tried` and `judged` in today's words (`stepNow`), neither of which needs it played
@@ -295,20 +298,7 @@ function cameTo(state: GameState, ended: Ended): boolean {
  * end or other scores, would be given a `from` and reshuffles that never were, so it has its moves left as they are
  * and its reshuffles null. One kept so already comes back as it was. `end`: how it ended, played back (null with the
  * reshuffles): the whole of what the round's row keeps only the kind of.
- */
-export function asKeptNow(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): KeptNow {
-  const going = keepingNow(log, ended);
-  for (;;) {
-    const step = going.next();
-    if (step.done) return step.value;
-  }
-}
-
-/** How many entries are played back at a go by `asKeptNowSoon`: some milliseconds' worth. */
-const SLICE = 200;
-
-/**
- * `asKeptNow`, played back SLICE entries at a time, the game having its turn in between: a long log sent from outside
+ * Played back SLICE entries at a time, the game having its turn in between: a long log sent from outside
  * (server/stats.ts) holds no table up while it is played back.
  */
 export async function asKeptNowSoon(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): Promise<KeptNow> {
@@ -322,7 +312,7 @@ export async function asKeptNowSoon(log: Pick<RoundLog, 'dealt' | 'events'>, end
 
 type KeptNow = { dealt: GameState; events: Entry[]; reshuffles: number | null; end: RoundEnd | null; names: Map<string, string> };
 
-/** `asKeptNow`, a step for each entry played back: whoever drives it says when the next is played. */
+/** `asKeptNowSoon`, a step for each entry played back: whoever drives it says when the next is played. */
 function* keepingNow(log: Pick<RoundLog, 'dealt' | 'events'>, ended: Ended): Generator<void, KeptNow, undefined> {
   const names = faces(log.dealt);
   const dealt = renamed(log.dealt, names);
