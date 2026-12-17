@@ -861,7 +861,9 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
   who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
   gate. The microphone goes out through a Web Audio gain and a gate (an AudioWorklet) in the context made at Join; where
-  there is no running context it goes out as it is. It is a WebRTC mesh, audio only:
+  there is no running context it goes out as it is. A context that is not running (made by a page loaded again, with no
+  click; stopped by a phone that was locked or took a call) is asked to run again when it stops and at every press until
+  it does, and the microphone goes through it from then. It is a WebRTC mesh, audio only:
   every pair of players in voice has one direct peer connection (15 for a full table of 6). Offers, answers and ICE
   candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
   players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
@@ -1069,9 +1071,8 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   either way is cheap. Without one a turned card costs about what it has pixels: 170 cards drawn afresh take about
   55 ms at 1x and 160 ms at 2x in headless Chromium on a 2-vCPU server, and that was paid every frame. Measured there
   with 6 players and ~170 cards in the middle, the sorting went from about 10 frames a second to 26 to 35 at 1x. While
-  every card moves (the piles spread out) there is nothing to save: a machine that keeps missing frames after frames
-  that drew (five late in a row) has the wash drawn at 1x while its cards move, and sharp again 0.3 s after they stop.
-  The sorted piles are always sharp.
+  every card moves (the piles spread out) there is nothing to save, and without a GPU those frames come slowly: the
+  wash is drawn sharp on every machine, never at a lower resolution to keep up.
 - **The deal** is drawn from where each stock lies, and only the cards that leave it move (23 per player, 20 under the
   small-table rule); the rest stay: they are the stock. Resizing the window during the deal moves each deck, and the cards already out, to the new layout
   and the deal carries on. In a background tab the browser slows timers, so cards can leave the deck late there. The
