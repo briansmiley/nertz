@@ -200,8 +200,8 @@ const MIGRATIONS: string[] = [
    alter table hand_new rename to hand;
    create unique index hand_account on hand (account, round) where account is not null;`,
   // How many times a round's table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended). Null
-  // where it is not known: a round from before this, until scripts/fill-logs.ts plays its log back (one with no log, or
-  // one that no longer plays back, stays so), or one played offline in a browser from before this.
+  // where it is not known: a round from before this with no log, or one whose log no longer plays back, or one played
+  // offline in a browser from before this.
   `alter table round add column reshuffles integer;`,
   // Whether the picture Google has for them has been taken up as theirs (server/accounts.ts, `takeGooglePicture`): once,
   // so that one they take down stays down. Not yet, for an account with no picture from Google (one made by email).

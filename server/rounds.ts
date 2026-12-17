@@ -24,8 +24,7 @@ export interface RoundRecord {
    * Each snipe in it: the seat that sniped, the seat sniped, and the sniper's card. From a room (server/room.ts), online
    * or in a browser of today, the card is by its face (`0:7H`: server/roundlog.ts `faces`). Not every one kept is: a
    * round played offline in a browser from before that still sends the round's random id (server/stats.ts takes any
-   * short text), and so do the snipes of rounds kept before it that have no log to name them from (scripts/fill-logs.ts
-   * counts those).
+   * short text), and so do the snipes of rounds kept before it that have no log to name them from.
    */
   snipes: { by: number; of: number; card: string }[];
   /** How many times the table was stuck and had its stocks turned over (`GameState.reshuffles` as it ended): null where it is not known (a round played offline in a browser from before this). */
@@ -143,7 +142,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   /**
    * What the logs kept come to, bytes, so that keeping a round does not count them all again: null where it is not
    * known (not yet asked; after `forget`, which shortens some), and then counted from the table. (Nothing else writes
-   * them while the server is up: scripts/fill-logs.ts, run beside it, leaves this a little out until it starts anew.)
+   * them while the server is up.)
    */
   let logsKept: number | null = null;
   // A round is won by the best score in it, by everyone who has it; a round of one hand is nobody's to win, and has no

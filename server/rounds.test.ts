@@ -857,20 +857,17 @@ describe('over the wire', () => {
     expect(JSON.parse(log!.events as string)).toEqual(played.log!.events);
   });
 
-  it('a round queued in a browser from before cards were named is kept as one is now: its cards named, its moves with where they came from', async () => {
+  it('a round queued in a browser from before cards were named is kept without its log', async () => {
     const ada = new Browser(server.port);
     await ada.signIn(ADA);
     const me = ((await (await ada.ask('/profile')).json()) as Account).id;
     const played = playedOffline();
-    // (As that browser had it: each card by a random id, no move saying its pile.)
-    const old = JSON.parse(JSON.stringify(played).replace(/"(\d+:(?:A|[2-9]|10|[JQK])[SHDC])"/g, (_, id: string) => `"x${Buffer.from(id).toString('hex')}"`)) as RoundRecord;
-    old.log!.events = old.log!.events.map((e) => e.slice(0, e[3] ? 4 : 3) as typeof e);
-    expect(JSON.stringify(old)).not.toContain(played.log!.dealt.players[0]!.nertz[0]!.id);
-    expect((await ada.ask('/stats', { id: 'cd'.repeat(12), account: me, at: Date.now(), round: old })).status).toBe(200);
-    const [log] = rows(join(dir, 'nertz.db'), 'round_log');
-    expect((JSON.parse(log!.header as string) as RoundLog).dealt).toEqual(played.log!.dealt);
-    const moves = (events: RoundLog['events']) => events.filter(([, , did, refused]) => did.k === 'move' && !refused);
-    expect(moves(JSON.parse(log!.events as string))).toEqual(moves(played.log!.events));
+    // (As that browser had it: each card by a random id, no move saying its pile; and with its cards named, still no move's pile.)
+    const random = JSON.parse(JSON.stringify(played).replace(/"(\d+:(?:A|[2-9]|10|[JQK])[SHDC])"/g, (_, id: string) => `"x${Buffer.from(id).toString('hex')}"`)) as RoundRecord;
+    const unfilled = (r: RoundRecord): RoundRecord => ({ ...r, log: { ...r.log!, events: r.log!.events.map((e) => e.slice(0, e[3] ? 4 : 3) as typeof e) } });
+    for (const [i, old] of [random, unfilled(random), unfilled(played)].entries()) expect((await ada.ask('/stats', { id: i.toString(16).padStart(24, '0'), account: me, at: Date.now(), round: old })).status).toBe(200);
+    expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: 3 });
+    expect(rows(join(dir, 'nertz.db'), 'round_log')).toEqual([]);
   });
 
   it('a round played offline whose log does not play back to it here is kept without the log (SMI-560)', async () => {

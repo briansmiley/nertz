@@ -5,13 +5,13 @@ import { applyIntent, deal, scoreRound } from '../shared/engine';
 import { rig, toPlay } from '../shared/testkit';
 import type { GameState } from '../shared/types';
 import { LOG_BYTES } from './room';
-import { asKeptNow, asKeptNowSoon, faces, renamed, replay, type Ended, type Entry } from './roundlog';
+import { cameToSoon, faces, renamed, replay, type Ended, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { round as simulated } from './simulate';
 import { aRoundAtATable, FakeConn, roomWith, startRound } from './testkit';
 
 describe("a round's log", () => {
-  it('of a round at a table, two people and a bot: played back it ends as the room had it', () => {
+  it('of a round at a table, two people and a bot: played back it ends as the room had it', async () => {
     const { room, kept } = aRoundAtATable();
     expect(room.phase).toBe('results');
     const { log } = kept[0]!;
@@ -43,15 +43,8 @@ describe("a round's log", () => {
     expect(states).toHaveLength(log!.events.length + 1);
     expect(states.at(-1)!.state).toEqual(renamed(room.game, faces(room.game!))); // (play itself keeps the random ids)
     expect(room.game!.status).toMatchObject({ at: 'over', end: { by: 'nertz', seat: 0 } });
-
-    // Had it been kept before all this (no `from`, the steps' cards both `card`), it would be brought to exactly this,
-    // with the one time its stocks were turned over; and brought again, stay so.
     expect(log!.events.filter(([, , d]) => d.k === 'tried' || d.k === 'judged').map(([, , d]) => d)).toMatchObject([{ k: 'judged', held: '1:5D', at: 0, snipe: null }, { k: 'tried', held: '1:AH' }, { k: 'judged', held: '1:AH', snipe: null }]);
-    const ended: Ended = { ending: 'nertz', reshuffles: null, hands: kept[0]!.hands };
-    const now = asKeptNow({ dealt: log!.dealt, events: old(log!.events) }, ended);
-    expect(now.events).toEqual(log!.events);
-    expect(now.reshuffles).toBe(1);
-    expect(asKeptNow(now, { ...ended, reshuffles: 1 })).toEqual(now);
+    expect(await cameToSoon(log!, { ending: 'nertz', reshuffles: 1, hands: kept[0]!.hands })).toMatchObject({ end: { by: 'nertz', seat: 0 }, reshuffles: 1 });
   });
 
   it.each([2, 4])('of a round of %i bots simulated: played back it ends as it was played', (n) => {
@@ -118,12 +111,8 @@ describe("a round's log", () => {
     expect(kept[0]!.log).toBeUndefined();
   });
 
-  /** `log`'s events as a log from before `from` has them, and before `tried` and `judged` said whose each card is. */
-  const old = (events: Entry[]): Entry[] =>
-    events.map(([t, seat, did, refused]): Entry => {
-      const was = (did.k === 'tried' ? { k: did.k, card: did.held, seen: did.seen } : did.k === 'judged' ? { ...did, held: undefined, card: did.held, snipe: did.snipe && { by: did.snipe.by, card: did.snipe.sniperCard } } : did) as Entry[2];
-      return typeof refused === 'string' ? [t, seat, JSON.parse(JSON.stringify(was)), refused] : [t, seat, JSON.parse(JSON.stringify(was))];
-    });
+  /** `events` as a log from before `from` has them: kept so in the database, where it did not play back to fill them. */
+  const old = (events: Entry[]): Entry[] => events.map((e) => e.slice(0, typeof e[3] === 'string' ? 4 : 3) as Entry);
 
   it('plays back the same with `from` on its moves and without', () => {
     const { log } = simulated(['faster', 'faster'], 7);
@@ -138,45 +127,27 @@ describe("a round's log", () => {
     return { dealt, events, state, ended };
   };
 
-  it('kept before, it is brought to how it is kept now: named by face, each move given where it came from, and its reshuffles; and again, it stays so', () => {
+  it('played back a slice at a time, the game has its turn in between (SMI-601)', async () => {
     const { dealt, events, state, ended } = over(3);
-    const names = faces(dealt);
-    const now = asKeptNow({ dealt, events: old(events) }, ended);
-    expect(now.events).toEqual(renamed(events, names)); // (`from` as the room would have written it)
-    expect(now.dealt).toEqual(renamed(dealt, names));
-    expect(now.reshuffles).toBe(state.reshuffles);
-    expect(asKeptNow(now, ended)).toEqual({ ...now, names: new Map([...names.values()].map((n) => [n, n])) });
-  });
-
-  it('played back a slice at a time, it comes to the same, and the game has its turn in between (SMI-601)', async () => {
-    const { dealt, events, ended } = over(3);
     expect(events.length).toBeGreaterThan(200); // (more than a slice)
     let between = false;
     setImmediate(() => (between = true)); // (asked for before it starts: had in the first pause it makes)
-    const soon = asKeptNowSoon({ dealt, events: old(events) }, ended);
-    expect(await soon).toEqual(asKeptNow({ dealt, events: old(events) }, ended));
+    const soon = cameToSoon({ dealt, events }, ended);
+    expect(await soon).toEqual({ end: (state.status as { end: unknown }).end, reshuffles: state.reshuffles });
     expect(between).toBe(true); // (played back in one go, it would be over before anything else had its turn)
   });
 
-  it('kept before and no longer played back: named all the same, its moves left as they were, its reshuffles not known', () => {
-    const { dealt, events: whole, ended } = over(2);
-    const i = whole.findIndex(([, , d]) => d.k === 'move');
-    const events = old(whole.toSpliced(i, 0, whole[i]!));
-    const now = asKeptNow({ dealt, events }, ended);
-    expect(now.events).toEqual(renamed(events, faces(dealt)));
-    expect(now.reshuffles).toBeNull();
-  });
-
-  it('kept before and played back to another round than was kept (its end, a score, its reshuffles): as one not played back', () => {
+  it('played back to another round than was kept (its end, a score, its reshuffles), or refused, or short of its end: none', async () => {
     const { dealt, events, ended } = over(2);
-    const left = { events: renamed(old(events), faces(dealt)), reshuffles: null };
     const [first, ...rest] = ended.hands;
-    expect(asKeptNow({ dealt, events: old(events) }, ended).reshuffles).not.toBeNull();
-    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, ending: 'jam' })).toMatchObject(left);
-    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, hands: [{ ...first!, played: first!.played + 1 }, ...rest] })).toMatchObject(left);
-    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, hands: [{ ...first!, nertzLeft: first!.nertzLeft + 1 }, ...rest] })).toMatchObject(left);
-    expect(asKeptNow({ dealt, events: old(events) }, { ...ended, reshuffles: 99 })).toMatchObject(left);
-    expect(asKeptNow({ dealt, events: old(events.slice(0, -1)) }, ended)).toMatchObject({ reshuffles: null }); // (not over: its last word is missing)
+    const i = events.findIndex(([, , d]) => d.k === 'move');
+    expect(await cameToSoon({ dealt, events }, ended)).not.toBeNull();
+    expect(await cameToSoon({ dealt, events }, { ...ended, ending: 'jam' })).toBeNull();
+    expect(await cameToSoon({ dealt, events }, { ...ended, hands: [{ ...first!, played: first!.played + 1 }, ...rest] })).toBeNull();
+    expect(await cameToSoon({ dealt, events }, { ...ended, hands: [{ ...first!, nertzLeft: first!.nertzLeft + 1 }, ...rest] })).toBeNull();
+    expect(await cameToSoon({ dealt, events }, { ...ended, reshuffles: 99 })).toBeNull();
+    expect(await cameToSoon({ dealt, events: events.toSpliced(i, 0, events[i]!) }, ended)).toBeNull(); // (a card played twice)
+    expect(await cameToSoon({ dealt, events: events.slice(0, -1) }, ended)).toBeNull(); // (not over: its last word is missing)
   });
 
   it('an intent the log says was taken, and is not when played back, stops it: the log is not of these rules', () => {
