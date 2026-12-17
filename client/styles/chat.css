@@ -79,6 +79,11 @@
   animation: passing 9s linear both;
 }
 
+/* Under an open slip or a sheet (Menu.tsx `useCovered`): out of sight, while each line's fade runs on. */
+.passing.covered {
+  visibility: hidden;
+}
+
 .chat:not(.aside) .passing:not(.still) li {
   pointer-events: auto;
   cursor: pointer;
