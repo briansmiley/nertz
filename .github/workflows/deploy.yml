@@ -80,8 +80,9 @@ jobs:
           echo "Still in use after 90 minutes. Re-run this job when the tables are empty."
           exit 1
       # Staging has the aids for trying things out (TESTING=1: `?screen=`, `?deal=`, Shift+D, Shift+N), so a change can be
-      # seen there with the same links as on its preview; production never has them.
+      # seen there with the same links as on its preview; production never has them. And SEED=1: made-up accounts to sign in
+      # as, at /dev/as/<handle> (server/seed.ts), made afresh at each boot, which every preview copies.
       - run: |
           set -- --app "$APP" --ha=false --image "registry.fly.io/$APP:$GITHUB_SHA"
-          if [ "$GITHUB_REF_NAME" = staging ]; then set -- "$@" --env TESTING=1; fi
+          if [ "$GITHUB_REF_NAME" = staging ]; then set -- "$@" --env TESTING=1 --env SEED=1; fi
           flyctl deploy "$@"

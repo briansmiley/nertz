@@ -28,7 +28,7 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 Accounts to try things out with: `npm run seed` makes 27 test accounts in the local database (server/seed.ts): Main,
 and others around them, with pictures or not, pages private or not, names short and long, and follows both ways. With
 `npm run dev` up, **http://localhost:5173/dev/as/main** signs the window in as Main (`/dev/as/<handle>` as anyone else).
-Only in local development, never deployed.
+Locally as anyone; on staging and [previews](#previews) only as these accounts; never on production.
 
 On your own? In the lobby press **Add bot** and deal: one person and one bot make a round (see [Bots](#bots)).
 
@@ -973,14 +973,18 @@ is a few kilobytes and a busy table is a few messages a second.
   for a new preview, deploys once more, and says so on the PR comment. Anything made on the preview before is gone.
 - A new preview starts from a copy of **staging's database**, taken once, after its volume is made: read-only
   from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
-  put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over; the files beside the
-  database (report screenshots, `pictures/`) do not, so those are missing there. Until the copy is in place the app has
+  put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
+  pictures (`pictures/`) with them; report screenshots do not, so those are missing there. Until the copy is in place the app has
   an `UNSEEDED` secret, so a run cancelled by the next push leaves the copy to that run. If staging cannot be reached,
   the preview starts empty, with a warning on the run, and the next push tries again (over anything made on it since).
 - Closing the PR destroys the app, and with it its volume ("When you destroy an app, you delete its volumes and volume
   snapshots": [Fly, Delete an app](https://fly.io/docs/apps/delete/)). `.github/workflows/preview-sweep.yml` destroys,
   daily, any `nertz-pr-<number>` whose PR is closed, in case a teardown failed. (Scheduled runs start once it is on
   `main`; before then, run it by hand from the Actions tab.)
+- Staging has made-up accounts to try things out with (server/seed.ts), made afresh at each of its boots (`SEED=1`,
+  `deploy.yml`), so every preview has them too: **https://nertz-pr-&lt;number&gt;.fly.dev/dev/as/main** (or staging's)
+  signs you in as Main, with a picture and people followed and following. There, `/dev/as/` signs in only as one of
+  these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`), and
   **feedback**, which is sent nowhere: a preview has no `FEEDBACK_WEBHOOK`, `LINEAR_*` or `ANTHROPIC_API_KEY`.

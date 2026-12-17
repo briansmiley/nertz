@@ -13,6 +13,7 @@ import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
 import { openPictures } from './pictures';
+import { isSeeded, seed } from './seed';
 import { dataFromEnv, openDb, transaction } from './db';
 import { openReports } from './reports';
 import { openRounds } from './rounds';
@@ -107,6 +108,12 @@ export interface ServerOptions {
   listAfterMs?: number;
 }
 
+/**
+ * This server is deployed for trying things out: staging or a pull request's preview, both deployed with `TESTING=1`
+ * (.github/workflows/deploy.yml, preview.yml), as production never is. Not local development, whose .env may say so too.
+ */
+export const deployedForTesting = (env: NodeJS.ProcessEnv = process.env): boolean => env.TESTING === '1' && env.NODE_ENV === 'production';
+
 /** A request to a server in local development (any NODE_ENV but production), addressed to this machine by name: never one deployed. */
 export const localDev = (req: IncomingMessage, env: NodeJS.ProcessEnv = process.env): boolean =>
   env.NODE_ENV !== 'production' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '');
@@ -168,6 +175,14 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   void reports?.tidy();
   /** Pictures people put up of themselves, likewise (server/pictures.ts). */
   const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
+  // Staging's made-up accounts (server/seed.ts), beside everyone real: made afresh at each boot (`SEED=1`, which only
+  // staging is deployed with: .github/workflows/deploy.yml). Every preview starts from a copy of them. The game runs without them.
+  if (process.env.SEED === '1' && db && accounts && pictures) {
+    await seed(db, pictures).then(
+      (main) => console.log(`seeded: sign in as Main at ${DEV_AS_PATH}/${main}`),
+      (err: unknown) => console.error('the seed failed', err),
+    );
+  }
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who });
   /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. */
   const perfLogs = reportDir ? perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null, async (req) => keyed(req, process.env.PERF_LOGS_KEY) || !!(await accounts?.who(req.headers))?.admin) : null;
@@ -275,10 +290,12 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       } else if (path === FEEDBACK_PATH) {
         feedback.handle(req, res).catch(() => failed(res, { ok: false }));
       } else if (path.startsWith(`${DEV_AS_PATH}/`)) {
-        // Signing in as anyone, for trying things out with the accounts `npm run seed` makes (scripts/seed.ts): only in local
-        // development (never with NODE_ENV production, which every deploy has: Dockerfile), and only asked for on this machine.
+        // Signing in as someone, for trying things out with the accounts server/seed.ts makes: in local development (never
+        // with NODE_ENV production, which every deploy has: Dockerfile), asked for on this machine, as anyone; on staging or
+        // a preview, whose address anyone may have, only as one of those made-up accounts, never anyone real. Never on production.
         const handle = handleOf(path.slice(DEV_AS_PATH.length + 1));
-        if (!accounts || !handle || !localDev(req)) return json(res, 404, null);
+        const allowed = localDev(req) || (deployedForTesting() && !!handle && isSeeded(accounts?.whose(handle)?.id ?? ''));
+        if (!accounts || !handle || !allowed) return json(res, 404, null);
         accounts
           .signInAs(handle)
           .then((cookies) => (cookies ? res.writeHead(302, { location: '/', 'set-cookie': cookies, 'cache-control': 'no-store' }).end() : json(res, 404, null)))
