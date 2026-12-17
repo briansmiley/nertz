@@ -452,7 +452,8 @@ describe('a room hands its rounds over', () => {
     vi.useFakeTimers();
     const db = openDb(':memory:');
     const rounds = openRounds(db);
-    const { room } = roomWith(0, { deal: rigged, record: (r) => rounds.keep(r) });
+    // (Nobody's nertz pile is empty: nobody can call.)
+    const { room } = roomWith(0, { deal: (seats, rng) => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'] }), record: (r) => rounds.keep(r) });
     const [a, b] = [new FakeConn(), new FakeConn()];
     room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
     room.join(b, 'Bob', 'tok-000b', true, signedAs('bob'));
