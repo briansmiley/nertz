@@ -95,6 +95,8 @@ export interface ServerOptions {
   rate?: number;
   /** The longest a Nertz call waits to reach the others' windows (see `RoomOptions.hearMs`). Defaults to HEAR_MS. */
   hearMs?: number;
+  /** What a player may change a table by (see `RoomOptions.changes`): a test that floods on purpose raises it. */
+  changes?: RoomOptions['changes'];
   /** How every table deals a round (see `RoomOptions.deal`): the engine's, unless a test rigs the hands. */
   deal?: RoomOptions['deal'];
   /** The language models a bot can be played by (server/models.ts). Without it, none: every bot is the built-in one. */
@@ -250,7 +252,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     guard('keeping a round', () => rounds.keep(round));
     unkeep(round.code);
   };
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm }) };
+  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, ...(options.llm && { llm: options.llm }), ...(options.changes && { changes: options.changes }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer.
