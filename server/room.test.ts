@@ -4031,3 +4031,43 @@ describe('landing', () => {
   });
 });
 
+describe('one connection may change a table only so often (SMI-602)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('drops most of 60 `stuck` toggles in a second, sends the sender its table, and keeps the socket', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    const [me, other] = [conns[0]!, conns[1]!];
+    startRound(room, me);
+    room.flush();
+    const [seen, mine] = [other.states.length, me.states.length];
+    for (let i = 0; i < 60; i++) {
+      expect(send(room, me, { t: 'intent', seq: i + 1, intent: { k: 'stuck', on: i % 2 === 0 } })).toBe(true);
+      room.flush();
+      vi.advanceTimersByTime(1000 / 60);
+    }
+    const taken = other.states.length - seen;
+    expect(taken).toBeGreaterThan(30); // the burst, and what filled again
+    expect(taken).toBeLessThanOrEqual(30 + 15 + 1);
+    expect(me.states.length - mine).toBe(60); // every message heard back, taken or not
+    expect(me.closed).toBe(false);
+  });
+
+  it('refuses nothing in ordinary play at a full table, or when the whole table joins voice at once', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(6);
+    startRound(room, conns[0]!);
+    room.flush();
+    const seen = conns[1]!.states.length;
+    for (let i = 0; i < 25; i++) {
+      for (const c of conns) send(room, c, { t: 'intent', seq: i + 1, intent: { k: 'stuck', on: i % 2 === 0 } });
+      room.flush();
+      vi.advanceTimersByTime(200); // five a second each, quicker than a hand
+    }
+    expect(conns[1]!.states.length - seen).toBe(25);
+    for (const c of conns) send(room, c, { t: 'voice', on: true, muted: false });
+    for (const [n, c] of conns.entries()) for (let to = 0; to < 6; to++) for (let k = 0; k < 3; k++) if (to !== n) send(room, c, { t: 'signal', to, data: '.x' });
+    expect(conns[1]!.of('signal')).toHaveLength(5 * 3);
+    expect(conns[1]!.social.inVoice).toHaveLength(6);
+  });
+});

@@ -440,6 +440,10 @@ export interface DragAt {
 export const DRAG_HZ = 18;
 export const DRAG_RATE = 30;
 export const DRAG_BURST = 12;
+/** What the server lets one player change the table by (everything but drags, tries and voice signalling), per second: far above what a hand can do. */
+export const CHANGE_RATE = 15;
+/** Its burst: room for a whole table joining voice at once and for a quick run of plays. */
+export const CHANGE_BURST = 30;
 
 /** The largest frame a client may send. Each message is bounded field by field in `parseClientMsg`; this is room for a voice offer in one message. */
 export const MAX_MESSAGE_BYTES = 16_384;
