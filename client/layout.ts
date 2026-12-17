@@ -1118,7 +1118,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   if (tall) {
     const above = ownTop - CLEAR - 4 - Math.min(feltRoom / hw, (ow * CENTRE_MAX * 2) / size.w || Infinity) - CLEAR - barOf(keep);
     for (let cols = Math.min(TALL.cols, Math.max(1, seats.length)); cols >= 1; cols--) {
-      if (cols > 1 && W - 2 * edge - (cols - 1) * 14 < cols * OPP_UNITS * OPP_LEAST) continue; // (more to a row than its width holds at the smallest cards: fewer)
+      if (cols > 1 && W - (cols - 1) * 14 < cols * OPP_UNITS * OPP_LEAST) continue; // (more to a row than the window holds at the smallest cards: fewer)
       const rows = Math.ceil(seats.length / cols);
       const w = Math.min((W - 2 * edge - (cols - 1) * 14) / (cols * OPP_UNITS), (above / rows - TAG_H - 10) / (RATIO * 1.85), mine ? ow * TALL.oppShare : OPP_MAX);
       if (w > grid.w + 0.5) Object.assign(grid, { cols, w });
