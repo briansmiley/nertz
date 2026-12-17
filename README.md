@@ -1277,4 +1277,7 @@ What may be sent (`shared/feedback.ts`): 2000 characters, and up to four screens
 (`content-type: application/json`, which a page of another site's cannot send without asking first), refuses a
 request that says it is over 9 MB before reading it, reads three at once at most (the next is answered 503, and the
 browser keeps it and tries again), and takes ten reports per address per minute, an IPv6 address by its /64. The
-browser waits for an answer for five seconds, and as long again as the report takes to go up at 100 kB a second.
+browser waits for an answer for five seconds, and as long again as the report takes to go up at 100 kB a second; the
+server waits for the report itself thirty seconds and as long again, two minutes at most. A report the browser kept
+that is put off goes later and holds up none behind it, and one put off three times with its screenshots goes on
+without them.

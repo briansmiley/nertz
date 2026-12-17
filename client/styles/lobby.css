@@ -489,7 +489,7 @@ button.code.copy small {
 
 .colour .free {
   position: absolute;
-  z-index: 30;
+  z-index: 30; /* (over the rows under it) */
   left: -8px;
   top: calc(100% + 8px);
   display: flex;
