@@ -205,7 +205,8 @@ What you see around a round:
 Other scripts:
 
 ```sh
-npm test          # vitest: rules engine, protocol, room, real-socket server tests (a hostile hand-written client among them), client prediction, the pointer (press, carry, tap)
+npm test          # vitest, the fast part: rules engine, protocol, room, client prediction, the pointer (press, carry, tap)
+npm run test:all  # and the real-socket server tests too (a hostile hand-written client among them), as CI runs them
 npm run typecheck # tsc --noEmit, strict
 npm run build     # builds the client into dist/
 npm start         # production mode: one process serves dist/ and the websocket on PORT (default 8787)
