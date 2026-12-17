@@ -547,6 +547,9 @@ at four to a table, but three get stuck for good in about one deal in three and 
 on cards the others need, and reshuffling the stocks does not help. A person who plays well opens the middle for it.
 If you and the bot are both truly stuck, see "A round nobody ends" under [Known limits](#known-limits).
 
+**Language models** do not play at a table. They can be set against the built-in bots in simulation, by the benchmark
+in `lab/` (lab/README.md): `npx tsx --env-file-if-exists=.env lab/llmsim.ts 20 openai:gpt-x fast`.
+
 ## Sound and settings
 
 **Sound.** Every card makes a noise: a flick as each card of the deal lands (for exactly the cards that leave your
@@ -848,6 +851,7 @@ client/   Vite + React
   Sheet.tsx     the score sheet
   prefs.ts      your settings, and reduced motion (`calm`, the system's)
   styles/       the stylesheet, one file per screen or part
+lab/      code the game never runs (lab/README.md): nothing in the game imports it, its tests are `npm run test:lab`
 ```
 
 Dependencies at runtime: `ws`, `react`, `react-dom`, `motion` (card animation), `better-auth` (accounts), `sharp`
