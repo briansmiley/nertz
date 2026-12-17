@@ -867,10 +867,9 @@ scripts/  what a deployed server may need run by hand (in the production image)
 lab/      code the game never runs: hand-run tools, measurements, work in progress; lab/README.md lists them
 ```
 
-Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves),
-`@anthropic-ai/sdk` (Claude reads each report sent) and `tsx` (runs the TypeScript server directly, so there is no
-server build step). `react`, `react-dom` and `motion` (card animation) are the client's, built into `dist/`, so they
-are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
+Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves) and `tsx`
+(runs the TypeScript server directly, so there is no server build step). `react`, `react-dom` and `motion` (card
+animation) are the client's, built into `dist/`, so they are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
 
 ## Hosting
 

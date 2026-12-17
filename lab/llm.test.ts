@@ -193,6 +193,21 @@ describe('the models it can ask', () => {
     expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({ model: 'llama-z', messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }] });
   });
 
+  it('asks Claude with its key at the Messages API, and reads the text of its answer and the tokens', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetch = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ type: 'message', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '5S ' }, { type: 'text', text: 'w1' }], usage: { input_tokens: 70, output_tokens: 9 } }));
+    }) as typeof globalThis.fetch;
+    const llm = llmFromEnv({ ...production, BOTS_ANTHROPIC_KEY: 'k4' }, fetch);
+    expect(await llm.ask('anthropic:claude-z', prompt(), never)).toEqual({ text: '5S w1', tokensIn: 70, tokensOut: 9 });
+    expect(calls[0]!.url).toBe('https://api.anthropic.com/v1/messages');
+    const headers = new Headers(calls[0]!.init.headers);
+    expect(headers.get('x-api-key')).toBe('k4');
+    expect(headers.get('anthropic-version')).toBe('2026-10-21');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ model: 'claude-z', max_tokens: 4096, system: 's', messages: [{ role: 'user', content: 'u' }] });
+  });
+
   it('rejects when the provider refuses', async () => {
     const fetch = (async () => new Response('no', { status: 401 })) as typeof globalThis.fetch;
     const llm = llmFromEnv({ ...production, BOTS_OPENAI_KEY: 'bad' }, fetch);
