@@ -1,33 +1,40 @@
 /* The score pad: the sheet the home page, the lobby and the results are written on, its fields, and the page it stands on alone (.solo). */
 
 .pad {
+  /* Written on felt: the page's inks turned over, light on dark (a slip that opens on it sets them back, below). */
+  --ink: var(--chalk);
+  --ink-soft: var(--chalk-dim);
+  --paper: #1b5059;
+  --card: #1b5059;
+  --rule: transparent;
+  --yours: #7cd39a;
+  --theirs: #ff8f98;
   position: relative;
   width: min(100%, 25rem);
-  padding: 2.4rem 1.75rem 1.6rem 3.1rem;
+  /* The pad's old padding, less the rail. */
+  padding: calc(2.4rem - 10px) calc(1.75rem - 10px) calc(1.6rem - 10px) calc(3.1rem - 10px);
   color: var(--ink);
-  background-color: var(--paper);
-  /* Ruled lines and a margin, like the pad the scores get kept on. */
-  background-image:
-    linear-gradient(90deg, transparent 2.2rem, rgba(207, 34, 51, 0.45) 2.2rem, rgba(207, 34, 51, 0.45) calc(2.2rem + 1.5px), transparent calc(2.2rem + 1.5px)),
-    repeating-linear-gradient(transparent 0 calc(2rem - 1px), var(--rule) calc(2rem - 1px) 2rem);
-  background-position:
-    0 0,
-    0 0.9rem;
-  border-radius: 3px;
+  /* A box let into the table, like the tray: a walnut rail round a well of felt, a shade lighter than the table's. */
+  border: 10px solid transparent;
+  background:
+    radial-gradient(ellipse at 35% 30%, #22616b 0%, #1b5059 60%, #14414a 100%) padding-box,
+    var(--walnut) border-box;
+  border-radius: 14px;
   box-shadow:
-    0 1px 0 #e3d9bf,
-    0 2px 0 #cfc4a6,
+    var(--rail),
+    var(--brass),
     0 14px 30px rgba(0, 0, 0, 0.4);
-  rotate: -0.6deg;
 }
 
-.pad::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 0.9rem;
-  border-radius: 3px 3px 0 0;
-  background: var(--red);
+/* A slip opened from the pad is paper again, in the page's own inks. */
+.pad :is(.pop, .paper-card, .slip) {
+  --ink: #1b2733;
+  --ink-soft: #55616c;
+  --paper: #f6efdc;
+  --card: #fffdf7;
+  --rule: #b9cbd6;
+  --yours: #2f7a4a;
+  --theirs: #b0303c;
 }
 
 .pad.wide {
@@ -80,7 +87,7 @@
   width: 100%;
   padding: 0.2rem 0.1rem 0.15rem;
   border: 0;
-  border-bottom: 1.5px solid rgba(27, 39, 51, 0.45);
+  border-bottom: 1.5px solid var(--chalk-dim);
   border-radius: 0;
   background: none;
   color: var(--ink);
@@ -150,11 +157,7 @@
 
 @media (max-width: 480px) {
   .pad {
-    padding: 2.3rem 1rem 1.3rem 2.2rem;
-    background-image:
-      linear-gradient(90deg, transparent 1.5rem, rgba(207, 34, 51, 0.45) 1.5rem, rgba(207, 34, 51, 0.45) calc(1.5rem + 1.5px), transparent calc(1.5rem + 1.5px)),
-      repeating-linear-gradient(transparent 0 calc(2rem - 1px), var(--rule) calc(2rem - 1px) 2rem);
-    rotate: none;
+    padding: calc(2.3rem - 10px) calc(1rem - 10px) calc(1.3rem - 10px) calc(2.2rem - 10px);
   }
 }
 

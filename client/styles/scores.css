@@ -323,13 +323,13 @@
 
 .scores tr.you th,
 .scores tr.you td {
-  background: rgba(242, 179, 32, 0.3);
+  background: rgba(241, 234, 216, 0.12);
 }
 
 /* (Your line's colour reaches a little to the left of your name, so the stand-up eye in the margin is not cut off by it;
    the names stay in line with everyone else's.) */
 .scores tr.you th:first-child {
-  box-shadow: -0.4rem 0 rgba(242, 179, 32, 0.3);
+  box-shadow: -0.4rem 0 rgba(241, 234, 216, 0.12);
 }
 
 @media (max-width: 480px) {

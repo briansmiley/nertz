@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { hasSeat } from '../shared/protocol';
 import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/types';
 import { useBackColour, useColourOf } from './colours';
+import { atLeastLight } from './cards/ink';
 import { setPrefs, usePrefs, type Column, type Sort } from './prefs';
 import { signed, written } from '../shared/numbers';
 import { Follow, FollowOrGuest } from './Profile';
@@ -71,8 +72,14 @@ const BEST_FIRST: Record<Column, (a: RoundLine, b: RoundLine) => number> = {
 export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort): RoundLine[] =>
   [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
 
-export function Results({ room }: { room: RoomView }) {
+/** A person's colour as their name is written on the pad: lifted to be read on its felt. */
+const useNameColourOf = (): ((who: { id: number; seat: number | null }) => string) => {
   const colourOf = useColourOf();
+  return (who) => atLeastLight(colourOf(who), 0.72);
+};
+
+export function Results({ room }: { room: RoomView }) {
+  const colourOf = useNameColourOf();
   const me = room.players.find((p) => p.id === room.me);
   const host = room.players.find((p) => p.isHost);
   /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
@@ -169,7 +176,7 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
   more?: (rows: RoundLine[], total: (score: number, rounds: number, calls: number) => ReactNode) => ReactNode;
   under?: ReactNode;
 }) {
-  const colourOf = useColourOf();
+  const colourOf = useNameColourOf();
   /** The round this viewer has stepped back to (`to`, its place in `rounds`) while there were `of` of them: a round played since brings the sheet back to where it opens. */
   const [back, setBack] = useState<{ to: number; of: number } | null>(null);
   const latest = rounds.length - 1;
