@@ -66,13 +66,14 @@ function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
 }
 
 /**
- * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
+ * Small and out of the way, if you asked for them (Settings): the frames a second, and the time to the server and back if
  * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
- * shows them instead. Where the menu's button is bottom left, they stand level with it, just left of feedback's
- * button. With none (a phone), they stand low in the corner, in from the right by `PING_IN`.
+ * shows them instead. They stand level with the menu's button, just left of what is beside it: feedback's button on a
+ * wide table, the clock (or with none, the menu's button) in the bar of an upright phone. On a phone on its side,
+ * with nothing there, they stand low in the corner, in from the right by `PING_IN`.
  */
-/** On a phone the corner readout stands 8 up and this far in from the right: upright, clear of the screen's rounded corner (some 30 in at that height, which a browser reports no inset for); on its side, of that and of the tray's rim beside it too. */
-const PING_IN = { upright: 30, side: 44 };
+/** On a phone on its side the corner readout stands 8 up and this far in from the right: clear of the screen's rounded corner (which a browser reports no inset for) and of the tray's rim beside it. */
+const PING_IN = 44;
 function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
@@ -82,9 +83,8 @@ function Ping({ room, others }: { room: RoomView; others: boolean }) {
   const at = useCorners(room);
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
-  const row: CSSProperties = at.feedback
-    ? { right: W - at.feedback.x + 8, bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' }
-    : { right: at.shape === 'tall' ? PING_IN.upright : PING_IN.side, bottom: 8 };
+  const left = at.feedback?.x ?? (at.shape === 'tall' ? (at.clocks[0]?.x ?? at.knobs.x) : null);
+  const row: CSSProperties = left !== null ? { right: W - left + 8, bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
   return (
     <span className="ping" style={row}>
       {fps !== null && (
