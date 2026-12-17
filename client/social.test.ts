@@ -213,9 +213,9 @@ describe('what was said while the line was down', () => {
     expect(t.shown()).toEqual([a.id, b.id, dealt.id]);
     expect(t.state().unread).toEqual([b.id]);
     expect(t.passing()).toEqual([
-      [b.id, 20_000],
-      [dealt.id, 20_000],
-    ]);
+      [b.id, 20_300],
+      [dealt.id, 20_300],
+    ]); // (as it is back, after the 300ms the reconnect waits)
     // Back again with nothing said meanwhile: nothing new.
     t.readPassing();
     reconnect([a, b, dealt]);
