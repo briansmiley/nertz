@@ -8,7 +8,7 @@ describe('handing the table on', () => {
   /** You host at seat 0; 1 is a person, 2 a bot, 3 has stood up to watch. */
   const room: RoomView = {
     ...base,
-    players: base.players.map((p) => (p.seat === 2 ? { ...p, bot: 'slow' } : p.seat === 3 ? { ...p, seat: null } : p)),
+    players: base.players.map((p) => (p.seat === 2 ? { ...p, bot: 'slow' as const } : p.seat === 3 ? { ...p, seat: null } : p)),
   };
 
   it('goes only to the other people seated: not you, not a bot, not someone watching', () => {
