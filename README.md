@@ -1002,11 +1002,10 @@ is a few kilobytes and a busy table is a few messages a second.
 
 ### Railway or Render
 
-Both run the same `Dockerfile` (or `npm run build` + `npm start`) as an always-on container with websocket support, and both
-are simpler to click through than Fly. Either is a fine alternative.
-
-- In a container, start the server with the `node --import tsx server/index.ts` command itself (as the `Dockerfile` does), not
-  `npm start`: a stop signal then reaches the server, which writes its open tables before it goes.
+Both run the same `Dockerfile` as an always-on container with websocket support (or `npm run build`, then the server
+started as the `Dockerfile` starts it, `NODE_ENV=production node --import tsx server/index.ts`, not `npm start`: so the
+server is the process a stop signal reaches, as on Fly above), and both are simpler to click through than Fly. Either is a
+fine alternative.
 
 - Use exactly one instance, for the same reason as above.
 - Avoid tiers that sleep when idle (Render's free web services do): sleeping loses every table and makes the first visitor
