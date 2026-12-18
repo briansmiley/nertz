@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { PROFILE_PATH } from '../shared/paths';
+import { AUTH_PATH, PROFILE_PATH } from '../shared/paths';
 import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
@@ -103,6 +103,90 @@ describe('asking who is signed in, of a server that does not answer', () => {
     expect(asked.map((at, i) => at - asked[i - 1]!).slice(1)).toEqual([1000, 2000, 5000, 30_000, 30_000]);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(asked).toHaveLength(6);
+    expect(who()).toBeNull();
+  });
+});
+
+describe('signed out here while offline, and back online', () => {
+  const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false };
+  /** What the sign-out is answered with, in turn (the last again and again): a status, or no answer at all. */
+  let signOuts: (number | 'down')[];
+  /** What `/profile` answers while the sign-out has not been taken: a status and who is signed in. */
+  let profile: [number, object];
+  let posted: number;
+
+  /** Ada signed out offline (client/record.ts), then who is signed in is asked. */
+  async function backOnline() {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
+    let taken = false;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === `${AUTH_PATH}/sign-out`) {
+        posted++;
+        const answer = signOuts.length > 1 ? signOuts.shift()! : signOuts[0]!;
+        if (answer === 'down') throw new TypeError('Failed to fetch');
+        taken ||= answer === 200;
+        return new Response(null, { status: answer });
+      }
+      if (url === PROFILE_PATH) return taken ? new Response(JSON.stringify({ ways: ['email'] })) : new Response(JSON.stringify(profile[1]), { status: profile[0] });
+      return new Response(null, { status: 503 });
+    });
+    const account = await import('./account');
+    const record = await import('./record');
+    record.heard(ada);
+    record.forget();
+    await account.signIn(); // (with no way to Google, who is signed in is asked)
+    return { owes: () => record.owesSignOut('u1'), who: () => record.remembered()?.id ?? null };
+  }
+
+  beforeEach(() => {
+    posted = 0;
+    profile = [200, ada];
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('stays signed out while the server does not take the sign-out (an error, or no answer), and tries it again until it does', async () => {
+    signOuts = [503, 'down', 200];
+    const { owes, who } = await backOnline();
+    expect(posted).toBe(1);
+    expect(owes()).toBe(true);
+    expect(who()).toBeNull(); // (not Ada again, though the server still says so)
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(posted).toBe(2);
+    expect(owes()).toBe(true);
+    expect(who()).toBeNull();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(posted).toBe(3);
+    expect(owes()).toBe(false);
+    expect(who()).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(posted).toBe(3); // (taken: tried no more)
+  });
+
+  it('is signed out at once where the server takes it', async () => {
+    signOuts = [200];
+    const { owes, who } = await backOnline();
+    expect(posted).toBe(1);
+    expect(owes()).toBe(false);
+    expect(who()).toBeNull();
+  });
+
+  it('owes nothing once the server says someone else is signed in, or nobody: the sign-out is not posted', async () => {
+    signOuts = [200];
+    profile = [200, { ...ada, id: 'u2' }];
+    let { owes, who } = await backOnline();
+    expect(posted).toBe(0);
+    expect(owes()).toBe(false);
+    expect(who()).toBe('u2');
+    profile = [401, { ways: ['email'] }];
+    ({ owes, who } = await backOnline());
+    expect(posted).toBe(0);
+    expect(owes()).toBe(false);
     expect(who()).toBeNull();
   });
 });

@@ -81,21 +81,33 @@ async function ask(): Promise<void> {
   clearTimeout(again);
   again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
-  if (owesSignOut() && (await post('/sign-out', {}).catch(() => null))) signedOut(); // (signed out here while offline: client/record.ts)
   const { status, body } = await askJson(PROFILE_PATH);
   if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
   const said = read(status, body);
-  if (said !== 'unknown') {
+  const you = signedIn(said);
+  if (you && owesSignOut(you.id)) {
+    // Signed out here while offline (client/record.ts): until the server takes the sign-out, nobody is known to be
+    // signed in here, and it is tried again as a `/profile` with no answer is.
+    const res = await post('/sign-out', {}).catch(() => null);
+    if (n !== asks || !reach().server) return;
+    if (res?.ok) {
+      signedOut();
+      return ask();
+    }
+    set('unknown');
+  } else if (said !== 'unknown') {
+    signedOut(); // (nobody signed in, or someone else: no sign-out is owed)
     unanswered = 0;
     return set(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
 
-// Back in front while the server has not answered: asked now, not at the next try.
+// Back in front, or the network back, while the server has not answered: asked now, not at the next try.
 if (typeof window !== 'undefined') {
   const inFront = (): void => void (again !== undefined && document.visibilityState !== 'hidden' && ask());
   window.addEventListener('focus', inFront);
+  window.addEventListener('online', inFront);
   document.addEventListener('visibilitychange', inFront);
 }
 
