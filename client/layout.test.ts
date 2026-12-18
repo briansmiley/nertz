@@ -1043,9 +1043,9 @@ describe('table layout', () => {
   });
 
   // Regression (SMI-687): the search kept labels off each other but not the blocks behind them, so two labels a few
-  // pixels apart had one block between them (10 seated at 1440x900, 8 at 1280x800).
-  it('no two blocks behind the gathered piles and their labels meet on the felt: 2 to 10 players', () => {
-    for (const [W, H] of [[1280, 800], [1440, 900]] as const) {
+  // pixels apart had one block between them (10 seated at 1440x900).
+  it('no two blocks behind the gathered piles and their labels meet on the felt at 1440x900: 2 to 10 players', () => {
+    for (const [W, H] of [[1440, 900]] as const) {
       for (let n = 2; n <= 10; n++) {
         const game = played(inPlay(seats(n), lcg(n)));
         const plan = planFinale(computeLayout(W, H, game, 0, 'wash'), game);

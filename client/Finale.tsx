@@ -217,6 +217,9 @@ export interface Mover {
   rot0: number;
 }
 
+/** A label's search weighs what it lies over (px²) this many times more than how much its block meets another's: a block never costs a label its place clear of everything. */
+const WEIGH = 1e6;
+
 /** Where a pile's label lies relative to the pile: the text is set against the pile's side. */
 export type LabelSide = 'left' | 'right' | 'above' | 'below';
 
@@ -426,14 +429,15 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   /** The labels for the piles at `spots`, and how badly they sit (0: nothing overlaps and every label is where it likes). */
   const label = (spots: typeof round, most = TRIES.ring) => {
     // Labels. What a label must keep off: every hand with its name, your own hand down to the bottom edge, the tray,
-    // the wash, and the edges of the window; and the block behind it (`blockParts`) off every other pile's block and
-    // label's, so that no two blocks meet: two labels or a label and a pile can be apart and their blocks not.
+    // the wash, every pile, the labels placed before it, and the edges of the window. Then, weighed only between places
+    // that do all that (`WEIGH`), the block behind it (`blockParts`) off every other pile's block and label's: two
+    // labels, or a label and a pile, can be apart and their blocks not.
     const hands: Rect[] = L.opponents.map(tagged);
     if (L.me) hands.push({ ...L.me.box, h: L.window.h - L.me.box.y });
     const reach = spots.map(pileReach);
-    const fixed: Rect[] = [...hands, L.tray, heap];
-    const piles = reach.map((r) => grow(r, BLOCK_PAD));
-    const meet = (a: readonly Rect[], b: readonly Rect[]): number => a.reduce((sum, r) => sum + b.reduce((s, q) => s + overlap(r, q), 0), 0);
+    const fixed: Rect[] = [...hands, L.tray, heap, ...reach];
+    const blocks = reach.map((r) => grow(r, BLOCK_PAD));
+    const meets = (a: readonly Rect[], b: readonly Rect[]): number => Math.round(a.reduce((sum, r) => sum + b.reduce((s, q) => s + overlap(r, q), 0), 0)); // (whole px²: no rounding dust)
     const frame: Rect = { x: 4, y: 4, w: L.window.w - 8, h: L.window.h - 8 };
     const choices = spots.map((pile, i) => {
       const mid = { x: pile.x + pw / 2, y: pile.y + ph / 2 };
@@ -452,10 +456,10 @@ function onTheFelt(L: Layout, game: GameState): Ground {
       // (...or, where neighbours' labels are in the way of all that, half a label up or down: still right beside the pile.)
       const ys = [mid.y - LABEL.h / 2, flushFar, flushNear, mid.y - LABEL.h, mid.y];
       const xs = [mid.x - LABEL.w / 2, outer === 'right' ? pile.x : pile.x + pw - LABEL.w, outer === 'right' ? pile.x + pw - LABEL.w : pile.x];
-      // (...and failing all of those, anywhere between them, a block's margin at a time: a neighbour's block may leave
-      // room for this one's only a few pixels off a place above.)
+      // (...and failing all of those, a block's margin at a time anywhere its middle is level with the pile as drawn: a
+      // neighbour's block may leave room for this one's only a few pixels off a place above.)
       const step = (from: number, to: number, not: number[]) => Array.from({ length: Math.floor((to - from) / (2 * BLOCK_PAD)) }, (_, j) => from + (j + 1) * 2 * BLOCK_PAD).filter((v) => not.every((u) => Math.abs(u - v) >= BLOCK_PAD));
-      const between = { ys: step(mid.y - LABEL.h, mid.y, ys), xs: step(Math.min(...xs), Math.max(...xs), xs) };
+      const between = { ys: step(drawn.y - LABEL.h / 2, drawn.y + drawn.h - LABEL.h / 2, ys), xs: step(Math.min(...xs), Math.max(...xs), xs) };
       const options: { side: LabelSide; box: Rect; block: Rect[]; cost: number }[] = [];
       const sides = [outer, inner, far, near];
       for (const [side, places] of [...sides.map((s) => [s, { ys, xs }] as const), ...sides.map((s) => [s, between] as const)]) {
@@ -465,12 +469,12 @@ function onTheFelt(L: Layout, game: GameState): Ground {
           // The label's part of the block behind it: the label and the strip between it and its pile.
           const block = blockParts({ ...pile, total: 0, label: box, side }).slice(1);
           // What it would lie over of the things that do not move, and how much of it would be off the window.
-          const cost = Math.round(OFF_WINDOW * (LABEL.w * LABEL.h - overlap(box, frame)) + fixed.reduce((sum, r) => sum + overlap(box, r), 0) + meet(block, piles.filter((_, j) => j !== i))); // (whole px²: no rounding dust)
-          options.push({ side, box, block, cost });
+          const over = Math.round(OFF_WINDOW * (LABEL.w * LABEL.h - overlap(box, frame)) + fixed.reduce((sum, r) => sum + (r === drawn ? 0 : overlap(box, r)), 0));
+          options.push({ side, box, block, cost: over * WEIGH + meets(block, blocks.filter((_, j) => j !== i)) });
         }
       }
       // Places that lie over nothing are all that is tried, while there are any.
-      const clear = options.filter((o) => o.cost === 0);
+      const clear = options.filter((o) => o.cost < WEIGH);
       return clear.length > 0 ? clear : options;
     });
     // One label per pile with nothing overlapping, each on the best side that allows it: a search, since the first
@@ -489,7 +493,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
       }
       for (const option of choices[i]!) {
         pick[i] = option;
-        search(i + 1, cost + option.cost + Math.round(pick.slice(0, i).reduce((sum, other) => sum + meet(option.block, other.block), 0)));
+        search(i + 1, cost + option.cost + pick.slice(0, i).reduce((sum, other) => sum + Math.round(overlap(option.box, other.box)) * WEIGH + meets(option.block, other.block), 0));
         if (least === 0) return;
       }
     };
