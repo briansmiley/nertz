@@ -40,7 +40,7 @@ self.addEventListener('install', (e) =>
       const cache = await caches.open(CACHE);
       await Promise.all(FILES.map(async (f) => {
         const had = await caches.match(f);
-        const got = (await whole(had, f)) ? had : await fetch(f);
+        const got = (await whole(had, f)) ? had : await fetch(f, { cache: 'reload' });
         if (!(await whole(got, f))) throw new TypeError(`${f} is not had whole`);
         await cache.put(f, got);
       }));
@@ -59,10 +59,7 @@ self.addEventListener('activate', (e) =>
   ),
 );
 
-/**
- * Whether `answer` is build file `f` whole: ok, and where its address carries its issue (`?v=`: vite.config.ts), with
- * those contents, so a body cut off on the way in is not. Vite's own (/assets/) carry none: for them, ok is all.
- */
+/** Whether `answer` is build file `f` whole: ok, and with the contents its address's issue names (`?v=`: vite.config.ts). */
 async function whole(answer, f) {
   if (!answer?.ok) return false;
   const issue = /\?v=([0-9a-f]{12})$/.exec(f)?.[1];
@@ -89,12 +86,15 @@ async function page(request) {
   return (await kept('/')) ?? answer ?? Response.error();
 }
 
-/** Build file `f`: the copy kept while it is whole, else the network's, kept in its place if it is. */
+/**
+ * Build file `f`: the copy kept while it is whole, else the network's, kept in its place if it is. Fetched past the
+ * browser's own cache, which may hold the same broken copy; the window has it even if it cannot be kept.
+ */
 async function file(request, f) {
   const had = await kept(f);
   if (await whole(had, f)) return had;
-  const got = await fetch(request);
-  if (await whole(got, f)) await (await caches.open(CACHE)).put(f, got.clone());
+  const got = await fetch(request.url, { cache: 'reload' });
+  if (await whole(got, f)) await (await caches.open(CACHE)).put(f, got.clone()).catch(() => {});
   return got;
 }
 
