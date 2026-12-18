@@ -528,7 +528,7 @@ function useDimming(jammed: boolean, round: number): boolean {
 /**
  * Walks the table through the end-of-round sequence once the round is scored (see `stageOf`). `skip` jumps to the sheet.
  */
-function useStage(results: boolean, round: number, trayPiles: number, turns: number, clear: boolean): [Stage, () => void] {
+function useStage(results: boolean, round: number, trayPiles: number, turns: number): [Stage, () => void] {
   const [step, setStep] = useState(() => stepAtMount(results, round));
   const stage = stageOf(results, round, step, calm());
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -537,7 +537,7 @@ function useStage(results: boolean, round: number, trayPiles: number, turns: num
     if (!results || step?.round === round) return;
     setStep({ round, stage }); // the first step, as it was drawn: reduced motion switched on now does not cut it short
     if (stage === 'sheet') return;
-    timers.current = finaleSteps(trayPiles, turns, clear).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
+    timers.current = finaleSteps(trayPiles, turns).map(([next, at]) => setTimeout(() => setStep({ round, stage: next }), at));
     return stop;
   }, [results, round]); // the tray cannot change once the round is scored, so `trayPiles` is not a dependency
   return [
@@ -676,14 +676,13 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const fit = useFittings();
   /**
    * The round's end, planned once when the round is scored (`planFinale`), from the table as it is laid out for the
-   * sorting: where the wash lies and each pile is gathered, and when the table is cleared for them (`Plan.clears`).
+   * sorting: where the wash lies and each pile is gathered, and whether the table is cleared for them (`Plan.clears`).
    * (The game cannot change once the round is scored: the round is the dependency, not each snapshot of it.)
    */
   const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, 'sort', null, pad, [], fit), game) : null), [results, room.round, W, H, you, pad, fit]);
-  const clears = plan?.clears === 'sort';
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
-  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);
+  const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])));
   const covered = stage === 'sheet' || seatsOpen;
   useEffect(() => {
     sheetUp.set(covered);
@@ -712,7 +711,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const stageWas = useRef(stage);
   useEffect(() => {
     // The riffle of the wash and each player's cards arriving, on the canvas's schedule; the flourish of the score sheet.
-    stageSound(stageWas.current, stage, sortings(game, room.rounds.at(-1)?.scores ?? [], clears));
+    stageSound(stageWas.current, stage, sortings(game, room.rounds.at(-1)?.scores ?? []));
     stageWas.current = stage;
   }, [stage]);
   useEffect(() => hush, []); // (a table left mid-wash, back to the lobby or sent away, takes its sound with it)

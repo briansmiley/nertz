@@ -4,7 +4,7 @@ import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
-import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
+import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
@@ -923,8 +923,8 @@ describe('table layout', () => {
     const game = played(inPlay(seats(6), lcg(11)));
     const k = 2;
     const meet = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-    const end = washedAt(game.tray.length) + sortMs(6);
-    const stages: [Stage, number, number][] = [['spread', 0, TIMING.spread], ['open', TIMING.spread, outAt], ['out', outAt, trayAt], ['wash', trayAt, washedAt(game.tray.length)], ['sort', washedAt(game.tray.length), end + 100]];
+    const end = sortAt(game.tray.length) + sortMs(6);
+    const stages: [Stage, number, number][] = [['spread', 0, TIMING.spread], ['open', TIMING.spread, outAt], ['out', outAt, trayAt], ['wash', trayAt, sortAt(game.tray.length)], ['sort', sortAt(game.tray.length), end + 100]];
     const drawn = { sorted: 0, loose: 0, whole: 0, stillOut: 0 };
     for (const [stage, from, to] of stages) {
       const plan = planFinale(computeLayout(1280, 800, game, 0, stage), game);
@@ -1042,7 +1042,7 @@ describe('table layout', () => {
     }
   });
 
-  it('on a phone the table is cleared for the end of a round: the piles stand round the edges of the window, each with its label, touching nothing: 2 to 10 players, upright and on its side', () => {
+  it('on a phone the table is cleared for the end of a round, before the wash: the piles stand round the edges of the window, each with its label, touching nothing: 2 to 10 players, upright and on its side', () => {
     const PHONES: [number, number, number][] = [[393, 660, 0], [375, 550, 0], [360, 640, 0], [430, 740, 0], [852, 321, 59], [734, 321, 0], [667, 331, 0], [568, 280, 0], [932, 380, 59]];
     for (const [W, H, notch] of PHONES) {
       for (let n = 2; n <= 10; n++) {
@@ -1053,8 +1053,7 @@ describe('table layout', () => {
           const L = computeLayout(W, H, game, you, 'sort', null, keep);
           const plan = planFinale(L, game);
           expect(clearedAt(plan, 'flip'), where).toBe(false);
-          expect(clearedAt(plan, 'wash'), where).toBe(plan.clears === 'spread'); // the wash is on the felt, among the hands, where it has room there
-          expect(clearedAt(plan, 'sort'), where).toBe(true);
+          expect(clearedAt(plan, 'spread'), where).toBe(true); // the wash spreads out on the cleared table, never among the hands
           expect(plan.piles.map((p) => p.seat), where).toEqual(game.players.map((p) => p.seat));
           expect(plan.label.k, where).toBeGreaterThan(n > 8 ? 0.5 : 0.7);
           // What a pile and its label cover: the block drawn behind the two.
@@ -1127,11 +1126,10 @@ describe('table layout', () => {
           const plan = planFinale(L, game);
           const blocks = plan.piles.flatMap((p) => blockParts(p).map((r) => ({ seat: p.seat, r })));
           let moments: Record<string, number>;
-          if (plan.clears === 'spread') {
+          if (plan.clears) {
             // No room on the felt: the table is cleared as the cards go out (Table.tsx), and they spread out straight on
             // it, to the size of the piles, with no pause before the sorting.
             cleared.add(`${W}x${H} ${n}`);
-            expect(plan.gather?.at, where).toBeNull();
             expect(plan.sortAt, where).toBe(sortAt(game.tray.length));
             moments = { 'spread out on the cleared table': plan.sortAt - 1 };
             // The cleared table's ring: every block inside the window and off the others.
@@ -1144,9 +1142,9 @@ describe('table layout', () => {
             // Room on the felt: a real oval, more than a line of cards and wider than two.
             expect(plan.rx, where).toBeGreaterThanOrEqual(plan.w * 0.5);
             expect(plan.ry, where).toBeGreaterThanOrEqual(plan.h * 0.1);
-            expect(plan.clears, where).toBe(L.shape === 'wide' ? null : 'sort');
-            // Every card lying in the wash, the sorting not yet begun: on a phone both on the felt and drawn in to the middle of the cleared table.
-            moments = plan.gather ? { 'on the felt': plan.gather.at! - 1, 'drawn in': plan.sortAt - 1 } : { 'on the felt': plan.sortAt - 1 };
+            expect(L.shape, where).toBe('wide'); // (a phone's table is always cleared)
+            // Every card lying in the wash, the sorting not yet begun.
+            moments = { 'on the felt': plan.sortAt - 1 };
           }
           for (const [when, t] of Object.entries(moments)) {
             for (const [mv, x, y, rot, size] of frameAt(plan, 'sort', t, 0).cards) {
@@ -1157,9 +1155,9 @@ describe('table layout', () => {
       }
     }
     expect(over).toEqual([]);
-    // Those it went wrong in are cleared (from some seat at least); the issue's own phone and desktop sizes, with room, are not.
-    for (const c of ['852x321 2', '852x280 2', '852x280 4', '852x280 6', '734x321 2', '734x321 4', '375x550 4', '800x600 9']) expect(cleared, c).toContain(c);
-    for (const c of ['393x852 2', '852x393 2', '1280x800 2', '1280x800 5']) expect(cleared, c).not.toContain(c);
+    // Those it went wrong in are cleared (from some seat at least), as is every phone; the issue's own desktop sizes, with room, are not.
+    for (const c of ['852x321 2', '852x280 2', '852x280 4', '852x280 6', '734x321 2', '734x321 4', '375x550 4', '800x600 9', '393x852 2', '852x393 2']) expect(cleared, c).toContain(c);
+    for (const c of ['1280x800 2', '1280x800 5']) expect(cleared, c).not.toContain(c);
   }, 60_000); // (laying out the felt for 8 or 9 at 800x600 takes seconds)
 
   // Regression: a drop was judged only by the centre of the grabbed card, so a card held by its corner and
