@@ -249,7 +249,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
               </p>
             )}
             {joinFirst ? (
-              <div className="ways">
+              // (its own key: when the table turns out gone, the focus goes with Join, not over to New Table)
+              <div className="ways" key="invited">
                 <button type="button" className="go" autoFocus={ready} disabled={!ready} onClick={() => go(invited)}>
                   {busy ? 'Connecting…' : `Join table ${invited}`}
                 </button>
