@@ -16,8 +16,6 @@ export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
 export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
-/** Frame-rate logs (server/perflog.ts): `POST`, `GET`, and `GET <path>/<id>`. */
-export const PERF_LOGS_PATH = '/perf-logs';
 /** Feedback (server/feedback.ts). */
 export const FEEDBACK_PATH = '/feedback';
 /** The tables someone is at just now. */
@@ -30,4 +28,4 @@ export const DEV_AS_PATH = '/dev/as';
 export const WS_PATH = '/ws';
 
 /** The paths the server answers over HTTP, each with everything under it. */
-export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, LOGS_PATH, PROFILE_PATH, PICTURES_PATH, PERF_LOGS_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH, DEV_AS_PATH];
+export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, LOGS_PATH, PROFILE_PATH, PICTURES_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH, DEV_AS_PATH];
