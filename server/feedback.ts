@@ -17,8 +17,6 @@
 //   over LINEAR_PRIORITY; never Urgent, since it is the player's word). If it cannot, or there is no key, a report is a
 //   bug, titled by its first line.
 // With no database and none of them, the sender is told that feedback is not set up.
-import Anthropic from '@anthropic-ai/sdk';
-import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, FEEDBACK_MAX_VOICE, FEEDBACK_MAX_VOICE_LINE, FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackSetup } from '../shared/feedback';
@@ -306,10 +304,9 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
   const origin = server === 'production' || server === 'local' ? '' : `[${server}] `;
   const webhook = options.webhook ?? process.env.FEEDBACK_WEBHOOK;
   const outward = options.fetch ?? fetch;
-  /** Every call out to Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. (Claude's client keeps its own time.) */
+  /** Every call out to Claude, Linear and Discord: given up on after `PATIENCE_MS`, so that one of them stalling holds no report up for long. */
   const post: typeof fetch = (input, init) => outward(input, { ...init, signal: AbortSignal.timeout(PATIENCE_MS) });
   const anthropicKey = options.anthropic ?? process.env.ANTHROPIC_API_KEY;
-  const claude = anthropicKey ? new Anthropic({ apiKey: anthropicKey, fetch: outward, timeout: PATIENCE_MS, maxRetries: 0 }) : null;
   const recent = windowed<string>(RATE_MAX, RATE_WINDOW_MS);
   const env = process.env;
   const linear =
@@ -375,16 +372,23 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
   /** The report's heading: Claude's if there is a key and it manages, else the report's first line. Never fails. */
   const head = async (id: string, r: Report): Promise<Heading> => {
     const own: Heading = { title: clip(r.text.split('\n')[0]!.trim(), TITLE_MAX), kind: 'bug' };
-    if (!claude) return own;
+    if (!anthropicKey) return own;
     try {
-      const said = await claude.messages.parse({
-        model: 'claude-haiku-5-5',
-        max_tokens: 1024,
-        output_config: { effort: 'low', format: jsonSchemaOutputFormat(HEADING_SCHEMA) },
-        system: NAMING_PROMPT,
-        messages: [{ role: 'user', content: `<report>\n${r.context ? `Where: ${r.context}\n\n` : ''}${r.text}\n</report>` }],
+      const res = await post('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': anthropicKey, 'anthropic-version': '2026-10-21' },
+        body: JSON.stringify({
+          model: 'claude-haiku-5-5',
+          max_tokens: 1024,
+          output_config: { effort: 'low', format: { type: 'json_schema', schema: HEADING_SCHEMA } },
+          system: NAMING_PROMPT,
+          messages: [{ role: 'user', content: `<report>\n${r.context ? `Where: ${r.context}\n\n` : ''}${r.text}\n</report>` }],
+        }),
       });
-      const v = said.stop_reason === 'end_turn' ? said.parsed_output : null;
+      if (!res.ok) throw new Error(`Claude answered ${res.status}`);
+      const said = (await res.json()) as { stop_reason?: string; content?: { type: string; text?: string }[] };
+      // (The answer is the schema's object, written as JSON in its text.)
+      const v = said.stop_reason === 'end_turn' ? (JSON.parse((said.content ?? []).map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('')) as { kind: string; title: string; priority: Heading['priority'] } | null) : null;
       const title = v ? clip(v.title.replace(/\s+/g, ' ').trim(), TITLE_MAX) : '';
       if (!v || !title) throw new Error(`stopped: ${said.stop_reason}`);
       return { title, kind: v.kind === 'idea' ? 'idea' : 'bug', priority: v.priority };

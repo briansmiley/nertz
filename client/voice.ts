@@ -115,8 +115,12 @@ let before = ((): { room?: unknown; muted?: unknown } | null => {
   }
 })();
 
-/** This window is at the table `room`: if it was in voice there before the page was loaded again, it joins again, muted if it was. */
+/**
+ * This window is at the table `room`: if it was in voice there before the page was loaded again, it joins again, muted
+ * if it was; so it does if a long drop let its microphone go (`dropped`). Back sooner, it still has it.
+ */
 export function rejoin(room: string): void {
+  clearTimeout(hold);
   const was = before;
   before = null;
   if (!was) return;
@@ -130,6 +134,7 @@ export function rejoin(room: string): void {
 /** Asks for the microphone (only now) and joins the table's voice chat. Call from a click (or after a reload: `rejoin`). */
 export async function joinVoice(): Promise<void> {
   if (state.get().status !== 'off') return;
+  before = null; // (joined by hand meanwhile: `rejoin` has nothing left to do)
   set({ status: 'asking', error: null });
   const ask = ++asks;
   // Made inside the click, so the browser lets it (and the audio elements later) play. It tells who is speaking and carries your microphone's level and gate (`Send`): voice goes on without one.
@@ -175,6 +180,7 @@ export async function joinVoice(): Promise<void> {
 
 /** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
 export function leaveVoice(tell = true): void {
+  clearTimeout(hold);
   if (state.get().status === 'off') return;
   hangUp();
   for (const t of [...(mic?.getTracks() ?? []), ...(send?.stream.getTracks() ?? [])]) t.stop();
@@ -347,9 +353,28 @@ watchPrefs(() => {
   for (const { audio } of peers.values()) audio.volume = heard();
 });
 
-/** The websocket dropped: the connections are closed, the microphone is kept, and `sync` rejoins when we are back. */
-export function hangUp(): void {
+function hangUp(): void {
   for (const id of [...peers.keys()]) closePeer(id);
+}
+
+/** How long a dropped websocket keeps the microphone: a blip neither flickers the browser's light nor asks again. */
+export const HOLD_MS = 10_000;
+let hold: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * The websocket dropped: the connections are closed and `sync` makes them again once we are back. Still down after
+ * `HOLD_MS`, the microphone is released as by Leave, and `rejoin` takes it again once back if it was unmuted.
+ */
+export function dropped(): void {
+  hangUp();
+  if (status() !== 'on') return;
+  clearTimeout(hold);
+  hold = setTimeout(() => {
+    const room = current().room?.code;
+    const muted = state.get().muted;
+    leaveVoice(false); // (the server let us go with the socket)
+    if (room && !muted) before = { room, muted };
+  }, HOLD_MS);
 }
 
 /** The server said who is in voice: connect to whoever is new, drop whoever has gone. */

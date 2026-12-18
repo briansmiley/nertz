@@ -45,18 +45,43 @@ export const CROWD = { delay: 0.05, miss: 0.07 } as const;
  */
 export const BUSY_FULL = 1.5;
 
+/** How full the middle is with `piles` out at a table where `players` were dealt in: the share of its slots holding one. */
+export const fullness = (players: number, piles: number): number => Math.min(1, piles / (SLOTS_PER_PLAYER * players));
+
 /**
- * A bot of `level` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its
- * chance of noticing a move.
+ * What a bot plays from. A level's three numbers, as they are at a table of two with nothing in the middle; `focus`,
+ * for each kind of move an exponent on the observance (under 1, that kind is noticed more reliably; over, less); and
+ * what a bigger table (`crowd`: as `CROWD`) and a full middle (`busyFull`: as `BUSY_FULL`) do to it. A level gives
+ * one (`botOf`), and so does how a person plays (lab/playing.ts `botLike`): whichever, it is played the same
+ * (`botAt`, `chooseIntent`).
  */
-export function botAt(level: BotLevel, players: number, piles = 0): BotLevelOf {
+export interface BotPlay extends BotLevelOf {
+  focus: Record<MoveKind, number>;
+  crowd: { delay: number; miss: number };
+  busyFull: number;
+}
+
+/** A bot as it is at a table just now: its mean pause, its chance of noticing a move and of coming to see one overlooked, and its `focus`. */
+export type BotNow = BotLevelOf & Pick<BotPlay, 'focus'>;
+
+/** A bot of `level`. */
+export const botOf = (level: BotLevel): BotPlay => ({ ...BOTS[level], focus: FOCUS, crowd: CROWD, busyFull: BUSY_FULL });
+
+/**
+ * `bot` at a table where `players` were dealt in and `piles` centre piles are out: its mean pause and its chance of
+ * noticing a move.
+ */
+export function botAt(bot: BotPlay, players: number, piles = 0): BotNow {
   const extra = Math.max(0, players - 2);
-  const full = Math.min(1, piles / (SLOTS_PER_PLAYER * players));
-  const base = BOTS[level];
+  const full = fullness(players, piles);
   return {
-    ...base,
-    delayMs: base.delayMs * (1 + CROWD.delay * extra) * (1 + (BUSY_FULL - 1) * full),
-    observance: base.observance ** (1 + CROWD.miss * extra),
+    delayMs: bot.delayMs * (1 + bot.crowd.delay * extra) * (1 + (bot.busyFull - 1) * full),
+    observance: bot.observance ** (1 + bot.crowd.miss * extra),
+    release: bot.release,
+    hand: bot.hand,
+    pageMs: bot.pageMs,
+    plans: bot.plans,
+    focus: bot.focus,
   };
 }
 
@@ -69,7 +94,7 @@ const RUN_FOCUS = 1.5;
 /** The kinds of move a hand has to make, in the order a bot looks for them: rules c to g of `chooseIntent`. */
 export const MOVE_KINDS = ['nertz-middle', 'nertz-work', 'top-middle', 'run', 'waste-work'] as const;
 export type MoveKind = (typeof MOVE_KINDS)[number];
-const FOCUS: Record<MoveKind, number> = { 'nertz-middle': NERTZ_FOCUS, 'nertz-work': NERTZ_FOCUS, 'top-middle': CENTRE_FOCUS, run: RUN_FOCUS, 'waste-work': 1 };
+export const FOCUS: Record<MoveKind, number> = { 'nertz-middle': NERTZ_FOCUS, 'nertz-work': NERTZ_FOCUS, 'top-middle': CENTRE_FOCUS, run: RUN_FOCUS, 'waste-work': 1 };
 
 /** What a bot carries from one look to the next. */
 export interface BotMemory {
@@ -228,6 +253,7 @@ export function chooseIntent(
   rng: Rng,
   observance = 1,
   release = 1,
+  focus: Record<MoveKind, number> = FOCUS,
   plans = false,
   fresh = false,
 ): { intent: Intent; memory: BotMemory } | null {
@@ -238,7 +264,7 @@ export function chooseIntent(
   // Cards that are face-up in play but hidden in this view: the table is not open yet. Look again later.
   if ([nertz, ...(me.draw ? [] : [waste]), ...me.work.map((w) => top(w.cards))].some((c) => c && isHidden(c))) return null;
 
-  const noticed = (focus = 1): boolean => rng() < observance ** focus;
+  const noticed = (by: number): boolean => rng() < observance ** by;
   /** Nobody overlooks an Ace: it always goes out to the middle. */
   const ace = (card: AnyCard): boolean => !isHidden(card) && card.rank === 1;
   const acted = (intent: Intent, last: BotMemory['last'] = null) => ({ intent, memory: { draws: 0, last, blind: memory.blind } });
@@ -270,7 +296,7 @@ export function chooseIntent(
       (c): Option => ({
         key: c.key,
         always: !c.to && ace(c.card),
-        focus: FOCUS[c.kind],
+        focus: focus[c.kind],
         take: () => acted(candidateIntent(view, seat, c, rng), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
       }),
     );
@@ -294,6 +320,6 @@ export function chooseIntent(
   // h
   const pass = drawOn(me, memory);
   // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
-  if (pass?.intent.k === 'stuck' && !fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, plans, true);
+  if (pass?.intent.k === 'stuck' && !fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, focus, plans, true);
   return pass;
 }

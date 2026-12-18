@@ -1,9 +1,12 @@
 /* The chat and the voice. */
 
-/* Top-left on every screen of a table, above the score sheet and under the connection banner: where exactly, and how
-   wide each of its buttons is, is the layout's to say (client/layout.ts, `corners`). */
+/* Top-left on every screen of a table, above the score sheet and under the connection banner, clear of a notch
+   (`--keep-l`: viewport.ts); in the bar across the top of a phone held upright (`.top`). The table measures its row
+   of buttons where it stands (fittings.ts) and keeps clear of it. */
 .chat {
   position: fixed;
+  left: max(10px, var(--keep-l, 0px));
+  top: 10px;
   z-index: var(--z-corner);
   font-size: 14px;
   line-height: 1.35;
@@ -35,15 +38,22 @@
   border-color: var(--marigold);
 }
 
+.chat.top {
+  left: max(8px, var(--keep-l, 0px));
+  top: max(7px, var(--keep-t, 0px)); /* (under a camera's cutout, lower: layout.ts `barOf`) */
+}
+
 .chat-bar {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-/* On a phone on its side the eye of those watching stands top right on its own (layout.ts, `Corners.eye`); its slip opens under it, leftwards. */
+/* On a phone on its side the eye of those watching stands top right on its own, where the chat's row would reach over the felt; its slip opens under it, leftwards. */
 .eye-at {
   position: fixed;
+  right: max(10px, var(--keep-r, 0px));
+  top: 10px;
 }
 
 .eye-at .voice-slip {
@@ -349,9 +359,10 @@
   stroke-linejoin: round;
 }
 
-/* Each button of the bar is as wide as the layout says (a width set on it), what is on it in the middle. */
+/* Each button of the bar is as wide as what is on it, and no narrower than it is high: what is on it in the middle. */
 .chat-bar > button {
   justify-content: center;
+  min-width: 36px;
   padding-left: 6px;
   padding-right: 6px;
 }
@@ -407,8 +418,13 @@
   font: 400 1.05rem/1.2 var(--display);
 }
 
+/* (Larger for a thumb, but the microphone beside the headset.) */
 .chat.top .chat-bar > button {
   min-height: 36px;
+}
+
+.chat.top .chat-bar > button:not(.mute) {
+  min-width: 44px;
 }
 
 /* Under the chat's buttons, on the cloth: the line to type in and what is being said. No panel. */

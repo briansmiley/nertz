@@ -311,7 +311,7 @@ describe('the connection', () => {
     vi.stubGlobal('document', fakeDocument());
     const testingAt = (code: string) => ({ ...at(code), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code, testing: true }) });
     const screens = () => last().sent.filter((m) => m.t === 'screen');
-    page.search = '?screen=nertz&seated=5&busy';
+    page.search = '?screen=paused&seated=5&busy';
     await reload();
     await asked.at(-1)!.answer({ build: null, testing: false });
     expect(sockets()).toBe(0); // testing off: it stays at home
@@ -322,8 +322,8 @@ describe('the connection', () => {
     last().open();
     expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
     last().deliver(testingAt('ABCD'));
-    expect(screens()).toEqual([{ t: 'screen', screen: 'nertz', seated: 5, busy: true }]);
-    expect(address()).toBe('?screen=nertz&seated=5&busy=&room=ABCD');
+    expect(screens()).toEqual([{ t: 'screen', screen: 'paused', seated: 5, busy: true }]);
+    expect(address()).toBe('?screen=paused&seated=5&busy=&room=ABCD');
 
     await reload(); // sits back down at it
     last().open();
@@ -781,6 +781,24 @@ describe('a window that plays offline', () => {
     again.join('WXYZ', 'Ada');
     expect(sockets()).toBe(before + 2);
     expect(again.current()).toMatchObject({ status: 'connecting', offline: false });
+  });
+
+  it('a link to a table opened with the settings saying Offline: the address names it at home, nothing is asked of the server until Play online, and then its code is joined there', async () => {
+    page.search = '?room=WXYZ';
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ offline: true }), setItem: () => {} });
+    const net = await reload();
+    const { roomInUrl } = await import('./address');
+    expect(net.current()).toMatchObject({ status: 'idle', room: null, offline: true });
+    expect(roomInUrl()).toBe('WXYZ'); // (what client/Home.tsx shows in the join field, Join waiting for Play online)
+    expect(sockets()).toBe(0);
+    (await import('./actions')).press('online', null); // (the globe beside Join, as the menu's Play online)
+    expect((await import('./prefs')).getPrefs().offline).toBe(false);
+    expect(net.current()).toMatchObject({ status: 'idle', room: null, offline: false });
+    net.join(roomInUrl(), 'Ada');
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'WXYZ', name: 'Ada' });
+    last().deliver(at('WXYZ'));
+    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'WXYZ' }, offline: false, error: null });
   });
 
   it('Offline pressed while the table a reload went back to cannot be reached, the settings saying offline already: the window gives the table up, and is offline', async () => {
