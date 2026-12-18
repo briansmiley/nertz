@@ -20,6 +20,7 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 1. Window 1: type a name, press **New Table**. The server picks the table code; you land in the lobby with an
    invite link like `http://localhost:5173/?room=ABCD`.
 2. Window 2: paste the invite link (or open the home page and type the code, or pick the table under **Tables**), type a different name, press **Join table**.
+   By the link, **Join table ABCD** is the form's one big button (**Start or join another table** brings back New Table and the code).
    A code that no table has is refused with a message; it never opens a new table.
 3. Window 1: press **Deal the first round**. The cards are dealt and the table waits.
 4. Window 1: press **Start** (or Space). "1, 2, 3, NERTZ!" and everyone plays. Click the stock (or press Space) to

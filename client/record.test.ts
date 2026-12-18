@@ -76,20 +76,21 @@ describe('rounds played offline', () => {
     expect(record.remembered()).toBe(record.remembered()); // (the same, read twice: React's to compare)
   });
 
-  it('signed out offline, none more are kept and those kept wait for their account; the server is owed the sign-out, even after a reload, until it takes it', async () => {
+  it("signed out offline, none more are kept and those kept wait for their account; the server is owed that account's sign-out, even after a reload, until it takes it", async () => {
     let record = await load();
     record.heard(who('ada'));
     record.heard(undefined);
     record.keep(round(1));
-    expect(record.owesSignOut()).toBe(false);
+    expect(record.owesSignOut('ada')).toBe(false);
     record.forget();
     expect(record.remembered()).toBeNull();
     record.keep(round(2));
     expect(kept()).toEqual([['ada', 1]]);
     record = await load();
-    expect(record.owesSignOut()).toBe(true);
+    expect(record.owesSignOut('ada')).toBe(true);
+    expect(record.owesSignOut('bob')).toBe(false); // (signed in since, in another window: not theirs to sign out)
     record.signedOut();
-    expect(record.owesSignOut()).toBe(false);
+    expect(record.owesSignOut('ada')).toBe(false);
     expect(kept()).toEqual([['ada', 1]]);
   });
 
