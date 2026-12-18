@@ -214,6 +214,7 @@
    colour's dot over your card in your settings and on the first page.) */
 .pad .unseat,
 .pad .standup,
+.pad .table-rules button,
 .results h2 .step,
 .usage .window .step {
   position: relative;
@@ -221,6 +222,7 @@
 
 .pad .unseat::after,
 .pad .standup::after,
+.pad .table-rules button::after,
 .results h2 .step::after,
 .usage .window .step::after {
   content: '';
