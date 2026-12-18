@@ -20,6 +20,7 @@ import { Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } 
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
+import { HowToSlip } from './howto/HowTo';
 import { UsageSlip } from './Usage';
 import { signedIn, useAccount } from './account';
 import { useRemembered } from './record';
@@ -286,12 +287,13 @@ export function Corner({ room }: { room?: RoomView | null }) {
           <SaidWord said={said} />
         </button>
         {open === 'menu' && (
-          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
+          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onHowTo={() => openCorner('howto')} onDone={() => openCorner(null)}>
             <YourSettings room={room} prefs={prefs} />
           </Menu>
         )}
         {!own && feedback}
         {open === 'usage' && admin && <UsageSlip back={() => openCorner('menu')} />}
+        {open === 'howto' && <HowToSlip back={() => openCorner('menu')} />}
       </div>
       {own && (
         <div className="corner right">

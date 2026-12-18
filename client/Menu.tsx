@@ -17,10 +17,11 @@ import { store } from './store';
 import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, SeeBots, Slower, Speaker } from './icons';
 
 /** What the corner has open: the menu (your settings in it), or feedback or how much the game is played, which it leads to. */
-export type Panel = 'menu' | 'feedback' | 'usage';
+export type Panel = 'menu' | 'feedback' | 'usage' | 'howto';
 
 /** The one slip the corner has open, or none: the ☰ opens the menu, and so does the score sheet's gear. */
-const corner = store<Panel | null>(null);
+/** (An address with `?howto` opens How to Play at once: a link to it.) */
+const corner = store<Panel | null>(typeof location !== 'undefined' && new URLSearchParams(location.search).has('howto') ? 'howto' : null);
 export const openCorner = corner.set;
 export const useCorner = corner.use;
 
@@ -56,7 +57,7 @@ export function Back({ onClick }: { onClick: () => void }) {
  * it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`), or for an admin how much the game is
  * played (`onUsage`, none for anyone else). One that cannot be undone puts it away and asks (`Sure`).
  */
-export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; muted: boolean; onMute: () => void; onFeedback?: () => void; onUsage?: () => void; onDone: () => void; children: ReactNode }) {
+export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onHowTo, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; muted: boolean; onMute: () => void; onFeedback?: () => void; onUsage?: () => void; onHowTo: () => void; onDone: () => void; children: ReactNode }) {
   const act = (a: TableAction) => {
     const Icon = ICONS[a.id];
     return (
@@ -100,6 +101,9 @@ export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone
               <Chart />
             </button>
           )}
+          <button type="button" className="quiet" onClick={onHowTo}>
+            How to play
+          </button>
           <span className="end">
             {onFeedback && (
               <button type="button" className="icon" aria-label="Feedback" data-tip="Feedback" onClick={onFeedback}>

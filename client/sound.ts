@@ -111,6 +111,9 @@ function wake(): void {
   if (ctx.state !== 'running') void ctx.resume().catch(() => {});
 }
 
+/** Whether a shot asked for now would be heard at all: the audio clock runs (it starts with the first press let go) and the recordings are in. */
+export const audible = (): boolean => ctx?.state === 'running' && samples.size === Object.keys(FILES).length;
+
 let looking: ReturnType<typeof setTimeout> | undefined;
 /** Hands the audio clock whatever of `pending` is coming due, and comes back when more will be. */
 function pump(): void {
