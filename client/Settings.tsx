@@ -568,6 +568,7 @@ export function TableRules({ room }: { room: RoomView }) {
         </span>
         <span className={`private${room.unlisted ? ' on' : ''}`} role="img" aria-label={kind}>
           <Incognito off={!room.unlisted} />
+          <small aria-hidden="true">{room.unlisted ? 'Private' : 'Public'}</small>
         </span>
       </div>
     );
@@ -589,6 +590,7 @@ export function TableRules({ room }: { room: RoomView }) {
       </span>
       <button type="button" className={`private${room.unlisted ? ' on' : ''}`} aria-pressed={room.unlisted} aria-label="Private table" data-tip={kind} onClick={() => setUnlisted(!room.unlisted)}>
         <Incognito off={!room.unlisted} />
+        <small aria-hidden="true">{room.unlisted ? 'Private' : 'Public'}</small>
       </button>
     </div>
   );

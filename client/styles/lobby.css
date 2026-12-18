@@ -524,6 +524,21 @@ button.code.copy small {
   opacity: 0.45;
 }
 
+.table-rules .private {
+  position: relative;
+}
+
+/* Public or Private, said under the agent. It hangs below the icon like the seat arrows, so the row is no taller. */
+.table-rules .private small {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  font: 600 0.65rem/1 var(--ui);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
 @media (hover: hover) {
   .table-rules button:hover img.art {
     transform: translateY(-2px) rotate(-4deg);
