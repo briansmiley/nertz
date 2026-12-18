@@ -1,5 +1,5 @@
 // The table's sheet before the round: the lobby, and the same sheet over the felt between the deal and Start.
-import { useState, type CSSProperties } from 'react';
+import { useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { whereabouts } from '../shared/engine';
 import { freeSeats, hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
@@ -125,9 +125,22 @@ function TableHead({ room }: { room: RoomView }) {
   );
 }
 
-/** Everyone at the table and watching: you under the head (in the lobby, the table's rules beside you), the others' places, then who watches; and the backs being chosen. */
+/** A phone held upright, where the seats are two columns (styles/lobby.css): you are the first of them, not a row of your own. */
+const UPRIGHT = typeof matchMedia === 'function' ? matchMedia('(max-width: 429px)') : null;
+const onUpright = (change: () => void) => {
+  UPRIGHT?.addEventListener('change', change);
+  return () => UPRIGHT?.removeEventListener('change', change);
+};
+const useUpright = () => useSyncExternalStore(onUpright, () => !!UPRIGHT?.matches);
+
+/**
+ * Everyone at the table and watching: you under the head (in the lobby, the table's rules beside you), the others' places,
+ * then who watches; and the backs being chosen. On a phone held upright you are the first place, and the rules a line
+ * of their own over them.
+ */
 function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
   const backColour = useBackColour();
+  const upright = useUpright();
   const me = room.players.find((p) => p.id === room.me);
   /** Whose backs are being chosen, if the sheet of backs is open: a bot's, by its seat. (Yours open from your card: `OwnBacks`.) */
   const [picking, setPicking] = useState<number | null>(null);
@@ -173,50 +186,53 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
     </li>
   );
 
+  /* You: your backs (the card, which changes them) with your colour over its corner, and your name; or, watching, the
+     same in grey, with a tag that says so. You keep this place whether you sit or watch. */
+  const you = me && (
+    <div className={`top${me.connected ? '' : ' away'}${hasSeat(me) ? '' : ' watcher'}`}>
+      {/* As on the first page and in your settings. The colour is the one you chose, or your seat's; until the first deal
+          its dot opens every colour, to choose another. Watching, you have none: the dot is grey and still. */}
+      <OwnBacks compact table colour={room.phase !== 'lobby' || room.round > 0 ? 'none' : hasSeat(me) ? 'choose' : 'still'} />
+      <span className="who">
+        <span className="person" data-tip={me.name}>
+          <Name host={me.isHost} room={room} className="name">
+            {me.name}
+          </Name>
+          {!hasSeat(me) && <span className="badge">{me.queued ? 'Waiting' : 'Spectating'}</span>}
+        </span>
+        <span className="note">
+          you
+          {hasSeat(me) && <StandUp room={room} who={me} />}
+          {/* Spectating (you stood up, or came in to a full table): a seat is yours for the asking, the chair tucked in where
+              standing up's was; at a full table, words, since a chair cannot say you will wait for one. */}
+          {!hasSeat(me) && !me.queued && freeSeats(room.seats) > 0 && (
+            <button type="button" className="standup seat-art" aria-label="Take a seat" data-tip="Take a seat" onClick={() => sit(true)}>
+              <Sit />
+            </button>
+          )}
+          {!hasSeat(me) && !me.queued && freeSeats(room.seats) === 0 && (
+            <button type="button" className="sit" onClick={() => sit(true)}>
+              Join the queue
+            </button>
+          )}
+          {me.queued && (
+            <button type="button" className="sit" onClick={() => sit(false)}>
+              Just watch
+            </button>
+          )}
+        </span>
+      </span>
+      {rules && !upright && <TableRules room={room} />}
+    </div>
+  );
+
   return (
     <>
-        {/* Under the title: you. Your backs (the card, which changes them) with your colour over its corner, and your name; or,
-            watching, the same in grey, with a tag that says so. You keep this place whether you sit or watch. */}
-        {me && (
-          <div className={`top${me.connected ? '' : ' away'}${hasSeat(me) ? '' : ' watcher'}`}>
-            {/* As on the first page and in your settings. The colour is the one you chose, or your seat's; until the first deal
-                its dot opens every colour, to choose another. Watching, you have none: the dot is grey and still. */}
-            <OwnBacks compact table colour={room.phase !== 'lobby' || room.round > 0 ? 'none' : hasSeat(me) ? 'choose' : 'still'} />
-            <span className="who">
-              <span className="person" data-tip={me.name}>
-                <Name host={me.isHost} room={room} className="name">
-                  {me.name}
-                </Name>
-                {!hasSeat(me) && <span className="badge">{me.queued ? 'Waiting' : 'Spectating'}</span>}
-              </span>
-              <span className="note">
-                you
-                {hasSeat(me) && <StandUp room={room} who={me} />}
-                {/* Spectating (you stood up, or came in to a full table): a seat is yours for the asking, the chair tucked in where
-                    standing up's was; at a full table, words, since a chair cannot say you will wait for one. */}
-                {!hasSeat(me) && !me.queued && freeSeats(room.seats) > 0 && (
-                  <button type="button" className="standup seat-art" aria-label="Take a seat" data-tip="Take a seat" onClick={() => sit(true)}>
-                    <Sit />
-                  </button>
-                )}
-                {!hasSeat(me) && !me.queued && freeSeats(room.seats) === 0 && (
-                  <button type="button" className="sit" onClick={() => sit(true)}>
-                    Join the queue
-                  </button>
-                )}
-                {me.queued && (
-                  <button type="button" className="sit" onClick={() => sit(false)}>
-                    Just watch
-                  </button>
-                )}
-              </span>
-            </span>
-            {rules && <TableRules room={room} />}
-          </div>
-        )}
+        {upright ? rules && <div className="top"><TableRules room={room} /></div> : you}
         {/* Every other place a table can ever have, so the sheet is one size however many sit down (or seats there are):
-            who sits, then the table's empty seats, then bare lines. Three by three. */}
+            who sits, then the table's empty seats, then bare lines. Three by three; on a phone upright, you first, two by five. */}
         <ul className="seats">
+          {upright && you && <li className="mine">{you}</li>}
           {rest.map(place)}
           {Array.from({ length: Math.max(0, MAX_PLAYERS - 1 - rest.length) }, (_, i) => (
             <li key={`place-${i}`} className={i < room.seats.of - seated.length ? 'open' : 'bare'} aria-hidden="true">

@@ -122,6 +122,32 @@
   .seats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* You are the first place (Sitters), and the right column mirrors the left: its cards on the outer side, each name
+     beside its card, and what may be done to them inward. (Your row's slips open from its left edge.) */
+  .seats .mine {
+    display: block;
+    position: relative;
+  }
+
+  .seats li:nth-child(even) {
+    grid-template-areas:
+      'person person card'
+      'deeds note card';
+  }
+
+  .seats li:nth-child(even) .person {
+    justify-content: flex-end;
+  }
+
+  .seats li:nth-child(even) .note {
+    text-align: right;
+  }
+
+  /* (The rules' line over the seats, where there are none: offline.) */
+  .pad.lobby > .top:empty {
+    display: none;
+  }
 }
 
 .seats li {
