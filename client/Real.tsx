@@ -4,7 +4,7 @@
 // it whole, and from then it is on the record of everyone with an account in it. One kept (`RealKept`) is its sheet as
 // it was written: whoever wrote it down can delete it, and anyone else in it take themselves off. Your own are listed on
 // your page (`RealGames`, client/Profile.tsx).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { cleanName, MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type Account, type RealGame, type RealRounds } from '../shared/types';
 import { logReal, unreal, usePeople, useReal } from './account';
@@ -80,12 +80,13 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
   const asked = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
   return (
     <div className="real-sheet">
-      <table className="real">
+      {/* (Every column as wide as the next, and none narrower than a score: past the slip's width, the sheet scrolls sideways.) */}
+      <table className="real-table" style={{ minWidth: `${1.7 + players.length * 3.5}rem` }}>
         <thead>
           <tr>
             <th className="n" />
             {players.map((p, seat) => (
-              <th key={seat} scope="col" className={p.you ? 'you' : undefined}>
+              <th key={seat} scope="col" className={p.you ? 'yours' : undefined}>
                 {edit ? (
                   <button type="button" className="nm" data-tip={`Remove ${p.name}`} onClick={() => setDropping({ player: seat })}>
                     {p.name}
@@ -110,7 +111,7 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
                 )}
               </th>
               {players.map((p, seat) => (
-                <td key={seat} className={p.you ? 'you' : undefined}>
+                <td key={seat} className={p.you ? 'yours' : undefined}>
                   {edit ? (
                     // (A number field: a phone's keys for it have the minus a score may need.)
                     <input type="number" step={1} min={-MAX_REAL_SCORE} max={MAX_REAL_SCORE} aria-label={`${p.name}, round ${i + 1}`} value={r[seat] ?? ''} onChange={(e) => edit.score(i, seat, typed(e.target.value))} />
@@ -126,7 +127,7 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
           <tr>
             <th scope="row" className="n" aria-label="Total" />
             {totals.map((total, seat) => (
-              <td key={seat} className={`${players[seat]!.you ? 'you' : ''}${total === best ? ' best' : ''}`}>
+              <td key={seat} className={`${players[seat]!.you ? 'yours' : ''}${total === best ? ' best' : ''}`}>
                 <b>{rounds.length ? written(total) : ''}</b>
               </td>
             ))}
@@ -143,7 +144,8 @@ const OFFERED = 8;
 
 /**
  * Another player for the sheet: typed, a guest by that name (Enter, or the name pressed); or one of those you know,
- * you first, pressed. Typing narrows them to the names it is in. Nobody is offered twice.
+ * you first, pressed. Typing narrows them to the names it is in. Nobody is offered twice. They are offered while the
+ * field is being written in (it keeps the focus as each is added, for the next), and until the sheet has anyone on it.
  */
 function AddPlayer({ account, players, add }: { account: Account; players: Player[]; add: (p: Player) => void }) {
   const people = usePeople();
@@ -152,10 +154,11 @@ function AddPlayer({ account, players, add }: { account: Account; players: Playe
   const known: Player[] = [{ name: account.name ?? account.handle, handle: account.handle }, ...(people ?? []).flatMap((p) => (p.handle ? [{ name: p.name ?? p.handle, handle: p.handle }] : []))]
     .filter((k) => !players.some((p) => p.handle === k.handle) && k.name.toLowerCase().includes(guest.toLowerCase()))
     .slice(0, OFFERED);
-  const added = (p: Player): void => (add(p), setName(''));
+  const field = useRef<HTMLInputElement>(null);
+  const added = (p: Player): void => (add(p), setName(''), field.current?.focus());
   return (
-    <form className="real-add" onSubmit={(e) => (e.preventDefault(), guest && added({ name: guest }))}>
-      <input aria-label="Add a player" placeholder="Add a player" value={name} maxLength={MAX_NAME_LENGTH} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
+    <form className={`real-add${players.length ? '' : ' first'}`} onSubmit={(e) => (e.preventDefault(), guest && added({ name: guest }))}>
+      <input ref={field} aria-label="Add a player" placeholder="Add a player" value={name} maxLength={MAX_NAME_LENGTH} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
       <ul>
         {guest && (
           <li>
