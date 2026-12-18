@@ -121,6 +121,7 @@ describe('signed out here while offline, and back online', () => {
     vi.resetModules();
     const storage = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
+    vi.stubGlobal('location', { pathname: '/', search: '' });
     let taken = false;
     vi.stubGlobal('fetch', async (url: string) => {
       if (url === `${AUTH_PATH}/sign-out`) {
