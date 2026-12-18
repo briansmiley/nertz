@@ -1,10 +1,11 @@
 // A game played with real cards, written down for the record (server/real.ts). From the corner's menu, the sheet as it
 // is being written (`RealSlip`): its players across the top, each someone you follow or who follows you (or you), or a
 // guest by a name; a line a round, a score each; the totals at the foot. It is kept in this browser until Finish sends
-// it whole, and from then it is on the record of everyone with an account in it. One kept (`RealKept`) is its sheet as
+// it whole (as often as it takes: the sheet's `id` makes it one game), and from then it is on the record of everyone with an account in it. One kept (`RealKept`) is its sheet as
 // it was written: whoever wrote it down can delete it, and anyone else in it take themselves off. Your own are listed on
 // your page (`RealGames`, client/Profile.tsx).
 import { useRef, useState } from 'react';
+import { uuid } from '../shared/ids';
 import { cleanName, MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type Account, type RealGame, type RealRounds } from '../shared/types';
 import { logReal, unreal, usePeople, useReal } from './account';
@@ -16,23 +17,29 @@ interface Player {
   handle?: string;
 }
 
-/** The game being written. A round is there once it has a score: the sheet always has one more line, to write the next on. */
+/**
+ * The game being written. `id` is drawn with the sheet and sent with it (`RealGameSent.draft`). A round is there once
+ * it has a score: the sheet always has one more line, to write the next on.
+ */
 interface Draft {
+  id: string;
   players: Player[];
   rounds: RealRounds;
 }
 
 const draftKey = (account: string): string => `nertz.real.${account}`;
 
-/** The game `account` was writing in this browser: none, for nothing kept that reads as one. */
+const blank = (): Draft => ({ id: uuid(), players: [], rounds: [] });
+
+/** The game `account` was writing in this browser: a blank sheet, for nothing kept that reads as one. */
 function keptDraft(account: string): Draft {
   try {
     const v = (JSON.parse(localStorage.getItem(draftKey(account)) ?? 'null') ?? {}) as Partial<Draft>;
     const players = Array.isArray(v.players) ? v.players.filter((p) => typeof p?.name === 'string' && (p.handle === undefined || typeof p.handle === 'string')) : [];
     const rounds = Array.isArray(v.rounds) ? v.rounds.filter((r) => Array.isArray(r) && r.length === players.length && r.every((n) => n === null || Number.isInteger(n))) : [];
-    return { players, rounds };
+    return { id: typeof v.id === 'string' ? v.id : uuid(), players, rounds };
   } catch {
-    return { players: [], rounds: [] };
+    return blank();
   }
 }
 
@@ -43,7 +50,7 @@ function useDraft(account: string): [Draft, (next: Draft) => void] {
     // (A round with no score left in it, at the end, is the line still to write.)
     const rounds = [...next.rounds];
     while (rounds.length && rounds.at(-1)!.every((n) => n === null)) rounds.pop();
-    const kept = { players: next.players, rounds };
+    const kept = { ...next, rounds };
     setDraft(kept);
     try {
       localStorage.setItem(draftKey(account), JSON.stringify(kept));
@@ -69,9 +76,9 @@ type Dropping = { player: number } | { round: number };
 /**
  * The sheet: a column a player, a line a round, the totals under a double rule, the best of them ringed. Written
  * on (`edit`), each score is a field, there is a line more than there are rounds, and a player's name or a round's
- * number, pressed, takes it out (asked first).
+ * number, pressed, takes it out (asked first); a player the game was not taken for (`off`) is in red.
  */
-function Sheet({ players, rounds, edit }: { players: { name: string; you?: boolean }[]; rounds: RealRounds; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void } }) {
+function Sheet({ players, rounds, edit }: { players: { name: string; you?: boolean; off?: boolean }[]; rounds: RealRounds; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void } }) {
   const [dropping, setDropping] = useState<Dropping | null>(null);
   const totals = players.map((_, seat) => rounds.reduce((sum, r) => sum + (r[seat] ?? 0), 0));
   /** The best total, once the totals differ. */
@@ -88,7 +95,7 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
             {players.map((p, seat) => (
               <th key={seat} scope="col" className={p.you ? 'yours' : undefined}>
                 {edit ? (
-                  <button type="button" className="nm" data-tip={`Remove ${p.name}`} onClick={() => setDropping({ player: seat })}>
+                  <button type="button" className={`nm${p.off ? ' off' : ''}`} data-tip={`Remove ${p.name}`} onClick={() => setDropping({ player: seat })}>
                     {p.name}
                   </button>
                 ) : (
@@ -232,9 +239,16 @@ export function RealGames({ games, open }: { games: RealGame[]; open: (id: strin
 export function RealSlip({ account, back }: { account: Account; back: () => void }) {
   const [draft, setDraft] = useDraft(account.id);
   const { players, rounds } = draft;
-  /** Finish: being sent; not taken; or kept, under this id. */
-  const [sent, setSent] = useState<'sending' | 'failed' | { id: string } | null>(null);
-  const kept = useReal()?.find((g) => typeof sent === 'object' && g.id === sent?.id);
+  /** Finish: being sent; not taken (`player`: because of that one, who has to be taken out for it to be); or kept, under this id. */
+  const [sent, setSent] = useState<'sending' | 'failed' | { id: string } | { player: number } | null>(null);
+  const kept = useReal()?.find((g) => sent !== null && typeof sent === 'object' && 'id' in sent && g.id === sent.id);
+  const off = sent !== null && typeof sent === 'object' && 'player' in sent ? sent.player : null;
+  /** The sheet written on: not while it is being sent (what is sent is what is kept), and what was said of the last Finish is over. */
+  const write = (next: Omit<Draft, 'id'>): void => {
+    if (sent === 'sending') return;
+    setSent(null);
+    setDraft({ id: draft.id, ...next });
+  };
   if (kept)
     return (
       <section className="slip real" aria-label="Real game">
@@ -245,9 +259,9 @@ export function RealSlip({ account, back }: { account: Account; back: () => void
   const scored = rounds.filter((r) => r.some((n) => n !== null));
   const finish = async (): Promise<void> => {
     setSent('sending');
-    const id = await logReal({ players: players.map((p) => (p.handle ? { handle: p.handle } : { name: p.name })), rounds: scored });
-    if (id) setDraft({ players: [], rounds: [] });
-    setSent(id ? { id } : 'failed');
+    const said = await logReal({ draft: draft.id, players: players.map((p) => (p.handle ? { handle: p.handle } : { name: p.name })), rounds: scored });
+    if (typeof said === 'string') setDraft(blank());
+    setSent(typeof said === 'string' ? { id: said } : (said ?? 'failed'));
   };
   return (
     <section className="slip real" aria-label="Real game">
@@ -255,20 +269,22 @@ export function RealSlip({ account, back }: { account: Account; back: () => void
         <Back onClick={back} />
         <h3>Real game</h3>
       </header>
-      {players.length < MAX_REAL_PLAYERS && <AddPlayer account={account} players={players} add={(p) => setDraft({ players: [...players, p], rounds: rounds.map((r) => [...r, null]) })} />}
+      {players.length < MAX_REAL_PLAYERS && <AddPlayer account={account} players={players} add={(p) => write({ players: [...players, p], rounds: rounds.map((r) => [...r, null]) })} />}
       {players.length > 0 && (
         <Sheet
-          players={players.map((p) => ({ name: p.name, you: p.handle === account.handle }))}
+          players={players.map((p, seat) => ({ name: p.name, you: p.handle === account.handle, off: seat === off }))}
           rounds={rounds}
           edit={{
             // (On the line past the last round, it is the next round's first score.)
-            score: (round, seat, n) => setDraft({ players, rounds: [...rounds, ...(round === rounds.length ? [players.map((): number | null => null)] : [])].map((r, i) => (i === round ? r.map((was, s) => (s === seat ? n : was)) : r)) }),
-            drop: (what) => setDraft('player' in what ? { players: players.filter((_, s) => s !== what.player), rounds: rounds.map((r) => r.filter((_, s) => s !== what.player)) } : { players, rounds: rounds.filter((_, i) => i !== what.round) }),
+            score: (round, seat, n) => write({ players, rounds: [...rounds, ...(round === rounds.length ? [players.map((): number | null => null)] : [])].map((r, i) => (i === round ? r.map((was, s) => (s === seat ? n : was)) : r)) }),
+            drop: (what) => write('player' in what ? { players: players.filter((_, s) => s !== what.player), rounds: rounds.map((r) => r.filter((_, s) => s !== what.player)) } : { players, rounds: rounds.filter((_, i) => i !== what.round) }),
           }}
         />
       )}
       {players.length > 0 && (
         <div className="real-foot">
+          {/* (Someone whose handle is no longer theirs, or who you no longer follow each other with: added again, they are found by the one they have now.) */}
+          {off !== null && players[off] && <p className="error">Can’t find {players[off].name}. Remove them and add them again.</p>}
           <button type="button" className="go" disabled={players.length < 2 || !scored.length || sent === 'sending'} onClick={() => void finish()}>
             {sent === 'failed' ? 'Try again' : 'Finish'}
           </button>

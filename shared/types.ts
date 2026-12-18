@@ -393,8 +393,13 @@ export const MAX_REAL_SCORE = 99;
 /** A real game's sheet: each round's score for each player, in the players' order; null for one who sat it out. */
 export type RealRounds = (number | null)[][];
 
-/** A real game as it is sent to be kept (`POST /real`): each player someone you follow, or who follows you, or you (by `handle`), or a guest (a `name`, on this game alone). */
+/**
+ * A real game as it is sent to be kept (`POST /real`): each player someone you follow, or who follows you, or you (by
+ * `handle`), or a guest (a `name`, on this game alone). `draft` is drawn by the browser for the sheet it is written on:
+ * sent again (an answer lost), it is the same game, kept once.
+ */
 export interface RealGameSent {
+  draft: string;
   players: ({ handle: string } | { name: string })[];
   rounds: RealRounds;
 }

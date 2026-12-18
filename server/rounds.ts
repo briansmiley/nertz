@@ -97,9 +97,10 @@ export interface Rounds {
   versus(account: string, other: string, among?: RecordAmong): Versus;
   /**
    * Keeps a game played with real cards, written down by `by` at `at`: its players in the sheet's order, each under a
-   * name and, for one with an account, theirs (no account twice), and its rounds. Its id.
+   * name and, for one with an account, theirs (no account twice), and its rounds. Its id. One of `draft` that `by`
+   * has already had kept is that game, left as it is: its id.
    */
-  logReal(by: string, players: { name: string; account: string | null }[], rounds: RealRounds, at?: number): string;
+  logReal(by: string, draft: string, players: { name: string; account: string | null }[], rounds: RealRounds, at?: number): string;
   /** The real games `account` wrote down or is in, the latest first, REAL_LISTED at most. */
   real(account: string): RealGame[];
   /**
@@ -266,7 +267,8 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const logsOf = db.prepare('select round, header from round_log where instr(header, ?) > 0');
   const relog = db.prepare('update round_log set header = ? where round = ?');
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
-  const realGame = db.prepare('insert into real_game (id, created_at, logged_by) values (lower(hex(randomblob(16))), ?, ?) returning id');
+  const realGame = db.prepare('insert into real_game (id, created_at, logged_by, draft) values (lower(hex(randomblob(16))), ?, ?, ?) on conflict (logged_by, draft) do nothing returning id');
+  const realDraft = db.prepare('select id from real_game where logged_by = ? and draft = ?');
   const realPlayer = db.prepare('insert into real_player (game, seat, name, account) values (?, ?, ?, ?)');
   const realScore = db.prepare('insert into real_score (game, round, seat, delta) values (?, ?, ?, ?)');
   const realOf = db.prepare(
@@ -393,9 +395,11 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
         return { round: r.number, ms: r.ms, end, scores, ...(sniped.length ? { snipes: sniped } : {}) };
       });
     },
-    logReal: (by, players, rounds, at = Date.now()) =>
+    logReal: (by, draft, players, rounds, at = Date.now()) =>
       transaction(db, () => {
-        const { id } = realGame.get(at, by) as { id: string };
+        const made = realGame.get(at, by, draft) as { id: string } | undefined;
+        if (!made) return (realDraft.get(by, draft) as { id: string }).id;
+        const { id } = made;
         players.forEach((p, seat) => realPlayer.run(id, seat, p.name, p.account));
         rounds.forEach((scores, i) => scores.forEach((delta, seat) => delta !== null && realScore.run(id, i + 1, seat, delta)));
         return id;

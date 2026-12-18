@@ -261,6 +261,10 @@ const MIGRATIONS: string[] = [
    create view real_hand as
      select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
        from real_score s join real_player p on p.game = s.game and p.seat = s.seat;`,
+  // A real game is kept once however often it is sent: `draft` is what its writer's browser drew for the sheet it was
+  // written on, and no writer has two games of one draft (none, for a game kept before there was one).
+  `alter table real_game add column draft text;
+   create unique index real_game_draft on real_game (logged_by, draft);`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

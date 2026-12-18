@@ -203,9 +203,19 @@
   rotate: -4deg;
 }
 
+.real-table .off {
+  color: var(--red);
+}
+
 .real-foot {
   display: flex;
+  gap: 0.7rem;
+  align-items: center;
   justify-content: flex-end;
+}
+
+.real-foot .error {
+  margin-right: auto;
 }
 
 /* Your real games, on your page: a line each, as high as the pad's rules are apart, when and who and what you came

@@ -4,7 +4,7 @@
 // and who follows them (`/profile/people`), the real games they wrote down or are in (`/real`), and for an admin how
 // much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { askJson, each, useAnswer, whole } from './ask';
+import { askJson, each, useAnswer, whole, type Answer } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { heard, owesSignOut, signedOut } from './record';
@@ -390,24 +390,36 @@ export function useReal(): RealGame[] | null {
   return known?.of === who ? known.games : null;
 }
 
-/** A change to your real games, asked of the server: whether it was taken, your games and your record of them then asked for afresh. */
-async function changeReal(path: string, method: 'POST' | 'DELETE', body?: object): Promise<Response | null> {
+/** A change to your real games, asked of the server: what it answered (status 0 for nothing), your games and your record of them asked for afresh once it is taken. */
+async function changeReal(path: string, method: 'POST' | 'DELETE', body?: object): Promise<Answer> {
   const who = signedIn(signed.get())?.id;
   const res = who ? await fetch(path, { method, credentials: 'same-origin', ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => null) : null;
-  if (!who || !res?.ok) return (lapsed(res?.status ?? 0), null);
-  await askReal(who);
-  realChanges.set(realChanges.get() + 1);
-  return res;
+  const answer = { status: lapsed(res?.status ?? 0), body: res ? await res.json().catch(() => null) : null };
+  if (who && res?.ok) {
+    await askReal(who);
+    realChanges.set(realChanges.get() + 1);
+  }
+  return answer;
 }
 
-/** Writes a real game down for the record: its id, or null if the server did not take it. */
-export async function logReal(game: RealGameSent): Promise<string | null> {
-  const said = (await (await changeReal(REAL_PATH, 'POST', game))?.json().catch(() => null)) as { id?: unknown } | null | undefined;
-  return said && text(said.id) ? said.id : null;
+/**
+ * Writes a real game down for the record: its id (sent again after an answer that never came, the id it was kept
+ * under: server/real.ts). `{ player }` for one not taken because of that player, by their place on the sheet; null
+ * for one not taken otherwise.
+ */
+export async function logReal(game: RealGameSent): Promise<string | { player: number } | null> {
+  const { status, body } = await changeReal(REAL_PATH, 'POST', game);
+  const said = body as { id?: unknown; player?: unknown } | null;
+  if (status === 200) return said && text(said.id) ? said.id : null;
+  if (status !== 400 || !said || !whole(said.player)) return null;
+  // (Who you know, asked afresh: added again, that player is whoever they are now.)
+  const who = signedIn(signed.get())?.id;
+  if (who) await askPeople(who);
+  return { player: said.player };
 }
 
 /** Takes the real game `id` off your record (the game itself, if you wrote it down): whether it was taken. */
-export const unreal = async (id: string): Promise<boolean> => !!(await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE'));
+export const unreal = async (id: string): Promise<boolean> => (await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE')).status === 200;
 
 /** Who you follow and who follows you as last heard, and who you are. */
 const people = store<{ of: string; list: Person[] } | null>(null);
