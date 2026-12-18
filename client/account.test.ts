@@ -190,6 +190,14 @@ describe('signed out here while offline, and back online', () => {
     expect(owes()).toBe(false);
     expect(who()).toBeNull();
   });
+
+  it('still owes it while the server keeps no accounts (a 404): they may be back, with Ada signed in', async () => {
+    signOuts = [200];
+    profile = [404, {}];
+    const { owes } = await backOnline();
+    expect(posted).toBe(0);
+    expect(owes()).toBe(true);
+  });
 });
 
 describe('the record the server says is theirs', () => {

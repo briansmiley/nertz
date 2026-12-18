@@ -96,7 +96,7 @@ async function ask(): Promise<void> {
     }
     set('unknown');
   } else if (said !== 'unknown') {
-    signedOut(); // (nobody signed in, or someone else: no sign-out is owed)
+    if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
     unanswered = 0;
     return set(said);
   }
