@@ -231,6 +231,36 @@ const MIGRATIONS: string[] = [
                                                        from json_each(header, '$.seats') s)))
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
+  // Games played with real cards, written down afterwards (server/rounds.ts `logReal`): who wrote it down (`logged_by`,
+  // an account, as for `hand`: nobody once that account is gone), its players in the order of the sheet's columns
+  // (`seat`), each by the name they were written under and, for one with an account, whose, and what each scored in
+  // each round (no row for a round someone sat out). Kept apart from `hand`: of a score written down there is nothing
+  // but the points, and no round played here is among them. `real_hand` is each as a hand, for a record to be taken
+  // over them as it is over hands (`played`, `nertz_left` and `nertz` not known).
+  `create table real_game (
+     id text primary key,
+     created_at integer not null,
+     logged_by text
+   ) strict, without rowid;
+   create table real_player (
+     game text not null references real_game (id) on delete cascade,
+     seat integer not null,
+     name text not null,
+     account text,
+     primary key (game, seat)
+   ) strict, without rowid;
+   create unique index real_player_account on real_player (account, game) where account is not null;
+   create table real_score (
+     game text not null,
+     round integer not null,
+     seat integer not null,
+     delta integer not null,
+     primary key (game, round, seat),
+     foreign key (game, seat) references real_player (game, seat) on delete cascade
+   ) strict, without rowid;
+   create view real_hand as
+     select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
+       from real_score s join real_player p on p.game = s.game and p.seat = s.seat;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

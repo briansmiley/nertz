@@ -378,9 +378,42 @@ export const GAME_KINDS = ['humans', 'mixed', 'bots'] as const;
 /** Which rounds are counted, for someone's record and for how much the game is played: every one, or one kind. */
 export const AMONG = ['all', ...GAME_KINDS] as const;
 export type Among = (typeof AMONG)[number];
+/**
+ * Which rounds a record is over: those played here (`Among`), or ('real') those of games played with real cards and
+ * written down (`RealGame`). The two are kept apart: no real round is among any of the others, 'all' included.
+ */
+export const RECORD_AMONG = [...AMONG, 'real'] as const;
+export type RecordAmong = (typeof RECORD_AMONG)[number];
+
+/** The most a real game is written down with: players, rounds, and a score either way. */
+export const MAX_REAL_PLAYERS = 12;
+export const MAX_REAL_ROUNDS = 100;
+export const MAX_REAL_SCORE = 99;
+
+/** A real game's sheet: each round's score for each player, in the players' order; null for one who sat it out. */
+export type RealRounds = (number | null)[][];
+
+/** A real game as it is sent to be kept (`POST /real`): each player someone you follow, or who follows you, or you (by `handle`), or a guest (a `name`, on this game alone). */
+export interface RealGameSent {
+  players: ({ handle: string } | { name: string })[];
+  rounds: RealRounds;
+}
+
+/** A game played with real cards that you wrote down or are in (`GET /real`), as its sheet. */
+export interface RealGame {
+  id: string;
+  /** When it was written down. */
+  at: number;
+  /** You wrote it down: it is yours to delete. Anyone else in it can only take themselves off it. */
+  mine: boolean;
+  /** Its players, in the order of the sheet's columns: the name each was written under (none left, for an account since gone), and which is you. */
+  players: { name: string; you: boolean }[];
+  rounds: RealRounds;
+}
 
 /**
- * One person's record, over the rounds they played to the end signed in (server/rounds.ts): all of them, or some (`Among`).
+ * One person's record, over the rounds they played to the end signed in (server/rounds.ts): all of them, or some
+ * (`RecordAmong`). Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
  */
 export interface Stats {
   rounds: number;
@@ -406,7 +439,7 @@ export interface Stats {
   sniped: number;
 }
 
-/** How one person has done against another, over the rounds they both played signed in (of those `Among` says). */
+/** How one person has done against another, over the rounds they both played signed in (of those `RecordAmong` says). */
 export interface Versus {
   rounds: number;
   /** Rounds they scored more than the other did, and rounds the other scored more (the rest were level). */
