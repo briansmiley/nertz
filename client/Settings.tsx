@@ -547,63 +547,58 @@ function Private({ room }: { room: RoomView }) {
 
 /**
  * The seats and whether the table is private, as art at the far side of your row on the lobby sheet: a chair and how
- * many, and the agent's hat and glasses, faded and struck through while the table is public. Whoever hosts taps the
- * number for its minus and plus (put away by a press anywhere else, or Escape), and the agent to switch it; for
- * everyone else they are there to read.
+ * many, and the agent's hat and glasses, faded and struck through while the table is public. Whoever hosts has a quiet
+ * up arrow over the number and a down arrow under it, always there, and taps the agent to switch it; for everyone
+ * else they are there to read.
  */
 export function TableRules({ room }: { room: RoomView }) {
   const mine = room.players.find((p) => p.isHost)?.id === room.me;
-  const [open, setOpen] = useState(false);
-  const here = useRef<HTMLSpanElement>(null);
-  const at = useRef<HTMLButtonElement>(null);
-  useDismiss(here, open && mine, () => {
-    // (Focus on a minus or plus, which go, goes back to the number.)
-    if (here.current?.contains(document.activeElement)) at.current?.focus();
-    setOpen(false);
-  });
   /** Where nobody else can come there is nothing here: the seats are as many as you seat, and the table is on no list. */
   if (!useReach().others) return null;
   const n = room.seats.of;
   const seats = `${n} seats`;
   const kind = room.unlisted ? `Private table. ${PRIVATE}` : 'Public table: on the open tables list.';
-  const chair = (
-    <>
-      <img className="art" src="/icons/chair.png" alt="" aria-hidden="true" />
-      <output aria-live="polite">{n}</output>
-    </>
-  );
+  const chair = <img className="art" src="/icons/chair.png" alt="" aria-hidden="true" />;
   if (!mine)
     return (
       <div className="table-rules locked" data-tip="Only the room host can set these.">
         <span className="seat-count" role="img" aria-label={seats}>
           {chair}
+          <output aria-live="polite">{n}</output>
         </span>
         <span className={`private${room.unlisted ? ' on' : ''}`} role="img" aria-label={kind}>
           <Incognito off={!room.unlisted} />
         </span>
       </div>
     );
-  // (The number's button stays one element as its minus and plus come and go, so keyboard focus stays on it.)
   return (
     <div className="table-rules">
-      <span ref={here} className={`seat-count${open ? ' open' : ''}`} role="group" aria-label="Seats">
-        {open && (
-          <button type="button" className="step" aria-label="Fewer seats" disabled={n <= fewestSeats(room.seats)} onClick={() => setSeats(-1)}>
-            −
+      <span className="seat-count" role="group" aria-label="Seats" data-tip="Seats">
+        {chair}
+        <span className="seat-n">
+          <button type="button" className="step up" aria-label="One more seat" disabled={n >= MAX_PLAYERS} onClick={() => setSeats(1)}>
+            <Notch />
           </button>
-        )}
-        <button ref={at} type="button" className="seats-at" aria-expanded={open} aria-label={seats} data-tip={open ? '' : 'Seats'} onClick={() => setOpen(!open)}>
-          {chair}
-        </button>
-        {open && (
-          <button type="button" className="step" aria-label="More seats" disabled={n >= MAX_PLAYERS} onClick={() => setSeats(1)}>
-            +
+          <output aria-live="polite" aria-label={seats}>
+            {n}
+          </output>
+          <button type="button" className="step down" aria-label="One fewer seat" disabled={n <= fewestSeats(room.seats)} onClick={() => setSeats(-1)}>
+            <Notch />
           </button>
-        )}
+        </span>
       </span>
       <button type="button" className={`private${room.unlisted ? ' on' : ''}`} aria-pressed={room.unlisted} aria-label="Private table" data-tip={kind} onClick={() => setUnlisted(!room.unlisted)}>
         <Incognito off={!room.unlisted} />
       </button>
     </div>
+  );
+}
+
+/** A small triangle pointing up (turned over by CSS for down). */
+function Notch() {
+  return (
+    <svg viewBox="0 0 10 6" aria-hidden="true">
+      <path d="M5 0 10 6H0Z" />
+    </svg>
   );
 }
