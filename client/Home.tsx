@@ -130,8 +130,15 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const nameField = useRef<HTMLInputElement>(null);
   const typed = code.trim().toUpperCase();
   const ready = !!sitAs && !busy;
-  /** Come by an invite link with a name already there: Join has the focus, so Enter (or a tap) sits you down. */
-  const joinFirst = !!invited && ready && isRoomCode(invited) && reach.others;
+  /** That the table an invite link named has been set aside ("Start or join another table"): the form as it always is. */
+  const [aside, setAside] = useState(false);
+  /**
+   * Come by an invite link (online, its table not gone): its Join is the form's one big button, New Table, the code and
+   * the tables set aside. Whatever the name, so the form does not change under you as you write or wipe one: with none,
+   * Join waits for it. With a name already there, Join has the focus, so Enter (or a tap) sits you down; never the link
+   * on its own.
+   */
+  const joinFirst = !!invited && isRoomCode(invited) && reach.others && code === invited && !aside;
   /** A table picked off the list: as if its code were typed and Join pressed; without a name yet, the code waits in its field for one. */
   const pick = (room: string) => {
     if (busy) return;
@@ -142,7 +149,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const field = (
     <input
       ref={nameField}
-      autoFocus={!joinFirst}
+      autoFocus={!(joinFirst && ready)}
       aria-label="Name"
       placeholder="Name"
       value={name}
@@ -241,44 +248,58 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                 {error ?? gone}
               </p>
             )}
-            <div className="ways">
-              <button type="button" className="go" disabled={!ready} onClick={() => go(null)}>
-                {busy && !typed ? 'Connecting…' : 'New Table'}
-              </button>
-              {(reach.others || invited) && <div className="way">
-                <label htmlFor="code">Join existing table</label>
-                <div className="pair">
-                  <input
-                    id="code"
-                    className="code"
-                    value={code}
-                    maxLength={ROOM_CODE_LENGTH}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    onPaste={(e) => {
-                      // A whole invite link pasted here is its table's code, not the link's first four letters. A link
-                      // copied as a link alone may come as a URL with no plain text.
-                      const linked = roomIn(e.clipboardData.getData('text') || e.clipboardData.getData('text/uri-list'));
-                      if (!linked) return;
-                      e.preventDefault();
-                      setCode(linked);
-                    }}
-                    placeholder="ABCD"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <button type="button" className="go" autoFocus={joinFirst} disabled={!ready || !isRoomCode(typed) || !reach.others} onClick={() => go(typed)}>
-                    {busy && typed ? '…' : 'Join'}
-                  </button>
-                  {!reach.others && (
-                    <button type="button" className="reach" aria-label="Offline mode: play online" data-tip="Offline mode" onClick={() => press('online', null)}>
-                      <GlobeOff />
+            {joinFirst ? (
+              <div className="ways">
+                <button type="button" className="go" autoFocus={ready} disabled={!ready} onClick={() => go(invited)}>
+                  {busy ? 'Connecting…' : `Join table ${invited}`}
+                </button>
+              </div>
+            ) : (
+              <div className="ways">
+                <button type="button" className="go" disabled={!ready} onClick={() => go(null)}>
+                  {busy && !typed ? 'Connecting…' : 'New Table'}
+                </button>
+                {(reach.others || invited) && <div className="way">
+                  <label htmlFor="code">Join existing table</label>
+                  <div className="pair">
+                    <input
+                      id="code"
+                      className="code"
+                      value={code}
+                      maxLength={ROOM_CODE_LENGTH}
+                      onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      onPaste={(e) => {
+                        // A whole invite link pasted here is its table's code, not the link's first four letters. A link
+                        // copied as a link alone may come as a URL with no plain text.
+                        const linked = roomIn(e.clipboardData.getData('text') || e.clipboardData.getData('text/uri-list'));
+                        if (!linked) return;
+                        e.preventDefault();
+                        setCode(linked);
+                      }}
+                      placeholder="ABCD"
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <button type="button" className="go" disabled={!ready || !isRoomCode(typed) || !reach.others} onClick={() => go(typed)}>
+                      {busy && typed ? '…' : 'Join'}
                     </button>
-                  )}
-                </div>
-              </div>}
-            </div>
-            {reach.others && <Tables onPick={pick} />}
+                    {!reach.others && (
+                      <button type="button" className="reach" aria-label="Offline mode: play online" data-tip="Offline mode" onClick={() => press('online', null)}>
+                        <GlobeOff />
+                      </button>
+                    )}
+                  </div>
+                </div>}
+              </div>
+            )}
+            {joinFirst ? (
+              <button type="button" className="quiet" onClick={() => setAside(true)}>
+                Start or join another table
+              </button>
+            ) : (
+              reach.others && <Tables onPick={pick} />
+            )}
           </form>
         )}
       </Pad>
