@@ -4,13 +4,16 @@ import { signedIn, useAccount, waysIn, type Signed } from './account';
 import { addressIn, decksIn, useAddress, type Address } from './address';
 import { reachOf, useNet, type NetState } from './net';
 
-/** The sides of the home page's pad: the form, the way in, your page, on it who you follow or who follows you, someone else's page. */
-export type Side = 'form' | 'in' | 'page' | 'following' | 'followers' | 'theirs';
+/**
+ * The sides of the home page's pad: the form, the way in, your page, on it who you follow or who follows you, someone
+ * else's page; and for a page or the way in, until the server says who is signed in, loading (`wait`).
+ */
+export type Side = 'form' | 'in' | 'page' | 'following' | 'followers' | 'theirs' | 'wait';
 
 /** The home page, its pad turned to `side`: of someone else's page, whose. */
 export type HomeView = { k: 'home'; side: Exclude<Side, 'theirs'> } | { k: 'home'; side: 'theirs'; handle: string };
 
-/** A table; the decks page; the home page; or nothing yet (`wait`), until what there is to show is known. */
+/** A table; the decks page; the home page; or nothing yet (`wait`), while a reload at a table sits back down. */
 export type View = { k: 'wait' } | { k: 'table' } | { k: 'decks' } | HomeView;
 
 /**
@@ -25,7 +28,7 @@ export function view(at: Address, net: Pick<NetState, 'room' | 'status' | 'offli
   if (decksIn(at.path)) return { k: 'decks' };
   const page = reachOf(net).server ? addressIn(at.path) : null;
   // (Whose page it is, yours or not, and whether there is a way in, is not known until the server says who is signed in.)
-  if ((page || at.wayIn) && account === 'unknown') return { k: 'wait' };
+  if ((page || at.wayIn) && account === 'unknown') return { k: 'home', side: 'wait' };
   const you = signedIn(account);
   if (page && you) return page.handle !== you.handle ? { k: 'home', side: 'theirs', handle: page.handle } : { k: 'home', side: page.list ?? 'page' };
   return { k: 'home', side: (page || at.wayIn) && waysIn(account) ? 'in' : 'form' };

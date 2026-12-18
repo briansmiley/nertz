@@ -676,11 +676,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const fit = useFittings();
   /**
    * The round's end, planned once when the round is scored (`planFinale`), from the table as it is laid out for the
-   * sorting: where the wash lies and each pile is gathered, and when the table is cleared for them (`Plan.clears`).
+   * sorting: where the wash lies and each pile is gathered, and whether the table is cleared for them (`Plan.clears`).
    * (The game cannot change once the round is scored: the round is the dependency, not each snapshot of it.)
    */
   const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, 'sort', null, pad, [], fit), game) : null), [results, room.round, W, H, you, pad, fit]);
-  const clears = plan?.clears === 'sort';
+  const clears = !!plan?.clears;
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
   const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);

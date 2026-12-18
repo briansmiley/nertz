@@ -1042,6 +1042,19 @@ describe('table layout', () => {
     }
   });
 
+  // Regression (SMI-687): the search kept labels off each other but not the blocks behind them, so two labels a few
+  // pixels apart had one block between them (10 seated at 1440x900).
+  it('no two blocks behind the gathered piles and their labels meet on the felt at 1440x900: 2 to 10 players', () => {
+    for (let n = 2; n <= 10; n++) {
+      const game = played(inPlay(seats(n), lcg(n)));
+      const plan = planFinale(computeLayout(1440, 900, game, 0, 'wash'), game);
+      expect(plan.clears, `${n} players: gathered on the felt`).toBe(null);
+      const blocks = plan.piles.map((p) => blockParts(p));
+      for (const [i, parts] of blocks.entries())
+        for (const [j, other] of blocks.entries()) if (j > i) for (const a of parts) for (const b of other) expect(overlap(a, b), `${n} players: the blocks of seats ${plan.piles[i]!.seat} and ${plan.piles[j]!.seat}`).toBe(false);
+    }
+  });
+
   it('on a phone the table is cleared for the end of a round: the piles stand round the edges of the window, each with its label, touching nothing: 2 to 10 players, upright and on its side', () => {
     const PHONES: [number, number, number][] = [[393, 660, 0], [375, 550, 0], [360, 640, 0], [430, 740, 0], [852, 321, 59], [734, 321, 0], [667, 331, 0], [568, 280, 0], [932, 380, 59]];
     for (const [W, H, notch] of PHONES) {
@@ -1053,7 +1066,7 @@ describe('table layout', () => {
           const L = computeLayout(W, H, game, you, 'sort', null, keep);
           const plan = planFinale(L, game);
           expect(clearedAt(plan, 'flip'), where).toBe(false);
-          expect(clearedAt(plan, 'wash'), where).toBe(plan.clears === 'spread'); // the wash is on the felt, among the hands, where it has room there
+          expect(clearedAt(plan, 'wash'), where).toBe(false); // the wash lies on the felt, among the hands
           expect(clearedAt(plan, 'sort'), where).toBe(true);
           expect(plan.piles.map((p) => p.seat), where).toEqual(game.players.map((p) => p.seat));
           expect(plan.label.k, where).toBeGreaterThan(n > 8 ? 0.5 : 0.7);
@@ -1089,8 +1102,9 @@ describe('table layout', () => {
 
   // Regression (SMI-436): the wash spread over the gathered piles low on the felt, and its cards lay over them. Where
   // the felt has no room for it clear of every pile (a phone on its side for 2, a small window for 9), it was squashed
-  // to a line or a point, and still lay over some: now the table is cleared before the wash instead.
-  it('keeps the wash clear of every gathered pile: a real oval on the felt with no card of it over a pile or the block behind it, or else the table is cleared before it lands', () => {
+  // to a line or a point. And SMI-687: the table is never cleared before the wash, on any window; the wash always lies
+  // on the felt first, among the hands, and only then is the table cleared, if it is.
+  it('keeps the wash clear of every gathered pile: a real oval on the felt, with no card of it over a pile or the block behind it while the piles are shown, and the table cleared only once it is washed', () => {
     /** Whether a card `w` x `h` centred at (x, y) and turned `rot` meets the rectangle `r` (by the axes of the two). */
     const meets = (x: number, y: number, rot: number, w: number, h: number, r: Rect): boolean => {
       const reach = Math.hypot(w, h) / 2;
@@ -1126,27 +1140,28 @@ describe('table layout', () => {
           const L = computeLayout(W, H, game, you, 'sort', null, undefined, [], { ...NO_FITTINGS, chat: { x: 10, y: 10, w: 78, h: 32 }, knobs: { x: 12, y: H - 46, w: 36, h: 36 }, feedback: { x: W - 48, y: H - 46, w: 36, h: 36 } });
           const plan = planFinale(L, game);
           const blocks = plan.piles.flatMap((p) => blockParts(p).map((r) => ({ seat: p.seat, r })));
+          // Every card lying in the wash on the felt: a real oval, more than a line of cards and wider than two, and the
+          // table not yet cleared.
+          expect(plan.rx, where).toBeGreaterThanOrEqual(plan.w * 0.5);
+          expect(plan.ry, where).toBeGreaterThanOrEqual(plan.h * 0.1);
+          expect(clearedAt(plan, 'wash'), where).toBe(false);
           let moments: Record<string, number>;
-          if (plan.clears === 'spread') {
-            // No room on the felt: the table is cleared as the cards go out (Table.tsx), and they spread out straight on
-            // it, to the size of the piles, with no pause before the sorting.
+          if (plan.clears) {
+            // Cleared once washed: the piles are not on the table while the wash lies on the felt, only once it is drawn
+            // in to the middle of the ring, which is clear of them all.
             cleared.add(`${W}x${H} ${n}`);
-            expect(plan.gather?.at, where).toBeNull();
-            expect(plan.sortAt, where).toBe(sortAt(game.tray.length));
-            moments = { 'spread out on the cleared table': plan.sortAt - 1 };
-            // The cleared table's ring: every block inside the window and off the others.
+            expect(plan.clears.at, where).toBe(washedAt(game.tray.length));
+            expect(plan.sortAt, where).toBe(sortAt(game.tray.length, true));
+            moments = { 'drawn in': plan.sortAt - 1 };
             for (const [i, { r }] of blocks.entries()) {
               expect(r.x >= -0.01 && r.y >= -0.01 && r.x + r.w <= W + 0.01 && r.y + r.h <= H + 0.01, `${where}: a block off the window`).toBe(true);
               for (const o of blocks.slice(i + 1)) if (o.seat !== blocks[i]!.seat) expect(overlap(r, o.r), `${where}: two blocks overlap`).toBe(false);
               if (L.shape === 'wide') for (const b of [L.fit.chat!, L.fit.knobs!, L.fit.feedback!]) expect(overlap(r, b), `${where}: a block over a corner's button`).toBe(false);
             }
           } else {
-            // Room on the felt: a real oval, more than a line of cards and wider than two.
-            expect(plan.rx, where).toBeGreaterThanOrEqual(plan.w * 0.5);
-            expect(plan.ry, where).toBeGreaterThanOrEqual(plan.h * 0.1);
-            expect(plan.clears, where).toBe(L.shape === 'wide' ? null : 'sort');
-            // Every card lying in the wash, the sorting not yet begun: on a phone both on the felt and drawn in to the middle of the cleared table.
-            moments = plan.gather ? { 'on the felt': plan.gather.at! - 1, 'drawn in': plan.sortAt - 1 } : { 'on the felt': plan.sortAt - 1 };
+            // Gathered on the felt, a wider window's: the wash keeps clear of the piles there.
+            expect(L.shape, where).toBe('wide');
+            moments = { 'on the felt': plan.sortAt - 1 };
           }
           for (const [when, t] of Object.entries(moments)) {
             for (const [mv, x, y, rot, size] of frameAt(plan, 'sort', t, 0).cards) {
@@ -1157,9 +1172,9 @@ describe('table layout', () => {
       }
     }
     expect(over).toEqual([]);
-    // Those it went wrong in are cleared (from some seat at least); the issue's own phone and desktop sizes, with room, are not.
-    for (const c of ['852x321 2', '852x280 2', '852x280 4', '852x280 6', '734x321 2', '734x321 4', '375x550 4', '800x600 9']) expect(cleared, c).toContain(c);
-    for (const c of ['393x852 2', '852x393 2', '1280x800 2', '1280x800 5']) expect(cleared, c).not.toContain(c);
+    // A phone's table is cleared once washed, as is a small window's with no room on its felt; a desktop's with room is not.
+    for (const c of ['393x852 2', '852x393 2', '852x280 6', '734x321 2', '375x550 4', '800x600 9']) expect(cleared, c).toContain(c);
+    for (const c of ['1280x800 2', '1280x800 5']) expect(cleared, c).not.toContain(c);
   }, 60_000); // (laying out the felt for 8 or 9 at 800x600 takes seconds)
 
   // Regression: a drop was judged only by the centre of the grabbed card, so a card held by its corner and
