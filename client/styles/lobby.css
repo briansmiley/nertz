@@ -124,7 +124,8 @@
   }
 
   /* You are the first place (Sitters), and the right column mirrors the left: its cards on the outer side, each name
-     beside its card, and what may be done to them inward. (Your row's slips open from its left edge.) */
+     beside its card, and what may be done to them inward, but for the × (outside the card, below). (Your row's slips
+     open from its left edge.) */
   .seats .yourself {
     display: block;
     position: relative;
@@ -204,6 +205,48 @@
 
   .seats li:nth-child(even) .note {
     text-align: right;
+  }
+
+  /* For whoever deals, the × that sends someone away stands outside their card, half in the sheet's margin: a strip is
+     kept on the outer side of every row of a column with one, so its cards stay in line (yours, with no ×, and the empty
+     seats too). Its box takes the taps from the card's edge outward, the row's height. */
+  .seats:has(> li:nth-child(odd) .unseat) > li:nth-child(odd) {
+    padding-left: 1rem;
+  }
+
+  .seats:has(> li:nth-child(even) .unseat) > li:nth-child(even) {
+    padding-right: 1rem;
+  }
+
+  .seats > li:has(.unseat) {
+    position: relative;
+  }
+
+  .pad .seats .unseat {
+    position: absolute;
+    top: 50%;
+    left: -0.35rem;
+    width: 1.1rem;
+    padding: 0;
+    translate: 0 -50%;
+  }
+
+  .pad .seats li:nth-child(even) .unseat {
+    right: -0.35rem;
+    left: auto;
+  }
+
+  .pad .seats .unseat::after {
+    right: -0.25rem;
+    left: auto;
+    width: 2.1rem;
+    height: 40px;
+    translate: 0 -50%;
+  }
+
+  .pad .seats li:nth-child(even) .unseat::after {
+    right: auto;
+    left: -0.25rem;
   }
 
   /* (The rules' line over the seats, where there are none: offline.) */
