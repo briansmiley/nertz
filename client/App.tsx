@@ -2,7 +2,6 @@
 import { Activity, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
-import type { RoomView } from '../shared/types';
 import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
 import { Colours, shownAt, type Shown } from './colours';
@@ -11,7 +10,8 @@ import { Chat } from './Chat';
 import { Sure } from './Menu';
 import { reachOf, sit, useNet, useRtt } from './net';
 import { Corner } from './Settings';
-import { useCorners } from './fittings';
+import { useFittings } from './fittings';
+import { shapeOf } from './layout';
 import { useWindow } from './viewport';
 import { useSounds } from './sound';
 import { Table } from './Table';
@@ -54,21 +54,24 @@ function useFps(on: boolean): number | null {
 }
 
 /**
- * Small in the corner, if you asked for them (Settings): the frames a second, and the time to the server and back if
- * there is a line. Where the menu's button is bottom left, they stand level with it, just left of feedback's
- * button, or with none near the right edge: on a phone on its side, in from it by `PING_IN` at most.
+ * Small and out of the way, if you asked for them (Settings): the frames a second, and the time to the server and back if
+ * there is a line. They stand level with the menu's button, just left of what is beside it: feedback's button on a
+ * wide table, the clock (or with none, the menu's button) in the bar of an upright phone. On a phone on its side,
+ * with nothing there, they stand low in the corner, in from the right by `PING_IN`.
  */
-/** On a phone on its side the corner readout stands this far in from the right: clear of the rounded corner (which needs some 20 at that height) and of the tray's rim beside it, and no further (the notch's whole allowance is 59). */
+/** On a phone on its side the corner readout stands 8 up and this far in from the right: clear of the screen's rounded corner (which a browser reports no inset for) and of the tray's rim beside it. */
 const PING_IN = 44;
-function Ping({ room, others }: { room: RoomView; others: boolean }) {
+function Ping({ others }: { others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
   const fps = useFps(prefs.fps);
   const { W, H, pad } = useWindow();
-  const at = useCorners(room);
+  const { knobs, feedback, clock } = useFittings();
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
-  const row: CSSProperties | undefined = at.shape === 'tall' ? undefined : { right: at.feedback ? W - at.feedback.x + 8 : Math.max(12, Math.min(pad.r, PING_IN)), bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' };
+  const tall = shapeOf(W, H - pad.b) === 'tall';
+  const left = feedback?.x ?? (tall && knobs ? (clock && clock.x + clock.w > 0 ? clock.x : knobs.x) : null); // (a clock not yet placed is drawn out of sight, left of the window)
+  const row: CSSProperties = left !== null && knobs ? { right: W - left + 8, bottom: H - knobs.y - knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
   return (
     <span className="ping" style={row}>
       {fps !== null && `${fps} fps`}
@@ -151,7 +154,7 @@ function Screen() {
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
-      <Ping room={room} others={reach.others} />
+      <Ping others={reach.others} />
       {card || (
         spectating && (
           <p className="spectating">

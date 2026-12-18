@@ -1,7 +1,8 @@
 // How often something may be done, written once. Two kinds: so many times in any stretch of time, each time counted
 // until it is that long ago (`windowed`); and a budget spent as it goes and filled again steadily, up to a burst
 // (`bucket`). Whoever limits something says which, how much, and by what it is counted. Nothing of Node's own: the
-// room keeps one, and a window that plays offline runs the room (client/local.ts).
+// room keeps one, and a window that plays offline runs the room (client/local.ts; client/bundle.test.ts holds every
+// such file to it).
 
 /** At most so many in any stretch of time, counted apart for each key. */
 export interface Windowed<K> {

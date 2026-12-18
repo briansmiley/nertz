@@ -1,10 +1,13 @@
-// How a hand notices its moves, measured (server/notice.ts): on tables built by hand, each state shown as a room would.
+// How a hand notices its moves, measured (lab/notice.ts): on tables built by hand, each state shown as a room would; and
+// of a round played back from its log (server/roundlog.ts), the same as was measured of it as it was played.
 import { describe, expect, it } from 'vitest';
 import { applyIntent, legalDrops } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { card, hold, pile, slot, table, work, type Hand } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
-import { noticing, pooled, summary, type Notice } from './notice';
+import { round as simulated } from '../server/simulate';
+import { aRoundAtATable } from '../server/testkit';
+import { noticed, noticing, pooled, summary, type Notice } from './notice';
 
 const id = (owner: number, face: string) => card(face, owner).id;
 /** Work piles with nowhere to go and nothing to take. */
@@ -85,6 +88,12 @@ describe('noticing', () => {
     t.does(0, move(0, 'C8', work(1)), 3500);
     expect(t.of(0).moves['nertz-work'].made).toEqual([[1000, 0]]);
     expect(t.of(0).moves['waste-work'].made).toEqual([[3500, 1]]);
+    // One action gone by is not yet a move overlooked: no chance to come back to it has been counted.
+    expect(summary(t.of(0)).moves['waste-work'].back).toEqual({ came: 0, chances: 0 });
+    // Made after three actions, it was overlooked from the second, and come back to at the second chance after; one that
+    // went unmade after three had one chance, not taken.
+    const late: Notice = { ...t.of(0), moves: { ...t.of(0).moves, run: { made: [[9000, 3]], drew: [], elsewhere: [], gone: [[7000, 3], [500, 0]] } } };
+    expect(summary(late).moves.run.back).toEqual({ came: 1, chances: 3 });
   });
 
   it('is the same move while the card has somewhere of that kind to go, whatever changes about where', () => {
@@ -148,6 +157,8 @@ describe('summary', () => {
       gone: { n: 2, p50: 2000, p90: 5000 },
       drew: { n: 1, p50: 300, p90: 300 },
       elsewhere: { n: 1, p50: 400, p90: 400 },
+      // The move made after two actions was overlooked from the second, and come back to at the one chance after.
+      back: { came: 1, chances: 1 },
     });
     expect(s.gap).toEqual({ n: 10, p50: 500, p90: 900 });
     expect(s.idle).toEqual({ n: 0, p50: null, p90: null });
@@ -163,5 +174,24 @@ describe('summary', () => {
     const both = pooled([hand({ ...none, made: [[100, 0]] }, [1]), hand({ ...none, made: [[300, 1]], drew: [[50, 0]] }, [2])]);
     expect(both.moves.run).toEqual({ made: [[100, 0], [300, 1]], drew: [[50, 0]], elsewhere: [], gone: [] });
     expect(both.gaps).toEqual([1, 2]);
+  });
+});
+
+describe('of a round played back from its log', () => {
+  it('of a round at a table, two people and a bot: what is noticed is what was noticed as it was played', () => {
+    const live = noticing();
+    const { kept } = aRoundAtATable((room) => live.saw(room.game!, room.kept().played!));
+    const { log, ms } = kept[0]!;
+    const again = noticed(log!);
+    for (const seat of [0, 1, 2]) expect(again.get(seat)).toEqual(live.of(seat, ms));
+    expect(again.get(0)!.moves['top-middle'].made).toContainEqual([700, 0]);
+  });
+
+  it.each([2, 4])('of a round of %i bots simulated: the same', (n) => {
+    const live = noticing();
+    const { log, ms, timeout } = simulated(Array.from({ length: n }, () => 'faster' as const), 7, (state, now) => live.saw(state, now));
+    expect(timeout).toBe(false);
+    const again = noticed(log);
+    for (const { seat } of log.seats) expect(again.get(seat)).toEqual(live.of(seat, ms));
   });
 });

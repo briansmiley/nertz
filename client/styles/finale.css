@@ -178,8 +178,7 @@
   animation: crown-on 0.35s both;
 }
 
-/* The crown, here and on the score sheet: drawn like the icons, an off-white shape in a slate outline with marigold on
-   its points. */
+/* The crown, here and on the score sheet: drawn like the icons, a marigold shape, points and all, in a slate outline. */
 .crown {
   overflow: visible;
   stroke: #4a525b;
@@ -188,7 +187,7 @@
 }
 
 .crown path {
-  fill: #fbf8f0;
+  fill: var(--marigold);
 }
 
 .crown circle {
@@ -378,7 +377,7 @@
   translate: 0 -50%;
 }
 
-/* (On a phone the layout keeps it a place as wide as its icon: layout.ts `SKIP`.) */
+/* (On a phone it is its icon alone, in the row of the buttons.) */
 .skip.aside small {
   display: none;
 }

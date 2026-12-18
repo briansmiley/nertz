@@ -27,7 +27,7 @@ import type { Accounts } from './accounts';
 import { json, readBytes, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { LOG_BYTES } from './room';
-import { asKeptNowSoon, logOf } from './roundlog';
+import { cameToSoon, logOf } from './roundlog';
 import { isZone, type RoundRecord, type Rounds } from './rounds';
 
 /**
@@ -75,10 +75,9 @@ const text = (v: unknown, most: number): v is string => typeof v === 'string' &&
 /**
  * What a browser sent as a round played offline by `account`, as a round to keep: null for anything that is not one.
  * One hand is a person's, `account`'s whatever the browser says, and every other hand (one at least) a bot's; seats,
- * players and scores hold together; the sitting it was played in is kept apart from everyone else's, unless it is one
- * `account` sat at already (`sat`: a table carried offline mid-sitting is one sitting still).
+ * players and scores hold together; the sitting it was played in is kept apart from everyone else's.
  */
-export async function offlineRound(v: unknown, account: string, sat: (game: string) => boolean): Promise<RoundRecord | null> {
+export async function offlineRound(v: unknown, account: string, sitting: (game: string) => string): Promise<RoundRecord | null> {
   const r = v as Partial<Record<keyof RoundRecord, unknown>> | null;
   if (!r || typeof r !== 'object' || !text(r.game, 64) || typeof r.code !== 'string' || !isRoomCode(r.code) || !whole(r.number, 1, MOST_ROUNDS)) return null;
   if (typeof r.ms !== 'number' || !(r.ms >= 0 && r.ms <= MOST_MS)) return null;
@@ -108,36 +107,36 @@ export async function offlineRound(v: unknown, account: string, sat: (game: stri
     if (snipes.some((o) => o.of === s.of && o.card === s.card)) return null;
     snipes.push({ by: s.by as number, of: s.of as number, card: s.card });
   }
-  // (A sitting's id is the browser's to make: one not the account's own already goes under the account's, so it can be no sitting of anyone else's.)
+  // (A sitting's id is the browser's to make: it is kept under an id drawn for it (`sitting`, `Rounds.offline`), so it
+  // can be no sitting of anyone else's, and says nothing of whose it was.)
   // (How many reshuffles it had is not known from a browser from before it said: nor kept, for anything that is not a count.)
   const reshuffles = whole(r.reshuffles, 0, MOST_RESHUFFLES) ? r.reshuffles : null;
-  const round: RoundRecord = { game: sat(r.game) ? r.game : `${account}/${r.game}`, code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
+  const round: RoundRecord = { game: sitting(r.game), code: r.code, number: r.number, end: ended, ms: r.ms, hands, snipes, reshuffles };
   const kept = await playedBack(r.log, round);
-  // (Its snipes named as its log names its cards: a browser from before cards were named sends the round's random ids.)
-  return kept ? { ...round, snipes: snipes.map((s) => ({ ...s, card: kept.names.get(s.card) ?? s.card })), reshuffles: kept.reshuffles, log: kept.log } : round;
+  return kept ? { ...round, reshuffles: kept.reshuffles, log: kept.log } : round;
 }
 
 /**
- * The log a browser sent with `round` (server/roundlog.ts), as it is kept: only if it is a log (`logOf`: a real deal,
- * entries a room writes, no longer than a room lets one be) and plays back on this engine from play opening to the end
+ * The log a browser sent with `round` (server/roundlog.ts), as it is kept: only if it is a log (`logOf`: a real deal
+ * of named cards, entries a room writes, no longer than a room lets one be) and plays back on this engine from play opening to the end
  * the round says, each hand scored as the round says. Whose each seat is goes by the round's hands (the person's is the
  * account's), not by what the browser says. Null for any other: the round is kept without it.
- * (Played back once, a slice at a time, the game having its turn in between: `asKeptNowSoon`.)
+ * (Played back once, a slice at a time, the game having its turn in between: `cameToSoon`.)
  */
-async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNullable<RoundRecord['log']>; names: Map<string, string>; reshuffles: number } | null> {
+async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNullable<RoundRecord['log']>; reshuffles: number } | null> {
   if (!isObj(v) || !Array.isArray(v.seats) || (Array.isArray(v.events) && v.events.length > MOST_ENTRIES)) return null;
   const sent = logOf(v.dealt, v.events, LOG_BYTES);
   if (!sent) return null;
-  // As a log is kept now (cards named, each move's `from`): one queued in a browser from before that is brought up to it.
-  const { dealt, events, names, reshuffles, end } = await asKeptNowSoon(sent, { ending: round.end.by, reshuffles: round.reshuffles, hands: round.hands });
-  if (reshuffles === null || !isDeepStrictEqual(end, round.end)) return null; // (not of this engine's rules, or not the round sent)
+  const came = await cameToSoon(sent, { ending: round.end.by, reshuffles: round.reshuffles, hands: round.hands });
+  if (!came || !isDeepStrictEqual(came.end, round.end)) return null; // (not of this engine's rules, or not the round sent)
+  const { dealt, events } = sent;
   // A seat with no hand in the round is a bot's that never played: of the level the browser says, if it is one.
   const said = v.seats as unknown[];
   const seats = dealt.players.map(({ seat }) => {
     const h = round.hands.find((o) => o.seat === seat);
     return { seat, account: h ? h.account : null, bot: h ? h.bot : (BOT_LEVELS.find((l) => l === (said.find((s) => isObj(s) && s.seat === seat) as { bot?: unknown } | undefined)?.bot) ?? null) };
   });
-  return { log: { size: dealt.players.length, seats, dealt, events }, names, reshuffles };
+  return { log: { size: dealt.players.length, seats, dealt, events }, reshuffles: came.reshuffles };
 }
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
@@ -192,9 +191,10 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
       const said = body as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
       if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(res, 400, null);
       if (said.account !== me.id) return json(res, 409, null);
-      const round = await offlineRound(said.round, me.id, (game) => rounds.sat(me.id, game));
       const { id, at } = said;
-      if (!round || typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
+      if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
+      const round = await offlineRound(said.round, me.id, (game) => rounds.offline(me.id, game));
+      if (!round) return json(res, 400, null);
       rounds.keep(round, Math.min(at, now), id);
       json(res, 200, { ok: true });
     } finally {
@@ -213,7 +213,7 @@ export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds:
     const asked = url.searchParams;
     const among = AMONG.find((a) => a === (asked.get('among') ?? 'all'));
     if (url.pathname !== USAGE_PATH) {
-      // A sitting's score sheet, by its id as the browser escaped it (one played offline is under its account's, `account/game`, `offlineRound`).
+      // A sitting's score sheet, by its id as the browser escaped it.
       let game = '';
       try {
         game = decodeURIComponent(url.pathname.slice(USAGE_PATH.length + 1));

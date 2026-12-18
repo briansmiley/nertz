@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyIntent, calledBy, canProgress, feltFree, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
-import { setUpDeal, setUpStuck } from '../shared/setups';
+import { setUpStuck } from '../shared/setups';
 import { BOT_LEVELS, levelsFor, PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
 import { card, checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
@@ -51,30 +51,22 @@ describe('Room', () => {
     expect(JSON.stringify(b.states) + JSON.stringify(conns[0]!.states)).not.toMatch(/tok-/);
   });
 
-  it('deals the set-up Start asks for (`?deal=`) where testing is on (locally, or TESTING=1), never in production otherwise', () => {
+  it('has its aids where testing is on (locally, or TESTING=1), never in production otherwise', () => {
     vi.useFakeTimers();
-    const tops = (room: Room) => room.game!.players.map((p) => p.work.map((w) => w.cards.at(-1) as Card).map((c) => `${c.suit}${c.rank}`));
-    const dev = roomWith(2);
-    expect(send(dev.room, dev.conns[0]!, { t: 'start', deal: 'aces' })).toBe(true);
-    expect(tops(dev.room)).toEqual([['S1', 'S2', 'H1', 'H2'], ['S1', 'S2', 'H1', 'H2']]);
-    expect(checkInvariants(dev.room.game!)).toBeNull();
-    const plain = roomWith(2);
-    send(plain.room, plain.conns[0]!, { t: 'start', deal: 'no-such-set-up' });
-    const dealt = tops(plain.room);
+    /** A table just opened, asked to be laid out by a code: in play at once where the aids are on, and still in its lobby where they are not. */
+    const laid = () => {
+      const { room, conns } = roomWith(1);
+      send(room, conns[0]!, { t: 'setup', code: '2' });
+      room.flush();
+      return [room.phase, conns[0]!.last.room.testing];
+    };
+    expect(laid()).toEqual(['playing', true]);
     expect([testing({ NODE_ENV: 'production' }), testing({ NODE_ENV: 'production', TESTING: '1' }), testing({ NODE_ENV: 'development' }), testing({})]).toEqual([false, true, true, true]);
     vi.stubEnv('NODE_ENV', 'production');
     try {
-      const prod = roomWith(2);
-      send(prod.room, prod.conns[0]!, { t: 'start', deal: 'aces' });
-      expect(tops(prod.room)).toEqual(dealt); // the same random deal as with no set-up at all
-      prod.room.flush();
-      expect(prod.conns[0]!.last.room.testing).toBe(false);
+      expect(laid()).toEqual(['lobby', false]);
       vi.stubEnv('TESTING', '1'); // a preview
-      const preview = roomWith(2);
-      send(preview.room, preview.conns[0]!, { t: 'start', deal: 'aces' });
-      expect(tops(preview.room)).toEqual([['S1', 'S2', 'H1', 'H2'], ['S1', 'S2', 'H1', 'H2']]);
-      preview.room.flush();
-      expect(preview.conns[0]!.last.room.testing).toBe(true);
+      expect(laid()).toEqual(['playing', true]);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -105,6 +97,26 @@ describe('Room', () => {
     expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
   });
 
+  it('lays a table out whole by a word of the code: a bot going out (`out`), a King just put down (`finished3`), long names (`long`)', () => {
+    vi.useFakeTimers();
+    const open = (code: string) => {
+      const { room, conns } = roomWith(1, { testing: () => true });
+      expect(send(room, conns[0]!, { t: 'setup', code })).toBe(true);
+      room.flush();
+      return { room, view: conns[0]!.last.room };
+    };
+    const out = open('3_long_out');
+    expect([out.room.game!.status.at, out.view.players.length]).toEqual(['play', 3]);
+    expect(out.view.players.filter((p) => p.bot).every((p) => p.name.length >= 18)).toBe(true);
+    vi.advanceTimersByTime(2000);
+    expect(out.room.phase).toBe('results'); // a bot went out a moment after play opened
+    const finished = open('finished3');
+    expect(mustClear(finished.room.game!, 0)).toBe(true);
+    expect(finished.room.game!.tray).toHaveLength(3);
+    expect(checkInvariants(finished.room.game!)).toBeNull();
+    expect(open('finished').room.game!.tray).toHaveLength(0);
+  });
+
   it('opens a new table straight into a screen (`?screen=`) where testing is on, by the room\'s own steps; refused where it is off', () => {
     vi.useFakeTimers();
     const open = (screen: unknown, more: object = {}, on = true) => {
@@ -119,16 +131,8 @@ describe('Room', () => {
     expect([later.room.phase, later.room.round, later.room.lastRound?.scores.length]).toEqual(['results', 3, 5]);
     expect(later.view.players.filter((p) => p.bot).every((p) => p.name.length >= 18)).toBe(true);
     expect(later.view.rounds.at(-1)!.scores.every((s) => s.rounds === 3)).toBe(true);
-    const nertz = open('nertz');
-    expect(nertz.room.game!.status.at).toBe('play');
-    vi.advanceTimersByTime(2000);
-    expect(nertz.room.phase).toBe('results'); // a bot went out a moment after play opened
     const paused = open('paused', { seated: 3 });
     expect([paused.room.game!.status.at, paused.view.paused?.by, paused.view.players.length]).toEqual(['play', 'player', 3]);
-    const finished = open('finished', { tray: 3 });
-    expect(mustClear(finished.room.game!, 0)).toBe(true);
-    expect(finished.room.game!.tray).toHaveLength(3);
-    expect(checkInvariants(finished.room.game!)).toBeNull();
     const stalemate = open('stalemate');
     expect([stalemate.room.phase, stalemate.room.lastRound?.end]).toEqual(['results', { by: 'vote', voters: 2 }]);
     const seats = open('seats');
@@ -148,6 +152,7 @@ describe('Room', () => {
 
     const none = roomWith(1, { testing: () => true });
     expect(send(none.room, none.conns[0]!, { t: 'screen', screen: 'no-such-screen' })).toBe(false);
+    expect(send(none.room, none.conns[0]!, { t: 'screen', screen: 'nertz' })).toBe(false); // (a set-up code's now: `out`)
     const refused = open('later', { seated: 5 }, false);
     expect([refused.room.phase, refused.room.round, refused.view.players.length]).toEqual(['lobby', 0, 1]);
   });
@@ -221,20 +226,20 @@ describe('Room', () => {
     room.handle(me, { t: 'pace', speed: 0.5 });
     vi.advanceTimersByTime(200);
     expect(thinks()).toEqual({ ms: now.ms, left: now.left - 100 });
-    room.handle(me, { t: 'freeze' });
+    room.handle(me, { t: 'pace', speed: 0 });
     vi.advanceTimersByTime(60_000);
     expect(thinks()).toEqual({ ms: now.ms, left: now.left - 100 });
   });
 
-  it('opens a screen with a busy middle (`&busy`): every hand\'s piles in it and a few in the tray, the same every time; and `later`\'s three rounds each its own', () => {
+  it('opens a table with a busy middle (`busy`): every hand\'s piles in it and a few in the tray, the same every time; and `later`\'s three rounds each its own', () => {
     vi.useFakeTimers();
-    const open = (screen: string, more: object = {}, rng: Rng = seeded(1)) => {
+    const open = (msg: object, rng: Rng = seeded(1)) => {
       const { room, conns } = roomWith(1, { testing: () => true, rng });
-      expect(send(room, conns[0]!, { t: 'screen', screen, ...more })).toBe(true);
+      expect(send(room, conns[0]!, msg)).toBe(true);
       room.flush();
       return { room, view: conns[0]!.last.room };
     };
-    const { room } = open('nertz', { busy: true, seated: 5 });
+    const { room } = open({ t: 'setup', code: '5_busy_out' });
     const busy = room.game!;
     expect(checkInvariants(busy)).toBeNull();
     expect(busy.status.at).toBe('play');
@@ -243,12 +248,13 @@ describe('Room', () => {
     expect(piles.length).toBeGreaterThanOrEqual(12);
     expect(new Set(piles.map((p) => p.cards[0].owner)).size).toBe(5);
     const looks = (g: GameState) => JSON.stringify([g.slots.map((s) => s && { at: s.at, cards: s.cards.map((c) => `${c.owner}${c.suit}${c.rank}`) }), g.players.map((p) => p.nertz.map((c) => (isHidden(c) ? '?' : `${c.suit}${c.rank}`)))]);
-    expect(looks(open('nertz', { busy: true, seated: 5 }, seeded(2)).room.game!)).toBe(looks(busy)); // (whatever the room's own rng)
+    expect(looks(open({ t: 'setup', code: '5_busy_out' }, seeded(2)).room.game!)).toBe(looks(busy)); // (whatever the room's own rng)
+    expect(looks(open({ t: 'screen', screen: 'paused', busy: true, seated: 5 }).room.game!)).toBe(looks(busy)); // (and a screen's `&busy` is the same table)
     vi.advanceTimersByTime(2000);
     expect(room.phase).toBe('results'); // a bot went out as without `busy`
     expect(room.lastRound!.scores.map((s) => s.played > 0)).toEqual([true, true, true, true, true]); // everyone's hand is scored, as played
 
-    const rounds = open('later', { seated: 3 }).view.rounds;
+    const rounds = open({ t: 'screen', screen: 'later', seated: 3 }).view.rounds;
     expect(rounds).toHaveLength(3);
     expect(new Set(rounds.map((r) => r.ms)).size).toBe(3);
     expect(new Set(rounds.map((r) => JSON.stringify(r.scores.map((s) => s.delta)))).size).toBe(3);
@@ -260,7 +266,7 @@ describe('Room', () => {
     for (const seated of [2, 5]) {
       const { room, conns } = roomWith(1, { testing: () => true });
       const me = conns[0]!;
-      expect(send(room, me, { t: 'screen', screen: 'jam', seated })).toBe(true);
+      expect(send(room, me, { t: 'setup', code: `${seated}_jam` })).toBe(true);
       const game = room.game!;
       expect(checkInvariants(game)).toBeNull();
       expect(game.players.map((p) => p.stuck)).toEqual([false, ...Array(seated - 1).fill(true)]);
@@ -281,7 +287,7 @@ describe('Room', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(1, { testing: () => true });
     const me = conns[0]!;
-    expect(send(room, me, { t: 'screen', screen: 'stuck', seated: 3 })).toBe(true);
+    expect(send(room, me, { t: 'setup', code: '3_stuck' })).toBe(true);
     expect(checkInvariants(room.game!)).toBeNull();
     expect(room.game!.players.map((p) => p.stuck)).toEqual([false, true, true]);
     const hand = () => room.game!.players[0]!;
@@ -538,11 +544,11 @@ describe('Room', () => {
     expect(late.last.room.game).not.toBeNull(); // but they see the round
     const more = Array.from({ length: MAX_WATCHERS - 1 }, () => new FakeConn());
     more.forEach((c, i) => expect(room.join(c, `W${i}`, `tok-w${String(i).padStart(3, '0')}`)).toBeNull());
-    expect(room.join(new FakeConn(), 'Too many', 'tok-many')).toMatch(/full/);
-    // (Unless someone without a seat is long gone: their place is the newcomer's.)
+    // As many without a seat as may be: someone long gone without one gives their place to whoever is new first.
     room.disconnect(more[3]!);
     expect(room.join(new FakeConn(), 'One more', 'tok-more')).toBeNull();
-    expect(room.join(new FakeConn(), 'Too many', 'tok-many')).toMatch(/full/);
+    expect(more.some((c) => c.closed)).toBe(false);
+    expect(whereAll(room, late).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS);
   });
 
   it('lets those watching into the chat and into voice, unless whoever hosts says not: and then out of voice on standing up', () => {
@@ -1220,8 +1226,6 @@ describe('Room', () => {
     room.join(b2, 'Bo', 'tok-bbbb', true, as('bo')); // back, someone new here: their old line is still their own
     room.flush();
     expect(handles(b2)).toEqual(['ann', undefined, undefined, undefined]);
-    for (const conn of [a, b2, c]) room.handle(conn, { t: 'leave' });
-    expect(room.carried(d)!.rounds.at(-1)!.scores.map((s) => s.handle)).toEqual([undefined, undefined, undefined, undefined]); // nor taken offline by one
   });
 
   it('a line of the sheet loses its handle once the account goes private or is deleted, whether or not its player is still here, and a newcomer is not told it', () => {
@@ -1594,7 +1598,7 @@ describe('Room', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(1, { testing: () => true });
     const me = conns[0]!;
-    expect(send(room, me, { t: 'screen', screen: 'stuck', seated: 3 })).toBe(true);
+    expect(send(room, me, { t: 'setup', code: '3_stuck' })).toBe(true);
     expect(room.game!.players.map((p) => p.stuck)).toEqual([false, true, true]);
     sendIntent(room, me, 0, { k: 'draw' });
     vi.advanceTimersByTime(10 * STOCK_CARD_MS);
@@ -1782,6 +1786,50 @@ describe('Room', () => {
     expect(seatless).toHaveLength(MAX_WATCHERS);
     expect(seatless).toContain('Q:w');
     expect(seatless).toContain('W5:w');
+  });
+
+  it('windows that only watch, as many as may be, shut the table to nobody: whoever is new puts the last of them out, and the seated still stand up', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const watchers = Array.from({ length: MAX_WATCHERS }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-watch-${i}`)).toBeNull());
+    const friend = new FakeConn();
+    expect(room.join(friend, 'Friend', 'tok-friend-1')).toBeNull();
+    expect(watchers.map((w) => w.closed)).toEqual(watchers.map((_, i) => i === MAX_WATCHERS - 1)); // (the last to come, and only them)
+    const seatless = whereAll(room, friend).filter((w) => !w.includes('@'));
+    expect(seatless).toHaveLength(MAX_WATCHERS);
+    expect(seatless).toContain('Friend:w');
+    expect(seatless).not.toContain(`W${MAX_WATCHERS - 1}:w`);
+    room.handle(watchers[MAX_WATCHERS - 1]!, { t: 'chat', text: 'still here?' }); // (their window is nobody's now)
+    expect(friend.said).toEqual([]);
+    send(room, conns[3]!, { t: 'sit', on: false });
+    room.flush();
+    expect(conns[3]!.last.room.seat).toBeNull(); // (a place to watch whether or not there is room)
+    expect(whereAll(room, friend).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS + 1);
+  });
+
+  it('nobody is put out for someone new who sits down at once', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const watchers = Array.from({ length: MAX_WATCHERS }, () => new FakeConn());
+    watchers.forEach((w, i) => expect(room.join(w, `W${i}`, `tok-watch-${i}`)).toBeNull());
+    room.handle(conns[9]!, { t: 'leave' }); // (a seat free, and twenty watching who never asked for it)
+    const friend = new FakeConn();
+    expect(room.join(friend, 'Friend', 'tok-friend-1')).toBeNull();
+    expect(watchers.some((w) => w.closed)).toBe(false);
+    room.flush();
+    expect(friend.last.room.seat).not.toBeNull();
+  });
+
+  it('nobody waiting for a seat, signed in or hosting is put out for someone new: with only them watching, the room is full', () => {
+    const { room, conns } = roomWith(MAX_PLAYERS);
+    const host = conns[0]!;
+    standUp(room, host); // (the host, watching)
+    const queued = Array.from({ length: 10 }, () => new FakeConn()); // (the first takes the seat the host gave up; the rest wait)
+    queued.forEach((q, i) => expect(room.join(q, `Q${i}`, `tok-queue-${i}`, true)).toBeNull());
+    const signed = Array.from({ length: MAX_WATCHERS - 10 }, () => new FakeConn());
+    signed.forEach((w, i) => expect(room.join(w, `S${i}`, `tok-sign-${i}`, false, signedAs(`acct-${i}`))).toBeNull());
+    expect(room.join(new FakeConn(), 'Late', 'tok-late')).toBe('That room is full.');
+    expect([host, ...queued, ...signed].some((c) => c.closed)).toBe(false);
+    expect(whereAll(room, host).filter((w) => !w.includes('@'))).toHaveLength(MAX_WATCHERS);
   });
 
   it('someone stood up with their cards still lying is watching for the chat too', () => {
@@ -3491,7 +3539,7 @@ describe('server over real sockets', () => {
   it('(b) a swarm of four bots firing as fast as they can never breaks the table', async () => {
     // (Dealt with an Ace on top in every hand, so there is always a card for the middle: a plain deal now and then gave
     // the swarm none it could play there, and the check that play reached the middle failed with nothing wrong.)
-    const { room, players } = await table(4, (seats, rng) => setUpDeal(deal(seats, rng), 'aces'));
+    const { room, players } = await table(4, (seats, rng) => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'H2'] }));
     const rnd = seeded(2024);
     const PER_BOT = 1500;
     const BURST = 4;
@@ -3970,17 +4018,72 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
-  it('kept by a server of version 8 (before the cards of the middle started a round larger), a round under way goes on with the smaller cards it was played with', () => {
+  it('kept by a server of version 10 (with its empty table settings), comes back just as one kept by this server does, without them', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);
     startRound(room, conns[0]!);
     const now = wire(room.kept());
-    expect(now.state!.roomy).toBe(true);
-    const { roomy: _, ...state } = now.state!;
     room.close();
-    const back = Room.restored({ ...now, v: 8, state } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    const old = Room.restored({ ...now, v: 10, settings: {} } as typeof now, { rng: seeded(2), schedule: () => {} })!;
+    const back = Room.restored(now, { rng: seeded(2), schedule: () => {} })!;
+    expect(old.kept()).not.toHaveProperty('settings');
+    expect(wire(old.kept())).toEqual(wire(back.kept()));
+    old.close();
+    back.close();
+  });
+
+  it('keeps no chat, and kept from before an account went or was made private, comes back with it as it now is', () => {
+    vi.useFakeTimers();
+    const room = new Room('TEST', { rng: seeded(1), schedule: () => {} });
+    const [a, b] = [new FakeConn(), new FakeConn()];
+    const bo = { id: 'account-bo', handle: 'bo', picture: null, private: false };
+    room.join(a, 'Ann', 'tok-aaaa', true, { id: 'account-ann', handle: 'ann', picture: null, private: false });
+    room.join(b, 'Bo', 'tok-bbbb', true, bo);
+    room.handle(a, { t: 'chat', text: 'early' });
+    startRound(room, a);
+    const blob = JSON.stringify(room.kept()); // what server/index.ts writes to the `room` table
+    expect(blob).not.toContain('early');
+    expect(blob).toContain('tok-aaaa'); // (a window sits back down by its token)
+    expect(blob).toContain('account-ann');
+    room.close();
+
+    // The server dies before it keeps the table again: since then, Ann's account has gone and Bo's page is private.
+    const now = (id: string) => (id === bo.id ? { ...bo, private: true } : null);
+    const back = Room.restored(JSON.parse(blob) as Kept, { schedule: () => {} }, now)!;
+    expect(JSON.stringify(back.kept())).not.toContain('account-ann');
+    const c = new FakeConn();
+    back.join(c, 'Cy', 'tok-cccc', false, { id: 'account-cy', handle: 'cy', picture: null, private: false });
+    back.flush();
+    expect(c.last.room.players.find((p) => p.name === 'Ann')).not.toHaveProperty('handle');
+    expect(c.last.room.players.find((p) => p.name === 'Bo')).not.toHaveProperty('handle');
+    back.close();
+  });
+
+  it('kept by a server of version 10 (when a bot could be played by a language model), such a bot comes back as the built-in bot of its pace, and plays on', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    room.handle(conns[0]!, { t: 'addBot', level: 'faster' });
+    startRound(room, conns[0]!);
+    const now = wire(room.kept());
+    room.close();
+    const tally = { decisions: 3, illegal: 1, late: 0, errors: 0, ms: [400, 500, 600], tokensIn: 900, tokensOut: 30 };
+    const old = { ...now, v: 10, players: now.players.map((p) => (p.bot ? { ...p, model: 'openai:gpt-x', tally } : p)) };
+    const back = Room.restored(old as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
     expect(back.kept().v).toBe(KEPT);
-    expect(back.game!.roomy).toBe(false);
+    const kept = back.kept().players.find((p) => p.bot)!;
+    expect(kept.bot).toBe('faster');
+    expect(kept).not.toHaveProperty('model');
+    expect(kept).not.toHaveProperty('tally');
+    const b = new FakeConn();
+    back.join(b, 'P1', 'tok-0001');
+    back.flush();
+    const shown = b.room.players.find((p) => p.bot)!;
+    expect(shown).toMatchObject({ bot: 'faster', seat: 2 });
+    expect(shown).not.toHaveProperty('model');
+    const was = hand(back.game!, 2);
+    back.handle(b, { t: 'pause', on: false });
+    vi.advanceTimersByTime(10_000);
+    expect(hand(back.game!, 2)).not.toEqual(was); // (it looks for itself, and plays)
     back.close();
   });
 

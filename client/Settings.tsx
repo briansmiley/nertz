@@ -23,7 +23,9 @@ import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
 import { signedIn, useAccount } from './account';
 import { useRemembered } from './record';
-import { useCorners } from './fittings';
+import { fitting } from './fittings';
+import { useWindow } from './viewport';
+import { shapeOf } from './layout';
 import { SaidWord, useHotkey } from './hotkey';
 import { CHANNELS, FACES, facesOf, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
 import { MicLevels } from './MicLevels';
@@ -255,19 +257,21 @@ export function Corner({ room }: { room?: RoomView | null }) {
   const actions = actionsAt(room ?? null, useReach(), useConnected());
   useDismiss(root, !!open, () => openCorner(null));
 
-  /** Where the buttons stand (layout.ts: the table keeps clear of exactly that). */
-  const at = useCorners(room);
+  /** The buttons stand where the stylesheet puts them (settings.css); the table measures them there (fittings.ts) and keeps clear. */
+  const { W, H, pad } = useWindow();
+  const shape = shapeOf(W, H - pad.b);
   /** Feedback has a button of its own, bottom right; where there is no room for one (a phone), the menu leads to it. */
-  const own = at.feedback;
+  const own = shape === 'wide';
   /** The menu, or a slip it led to, is up: the menu's button is lit, and pressed puts it away. */
   const menuUp = !!open && !(own && open === 'feedback');
   const feedback = open === 'feedback' && <FeedbackSlip room={room} back={own ? undefined : () => openCorner('menu')} close={() => openCorner(null)} />;
   return (
     // (One root for both: a press on either is inside, and leaves the other's slip to it.)
     <div className="corners" ref={root}>
-      <div className={`corner${at.shape === 'tall' ? ' top' : ''}`} style={{ left: at.knobs.x, top: at.knobs.y }}>
+      <div className={`corner${shape === 'tall' ? ' top' : ''}`}>
         <button
           type="button"
+          ref={fitting('knobs')}
           className={`knob${menuUp ? ' on' : ''}`}
           aria-expanded={menuUp}
           aria-controls="menu"
@@ -290,9 +294,10 @@ export function Corner({ room }: { room?: RoomView | null }) {
         {open === 'usage' && admin && <UsageSlip back={() => openCorner('menu')} />}
       </div>
       {own && (
-        <div className="corner right" style={{ left: own.x, top: own.y }}>
+        <div className="corner right">
           <button
             type="button"
+            ref={fitting('feedback')}
             className={`icon${open === 'feedback' ? ' on' : ''}`}
             aria-expanded={open === 'feedback'}
             aria-label="Feedback"
@@ -334,9 +339,32 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [keying]);
+  /** Whether more of them is below than shows, in whatever scrolls them (their part of the slip; on a phone on its side,
+   *  the whole slip): its foot fades out (menu.css). */
+  const yours = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  const below = (): void => {
+    const el = yours.current;
+    const box = el && getComputedStyle(el).overflowY === 'visible' ? el.parentElement : el;
+    if (box) setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 1);
+  };
+  /** Whether the host's part is at the foot of them: come or gone, it is one part more or fewer to watch. */
+  const host = !!room && hosting && others;
+  useEffect(() => {
+    const el = yours.current;
+    const slip = el?.parentElement;
+    if (!el || !slip) return;
+    const seen = new ResizeObserver(below); // (the slip, them, and each part of them: Sound opened or closed, a row come or gone)
+    for (const part of [slip, el, ...el.children]) seen.observe(part);
+    slip.addEventListener('scroll', below);
+    return () => {
+      seen.disconnect();
+      slip.removeEventListener('scroll', below);
+    };
+  }, [host]);
 
   return (
-    <section className="yours" aria-labelledby="your-settings">
+    <section className={`yours${more ? ' more' : ''}`} ref={yours} onScroll={below} aria-labelledby="your-settings">
       <h3 id="your-settings">
         <Gear />
         Settings
@@ -515,18 +543,17 @@ function Private({ room, mine }: { room: RoomView; mine: boolean }) {
   );
 }
 
-/** The seats and house rules on the lobby sheet: everyone sees what the table plays by; whoever hosts can change them there too. */
+/** The seats and house rules on the lobby sheet, beside your backs: everyone sees what the table plays by; whoever hosts can change them there too. */
 export function TableRules({ room }: { room: RoomView }) {
   const mine = room.players.find((p) => p.isHost)?.id === room.me;
   /** Where nobody else can come there is nothing here: the seats are as many as you seat, and the table is on no list. */
   if (!useReach().others) return null;
   return (
-    <>
+    <div className="table-rules">
       <SeatCount room={room} mine={mine} />
       <fieldset className={`rules${mine ? '' : ' locked'}`} data-tip={mine ? undefined : 'Only the room host can set these.'} aria-label="Table rules">
-        <legend>Table rules</legend>
         <Private room={room} mine={mine} />
       </fieldset>
-    </>
+    </div>
   );
 }

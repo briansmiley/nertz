@@ -1,11 +1,12 @@
 // How a hand notices its moves, measured the way a bot is modelled (server/bot.ts): for every move it could make
 // (`candidates`), how long the move was there before it was made, or before it went away unmade; and its tempo. Taken
-// of a round played back from its log (`noticed`; server/roundlog.ts), and kept nowhere: for tuning the bots against
-// people (scripts/notice.ts), and shown nowhere.
+// of a round played back from its log (`noticed`; server/roundlog.ts), and kept nowhere: one part of how a hand plays
+// (lab/playing.ts, which takes the rest and makes a `Profile` of it), for tuning the bots against people
+// (lab/noticesim.ts), and shown nowhere.
 import { isLive, landed, landsAt, mustClear } from '../shared/engine';
 import type { GameState, PlayerState } from '../shared/types';
-import { candidates, MOVE_KINDS, type MoveKind } from './bot';
-import { replay, type RoundLog } from './roundlog';
+import { candidates, MOVE_KINDS, type MoveKind } from '../server/bot';
+import { replay, type RoundLog } from '../server/roundlog';
 
 /**
  * How long a move it could make was there (ms), and how many other actions of its own it took meanwhile (`busy`): a
@@ -61,9 +62,15 @@ export interface Spread {
  * each kind of move: how many there were to make (`seen`); how long the ones made took, apart by whether it went
  * straight to them (`made`) or made other moves first (`after`); and how long the rest lay, gone unmade (`gone`),
  * drawn past (`drew`) or played somewhere else (`elsewhere`).
+ *
+ * `back`: coming back to a move overlooked, counted in actions of its own, which is all a log has of where a hand
+ * looked. A move is taken to be overlooked once two actions have gone by with it lying there (the first may have been
+ * under way before the move was there to see: a bot has chosen its next action a pause before it makes it). Every
+ * action after that is a chance to come back to it (`chances`), the last of them taken if the move was made (`came`:
+ * how many were); for a move never made, none taken, and it had only the chances it had before it went.
  */
 export interface Summary {
-  moves: Record<MoveKind, { seen: number; made: Spread; after: Spread; gone: Spread; drew: Spread; elsewhere: Spread }>;
+  moves: Record<MoveKind, { seen: number; made: Spread; after: Spread; gone: Spread; drew: Spread; elsewhere: Spread; back: { came: number; chances: number } }>;
   /**
    * How many of its cards were waiting on a move at any moment, on average (`Notice.waiting`), and how long each card
    * waited, on average (ms: `perCard`). The first grows with how quickly moves turn up (a quicker hand draws more), so
@@ -89,7 +96,7 @@ export function pooled(all: readonly Notice[]): Notice {
   return sum;
 }
 
-function spread(ms: readonly number[]): Spread {
+export function spread(ms: readonly number[]): Spread {
   const sorted = ms.toSorted((a, b) => a - b);
   const at = (share: number): number | null => sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)] ?? null;
   return { n: sorted.length, p50: at(0.5), p90: at(0.9) };
@@ -108,6 +115,10 @@ export function summary(n: Notice): Summary {
         gone: spread(ms(gone)),
         drew: spread(ms(drew)),
         elsewhere: spread(ms(elsewhere)),
+        back: {
+          came: made.filter(([, busy]) => busy >= 2).length,
+          chances: made.reduce((n, [, busy]) => n + Math.max(0, busy - 1), 0) + [...gone, ...drew, ...elsewhere].reduce((n, [, busy]) => n + Math.max(0, busy - 2), 0),
+        },
       },
     ];
   });
@@ -121,6 +132,13 @@ export function summary(n: Notice): Summary {
     waiting: { atOnce, perCard },
   };
 }
+
+/**
+ * When a group in flight is down, on a clock that had its draw at `drew`: the flight after. On the round's own clock
+ * that is `landsAt`; on a window's (server/playing.ts `clock`) it is when that window saw the group down, which is
+ * what every measure of what a person saw goes by. The one place that says so.
+ */
+export const downAt = (draw: NonNullable<PlayerState['draw']>, drew: number): number => landsAt(draw) + (drew - draw.at);
 
 /** What is being watched of one hand. */
 interface Watch {
@@ -164,13 +182,18 @@ function lies(p: PlayerState, id: string): number | 'hand' | 'middle' {
  * with what the round's clock read (server/room.ts `playedMs`); `of` a seat is what was measured of its hand, by `now`
  * on that clock: none for a hand never seen in play. Only while the round is live: from a call, or its end, whatever
  * is still there to make has gone away. A group off the stock comes down by the clock alone, between two states: its
- * top is taken to have turned up when it did (`landsAt`), not when next seen.
+ * top is taken to have turned up when it did (`downAt`, a flight after its draw was seen), not when next seen.
  */
 export function noticing(watched: (seat: number) => boolean = () => true): { saw(state: GameState, now: number): void; of(seat: number, now: number): Notice | undefined } {
   const hands = new Map<number, Watch>();
   /** The last state of play seen, and when play was seen to be over. */
   let last: GameState | null = null;
   let over: number | null = null;
+  /** Of each seat's latest group seen in flight (the draw that was `at` on the round's clock): when its draw was seen, on the clock `saw` is told. */
+  const flights = new Map<number, { at: number; seen: number }>();
+  /** The groups in flight in `state` that are down by `now`, in the order they come down: when on the clock `saw` is told, and on the `round`'s. */
+  const down = (state: GameState | null, now: number): { at: number; round: number }[] =>
+    (state?.players ?? []).flatMap((p) => (p.draw && downAt(p.draw, flights.get(p.seat)!.seen) <= now ? [{ at: downAt(p.draw, flights.get(p.seat)!.seen), round: landsAt(p.draw) }] : [])).sort((a, b) => a.at - b.at);
 
   const look = (state: GameState, now: number): void => {
     const was = last;
@@ -241,8 +264,11 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
         if (last) over = now;
         return;
       }
-      const down = (last?.players ?? []).flatMap((p) => (p.draw && landsAt(p.draw) <= now ? [landsAt(p.draw)] : []));
-      for (const at of [...new Set(down)].sort((a, b) => a - b)) look(landed(last!, at), at);
+      for (const { at, round } of down(last, now)) look(landed(last!, round), at);
+      // (A draw first seen under way, the watch starting late, is taken to have been seen when it was made.)
+      for (const p of state.players) if (p.draw && flights.get(p.seat)?.at !== p.draw.at) flights.set(p.seat, { at: p.draw.at, seen: last ? now : p.draw.at });
+      // (On a window's clock a group of its own is down before the round's clock has it so: it stays down, once seen down.)
+      for (const { round } of down(state, now)) state = landed(state, round);
       look(state, now);
     },
     of(seat, now) {
@@ -256,10 +282,19 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
   };
 }
 
-/** What a round's log shows of each hand in it, by seat: the round played back (server/roundlog.ts `replay`), and watched. */
+/**
+ * What a round played back shows of `seat`'s hand, watched: each of its `states` at the time `at` gives it (the log's
+ * own, or as that hand's window had them: server/playing.ts).
+ */
+export function noticedOf(states: readonly GameState[], at: readonly number[], seat: number): Notice {
+  const watch = noticing((s) => s === seat);
+  states.forEach((state, i) => watch.saw(state, at[i]!));
+  return watch.of(seat, at.at(-1)!)!;
+}
+
+/** What a round's log shows of each hand in it, by seat: the round played back (server/roundlog.ts `replay`), and watched, on the log's own times. */
 export function noticed(log: Pick<RoundLog, 'dealt' | 'events'>): Map<number, Notice> {
-  const watch = noticing();
-  const states = replay(log);
-  for (const { t, state } of states) watch.saw(state, t);
-  return new Map(log.dealt.players.map((p) => [p.seat, watch.of(p.seat, states.at(-1)!.t)!]));
+  const played = replay(log);
+  const [states, at] = [played.map((s) => s.state), played.map((s) => s.t)];
+  return new Map(log.dealt.players.map((p) => [p.seat, noticedOf(states, at, p.seat)]));
 }

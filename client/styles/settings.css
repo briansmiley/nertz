@@ -1,11 +1,13 @@
 /* The corner and its slips: the clock, the buttons, a slip's head, your settings and the house rules;
    the ping; what a hotkey just did (hotkey.tsx). */
 
-/* The corner, on every screen: the ☰ and the menu it opens (menu.css), your settings at its top. Bottom left, or in the
-   bar across the top of a phone held upright (`.top`): where exactly is the layout's to say (client/layout.ts,
-   `corners`), clear of a notch and of the bar at the bottom of the screen. */
+/* The corner, on every screen: the ☰ and the menu it opens (menu.css), your settings at its top. Bottom left, or at
+   the right of the bar across the top of a phone held upright (`.top`), clear of a notch and of the bar at the bottom
+   of the screen (`--keep-l` and the rest: viewport.ts). The table measures the button where it stands (fittings.ts). */
 .corner {
   position: fixed;
+  left: max(12px, var(--keep-l, 0px));
+  bottom: calc(10px + var(--keep-b, 0px));
   z-index: var(--z-corner);
   display: flex;
   align-items: center;
@@ -16,7 +18,19 @@
   display: contents;
 }
 
-/* Feedback's own button, bottom right, the size of the menu's (layout.ts KNOB): its slip opens up from it, to its left. */
+.corner.top {
+  left: auto;
+  right: max(8px, var(--keep-r, 0px));
+  top: max(7px, var(--keep-t, 0px)); /* (as the chat's, chat.css) */
+  bottom: auto;
+}
+
+/* Feedback's own button, bottom right, the size of the menu's: its slip opens up from it, to its left. */
+.corner.right {
+  left: auto;
+  right: max(12px, var(--keep-r, 0px));
+}
+
 .corner.right > .icon {
   width: 36px;
   height: 36px;
@@ -32,9 +46,12 @@
   right: 0;
 }
 
-/* The round's clock: after them or above them, or in small figures after the chat's buttons, wherever the table has a free place for it. */
+/* The round's clock: after them or above them, or in small figures after the chat's buttons, wherever the table has a
+   free place for it (fittings.ts, `clockAt`); till it has been measured, and with no place free, out of sight. */
 .clock {
   position: fixed;
+  left: -999px;
+  top: 0;
   z-index: var(--z-clock);
   font: 700 22px/1 var(--num);
   font-variant-numeric: tabular-nums;
@@ -54,16 +71,25 @@
   color: #ffc857;
 }
 
+/* In small figures it keeps the room of the large ones (so its place does not turn on which it is): they are written over it. */
 .clock.small {
-  font-size: 16px;
+  color: transparent;
 }
 
-/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, in the bottom right corner, over everything and in nobody's way. */
+.clock.small::after {
+  content: attr(data-reads);
+  position: absolute;
+  left: 0;
+  top: 50%;
+  translate: 0 -50%;
+  font-size: 16px;
+  color: var(--chalk);
+}
+
+/* The frames a second and the time to the server and back (Settings: Show FPS, Show ping): small and quiet, over everything and in nobody's way. */
 .ping {
   position: fixed;
-  /* (On a phone held upright. Elsewhere it stands level with the menu's button: App.tsx, `Ping`.) */
-  right: 10px;
-  bottom: 6px;
+  /* (Where it stands is App.tsx, `Ping`'s.) */
   z-index: var(--z-corner);
   font: 600 13px/1 var(--num);
   font-variant-numeric: tabular-nums;
@@ -77,8 +103,8 @@
 }
 
 /* The menu's three bars, drawn: bare on the cloth like the chat's buttons, no disc; hovered or open they lift and tip.
-   No padding or border round them either: the button is as wide as the layout has it (layout.ts KNOB), so a slip
-   anchored at its right (in the bar across the top) ends where the layout says, inside the window. */
+   No padding or border round them either: the button is all there is of the corner, so a slip anchored at its right
+   (in the bar across the top) ends where the button does, inside the window. */
 .knob {
   display: inline-flex;
   align-items: center;
@@ -388,6 +414,14 @@ label.check {
   align-items: flex-start;
 }
 
+/* Under 340px the card and the faces' choice don't fit side by side: the faces go under the card. */
+@media (max-width: 340px) {
+  .deck {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 /* A part of your settings slip set off by a rule above it (what whoever hosts allows at the table). */
 .end-vote {
   display: grid;
@@ -419,15 +453,30 @@ label.check {
 
 /* The (i) beside a setting: its explanation drops down under the whole row on hover, focus or tap. */
 .info {
+  /* A finger's size to press (about 40px) though the ring is 17: the rest is padding, taken back by the margin, with the
+     ring drawn within it. (Not a pseudo-element over it: the tip below hangs from the row, which a positioned (i) would change.) */
+  --ring: 1.05rem;
+  --reach: 0.725rem;
+  --line: var(--ink-soft);
+  --fill: transparent;
   display: inline-grid;
   place-items: center;
-  width: 1.05rem;
-  height: 1.05rem;
-  margin-left: 0.3rem;
+  box-sizing: content-box;
+  width: var(--ring);
+  height: var(--ring);
+  padding: var(--reach);
+  margin: calc(-1 * var(--reach));
+  margin-left: calc(0.3rem - var(--reach));
   vertical-align: 0.05rem;
-  border-radius: 50%;
-  border: 1.5px solid var(--ink-soft);
-  color: var(--ink-soft);
+  background: radial-gradient(
+      closest-side,
+      var(--fill) calc(100% - 1.6px),
+      var(--line) calc(100% - 1.4px),
+      var(--line) calc(100% - 0.1px),
+      transparent 100%
+    )
+    content-box;
+  color: var(--line);
   font: italic 700 0.72rem/1 Georgia, serif;
   cursor: help;
   outline: none;
@@ -435,15 +484,15 @@ label.check {
 
 .info:focus-visible,
 .info:focus {
-  background: var(--ink);
-  border-color: var(--ink);
+  --line: var(--ink);
+  --fill: var(--ink);
   color: var(--paper);
 }
 
 @media (hover: hover) {
   .info:hover {
-    background: var(--ink);
-    border-color: var(--ink);
+    --line: var(--ink);
+    --fill: var(--ink);
     color: var(--paper);
   }
 }
@@ -500,10 +549,6 @@ fieldset.rules {
   align-items: center;
   column-gap: 1.4rem;
   row-gap: 0.5rem;
-}
-
-fieldset.rules legend {
-  width: 100%;
 }
 
 /* On a narrow sheet each (i) opens under the whole line, as wide as the sheet; once the sheet is wide, under its own rule. */

@@ -34,30 +34,21 @@ second player, not "Duplicate tab": a duplicate copies the identity, takes over 
 Trying things out, locally and on [previews](#previews) (wherever the server has `TESTING=1`, or any `NODE_ENV` but
 `production`; on staging too, never on production):
 
-- `?deal=aces`, `?deal=two-piles`, `?deal=out` or `?deal=run` in the address: the dealer's Start deals every hand that
-  set-up (Aces and 2s up; an A♠ to put down with a 2♠ that two A♠ piles would take; a nertz pile of just two Aces; a K♠
-  up with Q♥ down to A♠ on the nertz pile, to build the longest work pile). It stays in the address when the table's code
-  is added.
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
+- **Shift+F** freezes the table's time, and again lets it go; **Shift+S** slows it, ½, ¼, ⅛ and round to full speed
+  (the menu has both as buttons, with a slider from ⅛× to 3×). Bots, draws, the deal and the round's clock all go by
+  it, in every window at the table, and the clock says so under its time; frozen, the people there may still play.
 - **Shift+B** outlines, round each bot's cards, what it has seen: green, the card it is about to move; red, each card of
   a move it looked at and is overlooking. Shift+B again puts them away.
 - `?screen=<name>` in the address: the page opens a new table, with you as "You", straight into that screen (or, at
   home, a name and **New Table** do), with bots seated beside you (`&seated=5`: five at the table in all; two if not said) and, with `&long`, the bots' names as long
-  as a name may be. The table is dealt the same every time. The screens:
+  as a name may be. The table is dealt the same every time. The screens are those a set-up code (`?setup=`, below)
+  cannot say; the cards of a round in play are a code's:
   - `sheet`: the score sheet after round 1; `later`: after round 3, each round its own (‹ › on the sheet): other
     points, another time, and another bot gone out where there are several.
-  - `nertz`: a bot goes out a moment after play opens: the "got Nertz!" banner, and the end of the round played out on
-    the table, then the sheet. `&busy`: the middle is already full of everyone's piles, with a few finished in the tray,
-    so the end of the round has a real wash to sort (`?screen=nertz&busy&seated=5`). (`&busy` does the same for
-    `paused`, `feedback` and `settings`.)
   - `stalemate`: the score sheet after a round that everyone agreed to end.
-  - `jam`: a round in play where nobody can move but you, once: the A♠ on your nertz pile. The bots have said they are
-    stuck; put the Ace down and say so too, and the round ends jammed (Stalemate on the sheet).
-  - `stuck`: a round in play where nobody can move, and the bots have said so. Say so too: the stocks are turned over,
-    and your next draw turns up your A♠, so play goes on.
-  - `paused`: a round in play, paused by you.
-  - `finished`: you have just put the King on a pile of your spades, to carry to the tray; `&tray=3` puts three
-    finished piles in the tray already (none if not said).
+  - `paused`: a round in play, paused by you. `&busy`: the middle is already full of everyone's piles, with a few
+    finished in the tray (`?screen=paused&busy&seated=5`); the same for `feedback` and `settings`.
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
@@ -93,6 +84,18 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     twice in one deck, a card that isn't one) is said why in the console and the server's log, and the table is dealt
     as usual. Example: `?setup=3_nADAC-.1QHKS.w2S3S.m5H_n-` (yours: two Aces left, a K♠ with the Q♥ on it, the 2♠
     and 3♠ on your waste, your hearts up to the 5 in the middle; the second seat's nertz pile empty).
+  - a part that is a word says something of the whole table. With any hands, or none: `out`, a bot goes out a moment
+    after play opens (the "got Nertz!" banner, the end of the round played out on the table, then the sheet:
+    `?setup=out`); `long`, the bots' names are as long as a name may be (`?setup=3_long_out`). In place of hands, one
+    of:
+    - `busy`: the middle is already full of everyone's piles, with a few finished in the tray, so with `out` the end
+      of the round has a real wash to sort (`?setup=5_busy_out`).
+    - `finished`: you have just put the King on a pile of your spades, to carry to the tray; a number after it puts
+      that many finished piles in the tray already (`?setup=finished3`; none if not said).
+    - `jam`: nobody can move but you, once: the A♠ on your nertz pile. The bots have said they are stuck; put the Ace
+      down and say so too, and the round ends jammed (Stalemate on the sheet). `?setup=jam`.
+    - `stuck`: nobody can move, and the bots have said so. Say so too: the stocks are turned over, and your next draw
+      turns up your A♠, so play goes on. `?setup=3_stuck`.
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:
@@ -100,9 +103,9 @@ Controls:
 | Do this | To |
 | --- | --- |
 | Drag a card (or a run from a work pile) onto the exact pile it fits | move it there. Anywhere else, it goes back |
-| ...or tap or click it, then the pile (if the table moves without dragging) | the same, without carrying it |
+| ...or tap or click it, then the pile (with **Tap to play** on in your settings) | the same, without carrying it |
 | Let an Ace go anywhere on the felt in the middle where there is room for the card | start a centre pile right there (or, over a pile or too near one, at the nearest room, however far: its outline shows where) |
-| Drag a finished pile (one you put the King on) to the tray, bottom right (or tap or click it, then the tray, if the table moves without dragging) | clear it and free its place. Until you have, you can do nothing else but call Nertz |
+| Drag a finished pile (one you put the King on) to the tray, bottom right (or tap or click it, then the tray, with **Tap to play** on) | clear it and free its place. Until you have, you can do nothing else but call Nertz |
 | **Start**, or Space or Enter (the dealer, once the cards are dealt) | count "1, 2, 3, NERTZ!" and open play |
 | Click the empty stock | turn the waste back over into the stock |
 | Click the stock, or press Space | draw a group of three: they come off one at a time, a sixth of a second apart, and turn up together |
@@ -131,7 +134,7 @@ For a player with **Tap to play** on (their own choice, off by default) a tap or
 takes a card up without carrying it: it stands lifted where it was, and the next tap or click puts it down, on the pile
 it points at (or, for an Ace, that spot of the felt). A pile you finished is taken up the same way, and the next tap or
 click on the tray clears it. Anywhere else, or Escape, puts it back and does nothing more: a click on the stock with a
-card taken up does not deal. Space puts it down where the mouse is, as a click there would (played if that pile takes it, else back), and then draws; so does a card being dragged. A mouse does exactly what a finger does. A card moved so is never seen crossing the table. With the rule off, every card is dragged, on a touch
+card taken up does not deal. Space puts it down where the mouse is, as a click there would (played if that pile takes it, else back), and then draws; so does a card being dragged. A mouse does exactly what a finger does. A card moved so is never seen crossing the table. With it off, every card is dragged, on a touch
 screen too.
 
 What you see around a round:
@@ -213,6 +216,7 @@ Other scripts:
 ```sh
 npm test          # vitest, the fast part: rules engine, protocol, room, client prediction, the pointer (press, carry, tap)
 npm run test:all  # and the real-socket server tests too (a hostile hand-written client among them), as CI runs them
+npm run test:lab  # vitest: the lab's own tests (lab/README.md), apart from the game's
 npm run typecheck # tsc --noEmit, strict
 npm run build     # builds the client into dist/
 npm start         # production mode: one process serves dist/ and the websocket on PORT (default 8787)
@@ -422,7 +426,7 @@ across the top between the two.
 
 Your own cards are 0.108 of the window's height wide (with room for 0.85 of a card below the row: a work pile of more
 than about eight cards squeezes its older cards to slivers), up to 150 px; an opponent's up to 96 px; a centre card up to 1.2
-times your own. `npx tsx scripts/sizes.ts` prints this table (a centre card as a round starts out, larger).
+times your own. `npx tsx lab/sizes.ts` prints this table (a centre card as a round starts out, larger).
 
 (While the felt was a round table turned to each chair these were, at 1280 x 720, 49/37/36/25/28.)
 
@@ -545,7 +549,7 @@ model of it (a run from any of its cards, not only a whole one), each move worth
 nertz pile, 1 for a card in the middle, ½ for a face-down card turned up), sooner being better, and it makes the first
 move of the best sequence, then looks again. So it moves a card out of the way to get at the one under it, or to make
 a place for its nertz card. With nothing to gain it builds the waste's top down on a work pile, and else draws. It
-still goes only by what a person in its seat is shown. In simulation (`scripts/botsim.ts`) four of them play a round
+still goes only by what a person in its seat is shown. In simulation (`lab/botsim.ts`) four of them play a round
 out in about 40 seconds, and two up, one beats **faster** more than nine rounds in ten.
 
 A bot does not drag: its card is placed in the instant it decides. So it never sends `hold`, and can never be in the
@@ -557,73 +561,8 @@ at four to a table, but three get stuck for good in about one deal in three and 
 on cards the others need, and reshuffling the stocks does not help. A person who plays well opens the middle for it.
 If you and the bot are both truly stuck, see "A round nobody ends" under [Known limits](#known-limits).
 
-### LLM bots
-
-A bot can be played by a language model instead, so that models can be compared at a real table. Where the server has a
-provider's key, the Add-bot slip has **Built-in** and **Language model**: the second takes a provider and any model of
-theirs, typed in or picked from those suggested (with a word on each one's pace and price) and those seated lately on
-that device. A bot seated so is marked with its model's name in the lobby list. Only an admin (`ADMIN_EMAILS`) is offered them: the server's
-owner pays for every answer. Several can sit at one table, with built-in bots and people.
-
-**The same contract.** It is the same seat and the same fairness: at each look the harness (`server/llm.ts`) shows
-the model `viewFor(state, itsSeat)` and nothing else, and what it picks is submitted as an ordinary intent, which the
-engine may refuse. The room only swaps who decides: the built-in bot looks for itself (`chooseIntent`), this one asks.
-
-**What it is shown and answers.** The board and nothing else, a few short lines: its nertz top and how many lie under
-it, its waste top and stock, its work piles (`w1` to `w4`, face-down count, then the face-up cards bottom up), and the
-tops of the middle. Not the moves: it has to see them for itself. It writes the move it makes, a card and where it
-goes (`7H m` to the middle, `9D w2` onto a work pile, `d` to draw), and may add up to two more, separated by commas,
-to be made right after in order, each as long as it is still legal: one request, a few moves. The engine says whether
-a move is one (`legalDrops`); calling Nertz and carrying off a finished pile need no deciding, and are done as the
-built-in bot does them. Jev, which picks from a list instead of writing, is given every move its hand could be asked
-to make, legal or not (each card it could take up, to the middle and to each other work pile, and the draw), so it
-too has to see which are moves. It says "stuck" as the built-in bot does, once it has drawn all the way round without a move.
-
-**What it may spend.** It asks only while a window is open at its table; not while the people in the round have all
-gone 2 minutes without playing (`LLM_IDLE_MS`: someone left the tab open), until one of them plays again; and at most
-600 times in a round (`LLM_ROUND_ASKS`), after which it plays the rest of the round as a built-in bot. A model that
-keeps answering late, or cannot be asked, is asked less and less often (`backoff`).
-
-**Slow, wrong or silent.** An answer that is no move, or a move the engine would refuse (*illegal*), one that has not come in 10 s (*late*)
-and one that never comes (*error*: the provider refused, or was not reached) are each a pass, and each is counted.
-While it waits, the bot does nothing. Its pace is the **faster** level's (`LLM_LEVEL`): the answer's time counts
-towards its pause, so a quick model plays no quicker than the quickest built-in bot, and a slow one plays as slowly
-as it answers. An answer that comes once the round is over or paused, or the bot taken off, is dropped.
-
-**Models and keys.** A model is a code, `provider:model`, and the model's name is the provider's own, sent as it is:
-a new model is seated by typing its name, with no deploy. A server asks any model of a provider whose key it has; one
-the provider does not have fails, each turn a pass counted as an error, and the server's log says why. The suggestions
-are `SUGGESTED` in `server/models.ts`, each timed answering within 5 s (the limit is 10). The keys are the server's secrets, one per
-provider and for this use alone (never `ANTHROPIC_API_KEY`, which titles the feedback):
-
-| Provider | Key | Asked by |
-| --- | --- | --- |
-| `openai` | `BOTS_OPENAI_KEY` | chat completions |
-| `groq` | `BOTS_GROQ_KEY` | chat completions (OpenAI's shape) |
-| `cerebras` | `BOTS_CEREBRAS_KEY` | chat completions (OpenAI's shape) |
-| `anthropic` | `BOTS_ANTHROPIC_KEY` | the Messages API |
-| `google` | `BOTS_GOOGLE_KEY` | `generateContent` |
-| `typesafe` | `BOTS_TYPESAFE_KEY` | TypeSafe AI's System One (`https://api.typesafe.ai/v1/systemone`): Jev is asked one choice question, its options the moves, and picks one move at a time |
-| `stub` | none | nobody, and are told which moves are legal, as no model is: `stub:first` takes the first legal one (its nertz top first, the draw last), `stub:random` any of them |
-
-A provider is a line of `PROVIDERS` in `server/models.ts`. A server with the aids for trying things out on (locally,
-previews, staging) offers the stand-ins as well, so the whole path can be played with no key; production offers no
-model until it has a provider's key. A table played offline, in the browser, has no models: a bot
-played by one plays on there as the built-in bot of its pace, as it does at a server that no longer offers its model.
-
-**Comparing them.** Each round a model plays is kept with what it did: the round's log (`round_log`, its header's
-`seats`) has, beside the seat's bot, `llm`: the model, its decisions, how many were illegal, late or errors, the mean
-and 95th-percentile time to answer (ms), and the tokens in and out. The hand's score and cards played are in `hand` as
-for anyone. The server also prints one line per such hand as the round is scored (`llm-bot {...}`, with its score), to
-read off its log. To set models against each other and the built-in bots without a browser:
-
-```sh
-npx tsx --env-file-if-exists=.env scripts/llmsim.ts 20 openai:gpt-x groq:llama-y stub:first fast
-```
-
-plays that many rounds with the seats rotated and prints, per seat, its mean score, cards played, share of Nertz calls
-and the same counts. It waits for each answer in turn, and the time an answer really took is how much later that bot
-acts, as at a table.
+**Language models** do not play at a table. They can be set against the built-in bots in simulation, by the benchmark
+in `lab/` (lab/README.md): `npx tsx --env-file-if-exists=.env lab/llmsim.ts 20 openai:gpt-x fast`.
 
 ## Sound and settings
 
@@ -674,12 +613,8 @@ whose a card is). It can be changed at any time, in the middle of a round too.
 `seenLook` (`client/prefs.ts`) is the one place a player's `Look` becomes what you see of it.
 Your settings are kept in `localStorage`; without storage they last until the page closes.
 
-**Table rules** (on the lobby sheet for everyone, read-only but for the host; and at the bottom of the host's settings between rounds): set by the host, stored in the room and sent in
-every snapshot (`RoomView.settings`). They change with `{ t: 'settings', patch }`, which the server takes only from
-whoever may deal and only between rounds, so a round keeps the rules it was dealt under. An option the server does not
-know is dropped (an older client asking for one changes nothing). `shared/settings.ts` holds the one object and its
-validation. It has no options today: Tap to play, the last, is each player's own now (under your settings), so "Table
-rules" lists only whether the table is private, and offline, where that means nothing, the lobby sheet has none.
+**Table rules** (on the lobby sheet for everyone, read-only but for the host; and at the bottom of the host's settings between rounds): the seats and whether the table is private, set by the host,
+each with a message of its own (`seats`, `unlisted`). Offline, where that means nothing, the lobby sheet has none.
 
 ## How concurrency works
 
@@ -794,7 +729,7 @@ client can play the end-of-round sequence and draw the score sheet from it, even
 does not repeat: each goes to a connection once. Its first snapshot has them all (joining, coming to watch, back after
 a dropped line or a restart of the server), and every one after has only those scored since, and always the latest,
 which says where they go. The window keeps what it was sent (`withRounds` in `shared/protocol.ts`, as each snapshot
-comes: `onSnapshot`), so the score sheet steps back through all of them, and a table taken offline has them.
+comes: `onSnapshot`), so the score sheet steps back through all of them.
 
 **One intent per draw, one step, one snapshot.** `{ k: 'draw' }` puts the whole group (three cards, or what the stock has
 left) on the waste and records the group in flight: `PlayerState.draw` is `{ n, at }`, how many cards and when the draw
@@ -830,7 +765,9 @@ its seat back and a fresh snapshot; sequence numbers and pending intents belong 
 table and its clock belong to the window's session and stay (`Link` and `Sync` in `client/net.ts`). Until that
 first snapshot arrives the client sends and predicts nothing: the table stays on screen as it was, and input is ignored.
 While the line is down the store says since when and why (`down`: the server stopped for an update, or the line is lost),
-and one card at the top of the window says it, the one place a line that is down offers **Play offline**.
+and one card at the top of the window says it. At no table (the server cannot be reached from the home page) the card
+offers **Play offline**; at a table it never does: a table of the server's stays the server's, and the window goes on
+reconnecting to it.
 
 **Hardening.** Every inbound message is parsed into a clean copy or dropped. Frames are capped at 2 KB, names at 20
 characters, connections at 40 messages a second sustained with a burst of 120 (a draw is one message). A slow client that falls 1 MB behind is disconnected. A table
@@ -849,21 +786,26 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
 
 - **Text chat.** Enter sends. Plain text, at most 300 characters, shown with the sender's name in their colour. The
   server stamps the sender and an id, keeps the last 200 lines per table in memory and allows each player 5 messages per
-  5 seconds (the excess is dropped). Chat is not part of the game snapshot: lines arrive as their own message
+  5 seconds (the excess is dropped; the client keeps the same count and does not send it: the line stays in the field,
+  which says "Slow down" for a moment). Chat is not part of the game snapshot: lines arrive as their own message
   (`{ t: 'chat' }`), and the kept history is sent once to every connection that sits down, reconnects included: only the
-  lines from when that player first came to the table, so whoever joins sees nothing said before them.
+  lines from when that player first came to the table, so whoever joins sees nothing said before them. On a reconnect,
+  the lines in it past the last one the window had are new, as if said live: unread, the boop, and over the table.
 - **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and the microphone is asked for only when you
   press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
   who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
   gate. The microphone goes out through a Web Audio gain and a gate (an AudioWorklet) in the context made at Join; where
-  there is no running context it goes out as it is. It is a WebRTC mesh, audio only:
+  there is no running context it goes out as it is. A context that is not running (made by a page loaded again, with no
+  click; stopped by a phone that was locked or took a call) is asked to run again when it stops and at every press until
+  it does, and the microphone goes through it from then. It is a WebRTC mesh, audio only:
   every pair of players in voice has one direct peer connection (15 for a full table of 6). Offers, answers and ICE
   candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
   players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
-  the lower seat makes the offer. Leaving voice, leaving the table, losing the connection or the host switching voice off
-  closes the connections and releases the microphone; after a dropped websocket the client rejoins by itself, and so
-  does a page loaded again at its table (as every page is after a deploy), muted if it was: the browser may ask for the
-  microphone again.
+  the lower seat makes the offer. Leaving voice, leaving the table or the host switching voice off closes the connections
+  and releases the microphone. A dropped websocket closes the connections at once but keeps the microphone for ten
+  seconds; back sooner, the client rejoins by itself; down longer, the microphone is released and taken again once back
+  if it was unmuted. A page loaded again at its table (as every page is after a deploy) rejoins too, muted if it was:
+  the browser may ask for the microphone again.
   Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
   while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). Those joining or
   leaving within half a second of the first are said together, a line and a boop each way ("Ada, Bea and Cy joined
@@ -893,7 +835,7 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
   protocol.ts   the messages between client and server, their limits and validation
   types.ts      Card, GameState, Intent, RoomView
   table.ts      the felt everyone shares: its shape, the size of a card, which piles clash and which lie on it, where a new pile may go
-  settings.ts   table settings (house rules): the object, its defaults, validation
+  settings.ts   faceDown: the small-table rule, how many cards each work pile buries
   chat.ts       chat and voice messages, their limits and validation
   feedback.ts   a report from the bug button, as it is sent: its shape and its limits
   paths.ts      every HTTP path the server answers
@@ -902,10 +844,8 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
 server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
   bot.ts        the bot's whole brain: chooseIntent, a pure function from its redacted view to one intent
-  llm.ts        a bot played by a language model: what the model is shown, what it may answer, how that is read and counted. No IO.
-  models.ts     the models such a bot can be played by: each provider's request, its key, and which are suggested (SUGGESTED)
   chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
-  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list), /api/auth, /profile, /stats and /stats/<handle>
+  index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted
@@ -926,12 +866,13 @@ client/   Vite + React
   Sheet.tsx     the score sheet
   prefs.ts      your settings, and reduced motion (`calm`, the system's)
   styles/       the stylesheet, one file per screen or part
+scripts/  what a deployed server may need run by hand (in the production image)
+lab/      code the game never runs: hand-run tools, measurements, work in progress; lab/README.md lists them
 ```
 
-Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves),
-`@anthropic-ai/sdk` (Claude reads each report sent) and `tsx` (runs the TypeScript server directly, so there is no
-server build step). `react`, `react-dom` and `motion` (card animation) are the client's, built into `dist/`, so they
-are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
+Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves) and `tsx`
+(runs the TypeScript server directly, so there is no server build step). `react`, `react-dom` and `motion` (card
+animation) are the client's, built into `dist/`, so they are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
 
 ## Hosting
 
@@ -954,7 +895,7 @@ is a few kilobytes and a busy table is a few messages a second.
   it up.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
-  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, settings, chat; no card in
+  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat; no card in
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
   then that the connection is lost) and keep trying; the next server brings the tables back with everyone away,
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
@@ -997,9 +938,10 @@ is a few kilobytes and a busy table is a few messages a second.
   signs you in as Main, with a picture and people followed and following. There, `/dev/as/` signs in only as one of
   these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
-  and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`), and
-  **feedback**, which is sent nowhere: a preview has no `FEEDBACK_WEBHOOK`, `LINEAR_*` or `ANTHROPIC_API_KEY`.
-- What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?deal=`, Shift+D,
+  and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`).
+- **Feedback** from a preview is delivered as production's is (`FEEDBACK_WEBHOOK`, `LINEAR_*` and `ANTHROPIC_API_KEY`,
+  from the repo's secrets), its title marked with the preview's name, like `[FEEDBACK] [nertz-pr-123] ...`.
+- What works there and on staging, never on production: the aids for [trying things out](#run-the-two-window-demo) (`?setup=`, Shift+D,
   Shift+N, Shift+B). Both deploy with `--env TESTING=1` (`preview.yml`, `deploy.yml`); production never has it.
 - Setup, once:
   1. `fly tokens create org -o personal -n "nertz previews"`: a token for the whole org, since app tokens cannot make
@@ -1061,9 +1003,8 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   either way is cheap. Without one a turned card costs about what it has pixels: 170 cards drawn afresh take about
   55 ms at 1x and 160 ms at 2x in headless Chromium on a 2-vCPU server, and that was paid every frame. Measured there
   with 6 players and ~170 cards in the middle, the sorting went from about 10 frames a second to 26 to 35 at 1x. While
-  every card moves (the piles spread out) there is nothing to save: a machine that keeps missing frames after frames
-  that drew (five late in a row) has the wash drawn at 1x while its cards move, and sharp again 0.3 s after they stop.
-  The sorted piles are always sharp.
+  every card moves (the piles spread out) there is nothing to save, and without a GPU those frames come slowly: the
+  wash is drawn sharp on every machine, never at a lower resolution to keep up.
 - **The deal** is drawn from where each stock lies, and only the cards that leave it move (23 per player, 20 under the
   small-table rule); the rest stay: they are the stock. Resizing the window during the deal moves each deck, and the cards already out, to the new layout
   and the deal carries on. In a background tab the browser slows timers, so cards can leave the deck late there. The
@@ -1172,11 +1113,10 @@ hand is the account's whatever was sent. Its log goes with it only if it plays b
 and the scores sent; any other, the round is kept without it (and in the browser, short of room, the oldest logs give
 way, never a round). A round sent twice is kept once (`round.offline`, the browser's id for it),
 and both times answered 200. Played with nobody but bots, they count as such: in All and Bots, never in Humans or
-Humans and bots. A table carried offline mid-sitting is still that one sitting, if the account sat at it online; any
-other sitting named is kept as one of the account's own, so nobody's rounds go into someone else's.
+Humans and bots. Whatever sitting one names, it is kept as one of the account's own, so nobody's rounds go into someone else's.
 
-`/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or a 401 naming the ways in, for
-nobody signed in); `PUT {name?, handle?, private?}` a new name to go by, a handle of their own (in any case: kept in
+`/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or, for nobody signed in, just the ways
+in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?}` a new name to go by, a handle of their own (in any case: kept in
 lower), whether their page is private, or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
@@ -1229,6 +1169,11 @@ size, and the browser, its system and its chip (client/device.ts). Those last ar
 Chrome and its kin (`navigator.userAgentData`): "Google Chrome 157.0.7432.12, macOS 26.1.0, arm 64-bit". The user agent
 does not say: every Mac's reads "Intel Mac OS X 10_15_7". Safari and Firefox are not to be asked, so of theirs the user
 agent is given with that part left out: the browser and its version, but not which Mac or what it runs.
+
+A report says which server it came from and which build that server runs: `Server:` (from Fly's app name: `nertz` is
+`production`, `nertz-staging` `staging`, any other app its own name, and `local` with none) and `Build:` (the build
+`/healthz` reports), before its `Report:` line, and the Discord post's fields likewise. From a server that is neither
+production nor local, the Linear title and the post's title begin with it: `[FEEDBACK] [staging] ...`, `[staging] ...`.
 
 A report is **kept** first, where there is a database (see [What is kept](#what-is-kept); `server/reports.ts`): a row of
 the `report` table, written before the sender is answered, with the report as it came and the account of whoever sent

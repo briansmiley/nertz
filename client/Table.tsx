@@ -7,7 +7,7 @@
 // each dragging client reports where its card is (`drag` messages, about 18 a
 // second), and `tick` below glides the very same card element after those
 // reports until the snapshot that ends the hold lets it land or go home.
-import { animate, motion, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
+import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
@@ -16,8 +16,8 @@ import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, COUNTDOWN, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
-import { useFittings } from './fittings';
+import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { clockAt, fitting, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
 import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
@@ -29,7 +29,7 @@ import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
 import { BotWait } from './BotSight';
 import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
-import { openCorner } from './Menu';
+import { openCorner, sheetUp } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
@@ -42,7 +42,6 @@ import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
 import { pastTops } from '../shared/tops';
-import { botTip } from './logos';
 
 // Durations are asked for at the moment of use: reduced motion (`calm`, see prefs.ts) can be switched while playing.
 const MOVE = () => ({ duration: calm() ? 0 : MOTION.move, ease: 'easeOut' }) as const;
@@ -394,12 +393,12 @@ const CardView = memo(function CardView(p: CardProps) {
   }, [p.id, p.handles, x, y, s, o, r, go, be]);
 
   return (
-    <motion.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
+    <m.div ref={el} className={p.cls} data-id={p.id} style={{ x, y, scale: s, zIndex: z, '--o': o } as unknown as CSSProperties}>
       <div className="flip" ref={flipEl} data-side={turn.get() > 90 ? 'back' : 'front'} style={{ transform: flat(r.get(), turn.get()) }}>
         <div className="front">{p.suit && p.rank ? <Face suit={p.suit} rank={p.rank} mini={mini} deck={p.deck} night={p.night} four={p.four} /> : null}</div>
         <div {...backOf(backColour(p.owner), p.back, p.bare, mini)} />
       </div>
-    </motion.div>
+    </m.div>
   );
 });
 
@@ -408,7 +407,7 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
   const backColour = useBackColour();
   const mini = drawnMini(c.s * CARD_W);
   return (
-    <motion.div
+    <m.div
       className="card ghost"
       style={{ scale: c.s, zIndex: c.z }}
       initial={{ x: c.x, y: c.y, opacity: 1 }}
@@ -420,7 +419,7 @@ const Ghost = memo(function Ghost({ c, off, look, gone }: { c: Placed; off: Pt; 
         <div className="front" />
         <div {...backOf(backColour(c.card.owner), shownBack(look.backs), look.bare, mini)} />
       </div>
-    </motion.div>
+    </m.div>
   );
 });
 
@@ -592,6 +591,8 @@ type Said = { k: 'snipe'; by: number; of: number } | { k: 'reshuffle' };
 const points = (n: number) => (n < 0 ? `−${-n}` : `${n}`);
 /** A plain place: just where and how large. */
 const box0 = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
+/** No place at all: what has not been measured yet is kept clear of nowhere. */
+const NOWHERE: Rect = { x: 0, y: 0, w: 0, h: 0 };
 const box = (r: Rect & { rot?: number }): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: Math.min(r.w, r.h) * 0.08, rotate: r.rot ? `${r.rot}deg` : undefined });
 
 /** Beside a name: the picture they put up, ringed in their colour; or, for none (or one that will not load), their colour's chip. */
@@ -670,9 +671,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
   const decks = room.players.flatMap((p) => [p.look.deck, seenLook(prefs, p.look, 'table').deck]);
   useEffect(() => decks.forEach((d) => warm(d)), [decks.join()]);
-  // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is placed
-  // by the layout too, and the cards round it: nothing here is measured off the page or put down by hand.
-  const fit = useFittings(room);
+  // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is drawn
+  // by the stylesheet and measured off the page (fittings.ts): the cards are laid out round it as it was measured.
+  const fit = useFittings();
   /**
    * The round's end, planned once when the round is scored (`planFinale`), from the table as it is laid out for the
    * sorting: where the wash lies and each pile is gathered, and when the table is cleared for them (`Plan.clears`).
@@ -683,16 +684,24 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
   const [stage, skip] = useStage(results && !dimming, room.round, game.tray.length, turnsOf(gatherTurns(game, room.rounds.at(-1)?.scores ?? [])), clears);
+  const covered = stage === 'sheet' || seatsOpen;
+  useEffect(() => {
+    sheetUp.set(covered);
+    return () => sheetUp.set(false);
+  }, [covered]);
   const cleared = clearedAt(plan, stage);
   // A click meant for a card must not throw the end of the round away: only Escape skips it, and only on your own screen.
   const playingOut = ending(stage);
   useEffect(() => {
     if (!playingOut) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') skip();
-    };
+    // Escape that shuts an open slip (the menu, say) is not meant for the round's end. Whether one was open is noted as
+    // the key comes in, as the slip may have shut on it by the time it gets here; and one the chat keeps never does.
+    let slipped = false;
+    const note = () => (slipped = document.documentElement.hasAttribute('data-slipped'));
+    const onKey = (e: KeyboardEvent) => e.code === 'Escape' && !slipped && skip();
+    window.addEventListener('keydown', note, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => (window.removeEventListener('keydown', note, true), window.removeEventListener('keydown', onKey));
   }, [playingOut]);
   // The chat holds the notice of a round's end back until it is shown here; before the browser paints, so the two come together.
   const yetToShow = unrevealed(stage, room.round);
@@ -734,6 +743,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** Where the tray is (`trayOf`). */
   const tray = trayOf(stage, carrying || opened !== null);
   const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray]);
+  // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
+  // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
+  useLayoutEffect(measure);
   // The lines under the chat stop short of the felt and its rim (none once a phone's table is cleared for the sorted piles).
   const board = useMemo(() => (cleared ? null : grow(L.middle, L.rim)), [cleared, L]);
   useLayoutEffect(() => setBoard(board), [board]);
@@ -1063,11 +1075,14 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     return d;
   };
 
-  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw').
+  // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw'). A control the
+  // keyboard has reached keeps Space to press or tick itself (one clicked with the mouse blurs, so Space still draws).
   useEffect(() => {
     if (frozen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return;
+      const control = e.target instanceof Element ? e.target.closest('input,textarea,select,button,[role=button],a[href]') : null;
+      if (control?.matches(':focus-visible')) return;
       e.preventDefault();
       act({ k: 'draw', mouse: mouseAt.current });
     };
@@ -1169,16 +1184,20 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   /** You have stood up from your cards for now (actions.ts `standing`): as good as away, until you sit back down. */
   const up = !!standing(room);
   /** Your own line, where the layout has room for it. (Cut short, your name gives way, never your total.) */
-  const mineLine = L.name && (
-    <div className={`mine ${L.name.align}`} style={{ left: L.name.x, top: L.name.y, width: L.name.w, height: L.name.h }}>
-      <span className="who">
+  const mineAt = nameAt(L);
+  const mineLine = mineAt && (
+    <div className={`mine ${mineAt.from}`} style={{ left: mineAt.x, top: mineAt.y, width: mineAt.w }}>
+      <span className="who" ref={fitting('name')}>
         <PictureBy picture={info(you)?.picture} seat={you} />
         <span className="name">{name(you)}</span>
         <b>{points(total(you))}</b>
       </span>
     </div>
   );
-  const pill = L.pills ? ' pill' : '';
+  /** The room "I'm stuck" and the vote have by your stock: the stylesheet arranges them in it. */
+  const pills = pillsAt(L);
+  /** Skip, on a phone: where it starts, in the row of the buttons. */
+  const skipX = skipAt(L);
   // The NERTZ! stamp comes down on the place each nertz pile that went out stood (now empty), not across the whole hand:
   // large enough to read at any seat, and kept inside the window.
   const stamps = out.flatMap((seat) => {
@@ -1225,10 +1244,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       })}
       {/* It slides on the clock its piles keep (`SLID`), moved on the same frames as their cards: so they go together. */}
       {/* (Put away once the wash has its piles; with none in it, as soon as the wash begins.) */}
-      <motion.div className={`tray${tray !== 'rest' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${onCanvas(stage, 'tray') || (finale && game.tray.length === 0) ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayBox.borderRadius, '--rail-w': `${L.trayRail}px` } as CSSProperties} initial={false} animate={{ left: trayBox.left, top: trayBox.top, width: trayBox.width, height: trayBox.height }} transition={SLID()} />
+      <m.div className={`tray${tray !== 'rest' ? ' open' : must.blocked ? ' wanted' : ''}${hot ? ' hot' : ''}${onCanvas(stage, 'tray') || (finale && game.tray.length === 0) ? ' gone' : ''}${must.cls}`} style={{ borderRadius: trayBox.borderRadius, '--rail-w': `${L.trayRail}px` } as CSSProperties} initial={false} animate={{ left: trayBox.left, top: trayBox.top, width: trayBox.width, height: trayBox.height }} transition={SLID()} />
 
       {L.opponents.map((o) => {
         const p = info(o.seat);
+        const tag = tagOf(o);
         const st = hands.find((g) => g.seat === o.seat);
         const where = p && whereabouts(p);
         const hosts = dealer && !!p && !p.bot && where !== 'left' && where !== 'kicked' && !results;
@@ -1238,7 +1258,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
           <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
               className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
-              style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: o.box.x, top: o.box.y - TAG_H, width: o.box.w }}
+              style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: tag.x, top: tag.y, width: tag.w, justifyContent: o.tag ? 'center' : undefined }}
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
               {p && (hosts || follows) ? (
@@ -1255,7 +1275,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               <span className="pts">{points(total(o.seat))}</span>
               {grace.includes(o.seat) && room.timerMs !== null && <GraceRing ms={room.timerMs} label={`Waiting for ${name(o.seat)} to put a card down`} />}
               {p?.bot && !((L.shape === 'tall' || L.cols) && o.box.w < 150) && (
-                <em className="bot" data-tip={botTip(p.bot, p.model)} data-tip-tap="">
+                <em className="bot" data-tip={p.bot} data-tip-tap="">
                   bot
                 </em>
               )}
@@ -1297,14 +1317,17 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
 
           {mineLine}
 
-          {/* Saying you are stuck, and beside it, once the round drags on, voting to end it: each in the place the
-              layout keeps for it by your stock, clear of your cards and of everything else. */}
+          {/* Saying you are stuck, and beside it, once the round drags on, voting to end it: in the room they have by
+              your stock, arranged by how much of it there is (table.css, `.by-stock`). */}
           {/* Standing up for now (from the menu): in the place of "I'm stuck", the one thing to say is that you are coming back. */}
-          {!frozen && L.stuck && up && (
+          {!frozen && pills && (
+          <div className="by-stock" style={{ ...box0(pills), '--reach': `${pills.reach}px`, '--stock': `${pills.stock}px` } as CSSProperties}>
+          <div className="pair">
+          {up && (
             <button
               type="button"
-              className={`stuck${pill} on`}
-              style={box0(L.stuck)}
+              ref={fitting('stuck')}
+              className="stuck on"
               onClick={(e) => {
                 perform('stand', room);
                 e.currentTarget.blur();
@@ -1313,11 +1336,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               Sit back down
             </button>
           )}
-          {!frozen && L.stuck && !up && (
+          {!up && (
             <button
               type="button"
-              className={`stuck${pill}${mine.stuck ? ' on' : ''}`}
-              style={box0(L.stuck)}
+              ref={fitting('stuck')}
+              className={`stuck${mine.stuck ? ' on' : ''}`}
               aria-pressed={mine.stuck}
               onClick={(e) => {
                 send({ k: 'stuck', on: !mine.stuck });
@@ -1335,11 +1358,11 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
               )}
             </button>
           )}
-          {!frozen && L.vote && vote?.pressing && (
+          {vote?.pressing && (
             <button
               type="button"
-              className={`stuck${pill}${vote.mine ? ' on' : ''}`}
-              style={box0(L.vote)}
+              ref={fitting('vote')}
+              className={`stuck vote${vote.mine ? ' on' : ''}`}
               aria-pressed={vote.mine}
               onClick={(e) => {
                 perform('vote', room);
@@ -1348,6 +1371,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
             >
               End round {vote.voted > 0 && vote.voters > 1 && <small>{vote.voted}/{vote.voters}</small>}
             </button>
+          )}
+          </div>
+          </div>
           )}
 
           {/* Going out is a call, made from the very place the nertz pile stood. */}
@@ -1373,7 +1399,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <Cards cards={L.cards} game={game} byId={byId} before={before} reburied={reburied} deck={deck} looks={looks} prefs={prefs} replay={replay} replaying={replaying} results={results} stage={stage} tray={tray} cardClass={cardClass} handles={handles} />
 
       {/* (Not while the pile is in hand, on its way: that is what the notice asks for.) */}
-      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.at.chat} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
+      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.fit.chat ?? NOWHERE} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
 
       {/* And for everyone, across the middle of the table: who it was, or that the round was ended by agreement or the table jammed. It comes, stands a moment, and is gone before the piles are washed. */}
       {(called || ended) && stage !== 'sheet' && !dimming && (
@@ -1415,7 +1441,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
 
       {/* Top right while your own card in hand may still land. */}
       {grace.includes(you) && room.timerMs !== null && (
-        <div className="grace" style={{ top: countdownTop(L, W), maxWidth: COUNTDOWN.w }}>
+        <div className="grace" ref={fitting('countdown')} style={{ top: countdownTop(L) }}>
           <span>Play it!</span>
           <GraceRing ms={room.timerMs} label="Put your card down" />
         </div>
@@ -1428,8 +1454,9 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         // a phone the middle of the bottom edge is for your own pile: it stands where the layout gives it a place (`skipAt`).
         <button
           type="button"
-          className={`skip${L.skip ? ' aside' : ''}`}
-          style={{ top: L.at.knobs.y + L.at.knobs.h / 2, left: L.skip?.x }}
+          ref={fitting('skip')}
+          className={`skip${skipX !== null ? ' aside' : ''}`}
+          style={{ top: fit.knobs ? fit.knobs.y + fit.knobs.h / 2 : undefined, left: skipX ?? undefined }}
           aria-label="Skip to the scores"
           data-tip="Skip to the scores"
           onClick={skip}
@@ -1461,8 +1488,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
     )}
     {stage === 'sheet' && sheet}
     {seatsOpen && seats(unseat)}
-    {/* The round's clock, where the layout has a free place for it. (Under the score sheet, which covers it.) */}
-    {L.clock && room.clock && <Clock clock={room.clock} at={L.clock} />}
+    {/* The round's clock, where the table has a free place for it. (Under the score sheet, which covers it.) */}
+    {room.clock && <Clock clock={room.clock} at={clockAt(L)} />}
     </>
   );
 }

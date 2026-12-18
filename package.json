@@ -13,10 +13,10 @@
     "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "test": "vitest run --project unit",
     "test:all": "vitest run",
+    "test:lab": "vitest run --config lab/vitest.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.8.0",
     "better-auth": "^1.7.25",
     "sharp": "^0.35.5",
     "tsx": "^4.23.15",

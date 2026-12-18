@@ -3,7 +3,7 @@ import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
-import type { GameState, Intent, Suit } from '../shared/types';
+import type { BotLevel, GameState, Intent, Suit } from '../shared/types';
 import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
@@ -252,7 +252,7 @@ describe('chooseIntent', () => {
   });
 
   it('a bot that plans looks ahead: it moves part of a run to get at a card the middle takes, gets the nertz card off before all else, and with nothing to gain builds, then draws', () => {
-    const plans = (state: GameState) => chooseIntent(viewFor(state, 0), 0, freshMemory(), always, 1, 1, true)?.intent;
+    const plans = (state: GameState) => chooseIntent(viewFor(state, 0), 0, freshMemory(), always, 1, 1, undefined, true)?.intent;
     // The Spade 8 goes on the pile in the middle once the 7 on it is out of the way, and the Club 8 takes that.
     const buried = table({ nertz: ['D13'], work: [['H9', 'S8', 'D7'], ['C8'], ['S13'], ['C13']] }, [{ owner: 1, suit: 'S', upTo: 7 }]);
     expect(look(buried)?.intent).toEqual({ k: 'draw' }); // (the list has no such move)
@@ -294,7 +294,7 @@ describe('chooseIntent', () => {
         state = stepDraws(state, rng); // (the round's clock: the groups in flight come down)
         const seat = seats[Math.floor(rng() * seats.length)]!;
         const before = memory.get(seat)!;
-        const choice = chooseIntent(viewFor(state, seat), seat, before, rng, observance, 1, seed % 2 === 0); // (every other deal, bots that plan)
+        const choice = chooseIntent(viewFor(state, seat), seat, before, rng, observance, 1, undefined, seed % 2 === 0); // (every other deal, bots that plan)
         if (!choice) continue;
         const result = applyIntent(state, seat, choice.intent);
         if (!result.ok) throw new Error(`seed ${seed}: ${JSON.stringify(choice.intent)} refused: ${result.reason}`);
@@ -572,7 +572,7 @@ describe('Room with bots', () => {
     room.close();
   });
 
-  it('where testing is on, the table can be frozen (bots and clock stop, people still play) and slowed (½, ¼)', () => {
+  it('where testing is on, the table\'s pace can be set: frozen (0: bots and clock stop, people still play), slowed or hurried', () => {
     vi.useFakeTimers();
     const { room } = roomWith(0, { rng: seeded(4), testing: () => true });
     const host = new FakeConn();
@@ -582,33 +582,26 @@ describe('Room with bots', () => {
     opening(room, host);
     const clock = () => (room.flush(), host.last.room.clock!);
     vi.advanceTimersByTime(5_000);
-    room.handle(host, { t: 'freeze' });
+    room.handle(host, { t: 'pace', speed: 0 });
     const [game, ms] = [room.game, clock().ms];
-    expect(clock()).toMatchObject({ running: true, pace: { speed: 1, frozen: true } });
+    expect(clock()).toMatchObject({ running: true, pace: 0 }); // (every window is told, with the clock)
     vi.advanceTimersByTime(60_000);
     expect(room.game).toBe(game); // the bot has done nothing, and no draw has landed
     expect(clock().ms).toBe(ms);
     room.handle(host, { t: 'intent', seq: 0, intent: { k: 'draw' } }); // a person still plays
     expect(room.game).not.toBe(game);
-    room.handle(host, { t: 'freeze' });
+    room.handle(host, { t: 'pace', speed: 1 });
     expect(clock().pace).toBeUndefined();
     const after = room.game;
     vi.advanceTimersByTime(5_000);
     expect(room.game).not.toBe(after); // the bot plays on
     // Half speed: ten seconds go by as five on the round's clock.
-    room.handle(host, { t: 'slower' });
+    room.handle(host, { t: 'pace', speed: 0.5 });
     const half = clock();
-    expect(half.pace).toEqual({ speed: 0.5, frozen: false });
+    expect(half.pace).toBe(0.5);
     vi.advanceTimersByTime(10_000);
     expect(clock().ms - half.ms).toBeCloseTo(5_000, -1);
-    // Shift+S steps on slower, and round to full speed again.
-    for (const speed of [0.25, 0.125]) {
-      room.handle(host, { t: 'slower' });
-      expect(clock().pace?.speed).toBe(speed);
-    }
-    room.handle(host, { t: 'slower' });
-    expect(clock().pace).toBeUndefined();
-    // The slider sets any speed: three times, ten seconds go by as thirty.
+    // Any speed there is: three times, ten seconds go by as thirty.
     room.handle(host, { t: 'pace', speed: 3 });
     const fast = clock();
     vi.advanceTimersByTime(10_000);
@@ -616,13 +609,13 @@ describe('Room with bots', () => {
     room.handle(host, { t: 'pace', speed: 1 });
     expect(clock().pace).toBeUndefined();
     room.close();
-    // Where testing is off, neither does anything.
+    // Where testing is off, it does nothing.
     const plain = { room: roomWith(0, { rng: seeded(4), testing: () => false }).room, host: new FakeConn() };
     expect(plain.room.join(plain.host, 'Ann', 'tok-host', true)).toBeNull();
     plain.room.handle(plain.host, { t: 'addBot', level: 'faster' });
     plain.room.handle(plain.host, { t: 'start' });
     opening(plain.room, plain.host);
-    plain.room.handle(plain.host, { t: 'freeze' });
+    plain.room.handle(plain.host, { t: 'pace', speed: 0 });
     plain.room.handle(plain.host, { t: 'pace', speed: 2 });
     plain.room.flush();
     expect(plain.host.last.room.clock!.pace).toBeUndefined();
@@ -743,11 +736,13 @@ describe('bots on the real server', () => {
 describe('a bot at a crowded table', () => {
   const PAUSING = BOT_LEVELS.filter((level) => level !== 'insane');
   it('is exactly its level at two players, and slower and less observant for every player more: a careful bot loses less', async () => {
-    const { botAt, BOTS } = await import('./bot');
-    expect(botAt('insane', 10, 40)).toEqual(BOTS.insane); // (no pause to lengthen, and nothing missed)
+    const { botAt: at, botOf, BOTS } = await import('./bot');
+    const botAt = (level: BotLevel, players: number, piles = 0) => at(botOf(level), players, piles);
+    expect(botAt('insane', 10, 40)).toEqual({ ...BOTS.insane, focus: botOf('insane').focus }); // (no pause to lengthen, and nothing missed)
     for (const level of PAUSING) {
-      expect(botAt(level, 2)).toEqual(BOTS[level]);
-      expect(botAt(level, 1)).toEqual(BOTS[level]);
+      // (Exactly its level's numbers, and the focus every level has: nothing else.)
+      expect(botAt(level, 2)).toEqual({ ...BOTS[level], focus: botOf(level).focus });
+      expect(botAt(level, 1)).toEqual({ ...BOTS[level], focus: botOf(level).focus });
       for (let n = 3; n <= 10; n++) {
         expect(botAt(level, n).delayMs).toBeGreaterThan(botAt(level, n - 1).delayMs);
         expect(botAt(level, n).observance).toBeLessThan(botAt(level, n - 1).observance);
@@ -759,8 +754,22 @@ describe('a bot at a crowded table', () => {
     expect(botAt('slow', 10).observance).toBeGreaterThan(0.4);
   });
 
+  it('a level plays from the numbers it always has, through what any bot plays from', async () => {
+    const { botAt, botOf } = await import('./bot');
+    const focus = { 'nertz-middle': 0.5, 'nertz-work': 0.5, 'top-middle': 1.25, run: 1.5, 'waste-work': 1 };
+    const human = { hand: 1, pageMs: 0, plans: false };
+    const rest = { ...human, focus, crowd: { delay: 0.05, miss: 0.07 }, busyFull: 1.5 };
+    expect(botOf('slow')).toEqual({ delayMs: 3200, observance: 0.6, release: 0.2, ...rest });
+    expect(botOf('medium')).toEqual({ delayMs: 2200, observance: 0.75, release: 0.25, ...rest });
+    expect(botOf('fast')).toEqual({ delayMs: 1400, observance: 0.9, release: 0.3, ...rest });
+    expect(botOf('faster')).toEqual({ delayMs: 900, observance: 0.96, release: 0.35, ...rest });
+    // At a table of ten with the middle half full: eight players more, and half of the slowing of a full middle.
+    expect(botAt(botOf('fast'), 10, 20)).toEqual({ delayMs: 1400 * (1 + 0.05 * 8) * (1 + (1.5 - 1) * 0.5), observance: 0.9 ** (1 + 0.07 * 8), release: 0.3, ...human, focus });
+  });
+
   it('pauses longer the more centre piles are out, every level by the same share, and sees as well as ever', async () => {
-    const { botAt } = await import('./bot');
+    const { botAt: bot, botOf } = await import('./bot');
+    const botAt = (level: BotLevel, players: number, piles = 0) => bot(botOf(level), players, piles);
     for (const level of PAUSING)
       for (const players of [2, 4, 6]) {
         const at = (piles: number) => botAt(level, players, piles);

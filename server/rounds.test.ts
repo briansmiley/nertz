@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deal, type Rng } from '../shared/engine';
 import { BOT_LEVELS } from '../shared/protocol';
@@ -12,7 +12,9 @@ import type { Account, GameState, Page, RoundResult, Stats, Usage } from '../sha
 import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import type { RoundLog } from './roundlog';
+import { openReports } from './reports';
 import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
+import { offlineRound } from './stats';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
 
 /** A hand of a round, said shortly: who (an account, a bot, or with neither a guest), and what they scored. */
@@ -359,6 +361,60 @@ describe('rounds kept', () => {
     expect(JSON.parse(rounds.logged(1, 'all')!)).toMatchObject({ round: 1, hands: [{ seat: 0, delta: 4 }, { seat: 1, delta: 2 }], log: null });
   });
 
+  it('keeps a sitting played offline under an id drawn for it, the same for each of its rounds and nobody else\'s; with the account, which sitting was whose is forgotten (SMI-630)', async () => {
+    const rounds = openRounds(db);
+    const sent = { game: 'abc', code: 'TEST', number: 1, ms: 1000, end: { by: 'jam' }, snipes: [], hands: [{ seat: 0, player: 0, name: 'Ada', bot: null, out: null, played: 3, nertzLeft: 1, delta: 1 }, { seat: 1, player: 1, name: 'Bot', bot: 'slow', out: null, played: 2, nertzLeft: 0, delta: 2 }] };
+    const played = async (account: string, number: number) => (await offlineRound({ ...sent, number }, account, (game) => rounds.offline(account, game)))!;
+    for (const [n, [account, number]] of ([['ada', 1], ['ada', 2], ['bob', 1]] as const).entries()) rounds.keep(await played(account, number), 1, n.toString(16).padStart(24, '0'));
+    const games = () => (db.prepare('select game from round order by id').all() as { game: string }[]).map((r) => r.game);
+    const [adas, again, bobs] = games();
+    expect(adas).toMatch(/^[0-9a-f]{32}$/);
+    expect(again).toBe(adas);
+    expect(bobs).not.toBe(adas);
+    expect(rounds.sitting(adas!)).toHaveLength(2);
+    rounds.forget('ada');
+    expect(games()).toEqual([adas, adas, bobs]); // (its rounds stay a sitting, whole)
+    expect(db.prepare('select account from offline_sitting').all()).toEqual([{ account: 'bob' }]);
+    expect(rounds.offline('bob', 'abc')).toBe(bobs);
+  });
+
+  it('lets go, once, of what accounts deleted before were kept by, and gives the sittings played offline before ids drawn for them (SMI-630)', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'nertz-rounds-')), 'nertz.db');
+    const old = openDb(file);
+    const rounds = openRounds(old);
+    for (const account of ['ada', 'gone']) old.prepare("insert into profile (account, name, handle) values (?, '', ?)").run(account, account);
+    const log = (account: string): RoundRecord['log'] => ({ size: 2, seats: [{ seat: 0, account, bot: null }, { seat: 1, account: null, bot: 'slow' }], dealt: deal([0, 1], () => 0.5), events: [[700, 0, { k: 'draw' }]] });
+    const alone = (account: string, number = 1) => round([hand(0, account, 1), hand(1, null, 2, 'slow')], undefined, number);
+    // As offline sittings were kept: under their account's id.
+    rounds.keep({ ...alone('ada'), game: 'ada/abc', log: log('ada') });
+    rounds.keep({ ...alone('ada', 2), game: 'ada/abc' });
+    rounds.keep({ ...alone('gone'), game: 'gone/abc', log: log('gone') });
+    rounds.keep(round([hand(0, 'ada', 1), hand(1, 'gone', 2)]));
+    await openReports(old, { dir: null }).add('0123456789ab', 1, { text: 'hi', name: 'Gone' }, { id: 'gone', admin: true });
+    // As the database was before: an account deleted leaving all that, and none of what this makes.
+    old.exec("delete from profile where account = 'gone'; drop table offline_sitting");
+    old.exec(`pragma user_version = ${(old.prepare('pragma user_version').get() as { user_version: number }).user_version - 1}`);
+    old.close();
+
+    const db = openDb(file);
+    const games = (db.prepare('select game from round order by id').all() as { game: string }[]).map((r) => r.game);
+    expect(games).toEqual([games[0], games[0], expect.stringMatching(/^[0-9a-f]{32}$/), 'g1']);
+    expect(games[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(games[2]).not.toBe(games[0]);
+    // Ada's sitting goes on under the id it was given; the one deleted is nobody's.
+    expect(openRounds(db).offline('ada', 'abc')).toBe(games[0]);
+    expect(db.prepare('select account, game from offline_sitting').all()).toEqual([{ account: 'ada', game: 'abc' }]);
+    expect(db.prepare("select account, name from hand where bot is null order by round, seat").all()).toEqual([{ account: 'ada', name: 'ada' }, { account: 'ada', name: 'ada' }, { account: null, name: '' }, { account: 'ada', name: 'ada' }, { account: null, name: '' }]);
+    expect(db.prepare('select name, account, admin from report').all()).toEqual([{ name: null, account: null, admin: 0 }]);
+    // The logs are as they were, the seat of the one deleted nobody's.
+    expect((db.prepare('select header from round_log order by round').all() as { header: string }[]).map((k) => JSON.parse(k.header))).toEqual([
+      { engine: null, ...log('ada'), events: undefined },
+      { engine: null, ...log('gone'), events: undefined, seats: [{ seat: 0, account: null, bot: null }, { seat: 1, account: null, bot: 'slow' }] },
+    ]);
+    db.close();
+    rmSync(dirname(file), { recursive: true, force: true });
+  });
+
   it("gives a round back as a line to look over: how it came out and its log, whose hands they are said only of whoever is shown", () => {
     const rounds = openRounds(db);
     const log: RoundRecord['log'] = { size: 2, seats: [{ seat: 0, account: 'ada', bot: null }, { seat: 1, account: 'bob', bot: null }], dealt: deal([0, 1], () => 0.5), events: [[700, 0, { k: 'draw' }]] };
@@ -417,6 +473,30 @@ describe('rounds kept', () => {
 describe('a room hands its rounds over', () => {
   /** Seat 0 is dealt an empty nertz pile: they have only to call. */
   const rigged = (seats: readonly number[], rng: Rng): GameState => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'], emptyNertz: [0] });
+
+  it('a seat dealt in that never played is nobody\'s in the log once its account is deleted (SMI-630)', () => {
+    vi.useFakeTimers();
+    const db = openDb(':memory:');
+    const rounds = openRounds(db);
+    // (Nobody's nertz pile is empty: nobody can call.)
+    const { room } = roomWith(0, { deal: (seats, rng) => rig(deal(seats, rng), { work: ['S1', 'S2', 'H1', 'D5'] }), record: (r) => rounds.keep(r) });
+    const [a, b] = [new FakeConn(), new FakeConn()];
+    room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
+    room.join(b, 'Bob', 'tok-000b', true, signedAs('bob'));
+    startRound(room, a);
+    room.handle(b, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(a, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
+    room.handle(b, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    expect(db.prepare('select account from hand').all()).toEqual([{ account: 'bob' }]); // (Ada has no hand: she never played)
+    expect(rounds.logged(1, 'all')).toContain('"account":"ada"');
+    rounds.forget('ada');
+    const header = JSON.parse((db.prepare('select header from round_log').get() as { header: string }).header) as Omit<RoundLog, 'events'>;
+    expect(header.seats.map((s) => s.account).sort()).toEqual(['bob', null]);
+    expect(rounds.logged(1, 'all')).not.toContain('"account":"ada"');
+    room.close();
+    db.close();
+    vi.useRealTimers();
+  });
 
   it('as each is scored: every hand played, and whose it was if they were signed in', () => {
     vi.useFakeTimers();
@@ -695,7 +775,7 @@ describe('over the wire', () => {
     expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.reshuffles)).toEqual([2, null]);
   });
 
-  it('a round played offline at a sitting you sat at online is of that sitting; at anyone else\'s, it is a sitting of its own', async () => {
+  it('a round played offline is of a sitting of its account\'s own, whatever sitting it names: one of the server\'s, sat at or not, gets none of it', async () => {
     const [ada, bob] = [new Browser(server.port), new Browser(server.port)];
     await ada.signIn(ADA);
     await bob.signIn(BOB);
@@ -715,7 +795,11 @@ describe('over the wire', () => {
     const played: RoundRecord = { game: sitting, code: room.code, number: 2, end: { by: 'jam' }, ms: 60_000, hands: [hand(0, null, 12), hand(1, null, -4, 'slow')], snipes: [], reshuffles: 0 };
     expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: adas, at: Date.now(), round: played })).status).toBe(200);
     expect((await bob.ask('/stats', { id: 'cd'.repeat(12), account: bobs, at: Date.now(), round: played })).status).toBe(200);
-    expect(rows(join(dir, 'nertz.db'), 'round').map((r) => r.game)).toEqual([sitting, sitting, `${bobs}/${sitting}`]);
+    const games = rows(join(dir, 'nertz.db'), 'round').map((r) => r.game);
+    expect(games[0]).toBe(sitting);
+    // (Each kept apart, under an id drawn for it: it says nothing of whose it is.)
+    for (const game of games.slice(1)) expect(game).toMatch(/^[0-9a-f]{32}$/);
+    expect(games[1]).not.toBe(games[2]);
     a.ws.terminate();
     g.ws.terminate();
   });
@@ -773,20 +857,17 @@ describe('over the wire', () => {
     expect(JSON.parse(log!.events as string)).toEqual(played.log!.events);
   });
 
-  it('a round queued in a browser from before cards were named is kept as one is now: its cards named, its moves with where they came from', async () => {
+  it('a round queued in a browser from before cards were named is kept without its log', async () => {
     const ada = new Browser(server.port);
     await ada.signIn(ADA);
     const me = ((await (await ada.ask('/profile')).json()) as Account).id;
     const played = playedOffline();
-    // (As that browser had it: each card by a random id, no move saying its pile.)
-    const old = JSON.parse(JSON.stringify(played).replace(/"(\d+:(?:A|[2-9]|10|[JQK])[SHDC])"/g, (_, id: string) => `"x${Buffer.from(id).toString('hex')}"`)) as RoundRecord;
-    old.log!.events = old.log!.events.map((e) => e.slice(0, e[3] ? 4 : 3) as typeof e);
-    expect(JSON.stringify(old)).not.toContain(played.log!.dealt.players[0]!.nertz[0]!.id);
-    expect((await ada.ask('/stats', { id: 'cd'.repeat(12), account: me, at: Date.now(), round: old })).status).toBe(200);
-    const [log] = rows(join(dir, 'nertz.db'), 'round_log');
-    expect((JSON.parse(log!.header as string) as RoundLog).dealt).toEqual(played.log!.dealt);
-    const moves = (events: RoundLog['events']) => events.filter(([, , did, refused]) => did.k === 'move' && !refused);
-    expect(moves(JSON.parse(log!.events as string))).toEqual(moves(played.log!.events));
+    // (As that browser had it: each card by a random id, no move saying its pile; and with its cards named, still no move's pile.)
+    const random = JSON.parse(JSON.stringify(played).replace(/"(\d+:(?:A|[2-9]|10|[JQK])[SHDC])"/g, (_, id: string) => `"x${Buffer.from(id).toString('hex')}"`)) as RoundRecord;
+    const unfilled = (r: RoundRecord): RoundRecord => ({ ...r, log: { ...r.log!, events: r.log!.events.map((e) => e.slice(0, e[3] ? 4 : 3) as typeof e) } });
+    for (const [i, old] of [random, unfilled(random), unfilled(played)].entries()) expect((await ada.ask('/stats', { id: i.toString(16).padStart(24, '0'), account: me, at: Date.now(), round: old })).status).toBe(200);
+    expect(await (await ada.ask('/stats')).json()).toMatchObject({ rounds: 3 });
+    expect(rows(join(dir, 'nertz.db'), 'round_log')).toEqual([]);
   });
 
   it('a round played offline whose log does not play back to it here is kept without the log (SMI-560)', async () => {
@@ -1105,12 +1186,12 @@ describe('over the wire', () => {
       expect((await ada.ask('/usage/g1')).status).toBe(404);
       expect((await bob.ask('/usage/g1')).status).toBe(404);
       expect((await guest.ask('/usage/g1')).status).toBe(401);
-      // One played offline is kept under its account's (`account/game`): its id, escaped, opens its sheet all the same.
+      // One played offline is kept under an id drawn for it: that id opens its sheet all the same.
       const me = ((await (await ada.ask('/profile')).json()) as Account).id;
       const played: RoundRecord = { game: 'sitting', code: 'ABCD', number: 1, end: { by: 'jam' }, ms: 60_000, hands: [{ ...hand(0, me, 5), name: 'Ada' }, hand(1, null, 2, 'slow')], snipes: [], reshuffles: 0 };
       expect((await ada.ask('/stats', { id: 'ab'.repeat(12), account: me, at: Date.now() - 60_000, round: played })).status).toBe(200);
       const [kept] = ((await (await ada.ask('/usage')).json()) as Usage).games;
-      expect(kept!.game).toBe(`${me}/sitting`);
+      expect(kept!.game).toMatch(/^[0-9a-f]{32}$/);
       expect(((await (await ada.ask(`/usage/${encodeURIComponent(kept!.game)}`)).json()) as RoundResult[]).map((r) => r.scores.map((s) => s.delta))).toEqual([[5, 2]]);
       // Its sheet is there under the kind of game that lists it, and not under another.
       expect((await ada.ask(`/usage/${encodeURIComponent(kept!.game)}?among=bots`)).status).toBe(200);

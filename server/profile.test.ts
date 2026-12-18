@@ -59,7 +59,9 @@ describe('profile', () => {
   });
 
   it('is nobody for nobody signed in', async () => {
-    expect((await new Browser(server.port).ask('/profile')).status).toBe(401);
+    const asked = await new Browser(server.port).ask('/profile');
+    expect(asked.status).toBe(200); // (who is signed in is answered, not refused: a guest's console stays clear)
+    expect(await asked.json()).not.toHaveProperty('id');
     expect((await new Browser(server.port).ask('/profile', { name: 'Eve' }, { method: 'PUT' })).status).toBe(401);
   });
 
@@ -261,7 +263,7 @@ describe('profile', () => {
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);
     expect(ada.cookie).toBe(''); // (signed out in the browser too)
-    expect((await ada.ask('/profile')).status).toBe(401);
+    expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('id');
     expect(rows('user').map((u) => u.id)).toEqual([b]);
     expect(rows('profile').map((p) => p.account)).toEqual([b]);
     expect(rows('account').map((x) => x.userId)).toEqual([b]);
@@ -277,6 +279,31 @@ describe('profile', () => {
     const again = await signedIn(ADA);
     expect(await profile(again)).toMatchObject({ name: 'Ada' });
     expect(rows('user')).toHaveLength(2);
+  });
+
+  it('goes from a table it is at in what is kept of it, at once, and a table kept from before then comes back without it', async () => {
+    const ada = await signedIn(ADA);
+    const bob = await signedIn(BOB);
+    const [a] = rows('user').map((u) => u.id as string);
+    const at = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
+    const by = await Client.open(server.port, at.code, 'Bob', undefined, true, bob.cookie);
+    const kept = (): string => rows('room').map((r) => r.kept as string).join();
+    server.update(); // (kept as the server goes down, Ada's account with it)
+    const before = kept();
+    expect(before).toContain(a);
+    expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+    expect(kept()).not.toContain(a);
+
+    // A server that died before then had it kept as it was: the next brings it back as the account is now.
+    await server.close();
+    write('update room set kept = ? where code = ?', before, at.code);
+    await start();
+    expect(kept()).not.toContain(a);
+    const again = await Client.open(server.port, at.code, 'Bob', by.token, false, bob.cookie);
+    await vi.waitFor(() => expect(again.states.length).toBeGreaterThan(0));
+    expect(again.last.room.players.find((p) => p.name === 'Ada')).not.toHaveProperty('handle');
+    expect(again.last.room.players.find((p) => p.name === 'Bob')).toBeDefined();
+    await again.close();
   });
 
   describe('picture', () => {
@@ -530,6 +557,7 @@ describe('profile', () => {
     // (The database as it was before the migration that makes them: and one with no name, from signing in by email.)
     write("update profile set name = null where name = '李'");
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
+    write('drop table offline_sitting');
     write('alter table profile drop column google_picture');
     write('alter table round drop column reshuffles');
     write('drop table round_log');
@@ -556,6 +584,7 @@ describe('profile', () => {
     await ada.ask('/profile', { private: true }, { method: 'PUT' });
     await server.close();
     // (The database as it was before the migration that adds the switch.)
+    write('drop table offline_sitting');
     write('alter table profile drop column google_picture');
     write('alter table round drop column reshuffles');
     write('drop table round_log');
