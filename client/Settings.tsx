@@ -555,7 +555,12 @@ export function TableRules({ room }: { room: RoomView }) {
   const mine = room.players.find((p) => p.isHost)?.id === room.me;
   const [open, setOpen] = useState(false);
   const here = useRef<HTMLSpanElement>(null);
-  useDismiss(here, open && mine, () => setOpen(false));
+  const at = useRef<HTMLButtonElement>(null);
+  useDismiss(here, open && mine, () => {
+    // (Focus on a minus or plus, which go, goes back to the number.)
+    if (here.current?.contains(document.activeElement)) at.current?.focus();
+    setOpen(false);
+  });
   /** Where nobody else can come there is nothing here: the seats are as many as you seat, and the table is on no list. */
   if (!useReach().others) return null;
   const n = room.seats.of;
@@ -587,7 +592,7 @@ export function TableRules({ room }: { room: RoomView }) {
             −
           </button>
         )}
-        <button type="button" className="seats-at" aria-expanded={open} aria-label={seats} data-tip={open ? '' : 'Seats'} onClick={() => setOpen(!open)}>
+        <button ref={at} type="button" className="seats-at" aria-expanded={open} aria-label={seats} data-tip={open ? '' : 'Seats'} onClick={() => setOpen(!open)}>
           {chair}
         </button>
         {open && (

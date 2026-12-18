@@ -556,8 +556,10 @@ button.code.copy small {
   cursor: default;
 }
 
+/* (Even one digit is a step's width to tap, so a tap meant for it seldom lands on the minus or plus.) */
 .table-rules .seats-at {
   --hit-w: 100%;
+  min-width: 1.5rem;
 }
 
 /* For everyone but the host: there to read, and a word on hover as to why they can't be changed. */
