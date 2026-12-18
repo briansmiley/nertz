@@ -40,29 +40,32 @@ describe('the sorting schedule', () => {
       { seat: 1, played: 4, nertzLeft: 0, delta: 4 },
       { seat: 2, played: 3, nertzLeft: 2, delta: -1 },
     ];
-    const [a, b, c] = sortings(tied, even);
+    const [a, b, c] = sortings(tied, even, false);
     expect(a!.lands).toEqual(b!.lands);
-    const from = sortAt(0);
+    const from = sortAt(0, false);
     expect(c!.lands[0]).toBe(from + LAND_MS); // the lower score first
     expect(a!.lands[0]).toBe(from + 1 * TIMING.sortEach + LAND_MS); // then the two together, in the second (and last) turn
   });
 
   it("lands each player's own cards, in their turn", () => {
-    const [a, b, c] = sortings(game, scores);
+    const [a, b, c] = sortings(game, scores, false);
     expect([a!.lands.length, b!.lands.length, c!.lands.length]).toEqual([9, 2, 0]);
-    const from = sortAt(1);
+    const from = sortAt(1, false);
     expect(b!.lands[0]).toBe(from + 1 * TIMING.sortEach + LAND_MS); // second to be gathered
     expect(a!.lands[0]).toBe(from + 2 * TIMING.sortEach + LAND_MS); // the best, last
     expect(a!.lands).toEqual([...a!.lands].sort((x, y) => x - y));
     expect(a!.lands.at(-1)! - a!.lands[0]!).toBeLessThan(TIMING.sortEach);
+    // On a phone the table is cleared first: everything later by just that much.
+    const [phone] = sortings(game, scores, true);
+    expect(phone!.lands[0]! - a!.lands[0]!).toBe(sortAt(1, true) - from);
   });
 
   it('is when the canvas puts each card down on its pile', () => {
-    const [sorted] = sortings(game, scores);
+    const [sorted] = sortings(game, scores, false);
     const of = 9;
     const pile = { seat: 0, x: 0, y: 0, w: 40, h: 56, total: of, label: { x: 0, y: 0, w: 1, h: 1 }, side: 'below' as const };
     const movers = Array.from({ length: of }, (_, k): Mover => ({ id: `${k}`, owner: 0, x: 0, y: 0, angle: 0, radius: 0, spin: 0, delay: 0, tray: false, pile: 0, k, of, tilt: 0, rot0: 0 }));
-    const plan = { area: { x: 0, y: 0, w: 100, h: 100 }, movers, sortAt: sortAt(1), piles: [pile], w: 40, h: 56, scale: 1, cx: 50, cy: 50, rx: 10, ry: 10 } as unknown as Plan;
+    const plan = { area: { x: 0, y: 0, w: 100, h: 100 }, movers, sortAt: sortAt(1, false), piles: [pile], w: 40, h: 56, scale: 1, cx: 50, cy: 50, rx: 10, ry: 10 } as unknown as Plan;
     sorted!.lands.forEach((t, k) => {
       expect(frameAt(plan, 'sort', t - 1, 0, [2]).landed[0]).toBe(k);
       expect(frameAt(plan, 'sort', t, 0, [2]).landed[0]).toBe(k + 1);

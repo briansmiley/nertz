@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, roomOf, seats } from '../shared/testkit';
 import type { PlayerView } from '../shared/types';
-import { finaleSteps, sortAt, sortMs, TIMING } from './Finale';
+import { CLEAR_MS, finaleSteps, sortAt, sortMs, TIMING, washedAt } from './Finale';
 import { computeLayout } from './layout';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
 
@@ -49,21 +49,22 @@ describe('the stage of the table', () => {
   });
 
   it('the end of a round is one schedule: its steps in order, the sorting when the canvas has washed, the sheet a hold after the winner', () => {
-    for (const [tray, turns] of [[3, 4], [0, 2], [5, 10], [0, 3]] as const) {
-      const steps = finaleSteps(tray, turns);
+    for (const [tray, turns, clear] of [[3, 4, false], [0, 2, false], [5, 10, true], [0, 3, true]] as const) {
+      const steps = finaleSteps(tray, turns, clear);
       const at = Object.fromEntries(steps) as Record<string, number>;
       // (With nothing in the tray it does not slide out.)
       expect(steps.map(([stage]) => stage)).toEqual(['flip', 'spread', ...(tray ? ['open'] : []), 'out', 'wash', 'sort', 'won', 'sheet']);
       expect(steps.map(([, ms]) => ms)).toEqual([...steps.map(([, ms]) => ms)].sort((a, b) => a - b)); // never backwards
       // The canvas counts from 'spread': it has washed, and sorted everyone's cards, when these say so.
-      expect(at.sort! - at.spread!).toBe(sortAt(tray));
-      expect(at.won! - at.spread!).toBe(sortAt(tray) + sortMs(turns));
+      expect(at.sort! - at.spread!).toBe(washedAt(tray));
+      expect(at.won! - at.spread!).toBe(sortAt(tray, clear) + sortMs(turns));
       expect(at.out! - at.spread!).toBe(TIMING.spread + TIMING.open);
       if (tray) expect(at.out! - at.open!).toBe(TIMING.open);
       expect(at.wash! - at.out!).toBe(tray ? TIMING.out : 0); // (nothing in the tray: nothing to come out of it)
       expect(at.sheet! - at.won!).toBe(TIMING.hold);
       // The piles loosen first, then turn over, then are spread.
       expect([at.flip, at.spread! - at.flip!]).toEqual([TIMING.ruffle, TIMING.flip]);
+      expect(sortAt(tray, true) - sortAt(tray)).toBe(CLEAR_MS);
     }
   });
 });
