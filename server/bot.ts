@@ -206,7 +206,7 @@ export function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng):
 }
 
 /** The intent that makes the move `c` (one of `candidates(view, seat)`): onto its work pile, or out to a place in the middle that takes it (`slotFor`). */
-export function candidateIntent(view: GameState, seat: number, c: Candidate, rng: Rng): Intent {
+function candidateIntent(view: GameState, seat: number, c: Candidate, rng: Rng): Intent {
   return { k: 'move', cardId: c.card.id, count: c.count, to: c.to ?? slotFor(view, seat, c.card, rng)! };
 }
 

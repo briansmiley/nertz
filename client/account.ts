@@ -65,7 +65,7 @@ export function read(status: number, body: unknown): Signed {
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
 /** A picture's address, if it is one of ours (server/pictures.ts): nothing else is shown as anyone's picture. */
-export const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
+const ownPicture = (v: unknown): string | null => (typeof v === 'string' && OWN_PICTURE.test(v) ? v : null);
 
 /** How long after a `/profile` that got no answer it is asked again: soon at first, then every 30s until one comes. */
 const AGAIN_MS = [1000, 2000, 5000, 30_000];

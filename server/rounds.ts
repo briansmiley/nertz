@@ -121,7 +121,7 @@ export interface Rounds {
 
 /**
  * Whether the round `id` (an SQL expression) is among those `$among` says: every one, or those of one kind
- * (`GameKind`), by its hands. No bot: humans; two people or more and a bot: mixed; one person or none: bots. (A round
+ * (`GAME_KINDS`), by its hands. No bot: humans; two people or more and a bot: mixed; one person or none: bots. (A round
  * of one hand, a person's, has no bot: humans. A record counts it, but no one is beaten in it: see `stats`.)
  */
 const counted = (id: string): string =>

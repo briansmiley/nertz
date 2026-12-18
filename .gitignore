@@ -2,12 +2,9 @@ node_modules
 dist
 .DS_Store
 *.log
-test-results
-playwright-report
 .env*
 !.env.example
 .claude
 data
-screenshots
 CLAUDE.md
 soundboard
