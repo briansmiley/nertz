@@ -1,9 +1,9 @@
 // The one button in the corner (☰, Settings.tsx `Corner`) and the slip it opens: your settings at the top, under their
 // own head, and across the bottom what there is to do, a button each (its name a tooltip), a line for each kind: the
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
-// not, and what each does, is actions.ts); and under them sound on or off, for an
-// admin how much the game is played (Usage.tsx), which opens in the same place, signed in a real game to write down (Real.tsx), likewise, where feedback has no button of its own
-// the way to it, likewise, and at the far end leaving the table.
+// not, and what each does, is actions.ts); for anyone signed in, a real game to write down (Real.tsx), which opens in
+// the same place; and under them sound on or off, for an admin how much the game is played (Usage.tsx), likewise,
+// where feedback has no button of its own the way to it, likewise, and at the far end leaving the table.
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isLive } from '../shared/engine';
