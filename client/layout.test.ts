@@ -1042,6 +1042,20 @@ describe('table layout', () => {
     }
   });
 
+  // Regression (SMI-687): the search kept labels off each other but not the blocks behind them, so two labels a few
+  // pixels apart had one block between them (10 seated at 1440x900, 8 at 1280x800).
+  it('no two blocks behind the gathered piles and their labels meet on the felt: 2 to 10 players', () => {
+    for (const [W, H] of [[1280, 800], [1440, 900]] as const) {
+      for (let n = 2; n <= 10; n++) {
+        const game = played(inPlay(seats(n), lcg(n)));
+        const plan = planFinale(computeLayout(W, H, game, 0, 'wash'), game);
+        const blocks = plan.piles.map((p) => blockParts(p));
+        for (const [i, parts] of blocks.entries())
+          for (const [j, other] of blocks.entries()) if (j > i) for (const a of parts) for (const b of other) expect(overlap(a, b), `${n} players at ${W}x${H}: the blocks of seats ${plan.piles[i]!.seat} and ${plan.piles[j]!.seat}`).toBe(false);
+      }
+    }
+  });
+
   it('on a phone the table is cleared for the end of a round, before the wash: the piles stand round the edges of the window, each with its label, touching nothing: 2 to 10 players, upright and on its side', () => {
     const PHONES: [number, number, number][] = [[393, 660, 0], [375, 550, 0], [360, 640, 0], [430, 740, 0], [852, 321, 59], [734, 321, 0], [667, 331, 0], [568, 280, 0], [932, 380, 59]];
     for (const [W, H, notch] of PHONES) {
