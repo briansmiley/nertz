@@ -377,7 +377,7 @@
   translate: 0 -50%;
 }
 
-/* (On a phone the layout keeps it a place as wide as its icon: layout.ts `SKIP`.) */
+/* (On a phone it is its icon alone, in the row of the buttons.) */
 .skip.aside small {
   display: none;
 }

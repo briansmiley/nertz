@@ -2,7 +2,6 @@
 import { Activity, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
-import type { RoomView } from '../shared/types';
 import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
 import { Colours, shownAt, type Shown } from './colours';
@@ -11,7 +10,8 @@ import { Chat } from './Chat';
 import { Sure } from './Menu';
 import { reachOf, sit, useNet, useRtt } from './net';
 import { Corner } from './Settings';
-import { useCorners } from './fittings';
+import { useFittings } from './fittings';
+import { shapeOf } from './layout';
 import { useWindow } from './viewport';
 import { useSounds } from './sound';
 import { Table } from './Table';
@@ -74,17 +74,18 @@ function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
  */
 /** On a phone on its side the corner readout stands 8 up and this far in from the right: clear of the screen's rounded corner (which a browser reports no inset for) and of the tray's rim beside it. */
 const PING_IN = 44;
-function Ping({ room, others }: { room: RoomView; others: boolean }) {
+function Ping({ others }: { others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
   const [full, setFull] = useState(perfOn);
   const fps = useFps(prefs.fps && !full);
-  const { W, H } = useWindow();
-  const at = useCorners(room);
+  const { W, H, pad } = useWindow();
+  const { knobs, feedback, clock } = useFittings();
   const ms = prefs.ping && others && rtt !== null;
   if (fps === null && !ms) return null;
-  const left = at.feedback?.x ?? (at.shape === 'tall' ? (at.clocks[0]?.x ?? at.knobs.x) : null);
-  const row: CSSProperties = left !== null ? { right: W - left + 8, bottom: H - at.knobs.y - at.knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
+  const tall = shapeOf(W, H - pad.b) === 'tall';
+  const left = feedback?.x ?? (tall && knobs ? (clock && clock.x + clock.w > 0 ? clock.x : knobs.x) : null); // (a clock not yet placed is drawn out of sight, left of the window)
+  const row: CSSProperties = left !== null && knobs ? { right: W - left + 8, bottom: H - knobs.y - knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
   return (
     <span className="ping" style={row}>
       {fps !== null && (
@@ -171,7 +172,7 @@ function Screen() {
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
-      <Ping room={room} others={reach.others} />
+      <Ping others={reach.others} />
       {card || (
         spectating && (
           <p className="spectating">
