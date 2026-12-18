@@ -249,8 +249,9 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
               </p>
             )}
             {joinFirst ? (
-              // (its own key: when the table turns out gone, the focus goes with Join, not over to New Table)
-              <div className="ways" key="invited">
+              // (its own key: when the table turns out gone, the focus goes with Join, not over to New Table. And a new one
+              // once who sits down is known: signed in, the account is only known after the page is up, and Join takes the focus then.)
+              <div className="ways" key={sits === 'wait' ? 'invited-waiting' : 'invited'}>
                 <button type="button" className="go" autoFocus={ready} disabled={!ready} onClick={() => go(invited)}>
                   {busy ? 'Connecting…' : `Join table ${invited}`}
                 </button>

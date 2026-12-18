@@ -65,6 +65,12 @@
   }
 }
 
+/* By an invite link, under its one big Join: the way to the usual form, a line further down, so it sits between the
+   pad's rules and not on one. */
+.ways + .quiet {
+  margin-top: 1rem;
+}
+
 /* Home: the tables someone is at, a line each, written on the pad's own rules. */
 .tables {
   display: grid;
