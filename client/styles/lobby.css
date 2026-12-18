@@ -163,6 +163,10 @@
     text-align: left;
   }
 
+  .seats .yourself .who {
+    flex: 1 1 0;
+  }
+
   .seats .yourself .person,
   .seats .yourself .note {
     grid-area: auto;
