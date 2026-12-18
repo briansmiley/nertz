@@ -114,8 +114,8 @@ describe('asking for as long as it is wanted', () => {
   it('asks again every while when told how often, until it is stopped', async () => {
     vi.useFakeTimers();
     const heard: string[] = [];
-    const stop = asking('/tables', read, (v) => heard.push(v), 5000);
-    await vi.advanceTimersByTimeAsync(10_000);
+    const stop = asking('/tables', read, (v) => heard.push(v), 2000);
+    await vi.advanceTimersByTimeAsync(4000);
     expect(asked).toHaveLength(3);
     await asked[2]!.answer(200, '2');
     await asked[0]!.answer(200, '0'); // (each answer is heard as it comes)
