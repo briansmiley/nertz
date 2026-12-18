@@ -21,13 +21,21 @@ export function each<T>(list: unknown, read: (v: unknown) => T | null): T[] | nu
   return all.every((v) => v !== null) ? all : null;
 }
 
+/** How long an answer is waited for: one not all in by then is no answer (a stalled one would hang as long as the browser lets it). */
+const PATIENCE_MS = 5000;
+
 /** Asks the server `url`, as whoever is signed in here, and never of the browser's own copy. */
 export async function askJson(url: string, method = 'GET'): Promise<Answer> {
+  const waiting = new AbortController();
+  const late = setTimeout(() => waiting.abort(), PATIENCE_MS);
   try {
-    const res = await fetch(url, { method, credentials: 'same-origin', cache: 'no-store' });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    const res = await fetch(url, { method, credentials: 'same-origin', cache: 'no-store', signal: waiting.signal });
+    const body = await res.json().catch(() => null);
+    return waiting.signal.aborted ? { status: 0, body: null } : { status: res.status, body }; // (cut off mid-body: still no answer)
   } catch {
     return { status: 0, body: null };
+  } finally {
+    clearTimeout(late);
   }
 }
 

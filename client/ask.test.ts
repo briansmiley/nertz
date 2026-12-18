@@ -52,6 +52,30 @@ describe('asking the server', () => {
     await asked[0]!.fail();
     expect(await answer).toEqual({ status: 0, body: null });
   });
+
+  it('gives up on an answer not in after 5s: no answer, the ask cut off', async () => {
+    vi.useFakeTimers();
+    let answered: unknown;
+    void askJson('/profile').then((a) => (answered = a));
+    const { signal } = asked[0]!.init;
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(answered).toBeUndefined();
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    await asked[0]!.fail(); // (what a cut-off fetch does)
+    expect(answered).toEqual({ status: 0, body: null });
+  });
+
+  it('is no answer for one whose body is cut off at 5s', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
+      Promise.resolve({ status: 200, json: () => new Promise((_, failed) => init.signal?.addEventListener('abort', () => failed(new Error('aborted')))) }),
+    );
+    const answer = askJson('/profile');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await answer).toEqual({ status: 0, body: null });
+  });
 });
 
 describe('asking for as long as it is wanted', () => {
