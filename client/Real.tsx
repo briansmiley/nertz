@@ -27,9 +27,9 @@ const draftKey = (account: string): string => `nertz.real.${account}`;
 /** The game `account` was writing in this browser: none, for nothing kept that reads as one. */
 function keptDraft(account: string): Draft {
   try {
-    const v = JSON.parse(localStorage.getItem(draftKey(account)) ?? 'null') as Partial<Draft> | null;
-    const players = Array.isArray(v?.players) ? v.players.filter((p) => typeof p?.name === 'string' && (p.handle === undefined || typeof p.handle === 'string')) : [];
-    const rounds = Array.isArray(v?.rounds) ? v.rounds.filter((r) => Array.isArray(r) && r.length === players.length && r.every((n) => n === null || Number.isInteger(n))) : [];
+    const v = (JSON.parse(localStorage.getItem(draftKey(account)) ?? 'null') ?? {}) as Partial<Draft>;
+    const players = Array.isArray(v.players) ? v.players.filter((p) => typeof p?.name === 'string' && (p.handle === undefined || typeof p.handle === 'string')) : [];
+    const rounds = Array.isArray(v.rounds) ? v.rounds.filter((r) => Array.isArray(r) && r.length === players.length && r.every((n) => n === null || Number.isInteger(n))) : [];
     return { players, rounds };
   } catch {
     return { players: [], rounds: [] };
@@ -76,7 +76,7 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
   const totals = players.map((_, seat) => rounds.reduce((sum, r) => sum + (r[seat] ?? 0), 0));
   /** The best total, once the totals differ. */
   const best = new Set(totals).size > 1 ? Math.max(...totals) : null;
-  const lines = edit && rounds.length < MAX_REAL_ROUNDS ? [...rounds, players.map(() => null)] : rounds;
+  const lines: RealRounds = edit && rounds.length < MAX_REAL_ROUNDS ? [...rounds, players.map(() => null)] : rounds;
   const asked = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
   return (
     <div className="real-sheet">
@@ -261,7 +261,8 @@ export function RealSlip({ account, back }: { account: Account; back: () => void
           players={players.map((p) => ({ name: p.name, you: p.handle === account.handle }))}
           rounds={rounds}
           edit={{
-            score: (round, seat, n) => setDraft({ players, rounds: [...rounds, ...(round === rounds.length ? [players.map(() => null)] : [])].map((r, i) => (i === round ? r.map((was, s) => (s === seat ? n : was)) : r)) }),
+            // (On the line past the last round, it is the next round's first score.)
+            score: (round, seat, n) => setDraft({ players, rounds: [...rounds, ...(round === rounds.length ? [players.map((): number | null => null)] : [])].map((r, i) => (i === round ? r.map((was, s) => (s === seat ? n : was)) : r)) }),
             drop: (what) => setDraft('player' in what ? { players: players.filter((_, s) => s !== what.player), rounds: rounds.map((r) => r.filter((_, s) => s !== what.player)) } : { players, rounds: rounds.filter((_, i) => i !== what.round) }),
           }}
         />
