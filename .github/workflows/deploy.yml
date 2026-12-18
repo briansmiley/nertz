@@ -1,8 +1,8 @@
 # Push to `staging` -> https://nertz-staging.fly.dev ; push to `main` -> https://nertz.fly.dev .
 # Both run the checks first, then deploy at once: open tables are kept on the volume and come back paused (SMI-189),
 # so a deploy no longer waits for the games to end. Except on main when what a table keeps has changed (`KEPT`, against
-# the one the live server says on /healthz) and there is no upgrade to it from the live one (`UPGRADES` in server/room.ts):
-# the new server could not bring those tables back, so it waits for none (SMI-385).
+# the one the live server says on /healthz) and there is no upgrade to it from the live one (`upgradesFrom` in
+# server/room.ts, asked by scripts/kept.ts): the new server could not bring those tables back, so it waits for none (SMI-385).
 name: Deploy
 
 on:
@@ -20,6 +20,9 @@ jobs:
     if: github.ref_name == 'main' || github.ref_name == 'staging'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      kept: ${{ steps.kept.outputs.kept }}
+      from: ${{ steps.kept.outputs.from }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +30,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: The kept version this build writes, and the oldest it upgrades
+        id: kept
+        run: npx tsx scripts/kept.ts >> "$GITHUB_OUTPUT"
       - run: npm run typecheck
       - run: npx vitest run --testTimeout=180000
       - run: npm run build
@@ -45,6 +51,9 @@ jobs:
         run: flyctl deploy --app "$APP" --remote-only --build-only --push --image-label "$GITHUB_SHA"
       - name: Wait for no game on, if the tables could not come back
         if: github.ref_name == 'main'
+        env:
+          new: ${{ needs.test.outputs.kept }}
+          from: ${{ needs.test.outputs.from }}
         run: |
           # The shape this build keeps tables in, and the live server's. The same: deploy at once. Not, or not said (a
           # server from before /healthz said it): asked every 30 seconds for up to 90 minutes until no game is on (a table
@@ -56,19 +65,15 @@ jobs:
             done
             return 1
           }
-          new=$(grep -oP '^export const KEPT = \K[0-9]+' server/room.ts)
+          # This build writes KEPT $new, and brings back a table kept as any version from $from up (scripts/kept.ts).
+          if ! [[ "$new" =~ ^[0-9]+$ && "$from" =~ ^[0-9]+$ ]]; then echo "::error::No kept version from the test job (scripts/kept.ts)."; exit 1; fi
           if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying at once."; exit 0; fi
           live=$(jq -r '.kept // "none"' <<<"$body" || echo unknown)
-          if [ -n "$new" ] && [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new): deploying at once."; exit 0; fi
-          # Kept by an older version: the new server brings a table back through `UPGRADES` (server/room.ts), a step from
-          # each version to the next. A step for every version from the live one up: deploy at once, the tables come back.
-          if [[ "$live" =~ ^[0-9]+$ && "$new" =~ ^[0-9]+$ && "$live" -lt "$new" ]]; then
-            steps=$(awk '/^const UPGRADES/,/^};/' server/room.ts)
-            v=$live
-            while [ "$v" -lt "$new" ] && grep -qE "^ +$v: " <<<"$steps"; do v=$((v + 1)); done
-            if [ "$v" = "$new" ]; then echo "Tables kept as $live are upgraded to $new as they come back: deploying at once."; exit 0; fi
-            echo "No upgrade from KEPT $v to $((v + 1))."
+          if [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new): deploying at once."; exit 0; fi
+          if [[ "$live" =~ ^[0-9]+$ ]] && [ "$live" -ge "$from" ] && [ "$live" -lt "$new" ]; then
+            echo "Tables kept as $live are upgraded to $new as they come back: deploying at once."; exit 0
           fi
+          if [[ "$live" =~ ^[0-9]+$ ]] && [ "$live" -lt "$from" ]; then echo "No upgrade from KEPT $live: the oldest this build upgrades is $from."; fi
           echo "KEPT goes from $live to $new: the open tables would not come back. Waiting for no game on."
           for i in $(seq 1 180); do
             if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying."; exit 0; fi

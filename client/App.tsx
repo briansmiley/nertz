@@ -21,7 +21,6 @@ import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
 import { Eye, Hourglass, Sit } from './icons';
-import { perfOn, turnOnPerf } from './perf';
 
 /**
  * Frames a second, counted over each second while `on` (none counted while off). A gap of over a second between two
@@ -55,20 +54,8 @@ function useFps(on: boolean): number | null {
 }
 
 /**
- * A press on the corner's frame rate over a card (your waste pile, on a phone held upright, comes under it) is the
- * card's: handed on to it, so it can be dragged from there as from anywhere else, and the frame rate takes no tap.
- */
-function passToCard(e: React.PointerEvent<HTMLButtonElement>) {
-  const card = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !e.currentTarget.contains(el) && el.closest('.card'));
-  if (!card) return;
-  e.preventDefault();
-  card.dispatchEvent(new PointerEvent('pointerdown', e.nativeEvent));
-}
-
-/**
  * Small and out of the way, if you asked for them (Settings): the frames a second, and the time to the server and back if
- * there is a line. A tap on the frames a second turns on the full readout and its log (client/perf.ts), which then
- * shows them instead. They stand level with the menu's button, just left of what is beside it: feedback's button on a
+ * there is a line. They stand level with the menu's button, just left of what is beside it: feedback's button on a
  * wide table, the clock (or with none, the menu's button) in the bar of an upright phone. On a phone on its side,
  * with nothing there, they stand low in the corner, in from the right by `PING_IN`.
  */
@@ -77,8 +64,7 @@ const PING_IN = 44;
 function Ping({ others }: { others: boolean }) {
   const prefs = usePrefs();
   const rtt = useRtt();
-  const [full, setFull] = useState(perfOn);
-  const fps = useFps(prefs.fps && !full);
+  const fps = useFps(prefs.fps);
   const { W, H, pad } = useWindow();
   const { knobs, feedback, clock } = useFittings();
   const ms = prefs.ping && others && rtt !== null;
@@ -88,11 +74,7 @@ function Ping({ others }: { others: boolean }) {
   const row: CSSProperties = left !== null && knobs ? { right: W - left + 8, bottom: H - knobs.y - knobs.h / 2, translate: '0 50%' } : { right: PING_IN, bottom: 8 };
   return (
     <span className="ping" style={row}>
-      {fps !== null && (
-        <button type="button" data-tip="Frame-rate log" onPointerDown={passToCard} onClick={() => (turnOnPerf(), setFull(true))}>
-          {fps} fps
-        </button>
-      )}
+      {fps !== null && `${fps} fps`}
       {fps !== null && ms && ' · '}
       {ms && `${Math.round(rtt)} ms`}
     </span>

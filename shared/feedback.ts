@@ -31,7 +31,7 @@ export interface FeedbackSetup {
   reconnects?: number;
   /** The network as the browser says (Chrome alone, `navigator.connection`): its kind where it says one, and how quick, as `wifi 4g`. */
   network?: string;
-  /** Frames a second (client/perf.ts `sampleFps`). */
+  /** Frames a second (client/Feedback.tsx `sampleFps`). */
   fps?: number;
   /**
    * What voice chat did, oldest first, each said with how long before sending it was: `-42s link to 3 connected`. None

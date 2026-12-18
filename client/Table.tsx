@@ -54,7 +54,7 @@ const TURN = () => ({ duration: calm() ? 0 : 0.42, ease: 'easeInOut' }) as const
  * The middle's piles loosening at the end of a round ('ruffle'): a beat after the call, then unhurried, the cards
  * easing out from under one another. The stage gives a beat more before they turn over (Finale.tsx `TIMING.ruffle`).
  */
-export const RUFFLE = { delay: 0.25, duration: 0.75 };
+const RUFFLE = { delay: 0.25, duration: 0.75 };
 const RUFFLED = () => ({ duration: calm() ? 0 : RUFFLE.duration, delay: calm() ? 0 : RUFFLE.delay, ease: 'easeInOut' }) as const;
 /** The tray sliding out or back, and its piles with it (`SLIDE`). */
 const SLID = () => ({ duration: calm() ? 0 : SLIDE.duration, ease: SLIDE.ease });
@@ -1202,7 +1202,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const stamps = out.flatMap((seat) => {
     const pile = seat === you ? me?.nertz : L.opponents.find((o) => o.seat === seat)?.nertz;
     if (!pile || !hands.some((g) => g.seat === seat)) return []; // (not on a place whose hand has gone from the table)
-    const size = Math.max(22, Math.min(pile.w * 0.78, 60));
+    const size = clamp(pile.w * 0.78, 22, 60);
     return [{ seat, size, x: clamp(pile.x + pile.w / 2 - size * 2, 4, Math.max(4, W - size * 4 - 4)), y: pile.y, w: size * 4, h: pile.h }];
   });
   const finale = onCanvas(stage, 'slot');

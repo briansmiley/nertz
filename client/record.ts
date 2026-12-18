@@ -27,7 +27,7 @@ export interface Waiting {
 const KEY = 'nertz.rounds';
 /** Who was signed in, the last the server said: who you still are offline. */
 const ACCOUNT_KEY = 'nertz.account';
-/** Signed out here while offline: the server still has them signed in, until it is told. */
+/** Signed out here while offline: the id of the account the server still has signed in, until it is told. */
 const OWED_KEY = 'nertz.signOut';
 /** No more than this many are kept: the oldest go first. */
 const MOST = 500;
@@ -68,26 +68,28 @@ const reheard = signal();
 /** Who is remembered here, as it changes. */
 export const useRemembered = (): Remembered | null => useSyncExternalStore(reheard.on, remembered);
 
-/** Signed out offline: nobody is remembered, and the server is owed a sign-out. */
+/** Signed out offline: nobody is remembered, and the server is owed a sign-out of who was. */
 export function forget(): void {
+  const id = remembered()?.id;
   try {
-    localStorage.setItem(OWED_KEY, '1');
+    if (id) localStorage.setItem(OWED_KEY, id);
   } catch {
     // no storage: nobody was remembered
   }
   heard(null);
 }
 
-/** Whether the server is owed a sign-out (`forget`). */
-export function owesSignOut(): boolean {
+/** Whether the server is owed a sign-out of this account (`forget`): never of anyone else, who signed in since. A flag kept before it named one (`'1'`) is owed for whoever it is. */
+export function owesSignOut(id: string): boolean {
   try {
-    return localStorage.getItem(OWED_KEY) !== null;
+    const owed = localStorage.getItem(OWED_KEY);
+    return owed === id || owed === '1';
   } catch {
     return false;
   }
 }
 
-/** The server took the sign-out it was owed. */
+/** The server took the sign-out it was owed, or none is owed any more (it says nobody, or someone else, is signed in). */
 export function signedOut(): void {
   try {
     localStorage.removeItem(OWED_KEY);

@@ -140,7 +140,7 @@ export const HANDLE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const DRAWN_HANDLE_LENGTH = 6;
 
 /** A handle drawn at random, `k3f9x2`: one in about 900 million, so a clash with one kept is rare, and drawn again. */
-export function drawHandle(): string {
+function drawHandle(): string {
   for (;;) {
     let handle = '';
     for (let i = 0; i < DRAWN_HANDLE_LENGTH; i++) handle += HANDLE_ALPHABET[randomInt(HANDLE_ALPHABET.length)];

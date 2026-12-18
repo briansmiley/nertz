@@ -7,7 +7,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PERF_LOGS_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
@@ -19,7 +19,6 @@ import { openReports } from './reports';
 import { openRounds } from './rounds';
 import { logsHandler, statsHandler, usageHandler } from './stats';
 import { addressKey, feedbackHandler, type FeedbackOptions } from './feedback';
-import { keyed, perfLogHandler } from './perflog';
 import { guard } from './guard';
 import { clientIp, failed, json, route } from './http';
 import { bucket, windowed } from './limit';
@@ -191,12 +190,6 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     );
   }
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who, build });
-  /** Frame-rate logs from windows with the readout on (server/perflog.ts), likewise beside the database: read back by an admin, or with the server's key. Their directory is made here, so a data directory that cannot be written turns them off, not the game. */
-  const perfLogs = reportDir
-    ? await attempt('frame-rate logs are off: their directory could not be made', () =>
-        perfLogHandler(join(dirname(reportDir), 'perf-logs'), process.env.FLY_IMAGE_REF ?? null, async (req) => keyed(req, process.env.PERF_LOGS_KEY) || !!(await accounts?.who(req.headers))?.admin),
-      )
-    : null;
   const stats = accounts && rounds && statsHandler({ accounts, rounds, home });
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
   const logs = accounts && rounds && logsHandler({ accounts, rounds });
@@ -318,8 +311,6 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         pictures.serve(path, req, res);
       } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) {
         route(res, 'profile', profile ? () => profile(req, res, path) : null);
-      } else if (path === PERF_LOGS_PATH || path.startsWith(`${PERF_LOGS_PATH}/`)) {
-        route(res, 'perf-logs', perfLogs ? () => perfLogs(req, res, path) : null);
       } else if (path === FEEDBACK_PATH) {
         feedback.handle(req, res).catch(() => failed(res, { ok: false }));
       } else if (path.startsWith(`${DEV_AS_PATH}/`)) {

@@ -220,6 +220,12 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
   },
 };
 
+/** Whether a table kept as version `v` comes back: it is `KEPT`, or `UPGRADES` has a step from it and from each version after it up to `KEPT`. The deploy asks this (scripts/kept.ts). */
+export function upgradesFrom(v: number): boolean {
+  while (v < KEPT && UPGRADES[v]) v++;
+  return v === KEPT;
+}
+
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
 interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'told' | 'drags' | 'changes' | 'bot'> {
   bot?: BotLevel;

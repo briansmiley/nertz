@@ -125,7 +125,7 @@ export interface GameState {
  *   it grace too: it was in hand at the call, as that player saw it. Its one play with it hears the call as well.
  * - `over`: nothing can change any more; `end` says how it came to that.
  */
-export type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
+type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
 
 /**
  * How a round ended: `seat` called Nertz, and `out` got it: every seat whose nertz pile was empty when the round ended
@@ -374,7 +374,6 @@ export interface Account {
  * people or more, and bots (`mixed`); one person or none, the rest bots (`bots`).
  */
 export const GAME_KINDS = ['humans', 'mixed', 'bots'] as const;
-export type GameKind = (typeof GAME_KINDS)[number];
 
 /** Which rounds are counted, for someone's record and for how much the game is played: every one, or one kind. */
 export const AMONG = ['all', ...GAME_KINDS] as const;
