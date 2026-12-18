@@ -35,7 +35,7 @@ export const BOTS: Record<BotLevel, BotLevelOf> = {
  * grows (`miss`: added to an exponent on the observance, so a careful bot loses less than a careless one). At two
  * players, with an empty middle, a bot is exactly its level (a busy middle slows it too: `BUSY_FULL`).
  */
-const CROWD = { delay: 0.05, miss: 0.07 } as const;
+export const CROWD = { delay: 0.05, miss: 0.07 } as const;
 
 /**
  * A busy middle takes longer to search, for a bot as for a person: with the middle full, a bot's pause between looks
