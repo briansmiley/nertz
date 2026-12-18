@@ -2,6 +2,7 @@
 // colour like the one-colour picture backs (`backOf` in Face.tsx). A card is 90 x 126; every back has the same white
 // edge and a thin line inside it, and its own pattern in the field within.
 import { BACKS, type Back, type DrawnBack } from '../../shared/backs';
+import { mulberry32 } from '../../shared/numbers';
 
 const W = 90;
 const H = 126;
@@ -33,16 +34,7 @@ const framed = (body: string, stroke: number, small: boolean): string =>
   `<g fill="none" stroke="#fff" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">` +
   `${small ? '' : `<rect x="6.6" y="6.6" width="${W - 13.2}" height="${H - 13.2}" rx="1.6" stroke-width="0.7"/>`}${body}</g></svg>`;
 
-/** A fixed stream of numbers in 0..1: the same picture every time. */
-function dice(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const dice = mulberry32;
 
 /** A Hilbert curve: one line that visits every cell of a 16 x 16 grid, stretched over the field. */
 function hilbert(small: boolean): string {

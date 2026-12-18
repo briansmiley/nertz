@@ -3,6 +3,17 @@
 /** `v`, kept between `lo` and `hi` (`lo` where `hi` is below it). */
 export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
+/** A fixed stream of numbers in 0..1 for a seed (mulberry32): the same every time. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /** `v` to three places, as a position on the felt or a point of a flight goes over the wire (never -0). */
 export const round3 = (v: number): number => Math.round(v * 1000) / 1000 || 0;
 
