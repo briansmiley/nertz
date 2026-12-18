@@ -78,7 +78,7 @@ const live = (): Send | null => (ctx?.state === 'running' ? send : null);
 const sent = (): MediaStream | null => live()?.stream ?? mic;
 let meterTimer: ReturnType<typeof setInterval> | undefined;
 const peers = new Map<number, Peer>();
-const meters = new Map<number, { node: AnalyserNode; source: MediaStreamAudioSourceNode }>();
+const meters = new Map<number, { node: AnalyserNode; source: MediaStreamAudioSourceNode; gain: GainNode | null }>();
 /** Counts presses of Join, so an answer to an earlier microphone request is recognised as stale. */
 let asks = 0;
 
@@ -293,7 +293,7 @@ let upkept = '';
  * may start suspended, and a phone stops a running one (locked, a call, the page put away): it is asked to run again
  * whenever it says it has stopped (its `statechange` comes here) and at every press until it does. Once it runs, the
  * microphone is wired if it was not; and every connection is given what `sent` says goes out now: the wired track while
- * the context runs, the microphone's own while it does not.
+ * the context runs, the microphone's own while it does not. The others' voices change over with it (`route`).
  */
 async function upkeep(): Promise<void> {
   const c = ctx;
@@ -305,6 +305,7 @@ async function upkeep(): Promise<void> {
     if (running) document.removeEventListener(press, upkeep, true);
     else document.addEventListener(press, upkeep, true);
   }
+  for (const id of peers.keys()) route(id);
   if (!running) void c.resume().catch(() => {});
   else if (!send && wiring !== c) {
     wiring = c;
@@ -350,8 +351,24 @@ export function micInput(): number | null {
 /** How loud the others' voices play: the voice chat's level (the game's mute is not for it). */
 const heard = (): number => loudness(getPrefs(), 'voice');
 watchPrefs(() => {
-  for (const { audio } of peers.values()) audio.volume = heard();
+  for (const id of peers.keys()) route(id);
 });
+
+/**
+ * Plays another's voice at `heard()`. While the audio context runs, through its own gain there (iOS ignores an element's
+ * `volume`), the element muted but kept: Chrome sounds a remote stream through Web Audio only while an element holds it.
+ * Otherwise by the element, silent at 0 (on iOS, the only level it can be turned to). Never by both at once.
+ */
+function route(id: number): void {
+  const peer = peers.get(id);
+  if (!peer) return;
+  const level = heard();
+  const gain = meters.get(id)?.gain;
+  const through = !!gain && ctx?.state === 'running';
+  if (gain) gain.gain.value = through ? level : 0;
+  peer.audio.volume = level;
+  peer.audio.muted = through || level === 0;
+}
 
 function hangUp(): void {
   for (const id of [...peers.keys()]) closePeer(id);
@@ -399,9 +416,9 @@ function open(id: number): Peer {
   const pc = new RTCPeerConnection({ iceServers: [...ICE_SERVERS, ...extraIce] });
   const audio = new Audio();
   audio.autoplay = true;
-  audio.volume = heard();
   const peer: Peer = { pc, audio, queued: [] };
   peers.set(id, peer);
+  route(id);
   const out = sent();
   for (const t of out?.getAudioTracks() ?? []) pc.addTrack(t, out!);
   pc.onicecandidate = (e) => {
@@ -412,7 +429,8 @@ function open(id: number): Peer {
     audio.srcObject = stream;
     // Normally allowed (we joined with a click and hold the microphone). If not, the next click anywhere starts it.
     audio.play().catch(() => document.addEventListener('pointerdown', () => void audio.play().catch(() => {}), { once: true }));
-    meter(id, stream);
+    meter(id, stream, true);
+    route(id);
   };
   pc.onconnectionstatechange = () => {
     if (peers.get(id) !== peer) return;
@@ -482,14 +500,17 @@ export async function onSignal(from: number, data: string): Promise<void> {
 
 // ---------------------------------------------------------------- who is speaking
 
-function meter(id: number, stream: MediaStream): void {
+/** Listens to `stream` for who is speaking; and another's voice (`played`) goes to the speakers too, through a gain of its own (`route`). */
+function meter(id: number, stream: MediaStream, played = false): void {
   if (!ctx) return;
   meters.get(id)?.source.disconnect();
   const node = ctx.createAnalyser();
   node.fftSize = 512;
   const source = ctx.createMediaStreamSource(stream);
-  source.connect(node); // not to the speakers: the audio elements do the playing
-  meters.set(id, { node, source });
+  source.connect(node);
+  const gain = played ? ctx.createGain() : null;
+  if (gain) source.connect(gain).connect(ctx.destination);
+  meters.set(id, { node, source, gain });
 }
 
 const samples = new Float32Array(512);

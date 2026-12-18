@@ -441,6 +441,115 @@ describe('voice', () => {
     ]);
   });
 
+  it("plays the others' voices at the Voice level: through the audio context while it runs, the element muted; by the element while it does not, silent at 0", async () => {
+    withMic();
+    /** The gains that go to the speakers. */
+    const played: { gain: { value: number } }[] = [];
+    class Ctx {
+      state = 'suspended';
+      currentTime = 0;
+      destination = {};
+      heard: (() => void) | null = null;
+      constructor() {
+        made.push(this);
+      }
+      to(state: string): void {
+        this.state = state;
+        this.heard?.();
+      }
+      addEventListener(_type: string, fn: () => void): void {
+        this.heard = fn;
+      }
+      removeEventListener(): void {
+        this.heard = null;
+      }
+      resume = () => Promise.resolve();
+      close = () => Promise.resolve();
+      createGain() {
+        const g = {
+          gain: { value: 1, setTargetAtTime() {} },
+          connect: (to: unknown): unknown => {
+            if (to === this.destination) played.push(g);
+            return to;
+          },
+        };
+        return g;
+      }
+      createAnalyser() {
+        return { fftSize: 0, getFloatTimeDomainData() {}, connect: (to: unknown) => to };
+      }
+      createMediaStreamSource() {
+        return { connect: (to: unknown) => to, disconnect() {} };
+      }
+      createMediaStreamDestination() {
+        return { stream: { getTracks: () => [], getAudioTracks: () => [] } };
+      }
+    }
+    const made: Ctx[] = [];
+    const connections: { ontrack: ((e: { streams: object[] }) => void) | null }[] = [];
+    vi.stubGlobal('AudioContext', Ctx);
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class {
+        localDescription = null;
+        ontrack = null;
+        constructor() {
+          connections.push(this);
+        }
+        addTrack(): void {}
+        getSenders = () => [];
+        createOffer = () => Promise.resolve({});
+        setLocalDescription = () => Promise.resolve();
+        close(): void {}
+      },
+    );
+    const elements: { volume: number; muted: boolean }[] = [];
+    vi.stubGlobal(
+      'Audio',
+      class {
+        srcObject = null;
+        volume = 1;
+        muted = false;
+        constructor() {
+          elements.push(this);
+        }
+        play = () => Promise.resolve();
+        pause(): void {}
+      },
+    );
+    await atTable();
+    vi.stubGlobal('document', { documentElement: { classList: { toggle() {} } }, addEventListener() {}, removeEventListener() {} });
+    const voice = await import('./voice');
+    const { setLevel } = await import('./prefs');
+    await voice.joinVoice();
+    const ctx = made[0]!;
+    FakeSocket.last!.deliver({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: [{ id: 0, muted: false }, { id: 1, muted: false }] });
+    connections[0]!.ontrack!({ streams: [{}] });
+    const [element] = elements;
+    const [gain] = played;
+    const heard = () => ({ gain: gain!.gain.value, volume: element!.volume, muted: element!.muted });
+    expect(played).toHaveLength(1); // (their voice only: never your own microphone)
+
+    // The context is not running: the element plays, at the level, and at 0 it is muted (all an iPhone heeds).
+    setLevel('voice', 0.5);
+    expect(heard()).toEqual({ gain: 0, volume: 0.25, muted: false });
+    setLevel('voice', 0);
+    expect(heard()).toEqual({ gain: 0, volume: 0, muted: true });
+
+    // It runs: the gain plays it, at the level, and the element is muted.
+    setLevel('voice', 0.5);
+    ctx.to('running');
+    await settled();
+    expect(heard()).toEqual({ gain: 0.25, volume: 0.25, muted: true });
+    setLevel('voice', 1);
+    expect(heard()).toEqual({ gain: 1, volume: 1, muted: true });
+
+    // Stopped again (the phone was locked): the element again, the gain shut.
+    ctx.to('interrupted');
+    expect(heard()).toEqual({ gain: 0, volume: 1, muted: false });
+    voice.leaveVoice();
+  });
+
   it('is not joined by a page that was in it at another table, or in none', async () => {
     withMic();
     sessionStorage.setItem(KEY, JSON.stringify({ room: 'WXYZ', muted: false }));
