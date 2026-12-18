@@ -81,6 +81,14 @@ describe('whose page the address is', () => {
     expect(addressIn('/u/ab/following')).toBeNull();
   });
 
+  it('is on it the real game being written at /u/<handle>/real, and one kept at /real/<id>; no id after a list', () => {
+    expect(addressIn('/u/ada/real')).toEqual({ handle: 'ada', list: 'real' });
+    expect(addressIn('/u/ada/real/')).toEqual({ handle: 'ada', list: 'real' });
+    expect(addressIn('/u/ada/real/0a1b2c')).toEqual({ handle: 'ada', list: 'real', game: '0a1b2c' });
+    expect(addressIn('/u/ada/following/0a1b2c')).toBeNull();
+    expect(addressIn('/u/ada/real/0a1b2c/more')).toBeNull();
+  });
+
   it('is the decks page at /decks, in any case, and nobody\'s page', () => {
     for (const path of ['/decks', '/decks/', '/Decks']) expect(decksIn(path)).toBe(true);
     for (const path of ['/', '/decks/more', '/cards', '/u/decks']) expect(decksIn(path)).toBe(false);

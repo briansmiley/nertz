@@ -72,14 +72,14 @@ export function anotherBack(had: Back | undefined, pool: readonly Back[] = Objec
  * each built by the server's aids (server/aids.ts `screen`) with `seated` at the table (you and bots), the bots' names long if
  * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `stalemate`: the score sheet after a round
  * everyone agreed to end; `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with every seat taken;
- * `paused`: a round in play, paused; `feedback`, `settings`, `real`: a round in play with that slip open (the window opens
+ * `paused`: a round in play, paused; `feedback`, `settings`: a round in play with that slip open (the window opens
  * those itself). `busy`: a round in play (`paused`, `feedback`, `settings`) has its middle full of piles and a few in
  * the tray. `watch`: you get up from the table first, to watch it (`seated` bots at it, without you). `away`: the
  * table (in its lobby, or on a sheet) is then someone else's, who is away, and waits for them. Each table so opened
  * is dealt the same every time. Only what a set-up code (`?setup=`, shared/setups.ts
  * `parseSetup`) cannot say is a screen: the cards of a round in play, and a bot going out of it, are a code's.
  */
-export const SCREENS = ['sheet', 'later', 'stalemate', 'seats', 'full', 'paused', 'feedback', 'settings', 'real'] as const;
+export const SCREENS = ['sheet', 'later', 'stalemate', 'seats', 'full', 'paused', 'feedback', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
 const MAX_SETUP_CODE = 2000;

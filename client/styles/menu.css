@@ -184,13 +184,6 @@
   white-space: nowrap;
 }
 
-/* (Log a real game: a pencil and the words, with no drawn art to stand bare by: bare all the same.) */
-.acts .icon.worded:has(> svg) {
-  border: 0;
-  border-radius: 6px;
-  background: none;
-}
-
 /* For trying things out, where testing is on (Menu.tsx `Aids`): the keys' aids as buttons, one row across the foot of
    the slip under a dashed rule (a tool for the build, not a part of the game), each its drawn icon over its word. */
 .aids {

@@ -1,20 +1,8 @@
-/* A real game written down (Real.tsx): the corner's slip it is written on, its sheet (a column a player, a line a
-   round, on the pad's blue rules, the round's number out in the red margin, the totals under a double rule), and on
-   your page the list of yours. Plain paper, as how much the game is played. */
-.slip.real {
-  width: min(24rem, calc(100vw - 24px));
-  align-content: start;
-  max-height: calc(100dvh - 72px);
-  overflow-y: auto;
-  padding-top: 1.1rem;
-}
+/* A real game written down (Real.tsx): the pad turned to it, its sheet (a column a player, a line a round, the round's
+   number out in a red margin, the totals under a double rule), and on your page the list of yours. */
 
-.slip.real::before {
-  display: none;
-}
-
-/* On your page the head is not a slip's (its words are written as one's are), and the sheet is one laid on the pad's
-   ruled paper, as your record is (profile.css `.stats`). */
+/* The head is not a slip's (its words are written as one's are), and the sheet is one laid on the pad's ruled paper,
+   as your record is (profile.css `.stats`). */
 .profile .slip-head h3 {
   margin: 0;
   font: 400 1.2rem/1.2 var(--display);
@@ -64,8 +52,7 @@
   list-style: none;
 }
 
-.real-add ul:empty,
-.real-add:not(.first):not(:focus-within) ul {
+.real-add ul:empty {
   display: none;
 }
 
@@ -92,7 +79,7 @@
   color: var(--ink-soft);
 }
 
-/* The sheet: as wide as the slip, and past it, scrolling sideways, once its players need more. */
+/* The sheet: as wide as the pad, and past it, scrolling sideways, once its players need more. */
 .real-sheet {
   min-width: 0;
   overflow-x: auto;
@@ -219,10 +206,20 @@
 }
 
 /* Your real games, on your page: a line each, as high as the pad's rules are apart, when and who and what you came
-   to; past a few of them, the list scrolls. */
+   to; past a few of them, the list scrolls. Over them, Log a real game, at the end of the line. */
+.real-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
 .real-games h3 {
   margin: 0;
   font: 600 0.95rem/1.6rem var(--ui);
+}
+
+.real-head .quiet {
+  line-height: 1.6rem;
 }
 
 .real-games ul {
@@ -234,7 +231,7 @@
   list-style: none;
 }
 
-.real-games button {
+.real-games li button {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.7rem;

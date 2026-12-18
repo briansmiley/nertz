@@ -21,7 +21,6 @@ import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
-import { RealSlip } from './Real';
 import { signedIn, useAccount } from './account';
 import { useRemembered } from './record';
 import { fitting } from './fittings';
@@ -234,10 +233,9 @@ function WholeScreen() {
 /** The corner controls. Rendered once, by App, over whatever screen is up. */
 export function Corner({ room }: { room?: RoomView | null }) {
   const prefs = usePrefs();
-  /** The slip that is open: the menu, or what it leads to (feedback, how much the game is played, a real game to write down). One at a time. */
+  /** The slip that is open: the menu, or feedback or how much the game is played (which it leads to). One at a time. */
   const open = useCorner();
-  const account = signedIn(useAccount());
-  const admin = !!account?.admin;
+  const admin = !!signedIn(useAccount())?.admin;
   useEffect(() => () => openCorner(null), []); // (a slip does not follow you from one screen's corner to the next)
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -288,13 +286,12 @@ export function Corner({ room }: { room?: RoomView | null }) {
           <SaidWord said={said} />
         </button>
         {open === 'menu' && (
-          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onReal={account ? () => openCorner('real') : undefined} onDone={() => openCorner(null)}>
+          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
             <YourSettings room={room} prefs={prefs} />
           </Menu>
         )}
         {!own && feedback}
         {open === 'usage' && admin && <UsageSlip back={() => openCorner('menu')} />}
-        {open === 'real' && account && <RealSlip account={account} back={() => openCorner('menu')} />}
       </div>
       {own && (
         <div className="corner right">

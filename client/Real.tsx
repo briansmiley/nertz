@@ -1,14 +1,16 @@
-// A game played with real cards, written down for the record (server/real.ts). From the corner's menu, the sheet as it
-// is being written (`RealSlip`): its players across the top, each someone you follow or who follows you (or you), or a
-// guest by a name; a line a round, a score each; the totals at the foot. It is kept in this browser until Finish sends
-// it whole (as often as it takes: the sheet's `id` makes it one game), and from then it is on the record of everyone with an account in it. One kept (`RealKept`) is its sheet as
-// it was written: whoever wrote it down can delete it, and anyone else in it take themselves off. Your own are listed on
-// your page (`RealGames`, client/Profile.tsx).
-import { useRef, useState } from 'react';
+// A game played with real cards, written down for the record (server/real.ts). On your page (client/Profile.tsx), the
+// list of yours (`RealGames`) and the way to write one down: the pad turned to the sheet as it is being written
+// (`RealSide`): its players across the top, each someone you follow or who follows you (or you), or a guest by a name; a
+// line a round, a score each; the totals at the foot. It is kept in this browser until Finish sends it whole (as often
+// as it takes: the sheet's `id` makes it one game), and from then it is on the record of everyone with an account in
+// it. One kept (`RealKept`) is its sheet as it was written: whoever wrote it down can delete it, and anyone else in it
+// take themselves off.
+import { useState } from 'react';
 import { uuid } from '../shared/ids';
 import { cleanName, MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type Account, type RealGame, type RealRounds } from '../shared/types';
 import { logReal, unreal, usePeople, useReal } from './account';
+import { showPage } from './address';
 import { Asked, Back } from './Menu';
 
 /** A player of the game being written: someone with an account, by their handle, or a guest. */
@@ -87,7 +89,7 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
   const asked = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
   return (
     <div className="real-sheet">
-      {/* (Every column as wide as the next, and none narrower than a score: past the slip's width, the sheet scrolls sideways.) */}
+      {/* (Every column as wide as the next, and none narrower than a score: past the pad's width, the sheet scrolls sideways.) */}
       <table className="real-table" style={{ minWidth: `${1.7 + players.length * 3.5}rem` }}>
         <thead>
           <tr>
@@ -151,8 +153,10 @@ const OFFERED = 8;
 
 /**
  * Another player for the sheet: typed, a guest by that name (Enter, or the name pressed); or one of those you know,
- * you first, pressed. Typing narrows them to the names it is in. Nobody is offered twice. They are offered while the
- * field is being written in (it keeps the focus as each is added, for the next), and until the sheet has anyone on it.
+ * you first, pressed. Typing narrows them to the names it is in. Nobody is offered twice. They are always offered, not
+ * only while the field has the focus: a tap on a phone takes the focus from the field before it lands, and a list
+ * shown only with it would be gone from under the finger. A name pressed leaves the focus where it was (on the field,
+ * for the next; off it, no keyboard brought up on a phone).
  */
 function AddPlayer({ account, players, add }: { account: Account; players: Player[]; add: (p: Player) => void }) {
   const people = usePeople();
@@ -161,12 +165,11 @@ function AddPlayer({ account, players, add }: { account: Account; players: Playe
   const known: Player[] = [{ name: account.name ?? account.handle, handle: account.handle }, ...(people ?? []).flatMap((p) => (p.handle ? [{ name: p.name ?? p.handle, handle: p.handle }] : []))]
     .filter((k) => !players.some((p) => p.handle === k.handle) && k.name.toLowerCase().includes(guest.toLowerCase()))
     .slice(0, OFFERED);
-  const field = useRef<HTMLInputElement>(null);
-  const added = (p: Player): void => (add(p), setName(''), field.current?.focus());
+  const added = (p: Player): void => (add(p), setName(''));
   return (
-    <form className={`real-add${players.length ? '' : ' first'}`} onSubmit={(e) => (e.preventDefault(), guest && added({ name: guest }))}>
-      <input ref={field} aria-label="Add a player" placeholder="Add a player" value={name} maxLength={MAX_NAME_LENGTH} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
-      <ul>
+    <form className="real-add" onSubmit={(e) => (e.preventDefault(), guest && added({ name: guest }))}>
+      <input aria-label="Add a player" placeholder="Add a player" value={name} maxLength={MAX_NAME_LENGTH} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
+      <ul onMouseDown={(e) => e.preventDefault()}>
         {guest && (
           <li>
             <button type="submit">
@@ -211,18 +214,22 @@ export function RealKept({ game, back }: { game: RealGame; back: () => void }) {
   );
 }
 
-/** Your real games, a line each, the latest first: when, who played, and what you came to; pressed, its sheet. Nothing for none. */
-export function RealGames({ games, open }: { games: RealGame[]; open: (id: string) => void }) {
-  if (!games.length) return null;
+/** Your real games, a line each, the latest first: when, who played, and what you came to; pressed, its sheet. Over them, the way to write one down. */
+export function RealGames({ account, games }: { account: Account; games: RealGame[] }) {
   return (
     <div className="real-games">
-      <h3>Real games</h3>
+      <div className="real-head">
+        {games.length > 0 && <h3>Real games</h3>}
+        <button type="button" className="quiet" onClick={() => showPage(account.handle, 'real')}>
+          Log a real game
+        </button>
+      </div>
       <ul>
         {games.map((g) => {
           const you = g.players.findIndex((p) => p.you);
           return (
             <li key={g.id}>
-              <button type="button" data-tip="Score sheet" onClick={() => open(g.id)}>
+              <button type="button" data-tip="Score sheet" onClick={() => showPage(account.handle, 'real', g.id)}>
                 <time dateTime={new Date(g.at).toISOString()}>{dated(g.at)}</time>
                 <span className="who">{g.players.map((p) => p.name).join(', ')}</span>
                 {you >= 0 && <b>{written(g.rounds.reduce((sum, r) => sum + (r[you] ?? 0), 0))}</b>}
@@ -235,8 +242,26 @@ export function RealGames({ games, open }: { games: RealGame[]; open: (id: strin
   );
 }
 
-/** The corner's slip: the game being written; once finished, as it was kept. */
-export function RealSlip({ account, back }: { account: Account; back: () => void }) {
+/** The pad turned to a real game: kept, the one `game` names (nothing but the way back, for one not, or not yet, known); else the one being written. */
+export function RealSide({ account, game, back }: { account: Account; game: string | null; back: () => void }) {
+  const kept = useReal()?.find((g) => g.id === game);
+  return (
+    <div className="profile real">
+      {game === null ? (
+        <Writing account={account} back={back} />
+      ) : kept ? (
+        <RealKept game={kept} back={back} />
+      ) : (
+        <header className="slip-head">
+          <Back onClick={back} />
+        </header>
+      )}
+    </div>
+  );
+}
+
+/** The game being written; once finished, as it was kept. */
+function Writing({ account, back }: { account: Account; back: () => void }) {
   const [draft, setDraft] = useDraft(account.id);
   const { players, rounds } = draft;
   /** Finish: being sent; not taken (`player`: because of that one, who has to be taken out for it to be); or kept, under this id. */
@@ -249,12 +274,7 @@ export function RealSlip({ account, back }: { account: Account; back: () => void
     setSent(null);
     setDraft({ id: draft.id, ...next });
   };
-  if (kept)
-    return (
-      <section className="slip real" aria-label="Real game">
-        <RealKept game={kept} back={back} />
-      </section>
-    );
+  if (kept) return <RealKept game={kept} back={back} />;
   /** The rounds with a score in them: those there are to send. */
   const scored = rounds.filter((r) => r.some((n) => n !== null));
   const finish = async (): Promise<void> => {
@@ -264,7 +284,7 @@ export function RealSlip({ account, back }: { account: Account; back: () => void
     setSent(typeof said === 'string' ? { id: said } : (said ?? 'failed'));
   };
   return (
-    <section className="slip real" aria-label="Real game">
+    <>
       <header className="slip-head">
         <Back onClick={back} />
         <h3>Real game</h3>
@@ -290,6 +310,6 @@ export function RealSlip({ account, back }: { account: Account; back: () => void
           </button>
         </div>
       )}
-    </section>
+    </>
   );
 }

@@ -143,7 +143,7 @@ export function screen(room: Aided, { screen, seated = 2, long = false, busy = f
     room.start(rng);
     room.hurry(); // round 2 dealt: the window opens its seats sheet
   }
-  if (screen === 'paused' || screen === 'feedback' || screen === 'settings' || screen === 'real') {
+  if (screen === 'paused' || screen === 'feedback' || screen === 'settings') {
     open(room, rng);
     if (busy) underWay(room, 0);
   }

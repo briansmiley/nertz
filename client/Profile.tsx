@@ -1,4 +1,4 @@
-// You, signed in: the name you go by and where your page is (both yours to change), your record, your real games (Real.tsx), whether your page is
+// You, signed in: the name you go by and where your page is (both yours to change), your record, your real games and the way to write one down (Real.tsx), whether your page is
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
 import { PictureCrop } from './PictureCrop';
-import { RealGames, RealKept } from './Real';
+import { RealGames } from './Real';
 import { usePicture } from './picture';
 
 /** Which rounds are counted (every one played here, or one kind of them; or those of real games), drawn (people, bots, or both; a card), and said. */
@@ -571,15 +571,6 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
   const [deleting, setDeleting] = useState<'asked' | 'going' | null>(null);
   const [among, choose] = useAmong();
   const games = useReal();
-  /** The real game whose sheet is open, over the rest: none once it is gone. */
-  const [open, setOpen] = useState<string | null>(null);
-  const game = games?.find((g) => g.id === open);
-  if (game)
-    return (
-      <div className="profile">
-        <RealKept game={game} back={() => setOpen(null)} />
-      </div>
-    );
   return (
     <div className="profile">
       <div className="you">
@@ -593,7 +584,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
         <ListCounts handle={account.handle} />
       </div>
       <Record among={among} choose={choose} />
-      {games && <RealGames games={games} open={setOpen} />}
+      <RealGames account={account} games={games ?? []} />
       <div className="outs">
         <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account
