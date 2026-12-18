@@ -232,7 +232,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
         {/* Every other place a table can ever have, so the sheet is one size however many sit down (or seats there are):
             who sits, then the table's empty seats, then bare lines. Three by three; on a phone upright, you first, two by five. */}
         <ul className="seats">
-          {upright && you && <li className="mine">{you}</li>}
+          {upright && you && <li className="yourself">{you}</li>}
           {rest.map(place)}
           {Array.from({ length: Math.max(0, MAX_PLAYERS - 1 - rest.length) }, (_, i) => (
             <li key={`place-${i}`} className={i < room.seats.of - seated.length ? 'open' : 'bare'} aria-hidden="true">
