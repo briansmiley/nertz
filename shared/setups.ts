@@ -2,6 +2,7 @@
 // something at once (`?setup=`, `?screen=`: README, "Trying things out"). Pure, like the engine, and no part of the rules:
 // only the server's aids (server/aids.ts) call them.
 import { isHidden, isRed, KING, NERTZ_SIZE, piled, SUITS } from './engine';
+import { clamp } from './numbers';
 import { MAX_PLAYERS, MIN_PLAYERS } from './protocol';
 import { faceDown } from './settings';
 import { openPlace, tiltAt } from './table';
@@ -37,7 +38,7 @@ function setUpMiddle(state: GameState, centre: readonly Run[], tray: readonly Ru
     const refill = (cards: AnyCard[]): AnyCard[] => cards.flatMap((c) => (!gone(c) ? [c] : stock.length ? [stock.pop()!] : []));
     const work = p.work.map((w) => {
       const cards = refill(w.cards);
-      return { cards, down: Math.max(0, Math.min(w.down, cards.length - 1)) };
+      return { cards, down: clamp(w.down, 0, cards.length - 1) };
     });
     return { ...p, nertz: refill(p.nertz), work, stock, waste: [], holding: null, draw: null };
   });
@@ -102,14 +103,14 @@ export function setUpStuck(state: GameState, seat: number, ace: 'jam' | 'stuck',
  * For trying things out (`?setup=`): a pile as a set-up code names it, its cards top first, and whether the deal's own
  * lie under them as dealt (`rest`), or nothing does (written `-` after the cards).
  */
-export type CodedPile = { cards: { suit: Suit; rank: number }[]; rest: boolean };
+type CodedPile = { cards: { suit: Suit; rank: number }[]; rest: boolean };
 /**
  * The piles of a hand a set-up code can name, by the letter it names them with: the nertz pile, the work piles from
  * the left, the waste, the stock, and the middle (each card the top of a pile of this deck's from its Ace).
  */
 const PILE_KEYS = ['n', '1', '2', '3', '4', 'w', 's', 'm'] as const;
 type PileKey = (typeof PILE_KEYS)[number];
-export type CodedHand = Partial<Record<PileKey, CodedPile>>;
+type CodedHand = Partial<Record<PileKey, CodedPile>>;
 /**
  * What a set-up code may say of the whole table in a word, in place of hands: `busy`, a round well under way
  * (`setUpBusy`); `finished`, your King just put on a pile of your spades, with `tray` finished piles in the tray
@@ -226,7 +227,7 @@ export function setUpCoded(state: GameState, { hands }: CodedTable): GameState {
       }
       const hidden = under(key, down[j]!);
       const cards = [...hidden, ...tops.work[j]!];
-      return { cards, down: Math.max(0, Math.min(hidden.length, cards.length - 1)) };
+      return { cards, down: clamp(hidden.length, 0, cards.length - 1) };
     });
     return { ...p, nertz, work, waste: tops.w, stock: [...pool, ...tops.s] };
   });

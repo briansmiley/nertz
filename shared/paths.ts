@@ -22,7 +22,7 @@ export const FEEDBACK_PATH = '/feedback';
 export const TABLES_PATH = '/tables';
 /** Whether the server is up. */
 export const HEALTHZ_PATH = '/healthz';
-/** Local development only: `${DEV_AS_PATH}/<handle>` signs the browser in as whoever's page that is (server/index.ts says when it answers). */
+/** `${DEV_AS_PATH}/<handle>` signs the browser in as whoever's page that is: in local development, and on staging and previews as a made-up account (server/index.ts says when it answers). */
 export const DEV_AS_PATH = '/dev/as';
 /** The game's websocket. */
 export const WS_PATH = '/ws';

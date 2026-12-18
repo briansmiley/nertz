@@ -4,10 +4,9 @@
 // remembered in localStorage when there is one (without it they last as long
 // as the page).
 import { store } from './store';
+import { clamp } from '../shared/numbers';
 import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type Look } from '../shared/protocol';
 import type { Whose } from './level';
-
-export { CARD_BACKS, DECKS, type Back, type Deck } from '../shared/protocol';
 
 /** Whose faces you see on the cards in the middle: their owners', your own deck's, or Big print. Hands keep their owners'. */
 export const FACES = ['owner', 'mine', 'big'] as const;
@@ -24,7 +23,7 @@ const SMALL_SCREEN = typeof matchMedia === 'function' ? matchMedia('(max-width: 
 export const facesOf = (chosen: Faces | null): Faces => chosen ?? (SMALL_SCREEN?.matches ? 'big' : 'owner');
 
 /** The columns of the score sheet, each of which its lines can be sorted by: `calls` and `total` are the two kept across rounds. */
-export const COLUMNS = ['name', 'played', 'nertz', 'round', 'calls', 'total', 'average'] as const;
+const COLUMNS = ['name', 'played', 'nertz', 'round', 'calls', 'total', 'average'] as const;
 export type Column = (typeof COLUMNS)[number];
 /** What the score sheet is sorted by: a column, its best first, or (`reversed`) the other way round. */
 export type Sort = { by: Column; reversed: boolean };
@@ -130,7 +129,7 @@ export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'middleFaces'>, look:
   return faces === 'owner' ? look : { ...look, deck: faces === 'big' ? 'big' : p.deck, night: p.night };
 };
 
-const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback);
+const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
 
 export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
@@ -141,7 +140,7 @@ export type Hotkey = (typeof HOTKEYS)[number];
 /** Every hotkey with no key. */
 const NO_KEYS = (): Pick<Prefs, Hotkey> => ({ soundKey: null, voiceKey: null, pauseKey: null });
 /** Keys the game already uses: not to be had for a hotkey. */
-export const TAKEN_KEYS = ['Space', 'Enter', 'Escape', 'Tab'];
+const TAKEN_KEYS = ['Space', 'Enter', 'Escape', 'Tab'];
 /**
  * May `code` be the key for `which`? A plain key (no modifier, nor Backspace or Delete, which choose none) that the
  * game does not use and that is not already another of your hotkeys.

@@ -13,7 +13,7 @@ import { home } from './sound';
 import { signal } from './store';
 
 /** How long a finished pile waits before it says what to do with it, if nothing else was tried first. */
-export const TELL_MS = 4000;
+const TELL_MS = 4000;
 /** Attempts closer together than this make one sound (a held Space bar, a double click). */
 const QUIET_MS = 250;
 
