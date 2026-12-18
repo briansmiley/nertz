@@ -531,8 +531,17 @@ button.code.copy small {
   }
 }
 
-/* The minus and plus either side of the chair, once its number is tapped: quiet beside it. (Their boxes for a finger reach
-   up and down, not over the chair.) */
+/* Once the number is tapped, a minus and a plus either side of it, quiet, in the chair's place: about as wide as the
+   chair and its number, so the row seldom has to break for them. (Their boxes for a finger reach up and down, not over
+   the number.) */
+.table-rules .seat-count.open img.art {
+  display: none;
+}
+
+.table-rules:has(.seat-count.open) {
+  gap: 0.6rem;
+}
+
 .table-rules .step {
   --hit-w: 100%;
   width: 1.5rem;
