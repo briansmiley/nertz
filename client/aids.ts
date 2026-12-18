@@ -87,11 +87,11 @@ export function askSetup(code: string, post: (msg: ClientMsg) => unknown): void 
  * - Shift+B: what the bots see is shown, or no longer (client/BotSight.tsx);
  * - Shift+D: the deal animation is replayed in this window only (nothing is sent; the cards are not re-dealt): `replay` counts them, and `replaying` lasts as long as a deal does.
  */
-export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openCorner: (slip: 'feedback' | 'menu') => void): { seats: boolean; replay: number; replaying: boolean } {
+export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openCorner: (slip: 'feedback' | 'menu' | 'real') => void): { seats: boolean; replay: number; replaying: boolean } {
   const aids = testing(room);
   const [screen] = useState(() => (aids ? screenInUrl()?.screen : undefined));
   useEffect(() => {
-    if (screen === 'feedback' || screen === 'settings') openCorner(screen === 'feedback' ? 'feedback' : 'menu');
+    if (screen === 'feedback' || screen === 'settings' || screen === 'real') openCorner(screen === 'settings' ? 'menu' : screen);
   }, []);
   const replay = replays.use();
   const [replaying, setReplaying] = useState(false);

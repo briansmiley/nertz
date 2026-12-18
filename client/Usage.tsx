@@ -3,7 +3,7 @@
 // over a notch and its date; and the latest sittings that ended in it, who was at them, each opening its score sheet.
 // Over every sitting, or those of one kind (`Among`), chosen as for a record.
 import { useState } from 'react';
-import type { Among, Played, Usage } from '../shared/types';
+import { AMONG, type Among, type Played, type Usage } from '../shared/types';
 import { useSitting, useUsage } from './account';
 import { Sheet } from './Sheet';
 import { Back } from './Menu';
@@ -41,7 +41,7 @@ export function UsageSlip({ back }: { back: () => void }) {
       <header className="slip-head">
         <Back onClick={back} />
         <h3>Played</h3>
-        <Which among={among} choose={choose} />
+        <Which among={among} choose={choose} options={AMONG} />
       </header>
       {usage === null ? <p className="none">—</p> : usage && <Figures usage={usage} page={page} open={setOpen} />}
     </section>

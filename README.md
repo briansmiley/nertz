@@ -51,7 +51,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     finished in the tray (`?screen=paused&busy&seated=5`); the same for `feedback` and `settings`.
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
-  - `feedback`, `settings`: a round in play with that slip of the menu open.
+  - `feedback`, `settings`: a round in play with that slip of the menu open; `real`, likewise, the sheet a real game is
+    written down on, for someone signed in (`/dev/as/main?to=/%3Fscreen%3Dreal`).
   - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).

@@ -2,7 +2,7 @@
 // own head, and across the bottom what there is to do, a button each (its name a tooltip), a line for each kind: the
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
 // not, and what each does, is actions.ts); and under them sound on or off, for an
-// admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
+// admin how much the game is played (Usage.tsx), which opens in the same place, signed in a real game to write down (Real.tsx), likewise, where feedback has no button of its own
 // the way to it, likewise, and at the far end leaving the table.
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,8 +16,8 @@ import { useEscape } from './dismiss';
 import { store } from './store';
 import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, SeeBots, Slower, Speaker } from './icons';
 
-/** What the corner has open: the menu (your settings in it), or feedback or how much the game is played, which it leads to. */
-export type Panel = 'menu' | 'feedback' | 'usage';
+/** What the corner has open: the menu (your settings in it), or feedback, how much the game is played, or a real game being written down, which it leads to. */
+export type Panel = 'menu' | 'feedback' | 'usage' | 'real';
 
 /** The one slip the corner has open, or none: the ☰ opens the menu, and so does the score sheet's gear. */
 const corner = store<Panel | null>(null);
@@ -54,9 +54,9 @@ export function Back({ onClick }: { onClick: () => void }) {
 /**
  * Your settings (`children`) over the lines of what to do. Muting and the vote leave the slip up (what they did is on
  * it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`), or for an admin how much the game is
- * played (`onUsage`, none for anyone else). One that cannot be undone puts it away and asks (`Sure`).
+ * played (`onUsage`, none for anyone else), or for someone signed in a real game to write down (`onReal`). One that cannot be undone puts it away and asks (`Sure`).
  */
-export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; muted: boolean; onMute: () => void; onFeedback?: () => void; onUsage?: () => void; onDone: () => void; children: ReactNode }) {
+export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onReal, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; muted: boolean; onMute: () => void; onFeedback?: () => void; onUsage?: () => void; onReal?: () => void; onDone: () => void; children: ReactNode }) {
   const act = (a: TableAction) => {
     const Icon = ICONS[a.id];
     return (
@@ -91,6 +91,18 @@ export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone
       <div className="acts">
         {table.length > 0 && <div className="line">{table.map(act)}</div>}
         {where.length > 0 && <div className="line">{where.map(act)}</div>}
+        {onReal && (
+          <div className="line">
+            <button type="button" className="icon worded" onClick={onReal}>
+              {/* (A pencil: the one over your picture, Profile.tsx.) */}
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20h4L19 9l-4-4L4 16z" />
+                <path d="M13.5 6.5l4 4" />
+              </svg>
+              Log a real game
+            </button>
+          </div>
+        )}
         <div className="line">
           <button type="button" className="icon" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} data-tip={muted ? 'Unmute' : 'Mute'} onClick={(e) => (e.currentTarget.blur(), onMute())}>
             <Speaker off={muted} />

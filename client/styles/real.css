@@ -1,0 +1,233 @@
+/* A real game written down (Real.tsx): the corner's slip it is written on, its sheet (a column a player, a line a
+   round, on the pad's blue rules, the round's number out in the red margin, the totals under a double rule), and on
+   your page the list of yours. Plain paper, as how much the game is played. */
+.slip.real {
+  width: min(24rem, calc(100vw - 24px));
+  align-content: start;
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+  padding-top: 1.1rem;
+}
+
+.slip.real::before {
+  display: none;
+}
+
+/* (On your page the head is not a slip's: its words are written as one's are.) */
+.profile .slip-head h3 {
+  margin: 0;
+  font: 400 1.2rem/1.2 var(--display);
+  letter-spacing: 0.01em;
+}
+
+/* Another player: a line to write a name on, and under it who it could be, each a name to press. */
+.real-add {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.real-add input {
+  width: 100%;
+  padding: 0.2rem 0;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 1.05rem/1.4 var(--ui);
+}
+
+.real-add input:focus {
+  outline: none;
+  border-bottom-color: var(--marigold-edge);
+}
+
+.real-add ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.real-add ul:empty {
+  display: none;
+}
+
+.real-add li button,
+.real .nm,
+.real .n button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.real-add li button {
+  font: 600 0.95rem/1.9rem var(--ui);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.real-add small {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* The sheet: as wide as the slip, and past it, scrolling sideways, once its players need more. */
+.real-sheet {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.real {
+  width: 100%;
+  border-collapse: collapse;
+  font: 600 1.1rem/1 var(--num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.real th,
+.real td {
+  height: 2.1rem;
+  min-width: 2.6rem;
+  padding: 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: center;
+}
+
+/* The round's number, out in the margin. */
+.real .n {
+  width: 1.7rem;
+  min-width: 1.7rem;
+  border-right: 1.5px solid color-mix(in srgb, var(--red) 60%, transparent);
+  font-weight: 400;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+.real .n button {
+  width: 100%;
+  height: 2.1rem;
+}
+
+/* A name over its column: no wider than a few words' worth, cut short with a tip of the rest. */
+.real thead th {
+  padding: 0 0.2rem;
+  vertical-align: bottom;
+  font: 600 0.85rem/2.1rem var(--ui);
+}
+
+.real .nm {
+  display: block;
+  max-width: 5rem;
+  margin: 0 auto;
+  overflow: hidden;
+  line-height: inherit;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.real .you {
+  color: var(--yours);
+}
+
+.real input {
+  width: 100%;
+  height: 2.1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  appearance: textfield;
+}
+
+.real input::-webkit-outer-spin-button,
+.real input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.real input:focus {
+  outline: none;
+  background: color-mix(in srgb, var(--marigold) 28%, transparent);
+}
+
+/* The totals: under a double rule, as a sum is, and the best ringed in red as by hand. */
+.real tfoot th,
+.real tfoot td {
+  height: 2.7rem;
+  border-top: 3px double var(--ink);
+  border-bottom: 0;
+}
+
+.real tfoot b {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0.18em 0.3em 0.22em;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  font: 700 1.35rem/1 var(--num);
+}
+
+.real tfoot .best b {
+  border-color: var(--red);
+  rotate: -4deg;
+}
+
+.real-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Your real games, on your page: a line each on the pad's rules, when and who and what you came to. */
+.real-games h3 {
+  margin: 0;
+  font: 600 0.95rem/1.6rem var(--ui);
+}
+
+.real-games ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.real-games button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: baseline;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: none;
+  color: var(--ink);
+  font: 400 0.95rem/2rem var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.real-games time {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.real-games .who {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.real-games b {
+  font: 700 1.1rem/1 var(--num);
+  font-variant-numeric: tabular-nums;
+}
