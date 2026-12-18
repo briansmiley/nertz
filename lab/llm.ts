@@ -57,7 +57,7 @@ export const RULES =
   'many cards are left in your stock, each of your work piles w1 to w4 (how many cards are face down, then its ' +
   'face-up cards from the bottom up: the last is its top), and the top card of each pile in the middle.';
 /** What a model that writes its answer is told: the rules, and how to write a move. */
-export const SYSTEM =
+const SYSTEM =
   RULES +
   ' A move is a card of yours and where it goes: "m" for the middle, "w1" to "w4" for a ' +
   `work pile ("7H m", "9D w2"). "${PASS}" draws three cards from your stock onto your waste (or turns the waste over ` +

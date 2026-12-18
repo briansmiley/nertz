@@ -84,7 +84,7 @@ export const gatherTurns = (game: GameState, scores: readonly RoundScore[]): num
  * clock (sorting from `sortAt`); it lands LAND_MS later. The one schedule of the sorting: the canvas draws to it, and
  * the sound of each player's cards arriving is timed by it (`sortings`).
  */
-export const setsOut = (sortAt: number, turn: number, k: number, of: number): number => sortAt + turn * TIMING.sortEach + (k / of) * (TIMING.sortEach - LAND_MS - 250);
+const setsOut = (sortAt: number, turn: number, k: number, of: number): number => sortAt + turn * TIMING.sortEach + (k / of) * (TIMING.sortEach - LAND_MS - 250);
 
 /** One player's cards sorted out to them: whose, and when each lands (ms on the finale's clock, earliest first; none: no card of theirs reached the middle). */
 export interface Sorting {
@@ -112,9 +112,9 @@ const WASH_SPREAD = { x: 0.62, y: 0.6 };
 /** The label beside a sorted pile (name, played, penalty, net score): it is laid out in a box of exactly this size. */
 export const LABEL = { w: 176, h: 62 };
 /** The same on a cleared table (a phone), in fewer words: two of them stand side by side on a screen held upright. */
-export const LABEL_SHORT = { w: 136, h: 62 };
+const LABEL_SHORT = { w: 136, h: 62 };
 /** ...and held upright, with the label under its pile: the pile in a top corner (`TILE_PILE` high with its lean), the score beside it, the lines below. */
-export const LABEL_TILE = { w: 98, h: 120 };
+const LABEL_TILE = { w: 98, h: 120 };
 const TILE_PILE = 58;
 /** The loop the piles stand on round a cleared table, from nearly a rectangle to an oval (the power of a superellipse), in the order tried. */
 const RING = [6, 4, 3, 2.4, 2];
@@ -164,7 +164,7 @@ export function blockParts(p: SortedPile): Rect[] {
 }
 
 /** The NERTZ! stamp on a cleared table: its letters this high at a pile shown at full size, and about this many times as wide. */
-export const STAMP = { size: 16, wide: 4.4 };
+const STAMP = { size: 16, wide: 4.4 };
 
 /**
  * Where the NERTZ! stamp comes down again on a cleared table (`clearedAt`), the one across the caller's hand having
@@ -177,7 +177,7 @@ export function stampAt(p: SortedPile, k: number, others: readonly SortedPile[])
   const left = Math.min(...parts.map((r) => r.x));
   const right = Math.max(...parts.map((r) => r.x + r.w));
   const top = Math.min(...parts.map((r) => r.y));
-  const x = Math.max(left + w / 2, Math.min(right - w / 2, p.x + p.w / 2)) - w / 2;
+  const x = clamp(p.x + p.w / 2, left + w / 2, right - w / 2) - w / 2;
   const above = others.filter((o) => o.seat !== p.seat).flatMap(blockParts).filter((r) => r.x < x + w && x < r.x + r.w && r.y < top);
   return { x, y: Math.max(EDGE / 2, top - h / 2, ...above.map((r) => r.y + r.h + 1)), w, h };
 }
@@ -187,7 +187,7 @@ export function stampAt(p: SortedPile, k: number, others: readonly SortedPile[])
  * left by its lean, and all round by the corners of cards that are a little askew. Labels keep off this, not off
  * the bare rectangle. (They did once, and a label to the left of a tall pile had its last letters under the cards.)
  */
-export function pileReach(pile: Rect): Rect {
+function pileReach(pile: Rect): Rect {
   const turn = Math.sin(TILT / 2);
   const ex = (pile.h / 2) * turn;
   const ey = (pile.w / 2) * turn;
@@ -229,7 +229,7 @@ export interface Mover {
 }
 
 /** Where a pile's label lies relative to the pile: the text is set against the pile's side. */
-export type LabelSide = 'left' | 'right' | 'above' | 'below';
+type LabelSide = 'left' | 'right' | 'above' | 'below';
 
 export interface SortedPile extends Rect {
   seat: number;
@@ -410,7 +410,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   // and up and down from it, each card turned any way. What is left of the felt's height above and below that is what
   // a pile in front of the seats at the top and the bottom can have, leaning as it grows.
   const coreHalf = h * CORE_RY + turned(w, h);
-  const scale = Math.max(0.45, Math.min(1, (d.ry - RIM - GAP - coreHalf) / pileReach({ x: 0, y: 0, w, h }).h));
+  const scale = clamp((d.ry - RIM - GAP - coreHalf) / pileReach({ x: 0, y: 0, w, h }).h, 0.45, 1);
   const pw = w * scale;
   const ph = h * scale;
   const core = Math.max(pw, d.rx * (n > 3 ? 0.2 : 0.26)) + turned(w, h);
@@ -635,8 +635,8 @@ function aroundEdges(L: Layout, game: GameState): Ground {
   search: for (; k > 0.4; k -= 0.04) for (const power of upright ? RING : RING.slice(0, 1)) if ((laid = lay(k, power)).fits) break search;
   const { piles, w, h, my } = laid;
   // (No thinner than a wash is, and no wider than a heap of cards spreads.)
-  const rx = Math.max(w * 0.4, Math.min(laid.rx, w * 4.5));
-  const ry = Math.max(h * 0.3, Math.min(laid.ry, h * 3));
+  const rx = clamp(laid.rx, w * 0.4, w * 4.5);
+  const ry = clamp(laid.ry, h * 0.3, h * 3);
   const [fw, fh] = [L.fs * CARD_W, L.fs * CARD_H];
   return {
     area: { x: 0, y: 0, w: W, h: H },

@@ -12,7 +12,7 @@ import { replay, type RoundLog } from '../server/roundlog';
  * How long a move it could make was there (ms), and how many other actions of its own it took meanwhile (`busy`): a
  * move that lay while it was busy with others was not necessarily overlooked.
  */
-export type Waited = [ms: number, busy: number];
+type Waited = [ms: number, busy: number];
 
 /**
  * One hand's round, every time in ms. Of each kind of move, each one it could make: until it took the card up to make
@@ -40,8 +40,8 @@ export interface Notice {
  * sooner. `optional`: a move among its own piles (the waste onto a work pile, a run between them), which a hand may
  * leave on purpose, to keep a pile open or a card free: a choice, not a thing overlooked.
  */
-export const GROUPS = ['nertz', 'middle', 'optional'] as const;
-export type Group = (typeof GROUPS)[number];
+const GROUPS = ['nertz', 'middle', 'optional'] as const;
+type Group = (typeof GROUPS)[number];
 const groupOf = (kinds: readonly MoveKind[]): Group =>
   kinds.some((k) => k === 'nertz-middle' || k === 'nertz-work') ? 'nertz' : kinds.includes('top-middle') ? 'middle' : 'optional';
 const zeros = (): Record<Group, number> => ({ nertz: 0, middle: 0, optional: 0 });

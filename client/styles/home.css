@@ -419,8 +419,9 @@
     display: none;
   }
 
-  /* (Someone else's name is not a heading over the pad but whose page it is: it stays.) */
-  .home .theirs .you > h2 {
+  /* (Someone else's name is not a heading over the pad but whose page it is: it stays. So does Loading, all the pad has.) */
+  .home .theirs .you > h2,
+  .home .pad > h2 {
     display: block;
   }
 

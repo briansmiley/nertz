@@ -82,7 +82,7 @@ export function anotherBack(had: Back | undefined, pool: readonly Back[] = Objec
 export const SCREENS = ['sheet', 'later', 'stalemate', 'seats', 'full', 'paused', 'feedback', 'settings'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
-export const MAX_SETUP_CODE = 2000;
+const MAX_SETUP_CODE = 2000;
 export type ScreenAsked = { screen: Screen; seated?: number; long?: boolean; busy?: boolean; watch?: boolean; away?: boolean };
 
 export type ClientMsg =
@@ -343,7 +343,7 @@ export type Pace = Speed | 0;
 export const speedText = (speed: number): string => `${({ 0.125: '⅛', 0.25: '¼', 0.5: '½', 1.5: '1½' } as Record<number, string>)[speed] ?? speed}×`;
 
 /** No I, O (look like 1, 0). */
-export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const ROOM_CODE_LENGTH = 4;
 const ROOM_RE = new RegExp(`^[${ROOM_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 const TOKEN_RE = /^[A-Za-z0-9_-]{8,64}$/;

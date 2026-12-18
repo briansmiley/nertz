@@ -3,6 +3,7 @@
 // same code gives the same round. The game never runs it: the server's tests play rounds with it (server/roundlog.test.ts,
 // server/fill.test.ts), and so do the lab's tools (lab/botsim.ts, lab/noticesim.ts).
 import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openPlay, startCountdown, viewFor, type Rng } from '../shared/engine';
+import { mulberry32 } from '../shared/numbers';
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import type { BotLevel, GameState, Intent } from '../shared/types';
 import { botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotPlay } from './bot';
@@ -12,17 +13,7 @@ import { intentEntry, settled, type RoundLog, type Settled } from './roundlog';
 /** A round still going after this long is called off (and counted). */
 export const LIMIT_MS = 20 * 60_000;
 
-/** mulberry32 (as shared/testkit.ts, which needs vitest). */
-export function seeded(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export const seeded: (seed: number) => Rng = mulberry32;
 
 interface Bot {
   play: BotPlay;
