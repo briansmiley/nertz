@@ -67,6 +67,15 @@ describe('asking the server', () => {
     expect(answered).toEqual({ status: 0, body: null });
   });
 
+  it('waits out a change: a follow answered after 5s is still its answer', async () => {
+    vi.useFakeTimers();
+    const answer = askJson('/profile/people/bob', 'PUT');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked[0]!.init.signal?.aborted).toBe(false);
+    await asked[0]!.answer(200, '[]');
+    expect(await answer).toEqual({ status: 200, body: [] });
+  });
+
   it('is no answer for one whose body is cut off at 5s', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
