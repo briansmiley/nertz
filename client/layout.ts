@@ -196,18 +196,8 @@ export interface Layout {
   cols: boolean;
   /** What the screen keeps for itself at its sides (a notch). */
   keep: Insets;
-  /** The buttons in the corners (`corners`). */
-  at: Corners;
-  /** The round's clock, where nothing else is. Null: none to show, or no room for it. */
-  clock: ClockAt | null;
-  /** By your own hand (`furnish`): your line, "I'm stuck" and the vote. Null: not there. (The count on your nertz pile is the hand's: `Seat.count`.) */
-  name: NameAt | null;
-  stuck: Rect | null;
-  vote: Rect | null;
-  /** "I'm stuck" and the vote are small pills, not full buttons. */
-  pills: boolean;
-  /** Skip to the scores while the end of a round plays out on a phone (`skipAt`). Null: none, or on a wider screen, where it stands in the middle of the bottom edge. */
-  skip: Rect | null;
+  /** What stands round the cards, as it was measured on the page: the cards are laid out round it. */
+  fit: Fittings;
 }
 
 const RATIO = CARD_H / CARD_W;
@@ -293,8 +283,6 @@ export function trayStack(k: number, j: number, w: number): { x: number; y: numb
  */
 export const turnedOver = <T>(pile: readonly T[]): T[] => [...pile].reverse();
 
-/** Room the grace countdown is given on the table: its greatest width, its height, and its distance from the right edge. */
-export const COUNTDOWN = { w: 168, h: 44, right: 14 };
 /** Height of the name line above an opponent's hand. */
 export const TAG_H = 26;
 /** The name line above someone else's hand: as wide as the hand, unless the layout gave it more. */
@@ -312,15 +300,16 @@ export function tagged(o: Seat): Rect {
 export const TAG_SIDE_W = 210;
 
 /**
- * Where the grace countdown goes: the top-right corner, or if an opponent
- * sits there, the first place down the right edge that is clear of every
- * opponent's hand and name (beside a shorter second row, or just under them).
+ * Where the grace countdown goes, as it is drawn (`Fittings.countdown`: its place across the window and its size are
+ * the stylesheet's): the top-right corner, or if an opponent sits there, the first place down the right edge that is
+ * clear of every opponent's hand and name (beside a shorter second row, or just under them).
  */
-export function countdownTop(L: Layout, W: number): number {
-  const x = W - COUNTDOWN.right - COUNTDOWN.w;
+export function countdownTop(L: Layout): number {
+  const { countdown: box, eye } = L.fit;
+  const from = L.shape === 'tall' ? L.bar + 4 : eye ? eye.y + eye.h + 6 : 12; // upright, the corner belongs to the buttons in the bar; on its side, to the eye where it is there
+  if (!box) return from;
   const hands = L.opponents.map(tagged); // with the name above it
-  const clear = (y: number) => !hands.some((r) => r.x + r.w > x && r.y < y + COUNTDOWN.h && y < r.y + r.h);
-  const from = L.shape === 'tall' ? L.bar + 4 : L.at.eye ? L.at.eye.y + L.at.eye.h + 6 : 12; // upright, the corner belongs to the buttons in the bar; on its side, to the eye where it is there
+  const clear = (y: number) => !hands.some((r) => r.x + r.w > box.x && r.y < y + box.h && y < r.y + r.h);
   return [from, ...hands.flatMap((r) => [r.y, r.y + r.h + 6]).filter((y) => y > from)].sort((a, b) => a - b).find(clear) ?? from;
 }
 
@@ -379,9 +368,9 @@ interface HandSpec {
   fan: number; // room kept free to the right of the waste (it was once fanned; the pile itself is squared up)
   workFan: number; // preferred vertical offset in a work pile
   workRoom: number; // height available to a work pile below its first card
-  /** That height pile by pile, where it is not the same for all four: each of your own fans down as far as the first thing under it (`furnish`). */
+  /** That height pile by pile, where it is not the same for all four: each of your own fans down as far as the first thing under it (`roomRound`). */
   rooms?: readonly number[];
-  /** The count on the nertz pile stands at its top right corner, not its bottom right (`furnish`: the bottom one is taken). */
+  /** The count on the nertz pile stands at its top right corner, not its bottom right (`roomRound`: the bottom one is taken). */
   countUp?: boolean;
   /** How far above the row each pile, too long for its room, may start instead: as far up as the cloth over it is clear of the felt and of everyone else's hands. */
   workRise: readonly number[];
@@ -651,8 +640,8 @@ const TRAY_SCATTER = [
 ];
 /** Slid out (for a finished pile in hand, or to be looked at), the tray comes `in` card widths further in and rises `up` of a card's height. */
 const TRAY_OUT = { in: 2, up: 1 };
-/** The top corners of the window are kept clear of hands: the chat button's on the left, the grace countdown's on the right. */
-const CORNER = COUNTDOWN.w + COUNTDOWN.right + 8;
+/** This much of the top of the window at each side is kept clear of hands: the chat's buttons stand on the left, the grace countdown on the right. */
+const CORNER = 190;
 /** Clear cloth kept between the felt and every hand. */
 const CLEAR = 14;
 /** The felt is never drawn less than twice this high (its `u`). */
@@ -709,7 +698,7 @@ export function seating(others: number, W: number, H: number): { left: number; t
  * between them, not over them), and end above your hand. A hand in one is no wider than `share` of the window: the
  * felt has the middle of it.
  */
-const U = { top: 12 + COUNTDOWN.h + 4, share: 0.17 } as const;
+const U = { top: 60, share: 0.17 } as const;
 /**
  * Whoever watches without a seat has no hand of their own along the bottom edge: the line that says they are watching
  * stands there instead (App.tsx, `.spectating` in base.css: one line 40 high, in the middle, 12 above the bottom). `h` is
@@ -727,17 +716,18 @@ export interface Insets {
   b: number;
 }
 const NO_INSETS: Insets = { t: 0, l: 0, r: 0, b: 0 };
-/** How high the bar across the top of an upright phone is: lower by as much as its buttons are, under a camera's cutout (`corners`). */
+/** How high the bar across the top of an upright phone is: lower by as much as its buttons are, under a camera's cutout (`--keep-t`: chat.css, settings.css). */
 const barOf = (keep: Insets): number => TALL.bar + Math.max(0, keep.t - 7);
 
 /**
- * Upright, the widest your own cards may be and leave "I'm stuck" its least width (`PILL.min`) between the count on
- * your nertz pile and your stock (`furnish`): the width less its two edges, the pills, the 10 kept before the stock and
- * the 4 after the count, over the nertz pile, the stock and the waste, the gap between those two, and how far the count
+ * Upright, the widest your own cards may be and leave "I'm stuck" `STUCK_LEAST` wide between the count on your nertz
+ * pile and your stock (fittings.ts `pillsAt`): the width less its two edges, the 10 kept before the stock and the 4
+ * after the count, over the nertz pile, the stock and the waste, the gap between those two, and how far the count
  * reaches past the pile (0.9 of its own width, which is 13 and 0.27 of a card's, rounded: `countD`). Only a window
  * narrower than most phones (a folding phone's cover screen, an old 320) has it smaller than the rest of the hand does.
  */
-const ownBeside = (W: number): number => (W - 2 * TALL.edge - 14 - 0.9 * 13.5 - PILL.min) / (3 + TALL.gap + 0.9 * 0.27);
+const STUCK_LEAST = 84;
+const ownBeside = (W: number): number => (W - 2 * TALL.edge - 14 - 0.9 * 13.5 - STUCK_LEAST) / (3 + TALL.gap + 0.9 * 0.27);
 
 /** How wide your own cards are in a window (`tall`: laid out for a phone held upright), as far as the window alone decides it. */
 const ownWidth = (W: number, H: number, tall: boolean): number =>
@@ -747,303 +737,55 @@ const ownWidth = (W: number, H: number, tall: boolean): number =>
 
 // ---------------------------------------------------------------- what stands round the cards
 //
-// The buttons in the corners, the round's clock, your own name, "I'm stuck" and the vote beside it are placed here
-// too, by one rule: each has a place of its own, clear of the others and inside the window, and your cards are then
-// laid out round them (a work pile fans down as far as the first thing under it, and no further). When a window has
-// not the room for all of it, what gives way is said here as well: the clock first, then your name. (The clock stands
-// only where your line and the pills are as whole as they are without it: `computeLayout`.)
+// The buttons in the corners, the round's clock, your own name, "I'm stuck" and the vote beside it are drawn and
+// placed by the page (the stylesheet, and fittings.ts for the few places it cannot say), and measured there: nothing
+// here says how large any of them is. Your cards are laid out round them as they were measured (`roomRound`).
 
-/** One of the chat's buttons (Chat.tsx), by what is on it: the word, an icon, an icon and a count (of one digit, or two), the microphone, the small badge that says the sound is off. */
-export type ChatButton = 'text' | 'icon' | 'count' | 'count2' | 'mute' | 'badge';
-
-/** What there is to place besides the cards: it changes with the table (someone joins voice, a round starts, the vote comes up), not with the window. */
+/**
+ * What stands round the cards, as it is on the page: the rectangle of each piece, measured (fittings.ts). Null: not
+ * there. The chat's row of buttons; the eye of those watching where it stands on its own (top right, a phone on its
+ * side); the menu's button; feedback's own; the round's clock; your own line; "I'm stuck"; the vote; Skip; the grace
+ * countdown.
+ */
 export interface Fittings {
-  /** The chat's buttons, left to right, but for the eye. */
-  chat: readonly ChatButton[];
-  /** The eye of those watching (no seat), with how many: after the chat's buttons, or on a phone on its side top right (`Corners.eye`). Null: nobody watching. */
-  eye: 'count' | 'count2' | null;
-  /** The round has a clock to show. */
-  clock: boolean;
-  /** The vote to end the round stands beside "I'm stuck". */
-  vote: boolean;
-  /** How wide your own line (your colour, name and total) is written, about: `nameWidth`. */
-  name: number;
+  chat: Rect | null;
+  eye: Rect | null;
+  knobs: Rect | null;
+  feedback: Rect | null;
+  clock: Rect | null;
+  name: Rect | null;
+  stuck: Rect | null;
+  vote: Rect | null;
+  skip: Rect | null;
+  countdown: Rect | null;
 }
-export const NO_FITTINGS: Fittings = { chat: [], eye: null, clock: false, vote: false, name: 0 };
-
-/** About how wide "name total" is written in your own line. Never less than it is: the line is cut off at this width. */
-export const nameWidth = (name: string, total: string): number => Math.ceil(22 + name.length * 8.4 + total.length * 11);
+export const NO_FITTINGS: Fittings = { chat: null, eye: null, knobs: null, feedback: null, clock: null, name: null, stuck: null, vote: null, skip: null, countdown: null };
 
 export type Shape = 'tall' | 'low' | 'wide';
 /** Which way a window is laid out: a phone held upright (TALL), one on its side (LOW), or the usual. */
 export const shapeOf = (W: number, H: number): Shape => (isTall(W, H) ? 'tall' : isLow(W, H) ? 'low' : 'wide');
 
-/** How wide each of the chat's buttons is: as a rule, and in the bar of an upright phone, where they are larger for a thumb while there is room. They stand `gap` apart, `h` high (`barH` in the bar). */
-const CHAT_W: Record<ChatButton, readonly [number, number]> = { text: [36, 44], icon: [36, 44], count: [50, 58], count2: [58, 66], mute: [36, 36], badge: [28, 28] };
-const CHAT = { gap: 6, h: 32, barH: 36 } as const;
-/** The one button of the corner, the menu (Settings.tsx `Corner`): `size` across. */
-export const KNOB = { size: 36 } as const;
-/** The room the clock is given: in line after the menu's button or above it (large figures), or in line after the chat's buttons (small ones). */
-const CLOCK = { above: { w: 58, h: 22 }, beside: { w: 44, h: 16 } } as const;
-/** "I'm stuck" and the vote: as small pills (`h` high, `gap` apart, each as wide as its longest wording; under `min` the wording is cut short; never lower than `low`) or, where there is room under your stock, full buttons. */
-export const PILL = { stuck: 124, vote: 112, h: 32, gap: 6, min: 84, low: 24, full: { h: 39, gap: 8, min: 150, drop: 16 } } as const;
-/** Your own line, `h` high: as wide as what it says (no narrower than `min`), or in full under your nertz pile (`full`: `w` wide, no narrower than its `min`). */
-const NAME = { h: 20, min: 48, max: 150, full: { w: 170, min: 120, drop: 14 } } as const;
-
-export interface Corners {
-  shape: Shape;
-  /** The chat's buttons, top left: all of them (and the eye, last, where it is not on its own), and how wide each is, in order. */
-  chat: Rect;
-  chatParts: number[];
-  /** The eye on its own, top right: on a phone on its side, where the chat's row would reach over the felt. Null: nobody watching, or not on its side. */
-  eye: Rect | null;
-  /** The menu's button: bottom left, or at the right of the bar across the top of an upright phone. */
-  knobs: Rect;
-  /** The way to feedback, on its own: bottom right, as large as the menu's button. Null on a phone, where it is in the menu. */
-  feedback: Rect | null;
-  /** The places the round's clock may stand, the best first: the table takes the first with nothing else there that leaves your line and the pills whole (`Layout.clock`). `small`: in small figures. */
-  clocks: ClockAt[];
-}
-
-export interface ClockAt extends Rect {
-  small: boolean;
-}
+/** `a` and `b` are within `m` of each other. */
+export const meets = (a: Rect, b: Rect, m = 0): boolean => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
 
 /**
- * Where the buttons in the corners stand, on every screen (a table is not needed for it).
- *
- * Upright, both are in the bar across the top, the chat's buttons from the left and the menu's from the right. When
- * the bar is too narrow for the chat's as they are there (larger, for a thumb), they are no larger than elsewhere, and
- * narrower still they are squeezed; the clock stands between them, by the menu's. Otherwise the chat is top left and the menu's button
- * bottom left, and feedback's bottom right; the clock would stand in line after the menu's, or else above it (where
- * your hand or your line is in the way after it), or else after the chat's buttons. The eye of those watching ends the
- * chat's row, but on a phone on its side, where the row is wider than the column beside the felt: there it is top right.
+ * What your own hand (`h`) gives way to, of what stands round it (`fit`). How far below the row each work pile may
+ * fan: down to the first thing under it, and no further (undefined: as far as any hand's). And whether the count on
+ * your nertz pile stands at its top right corner: where its place under the pile's corner is the menu's button, or the
+ * clock or Skip beside that.
  */
-export function corners(W: number, fullH: number, keep: Insets = NO_INSETS, fit: Fittings = NO_FITTINGS): Corners {
-  const H = fullH - keep.b;
-  const shape = shapeOf(W, H);
-  const row = fit.eye && shape !== 'low' ? [...fit.chat, fit.eye] : fit.chat;
-  const parts = (large: 0 | 1) => row.map((b) => CHAT_W[b][large]);
-  const across = (ws: readonly number[]) => ws.reduce((a, b) => a + b, 0) + Math.max(0, ws.length - 1) * CHAT.gap;
-  if (shape === 'tall') {
-    const [l, r] = [Math.max(8, keep.l), Math.max(8, keep.r)];
-    const room = W - l - r - 8 - KNOB.size; // (8: between the chat's buttons and the menu's)
-    // In the bar the badge that says the sound is off is a disc as tall as the bar (chat.css), large or not.
-    const parts = (large: 0 | 1) => row.map((b) => (b === 'badge' ? CHAT.barH : CHAT_W[b][large]));
-    const large: 0 | 1 = across(parts(1)) <= room ? 1 : 0;
-    // (Narrower still: the chat's buttons are squeezed into what is left. No phone is.)
-    const squeeze = Math.min(1, Math.max(0, room) / Math.max(1, across(parts(large))));
-    const chatParts = parts(large).map((w) => w * squeeze);
-    const top = Math.max(7, keep.t); // (under a camera's cutout, where the screen keeps one at the top: the bar is as much lower, `barOf`)
-    const chat: Rect = { x: l, y: top, w: across(parts(large)) * squeeze, h: CHAT.barH };
-    const knobs: Rect = { x: W - r - KNOB.size, y: top, w: KNOB.size, h: KNOB.size };
-    // The clock in the bar, just left of the menu's button, where it is clear of the chat's buttons.
-    const bar: ClockAt = { x: knobs.x - 10 - CLOCK.above.w, y: knobs.y + (KNOB.size - CLOCK.above.h) / 2, ...CLOCK.above, small: false };
-    return { shape, chat, chatParts, eye: null, knobs, feedback: null, clocks: fit.clock && chat.x + chat.w + 8 <= bar.x ? [bar] : [] };
-  }
-  const chat: Rect = { x: Math.max(10, keep.l), y: 10, w: across(parts(0)), h: CHAT.h };
-  const eye: Rect | null = fit.eye && shape === 'low' ? { x: W - Math.max(10, keep.r) - CHAT_W[fit.eye][0], y: chat.y, w: CHAT_W[fit.eye][0], h: CHAT.h } : null;
-  const knobs: Rect = { x: Math.max(12, keep.l), y: H - 10 - KNOB.size, w: KNOB.size, h: KNOB.size };
-  const feedback: Rect | null = shape === 'wide' ? { x: W - Math.max(12, keep.r) - KNOB.size, y: knobs.y, w: KNOB.size, h: KNOB.size } : null;
-  const after = { x: knobs.x + knobs.w + 10, y: knobs.y + (KNOB.size - CLOCK.above.h) / 2, ...CLOCK.above, small: false };
-  const above = { x: knobs.x, y: knobs.y - 8 - CLOCK.above.h, ...CLOCK.above, small: false };
-  const beside = { x: chat.x + chat.w + 8, y: chat.y + (chat.h - CLOCK.beside.h) / 2, ...CLOCK.beside, small: true };
-  return { shape, chat, chatParts: parts(0), eye, knobs, feedback, clocks: fit.clock ? [after, above, beside] : [] };
-}
-
-/**
- * The lines under the chat's buttons as chat.css sets them: `drop` below the buttons (and once more below the line to
- * type in, `input` high), each line `line` high and `gap` from the next, as wide as `wide` of the window at most `most`;
- * and `clear` kept above the felt.
- */
-export const UNDER = { drop: 8, input: 35.5, line: 23.5, gap: 3, wide: 0.78, most: 340, clear: 4 } as const;
-
-/**
- * How many lines (of one row each) stand under the chat's buttons before they would run onto the felt (`board`):
- * fewer while you type, the line to type in being above them. At least one; with no felt shown, or none under them,
- * no fewer than `most`. The newest are the ones shown.
- */
-export function chatLines(at: Corners, W: number, board: Rect | null, typing: boolean, most: number): number {
-  const x = at.chat.x + 2;
-  if (!board || board.x >= x + Math.min(UNDER.most, W * UNDER.wide) || board.x + board.w <= x) return most;
-  const top = at.chat.y + at.chat.h + 2 * UNDER.drop + (typing ? UNDER.input : 0);
-  const fit = Math.floor((board.y - UNDER.clear - top + UNDER.gap) / (UNDER.line + UNDER.gap));
-  return Math.max(1, Math.min(most, fit));
-}
-
-/** Your own line at the table: where, in full (under your nertz pile) or as wide as what it says, and which end of its place it is written from. */
-export interface NameAt extends Rect {
-  full: boolean;
-  align: 'start' | 'centre' | 'end';
-}
-
-/** What stands by your own hand: your line, "I'm stuck" and the vote. Null: not there (no room, or nothing to show). */
-interface Furniture {
-  name: NameAt | null;
-  stuck: Rect;
-  /** The vote's place, whether or not it is up (`Fittings.vote`). */
-  vote: Rect;
-  /** The two are small pills, not full buttons. */
-  pills: boolean;
-  /** How far below the row each work pile may fan. Undefined: as far as any hand's. */
-  rooms: number[] | undefined;
-  /** The count on your nertz pile stands at its top right corner (`HandSpec.countUp`). */
-  countUp: boolean;
-}
-
-const meets = (a: Rect, b: Rect, m = 0): boolean => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
-
-/** The end of what stands from the left in the row of the menu's button: the button, and the clock where it is in line after it (and Skip after them: `skipAt`). */
-const rowEnd = (at: Corners, clock: ClockAt | null): number => (clock && clock.y < at.knobs.y + at.knobs.h && clock.y + clock.h > at.knobs.y ? clock.x + clock.w : at.knobs.x + at.knobs.w);
-
-/** Skip to the scores (Table.tsx) on a phone, where it is its icon alone (finale.css): `w` across. */
-const SKIP = { w: 58 } as const;
-
-/**
- * Where Skip stands while the end of a round plays out, on a phone, level with the menu's button: upright, in the bar
- * after the chat's buttons; on its side, in the menu's row after the button (or the clock in line after it), where your
- * line and the pills then start after it (`furnish`). Null on a wider screen: it stands in the middle of the bottom edge.
- */
-const skipAt = (at: Corners, clock: ClockAt | null): Rect | null =>
-  at.shape === 'wide' ? null : { x: at.shape === 'tall' ? at.chat.x + at.chat.w + 8 : rowEnd(at, clock) + 8, y: at.knobs.y, w: SKIP.w, h: at.knobs.h };
-
-/**
- * Places what stands by your own hand, given where its piles are (`h`), the buttons in the corners (`at`) and where
- * the tray begins (`trayX`). Then says how far each work pile may fan: down to the first of these things under it.
- *
- * Upright, all of it is in the gap between the count on your nertz pile and your stock: your line, and under it the two pills,
- * side by side if the gap is wide enough for that, else one above the other; when they would be too low to press,
- * your line goes.
- *
- * Otherwise, in the strip under your row of cards:
- * - "I'm stuck" stands under your stock and the vote beside it or under it: as full buttons one under the other, or
- *   side by side, or as pills one under the other, whichever comes first that fits above the bottom of the window and
- *   short of the tray; failing all three (and in any window that is low), as pills in a
- *   row level with the menu's button. Too wide for the room right of your stock, that row moves left, as far as the
- *   button (or the clock in line after it); narrower than that, its pills shrink.
- * - Your line stands under your nertz pile in full while there is the height for it and the width beside the button
- *   (and the clock above it). Otherwise it is as wide as what it says: tucked under the pile and its count
- *   while that is clear of everything and short of your work piles; failing that, level with the button: ending under
- *   the end of the nertz pile, or short of the count on the pile or a pill where one of them is in its row; where that
- *   would put it on the button, right after the button (or the clock in line after it), and only then cut short, by
- *   whatever is in its way (too little room for a name: none).
- * - Where the clock is in line after the button, all of this starts after the clock instead. `computeLayout` puts it
- *   there only where your line and the pills are then as whole as without it (otherwise it tries the clock's next place).
- * - The count on your nertz pile is placed first, and all of this keeps clear of it; where its place under the pile's
- *   corner is the menu's button (or Skip after it), it stands at the top corner instead.
- */
-function furnish(W: number, H: number, keep: Insets, at: Corners, clock: ClockAt | null, skip: Rect | null, fit: Fittings, h: HandSpec, trayX: number): Furniture {
-  const { nertzX, rowY, workX, stockX } = pilesOf(h);
-  const ow = h.w;
-  const oh = ow * RATIO;
-  const nertzR = nertzX + ow;
-  const base = rowY + oh; // the bottom of the row
-  const two = fit.vote ? 2 : 1;
-  // What stands from the left in the menu's row: the button, the clock in line after it, Skip after them.
-  const corner = [at.knobs, ...(clock ? [clock] : []), ...(skip ? [skip] : [])];
-  // The count on your nertz pile is there before anything else, and the rest keeps clear of it. Where its place under
-  // the pile's corner is the menu's button (or Skip after it), it stands at the top corner instead.
-  const sides = { ...keep, b: 0 }; // (`H` already stops short of the bottom the screen keeps)
-  const hung = countBox(countOn(h, nertzX, rowY), W, H, sides);
+function roomRound(W: number, H: number, keep: Insets, fit: Fittings, h: HandSpec): { rooms: number[] | undefined; countUp: boolean } {
+  const { nertzX, rowY, workX } = pilesOf(h);
+  const corner = [fit.knobs, fit.clock, fit.skip].filter((r) => r !== null);
+  const hung = countBox(countOn(h, nertzX, rowY), W, H, { ...keep, b: 0 }); // (`H` already stops short of the bottom the screen keeps)
   const countUp = !h.rows && corner.some((r) => meets(hung, r));
-  const badge = countBox(countOn({ ...h, countUp }, nertzX, rowY), W, H, sides);
-  if (h.rows) {
-    const from = Math.max(nertzR + 10, badge.x + badge.w + 2);
-    const gap = { x: from, w: stockX - 10 - from };
-    const mid = gap.x + gap.w / 2;
-    const floor = H - 6;
-    const line: NameAt = { x: gap.x, y: rowY + 2, w: gap.w, h: NAME.h, full: false, align: 'centre' };
-    const under = line.y + line.h + 2;
-    if (gap.w >= 2 * PILL.min + PILL.gap) {
-      const w = Math.min(PILL.stuck, (gap.w - PILL.gap) / 2);
-      const ph = clamp(floor - under, PILL.low, 28);
-      return { name: line, stuck: { x: mid - PILL.gap / 2 - w, y: under, w, h: ph }, vote: { x: mid + PILL.gap / 2, y: under, w, h: ph }, pills: true, rooms: undefined, countUp };
-    }
-    const w = Math.min(PILL.stuck, gap.w);
-    // One above the other, 4 apart. Under your line while that leaves them high enough to press; else your line goes.
-    const high = (top: number) => Math.min(28, (floor - top - (two - 1) * 4) / two);
-    const named = high(under) >= PILL.low;
-    const ph = Math.max(16, high(named ? under : rowY));
-    const top = named ? under : rowY + Math.max(0, (floor - rowY - two * ph - (two - 1) * 4) / 2);
-    return { name: named ? line : null, stuck: { x: mid - w / 2, y: top, w, h: ph }, vote: { x: mid - w / 2, y: top + ph + 4, w, h: ph }, pills: true, rooms: undefined, countUp };
-  }
-
-  const roomy = at.shape === 'wide';
-  const rowR = skip ? skip.x + skip.w : rowEnd(at, clock);
-  const right = Math.min(trayX, at.feedback?.x ?? W, W - keep.r) - 8; // nothing of this goes further right
-  const boxR = h.x + 7 * ow + 4 * h.gap + 2 * h.wide + 2 * h.fan;
-  const padBase = base + stockDrop(ow); // the bottom of the stock's lowest card
-  /** "I'm stuck" and the vote: the first arrangement that fits. */
-  const pair = ((): Pick<Furniture, 'stuck' | 'vote' | 'pills'> => {
-    if (roomy) {
-      const F = PILL.full;
-      const y = base + F.drop;
-      const w = Math.max(F.min, boxR - stockX);
-      if (y + two * F.h + (two - 1) * F.gap <= H - 6 && stockX + w <= right) return { stuck: { x: stockX, y, w, h: F.h }, vote: { x: stockX, y: y + F.h + F.gap, w, h: F.h }, pills: false };
-      const each = Math.min(w, (right - stockX - F.gap) / 2);
-      if (y + F.h <= H - 6 && each >= F.min) return { stuck: { x: stockX, y, w: each, h: F.h }, vote: { x: stockX + each + F.gap, y, w: each, h: F.h }, pills: false };
-      // (Pills one under the other may be a little lower than usual, rather than not fit.)
-      const ph = Math.min(PILL.h, (H - 8 - (padBase + 4) - (two - 1) * PILL.gap) / two);
-      const top = H - 8 - two * ph - (two - 1) * PILL.gap;
-      if (ph >= 28 && stockX + PILL.stuck <= right) return { stuck: { x: stockX, y: top, w: PILL.stuck, h: ph }, vote: { x: stockX, y: top + ph + PILL.gap, w: PILL.stuck, h: ph }, pills: true };
-    }
-    // Pills in a row, level with the menu's button. "I'm stuck" and, on its right, the vote, both right of your work
-    // piles: under your stock, or as far left of that as keeps the vote short of the tray; the two a little narrower
-    // than their longest wording rather than under a pile.
-    const y = at.knobs.y + (at.knobs.h - PILL.h) / 2;
-    const clear = workX + 4 * ow + 3 * h.gap + 6; // right of your fourth work pile
-    const narrow = Math.min(1, (right - clear - PILL.gap) / (PILL.stuck + PILL.vote));
-    if (PILL.vote * narrow >= PILL.min) {
-      const [sw, vw] = [PILL.stuck * narrow, PILL.vote * narrow];
-      const x = Math.min(stockX, right - sw - PILL.gap - vw);
-      return { stuck: { x, y, w: sw, h: PILL.h }, vote: { x: x + sw + PILL.gap, y, w: vw, h: PILL.h }, pills: true };
-    }
-    // No room for both there: "I'm stuck" under your stock (or as near as keeps it on the screen) and the vote on its
-    // left, under your work piles, which then fan no further down than it.
-    const left = rowR + 8;
-    const x = Math.max(left, Math.min(stockX, right - PILL.stuck));
-    const stuck: Rect = { x, y, w: Math.max(0, Math.min(PILL.stuck, right - x)), h: PILL.h };
-    const vw = Math.min(PILL.vote, x - PILL.gap - left);
-    if (vw >= PILL.min) return { stuck, vote: { x: x - PILL.gap - vw, y, w: vw, h: PILL.h }, pills: true };
-    // Nor for that: the two share what there is between the menu's button and the tray.
-    const each = Math.max(0, (right - left - PILL.gap) / 2);
-    return { stuck: two === 2 ? { x: right - each, y, w: each, h: PILL.h } : stuck, vote: { x: left, y, w: each, h: PILL.h }, pills: true };
-  })();
-  const shown = two === 2 ? [pair.stuck, pair.vote] : [pair.stuck];
-
-  const name = ((): NameAt | null => {
-    const F = NAME.full;
-    // (In full it may stand beside the menu's button, or the clock above that, which may be the wider of the two.)
-    const wall = Math.max(rowR, clock && clock.y < at.knobs.y ? clock.x + clock.w : 0);
-    const wide = Math.min(F.w, nertzR - (wall + 4));
-    if (roomy && wide >= F.min) {
-      // As low under the pile as it has always stood, while it fits; in a lower window nearer to it.
-      // (Below the count on the pile, which reaches down past the card's corner.)
-      const below = (0.5 + COUNT_OUT) * countD(ow) + 4;
-      const y = base + Math.max(below, base + F.drop + NAME.h <= H - 4 ? F.drop : 8);
-      if (y + NAME.h <= H - 4) return { x: nertzR - wide, y, w: wide, h: NAME.h, full: true, align: 'end' };
-    }
-    const y = at.knobs.y + (at.knobs.h - NAME.h) / 2;
-    const w = clamp(fit.name, NAME.min, NAME.max);
-    const left = rowR + 10;
-    // Tucked under the pile and its count, from the pile's left edge: moved left only as far as keeps it short of your
-    // first work pile (which fans down there).
-    const tuck: NameAt = { x: Math.max(left, Math.min(nertzX, workX - 6 - w)), y: Math.max(base, badge.y + badge.h) + 4, w, h: NAME.h, full: false, align: 'start' };
-    if (tuck.y + tuck.h <= H - 4 && tuck.x + w <= workX - 6 && ![...corner, ...shown, badge].some((p) => meets(tuck, p, 4))) return tuck;
-    // The line moves out of the way rather than grow shorter than what it says: it stops 8 short of the first thing in
-    // its row right of the button (the count on the nertz pile, which hangs below the pile's corner, or a pill).
-    const row: Rect = { x: left, y, w: right - left, h: NAME.h };
-    const stop = Math.min(right, ...[...shown, badge].filter((p) => p.x > left && meets(row, p, 8)).map((p) => p.x - 8));
-    const end = Math.min(nertzR, stop);
-    const line: NameAt = end - w >= left ? { x: end - w, y, w, h: NAME.h, full: false, align: 'end' } : { x: left, y, w: Math.min(w, stop - left), h: NAME.h, full: false, align: 'start' };
-    return line.w >= NAME.min && ![...shown, badge].some((p) => meets(line, p, 4)) ? line : null;
-  })();
-
-  const things = [...corner, ...(name ? [name] : []), ...shown].filter((r) => r.y + r.h > base);
+  if (h.rows) return { rooms: undefined, countUp };
+  const base = rowY + h.w * RATIO; // the bottom of the row
+  const things = [...corner, fit.name, fit.stuck, fit.vote].filter((r) => r !== null && r.y + r.h > base) as Rect[];
   /** The top of the first thing under the cards between `x0` and `x1` (4 clear of it). */
   const floor = (x0: number, x1: number): number => Math.min(H - 8, ...things.filter((r) => r.x < x1 + 4 && r.x + r.w > x0 - 4).map((r) => r.y - 4));
-  const rooms = [0, 1, 2, 3].map((i) => Math.max(0, floor(workX + i * (ow + h.gap), workX + i * (ow + h.gap) + ow) - base));
-  return { name, ...pair, rooms, countUp };
+  const rooms = [0, 1, 2, 3].map((i) => Math.max(0, floor(workX + i * (h.w + h.gap), workX + i * (h.w + h.gap) + h.w) - base));
+  return { rooms, countUp };
 }
 
 /** An opponent's card is this share of the window's height wide, by how many opponents there are. */
@@ -1105,8 +847,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // then the hands of the others, as large as their columns and the number in each allow.
   const sideL = Math.max(8, keep.l);
   const sideR = Math.max(8, keep.r);
-  const at = corners(W, fullH, keep, fit);
-  const col = { u: 0, w: 0, topL: LOW.top, botL: H - LOW.knobs, topR: at.eye ? LOW.top : 6, botR: ownTop - 6 };
+  const col = { u: 0, w: 0, topL: LOW.top, botL: H - LOW.knobs, topR: fit.eye ? LOW.top : 6, botR: ownTop - 6 };
   /**
    * Where the tray begins, when the middle's cards are `fh` high: beside your hand; watching, as high as its piles need.
    * (On a phone on its side, a pile and a little of the next: the right-hand column of hands stops above the tray, and
@@ -1252,7 +993,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const trayTop = trayTopAt(fh);
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
-  const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : at.feedback ? at.feedback.y - 8 : H - 10) - trayTop };
+  const tray: Rect = { x: W - trayIn, y: trayTop, w: 2 * trayIn, h: (tall && mine ? rowY - 8 : fit.feedback ? fit.feedback.y - 8 : H - 10) - trayTop };
   // Slid out (`Tray`) the tray comes out over your hand and up a card, and the piles already in it spread over the
   // room it gains; then it slides back.
   const outIn = Math.min(trayIn + tw * TRAY_OUT.in, W * 0.45);
@@ -1365,25 +1106,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     const over = opponents.filter((o) => o.box.x < x + ow && x < o.box.x + o.box.w).map((o) => o.box.y + o.box.h);
     return onCanvas(stage, 'tray') ? 0 : Math.max(0, ownTop - 6 - Math.max(cy + u, ...over));
   });
-  // What stands by it is placed first, and the work piles fan down as far as that leaves them room.
-  // The clock stands in the first of its places where nothing of the table is (the felt, someone's hand and name, your
-  // own cards), and that leaves your line and the pills as whole as they are without it: it gives way, not they.
-  const taken = [...opponents.map(tagged), ...(mine ? [{ x: handX, y: ownTop - 6, w: OWN_UNITS * ow, h: H - ownTop + 6 }] : [])];
-  const skipped = (c: ClockAt | null) => (ending(stage) ? skipAt(at, c) : null);
-  const furnished = (c: ClockAt | null) => (mine ? furnish(W, H, keep, at, c, skipped(c), fit, own, tray.x) : null);
-  const bare = furnished(null);
-  const need = clamp(fit.name, NAME.min, NAME.max);
-  const whole = (f: Furniture | null): boolean => {
-    if (!f || !bare) return true;
-    const [n, b] = [f.name, bare.name];
-    const named = !b || (!!n && n.full === b.full && Math.min(n.w, need) >= Math.min(b.w, need));
-    return named && f.stuck.w >= bare.stuck.w && (!fit.vote || f.vote.w >= bare.vote.w);
-  };
-  const free = at.clocks.filter((c) => !taken.some((r) => meets(r, c, 4)) && !onFelt(felt, hw, c));
-  const placed = free.map((c) => ({ c, f: furnished(c) })).find(({ f }) => whole(f));
-  const clock = placed?.c ?? null;
-  const by = placed ? placed.f : bare;
-  const me = mine ? placeHand(mine, { ...own, rooms: by?.rooms, countUp: by?.countUp }, cards) : null;
+  // What stands by it is on the page already (`fit`): the work piles fan down as far as that leaves them room.
+  const me = mine ? placeHand(mine, { ...own, ...roomRound(W, H, keep, fit, own) }, cards) : null;
 
   // The middle's cards. In play only the top two of a pile are drawn: the one underneath stays visible while the next
   // flies in. (Under a finished pile its Ace too: it goes to the tray with the King, and is what shows there.) When the
@@ -1428,14 +1152,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   }
 
   // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
-  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? barOf(keep) : 0, cols, keep, at, clock, name: by?.name ?? null, stuck: by?.stuck ?? null, vote: by?.vote ?? null, pills: by?.pills ?? false, skip: skipped(clock) };
-}
-
-/** Is any point of `r` on the felt as drawn (its corners are round)? */
-function onFelt(f: Felt, hw: number, r: Rect): boolean {
-  const [a, b] = [toTable(f, r.x, r.y), toTable(f, r.x + r.w, r.y + r.h)];
-  const apart = (lo: number, hi: number, half: number) => Math.max(0, lo - half, -half - hi);
-  return Math.hypot(apart(a.x, b.x, hw - TABLE.corner), apart(a.y, b.y, 1 - TABLE.corner)) < TABLE.corner;
+  return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? barOf(keep) : 0, cols, keep, fit };
 }
 
 // ---------------------------------------------------------------- an Ace in hand

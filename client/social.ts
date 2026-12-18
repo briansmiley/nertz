@@ -27,7 +27,7 @@ export interface SocialState extends SocialSettings {
   passing: readonly { line: ChatLine; at: number }[];
   /** The notice that a round is over, kept out of `lines` and `passing` while the table here has yet to show how it ended (see `setUnrevealed`). */
   held: ChatLine | null;
-  /** The felt, where the table in this window shows one: the lines under the chat stop short of it (layout.ts, `chatLines`). */
+  /** The felt, where the table in this window shows one: the lines under the chat stop short of it (Chat.tsx, `useLinesAbove`). */
   board: Rect | null;
 }
 

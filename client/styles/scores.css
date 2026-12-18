@@ -541,8 +541,8 @@
     text-align: left;
   }
 
-  /* The sheet starts under the bar across the top (the chat and the menu's ☰, 7px down and 36px tall: layout.ts
-     `corners`, KNOB) and the line the chat says under it, "Round 1 over: … got Nertz", two lines long with long names. */
+  /* The sheet starts under the bar across the top (the chat and the menu's ☰, 7px down and 36px tall:
+     settings.css) and the line the chat says under it, "Round 1 over: … got Nertz", two lines long with long names. */
   .solo.over:has(> .pad.results) {
     padding-top: 6.5rem;
   }

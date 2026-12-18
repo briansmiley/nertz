@@ -23,7 +23,9 @@ import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
 import { signedIn, useAccount } from './account';
 import { useRemembered } from './record';
-import { useCorners } from './fittings';
+import { fitting } from './fittings';
+import { useWindow } from './viewport';
+import { shapeOf } from './layout';
 import { SaidWord, useHotkey } from './hotkey';
 import { CHANNELS, FACES, facesOf, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
 import { MicLevels } from './MicLevels';
@@ -255,19 +257,21 @@ export function Corner({ room }: { room?: RoomView | null }) {
   const actions = actionsAt(room ?? null, useReach(), useConnected());
   useDismiss(root, !!open, () => openCorner(null));
 
-  /** Where the buttons stand (layout.ts: the table keeps clear of exactly that). */
-  const at = useCorners(room);
+  /** The buttons stand where the stylesheet puts them (settings.css); the table measures them there (fittings.ts) and keeps clear. */
+  const { W, H, pad } = useWindow();
+  const shape = shapeOf(W, H - pad.b);
   /** Feedback has a button of its own, bottom right; where there is no room for one (a phone), the menu leads to it. */
-  const own = at.feedback;
+  const own = shape === 'wide';
   /** The menu, or a slip it led to, is up: the menu's button is lit, and pressed puts it away. */
   const menuUp = !!open && !(own && open === 'feedback');
   const feedback = open === 'feedback' && <FeedbackSlip room={room} back={own ? undefined : () => openCorner('menu')} close={() => openCorner(null)} />;
   return (
     // (One root for both: a press on either is inside, and leaves the other's slip to it.)
     <div className="corners" ref={root}>
-      <div className={`corner${at.shape === 'tall' ? ' top' : ''}`} style={{ left: at.knobs.x, top: at.knobs.y }}>
+      <div className={`corner${shape === 'tall' ? ' top' : ''}`}>
         <button
           type="button"
+          ref={fitting('knobs')}
           className={`knob${menuUp ? ' on' : ''}`}
           aria-expanded={menuUp}
           aria-controls="menu"
@@ -290,9 +294,10 @@ export function Corner({ room }: { room?: RoomView | null }) {
         {open === 'usage' && admin && <UsageSlip back={() => openCorner('menu')} />}
       </div>
       {own && (
-        <div className="corner right" style={{ left: own.x, top: own.y }}>
+        <div className="corner right">
           <button
             type="button"
+            ref={fitting('feedback')}
             className={`icon${open === 'feedback' ? ' on' : ''}`}
             aria-expanded={open === 'feedback'}
             aria-label="Feedback"

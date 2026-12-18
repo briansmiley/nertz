@@ -1,66 +1,186 @@
-// What there is to place round the cards, as the table is now (layout.ts, `Fittings`): which buttons the chat has,
-// whether the sound is off, the clock, the vote. The chat, the corner buttons and the table all ask here, so that
-// the layout places exactly what is drawn.
-import { useMemo } from 'react';
-import type { PlayerView, RoomView } from '../shared/types';
-import { ballot } from './actions';
-import { corners, nameWidth, NO_FITTINGS, type ChatButton, type Corners, type Fittings } from './layout';
-import { usePrefs } from './prefs';
-import { useSocial, type SocialState } from './social';
-import { useWindow } from './viewport';
-import { useVoice } from './voice';
+// What stands round the cards (layout.ts, `Fittings`): the chat's buttons, the menu's, the clock, your own line, "I'm
+// stuck", the vote, Skip, the grace countdown. Each is drawn and sized by the stylesheet and measured here, off the
+// page, by one observer; the table lays its cards out round the rectangles (`computeLayout`). The few places the
+// stylesheet cannot say (they turn on where your hand and the others' are) are said here, from the same rectangles
+// and the hand's own piles: never from a size written down twice. None of these places follows from how the cards
+// fan round them, so measuring settles at once.
+import { useSyncExternalStore } from 'react';
+import { countBox, meets, NO_FITTINGS, tagged, type Fittings, type Layout, type Rect } from './layout';
 
-/** A button with a count on it: by how many digits the count has. */
-const counted = (n: number): 'count' | 'count2' => (n > 9 ? 'count2' : 'count');
+type Piece = keyof Fittings;
+const drawn = new Map<Piece, HTMLElement>();
+let fit: Fittings = NO_FITTINGS;
+const readers = new Set<() => void>();
 
-/** The chat's buttons for someone at `room`, left to right, as Chat.tsx draws them (but the eye of those watching: `fittingsOf`). */
-export function chatButtons(room: RoomView, social: Pick<SocialState, 'text' | 'voice' | 'watchText' | 'watchVoice' | 'inVoice'>, inVoice: boolean, muted = false): ChatButton[] {
-  const watching = room.seat === null;
-  const mayText = social.text && (!watching || social.watchText);
-  const mayVoice = social.voice && (!watching || social.watchVoice);
-  return [
-    ...(mayText ? (['text'] as const) : []),
-    ...(inVoice ? [counted(social.inVoice.length), 'mute' as const] : mayVoice ? [social.inVoice.length ? counted(social.inVoice.length) : ('icon' as const)] : []),
-    ...(muted ? (['badge'] as const) : []),
-  ];
+/** Every piece measured again where it is now, and said to every reader if any has moved (by more than a browser's rounding). */
+export function measure(): void {
+  const next: Fittings = { ...NO_FITTINGS };
+  for (const [piece, el] of drawn) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) next[piece] = { x: r.left, y: r.top, w: r.width, h: r.height };
+  }
+  const moved = (Object.keys(next) as Piece[]).some((k) => {
+    const [a, b] = [fit[k], next[k]];
+    return !a || !b ? a !== b : Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) + Math.abs(a.h - b.h) > 0.5;
+  });
+  if (!moved) return;
+  fit = next;
+  for (const r of readers) r();
 }
 
-export function fittingsOf(room: RoomView | null | undefined, social: Parameters<typeof chatButtons>[1], inVoice: boolean, muted = false): Fittings {
-  if (!room) return NO_FITTINGS;
-  const me = room.players.find((p) => p.id === room.me);
-  const watchers = room.players.filter((p) => p.seat === null).length;
-  return {
-    chat: chatButtons(room, social, inVoice, muted),
-    eye: watchers ? counted(watchers) : null,
-    clock: !!room.clock && room.phase !== 'lobby',
-    vote: !!ballot(room)?.pressing,
-    name: me ? lineWidth(room, me) : 0,
+/** The one observer: a piece that changes size (a longer name, a count on a button, a font come in) is measured again, and the rest with it. */
+const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+const refs = new Map<Piece, (el: HTMLElement | null) => void>();
+
+/** `ref={fitting('knobs')}`: the element drawn is that piece, for as long as it is on the page. */
+export function fitting(piece: Piece): (el: HTMLElement | null) => void {
+  let ref = refs.get(piece);
+  if (!ref) {
+    ref = (el) => {
+      const was = drawn.get(piece);
+      if (was === el) return;
+      if (was) watcher?.unobserve(was);
+      if (el) {
+        drawn.set(piece, el);
+        watcher?.observe(el); // (which measures it, before it is painted)
+      } else {
+        drawn.delete(piece);
+        queueMicrotask(measure);
+      }
+    };
+    refs.set(piece, ref);
+  }
+  return ref;
+}
+
+function subscribe(reader: () => void): () => void {
+  if (!readers.size) window.addEventListener('resize', measure);
+  readers.add(reader);
+  return () => {
+    readers.delete(reader);
+    if (!readers.size) window.removeEventListener('resize', measure);
   };
 }
 
+/** What stands round the cards, as last measured. The same object for as long as nothing of it moves. */
+export function useFittings(): Fittings {
+  return useSyncExternalStore(subscribe, () => fit);
+}
+
+// ---------------------------------------------------------------- the places the stylesheet cannot say
+
+const right = (r: Rect): number => r.x + r.w;
+/** `r` stands in the row of `of`: beside it, not above or below. */
+const level = (r: Rect, of: Rect): boolean => r.y < of.y + of.h && r.y + r.h > of.y;
+
+/** The end of what stands from the left in the row of the menu's button: the button, the clock where it is in line after it, and Skip after them (`skip`: on a phone, where it stands there). */
+export function rowEnd(fit: Fittings, skip = true): number {
+  const k = fit.knobs;
+  if (!k) return 0;
+  return Math.max(right(k), ...[fit.clock, skip ? fit.skip : null].flatMap((r) => (r && level(r, k) ? [right(r)] : [])));
+}
+
+/** Your own line has this much room under your nertz pile, or it stands level with the menu's button instead; and less than `least` of it is not worth writing. */
+const NAME = { room: 120, least: 48 } as const;
+
+/** The count on your nertz pile, as it is drawn. */
+const badgeOf = (L: Layout): Rect | null => (L.me ? countBox(L.me.count, L.window.w, L.window.h, { ...L.keep, b: 0 }) : null);
+
+/** Upright: the gap in your second row between the count on your nertz pile and your stock, where your line and the two pills stand. */
+function gapOf(L: Layout): { x: number; w: number } {
+  const me = L.me!;
+  const x = Math.max(right(me.nertz) + 10, right(badgeOf(L)!) + 2);
+  return { x, w: Math.max(0, me.stock.x - 10 - x) };
+}
+
+export interface NameAt {
+  x: number;
+  y: number;
+  w: number;
+  /** Which end of its place it is written from: the end (under your nertz pile's edge), the start (level with the menu's button), or its middle (upright). */
+  from: 'end' | 'start' | 'centre';
+}
+
 /**
- * How wide your own line is written: your name and the total the table shows beside it (Table.tsx, `total`). At the
- * end of a round that is the total before the round's points, then after them: the line is as wide as the wider.
+ * The place of your own line: how wide it may be written, and from where.
+ * - Upright: across the top of the gap in your second row (`gapOf`).
+ * - Otherwise under your nertz pile and the count on it, ending under the pile's right edge, while that leaves it
+ *   room right of the menu's button (and the clock or Skip in line after it) and above the foot of the window.
+ * - Failing that, level with the menu's button, from just after it (or what is in line after it) as far as the first
+ *   thing in that row: a pill, or the count on the pile. (Too little room for a name: none.)
  */
-function lineWidth(room: RoomView, me: PlayerView): number {
-  const l = room.phase === 'results' ? room.rounds.at(-1)?.scores.find((s) => s.seat === me.seat) : undefined;
-  return l ? Math.max(nameWidth(l.name, String(l.total - l.delta)), nameWidth(l.name, String(l.total))) : nameWidth(me.name, String(me.score));
+export function nameAt(L: Layout): NameAt | null {
+  const { me, fit } = L;
+  if (!me) return null;
+  const h = fit.name?.h ?? 0;
+  if (L.shape === 'tall') return { ...gapOf(L), y: me.nertz.y + 2, from: 'centre' };
+  const base = me.nertz.y + me.nertz.h;
+  const badge = badgeOf(L)!;
+  const end = rowEnd(fit, L.shape !== 'wide');
+  const wall = end + 4;
+  const foot = L.window.h - 4 - h;
+  const under = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
+  if (right(me.nertz) - wall >= NAME.room && under <= foot) return { x: wall, y: under, w: right(me.nertz) - wall, from: 'end' };
+  if (!fit.knobs) return null;
+  const x = end + 10;
+  const row: Rect = { x, y: fit.knobs.y + (fit.knobs.h - h) / 2, w: L.window.w - x, h };
+  const stop = Math.min(L.window.w - L.keep.r - 8, ...[fit.stuck, fit.vote, badge].flatMap((p) => (p && p.x > x && meets(row, p, 8) ? [p.x - 8] : [])));
+  return stop - x >= NAME.least ? { x, y: row.y, w: stop - x, from: 'start' } : null;
 }
 
-/** The fittings of the table you are at (none: the first page). The same object for as long as nothing of it changes. */
-export function useFittings(room: RoomView | null | undefined): Fittings {
-  const social = useSocial();
-  const voice = useVoice();
-  const { muted } = usePrefs();
-  const fit = fittingsOf(room, social, voice.status === 'on', muted);
-  const key = JSON.stringify(fit);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => fit, [key]);
+/**
+ * The room "I'm stuck" and the vote are given: the stylesheet arranges them in it (table.css, `.by-stock`), by how much
+ * of it there is. Upright, the gap in your second row, under your line. Otherwise the strip under your stock, as far
+ * right as the tray (or feedback's button, or what the screen keeps); `reach`: how much further left the two may
+ * reach when that is too narrow for them, short of your work piles. `stock`: how wide your stock and waste are together.
+ */
+export function pillsAt(L: Layout): (Rect & { reach: number; stock: number }) | null {
+  const { me, fit } = L;
+  if (!me) return null;
+  const H = L.window.h;
+  if (L.shape === 'tall') {
+    const y = me.nertz.y + 2 + (fit.name?.h ?? 0) + 2;
+    return { ...gapOf(L), y, h: Math.max(0, H - 6 - y), reach: 0, stock: 0 };
+  }
+  const base = me.stock.y + me.stock.h;
+  const limit = Math.min(L.tray.x, fit.feedback?.x ?? Infinity, L.window.w - L.keep.r) - 8;
+  return { x: me.stock.x, y: base, w: Math.max(0, limit - me.stock.x), h: Math.max(0, H - 8 - base), reach: Math.max(0, me.stock.x - right(me.workAt.at(-1)!) - 6), stock: right(me.box) - me.stock.x };
 }
 
-/** Where the buttons in the corners stand in this window (layout.ts, `corners`). */
-export function useCorners(room: RoomView | null | undefined): Corners {
-  const { W, H, pad } = useWindow();
-  const fit = useFittings(room);
-  return useMemo(() => corners(W, H, pad, fit), [W, H, pad, fit]);
+export interface ClockAt {
+  x: number;
+  y: number;
+  /** In small figures. */
+  small: boolean;
 }
+
+/**
+ * Where the round's clock stands, once it has been measured (till then it is drawn out of sight): the first of its
+ * places with nothing of the table there (the felt, someone's hand and name, your own cards). Upright, in the bar just
+ * left of the menu's button, where that is clear of the chat's buttons. Otherwise in line after the menu's button, or
+ * else above it, or else after the chat's buttons, in small figures. In line after the button it must leave your own
+ * line its room under your nertz pile: the clock gives way, not your name. Null: nowhere.
+ */
+export function clockAt(L: Layout): ClockAt | null {
+  const { knobs, chat, clock } = L.fit;
+  if (!knobs || !clock) return null;
+  const beside = (r: Rect): number => r.y + (r.h - clock.h) / 2;
+  const after: ClockAt = { x: right(knobs) + 10, y: beside(knobs), small: false };
+  const places: ClockAt[] =
+    L.shape === 'tall'
+      ? [{ x: knobs.x - 10 - clock.w, y: beside(knobs), small: false }]
+      : [after, { x: knobs.x, y: knobs.y - 8 - clock.h, small: false }, ...(chat ? [{ x: right(chat) + 8, y: beside(chat), small: true }] : [])];
+  const taken: Rect[] = [...L.opponents.map(tagged), L.middle];
+  if (L.shape === 'tall' && chat) taken.push({ ...chat, w: chat.w + 4 });
+  else if (L.me) taken.push({ x: L.me.box.x, y: L.me.box.y - 6, w: L.me.box.w, h: L.window.h });
+  const nertzR = L.me && L.shape !== 'tall' ? right(L.me.nertz) : null;
+  const squeezes = (p: ClockAt): boolean => p === after && nertzR !== null && nertzR - right(knobs) - 4 >= NAME.room && nertzR - (p.x + clock.w) - 4 < NAME.room;
+  return places.find((p) => !squeezes(p) && !taken.some((r) => meets(r, { ...p, w: clock.w, h: clock.h }, 4))) ?? null;
+}
+
+/**
+ * Where Skip starts while the end of a round plays out, on a phone, level with the menu's button: upright, in the bar
+ * after the chat's buttons; on its side, in the menu's row after the button (or the clock in line after it). Null on
+ * a wider screen: it stands in the middle of the bottom edge (finale.css).
+ */
+export const skipAt = (L: Layout): number | null => (L.shape === 'wide' ? null : (L.shape === 'tall' ? (L.fit.chat ? right(L.fit.chat) : 0) : rowEnd(L.fit, false)) + 8);
