@@ -20,6 +20,7 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 1. Window 1: type a name, press **New Table**. The server picks the table code; you land in the lobby with an
    invite link like `http://localhost:5173/?room=ABCD`.
 2. Window 2: paste the invite link (or open the home page and type the code, or pick the table under **Tables**), type a different name, press **Join table**.
+   By the link, **Join table ABCD** is the form's one big button (**Start or join another table** brings back New Table and the code).
    A code that no table has is refused with a message; it never opens a new table.
 3. Window 1: press **Deal the first round**. The cards are dealt and the table waits.
 4. Window 1: press **Start** (or Space). "1, 2, 3, NERTZ!" and everyone plays. Click the stock (or press Space) to
@@ -1084,7 +1085,7 @@ page it is a guest's. The same account in two windows (or on two devices) is one
 the older is closed (`Room.join`), so a round has at most one hand of an account, and the database holds it to that.
 
 `GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
-shared/types.ts) over every round, or those of one kind (`GameKind`, by who held hands in the round, a guest counting as
+shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
 a person): no bots (humans; a round played alone is one too, though nobody is beaten in it), two people or more and bots
 (mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Your page and
 someone else's choose among them under the record: the one chosen, as its drawing and its word (All, Humans, Humans and

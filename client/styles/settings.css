@@ -98,13 +98,6 @@
   pointer-events: none;
 }
 
-/* (The frames a second, a tap away from the full readout: only its own words take the tap.) */
-.ping button {
-  all: unset;
-  pointer-events: auto;
-  cursor: pointer;
-}
-
 .clock.stopped {
   opacity: 0.45;
 }
@@ -858,7 +851,8 @@ label.check {
   cursor: pointer;
 }
 
-.slip-head .back svg {
+.slip-head .back svg,
+.profile .back svg {
   width: 1.45rem;
   height: 1.45rem;
   fill: none;

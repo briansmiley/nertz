@@ -63,8 +63,6 @@ export const LAYERS = {
   banner: 50000,
   /** A tooltip: there only while pointed at, over everything. */
   tooltip: 50001,
-  /** The frame-rate readout (?fps). */
-  perf: 2147483647,
 } as const;
 
 /** A hand's own levels over its piles, from where the hand lies (layout.ts). */

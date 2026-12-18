@@ -26,7 +26,6 @@ import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, fromWire, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
-import { perfBack, perfDrop, perfMessage, perfOn, perfPing, perfQuiet, perfStatus } from './perf';
 
 // ---------------------------------------------------------------- pure reconciliation
 
@@ -525,9 +524,6 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
       if (code !== undefined) askSetup(code, post);
     }
     sync = onSnapshot(sync, msg);
-    perfStatus(msg.room.game?.status.at ?? 'lobby');
-    const down = state.get().down;
-    if (down) perfBack(Date.now() - down.since);
     show({ status: 'online', error: null });
     // Nertz has been called, and this window has it now: the table is told at once, for the round waits to hear it
     // (a card taken up before this went is in hand at the call; one after it, too late).
@@ -562,8 +558,6 @@ function connect(): void {
     },
     message: (text) => {
       if (socket !== line) return;
-      // (Not counting the wait for a new line's first word, nor a table of this window's own: it has no line to go quiet.)
-      if (perfOn && state.get().status === 'online' && !session?.local) perfQuiet(Date.now() - heard);
       heard = Date.now();
       let msg: ServerMsg;
       try {
@@ -571,9 +565,7 @@ function connect(): void {
       } catch {
         return;
       }
-      const began = perfOn ? performance.now() : 0;
       if (Object.hasOwn(receive, msg.t)) (receive[msg.t] as (msg: ServerMsg) => void)(msg);
-      if (perfOn) perfMessage(msg.t, text.length, performance.now() - began);
     },
     close: (code, reason) => {
       if (socket !== line) return;
@@ -597,7 +589,7 @@ function dropped(update = false): void {
   const old = socket;
   socket = null;
   old?.close();
-  if (state.get().status === 'online') (known.drops++, perfDrop(update ? 'update' : 'lost')); // (a failed reconnect drops here again: it is the same outage)
+  if (state.get().status === 'online') known.drops++; // (a failed reconnect drops here again: it is the same outage)
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
   sync = { ...sync, pending: [] };
@@ -643,7 +635,7 @@ function check(): void {
   if (session.local) return; // (a table of this window's own has no line to die: quiet for however long, a window frozen in the background, it is there)
   const quiet = Date.now() - heard;
   if (quiet > SILENT_MS) return dropped();
-  if (quiet >= PING_MS || getPrefs().ping || perfOn) ping(); // (the frame-rate readout shows the time too)
+  if (quiet >= PING_MS || getPrefs().ping) ping();
 }
 
 /**
@@ -794,10 +786,10 @@ export const useConnected = linked.use;
 /**
  * The time the last ping took to the server and back, in ms; null when there is no line (or no answer yet). Every ping
  * carries this window's clock as it went (`at`), and the pong hands it back: a pong times its own ping, whichever that
- * was. Pings go every `PING_MS` while the time is shown (`Prefs.ping`, or the frame-rate readout), and otherwise only to a quiet line.
+ * was. Pings go every `PING_MS` while the time is shown (`Prefs.ping`), and otherwise only to a quiet line.
  */
 const rtt = store<number | null>(null);
-const timed = (ms: number | null): void => (rtt.set(ms), perfPing(ms));
+const timed = (ms: number | null): void => rtt.set(ms);
 
 /**
  * The line as this window has known it, for a report (client/Feedback.tsx): each ping answered in the last minute (when

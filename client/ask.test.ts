@@ -52,6 +52,39 @@ describe('asking the server', () => {
     await asked[0]!.fail();
     expect(await answer).toEqual({ status: 0, body: null });
   });
+
+  it('gives up on an answer not in after 5s: no answer, the ask cut off', async () => {
+    vi.useFakeTimers();
+    let answered: unknown;
+    void askJson('/profile').then((a) => (answered = a));
+    const { signal } = asked[0]!.init;
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(answered).toBeUndefined();
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    await asked[0]!.fail(); // (what a cut-off fetch does)
+    expect(answered).toEqual({ status: 0, body: null });
+  });
+
+  it('waits out a change: a follow answered after 5s is still its answer', async () => {
+    vi.useFakeTimers();
+    const answer = askJson('/profile/people/bob', 'PUT');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked[0]!.init.signal?.aborted).toBe(false);
+    await asked[0]!.answer(200, '[]');
+    expect(await answer).toEqual({ status: 200, body: [] });
+  });
+
+  it('is no answer for one whose body is cut off at 5s', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
+      Promise.resolve({ status: 200, json: () => new Promise((_, failed) => init.signal?.addEventListener('abort', () => failed(new Error('aborted')))) }),
+    );
+    const answer = askJson('/profile');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await answer).toEqual({ status: 0, body: null });
+  });
 });
 
 describe('asking for as long as it is wanted', () => {
@@ -90,8 +123,8 @@ describe('asking for as long as it is wanted', () => {
   it('asks again every while when told how often, until it is stopped', async () => {
     vi.useFakeTimers();
     const heard: string[] = [];
-    const stop = asking('/tables', read, (v) => heard.push(v), 5000);
-    await vi.advanceTimersByTimeAsync(10_000);
+    const stop = asking('/tables', read, (v) => heard.push(v), 2000);
+    await vi.advanceTimersByTimeAsync(4000);
     expect(asked).toHaveLength(3);
     await asked[2]!.answer(200, '2');
     await asked[0]!.answer(200, '0'); // (each answer is heard as it comes)
