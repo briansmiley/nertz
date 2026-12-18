@@ -561,28 +561,138 @@ button.code.copy small {
   margin-left: 0.3em;
 }
 
-/* The table's rules at the far side of your row: the seats and Private table on one line, or one over the other where
-   the row is short of room; where even that is too wide beside your name, on a line of their own under it. */
+/* The table's rules at the far side of your row, bare art on one line: a chair and how many seats, and the agent,
+   faded and struck through while the table is public. Where they are too wide beside your name, on a line of their own
+   under it. */
 .top {
   flex-wrap: wrap;
 }
 
 .top .table-rules {
   display: flex;
-  flex: 1 0 min-content;
-  flex-wrap: wrap;
+  flex: 1 0 auto;
   justify-content: flex-end;
   align-items: center;
-  gap: 0.35rem 1.4rem;
+  gap: 1.1rem;
 }
 
-/* (Its (i) stays beside the words.) */
-.top .table-rules .check > span {
+.table-rules button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.table-rules .seat-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.table-rules output {
+  min-width: 1ch;
+  font: 700 1.05rem/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.table-rules img.art {
+  width: 26px;
+  height: 26px;
+  transition:
+    transform 0.12s ease-out,
+    opacity 0.12s ease-out;
+}
+
+.table-rules .private:not(.on) img.art {
+  opacity: 0.45;
+}
+
+.table-rules .private {
+  position: relative;
+}
+
+/* Public or Private, said under the agent. It hangs below the icon like the seat arrows, so the row is no taller. */
+.table-rules .private small {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  font: 600 0.65rem/1 var(--ui);
+  color: var(--ink-soft);
   white-space: nowrap;
 }
 
-.top fieldset.rules {
-  position: static;
+@media (hover: hover) {
+  .table-rules button:hover img.art {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+
+/* For whoever hosts, a quiet up arrow over the number and a down arrow under it, always there. They hang off the
+   number rather than stack with it, so the row is no taller; each is a finger's height to tap (24px), reaching from the
+   number's middle outwards, and as wide as two digits. */
+.table-rules .seat-n {
+  position: relative;
+  display: inline-flex;
+}
+
+.table-rules .seat-n > .step {
+  --hit-w: 100%;
+  --hit-h: 100%;
+  position: absolute;
+  left: 50%;
+  width: 1.75rem;
+  height: 24px;
+  translate: -50% 0;
+  color: var(--ink-soft);
+  opacity: 0.6;
+}
+
+.table-rules .step.up {
+  bottom: 50%;
+  align-items: flex-start;
+}
+
+.table-rules .step.down {
+  top: 50%;
+  align-items: flex-end;
+}
+
+.table-rules .step svg {
+  width: 9px;
+  height: 5px;
+  fill: currentColor;
+}
+
+/* (Its tip a hair beyond the number's edge, top or bottom.) */
+.table-rules .step.up svg {
+  margin-top: 7px;
+}
+
+.table-rules .step.down svg {
+  margin-bottom: 7px;
+  rotate: 180deg;
+}
+
+.table-rules .step:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .table-rules .step:not(:disabled):hover {
+    opacity: 1;
+  }
+}
+
+/* For everyone but the host: there to read, and a word on hover as to why they can't be changed. */
+.table-rules.locked {
+  cursor: help;
 }
 
 .top .note {

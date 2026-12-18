@@ -18,8 +18,8 @@ const backIssues = Object.fromEntries(readdirSync(BACKS).map((f) => [f.replace(/
 /**
  * Once everything is built, the build is given its id (shared/build.ts): a name made of all its files' contents, so that
  * any change at all is a new one. It is written into the page, and into the service worker (public/sw.js) with what
- * that is to keep: every file of the build by its address with its issue in it (the page as `/`; Vite's own, under
- * /assets/, have theirs in their names).
+ * that is to keep: every file of the build by its address with its issue in it (the page as `/`), so the worker can
+ * tell a whole copy from a broken one.
  */
 function buildId(): Plugin {
   let out = '';
@@ -46,7 +46,7 @@ function buildId(): Plugin {
       writeFileSync(page, html);
       const addresses = files.map((f) => {
         const path = `/${relative(out, f).split(sep).join('/')}`;
-        return path.startsWith('/assets/') ? path : `${path === '/index.html' ? '/' : path}?v=${issue(f)}`;
+        return `${path === '/index.html' ? '/' : path}?v=${issue(f)}`;
       });
       const sw = join(out, 'sw.js');
       writeFileSync(sw, readFileSync(sw, 'utf8').replace("'__BUILD__'", JSON.stringify(build)).replace('__FILES__', JSON.stringify(addresses)));

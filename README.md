@@ -20,6 +20,7 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 1. Window 1: type a name, press **New Table**. The server picks the table code; you land in the lobby with an
    invite link like `http://localhost:5173/?room=ABCD`.
 2. Window 2: paste the invite link (or open the home page and type the code, or pick the table under **Tables**), type a different name, press **Join table**.
+   By the link, **Join table ABCD** is the form's one big button (**Start or join another table** brings back New Table and the code).
    A code that no table has is refused with a message; it never opens a new table.
 3. Window 1: press **Deal the first round**. The cards are dealt and the table waits.
 4. Window 1: press **Start** (or Space). "1, 2, 3, NERTZ!" and everyone plays. Click the stock (or press Space) to
@@ -993,7 +994,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 - **The labels at the end of the round are tight with five or six players at 1280 x 720.** Six piles and six labels
   (176 px wide each) share the felt with the wash, so one or two labels sit above or below their pile, or half a
   label higher or lower beside it, instead of level with it; each has its player's colour chip. Label placement is
-  checked for 2 to 6 players at 1280 x 720 and 1440 x 900; in a smaller window labels may overlap something. The
+  checked for 2 to 6 players at 1280 x 720 and 1440 x 900, and for 7 to 10 at 1440 x 900; at 1280 x 800 with ten, and in a smaller window, labels may overlap something. The
   NERTZ! stamp across your own hand is large and stays up through the sequence.
 - **The wash is two canvases.** At the end of a round up to ~300 card backs move, so they are drawn on canvases rather
   than as elements: the sorted piles on one, and over it the wash and the cards on their way out of it. A frame draws

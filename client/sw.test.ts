@@ -1,6 +1,7 @@
 // The service worker (public/sw.js), run here with a network and caches of the test's own: what a new build's worker
 // takes from the network as it is installed, and which answer a window gets for the page, for a file of the build, and
 // for what is the server's alone.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { SERVER_PATHS, WS_PATH } from '../shared/paths';
@@ -8,8 +9,27 @@ import { addressIn, cameIn, decksIn, goBack, moved, setRoom, showDecks, showPage
 
 const ORIGIN = 'https://nertz.example';
 const FILES = ['/?v=page1', '/assets/index-Old1.js', '/cards/backs/plain.png?v=plain1'];
-type Answer = { status: number; body: string; type?: string };
-const answer = (body: string, status = 200): Answer => ({ status, body });
+/** What the network or a cache answers: as much of a Response as the worker reads. */
+class Answer {
+  status: number;
+  body: string;
+  constructor(body: string, status: number) {
+    this.status = status;
+    this.body = body;
+  }
+  get ok() {
+    return this.status >= 200 && this.status < 300;
+  }
+  clone() {
+    return this;
+  }
+  async arrayBuffer() {
+    return new TextEncoder().encode(this.body).buffer;
+  }
+}
+const answer = (body: string, status = 200): Answer => new Answer(body, status);
+/** The address of a file at `path` holding `body`, its issue in it as the build writes it (vite.config.ts). */
+const issued = (path: string, body: string): string => `${path}?v=${createHash('sha256').update(body).digest('hex').slice(0, 12)}`;
 /** An address as the caches here keep it: its path and query. */
 const address = (url: string): string => {
   const u = new URL(url, ORIGIN);
@@ -17,26 +37,32 @@ const address = (url: string): string => {
 };
 
 /**
- * The worker of build `test`, keeping `files`: `network` answers what it fetches (or throws: no network), and `had` is
- * what is in the caches as it starts, each address kept as `kept <address>` (to begin with, its own, installed).
+ * The worker of build `test`, keeping `files`: `network` answers what it fetches (or throws: no network), told whether
+ * it was asked past the browser's own cache, and `had` is what is in the caches as it starts, each address kept as
+ * `kept <address>` or as given (to begin with, its own, installed).
  */
-function worker(network: (url: string) => Answer | Promise<Answer>, files = FILES, had: Record<string, string[]> = { 'nertz-test': files }) {
-  const stores = new Map(Object.entries(had).map(([name, kept]) => [name, new Map(kept.map((f) => [f, answer(`kept ${f}`)]))]));
+function worker(network: (url: string, reload: boolean) => Answer | Promise<Answer>, files = FILES, had: Record<string, string[] | Record<string, Answer>> = { 'nertz-test': files }) {
+  const stores = new Map(Object.entries(had).map(([name, kept]) => [name, new Map(Array.isArray(kept) ? kept.map((f): [string, Answer] => [f, answer(`kept ${f}`)]) : Object.entries(kept))]));
   const store = (name: string) => stores.get(name) ?? stores.set(name, new Map()).get(name)!;
   const handlers: Record<string, (e: never) => void> = {};
   const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8').replace("'__BUILD__'", "'test'").replace('__FILES__', JSON.stringify(files));
   const self = { location: { origin: ORIGIN }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
   const asked: string[] = [];
-  const fetch = async (request: { url: string }): Promise<Answer> => {
-    asked.push(address(request.url));
-    return network(request.url);
+  let full = false;
+  const fetch = async (request: string | { url: string }, init?: { cache?: string }): Promise<Answer> => {
+    const url = typeof request === 'string' ? new URL(request, ORIGIN).href : request.url;
+    asked.push(address(url));
+    return network(url, init?.cache === 'reload');
   };
   const caches = {
     open: async (name: string) => {
       const kept = store(name);
       return {
         match: async (url: string, { ignoreSearch = false } = {}) => (ignoreSearch ? [...kept].find(([f]) => f.split('?')[0] === address(url).split('?')[0])?.[1] : kept.get(address(url))),
-        put: async (url: string, a: Answer) => void kept.set(address(url), a),
+        put: async (url: string, a: Answer) => {
+          if (full) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          kept.set(address(url), a);
+        },
         add: async (url: string) => {
           const got = await fetch({ url: new URL(url, ORIGIN).href });
           if (got.status !== 200) throw new TypeError('Cache.add: not ok');
@@ -62,7 +88,9 @@ function worker(network: (url: string) => Answer | Promise<Answer>, files = FILE
   };
   /** What each cache holds: every address, and what it holds there. */
   const held = () => Object.fromEntries([...stores].map(([name, kept]) => [name, Object.fromEntries([...kept].map(([f, a]) => [f, a.body]))]));
-  return { get, asked, run, held };
+  /** From now on, nothing more can be kept. */
+  const fill = () => void (full = true);
+  return { get, asked, run, held, fill };
 }
 const down = (): never => {
   throw new TypeError('Failed to fetch');
@@ -178,5 +206,65 @@ describe('a new build', () => {
   it('is not installed while a file it has to fetch cannot be had: the last build stays', async () => {
     const w = worker((url) => (url.includes('fox') ? answer('Not found', 404) : answer('from the network')), files, { 'nertz-old': old });
     await expect(w.run('install')).rejects.toThrow();
+  });
+});
+
+describe('a load cut off part way', () => {
+  const contents: Record<string, string> = {
+    '/assets/index-New2.js': 'the script',
+    [issued('/icons/chat.png', 'a chat bubble')]: 'a chat bubble',
+    [issued('/icons/menu.png', 'three lines')]: 'three lines',
+    [issued('/icons/gear.png', 'a gear')]: 'a gear',
+  };
+  const files = Object.keys(contents);
+  const [, chat, menu, gear] = files as [string, string, string, string];
+  const served = (url: string) => answer(contents[address(url)]!);
+
+  it('keeps nothing broken: the network back, the window gets every file whole', async () => {
+    let cut = true;
+    const w = worker((url) => {
+      if (!cut) return served(url);
+      if (address(url) === chat) return answer('a chat'); // (a body cut off, said to be all)
+      if (address(url) === menu) return down();
+      return served(url);
+    }, files, {});
+    await expect(w.run('install')).rejects.toThrow();
+    expect(w.held()['nertz-test']?.[chat]).toBeUndefined();
+
+    cut = false;
+    await w.run('install');
+    expect(w.held()['nertz-test']).toEqual(contents);
+    for (const f of files) expect(await w.get(f)).toEqual(answer(contents[f]!));
+  });
+
+  it('a copy kept broken is fetched again when the window asks for it, and the whole one kept in its place', async () => {
+    const w = worker(served, files, { 'nertz-test': { [chat]: answer('a chat'), [gear]: answer('Not found', 404), [menu]: answer('three lines') } });
+    expect(await w.get(chat)).toEqual(answer('a chat bubble'));
+    expect(await w.get(gear)).toEqual(answer('a gear'));
+    expect(await w.get(menu)).toEqual(answer('three lines'));
+    expect(w.asked.sort()).toEqual([chat, gear].sort());
+    expect(w.held()['nertz-test']).toMatchObject({ [chat]: 'a chat bubble', [gear]: 'a gear', [menu]: 'three lines' });
+  });
+
+  it("is fetched past the browser's own cache, which may hold the same broken copy", async () => {
+    const w = worker((url, reload) => (reload ? served(url) : answer('a chat')), files, {});
+    await w.run('install');
+    expect(w.held()['nertz-test']).toEqual(contents);
+    const v = worker((url, reload) => (reload ? served(url) : answer('a chat')), files, { 'nertz-test': { [chat]: answer('a chat') } });
+    expect(await v.get(chat)).toEqual(answer('a chat bubble'));
+  });
+
+  it('a whole copy from the network reaches the window even when it cannot be kept', async () => {
+    const w = worker(served, files, { 'nertz-test': { [chat]: answer('a chat') } });
+    w.fill();
+    expect(await w.get(chat)).toEqual(answer('a chat bubble'));
+    expect(w.held()['nertz-test']?.[chat]).toBe('a chat');
+  });
+
+  it("a copy broken in the last build's cache is not carried into the next: the next install fetches it", async () => {
+    const w = worker(served, files, { 'nertz-old': { [chat]: answer('a chat'), [menu]: answer('three lines') } });
+    await w.run('install');
+    expect(w.asked.sort()).toEqual(files.filter((f) => f !== menu).sort());
+    expect(w.held()['nertz-test']).toEqual(contents);
   });
 });
