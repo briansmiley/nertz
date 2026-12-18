@@ -231,7 +231,7 @@ const MIGRATIONS: string[] = [
                                                        from json_each(header, '$.seats') s)))
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
-  // Games played with real cards, written down afterwards (server/rounds.ts `logReal`): who wrote it down (`logged_by`,
+  // Games played with real cards, written down afterwards (server/rounds.ts `saveReal`): who wrote it down (`logged_by`,
   // an account, as for `hand`: nobody once that account is gone), its players in the order of the sheet's columns
   // (`seat`), each by the name they were written under and, for one with an account, whose, and what each scored in
   // each round (no row for a round someone sat out). Kept apart from `hand`: of a score written down there is nothing
@@ -265,6 +265,16 @@ const MIGRATIONS: string[] = [
   // written on, and no writer has two games of one draft (none, for a game kept before there was one).
   `alter table real_game add column draft text;
    create unique index real_game_draft on real_game (logged_by, draft);`,
+  // A real game is kept as it is written, round by round, and counts for nobody until it is finished (`finished_at`):
+  // a writer has one unfinished at most. Every game has a draft, its writer's to send it again by (an edit).
+  `alter table real_game add column finished_at integer;
+   update real_game set finished_at = created_at, draft = coalesce(draft, id);
+   create unique index real_game_writing on real_game (logged_by) where finished_at is null;
+   drop view real_hand;
+   create view real_hand as
+     select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
+       from real_score s join real_player p on p.game = s.game and p.seat = s.seat join real_game g on g.id = s.game
+      where g.finished_at is not null;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

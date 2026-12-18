@@ -1,7 +1,7 @@
 // The address, and the one place it is written. `/u/<handle>` is someone's page (yours or anyone's, on the home page's
 // pad turned over), `/u/<handle>/following` who they follow, `/u/<handle>/followers` who follows them, and
-// `/u/<handle>/real` the real game being written down, `/u/<handle>/real/<id>` one kept (yours alone to see: on anyone
-// else's it is their page),
+// `/u/<handle>/real` the real game being written down, `/u/<handle>/real/<id>` one kept, `/u/<handle>/games` all of
+// them (yours alone to see: on anyone else's it is their page),
 // `/decks` your deck style (the backs and faces of your cards: a page of its own, `decksIn`), and anything else is no
 // one's: home, with `?room=` the table this window is at, or was sent a link to. What is up is worked out from it in
 // client/view.ts, and the service worker keeps the page at every address made here (public/sw.js). The address itself is
@@ -15,8 +15,8 @@ import { signal } from './store';
 /** A list on someone's page: who they follow, or who follows them. */
 export type List = 'following' | 'followers';
 
-/** What of a page the address is at, under it: one of its lists, or its real games (`game`: a kept one, by its id). */
-export type Under = List | 'real';
+/** What of a page the address is at, under it: one of its lists, a real game (`game`: a kept one, by its id), or all of them. */
+export type Under = List | 'real' | 'games';
 
 /** Where the address is: whose page, and what of it, if anything. */
 export interface Addressed {
@@ -25,9 +25,9 @@ export interface Addressed {
   game?: string;
 }
 
-/** Where `path` is (`/u/<handle>`, in any case, and `/following`, `/followers`, `/real` or `/real/<id>` after it), if it is a page. */
+/** Where `path` is (`/u/<handle>`, in any case, and `/following`, `/followers`, `/games`, `/real` or `/real/<id>` after it), if it is a page. */
 export function addressIn(path: string): Addressed | null {
-  const [, at, list, real, game] = /^\/u\/([^/]+)(?:\/(following|followers)|\/(real)(?:\/(\w+))?)?\/?$/.exec(path) ?? [];
+  const [, at, list, real, game] = /^\/u\/([^/]+)(?:\/(following|followers|games)|\/(real)(?:\/(\w+))?)?\/?$/.exec(path) ?? [];
   const handle = at ? handleOf(at) : null;
   return handle ? { handle, list: ((list ?? real) as Under | undefined) ?? null, ...(game && { game }) } : null;
 }
@@ -103,7 +103,7 @@ export function showPage(handle: string, list: Under | null = null, game?: strin
 /** From one of a page's lists to its other, in its place: back still leaves the lists, not the other one. */
 export function switchList(list: List): void {
   const at = addressIn(location.pathname);
-  if (!at?.list || at.list === 'real' || at.list === list) return;
+  if (!at?.list || at.list === 'real' || at.list === 'games' || at.list === list) return;
   history.replaceState(history.state, '', pathOf({ ...at, list }));
   changed();
 }

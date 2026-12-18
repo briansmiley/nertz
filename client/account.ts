@@ -356,24 +356,26 @@ export function readPeople(status: number, body: unknown): Person[] | null {
   return each(body, read);
 }
 
-/** What an answer about your real games comes to: null for none to show (nobody signed in, no good answer). */
-export function readReal(status: number, body: unknown): RealGame[] | null {
-  if (status !== 200) return null;
-  return each(body, (g): RealGame | null => {
-    const v = g as { id?: unknown; at?: unknown; mine?: unknown; players?: unknown; rounds?: unknown } | null;
-    if (!v || !text(v.id) || !whole(v.at) || typeof v.mine !== 'boolean') return null;
-    const players = each(v.players, (p) => {
-      const said = p as { name?: unknown; you?: unknown } | null;
-      return said && text(said.name) && typeof said.you === 'boolean' ? { name: said.name, you: said.you } : null;
-    });
-    const rounds = players && each(v.rounds, (r) => (Array.isArray(r) && r.length === players.length && r.every((n) => n === null || whole(n)) ? (r as (number | null)[]) : null));
-    return players && rounds ? { id: v.id, at: v.at, mine: v.mine, players, rounds } : null;
+/** A real game, as the server said it: null for what is not one. */
+function readGame(g: unknown): RealGame | null {
+  const v = g as { id?: unknown; at?: unknown; mine?: unknown; draft?: unknown; finished?: unknown; players?: unknown; rounds?: unknown } | null;
+  if (!v || !text(v.id) || !whole(v.at) || typeof v.mine !== 'boolean' || typeof v.finished !== 'boolean' || (v.draft !== undefined && !text(v.draft))) return null;
+  const players = each(v.players, (p) => {
+    const said = p as { name?: unknown; you?: unknown; handle?: unknown } | null;
+    return said && text(said.name) && typeof said.you === 'boolean' && (said.handle === null || (text(said.handle) && handleOf(said.handle) === said.handle)) ? { name: said.name, you: said.you, handle: said.handle } : null;
   });
+  const rounds = players && each(v.rounds, (r) => (Array.isArray(r) && r.length === players.length && r.every((n) => n === null || whole(n)) ? (r as (number | null)[]) : null));
+  return players && rounds ? { id: v.id, at: v.at, mine: v.mine, ...(v.draft !== undefined && { draft: v.draft }), finished: v.finished, players, rounds } : null;
 }
 
-/** Your real games as last heard, and who you are. */
+/** What an answer about your real games comes to: null for none to show (nobody signed in, no good answer). */
+export function readReal(status: number, body: unknown): RealGame[] | null {
+  return status === 200 ? each(body, readGame) : null;
+}
+
+/** Your real games as last heard (the first `REAL_LISTED`), and who you are. */
 const real = store<{ of: string; games: RealGame[] } | null>(null);
-/** How many times a real game has been written down or taken off here: your record of them is asked for afresh at each. */
+/** How many times a real game has been finished, edited or taken off here: your record of them is asked for afresh at each. */
 const realChanges = store(0);
 
 async function askReal(who: string): Promise<void> {
@@ -382,7 +384,7 @@ async function askReal(who: string): Promise<void> {
   if (games && signedIn(signed.get())?.id === who) real.set({ of: who, games });
 }
 
-/** The real games you wrote down or are in, the latest first, asked for afresh each time something that shows them comes up: null until they are known. */
+/** The real games you wrote down or are in, your unfinished one first, then the latest, asked for afresh each time something that shows them comes up: null until they are known. */
 export function useReal(): RealGame[] | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = real.use();
@@ -390,12 +392,31 @@ export function useReal(): RealGame[] | null {
   return known?.of === who ? known.games : null;
 }
 
-/** A change to your real games, asked of the server: what it answered (status 0 for nothing), your games and your record of them asked for afresh once it is taken. */
-async function changeReal(path: string, method: 'POST' | 'DELETE', body?: object): Promise<Answer> {
+/** Your real games past the first `skip`, as many as are listed at once: null for no answer. */
+export async function moreReal(skip: number): Promise<RealGame[] | null> {
+  const { status, body } = await askJson(`${REAL_PATH}?skip=${skip}`);
+  return readReal(lapsed(status), body);
+}
+
+/** The real game `id`, yours or one you are in, afresh as one is changed here: 'none' for none of those, null until known. */
+export function useRealGame(id: string): RealGame | 'none' | null {
+  const who = signedIn(useAccount())?.id ?? null;
+  const [game, setGame] = useState<{ id: string; game: RealGame | 'none' }>();
+  useAnswer(
+    who && `${REAL_PATH}/${encodeURIComponent(id)}`,
+    (status, body) => (lapsed(status) === 404 ? 'none' : status === 200 ? readGame(body) : null),
+    (g) => g && setGame({ id, game: g }),
+    { again: realChanges.use() },
+  );
+  return game?.id === id ? game.game : null;
+}
+
+/** A change to your real games, asked of the server: what it answered (status 0 for nothing); once taken, and `counts`, your games and your record of them asked for afresh. */
+async function changeReal(path: string, method: 'POST' | 'DELETE', body?: object, counts = true): Promise<Answer> {
   const who = signedIn(signed.get())?.id;
   const res = who ? await fetch(path, { method, credentials: 'same-origin', ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => null) : null;
   const answer = { status: lapsed(res?.status ?? 0), body: res ? await res.json().catch(() => null) : null };
-  if (who && res?.ok) {
+  if (who && res?.ok && counts) {
     await askReal(who);
     realChanges.set(realChanges.get() + 1);
   }
@@ -403,14 +424,13 @@ async function changeReal(path: string, method: 'POST' | 'DELETE', body?: object
 }
 
 /**
- * Writes a real game down for the record: its id (sent again after an answer that never came, the id it was kept
- * under: server/real.ts). `{ player }` for one not taken because of that player, by their place on the sheet; null
- * for one not taken otherwise.
+ * Keeps a real game as it is written now (server/real.ts): its id (null, for an unfinished one emptied). `{ player }`
+ * for one not taken because of that player, by their place on the sheet; null for one not taken otherwise.
  */
-export async function logReal(game: RealGameSent): Promise<string | { player: number } | null> {
-  const { status, body } = await changeReal(REAL_PATH, 'POST', game);
+export async function saveReal(game: RealGameSent): Promise<{ id: string | null } | { player: number } | null> {
+  const { status, body } = await changeReal(REAL_PATH, 'POST', game, game.finished);
   const said = body as { id?: unknown; player?: unknown } | null;
-  if (status === 200) return said && text(said.id) ? said.id : null;
+  if (status === 200) return said && (said.id === null || text(said.id)) ? { id: said.id } : null;
   if (status !== 400 || !said || !whole(said.player)) return null;
   // (Who you know, asked afresh: added again, that player is whoever they are now.)
   const who = signedIn(signed.get())?.id;

@@ -389,30 +389,40 @@ export type RecordAmong = (typeof RECORD_AMONG)[number];
 export const MAX_REAL_PLAYERS = 12;
 export const MAX_REAL_ROUNDS = 100;
 export const MAX_REAL_SCORE = 99;
+/** The most real games listed at once (`GET /real`): more are asked for past them. */
+export const REAL_LISTED = 50;
 
 /** A real game's sheet: each round's score for each player, in the players' order; null for one who sat it out. */
 export type RealRounds = (number | null)[][];
 
 /**
- * A real game as it is sent to be kept (`POST /real`): each player someone you follow, or who follows you, or you (by
- * `handle`), or a guest (a `name`, on this game alone). `draft` is drawn by the browser for the sheet it is written on:
- * sent again (an answer lost), it is the same game, kept once.
+ * A real game as it is sent to be kept (`POST /real`), whole each time: as it is being written, and `finished`. Each
+ * player is someone you follow, or who follows you, or you, or someone already in it (by `handle`), or a guest (a
+ * `name`, on this game alone). `draft` is drawn by the browser for the sheet it is written on: sent again, it is the
+ * same game, as it is now written.
  */
 export interface RealGameSent {
   draft: string;
   players: ({ handle: string } | { name: string })[];
   rounds: RealRounds;
+  finished: boolean;
 }
 
-/** A game played with real cards that you wrote down or are in (`GET /real`), as its sheet. */
+/** A game played with real cards that you wrote down (finished or not), or are in and is finished (`GET /real`), as its sheet. */
 export interface RealGame {
   id: string;
-  /** When it was written down. */
+  /** When it was begun. */
   at: number;
-  /** You wrote it down: it is yours to delete. Anyone else in it can only take themselves off it. */
+  /** You wrote it down: it is yours to edit (as `draft`) and delete. Anyone else in it can only take themselves off it. */
   mine: boolean;
-  /** Its players, in the order of the sheet's columns: the name each was written under (none left, for an account since gone), and which is you. */
-  players: { name: string; you: boolean }[];
+  draft?: string;
+  /** Counted, on the record of everyone in it; until then, its writer's alone to see. */
+  finished: boolean;
+  /**
+   * Its players, in the order of the sheet's columns: the name each was written under (none left, for an account since
+   * gone), which is you, and the handle of one with an account.
+   */
+  players: { name: string; you: boolean; handle: string | null }[];
   rounds: RealRounds;
 }
 

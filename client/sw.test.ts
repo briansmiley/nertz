@@ -114,7 +114,7 @@ describe('the page', () => {
 
   it('is the copy kept here at every page the address knows (client/address.ts), and not at what is the server\'s (shared/paths.ts)', async () => {
     const w = worker(down);
-    const pages = ['/u/0123456789abcdef', '/u/0123456789ABCDEF/', '/u/ada', '/u/0123456789abcdef/following', '/u/ada/real', '/u/ada/real/0a1b2c', '/decks', '/DECKS/'];
+    const pages = ['/u/0123456789abcdef', '/u/0123456789ABCDEF/', '/u/ada', '/u/0123456789abcdef/following', '/u/ada/real', '/u/ada/real/0a1b2c', '/u/ada/games', '/decks', '/DECKS/'];
     for (const path of pages) {
       expect(addressIn(path) !== null || decksIn(path)).toBe(true);
       expect(await w.get(path, 'navigate')).toEqual(answer('kept /?v=page1'));

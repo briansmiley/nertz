@@ -194,6 +194,17 @@
   color: var(--red);
 }
 
+/* Where the game being written stands with the server: a word in pencil at the end of its head. */
+.real-saving {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font: 400 0.8rem/1 var(--ui);
+}
+
+.real-saving.failed {
+  color: var(--red);
+}
+
 .real-foot {
   display: flex;
   gap: 0.7rem;
@@ -205,8 +216,9 @@
   margin-right: auto;
 }
 
-/* Your real games, on your page: a line each, as high as the pad's rules are apart, when and who and what you came
-   to; past a few of them, the list scrolls. Over them, Log a real game, at the end of the line. */
+/* Your real games, on your page (the latest few, See all under them) and on a page of their own: a line each, as high
+   as the pad's rules are apart, when and who and what you came to; the unfinished one in pencil. Over them, Log a
+   real game, at the end of the line. */
 .real-head {
   display: flex;
   align-items: baseline;
@@ -223,12 +235,20 @@
 }
 
 .real-games ul {
-  max-height: 10rem;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   list-style: none;
+}
+
+.real-games .writing button {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.real-games .quiet.all {
+  display: block;
+  margin-left: auto;
+  line-height: 1.6rem;
 }
 
 .real-games li button {

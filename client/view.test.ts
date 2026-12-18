@@ -38,10 +38,12 @@ describe('what is up', () => {
     expect(view(home('/u/bob/following'), idle, ada)).toEqual({ k: 'home', side: 'theirs', handle: 'bob' });
   });
 
-  it('at a real game on your page, signed in: the one being written, or the one kept that it names; on anyone else\'s, their page', () => {
+  it('at a real game on your page, signed in: the one being written, the one kept that it names, or all of them; on anyone else\'s, their page', () => {
     expect(view(home('/u/ada/real'), idle, ada)).toEqual({ k: 'home', side: 'real', game: null });
     expect(view(home('/u/ada/real/0a1b2c'), idle, ada)).toEqual({ k: 'home', side: 'real', game: '0a1b2c' });
     expect(view(home('/u/bob/real/0a1b2c'), idle, ada)).toEqual({ k: 'home', side: 'theirs', handle: 'bob' });
+    expect(view(home('/u/ada/games'), idle, ada)).toEqual({ k: 'home', side: 'games' });
+    expect(view(home('/u/bob/games'), idle, ada)).toEqual({ k: 'home', side: 'theirs', handle: 'bob' });
   });
 
   it("at someone's page, signed out: the way in; with no signing in at all, the form; and the pad loading until the server says which", () => {

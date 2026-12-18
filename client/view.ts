@@ -5,10 +5,10 @@ import { addressIn, decksIn, useAddress, type Address } from './address';
 import { reachOf, useNet, type NetState } from './net';
 
 /**
- * The sides of the home page's pad: the form, the way in, your page, on it who you follow or who follows you, or a
- * real game, someone else's page; and for a page or the way in, until the server says who is signed in, loading (`wait`).
+ * The sides of the home page's pad: the form, the way in, your page, on it who you follow or who follows you, a real
+ * game or all of yours, someone else's page; and for a page or the way in, until the server says who is signed in, loading (`wait`).
  */
-export type Side = 'form' | 'in' | 'page' | 'following' | 'followers' | 'real' | 'theirs' | 'wait';
+export type Side = 'form' | 'in' | 'page' | 'following' | 'followers' | 'real' | 'games' | 'theirs' | 'wait';
 
 /** The home page, its pad turned to `side`: of someone else's page, whose; of a real game, which kept one (none: the one being written). */
 export type HomeView = { k: 'home'; side: Exclude<Side, 'theirs' | 'real'> } | { k: 'home'; side: 'theirs'; handle: string } | { k: 'home'; side: 'real'; game: string | null };

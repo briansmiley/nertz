@@ -3,7 +3,7 @@ import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount,
 import { goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
-import { RealSide } from './Real';
+import { RealHistory, RealSide } from './Real';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { cleanName, isRoomCode, MAX_NAME_LENGTH, ROOM_CODE_LENGTH } from '../shared/protocol';
 import type { TableSummary } from '../shared/types';
@@ -89,7 +89,7 @@ function Avatar({ picture: src, name }: { picture: string | null; name: string |
 
 /**
  * The home page, its pad turned over to the side that is up (`at`: client/view.ts): the form; your page, or on it who
- * you follow or a real game; someone else's; the way in; or loading, until it is known which of those a page is.
+ * you follow, a real game or all of them; someone else's; the way in; or loading, until it is known which of those a page is.
  */
 export function Home({ error, busy, at, reach }: { error: string | null; busy: boolean; at: HomeView; reach: Reach }) {
   /** The table the address named as this page came up: kept, though a join it refuses takes it out of the address. Offered whatever the settings say; offline, it waits for Play online. */
@@ -178,7 +178,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   };
 
   return (
-    <main className={`home${up === 'page' || up === 'following' || up === 'followers' || up === 'real' || up === 'theirs' ? ' ownpage' : ''}`}>
+    <main className={`home${up === 'page' || up === 'following' || up === 'followers' || up === 'real' || up === 'games' || up === 'theirs' ? ' ownpage' : ''}`}>
       <div className="hero">
         <Spread />
         <h1>Nertz!</h1>
@@ -189,6 +189,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
           <PeopleList list={side} head={<Back onClick={() => goBack(signedIn.handle)} />} onTable={pick} />
         ) : at.side === 'real' && signedIn ? (
           <RealSide account={signedIn} game={at.game} back={() => goBack(signedIn.handle)} />
+        ) : side === 'games' && signedIn ? (
+          <RealHistory account={signedIn} back={() => goBack(signedIn.handle)} />
         ) : side === 'page' && signedIn ? (
           <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
         ) : at.side === 'theirs' ? (

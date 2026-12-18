@@ -393,7 +393,7 @@ describe('rounds kept', () => {
     await openReports(old, { dir: null }).add('0123456789ab', 1, { text: 'hi', name: 'Gone' }, { id: 'gone', admin: true });
     // As the database was before: an account deleted leaving all that, and none of what this makes.
     old.exec("delete from profile where account = 'gone'; drop view real_hand; drop table real_score; drop table real_player; drop table real_game; drop table offline_sitting");
-    old.exec(`pragma user_version = ${(old.prepare('pragma user_version').get() as { user_version: number }).user_version - 3}`);
+    old.exec(`pragma user_version = ${(old.prepare('pragma user_version').get() as { user_version: number }).user_version - 4}`);
     old.close();
 
     const db = openDb(file);
