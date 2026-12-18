@@ -19,7 +19,7 @@
 // With no database and none of them, the sender is told that feedback is not set up.
 import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
-import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackSetup } from '../shared/feedback';
+import { FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_MAX_SETTINGS, FEEDBACK_MAX_TEXT, FEEDBACK_MAX_VOICE, FEEDBACK_MAX_VOICE_LINE, FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
 import { clientIp, json, READ_MS, readUpTo, TOO_BIG } from './http';
 import { windowed } from './limit';
@@ -149,6 +149,8 @@ export function addressKey(ip: string): string {
 const whole = (v: unknown, most: number): number | undefined => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= most ? (v as number) : undefined);
 /** The longest a ping is believed to take, in ms. */
 const MAX_PING_MS = 60_000;
+/** One of voice's events, as a report may carry it: words, numbers and a few marks alone, so none can end the code block it is shown in. */
+const VOICE_LINE = new RegExp(`^[\\w ,.()-]{1,${FEEDBACK_MAX_VOICE_LINE}}$`);
 
 /** What the sender had set and how their line was, each part of it as far as it can be read: one that cannot is left out, and the report goes on without it. None if no part could be. */
 function parseSetup(v: unknown): FeedbackSetup | undefined {
@@ -165,7 +167,8 @@ function parseSetup(v: unknown): FeedbackSetup | undefined {
   const reconnects = whole(s.reconnects, 1_000_000);
   const network = typeof s.network === 'string' && /^[a-z0-9 -]{1,24}$/.test(s.network) ? s.network : undefined;
   const fps = whole(s.fps, 1000);
-  const setup = { ...(settings && { settings }), ...(ping !== undefined && { ping }), ...(pings && { pings }), ...(reconnects !== undefined && { reconnects }), ...(network && { network }), ...(fps !== undefined && { fps }) };
+  const voice = Array.isArray(s.voice) ? s.voice.slice(-FEEDBACK_MAX_VOICE).filter((l): l is string => typeof l === 'string' && VOICE_LINE.test(l)) : [];
+  const setup = { ...(settings && { settings }), ...(ping !== undefined && { ping }), ...(pings && { pings }), ...(reconnects !== undefined && { reconnects }), ...(network && { network }), ...(fps !== undefined && { fps }), ...(voice.length > 0 && { voice }) };
   return Object.keys(setup).length ? setup : undefined;
 }
 
@@ -178,12 +181,18 @@ const SETUP_HEAD = ">>> Sender's setup";
 /** The sender's setup, all of it, as the issue ends with it: collapsed, out of the way of the report. */
 const setupSection = (s: FeedbackSetup): string => {
   const said = [`**Ping:** ${pingsSaid(s)}`, s.reconnects !== undefined && `**Reconnects:** ${s.reconnects}`, s.network && `**Network:** ${s.network}`, s.fps !== undefined && `**Frame rate:** ${s.fps} fps`].filter(Boolean).join('  \n');
+  const voice = s.voice ? `\n\n**Voice:**\n\n\`\`\`\n${s.voice.join('\n')}\n\`\`\`` : '';
   const settings = s.settings ? `\n\n**Settings:**\n\n\`\`\`json\n${JSON.stringify(s.settings, null, 2)}\n\`\`\`` : '';
-  return `${SETUP_HEAD}\n\n${said}${settings}\n\n>>>`;
+  return `${SETUP_HEAD}\n\n${said}${voice}${settings}\n\n>>>`;
 };
 
 /** The same, as the Discord post says it: one short line. */
 const setupLine = (s: FeedbackSetup): string => [s.pings ? `ping ${s.pings.avg} ms` : 'no recent pings', s.fps !== undefined && `${s.fps} fps`, s.network].filter(Boolean).join(' · ');
+
+/** How many of voice's last events the Discord post shows (all of them are on the issue): well inside a field's 1024 characters. */
+const VOICE_POSTED = 6;
+/** Voice's last events, as the Discord post shows them. */
+const voiceLines = (voice: readonly string[]): string => `\`\`\`\n${voice.slice(-VOICE_POSTED).join('\n')}\n\`\`\``;
 
 /** The issue's description with the Discord post's line put last of what is said about the report: before the sender's setup, which ends it. */
 const withPost = (description: string, post: string): string => {
@@ -451,7 +460,7 @@ export function feedbackHandler(options: FeedbackOptions = {}, { reports, who, b
           ...(issue ? { url: issue.url } : {}), // the title is then a link to the issue
           description: r.text,
           color: heading.kind === 'bug' ? 0xcf2233 : 0xf2b320,
-          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
+          fields: [...(r.name ? [{ name: 'From', value: r.name, inline: true }] : []), ...(r.room ? [{ name: 'Table', value: r.room, inline: true }] : []), ...(r.context ? [{ name: 'Where', value: r.context }] : []), { name: 'Server', value: server, inline: true }, ...(build ? [{ name: 'Build', value: build, inline: true }] : []), ...(r.setup ? [{ name: 'Setup', value: setupLine(r.setup) }] : []), ...(r.setup?.voice ? [{ name: 'Voice', value: voiceLines(r.setup.voice) }] : []), ...(issue ? [{ name: 'Linear', value: `[${issue.identifier}](${issue.url})`, inline: true }] : [])],
           footer: { text: id },
           ...(file ? { image: { url: `attachment://${file}` } } : {}),
         },

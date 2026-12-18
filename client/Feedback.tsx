@@ -14,6 +14,7 @@ import { sampleFps } from './perf';
 import { calm, getPrefs, touchOnly } from './prefs';
 import { useView } from './view';
 import { useAboveKeyboard } from './viewport';
+import { voiceHistory } from './voiceLog';
 
 /** "Sending…" is said at least this long, however quick the server: a report that goes off at once reads as nothing done. */
 const SENDING_MS = 600;
@@ -164,8 +165,8 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : up.k === 'decks' ? 'decks page' : 'first page';
     try {
       const context = `${offline ? 'offline · ' : ''}${stage} · ${room?.players.length ?? 0} at the table · ${window.innerWidth}×${window.innerHeight} · ${await thisDevice()}`;
-      const [rate, network] = [await fps.current, thisNetwork()];
-      const setup: FeedbackSetup = { settings: { ...getPrefs() }, ...lineNow(), ...(network && { network }), ...(rate != null && { fps: rate }) };
+      const [rate, network, voice] = [await fps.current, thisNetwork(), voiceHistory()];
+      const setup: FeedbackSetup = { settings: { ...getPrefs() }, ...lineNow(), ...(network && { network }), ...(rate != null && { fps: rate }), ...(voice.length > 0 && { voice }) };
       // (An offline table's code is nobody's to look up.)
       const [posted] = await Promise.all([post({ text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, images, setup }), wait(SENDING_MS)]);
       if (posted.k !== 'error' && document.activeElement instanceof HTMLElement) document.activeElement.blur(); // (on a phone the keyboard goes, and the slip back to its own place, to say it)

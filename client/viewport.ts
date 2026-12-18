@@ -134,6 +134,12 @@ function insets(): Insets {
 const read = (): Viewport => ({ W: width(), H: height(), pad: insets() });
 const same = (a: Viewport, b: Viewport): boolean => a.W === b.W && a.H === b.H && a.pad.t === b.pad.t && a.pad.l === b.pad.l && a.pad.r === b.pad.r && a.pad.b === b.pad.b;
 
+/** What the screen keeps at its edges, said to the stylesheet too (`--keep-t`, `--keep-l`, `--keep-r`, `--keep-b`): what it places from an edge stands clear of that. */
+function said(v: Viewport): Viewport {
+  for (const side of ['t', 'l', 'r', 'b'] as const) document.documentElement.style.setProperty(`--keep-${side}`, `${v.pad[side]}px`);
+  return v;
+}
+
 /** The window as last looked at: the same object for as long as nothing of it changes. */
 let now: Viewport | null = null;
 const readers = new Set<() => void>();
@@ -143,7 +149,7 @@ function look(): void {
   if (moved(window.scrollX, window.scrollY, window.visualViewport ?? null, typing)) window.scrollTo(0, 0);
   const seen = read();
   if (now && same(now, seen)) return;
-  now = seen;
+  now = said(seen);
   for (const r of readers) r();
 }
 
@@ -182,5 +188,5 @@ function subscribe(reader: () => void): () => void {
 
 /** The window, kept up to date: one watcher for the page, however many read it. */
 export function useWindow(): Viewport {
-  return useSyncExternalStore(subscribe, () => (now ??= read()));
+  return useSyncExternalStore(subscribe, () => (now ??= said(read())));
 }
