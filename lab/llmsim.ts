@@ -12,7 +12,7 @@ import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openP
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import { BOT_LEVELS } from '../shared/protocol';
 import type { BotLevel, GameState, Intent } from '../shared/types';
-import { botAt, chooseIntent, freshMemory, type BotMemory } from '../server/bot';
+import { botAt, botOf, chooseIntent, freshMemory, type BotMemory } from '../server/bot';
 import { BOT_REACT_MS } from '../server/room';
 import { settled, type Settled } from '../server/roundlog';
 import { seeded } from '../server/simulate';
@@ -53,7 +53,7 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
   const rng = seeded(seed);
   const seats = order.map((_, i) => i);
   let state: GameState = openPlay(startCountdown(finishDeal(deal(seats, rng))));
-  const at = (b: Bot) => botAt(b.level, order.length, state.slots.filter((pile) => pile !== null).length);
+  const at = (b: Bot) => botAt(botOf(b.level), order.length, state.slots.filter((pile) => pile !== null).length);
   const bots: Bot[] = order.map((kind) => ({ kind, level: isLevel(kind) ? kind : LLM_LEVEL, memory: freshMemory(), pending: null, plan: [], next: 0 }));
   for (const b of bots) b.next = at(b).delayMs * (0.5 + rng());
   /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it; as server/simulate.ts has it.) */
@@ -64,11 +64,11 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
     const b = bots[seat]!;
     const draw = state.players[seat]!.draw;
     if (draw && landsAt(draw) > now) return void (b.next = landsAt(draw));
-    const { observance, release, delayMs, plans } = at(b);
+    const { observance, release, focus, delayMs, plans } = at(b);
     const view = viewFor(landed(state, now), seat);
     let took = 0;
     if (isLevel(b.kind)) {
-      b.pending = chooseIntent(view, seat, b.memory, rng, observance, release, plans);
+      b.pending = chooseIntent(view, seat, b.memory, rng, observance, release, focus, plans);
       if (b.pending) b.memory = { ...b.memory, blind: b.pending.memory.blind };
     } else {
       const before = turn(view, seat, b.memory, rng);
