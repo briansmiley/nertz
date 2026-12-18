@@ -509,7 +509,10 @@ function meter(id: number, stream: MediaStream, played = false): void {
   const source = ctx.createMediaStreamSource(stream);
   source.connect(node);
   const gain = played ? ctx.createGain() : null;
-  if (gain) source.connect(gain).connect(ctx.destination);
+  if (gain) {
+    gain.gain.value = 0; // (until `route` sets it: never a moment at full)
+    source.connect(gain).connect(ctx.destination);
+  }
   meters.set(id, { node, source, gain });
 }
 

@@ -443,8 +443,9 @@ describe('voice', () => {
 
   it("plays the others' voices at the Voice level: through the audio context while it runs, the element muted; by the element while it does not, silent at 0", async () => {
     withMic();
-    /** The gains that go to the speakers. */
+    /** The gains that go to the speakers, and what the streams' sources feed. */
     const played: { gain: { value: number } }[] = [];
+    const fed: unknown[] = [];
     class Ctx {
       state = 'suspended';
       currentTime = 0;
@@ -479,7 +480,13 @@ describe('voice', () => {
         return { fftSize: 0, getFloatTimeDomainData() {}, connect: (to: unknown) => to };
       }
       createMediaStreamSource() {
-        return { connect: (to: unknown) => to, disconnect() {} };
+        return {
+          connect: (to: unknown): unknown => {
+            fed.push(to);
+            return to;
+          },
+          disconnect() {},
+        };
       }
       createMediaStreamDestination() {
         return { stream: { getTracks: () => [], getAudioTracks: () => [] } };
@@ -529,6 +536,7 @@ describe('voice', () => {
     const [gain] = played;
     const heard = () => ({ gain: gain!.gain.value, volume: element!.volume, muted: element!.muted });
     expect(played).toHaveLength(1); // (their voice only: never your own microphone)
+    expect(fed).toContain(gain);
 
     // The context is not running: the element plays, at the level, and at 0 it is muted (all an iPhone heeds).
     setLevel('voice', 0.5);
