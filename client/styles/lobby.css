@@ -473,28 +473,87 @@ button.code.copy small {
   margin-left: 0.3em;
 }
 
-/* The table's rules at the far side of your row: the seats and Private table on one line, or one over the other where
-   the row is short of room; where even that is too wide beside your name, on a line of their own under it. */
+/* The table's rules at the far side of your row, bare art on one line: a chair and how many seats, and the agent,
+   faded and struck through while the table is public. Where they are too wide beside your name, on a line of their own
+   under it. */
 .top {
   flex-wrap: wrap;
 }
 
 .top .table-rules {
   display: flex;
-  flex: 1 0 min-content;
-  flex-wrap: wrap;
+  flex: 1 0 auto;
   justify-content: flex-end;
   align-items: center;
-  gap: 0.35rem 1.4rem;
+  gap: 1.1rem;
 }
 
-/* (Its (i) stays beside the words.) */
-.top .table-rules .check > span {
-  white-space: nowrap;
+.table-rules button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
 }
 
-.top fieldset.rules {
-  position: static;
+.table-rules .seat-count,
+.table-rules .seats-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.table-rules output {
+  min-width: 1ch;
+  font: 700 1.05rem/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.table-rules img.art {
+  width: 26px;
+  height: 26px;
+  transition:
+    transform 0.12s ease-out,
+    opacity 0.12s ease-out;
+}
+
+.table-rules .private:not(.on) img.art {
+  opacity: 0.45;
+}
+
+@media (hover: hover) {
+  .table-rules button:hover img.art {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+
+/* The minus and plus either side of the chair, once its number is tapped: quiet beside it. (Their boxes for a finger reach
+   up and down, not over the chair.) */
+.table-rules .step {
+  --hit-w: 100%;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--ink-soft);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.table-rules .step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.table-rules .seats-at {
+  --hit-w: 100%;
+}
+
+/* For everyone but the host: there to read, and a word on hover as to why they can't be changed. */
+.table-rules.locked {
+  cursor: help;
 }
 
 .top .note {
