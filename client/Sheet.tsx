@@ -114,7 +114,7 @@ export function Results({ room, onward, onClose }: { room: RoomView; onward?: On
                     </span>
                   </Name>
                   {up === 'Away' && <AwayMark />}
-                  {p ? <FollowOrGuest who={p} /> : handle && <Follow handle={handle} name={s.name} small />}
+                  {p ? <FollowOrGuest who={p} you={p.id === room.me} /> : handle && <Follow handle={handle} name={s.name} small />}
                   {p && deals && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
@@ -137,7 +137,7 @@ export function Results({ room, onward, onClose }: { room: RoomView; onward?: On
                       </span>
                     </Name>
                     {!p.connected && <AwayMark />}
-                    <FollowOrGuest who={p} />
+                    <FollowOrGuest who={p} you={p.id === room.me} />
                     {deals && p.id !== room.me && <Unseat who={p} />}
                     </span>
                   </th>

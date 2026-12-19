@@ -36,7 +36,7 @@ import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
-import { Follow } from './Profile';
+import { Follow, YouGuest } from './Profile';
 import { onwardSays } from './Sheet';
 import { usePeople } from './account';
 import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
@@ -1194,6 +1194,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       <span className="who" ref={fitting('name')}>
         <PictureBy picture={info(you)?.picture} seat={you} />
         <span className="name">{name(you)}</span>
+        <YouGuest />
         <b>{points(total(you))}</b>
       </span>
     </div>

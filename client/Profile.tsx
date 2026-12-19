@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
+import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, useAccount, usePeople, useStats, waysIn, type Crop } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
@@ -271,11 +271,19 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
 }
 
 /**
- * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
- * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone.
+ * By your own name at a table, where the server keeps accounts and you are signed out: what is played is not going on
+ * one. Nothing while that is not known, or offline (what is played there is kept for whoever was last signed in).
  */
-export function FollowOrGuest({ who }: { who: PlayerView }) {
+export const YouGuest = () => (waysIn(useAccount()) ? <span className="youguest">Guest</span> : null);
+
+/**
+ * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
+ * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone. Beside your own
+ * (`you`), whether you are one yourself.
+ */
+export function FollowOrGuest({ who, you }: { who: PlayerView; you: boolean }) {
   const people = usePeople();
+  if (you) return <YouGuest />;
   if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
   if (!people || !who.guest) return null;
   return (
