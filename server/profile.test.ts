@@ -594,6 +594,7 @@ describe('profile', () => {
     // (The database as it was before the migration that makes them: and one with no name, from signing in by email.)
     write("update profile set name = null where name = '李'");
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
+    for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('alter table profile drop column deck_style');
     write('drop table offline_sitting');
     write('alter table profile drop column google_picture');
@@ -622,6 +623,7 @@ describe('profile', () => {
     await ada.ask('/profile', { private: true }, { method: 'PUT' });
     await server.close();
     // (The database as it was before the migration that adds the switch.)
+    for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('alter table profile drop column deck_style');
     write('drop table offline_sitting');
     write('alter table profile drop column google_picture');

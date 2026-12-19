@@ -200,21 +200,23 @@ export function Sure({ room }: { room: RoomView }) {
 
 /**
  * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says (in red for
- * `danger`, and waiting while `busy`: the yes is on its way): Esc or a tap beside it is no. Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
+ * `danger`, and waiting while `busy`: the yes is on its way), with whatever else it could be answered with over that
+ * (`children`): Esc or a tap beside it is no, as the button under it is (`not`). Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
  * press or a key on it reaches nothing under it (Space there is not a draw, nor Esc the slip's).
  */
-export function Asked({ question, label, icon, danger, busy, yes, no }: { question?: string; label: string; icon?: ReactNode; danger?: boolean; busy?: boolean; yes: () => void; no: () => void }) {
+export function Asked({ question, label, not = 'Cancel', icon, danger, busy, yes, no, children }: { question?: string; label: string; not?: string; icon?: ReactNode; danger?: boolean; busy?: boolean; yes: () => void; no: () => void; children?: ReactNode }) {
   useEscape(no);
   return createPortal(
     <div className="asked" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && no())} onClick={(e) => (e.stopPropagation(), e.target === e.currentTarget && no())}>
       <div className="paper-card" role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
         <h2>{question ?? 'Are you sure?'}</h2>
+        {children}
         <button type="button" className={`go${danger ? ' danger' : ''}`} disabled={busy} onClick={yes}>
           {icon}
           {label}
         </button>
         <button type="button" className="quiet" autoFocus onClick={no}>
-          Cancel
+          {not}
         </button>
       </div>
     </div>,

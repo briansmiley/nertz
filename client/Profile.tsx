@@ -1,19 +1,20 @@
-// You, signed in: the name you go by and where your page is (both yours to change), your record, whether your page is
+// You, signed in: the name you go by and where your page is (both yours to change), your record, your real games and the way to write one down (Real.tsx), whether your page is
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
+import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Stats, type Versus } from '../shared/types';
+import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useReal, useStats, type Crop } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
 import { PictureCrop } from './PictureCrop';
+import { RealGames } from './Real';
 import { usePicture } from './picture';
 
-/** Which rounds are counted (every one, or one kind), drawn (people, bots, or both), and said. */
-const AMONG_DRAWN: Record<Among, { title: string; draw: React.JSX.Element }> = {
+/** Which rounds are counted (every one played here, or one kind of them; or those of real games), drawn (people, bots, or both; a card), and said. */
+const AMONG_DRAWN: Record<RecordAmong, { title: string; draw: React.JSX.Element }> = {
   all: {
     title: 'All',
     draw: (
@@ -43,6 +44,15 @@ const AMONG_DRAWN: Record<Among, { title: string; draw: React.JSX.Element }> = {
     ),
   },
   bots: { title: 'Bots', draw: <Bot x={6} /> },
+  real: {
+    title: 'Real life',
+    draw: (
+      <g transform="rotate(-8 12 12.5)">
+        <rect x="6.5" y="5" width="11" height="15" rx="1.8" />
+        <path d="M12 9.4 14.2 12.5 12 15.6 9.8 12.5Z" fill="currentColor" stroke="none" />
+      </g>
+    ),
+  },
 };
 
 /** (`small`: three to a drawing, at three quarters of the size, standing on the same line.) */
@@ -70,19 +80,19 @@ function Bot({ x, small }: { x: number; small?: boolean }) {
 }
 
 const AMONG_KEY = 'nertz.among';
-const rememberedAmong = (): Among => {
+const rememberedAmong = (): RecordAmong => {
   try {
     const was = localStorage.getItem(AMONG_KEY);
-    return AMONG.find((a) => a === was) ?? 'humans'; // ('people' is now none)
+    return RECORD_AMONG.find((a) => a === was) ?? 'humans'; // ('people' is now none)
   } catch {
     return 'humans';
   }
 };
 
 /** Which rounds a record counts, as last chosen in this browser (one choice, for anyone's record), and `humans` until one is made. */
-function useAmong(): [Among, (a: Among) => void] {
+function useAmong(): [RecordAmong, (a: RecordAmong) => void] {
   const [among, setAmong] = useState(rememberedAmong);
-  const choose = (a: Among): void => {
+  const choose = (a: RecordAmong): void => {
     setAmong(a);
     try {
       localStorage.setItem(AMONG_KEY, a);
@@ -94,7 +104,7 @@ function useAmong(): [Among, (a: Among) => void] {
 }
 
 /** A choice of rounds as it is shown: its drawing and its word. */
-const drawn = (a: Among): React.JSX.Element => (
+const drawn = (a: RecordAmong): React.JSX.Element => (
   <>
     <svg viewBox="0 0 24 24" aria-hidden="true">
       {AMONG_DRAWN[a].draw}
@@ -103,9 +113,9 @@ const drawn = (a: Among): React.JSX.Element => (
   </>
 );
 
-/** The rounds to count, by who held hands in them: on a record, and on how much the game is played (Usage.tsx). */
-export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) => void; vs?: boolean }) {
-  return <Dropdown className="among" value={among} options={AMONG} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
+/** The rounds to count, of `options`: on a record (`RECORD_AMONG`), and on how much the game is played (`AMONG`, Usage.tsx). */
+export function Which<A extends RecordAmong>({ among, choose, options, vs }: { among: A; choose: (a: A) => void; options: readonly A[]; vs?: boolean }) {
+  return <Dropdown className="among" value={among} options={options} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
 
 /** A figure, what it counts, and (where the word alone may not say) a little more about it. */
@@ -124,10 +134,18 @@ function Figures({ figures }: { figures: Figure[] }) {
   );
 }
 
-/** Someone's record, as figures. */
-function recordOf(stats: Stats): Figure[] {
+/** Someone's record, as figures: of real games (`real`), only those their points say. */
+function recordOf(stats: Stats, real: boolean): Figure[] {
   /** A sum over the rounds, as so much a round. */
   const per = (sum: number): string => (stats.rounds ? written(sum / stats.rounds, 1) : '–');
+  if (real)
+    return [
+      [written(stats.rounds), stats.rounds === 1 ? 'round' : 'rounds'],
+      [stats.rounds ? `${written(stats.won)}–${written(stats.rounds - stats.won)}` : '–', 'W–L'],
+      [stats.ahead === null ? '–' : `${written(stats.ahead * 100)}%`, 'ahead', 'Average ending rank: 1st = 100%, last = 0%'],
+      [per(stats.points), 'avg score'],
+      [stats.bestPoints === null ? '–' : written(stats.bestPoints), 'best score'],
+    ];
   return [
     [written(stats.rounds), stats.rounds === 1 ? 'round' : 'rounds'],
     [stats.rounds ? `${written(stats.won)}–${written(stats.rounds - stats.won)}` : '–', 'W–L'],
@@ -165,7 +183,7 @@ const winLoss = (v: Versus): React.ReactNode => {
 };
 
 /** Yours against someone, as figures: the rounds you both played, how often each of you finished ahead, your points against theirs over them, and your snipes on them against theirs on you. */
-function versusOf(v: Versus): Figure[] {
+function versusOf(v: Versus, real: boolean): Figure[] {
   const percent = Math.round(v.edge * 100);
   const edge: Figure = [
     v.rounds ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
@@ -174,19 +192,19 @@ function versusOf(v: Versus): Figure[] {
   ];
   const points: Figure = [pair(v, v.points, v.theirs), 'points'];
   const snipes: Figure = [pair(v, v.snipes, v.sniped), 'snipes'];
-  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
+  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, ...(real ? [] : [snipes])];
 }
 
 /** Your record: the rounds `among` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
-function Record({ among, choose }: { among: Among; choose: (a: Among) => void }) {
+function Record({ among, choose }: { among: RecordAmong; choose: (a: RecordAmong) => void }) {
   const stats = useStats(among);
   const had = useRef(false);
   had.current ||= stats !== null;
   if (!had.current) return null;
   return (
     <div className="stats">
-      <Which among={among} choose={choose} vs />
-      {stats && <Figures figures={recordOf(stats)} />}
+      <Which among={among} choose={choose} options={RECORD_AMONG} vs />
+      {stats && <Figures figures={recordOf(stats, among === 'real')} />}
     </div>
   );
 }
@@ -215,12 +233,12 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
       </div>
       {known && (
         <div className="stats">
-          <Which among={among} choose={choose} vs />
-          <Figures figures={recordOf(known.stats)} />
+          <Which among={among} choose={choose} options={RECORD_AMONG} vs />
+          <Figures figures={recordOf(known.stats, among === 'real')} />
           {known.versus && (
             <div className="versus">
               <h3>You vs {known.name ?? 'them'}</h3>
-              <Figures figures={versusOf(known.versus)} />
+              <Figures figures={versusOf(known.versus, among === 'real')} />
             </div>
           )}
         </div>
@@ -561,6 +579,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
   /** Deleting the account: asked once more (`Asked`), then going, the button waiting on it; one that did not go puts the question away. */
   const [deleting, setDeleting] = useState<'asked' | 'going' | null>(null);
   const [among, choose] = useAmong();
+  const games = useReal();
   return (
     <div className="profile">
       <div className="you">
@@ -574,6 +593,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
         <ListCounts handle={account.handle} />
       </div>
       <Record among={among} choose={choose} />
+      <RealGames account={account} games={games ?? []} />
       <div className="outs">
         <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account

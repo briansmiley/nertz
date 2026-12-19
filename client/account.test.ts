@@ -3,7 +3,7 @@ import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
 import { AUTH_PATH, PROFILE_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
-import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
+import { claimedBy, read, readPeople, readPage, readReal, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or answers with no profile', () => {
@@ -550,6 +550,21 @@ describe('who you follow and who follows you, as the server says it', () => {
     expect(readPeople(200, [{ name: 'Bob', ...way }])).toBeNull();
     expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: { rounds: 'many' }, ...way }])).toBeNull();
     expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: null }])).toBeNull(); // (which way, always said)
+  });
+});
+
+describe('your real games, as the server says them', () => {
+  const game = { id: 'ab12', at: 5, mine: true, draft: 'd1', finished: false, players: [{ name: 'Ada', you: true, handle: 'ada' }, { name: 'Dee', you: false, handle: null }], rounds: [[3, null], [1, 2]] };
+  it('are each its sheet: yours to edit by its draft, and whether it is finished', () => {
+    expect(readReal(200, [game, { ...game, mine: false, draft: undefined, finished: true }])).toEqual([game, { ...game, mine: false, draft: undefined, finished: true }]);
+    expect(readReal(401, null)).toBeNull();
+  });
+
+  it('are none for anything that is not one: a handle that is not one, a round the wrong width, no word of finished', () => {
+    expect(readReal(200, [{ ...game, players: [{ name: 'Ada', you: true, handle: '../stats' }, game.players[1]] }])).toBeNull();
+    expect(readReal(200, [{ ...game, rounds: [[1]] }])).toBeNull();
+    expect(readReal(200, [{ ...game, finished: undefined }])).toBeNull();
+    expect(readReal(200, [{ ...game, draft: 7 }])).toBeNull();
   });
 });
 
