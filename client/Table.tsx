@@ -10,7 +10,7 @@
 import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
-import { MAX_PLAYERS, PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
+import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
@@ -693,7 +693,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
   /** The seats whose hands have their nertz pile on the right (`Look.nertzRight`). */
-  const onRight = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat).filter((seat) => dress(seat).nertzRight).join();
+  const onRight = game.players.filter((p) => dress(p.seat).nertzRight).map((p) => p.seat).join();
   const right = useMemo(() => (onRight ? onRight.split(',').map(Number) : []), [onRight]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is drawn
   // by the stylesheet and measured off the page (fittings.ts): the cards are laid out round it as it was measured.
@@ -1098,6 +1098,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   });
   // The server can take a card out of your hand (hand.ts, 'table'): then the drag is over and the card goes home.
   useEffect(() => void act({ k: 'table' }));
+  // Your hand laid out the other way round (the settings are in reach with a card tapped): the card goes back to its pile, where that is now.
+  useEffect(() => void act({ k: 'escape' }), [L.me?.reversed]);
   useEffect(() => {
     if (!held) return;
     const onKey = (e: KeyboardEvent) => {
