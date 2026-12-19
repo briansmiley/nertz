@@ -408,23 +408,23 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
             Tap to play <Info>Allows tapping a card then its destination, without dragging</Info>
           </span>
         </label>
-        {others && (
-          <label className="check tall">
-            <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
-            <span>Show chat over the table</span>
-          </label>
-        )}
+        <label className="check">
+          <input type="checkbox" checked={prefs.nertzRight} onChange={(e) => setPrefs({ nertzRight: e.target.checked })} />
+          <span>Nertz on right</span>
+        </label>
         {others && (
           <label className="check">
             <input type="checkbox" checked={prefs.ping} onChange={(e) => setPrefs({ ping: e.target.checked })} />
             <span>Show ping</span>
           </label>
         )}
+        {others && (
+          <label className="check">
+            <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
+            <span>Show chat over the table</span>
+          </label>
+        )}
         <label className="check">
-          <input type="checkbox" checked={prefs.nertzRight} onChange={(e) => setPrefs({ nertzRight: e.target.checked })} />
-          <span>Nertz on right</span>
-        </label>
-        <label className="check right">
           <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
           <span>Show FPS</span>
         </label>
