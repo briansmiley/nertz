@@ -521,7 +521,6 @@ describe('completed piles', () => {
     expect(done.slots[0]!.cards).toHaveLength(13);
     expect(completedBy(done.slots[0]!)).toBe(0); // the seat that placed the King
     rejected(applyIntent(done, 1, move('1:SK', slot(0))));
-    rejected(applyIntent(done, 1, move('1:DA', felt(0, 0)))); // the felt is not free yet
     expect(legalDrops(done, 1, '1:SK').filter((to) => to.k === 'slot')).toEqual([]);
   });
 

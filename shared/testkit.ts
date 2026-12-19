@@ -2,7 +2,7 @@
 // whole table built by hand, the intents, and a room as one window sees it. For tests only: imported by *.test.ts files
 // and server/testkit.ts.
 import { expect } from 'vitest';
-import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied, finishDeal, finishedOn, grab, hasOpened, inGrace, isComplete, isHidden, isOver, KING, landed, legalDrops, mustClear, NERTZ_SIZE, openPlay, stacksOn, startCountdown, SUITS, viewFor, wentOut, type Rng } from './engine';
+import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied, finishDeal, finishedOn, grab, hasOpened, inGrace, isComplete, isHidden, isOver, KING, landed, legalDrops, mustClear, NERTZ_SIZE, openPlay, piled, stacksOn, startCountdown, SUITS, viewFor, wentOut, type Rng } from './engine';
 import { PLAIN_LOOK, SLOTS_PER_PLAYER, WORK_PILES } from './protocol';
 import { MAX_PLAYERS } from './protocol';
 import { mulberry32 } from './numbers';
@@ -83,7 +83,7 @@ export function nertzOf(g: GameState, seat: number, faces: readonly Face[]): Gam
 }
 
 /** `g` with `owner`'s `suit`, Ace up to `upTo`, taken from wherever it lies in their hand and lying in slot `i`. */
-export function withPile(g: GameState, i: number, owner: number, suit: Suit, upTo: number, at: Spot = { x: 0, y: 0, r: 0 }): GameState {
+export function withPile(g: GameState, i: number, owner: number, suit: Suit, upTo: number, at: Spot = placeNear({ x: 0, y: 0 }, piled(g.slots), g.players.length)!): GameState {
   const p = g.players.find((q) => q.seat === owner)!;
   const mine = (c: AnyCard): c is Card => !isHidden(c) && c.suit === suit && c.rank <= upTo;
   const cards = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.waste, ...p.stock].filter(mine).sort((a, b) => a.rank - b.rank);
