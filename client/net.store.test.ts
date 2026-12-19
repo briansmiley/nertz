@@ -386,12 +386,30 @@ describe('a Nertz call', () => {
     expect(intents()).toEqual([hold('0:H4'), move('0:H4', work(0))]);
   });
 
-  it('is not said to be heard in a round that came after it', async () => {
+  it('is said to be heard at once, with no more time for a card, when the server refused that play and waits still', async () => {
+    const net = await seated();
+    last().deliver(called(1));
+    net.send(hold('0:H4'));
+    net.send(move('0:H4', work(0)));
+    vi.advanceTimersByTime(GRAB_MS);
+    last().deliver({ ...called(2), ack: 2 });
+    expect(intents().slice(2)).toEqual([HEARD]);
+  });
+
+  it('is not said to be heard in a round that came after it, whose own call has the whole wait', async () => {
     await seated();
     last().deliver(called(1));
     last().deliver(at('ABCD', 2));
     vi.advanceTimersByTime(GRAB_MS);
     expect(intents()).toEqual([]);
+    last().deliver(called(3));
+    vi.advanceTimersByTime(GRAB_MS / 2);
+    last().deliver(at('ABCD', 4));
+    last().deliver(called(5));
+    vi.advanceTimersByTime(GRAB_MS - 1);
+    expect(intents()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(intents()).toEqual([HEARD]);
   });
 
   it('a line that drops meanwhile takes the wait with it: the next says it, GRAB_MS after it shows the call', async () => {

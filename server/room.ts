@@ -1050,7 +1050,7 @@ export class Room {
 
   /**
    * The windows a call by `caller` has yet to reach, once it is made: everyone else who plays the round from a window of
-   * their own (here, sitting at their cards, a person). The round waits for them to say they have it, or `hearMs`.
+   * their own (here, sitting at their cards, a person). The round waits for them to say they heard it, or `hearMs`.
    */
   private listening(caller: Player): number[] {
     return this.hearMs > 0 ? this.table.filter((p) => p !== caller && playing(p) && !p.bot && p.conn).map((p) => p.seat) : [];

@@ -301,8 +301,8 @@ let dealing: Dealing = freshDealing;
 let step: ReturnType<typeof setTimeout> | undefined;
 let attempts = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
-/** A Nertz call shows in this window and has yet to be heard (`hear`). It goes with the line. */
-let hearing: ReturnType<typeof setTimeout> | undefined;
+/** The Nertz call the server still waits for this window to hear (`hear`): when it first showed here, and the timer from then. It goes with the line. */
+let call: { at: number; wait?: ReturnType<typeof setTimeout> } | undefined;
 /** When this window's socket last heard anything from the server (or was opened): see `SILENT_MS`. */
 let heard = 0;
 let watch: ReturnType<typeof setInterval> | undefined;
@@ -427,7 +427,7 @@ function stop(error: string | null): void {
 /** The session is over, its line and all it had of the table with it. What is on screen is left to whoever ends it: `stop` goes home, `open` keeps it until its own table is there. */
 function end(): void {
   clearTimeout(retry);
-  hearing = void clearTimeout(hearing);
+  call = void clearTimeout(call?.wait);
   clearInterval(watch);
   if (!session?.local) keep(null);
   session = null;
@@ -510,10 +510,18 @@ if (typeof document !== 'undefined')
     else rest();
   });
 
-/** Tells the table this window has heard the call, if it is still to be told: a card taken up and put down since has said so itself. */
+/**
+ * For `GRAB_MS` after a Nertz call first shows here a card can still be taken up; then the table is told it was heard,
+ * for the round waits for that. A play with such a card says so too, but not if the server had put the card back before
+ * it: so the call is on until the server has it as heard, and a play refused does not start the time again.
+ */
 function hear(): void {
-  hearing = undefined;
-  if (hearsCall(state.get().room)) send({ k: 'heard' });
+  clearTimeout(call?.wait);
+  if (!hearsCall(sync.server)) return void (call = undefined);
+  call ??= { at: performance.now() };
+  const left = call.at + GRAB_MS - performance.now();
+  if (left > 0) call.wait = setTimeout(hear, left);
+  else if (hearsCall(state.get().room)) send({ k: 'heard' });
 }
 
 /** What each message from the server does, by its type: one that is in `ServerMsg` and not here does not compile. */
@@ -534,9 +542,7 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     }
     sync = onSnapshot(sync, msg);
     show({ status: 'online', error: null });
-    // Nertz has been called, and shows here from now: for `GRAB_MS` a card can still be taken up, and then the table is
-    // told it was heard, for the round waits for that. Timed from the first snapshot of the call, whatever comes after.
-    if (hearsCall(state.get().room)) hearing ??= setTimeout(hear, GRAB_MS);
+    hear();
     rest();
     if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
   },
@@ -603,7 +609,7 @@ function dropped(update = false): void {
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
   sync = { ...sync, pending: [] };
   timed(null);
-  hearing = void clearTimeout(hearing);
+  call = void clearTimeout(call?.wait);
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
   show({ status: 'reconnecting', down: { since: state.get().down?.since ?? Date.now(), why: update ? 'update' : (state.get().down?.why ?? 'lost') }, error: null });
   clearTimeout(step);
