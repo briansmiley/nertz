@@ -9,8 +9,9 @@
   letter-spacing: 0.01em;
 }
 
+/* (No room left or right of the table inside it: names scrolled sideways would show there, past the margin they go under.) */
 .profile .real-sheet {
-  padding: 0 0.3rem 0.25rem;
+  padding: 0 0 0.25rem;
   border: 1px solid var(--ink);
   border-radius: 6px;
   background: var(--card);
@@ -280,4 +281,32 @@
 .real-games b {
   font: 700 1.1rem/1 var(--num);
   font-variant-numeric: tabular-nums;
+}
+
+/* With the width for it, the pad a real game is written on is as wide as a sheet of many players, and the name beside
+   it holds only the room it needs. (On a phone the pad is the screen's width already; on its side, your page's layout.) */
+@media (min-width: 761px) and (min-height: 500px) {
+  .home.realpage {
+    grid-template-columns: minmax(11rem, 1fr) minmax(0, 42rem);
+    gap: clamp(1.5rem, 3vw, 3rem);
+  }
+
+  .home.realpage .pad {
+    width: 100%;
+  }
+
+  .home.realpage .spread {
+    zoom: 0.6;
+  }
+
+  .home.realpage .hero h1 {
+    font-size: clamp(2.4rem, 5vw, 5rem);
+  }
+}
+
+/* (Narrower than that, the fan a size down again, clear of the pad.) */
+@media (min-width: 761px) and (max-width: 1050px) and (min-height: 500px) {
+  .home.realpage .spread {
+    zoom: 0.38;
+  }
 }

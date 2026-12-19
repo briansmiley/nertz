@@ -178,7 +178,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   };
 
   return (
-    <main className={`home${up === 'page' || up === 'following' || up === 'followers' || up === 'real' || up === 'games' || up === 'theirs' ? ' ownpage' : ''}`}>
+    <main className={`home${up === 'page' || up === 'following' || up === 'followers' || up === 'real' || up === 'games' || up === 'theirs' ? ' ownpage' : ''}${up === 'real' ? ' realpage' : ''}`}>
       <div className="hero">
         <Spread />
         <h1>Nertz!</h1>
