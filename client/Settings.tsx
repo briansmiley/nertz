@@ -409,18 +409,22 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </span>
         </label>
         {others && (
-          <label className="check tall">
+          <label className="check">
             <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
             <span>Show chat over the table</span>
           </label>
         )}
+        <label className="check">
+          <input type="checkbox" checked={prefs.nertzRight} onChange={(e) => setPrefs({ nertzRight: e.target.checked })} />
+          <span>Nertz pile on the right</span>
+        </label>
         {others && (
           <label className="check">
             <input type="checkbox" checked={prefs.ping} onChange={(e) => setPrefs({ ping: e.target.checked })} />
             <span>Show ping</span>
           </label>
         )}
-        <label className="check right">
+        <label className="check">
           <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
           <span>Show FPS</span>
         </label>

@@ -86,26 +86,30 @@ const NAME = { room: 120, least: 48 } as const;
 /** The count on your nertz pile, as it is drawn. */
 const badgeOf = (L: Layout): Rect | null => (L.me ? countBox(L.me.count, L.window.w, L.window.h, { ...L.keep, b: 0 }) : null);
 
-/** Upright: the gap in your second row between the count on your nertz pile and your stock, where your line and the two pills stand. */
+/** Upright: the gap in your second row between the count on your nertz pile and your stock (reversed: left of your nertz pile), where your line and the two pills stand. */
 function gapOf(L: Layout): { x: number; w: number } {
   const me = L.me!;
+  if (me.reversed) return { x: me.box.x, w: Math.max(0, me.nertz.x - 10 - me.box.x) };
   const x = Math.max(right(me.nertz) + 10, right(badgeOf(L)!) + 2);
   return { x, w: Math.max(0, me.stock.x - 10 - x) };
 }
+
+/** Where your own line ends, under the row: at your nertz pile's right edge; reversed, short of your work piles, which fan down where it would be. */
+const nameEnd = (me: NonNullable<Layout['me']>): number => (me.reversed ? me.box.x - 8 : right(me.nertz));
 
 export interface NameAt {
   x: number;
   y: number;
   w: number;
-  /** Which end of its place it is written from: the end (under your nertz pile's edge), the start (level with the menu's button), or its middle (upright). */
+  /** Which end of its place it is written from: the end (`nameEnd`), the start (level with the menu's button), or its middle (upright). */
   from: 'end' | 'start' | 'centre';
 }
 
 /**
  * The place of your own line: how wide it may be written, and from where.
  * - Upright: across the top of the gap in your second row (`gapOf`).
- * - Otherwise under your nertz pile and the count on it, ending under the pile's right edge, while that leaves it
- *   room right of the menu's button (and the clock or Skip in line after it) and above the foot of the window.
+ * - Otherwise lower than your nertz pile and the count on it, ending at `nameEnd`, while that leaves it room right of
+ *   the menu's button (and the clock or Skip in line after it) and above the foot of the window.
  * - Failing that, level with the menu's button, from just after it (or what is in line after it) as far as the first
  *   thing in that row: a pill, or the count on the pile. (Too little room for a name: none.)
  */
@@ -119,8 +123,9 @@ export function nameAt(L: Layout): NameAt | null {
   const end = rowEnd(fit, L.shape !== 'wide');
   const wall = end + 4;
   const foot = L.window.h - 4 - h;
+  const stopAt = nameEnd(me);
   const under = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
-  if (right(me.nertz) - wall >= NAME.room && under <= foot) return { x: wall, y: under, w: right(me.nertz) - wall, from: 'end' };
+  if (stopAt - wall >= NAME.room && under <= foot) return { x: wall, y: under, w: stopAt - wall, from: 'end' };
   if (!fit.knobs) return null;
   const x = end + 10;
   const row: Rect = { x, y: fit.knobs.y + (fit.knobs.h - h) / 2, w: L.window.w - x, h };
@@ -132,7 +137,7 @@ export function nameAt(L: Layout): NameAt | null {
  * The room "I'm stuck" and the vote are given: the stylesheet arranges them in it (table.css, `.by-stock`), by how much
  * of it there is. Upright, the gap in your second row, under your line. Otherwise the strip under your stock, as far
  * right as the tray (or feedback's button, or what the screen keeps); `reach`: how much further left the two may
- * reach when that is too narrow for them, short of your work piles. `stock`: how wide your stock and waste are together.
+ * reach when that is too narrow for them, short of your work piles (reversed: of the count on your nertz pile). `stock`: how wide your stock and waste are together.
  */
 export function pillsAt(L: Layout): (Rect & { reach: number; stock: number }) | null {
   const { me, fit } = L;
@@ -144,7 +149,8 @@ export function pillsAt(L: Layout): (Rect & { reach: number; stock: number }) | 
   }
   const base = me.stock.y + me.stock.h;
   const limit = Math.min(L.tray.x, fit.feedback?.x ?? Infinity, L.window.w - L.keep.r) - 8;
-  return { x: me.stock.x, y: base, w: Math.max(0, limit - me.stock.x), h: Math.max(0, H - 8 - base), reach: Math.max(0, me.stock.x - right(me.workAt.at(-1)!) - 6), stock: right(me.box) - me.stock.x };
+  const before = me.reversed ? right(badgeOf(L)!) + 2 : right(me.workAt.at(-1)!) + 6;
+  return { x: me.stock.x, y: base, w: Math.max(0, limit - me.stock.x), h: Math.max(0, H - 8 - base), reach: Math.max(0, me.stock.x - before), stock: right(me.box) - me.stock.x };
 }
 
 export interface ClockAt {
@@ -159,7 +165,7 @@ export interface ClockAt {
  * places with nothing of the table there (the felt, someone's hand and name, your own cards). Upright, in the bar just
  * left of the menu's button, where that is clear of the chat's buttons. Otherwise in line after the menu's button, or
  * else above it, or else after the chat's buttons, in small figures. In line after the button it must leave your own
- * line its room under your nertz pile: the clock gives way, not your name. Null: nowhere.
+ * line its room (`nameEnd`): the clock gives way, not your name. Null: nowhere.
  */
 export function clockAt(L: Layout): ClockAt | null {
   const { knobs, chat, clock } = L.fit;
@@ -173,8 +179,8 @@ export function clockAt(L: Layout): ClockAt | null {
   const taken: Rect[] = [...L.opponents.map(tagged), L.middle];
   if (L.shape === 'tall' && chat) taken.push({ ...chat, w: chat.w + 4 });
   else if (L.me) taken.push({ x: L.me.box.x, y: L.me.box.y - 6, w: L.me.box.w, h: L.window.h });
-  const nertzR = L.me && L.shape !== 'tall' ? right(L.me.nertz) : null;
-  const squeezes = (p: ClockAt): boolean => p === after && nertzR !== null && nertzR - right(knobs) - 4 >= NAME.room && nertzR - (p.x + clock.w) - 4 < NAME.room;
+  const end = L.me && L.shape !== 'tall' ? nameEnd(L.me) : null;
+  const squeezes = (p: ClockAt): boolean => p === after && end !== null && end - right(knobs) - 4 >= NAME.room && end - (p.x + clock.w) - 4 < NAME.room;
   return places.find((p) => !squeezes(p) && !taken.some((r) => meets(r, { ...p, w: clock.w, h: clock.h }, 4))) ?? null;
 }
 

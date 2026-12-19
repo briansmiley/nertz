@@ -12,6 +12,15 @@ describe('cleanPrefs: Tap to play', () => {
   });
 });
 
+describe('cleanPrefs: Nertz pile on the right', () => {
+  it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
+    expect(DEFAULT_PREFS.nertzRight).toBe(false);
+    expect(cleanPrefs({ tapToMove: true }).nertzRight).toBe(false);
+    expect(cleanPrefs({ nertzRight: true }).nertzRight).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ nertzRight: bad }).nertzRight).toBe(false);
+  });
+});
+
 describe('cleanPrefs: Show frame rate', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
     expect(DEFAULT_PREFS.fps).toBe(false);

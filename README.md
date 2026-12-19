@@ -100,6 +100,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
       down and say so too, and the round ends jammed (Stalemate on the sheet). `?setup=jam`.
     - `stuck`: nobody can move, and the bots have said so. Say so too: the stocks are turned over, and your next draw
       turns up your A♠, so play goes on. `?setup=3_stuck`.
+- `&nertzright` with either of these turns on **Nertz pile on the right** in your settings (`?setup=4f&nertzright`); untick it
+  there to have it off again.
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:

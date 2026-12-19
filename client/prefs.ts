@@ -54,6 +54,8 @@ export interface Prefs {
    * has to be dragged. Dragging always works. The table is not told: to the server a card moved so is a drag like any.
    */
   tapToMove: boolean;
+  /** Your own hand with your nertz pile on the right of your work piles, beside the stock (client/layout.ts `HandSpec.reversed`). Nobody else is told, or sees your hand so. */
+  nertzRight: boolean;
   /** The time a message takes to the server and back, in a corner of the screen (client/net.ts measures it while this is on). */
   ping: boolean;
   /** Frames a second, beside the ping (client/App.tsx counts them while this is on). */
@@ -135,7 +137,7 @@ export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'middleFaces'>, look:
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, nertzRight: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -210,6 +212,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     botVoice: v.botVoice !== false,
     chatOver: v.chatOver !== false,
     tapToMove: v.tapToMove === true,
+    nertzRight: v.nertzRight === true,
     ping: v.ping === true,
     fps: v.fps === true,
     offline: v.offline === true,

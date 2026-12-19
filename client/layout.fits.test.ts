@@ -242,4 +242,29 @@ describe('your cards and what stands round them', () => {
       }
     }
   });
+
+  it('with your nertz pile on the right, has your work piles from the fourth to the first and then your nertz pile, the stock and the waste where they were, and nothing over anything else', () => {
+    const reversedAt = (W: number, H: number, game: GameState, keep: Insets) => computeLayout(W, H, game, 0, 'live', null, keep, [], undefined, undefined, undefined, true);
+    for (const [W, H] of [...WINDOWS, [280, 653], [393, 852], [852, 393], [1210, 339]] as [number, number][]) {
+      for (const keep of insetsOf(W, H)) {
+        const where = `${W}x${H}${keep.l || keep.b ? ', notched' : ''}`;
+        const game = longPiles(4, 8);
+        const [usual, L] = [computeLayout(W, H, game, 0, 'live', null, keep), reversedAt(W, H, game, keep)];
+        const me = L.me!;
+        const xs = [...me.workAt].reverse().map((r) => r.x);
+        expect(xs, where).toEqual([...xs].sort((a, b) => a - b));
+        // (Upright the nertz pile is in the row under the work piles, beside the stock.)
+        if (L.shape !== 'tall') expect(me.nertz.x, where).toBeGreaterThan(me.workAt[0]!.x + me.workAt[0]!.w);
+        expect([me.stock, me.stockPad, me.waste, me.box], where).toEqual([usual.me!.stock, usual.me!.stockPad, usual.me!.waste, usual.me!.box]);
+        expect([L.opponents, L.middle, L.tray], where).toEqual([usual.opponents, usual.middle, usual.tray]);
+        const piles = [me.nertz, ...me.workAt, me.stock, me.waste];
+        expect(piles.some((a, i) => piles.some((b, j) => j > i && meets(a, b))), where).toBe(false);
+        const count = countBox(me.count, W, H, L.keep);
+        expect([...me.workAt, me.stock].some((r) => meets(count, r)), where).toBe(false);
+        // Each work pile is taken hold of, and dropped on, where it lies.
+        me.workHit.forEach((r, i) => expect(r.x < me.workAt[i]!.x && r.x + r.w > me.workAt[i]!.x + me.workAt[i]!.w, where).toBe(true));
+        if (L.shape === 'tall') expect(pillsAt(L)!.w, where).toBeGreaterThanOrEqual(84 - 0.01); // (layout.ts `STUCK_LEAST`)
+      }
+    }
+  });
 });

@@ -274,6 +274,8 @@ function whereabouts(d: InHand, piles: readonly Target[], { L, byId, game }: Sce
   if (d.held.k !== 'card' || !c) return null;
   const centre = centreOf(d);
   const hw = c.s * CARD_W;
+  // The others have your hand the usual way round: with yours reversed, along it from your nertz and work piles is the other way.
+  const along = L.me?.reversed && (c.pile === 'nertz' || c.pile === 'work') ? -1 : 1;
   const home = { x: d.base[0]!.x + hw / 2, y: d.base[0]!.y + (c.s * CARD_H) / 2 };
   const at = toTable(L.felt, centre.x, centre.y);
   // How far out to the felt, by the pointer: not the card, which a finger carries risen above it from the start.
@@ -302,7 +304,7 @@ function whereabouts(d: InHand, piles: readonly Target[], { L, byId, game }: Sce
   return {
     id: d.held.id,
     w: round3(out + on * (2 - out)),
-    h: [round3(clamp((centre.x - home.x) / hw, -60, 60)), round3(clamp((home.y - centre.y) / hw, -60, 60))],
+    h: [round3(clamp((along * (centre.x - home.x)) / hw, -60, 60)), round3(clamp((home.y - centre.y) / hw, -60, 60))],
     p: [round3(clamp(at.x, -8, 8)), round3(clamp(at.y, -8, 8))],
   };
 }
