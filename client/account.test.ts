@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
 import { AUTH_PATH, PROFILE_PATH } from '../shared/paths';
-import { PLAIN_LOOK, type BackLook } from '../shared/protocol';
+import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
 import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
@@ -50,9 +50,9 @@ describe('who the server says is signed in', () => {
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: 'yes' })).not.toHaveProperty('admin'); // (only a yes that is one)
-    const backLook = { backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 };
-    expect(read(200, { id: 'u1', name: 'Ada', handle, backLook })).toMatchObject({ backLook });
-    for (const bad of [null, 'damask', { ...backLook, backs: { k: 'own', back: 'from a newer build' } }]) expect(read(200, { id: 'u1', name: 'Ada', handle, backLook: bad })).not.toHaveProperty('backLook');
+    const deckStyle = { look: { ...PLAIN_LOOK, deck: 'pixel', bare: true, colour: 4 }, fourColour: true };
+    expect(read(200, { id: 'u1', name: 'Ada', handle, deckStyle })).toMatchObject({ deckStyle });
+    for (const bad of [null, 'damask', { ...deckStyle, look: { ...deckStyle.look, backs: { k: 'own', back: 'from a newer build' } } }]) expect(read(200, { id: 'u1', name: 'Ada', handle, deckStyle: bad })).not.toHaveProperty('deckStyle');
   });
 });
 
@@ -306,14 +306,13 @@ describe('a signing in that has ended (signed out in another window, or the cook
   });
 });
 
-describe('your backs, kept with your account', () => {
-  const own = (back: string): BackLook => ({ backs: { k: 'own', back }, bare: false }) as BackLook;
-  const PLAIN = { backs: PLAIN_LOOK.backs, bare: PLAIN_LOOK.bare };
-  /** What the server has: who is signed in (null: nobody), and their backs. */
+describe('your deck style, kept with your account', () => {
+  const own = (back: string): DeckStyle => ({ look: { ...PLAIN_LOOK, backs: { k: 'own', back } }, fourColour: false }) as DeckStyle;
+  /** What the server has: who is signed in (null: nobody), and their deck style. */
   let who: string | null;
-  let kept: BackLook | undefined;
-  /** The backs sent up to it, in order; whether it can be reached; and, while `held`, what lets each answer through. */
-  let sent: BackLook[];
+  let kept: DeckStyle | undefined;
+  /** The deck styles sent up to it, in order; whether it can be reached; and, while `held`, what lets each answer through. */
+  let sent: DeckStyle[];
   let up: boolean;
   let held: (() => void)[] | null;
   let storage: Map<string, string>;
@@ -323,13 +322,13 @@ describe('your backs, kept with your account', () => {
     vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
     vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
       if (url !== PROFILE_PATH) return new Response('{}');
-      const said = init?.method === 'PUT' ? (JSON.parse(init.body!) as { backLook: BackLook; id: string }) : null;
-      if (said) sent.push(said.backLook);
+      const said = init?.method === 'PUT' ? (JSON.parse(init.body!) as { deckStyle: DeckStyle; id: string }) : null;
+      if (said) sent.push(said.deckStyle);
       const answer = ((): Response => {
         if (!up) return new Response(null, { status: 503 });
         if (!who || (said && said.id !== who)) return new Response(JSON.stringify({ ways: ['email'] }), { status: said ? 401 : 200 });
-        if (said) kept = said.backLook;
-        return new Response(JSON.stringify({ id: who, name: 'Ada', handle: 'ada', picture: null, private: false, backLook: kept }));
+        if (said) kept = said.deckStyle;
+        return new Response(JSON.stringify({ id: who, name: 'Ada', handle: 'ada', picture: null, private: false, deckStyle: kept }));
       })();
       if (held) await new Promise<void>((go) => held!.push(go));
       return answer;
@@ -346,11 +345,11 @@ describe('your backs, kept with your account', () => {
     vi.resetModules();
     const prefs = await import('./prefs');
     const account = await import('./account');
-    return { pick: (back: string) => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]), has: () => prefs.backLookOf(prefs.getPrefs()), hear: async () => (await account.enterCode('ada@example.com', '123456'), await settled()) };
+    return { pick: (back: string) => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]), has: () => prefs.deckStyleOf(prefs.getPrefs()), hear: async () => (await account.enterCode('ada@example.com', '123456'), await settled()) };
   }
 
-  it('are the account\'s wherever you sign in, over the browser\'s, and are not sent back', async () => {
-    kept = { backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 };
+  it('is the account\'s wherever you sign in, over the browser\'s, and is not sent back', async () => {
+    kept = { look: { deck: 'pixel', night: true, backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 }, fourColour: true };
     const page = await load();
     who = null;
     await page.hear();
@@ -362,10 +361,10 @@ describe('your backs, kept with your account', () => {
     expect(sent).toEqual([]);
   });
 
-  it('go up from the browser to an account that has none, but not if none was ever chosen; signing out leaves them', async () => {
+  it('goes up from the browser to an account that has none, but not if none was ever chosen; signing out leaves it', async () => {
     let page = await load();
     await page.hear();
-    expect(page.has()).toEqual(PLAIN);
+    expect(page.has()).toEqual(own('plain'));
     expect(sent).toEqual([]);
     who = null;
     await page.hear();
@@ -380,7 +379,7 @@ describe('your backs, kept with your account', () => {
     expect(page.has()).toEqual(own('damask'));
   });
 
-  it('are saved as you choose them, one at a time, the last chosen last', async () => {
+  it('is saved as you change it, one save at a time, the last chosen last', async () => {
     const page = await load();
     await page.hear();
     held = [];
@@ -397,7 +396,7 @@ describe('your backs, kept with your account', () => {
     expect(kept).toEqual(own('plain'));
   });
 
-  it('chosen before the server has said who is signed in are not undone by the account\'s: they go up', async () => {
+  it('chosen before the server has said who is signed in is not undone by the account\'s: it goes up', async () => {
     kept = own('hilbert');
     const page = await load();
     page.pick('damask');
@@ -406,7 +405,7 @@ describe('your backs, kept with your account', () => {
     expect(kept).toEqual(own('damask'));
   });
 
-  it('chosen while the server cannot be reached stay, and go up the next time it says you are signed in, after a reload too', async () => {
+  it('chosen while the server cannot be reached stays, and goes up the next time it says you are signed in, after a reload too', async () => {
     kept = own('hilbert');
     let page = await load();
     await page.hear();
@@ -425,7 +424,7 @@ describe('your backs, kept with your account', () => {
     expect(page.has()).toEqual(own('plain'));
   });
 
-  it('not yet saved are never given to someone else who signs in here', async () => {
+  it('not yet saved is never given to someone else who signs in here', async () => {
     const page = await load();
     await page.hear();
     up = false;
@@ -438,7 +437,7 @@ describe('your backs, kept with your account', () => {
     expect(sent).toEqual([]);
   });
 
-  it('not yet saved are not given to someone else who has none either, and wait for whose they are through a signing out', async () => {
+  it('not yet saved is not given to someone else who has none either, and waits for whose it is through a signing out', async () => {
     const page = await load();
     await page.hear();
     up = false;
@@ -455,7 +454,7 @@ describe('your backs, kept with your account', () => {
     expect(kept).toEqual(own('damask'));
   });
 
-  it('are not saved to someone else who has signed in since in another window: this one learns who it is', async () => {
+  it('is not saved to someone else who has signed in since in another window: this one learns who it is', async () => {
     const page = await load();
     await page.hear();
     [who, kept] = ['u2', own('hilbert')];
@@ -465,7 +464,7 @@ describe('your backs, kept with your account', () => {
     expect(page.has()).toEqual(own('hilbert'));
   });
 
-  it('go up by themselves a while after a save that got no answer', async () => {
+  it('goes up by itself a while after a save that got no answer', async () => {
     const page = await load();
     await page.hear();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -490,7 +489,7 @@ describe('your backs, kept with your account', () => {
     expect(storage.has('nertz.account')).toBe(false);
   });
 
-  it('are not undone by an answer from before they were saved', async () => {
+  it('is not undone by an answer from before it was saved', async () => {
     kept = own('hilbert');
     const page = await load();
     await page.hear();

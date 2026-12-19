@@ -1,11 +1,11 @@
 // One's own profile, by one's cookie (server/accounts.ts): GET it, PUT a new name to go by, a handle of one's own (where
-// one's page is), whether one's page is private, or the backs of one's cards (any of them, together or not), DELETE the account; and at
+// one's page is), whether one's page is private, or one's deck style (any of them, together or not), DELETE the account; and at
 // PICTURE_PATH, PUT a picture of oneself (the image itself, as the body) or DELETE it; and at PEOPLE_PATH, GET who
 // one follows and who follows one, or at PEOPLE_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PEOPLE_PATH, PICTURE_PATH } from '../shared/paths';
-import { cleanName, handleOf, parseBackLook } from '../shared/protocol';
+import { cleanName, handleOf, parseDeckStyle } from '../shared/protocol';
 import type { Account, Person } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, readJson, readUpTo, TOO_BIG } from './http';
@@ -50,22 +50,22 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (method === 'GET') return json(res, 200, me);
     if (method === 'PUT') {
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
-      // whether the page is private, yes or no; the backs of one's cards. A handle that is someone else's, or the site's, is 409, and then
+      // whether the page is private, yes or no; one's deck style. A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
-      const { name: raw, handle: asked, private: hidden, backLook: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; backLook?: unknown; id?: unknown };
+      const { name: raw, handle: asked, private: hidden, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; id?: unknown };
       if (id !== undefined && id !== me.id) return json(res, 401, { ways: accounts.ways }); // (from a window that has not heard someone else signed in since)
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
-      const backLook = chosen === undefined ? undefined : parseBackLook(chosen);
+      const deckStyle = chosen === undefined ? undefined : parseDeckStyle(chosen);
       const shown = name !== undefined || handle !== undefined || hidden !== undefined;
-      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || backLook === null || (!shown && backLook === undefined)) return json(res, 400, null);
+      if (name === '' || handle === null || (hidden !== undefined && typeof hidden !== 'boolean') || deckStyle === null || (!shown && deckStyle === undefined)) return json(res, 400, null);
       // (A name taken first can move the page too: to the name's, where the handle was only the one made for it.)
       if (handle !== undefined && !accounts.rehandle(me.id, handle)) return json(res, 409, null);
       const now: Account = { ...me, ...(handle !== undefined && { handle }) };
       if (name !== undefined) Object.assign(now, { name, handle: accounts.rename(me.id, name) });
       if (hidden !== undefined) (accounts.setPrivate(me.id, hidden), (now.private = hidden));
-      if (backLook !== undefined) (accounts.setBackLook(me.id, backLook), (now.backLook = backLook));
-      if (shown) changed(now); // (the tables keep nothing of an account's backs: a window tells its own what they are)
+      if (deckStyle !== undefined) (accounts.setDeckStyle(me.id, deckStyle), (now.deckStyle = deckStyle));
+      if (shown) changed(now); // (the tables keep nothing of an account's deck style: a window tells its own the look of its cards)
       return json(res, 200, now);
     }
     // All of it at once, or none; then the tables, and the cookies that forget them in this browser. (With the profile

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK, type Look } from '../shared/protocol';
-import { backLookOf, cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, lookOf, loudness, micGain, seenLook, takeKey } from './prefs';
+import { cleanPrefs, deckStyleOf, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, lookOf, loudness, micGain, seenLook, takeKey } from './prefs';
 
 describe('cleanPrefs: Tap to play', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
@@ -176,33 +176,36 @@ describe('hotkeyPressed', () => {
   });
 });
 
-describe('the backs you chose', () => {
+describe('your deck style', () => {
   afterEach(() => vi.resetModules());
   const fresh = (): Promise<typeof import('./prefs')> => (vi.resetModules(), import('./prefs'));
 
-  it('are the back or the lot it is drawn from, the edge and the colour, and no more of your prefs', () => {
-    expect(backLookOf(DEFAULT_PREFS)).toEqual({ backs: { k: 'own', back: 'plain' }, bare: false });
-    expect(backLookOf(cleanPrefs({ deck: 'pixel', night: true, back: 'damask', bare: true, colour: 4 }))).toEqual({ backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 });
-    expect(backLookOf({ ...DEFAULT_PREFS, back: 'damask', random: 'all' })).toEqual({ backs: { k: 'lot', lot: 'all', drawn: null }, bare: false });
+  it('is the look of your cards and the four colours, and no more of your prefs', () => {
+    expect(deckStyleOf(DEFAULT_PREFS)).toEqual({ look: PLAIN_LOOK, fourColour: false });
+    expect(deckStyleOf(cleanPrefs({ deck: 'pixel', night: true, back: 'damask', bare: true, colour: 4, fourColour: true, middleFaces: 'big' }))).toEqual({ look: { deck: 'pixel', night: true, backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 }, fourColour: true });
+    expect(deckStyleOf({ ...DEFAULT_PREFS, back: 'damask', random: 'all' })).toEqual({ look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: null } }, fourColour: false });
   });
 
-  it('are said as you choose others, and not as anything else changes, the same is chosen again, or the account\'s are taken over', async () => {
+  it('is said as you change any of it, and not as anything else changes, the same is chosen again, or the account\'s is taken over', async () => {
     const prefs = await fresh();
     let chosen = 0;
-    prefs.onBacksChosen(() => chosen++);
-    prefs.setPrefs({ muted: true, deck: 'pixel' });
-    prefs.setPrefs({ back: 'plain', random: null });
+    prefs.onStyleChosen(() => chosen++);
+    prefs.setPrefs({ muted: true, middleFaces: 'big' });
+    prefs.setPrefs({ back: 'plain', random: null, deck: 'modern' });
     expect(chosen).toBe(0);
     prefs.setPrefs({ back: 'damask' });
     prefs.setPrefs({ bare: true });
     prefs.setPrefs({ colour: 3 });
     prefs.setPrefs({ random: 'all' });
-    expect(chosen).toBe(4);
-    prefs.takeBacks({ backs: { k: 'own', back: 'hilbert' }, bare: false });
-    expect(chosen).toBe(4);
-    expect(prefs.getPrefs()).toMatchObject({ back: 'hilbert', random: null, bare: false, colour: null, muted: true, deck: 'pixel' });
-    prefs.takeBacks({ backs: { k: 'lot', lot: 'all', drawn: null }, bare: true, colour: 2 });
-    expect(prefs.getPrefs()).toMatchObject({ back: 'hilbert', random: 'all', bare: true, colour: 2 });
+    prefs.setPrefs({ deck: 'pixel' });
+    prefs.setPrefs({ night: true });
+    prefs.setPrefs({ fourColour: true });
+    expect(chosen).toBe(7);
+    prefs.takeStyle({ look: { ...PLAIN_LOOK, deck: 'classic', backs: { k: 'own', back: 'hilbert' } }, fourColour: false });
+    expect(chosen).toBe(7);
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'classic', night: false, fourColour: false, back: 'hilbert', random: null, bare: false, colour: null, muted: true, middleFaces: 'big' });
+    prefs.takeStyle({ look: { ...PLAIN_LOOK, night: true, backs: { k: 'lot', lot: 'all', drawn: null }, bare: true, colour: 2 }, fourColour: true });
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'modern', night: true, fourColour: true, back: 'hilbert', random: 'all', bare: true, colour: 2 });
   });
 });
 
