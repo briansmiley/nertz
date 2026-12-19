@@ -1,7 +1,7 @@
 // You, signed in: the name you go by and where your page is (both yours to change), your record, whether your page is
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
@@ -515,12 +515,17 @@ function YourPicture({ account }: { account: Account }) {
     if (went === 'unread') unread();
     else if (!went) say({ text: picture ? 'Couldn’t put it up' : 'Couldn’t take it down' });
   };
+  /** With a picture up, a press opens it, not the file chooser: once the press has ended, as Safari focuses the input after its click, and would take the focus from the dialog. */
+  const open = (e: MouseEvent): void => {
+    if (!account.picture) return;
+    e.preventDefault();
+    setTimeout(() => setFitting(account.picture));
+  };
   return (
     <>
       <span className={`yourpicture${busy ? ' busy' : ''}`}>
-        {/* (Held back on the label, not the input: Safari focuses a label's input after its click, over the dialog's own focus.) */}
-        <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'} onClick={(e) => account.picture && (e.preventDefault(), busy || setFitting(account.picture))}>
-          <ChoosePicture label="Your picture" disabled={busy} onChoose={setFitting} />
+        <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'}>
+          <ChoosePicture label="Your picture" disabled={busy} onClick={open} onChoose={setFitting} />
           {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
           <span className="edit" aria-hidden="true">
             <svg viewBox="0 0 24 24">
