@@ -4,9 +4,9 @@ import { flightFrames } from '../shared/flight';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
-import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
+import type { AnyCard, Card, CentrePile, GameState, PlayerState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, DEAL, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -1521,6 +1521,18 @@ describe('the deal', () => {
     expect(gone).toBeLessThan(LEAVING);
     waits.forEach((w, i) => expect(w).toBe(i < gone ? null : dealWait(i, DEAL_MS)! - late));
     expect(Array.from({ length: LEAVING }, (_, i) => dealWait(i, 0)).every((w) => w === null)).toBe(true); // nothing left to deal
+  });
+
+  it('deals the work piles a row at a time, each pile bottom first, then the nertz pile', () => {
+    const card = (id: string) => ({ id }) as AnyCard;
+    const hand = (lens: number[], nertz = 2) => ({
+      work: lens.map((n, w) => ({ cards: Array.from({ length: n }, (_, i) => card(`w${w + 1}c${i + 1}`)) })),
+      nertz: Array.from({ length: nertz }, (_, i) => card(`n${i + 1}`)),
+    }) as unknown as PlayerState;
+    const ids = (p: PlayerState) => dealOrder(p).map((c) => c.id);
+    expect(ids(hand([1, 2, 3, 4]))).toEqual(['w1c1', 'w2c1', 'w3c1', 'w4c1', 'w2c2', 'w3c2', 'w4c2', 'w3c3', 'w4c3', 'w4c4', 'n1', 'n2']);
+    expect(ids(hand([2, 0, 1, 3], 0))).toEqual(['w1c1', 'w3c1', 'w4c1', 'w1c2', 'w4c2', 'w4c3']); // uneven, one empty
+    expect(ids(hand([0, 0, 0, 0], 1))).toEqual(['n1']);
   });
 
   it('lays the deck still to be dealt out as the top of the stock, seen just as a stock holding its cards is, and lower as each leaves', () => {

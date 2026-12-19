@@ -1292,6 +1292,13 @@ export const SLIDE = { duration: 0.16, ease: [0, 0, 0.58, 1] } as const;
 
 export const DEAL = { lead: 100, work: 1300, pause: 180, stream: 50, duration: 0.38, ease: [0.2, 0.8, 0.2, 1] } as const;
 
+/** A hand's cards in the order they leave its deck: the work piles a row at a time (each pile's bottom card first), then the nertz pile. */
+export function dealOrder(p: Pick<PlayerState, 'work' | 'nertz'>): AnyCard[] {
+  const rows = Math.max(0, ...p.work.map((w) => w.cards.length));
+  const work = Array.from({ length: rows }, (_, r) => p.work.flatMap((w) => w.cards[r] ?? []));
+  return [...work.flat(), ...p.nertz];
+}
+
 /**
  * How long until the `i`th card to leave a deck does so (the `work` work-pile
  * cards first, then the nertz pile), in a window that was told `dealMs` of the
@@ -1310,11 +1317,11 @@ export function dealWait(i: number, dealMs: number, work = 10): number | null {
  */
 export function undealt(p: PlayerState, dealMs: number): DrawnHand {
   const work = p.work.reduce((n, w) => n + w.cards.length, 0);
-  const out = [...p.work.flatMap((w) => w.cards), ...p.nertz];
+  const out = dealOrder(p);
   const gone = out.findIndex((_, i) => dealWait(i, dealMs, work) !== null);
   if (gone < 0) return p;
-  let i = 0;
-  const kept = (cards: AnyCard[]) => cards.filter(() => i++ < gone);
+  const dealt = new Set(out.slice(0, gone).map((c) => c.id));
+  const kept = (cards: AnyCard[]) => cards.filter((c) => dealt.has(c.id));
   const deck = out.slice(gone).reverse();
   return { ...p, work: p.work.map((w) => ({ ...w, cards: kept(w.cards) })), nertz: kept(p.nertz), stock: [...p.stock, ...deck], deck: deck.length };
 }

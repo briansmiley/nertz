@@ -159,7 +159,7 @@ What you see around a round:
   its card simply crosses the table at a pace you can follow.
 
 - **The deal.** Every round opens with each player's deck, in their own back colour, lying where their stock goes. The
-  four work piles and then the nertz pile are dealt off it one card after another, everyone's at the same time, yours
+  four work piles (a row at a time) and then the nertz pile are dealt off it one card after another, everyone's at the same time, yours
   large and the others' small (a hand across the table is dealt the other way round, like the hand itself). It takes
   about three seconds and nothing can be touched meanwhile. Then the four work tops of every hand turn over at the same
   moment on every screen, so that everyone can look at their layout. The nertz piles stay face-down. With "reduce
