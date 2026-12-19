@@ -451,6 +451,8 @@
 
 .profile .record div {
   flex: 0 0 25%;
+  box-sizing: border-box;
+  padding-inline: 0.2rem; /* what a figure keeps clear of its neighbour's (Profile.tsx Figures) */
 }
 
 /* Too narrow for four figures a line without their words breaking: three. */
@@ -1042,6 +1044,15 @@
 
 .profile .versus .record dd {
   font-size: calc(1.3rem * var(--fit, 1));
+}
+
+/* Figures too long for their places even at the least size: each as wide as it is, and a second line for what does not fit. */
+.profile .record[data-tight] {
+  flex-wrap: wrap;
+}
+
+.profile .record[data-tight] div {
+  flex: 0 1 auto;
 }
 
 /* Your page yours alone, or anyone's signed in: a small lever by the word, inked when it is, at the far end of the

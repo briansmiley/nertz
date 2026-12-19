@@ -116,20 +116,30 @@ function Figures({ figures }: { figures: Figure[] }) {
   useLayoutEffect(() => {
     const dl = list.current;
     if (!dl) return;
-    /** Sets `--fit` (how much of its size every figure keeps) to the least that lets each fit its place, or the floor. */
+    /**
+     * Sets `--fit` (how much of its size every figure keeps) to the least that lets each fit its place. Past the floor,
+     * `data-tight` lets the figures wrap to a second line instead, each as wide as it is.
+     */
     const fit = (): void => {
       const dds = [...dl.querySelectorAll('dd')];
       dl.style.removeProperty('--fit');
+      dl.removeAttribute('data-tight');
       if (!dds.length) return;
+      const room = (e: Element): number => {
+        const cell = getComputedStyle(e.parentElement!);
+        return e.parentElement!.clientWidth - parseFloat(cell.paddingLeft) - parseFloat(cell.paddingRight);
+      };
       const floor = (0.8 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / parseFloat(getComputedStyle(dds[0]).fontSize);
       let scale = 1;
       // A narrower row gives each figure less room still (they shrink together), so look again until all fit.
-      for (let pass = 0; pass < 4; pass++) {
-        const worst = Math.min(...dds.map((dd) => ((dd.parentElement?.clientWidth ?? Infinity) - 6) / dd.scrollWidth));
-        if (worst >= 1) break;
+      for (let pass = 0; pass < 6; pass++) {
+        const worst = Math.min(...dds.map((dd) => room(dd) / dd.scrollWidth));
+        if (worst >= 1) return;
         scale = Math.max(floor, scale * worst);
         dl.style.setProperty('--fit', String(scale));
-        if (scale === floor) break;
+      }
+      if (dds.some((dd) => dd.scrollWidth > room(dd) + 0.5) || (scale === floor && [...dl.querySelectorAll('dt')].some((dt) => dt.scrollWidth > room(dt) + 0.5))) {
+        dl.setAttribute('data-tight', '');
       }
     };
     fit();
