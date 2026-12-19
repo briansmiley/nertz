@@ -58,6 +58,8 @@ export interface Aided {
   rearrange(to: (game: GameState) => GameState): void;
   /** The bots are named `names`, in turn. */
   nameBots(names: readonly string[]): void;
+  /** The first bot, and every other after it, has its nertz pile on the left (`Look.nertzLeft`). */
+  nertzLeft(): void;
   /** Everyone at the table has played in the round, and its clock has run `ms`. */
   played(ms: number): void;
   /** The bot at `seat` drops whatever it was about to do, and calls Nertz. */
@@ -170,7 +172,7 @@ export function screen(room: Aided, { screen, seated = 2, long = false, busy = f
 /**
  * A table just opened, laid out as a set-up code says (`?setup=10_nA`, shared/setups.ts `parseSetup`): only where the
  * aids are on, for whoever deals. Bots sit down until as many are at it as the code says (as fast as it says, named
- * long if it says), and the round is dealt (the same every time, `screenRng`) and opened at once, as a screen's is,
+ * long, and every other with its nertz pile on the left, if it says), and the round is dealt (the same every time, `screenRng`) and opened at once, as a screen's is,
  * then laid out: whole, by the code's word (`busy`, `finished`, `jam`, `stuck`), or hand by hand. `out`: a bot goes
  * out a moment after, so that a window there sees the call come and the round end. A bad code is said why in the
  * server's log, and the table dealt as usual.
@@ -182,6 +184,7 @@ export function setup(room: Aided, code: string): void {
   const table: CodedTable = 'error' in read ? { seated: MIN_PLAYERS, hands: [] } : read;
   while (room.seated() < Math.min(table.seated, room.capacity()) && room.free()) room.addBot(table.level);
   if (table.long) room.nameBots(LONG_NAMES);
+  if (table.left) room.nertzLeft();
   open(room, screenRng());
   const laid = table.laid;
   if (laid?.as === 'busy') underWay(room, 0);
