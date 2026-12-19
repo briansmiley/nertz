@@ -365,7 +365,7 @@ export interface Account {
   handle: string;
   /** Their page is theirs alone: to anyone else it is not there, and nobody at a table is told where it is. */
   private: boolean;
-  /** The deck style they chose, whichever browser they chose it in (client/account.ts). None until they have. Said to them alone. */
+  /** The deck style they chose, and which side their nertz pile is on, whichever browser they chose it in (client/account.ts). None until they have. Said to them alone. */
   deckStyle?: DeckStyle;
   /** Theirs is an address the server's ADMIN_EMAILS names: they can see how much the game is played (`Usage`). */
   admin?: true;

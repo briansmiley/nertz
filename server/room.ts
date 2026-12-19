@@ -1664,7 +1664,7 @@ export class Room {
   private dress(player: Player, to: Look): boolean {
     const was = player.look;
     const backs = rechosen(was.backs, to.backs);
-    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.backs === backs) return false;
+    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.nertzLeft === to.nertzLeft && was.backs === backs) return false;
     player.look = { ...to, backs };
     if (was.colour !== to.colour) player.claim = this.sittings++; // another colour: whoever has it already keeps it
     if (this.phase === 'playing') this.draw(player);
@@ -1778,7 +1778,7 @@ export class Room {
       bot.pending = null; // it could not pick that card up any more
       return this.decide(player);
     }
-    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand);
+    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand, player.look.nertzLeft);
     let i = 0;
     const step = () => {
       bot.timer = null;
@@ -1845,6 +1845,7 @@ export class Room {
         if (this.state) this.state = to(this.state);
       },
       nameBots: (names) => this.players.filter((p) => p.bot).forEach((p, i) => (p.name = names[i % names.length]!)),
+      nertzLeft: () => this.players.filter((p) => p.bot).forEach((p, i) => i % 2 === 0 && this.dress(p, { ...p.look, nertzLeft: true })),
       played: (ms) => {
         for (const p of this.table) p.acted = true;
         this.played = ms; // (play opened just now: the clock reads this)

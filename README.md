@@ -90,7 +90,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     and 3♠ on your waste, your hearts up to the 5 in the middle; the second seat's nertz pile empty).
   - a part that is a word says something of the whole table. With any hands, or none: `out`, a bot goes out a moment
     after play opens (the "got Nertz!" banner, the end of the round played out on the table, then the sheet:
-    `?setup=out`); `long`, the bots' names are as long as a name may be (`?setup=3_long_out`). In place of hands, one
+    `?setup=out`); `long`, the bots' names are as long as a name may be (`?setup=3_long_out`); `left`,
+    every other bot has its nertz pile on the left, as with **Nertz on left** (`?setup=4_left`). In place of hands, one
     of:
     - `busy`: the middle is already full of everyone's piles, with a few finished in the tray, so with `out` the end
       of the round has a real wash to sort (`?setup=5_busy_out`).
@@ -100,6 +101,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
       down and say so too, and the round ends jammed (Stalemate on the sheet). `?setup=jam`.
     - `stuck`: nobody can move, and the bots have said so. Say so too: the stocks are turned over, and your next draw
       turns up your A♠, so play goes on. `?setup=3_stuck`.
+- `&nertzleft` with either of these turns on **Nertz on left** in your settings (`?setup=4f&nertzleft`); untick it
+  there to have it off again. Signed in, it is saved to your account, as if you had ticked it.
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:
@@ -1051,7 +1054,8 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   single hyphens between them, nobody else's and none of the few kept for the site (`RESERVED_HANDLES`,
   `server/accounts.ts`); a changed one frees the old, whose links then lead nowhere (no aliases). Profiles made before
   there were handles are given theirs when the server starts, made the same way (the first to have signed up has the
-  name's own). And whether that page is `private` (off unless they switch it on), and their deck style.
+  name's own). And whether that page is `private` (off unless they switch it on), and their deck style,
+  with whether they have **Nertz on left**.
 
 Who someone at a table is signed in as is what their socket's cookie said as it opened, and is never sent to anyone
 else: the room tells someone signed in only where the others signed in have their pages (`PlayerView.handle`), unless

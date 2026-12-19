@@ -109,6 +109,15 @@ describe('profile', () => {
     expect((await choose({ look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: 'damask' } }, fourColour: false })).status).toBe(200);
     const lot = { look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: null } }, fourColour: false };
     expect(((await profile(ada)) as { deckStyle: unknown }).deckStyle).toEqual(lot);
+    // The nertz pile on the left with it, kept only as a plain yes: no word of it is off, and so is anything else.
+    const left = { ...own, look: { ...own.look, nertzLeft: true } };
+    expect((await choose(left)).status).toBe(200);
+    expect(((await profile(await signedIn(ADA))) as { deckStyle: unknown }).deckStyle).toEqual(left);
+    for (const nertzLeft of [false, 'true', 1]) {
+      expect((await choose({ ...own, look: { ...own.look, nertzLeft } })).status).toBe(200);
+      expect(((await profile(ada)) as { deckStyle: unknown }).deckStyle).toEqual(own);
+    }
+    expect((await choose(lot)).status).toBe(200);
     // Nothing that is not all of it, and good; and a bad one spoils the whole.
     for (const bad of [null, 'damask', {}, own.look, { look: own.look }, { ...own, fourColour: 1 }, ...[{ deck: 'nope' }, { night: undefined }, { backs: { k: 'own', back: 'nope' } }, { backs: { k: 'lot', lot: 'nope' } }, { bare: 'no' }, { colour: 10 }, { colour: null }].map((part) => ({ ...own, look: { ...own.look, ...part } }))]) expect((await choose(bad)).status).toBe(400);
     expect((await ada.ask('/profile', { name: 'Countess', deckStyle: {} }, { method: 'PUT' })).status).toBe(400);

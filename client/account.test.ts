@@ -345,7 +345,7 @@ describe('your deck style, kept with your account', () => {
     vi.resetModules();
     const prefs = await import('./prefs');
     const account = await import('./account');
-    return { pick: (back: string) => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]), has: () => prefs.deckStyleOf(prefs.getPrefs()), hear: async () => (await account.enterCode('ada@example.com', '123456'), await settled()) };
+    return { pick: (back: string) => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]), left: (nertzLeft: boolean) => prefs.setPrefs({ nertzLeft }), isLeft: () => prefs.getPrefs().nertzLeft, has: () => prefs.deckStyleOf(prefs.getPrefs()), hear: async () => (await account.enterCode('ada@example.com', '123456'), await settled()) };
   }
 
   it('is the account\'s wherever you sign in, over the browser\'s, and is not sent back', async () => {
@@ -394,6 +394,54 @@ describe('your deck style, kept with your account', () => {
     await settled();
     expect(sent).toHaveLength(2);
     expect(kept).toEqual(own('plain'));
+  });
+
+  it('has your nertz pile on the left with it: up as you tick it, down on another browser, and off again over one that has it on', async () => {
+    const left = { ...own('plain'), look: { ...PLAIN_LOOK, nertzLeft: true } };
+    let page = await load();
+    await page.hear();
+    page.left(true);
+    await settled();
+    expect(sent).toEqual([left]);
+    expect(kept).toEqual(left);
+    // Another browser, with nothing of its own: it comes down, and is not sent back.
+    storage.clear();
+    page = await load();
+    expect(page.isLeft()).toBe(false);
+    await page.hear();
+    expect(page.isLeft()).toBe(true);
+    expect(sent).toHaveLength(1);
+    // Unticked elsewhere, the account's look has no word of it: that is off, over this browser's on.
+    kept = own('plain');
+    await page.hear();
+    expect(page.isLeft()).toBe(false);
+    expect(sent).toHaveLength(1);
+    // Unticked here, that goes up too.
+    page.left(true);
+    await settled();
+    page.left(false);
+    await settled();
+    expect(kept).toEqual(own('plain'));
+  });
+
+  it('ticked by a guest, Nertz on left goes up to an account that has no style, and gives way to the one an account has', async () => {
+    who = null;
+    let page = await load();
+    await page.hear();
+    page.left(true);
+    expect(sent).toEqual([]);
+    who = 'u1';
+    await page.hear();
+    expect(kept?.look.nertzLeft).toBe(true);
+    [who, kept, sent] = [null, own('damask'), []];
+    storage.clear();
+    page = await load();
+    await page.hear();
+    page.left(true);
+    who = 'u1';
+    await page.hear();
+    expect(page.isLeft()).toBe(false);
+    expect(sent).toEqual([]);
   });
 
   it('chosen before the server has said who is signed in is not undone by the account\'s: it goes up', async () => {

@@ -23,19 +23,19 @@ const OUT = 0.25;
 /** How often the made-up reports go out (a dragging window reports at DRAG_HZ, 18 a second). */
 export const FLIGHT_STEP_MS = 55;
 
-/** Where a pile of a hand starts along its row, in card widths from the nertz pile's left edge. */
-function rowX(pile: 'nertz' | 'work' | 'waste', i = 0): number {
-  const work = 1 + OPP.wide;
-  if (pile === 'nertz') return 0;
-  if (pile === 'work') return work + i * (1 + OPP.gap);
-  const stock = work + 4 + 3 * OPP.gap + OPP.wide;
+/** Where a pile of a hand starts along its row, in card widths from the row's left end (`left`: with the nertz pile on the left, `Look.nertzLeft`; otherwise on the right). */
+function rowX(pile: 'nertz' | 'work' | 'waste', i: number, left: boolean): number {
+  const four = 4 + 3 * OPP.gap;
+  if (pile === 'nertz') return left ? 0 : four + OPP.wide;
+  if (pile === 'work') return (left ? i : 3 - i) * (1 + OPP.gap) + (left ? 1 + OPP.wide : 0);
+  const stock = 1 + OPP.wide + four + OPP.wide;
   return stock + 1 + OPP.gap;
 }
 
 /** Where along the row the pile a player's card is in starts. */
-function source(state: GameState, seat: number, cardId: string): number | null {
+function source(state: GameState, seat: number, cardId: string, left: boolean): number | null {
   const from = pileOf(state, seat, cardId);
-  return from === null ? null : rowX(from.k, from.k === 'work' ? from.i : 0);
+  return from === null ? null : rowX(from.k, from.k === 'work' ? from.i : 0, left);
 }
 
 /** The point of the felt a move to the middle is going to, in table space; null for a move along the row. */
@@ -54,11 +54,11 @@ function target(state: GameState, to: PileRef): { x: number; y: number } | null 
  *   the card lifts a little out of the hand (`h`) as it goes;
  * - along its own row (to a work pile): `h` slides it the width of piles
  *   between, with a small hop, and `p` is off the felt so it never lingers there.
- * `hand`: how long this bot's hand takes over it, as a share of FLIGHT_MS (server/bot.ts `BotLevelOf`).
+ * `hand`: how long this bot's hand takes over it, as a share of FLIGHT_MS (server/bot.ts `BotLevelOf`). `left`: its nertz pile is on the left (otherwise on the right).
  */
-export function flightFrames(state: GameState, seat: number, intent: Intent, hand = 1): DragAt[] {
+export function flightFrames(state: GameState, seat: number, intent: Intent, hand = 1, left = false): DragAt[] {
   if (intent.k !== 'move') return [];
-  const from = source(state, seat, intent.cardId);
+  const from = source(state, seat, intent.cardId, left);
   if (from === null) return [];
   const there = target(state, intent.to);
   const ms = (there ? FLIGHT_MS.centre : FLIGHT_MS.row) * hand;
@@ -69,7 +69,7 @@ export function flightFrames(state: GameState, seat: number, intent: Intent, han
     if (there) {
       frames.push({ id: intent.cardId, w: round3(e < OUT ? e / OUT : 1 + (e - OUT) / (1 - OUT)), h: [0, round3(0.5 * e)], p: [round3(there.x), round3(there.y)] });
     } else {
-      const to = intent.to.k === 'work' ? rowX('work', intent.to.i) : from;
+      const to = intent.to.k === 'work' ? rowX('work', intent.to.i, left) : from;
       frames.push({ id: intent.cardId, w: 0, h: [round3((to - from) * e), round3(0.35 * Math.sin(Math.PI * e))], p: [0, 50] });
     }
   }
