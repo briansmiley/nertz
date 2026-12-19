@@ -521,12 +521,12 @@ const CLOSED = { dealing: 'The cards are still being dealt', ready: 'Waiting for
  * card now has nowhere to go is cut off with them. When nobody is left in it, and
  * the call has reached every window it was waiting for, the round is over.
  *
- * The call reaches a window a moment after it is made: until a seat says it has
- * (`heard`), it may still take a card up (`hold`), as it could just before, and
- * a card with somewhere to go puts it in grace. So a card someone was taking up
- * as the call went out is in hand at the call, as they saw it, wherever it was
- * on its way to the server. Its one play is the seat's last: made, the seat has
- * heard the call too.
+ * The call reaches a window a moment after it is made, and the window says it has
+ * heard it (`heard`) `GRAB_MS` after that: until then its seat may still take a
+ * card up (`hold`), and a card with somewhere to go puts it in grace. So a card
+ * someone was taking up as the call came counts as in hand at the call, wherever
+ * its hold was on its way to the server. Its one play is the seat's last: made,
+ * the seat has heard the call too.
  *
  * `now` is the round's clock (ms played), which only the draw goes by: a draw says when it was made, and a group in
  * flight whose time has come by then is down first (`landed`), so until it has, another draw and its top card are
@@ -559,8 +559,8 @@ export function applyIntent(state: GameState, seat: number, rawIntent: Intent, n
     case 'over':
       return fail('The round is over');
     case 'grace': {
-      // Whoever the call has yet to reach may still take a card up, as they could a moment ago (not with a finished
-      // pile of their own to clear, as then), and say that they have heard it.
+      // Whoever has yet to hear the call may still take a card up (not with a finished pile of their own to clear, as
+      // before it), and say that they have heard it.
       if (state.status.unheard.includes(seat) && (intent.k === 'hold' || intent.k === 'heard')) {
         if (intent.k === 'hold' && finishedOn(state, seat)) return fail(CLEAR_FIRST);
         break;

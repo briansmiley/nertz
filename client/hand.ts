@@ -8,7 +8,7 @@
 // pile it was taken from is aimed at the same way: let go there, it is put back. Only an Ace let go on the felt where
 // there is no room for a pile right there (on top of a pile, or up against one) starts one at the nearest place that
 // has room, however far that is.
-import { canDrop, grab, piled } from '../shared/engine';
+import { canDrop, grab, piled, yetToHear } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
 import { cardSize, offFelt, roomNear, type Pt } from '../shared/table';
 import type { GameState, Intent, PileRef } from '../shared/types';
@@ -92,7 +92,7 @@ export interface Scene {
   live: boolean;
   /** The end of a round is playing out: no press is answered. */
   playingOut: boolean;
-  /** Nothing can be started. (A card already in hand may still land.) */
+  /** Nothing can be started, but for a card taken up while a Nertz call has yet to be heard here (`yetToHear`). (One already in hand may still land.) */
   frozen: boolean;
   /** Your setting (prefs.ts) for moving a card without dragging it: tap (or click) it, then where it goes. */
   tapToMove: boolean;
@@ -406,11 +406,13 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
         const then = decide(was, g, { ...scene, looking: false });
         return { ...then, spent: then.spent || (!then.hand && inside(scene.L.tray, g.x, g.y)), effects: [{ k: 'look', out: false }, ...then.effects] };
       }
-      if (scene.frozen || d || !g.main || !g.on) return stay;
+      // Nertz has been called, and has yet to be heard here: a card can still be taken up, and nothing else done.
+      const late = yetToHear(scene.game).includes(scene.you);
+      if ((scene.frozen && !late) || d || !g.main || !g.on) return stay;
       const placed = g.on === 'stock' ? undefined : scene.byId.get(g.on.card);
       if (scene.waiting >= 0 && (g.on === 'stock' || placed?.mine)) return { ...was, effects: [{ k: 'nag' }] };
       // The stock: a click deals a group off it, or (empty) turns the waste back over.
-      if (g.on === 'stock' || (placed?.mine && placed.pile === 'stock')) return { ...was, effects: [{ k: 'deal' }] };
+      if (g.on === 'stock' || (placed?.mine && placed.pile === 'stock')) return late ? stay : { ...was, effects: [{ k: 'deal' }] };
       const grip = gripAt(g, g.on.card, scene);
       return grip ? { ...was, hand: { ...grip, phase: 'pressed', pointer: g.pointer }, effects: [] } : stay;
     }

@@ -305,10 +305,12 @@ export const WORK_PILES = 4;
 export const SLOTS_PER_PLAYER = 4;
 /** How long a player who was holding a card when Nertz was called has to put it down. */
 export const GRACE_MS = 4000;
+/** How long after a call shows in a window a card can still be taken up there, to be put down within `GRACE_MS`: then the window says it has heard. */
+export const GRAB_MS = 100;
 /**
- * The longest a call waits to reach a window, from when it is made (within `GRACE_MS`). A window says at once that it
- * has it, a round trip after the call; one that has not by then (asleep in the background, or on a line slower than
- * this) is taken to have, and a card it takes up from then on is too late.
+ * The longest a call waits to be heard in a window, from when it is made (within `GRACE_MS`). A window says it has
+ * heard a round trip and `GRAB_MS` after the call; one that has not by then (asleep in the background, or on a line
+ * slower than this) is taken to have, and a card it takes up from then on is too late.
  */
 export const HEAR_MS = 1000;
 /** How long the deal at the start of a round takes. Nobody can play, or see a face, until it is over. */

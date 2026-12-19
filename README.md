@@ -309,10 +309,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   anywhere is that one move: if the spot was taken a moment earlier, the card goes back and that player is done. The round
   is over as soon as every such player has let go, or after 4 seconds. Grace moves count. A group in flight at the call
   is not such a card: its time stops there, and once the round is over it goes back on the stock as it came off.
-  "The moment of the call" is when it reaches your screen, not the server: a card you take up while the call is on its
-  way to you (or whose taking up is on its way to the server as the call is made) was in your hand at the call. So the
-  round waits for each player's window to say it has the call, a round trip, at most 1 second (`HEAR_MS`); a window that
-  has not said by then (asleep in the background, say) is taken to have.
+  "The moment of the call" is 0.1 s (`GRAB_MS`) after it reaches your screen: a card you take up before then counts as
+  in your hand at the call. So the round waits for each player's window to say it has heard the call, at most 1 second
+  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have.
 - **Scoring**, strictly: +1 for each of your cards in the middle (piles and tray), −2 for each card left in your nertz pile.
   No bonus for going out. Scores add up over rounds. A hand nobody touched (no move, draw or card taken up: away since
   the deal, or idle) is not scored: it has no line on the score sheet, costs its player nothing and is not among their
@@ -671,11 +670,11 @@ the client's replay applies the same rule. All the rules of grace live in the pu
   and so takes it out of grace, the move even when it is refused; any other seat whose held card now has nowhere to go
   is taken out with it.
 - The call reaches each window a moment after it is made, and a hold may be on its way to the server meanwhile. So the
-  status also lists the seats whose windows have not yet said they have the call (`unheard`, `yetToHear`): who they are
+  status also lists the seats whose windows have not yet said they heard the call (`unheard`, `yetToHear`): who they are
   is the room's to say (it writes them into every `nertz` it applies: everyone else playing the round from a window of
   their own, not a bot nor anyone away or standing). Until a seat sends `{ k: 'heard' }` it may still `hold`, as it
-  could a moment before, and that card puts it in grace like any other. The window sends `heard` the moment a snapshot
-  shows it the call (client/net.ts), on the same socket as its intents: so a hold sent before it had the call comes
+  could a moment before, and that card puts it in grace like any other. The window sends `heard` 0.1 s (`GRAB_MS`) after
+  a snapshot first shows it the call (client/net.ts), on the same socket as its intents: so a hold sent before that comes
   before, and one after, after. Without `unheard` (the engine's own tests, a client predicting its own call) everyone
   hears it at once.
 - When nobody is left in grace and nobody is left to hear the call, the status is `over`, by that Nertz.
