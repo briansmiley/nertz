@@ -289,7 +289,8 @@ describe('your cards and what stands round them', () => {
             expect(piles.some((a, j) => piles.some((b, k) => k > j && meets(a, b))), where).toBe(false);
             const { x, y, d } = o.count;
             const disc = { x: x - d / 2, y: y - d / 2, w: d, h: d };
-            expect(piles.slice(1).some((r) => meets(disc, r)), `the count, ${where}`).toBe(false);
+            // (On cards under 10 px wide the least count that reads, 15 px, is wider than the pile and its gaps.)
+            if (o.nertz.w >= 10) expect(piles.slice(1).some((r) => meets(disc, r)), `the count, ${where}`).toBe(false);
           });
         }
       }
