@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import type { Crop } from './account';
 import { useEscape, useModalFocus } from './dismiss';
 
@@ -25,14 +25,22 @@ function kept(l: Lie, w: number, h: number): Lie {
 const zoomed = (l: Lie, s: number, px: number, py: number): Lie => ({ s, x: px - ((px - l.x) * s) / l.s, y: py - ((py - l.y) * s) / l.s });
 
 /**
- * A picture of you, before it is put up: you see it in a square with the circle that will show, move it about by
- * dragging, and zoom with the slider, the wheel or two fingers. It always covers the circle. Save hands back the
- * square of the picture that is in the window; Cancel, Esc or a tap beside it, nothing. A file that cannot be shown as a
- * picture, `onFail`.
+ * Everything done to your picture: the one you have (its address) or a file just chosen, seen in a square with the
+ * circle that will show, moved about by dragging, and zoomed with the slider, the wheel or two fingers. It always covers
+ * the circle. Save hands back the square of the picture that is in the window; Cancel, Esc or a tap beside it, nothing.
+ * Another can be chosen in its place, and the one you have taken down. A file that cannot be shown as a picture,
+ * `onFail`; the one you have not loading still leaves those two.
  */
-export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; onSave: (crop: Crop) => void; onCancel: () => void; onFail: () => void }) {
-  const [url] = useState(() => URL.createObjectURL(file));
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onFail }: { picture: Blob | string; onSave: (crop: Crop) => void; onChoose: (file: File) => void; onRemove: () => void; onCancel: () => void; onFail: () => void }) {
+  const yours = typeof picture === 'string';
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    setSize(null);
+    if (typeof picture === 'string') return setUrl(picture);
+    const made = URL.createObjectURL(picture);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [picture]);
   /** The picture's size as it is shown (turned upright, as its camera said). */
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [lie, setLie] = useState<Lie>({ s: 1, x: 0, y: 0 });
@@ -87,7 +95,8 @@ export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; on
   const slid = size ? Math.log(lie.s / least) / Math.log(MOST) : 0;
   const slide = (t: number) => move((l) => zoomed(l, least * MOST ** t, VIEW / 2, VIEW / 2));
 
-  const save = () => size && onSave({ x: -lie.x / lie.s, y: -lie.y / lie.s, side: VIEW / lie.s });
+  // (The one you have, a square, not zoomed is what is up already: nothing to put up again.)
+  const save = () => size && (yours && lie.s === least ? onCancel() : onSave({ x: -lie.x / lie.s, y: -lie.y / lie.s, side: VIEW / lie.s }));
 
   // Drawn at the top of the page, not inside the small picture it was opened from (whose styles are for it alone).
   return createPortal(
@@ -99,7 +108,7 @@ export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; on
             alt=""
             draggable={false}
             onLoad={(e) => loaded(e.currentTarget)}
-            onError={onFail}
+            onError={() => yours || onFail()}
             style={size ? { width: size.w * lie.s, height: size.h * lie.s, transform: `translate(${lie.x}px, ${lie.y}px)` } : { visibility: 'hidden' }}
           />
           <span className="ring" aria-hidden="true" />
@@ -110,6 +119,17 @@ export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; on
           <input type="range" aria-label="Zoom" min={0} max={1} step={0.001} value={slid} disabled={!size} onChange={(e) => slide(Number(e.target.value))} />
           <Glass in />
         </label>
+        <div className="others">
+          <label className="quiet">
+            <ChoosePicture label="Choose another picture" onChoose={onChoose} />
+            Choose another
+          </label>
+          {yours && (
+            <button type="button" className="quiet" onClick={onRemove}>
+              Remove
+            </button>
+          )}
+        </div>
         <div className="choose">
           <button type="button" className="plain" onClick={onCancel}>
             Cancel
@@ -122,6 +142,16 @@ export function PictureCrop({ file, onSave, onCancel, onFail }: { file: Blob; on
     </div>,
     document.body,
   );
+}
+
+/** The file input in a label you press to choose a picture (the same one twice, too); `onClick` may hold the choosing back. */
+export function ChoosePicture({ label, disabled, onClick, onChoose }: { label: string; disabled?: boolean; onClick?: (e: MouseEvent) => void; onChoose: (file: File) => void }) {
+  const chosen = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) onChoose(file);
+  };
+  return <input type="file" className="choosepicture" accept="image/jpeg,image/png,image/webp" aria-label={label} disabled={disabled} onClick={onClick} onChange={(e) => chosen(e.currentTarget)} />;
 }
 
 /** A magnifying glass with a − (out) or + (in) in it. */

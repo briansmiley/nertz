@@ -76,7 +76,7 @@
   font: 600 0.75rem/1.2 var(--ui);
 }
 
-/* Your picture, pressed to put up another; yours, a small cross on its shoulder takes it down. */
+/* Your picture, pressed to change it. */
 .yourpicture {
   position: relative;
   flex: none;
@@ -93,7 +93,7 @@
   cursor: pointer;
 }
 
-.yourpicture input {
+.choosepicture {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -101,7 +101,7 @@
   pointer-events: none;
 }
 
-.yourpicture label:focus-within {
+.yourpicture label:has(:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -148,7 +148,7 @@
   stroke-linejoin: round;
 }
 
-.yourpicture label:focus-within .edit {
+.yourpicture label:has(:focus-visible) .edit {
   opacity: 1;
 }
 
@@ -233,6 +233,24 @@
   accent-color: var(--red);
 }
 
+/* Another in its place, and the one you have taken down: quiet, under the zoom. */
+.crop .others {
+  display: flex;
+  justify-content: space-between;
+  width: 260px;
+}
+
+.crop .others .quiet {
+  position: relative;
+  line-height: 2rem;
+  cursor: pointer;
+}
+
+.crop .others label:has(:focus-visible) {
+  outline: 3px solid var(--marigold);
+  outline-offset: 2px;
+}
+
 .crop .choose {
   display: flex;
   justify-content: flex-end;
@@ -246,51 +264,28 @@
   padding-inline: 1.6rem;
 }
 
+/* A phone on its side: the window at the left, and what is done with it beside it. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .paper-card.crop {
+    grid-template-columns: 260px 1fr;
+    grid-template-rows: 1fr auto auto;
+    column-gap: 1.4rem;
+    width: min(35rem, calc(100vw - 16px));
+  }
+
+  .crop .window {
+    grid-row: 1 / -1;
+  }
+
+  .crop .zoom,
+  .crop .others {
+    width: 100%;
+  }
+}
+
 .yourpicture.busy img,
 .yourpicture.busy i {
   opacity: 0.45;
-}
-
-.unpicture {
-  position: absolute;
-  top: -0.2rem;
-  right: -0.2rem;
-  display: grid;
-  place-items: center;
-  width: 1.1rem;
-  height: 1.1rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 25%, transparent);
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.unpicture:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .yourpicture:hover .unpicture {
-    opacity: 1;
-  }
-}
-
-@media (hover: none) {
-  .unpicture {
-    opacity: 1;
-  }
-}
-
-.unpicture svg {
-  width: 0.5rem;
-  height: 0.5rem;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
 }
 
 /* Your name: as wide as the name (and grows as you write), never wider than its room; a line under it only under the

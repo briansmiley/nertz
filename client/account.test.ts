@@ -682,6 +682,13 @@ describe('a picture put up', () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it('is unread, and nothing put up, when the one you have cannot be fetched to be cut again', async () => {
+    sent.mockResolvedValue(new Response(null, { status: 404 }));
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
+    expect(await repicture('/pictures/0123456789abcdef.webp', { x: 0, y: 0, side: 64 })).toBe('unread');
+    expect(sent.mock.calls).toEqual([['/pictures/0123456789abcdef.webp']]);
+  });
+
   it('did not go when there is no answer', async () => {
     sent.mockRejectedValue(new TypeError('offline'));
     expect(await repicture(null)).toBe(false);
