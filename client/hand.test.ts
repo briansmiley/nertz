@@ -302,6 +302,18 @@ describe('carrying a card (a mouse)', () => {
     expect(t.hand).toBeNull();
   });
 
+  it('a press on the stock\'s place is one on the stock though a card gliding off it onto the waste is under the pointer', () => {
+    for (const t of [seatAt(game()), seatAt(game(), phone)]) {
+      t.down(middleOf(t.L.me!.stock), { card: '0:S2' });
+      t.up(middleOf(t.L.me!.stock));
+      expect(t.did).toEqual([{ k: 'deal' }]);
+      expect(t.sent).toEqual([]);
+      t.drag(t.at('0:S2'), t.slot(0)); // (the waste's top where it lies is taken up as ever)
+      expect(t.did).toHaveLength(1);
+      expect(t.sent[0]).toEqual(hold('0:S2'));
+    }
+  });
+
   it('nothing is started while nothing can be: the round is paused, or its end is playing out', () => {
     for (const t of [seatAt(game(), { room: { paused: { by: 'player', id: 1 } } }), seatAt(game(), { scene: { playingOut: true } }), seatAt(game(), { ...phone, room: { paused: { by: 'player', id: 1 } } })]) {
       t.drag(t.at('0:H4'), t.work(0));
