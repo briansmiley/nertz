@@ -1,7 +1,8 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
-import type { Crop } from './account';
+import type { Crop } from '../shared/types';
 import { useEscape, useModalFocus } from './dismiss';
+import { Pencil } from './icons';
 
 /** The window the picture is moved about in: a square, with the circle that will show inside it. */
 const VIEW = 260;
@@ -25,11 +26,11 @@ function kept(l: Lie, w: number, h: number): Lie {
 const zoomed = (l: Lie, s: number, px: number, py: number): Lie => ({ s, x: px - ((px - l.x) * s) / l.s, y: py - ((py - l.y) * s) / l.s });
 
 /**
- * Everything done to your picture: the one you have (its address) or a file just chosen, seen in a square with the
- * circle that will show, moved about by dragging, and zoomed with the slider, the wheel or two fingers. It always covers
- * the circle. Save hands back the square of the picture that is in the window; Cancel, Esc or a tap beside it, nothing.
- * Another can be chosen in its place, and the one you have taken down. A file that cannot be shown as a picture,
- * `onFail`; the one you have not loading still leaves those two.
+ * Everything done to your picture: the original of the one you have (its address) or a file just chosen, seen in a
+ * square with the circle that will show, moved about by dragging, and zoomed with the slider, the wheel or two fingers.
+ * It always covers the circle. Save hands back the square of the picture that is in the window; Cancel, Esc or a tap
+ * beside it, nothing. In the corners, clear of the circle: another chosen in its place, and the one you have taken down.
+ * A file that cannot be shown as a picture, `onFail`; the one you have not loading still leaves those two.
  */
 export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onFail }: { picture: Blob | string; onSave: (crop: Crop) => void; onChoose: (file: File) => void; onRemove: () => void; onCancel: () => void; onFail: () => void }) {
   const yours = typeof picture === 'string';
@@ -95,23 +96,39 @@ export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onF
   const slid = size ? Math.log(lie.s / least) / Math.log(MOST) : 0;
   const slide = (t: number) => move((l) => zoomed(l, least * MOST ** t, VIEW / 2, VIEW / 2));
 
-  // (The one you have, a square, not zoomed is what is up already: nothing to put up again.)
-  const save = () => size && (yours && lie.s === least ? onCancel() : onSave({ x: -lie.x / lie.s, y: -lie.y / lie.s, side: VIEW / lie.s }));
+  const save = () => {
+    if (!size) return;
+    const shorter = Math.min(size.w, size.h) * lie.s;
+    onSave({ x: -lie.x / shorter, y: -lie.y / shorter, side: VIEW / shorter });
+  };
 
   // Drawn at the top of the page, not inside the small picture it was opened from (whose styles are for it alone).
   return createPortal(
     <div className="asked" onClick={(e) => e.target === e.currentTarget && onCancel()}>
       <div ref={dialog} className="paper-card crop" role="dialog" aria-modal="true" aria-label="Your picture: move and zoom it to fit the circle">
-        <div ref={view} className="window" onPointerDown={down} onPointerMove={moved} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
-          <img
-            src={url}
-            alt=""
-            draggable={false}
-            onLoad={(e) => loaded(e.currentTarget)}
-            onError={() => yours || onFail()}
-            style={size ? { width: size.w * lie.s, height: size.h * lie.s, transform: `translate(${lie.x}px, ${lie.y}px)` } : { visibility: 'hidden' }}
-          />
-          <span className="ring" aria-hidden="true" />
+        <div className="frame">
+          <div ref={view} className="window" onPointerDown={down} onPointerMove={moved} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              onLoad={(e) => loaded(e.currentTarget)}
+              onError={() => yours || onFail()}
+              style={size ? { width: size.w * lie.s, height: size.h * lie.s, transform: `translate(${lie.x}px, ${lie.y}px)` } : { visibility: 'hidden' }}
+            />
+            <span className="ring" aria-hidden="true" />
+          </div>
+          <label className="corner another" data-tip="Choose another">
+            <ChoosePicture label="Choose another picture" onChoose={onChoose} />
+            <Pencil />
+          </label>
+          {yours && (
+            <button type="button" className="corner remove" aria-label="Remove picture" data-tip="Remove picture" onClick={onRemove}>
+              <svg viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M2 2l6 6M8 2l-6 6" />
+              </svg>
+            </button>
+          )}
         </div>
         {/* The zoom: out at the left, in at the right. */}
         <label className="zoom">
@@ -119,17 +136,6 @@ export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onF
           <input type="range" aria-label="Zoom" min={0} max={1} step={0.001} value={slid} disabled={!size} onChange={(e) => slide(Number(e.target.value))} />
           <Glass in />
         </label>
-        <div className="others">
-          <label className="quiet">
-            <ChoosePicture label="Choose another picture" onChoose={onChoose} />
-            Choose another
-          </label>
-          {yours && (
-            <button type="button" className="quiet" onClick={onRemove}>
-              Remove
-            </button>
-          )}
-        </div>
         <div className="choose">
           <button type="button" className="plain" onClick={onCancel}>
             Cancel

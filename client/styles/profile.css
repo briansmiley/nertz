@@ -169,10 +169,15 @@ input.choosepicture {
   rotate: none;
 }
 
-.crop .window {
+.crop .frame {
   position: relative;
   width: 260px;
   height: 260px;
+}
+
+.crop .window {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   border-radius: 4px;
   background: var(--ink);
@@ -204,6 +209,59 @@ input.choosepicture {
   pointer-events: none;
 }
 
+/* Another in its place (top right), and the one you have taken down (bottom right): each the biggest press, 44px, that
+   a corner of the window has clear of the circle. Light on the dimmed picture, with a shadow for a light one. */
+.crop .corner {
+  position: absolute;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.crop .another {
+  top: 0;
+  border-radius: 50% 4px 50% 50%;
+}
+
+.crop .remove {
+  bottom: 0;
+  border-radius: 50% 50% 4px 50%;
+}
+
+.crop .corner svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px rgba(14, 22, 30, 0.8));
+}
+
+/* (The same line, in a box of 10 and not 24.) */
+.crop .remove svg {
+  stroke-width: 0.83;
+}
+
+.crop .corner:is(:focus-visible, :has(:focus-visible)) {
+  outline: 3px solid var(--marigold);
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .crop .corner:hover {
+    background: rgba(14, 22, 30, 0.6);
+  }
+}
+
 .crop .zoom {
   display: flex;
   align-items: center;
@@ -233,24 +291,6 @@ input.choosepicture {
   accent-color: var(--red);
 }
 
-/* Another in its place, and the one you have taken down: quiet, under the zoom. */
-.crop .others {
-  display: flex;
-  justify-content: space-between;
-  width: 260px;
-}
-
-.crop .others .quiet {
-  position: relative;
-  line-height: 2rem;
-  cursor: pointer;
-}
-
-.crop .others label:has(:focus-visible) {
-  outline: 3px solid var(--marigold);
-  outline-offset: 2px;
-}
-
 .crop .choose {
   display: flex;
   justify-content: flex-end;
@@ -268,17 +308,16 @@ input.choosepicture {
 @media (orientation: landscape) and (max-height: 499px) {
   .paper-card.crop {
     grid-template-columns: 260px 1fr;
-    grid-template-rows: 1fr auto auto;
+    grid-template-rows: 1fr auto;
     column-gap: 1.4rem;
     width: min(35rem, calc(100vw - 16px));
   }
 
-  .crop .window {
+  .crop .frame {
     grid-row: 1 / -1;
   }
 
   .crop .zoom,
-  .crop .others,
   .crop .choose {
     width: 100%;
   }
