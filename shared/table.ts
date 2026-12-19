@@ -131,7 +131,11 @@ function layOut(n: number): readonly Spot[] {
 /** Laid out the first time they are asked for (not as this file loads: it and protocol.ts load each other). */
 const PLACES = new Map<number, readonly Spot[]>();
 
-/** Every place a centre pile may lie on a table for `n` players, with the tilt of a pile there: more of them than a round has piles. */
+/**
+ * Every place a centre pile may lie on a table for `n` players, with the tilt of a pile there: more of them than a round
+ * has piles. Where they are is part of a kept table (its piles lie at them): moving any puts `KEPT` up (server/room.ts),
+ * with an upgrade that moves the piles too, or a new one could overlap them.
+ */
 export function places(n: number): readonly Spot[] {
   const seats = seatsOf(n);
   const known = PLACES.get(seats) ?? layOut(seats);
