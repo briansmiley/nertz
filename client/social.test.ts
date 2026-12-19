@@ -1,7 +1,7 @@
 // The chat's lines as this window shows them (client/social.ts), fed by the server over a fake socket: the notice that
 // a round is over waits until the table here has shown how it ended.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatLine } from '../shared/chat';
+import { CHAT_HISTORY, CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatLine } from '../shared/chat';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 
 class FakeSocket {
@@ -195,6 +195,35 @@ describe('the lines unread', () => {
     expect(t.passing()).toEqual([]);
     // (The lines themselves are kept, for when the chat is opened.)
     expect(t.shown()).toEqual([a.id, b.id, id]);
+  });
+});
+
+describe('the lines kept', () => {
+  it('are as many as the server keeps, and none that has gone is unread', async () => {
+    const t = await atTable();
+    const all = Array.from({ length: CHAT_HISTORY + 2 }, (_, i) => said(`line ${i}`));
+    const last = all.slice(2).map((l) => l.id);
+    for (const l of all) t.hear([l]);
+    expect(t.shown()).toEqual(last);
+    expect(t.state().unread).toEqual(last);
+    // The history sent again has only the later ones: the rest are unread no longer.
+    t.hear(all.slice(-3), true);
+    expect(t.shown()).toEqual(last.slice(-3));
+    expect(t.state().unread).toEqual(last.slice(-3));
+  });
+
+  it('are still no more once the notice held back is let in among them', async () => {
+    const t = await atTable();
+    t.setUnrevealed(3);
+    const before = Array.from({ length: CHAT_HISTORY - 1 }, (_, i) => said(`line ${i}`));
+    const end = over(3);
+    const after = said('gg');
+    t.hear(before);
+    t.hear([end]);
+    t.hear([after]);
+    t.setUnrevealed(null);
+    expect(t.shown()).toEqual([...before.slice(1).map((l) => l.id), end.id, after.id]);
+    expect(t.state().unread).not.toContain(before[0]!.id);
   });
 });
 
