@@ -535,6 +535,21 @@
   color: var(--ink);
 }
 
+/* A W–L figure you can press (to a win percentage and back): it looks like the figure, not a control. */
+.record .rate {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.record .rate:hover {
+  opacity: 0.75;
+}
+
 /* A word with more to say: a dashed line under it, and the more on hover. */
 .record .explained {
   cursor: help;
