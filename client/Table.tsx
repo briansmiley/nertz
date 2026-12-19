@@ -675,6 +675,26 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
   const decks = room.players.flatMap((p) => [p.look.deck, seenLook(prefs, p.look, 'table').deck]);
   useEffect(() => decks.forEach((d) => warm(d)), [decks.join()]);
+  const info = (seat: number) => room.players.find((p) => p.seat === seat);
+  /** My own faces and backs: my choice, shown at once; or, if my backs are by lot, the one the table drew for me (it comes with the deal). */
+  const chosen = lookOf(prefs);
+  const myLook: Look = chosen.backs.k === 'lot' ? { ...chosen, backs: info(you)?.look.backs ?? chosen.backs } : chosen;
+  /** This seat's line of the round just scored. The finished table goes by it: whoever played the round may have left since. */
+  const lastRound = room.rounds.at(-1);
+  const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
+  /**
+   * Whose faces and backs the cards from `seat` have: yours, if it is yours (and the round's cards there are: not a leaver's whose seat you took); the player's who sits there, as they have them now; but on the
+   * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
+   * when the round ended.
+   */
+  const dress = (seat: number): Look => {
+    const l = line(seat);
+    const p = info(seat);
+    return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
+  };
+  /** The seats whose hands have their nertz pile on the right (`Look.nertzRight`). */
+  const onRight = game.players.filter((p) => dress(p.seat).nertzRight).map((p) => p.seat).join();
+  const right = useMemo(() => (onRight ? onRight.split(',').map(Number) : []), [onRight]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is drawn
   // by the stylesheet and measured off the page (fittings.ts): the cards are laid out round it as it was measured.
   const fit = useFittings();
@@ -746,7 +766,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   }, [opened]);
   /** Where the tray is (`trayOf`). */
   const tray = trayOf(stage, carrying || opened !== null);
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray]);
+  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, right), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, right]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
@@ -950,7 +970,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const deck = useMemo(() => {
     const plan = new Map<string, Dealt>();
     if (!dealing || dealMs === null || calm()) return plan;
-    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)));
+    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)), undefined, right);
     const on = new Map(laid.cards.map((c) => [c.card.id, c]));
     for (const p of hands) {
       const work = p.work.flatMap((w) => w.cards);
@@ -972,23 +992,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const grace = inGrace(game);
   /** Who paused the round, if it is paused (`Pause`). */
   const pausedBy = room.paused;
-  const info = (seat: number) => room.players.find((p) => p.seat === seat);
-  /** My own faces and backs: my choice, shown at once; or, if my backs are by lot, the one the table drew for me (it comes with the deal). */
-  const chosen = lookOf(prefs);
-  const myLook: Look = chosen.backs.k === 'lot' ? { ...chosen, backs: info(you)?.look.backs ?? chosen.backs } : chosen;
-  /** This seat's line of the round just scored. The finished table goes by it: whoever played the round may have left since. */
-  const lastRound = room.rounds.at(-1);
-  const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
-  /**
-   * Whose faces and backs the cards from `seat` have: yours, if it is yours (and the round's cards there are: not a leaver's whose seat you took); the player's who sits there, as they have them now; but on the
-   * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
-   * when the round ended.
-   */
-  const dress = (seat: number): Look => {
-    const l = line(seat);
-    const p = info(seat);
-    return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
-  };
   /** Each seat's look (`dress`), worked out once, not for each of its cards. */
   const looks = useMemo(() => new Map(game.players.map((p) => [p.seat, dress(p.seat)])), [room, prefs]);
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
@@ -1095,6 +1098,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   });
   // The server can take a card out of your hand (hand.ts, 'table'): then the drag is over and the card goes home.
   useEffect(() => void act({ k: 'table' }));
+  // Your hand laid out the other way round (the settings are in reach with a card tapped): the card goes back to its pile, where that is now.
+  useEffect(() => void act({ k: 'escape' }), [L.me?.reversed]);
   useEffect(() => {
     if (!held) return;
     const onKey = (e: KeyboardEvent) => {

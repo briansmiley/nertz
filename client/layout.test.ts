@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyIntent, canDrop, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
+import { flightFrames } from '../shared/flight';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
@@ -1473,6 +1474,41 @@ describe("another player's card in the air", () => {
             expect(offFelt(toTable(mine.felt, c.x, c.y), n) * mine.felt.u, `${n} at ${W}x${H}, seat ${hand.seat}`).toBeCloseTo(0, 3);
           }
         }
+      }
+    }
+  });
+
+  it('a card going from pile to pile within a hand with the nertz pile on the right goes to that pile of it here too, from the nertz pile and from the waste', () => {
+    const mid = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    for (let n = 2; n <= 6; n++) {
+      const game = inPlay(seats(n), lcg(n));
+      for (let k = 1; k < n; k++) {
+        const [mine, theirs] = [0, k].map((you) => computeLayout(1280, 720, game, you, 'live', null, undefined, [], undefined, undefined, undefined, [k])) as [Layout, Layout];
+        const own = theirs.me!;
+        const hand = mine.opponents.find((o) => o.seat === k)!;
+        for (const from of ['nertz', 'waste'] as const) {
+          for (const i of [0, 1, 2, 3]) {
+            const to = own.workAt[i]!;
+            const p = toTable(theirs.felt, to.x + to.w / 2, to.y + to.h / 2);
+            const home = mid(hand[from]);
+            const drawn = aloftPath(mine.felt, n, { home, hw: hand.nertz.w, hand, at: { h: [(to.x - own[from].x) / to.w, 0], p: [p.x, p.y], w: 0 }, pile: undefined, linger: 0 });
+            const pile = mid(hand.workAt[i]!);
+            // (Not quite over it: the gaps in your own hand are a little wider than in another's.)
+            expect(Math.hypot(drawn.x - pile.x, drawn.y - pile.y), `${n} players, seat ${k}, ${from} to ${i}`).toBeLessThan(hand.nertz.w * 0.5);
+          }
+        }
+      }
+    }
+  });
+
+  it("a bot's card moved along its row ends over the pile it is put on, wherever its nertz pile is", () => {
+    const game = inPlay(seats(2), lcg(2));
+    const card = game.players[1]!.nertz.at(-1)!.id;
+    for (const reversed of [false, true]) {
+      const bot = computeLayout(1280, 720, game, 0, 'live', null, undefined, [], undefined, undefined, undefined, reversed ? [1] : []).opponents[0]!;
+      for (const i of [0, 1, 2, 3]) {
+        const last = flightFrames(game, 1, { k: 'move', cardId: card, count: 1, to: { k: 'work', i } }, 1, reversed).at(-1)!;
+        expect(last.h[0]).toBeCloseTo((bot.nertz.x - bot.workAt[i]!.x) / bot.nertz.w, 2); // (across the table: the other way round)
       }
     }
   });

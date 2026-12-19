@@ -15,7 +15,7 @@ function corners(W: number, H: number): Fittings {
     clock: { x: -999, y: 0, w: 58, h: 22 },
   };
 }
-const laid = (W: number, H: number, fit = corners(W, H)): Layout => computeLayout(W, H, inPlay(seats(2), lcg(2)), 0, 'live', null, undefined, [], fit);
+const laid = (W: number, H: number, fit = corners(W, H), reversed = false): Layout => computeLayout(W, H, inPlay(seats(2), lcg(2)), 0, 'live', null, undefined, [], fit, undefined, undefined, reversed ? [0] : []);
 
 describe('the clock', () => {
   it('stands in line after the menu\'s button on a desktop', () => {
@@ -64,6 +64,35 @@ describe('your own line', () => {
     expect(at.from).toBe('centre');
     expect(at.x).toBeGreaterThan(L.me!.nertz.x + L.me!.nertz.w);
     expect(at.x + at.w).toBeLessThan(L.me!.stock.x);
+  });
+});
+
+describe('with your nertz pile on the right', () => {
+  it('your line ends short of your work piles, beside the hand, and the clock leaves it its room there', () => {
+    for (const [W, H] of [[1280, 800], [852, 393], [1210, 339]] as const) {
+      const L = laid(W, H, corners(W, H), true);
+      const at = nameAt(L)!;
+      expect(at.from).toBe('end');
+      expect(at.x + at.w).toBeLessThan(L.me!.workAt[3]!.x);
+      const clock = clockAt(L)!;
+      expect(clock.y + 22 <= at.y || clock.x + 58 <= at.x + at.w - 120, `${W}x${H}`).toBe(true);
+    }
+  });
+
+  it('"I\'m stuck" and the vote may reach left only short of the count on it', () => {
+    const L = laid(1280, 800, corners(1280, 800), true);
+    const room = pillsAt(L)!;
+    expect(room.x).toBe(L.me!.stock.x);
+    expect(room.x - room.reach).toBeGreaterThanOrEqual(L.me!.count.x + L.me!.count.d / 2);
+  });
+
+  it('held upright, your line and the pills are right of your waste, with as much room as they have usually', () => {
+    const [L, usual] = [laid(393, 852, corners(393, 852), true), laid(393, 852)];
+    const [room, name] = [pillsAt(L)!, nameAt(L)!];
+    expect([room.x, room.w]).toEqual([name.x, name.w]);
+    expect(room.x).toBeGreaterThan(L.me!.waste.x + L.me!.waste.w);
+    expect(room.x + room.w).toBeLessThan(L.me!.nertz.x);
+    expect(room.w).toBeCloseTo(pillsAt(usual)!.w, 0);
   });
 });
 

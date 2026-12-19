@@ -72,6 +72,7 @@ describe('a set-up code (`?setup=`)', () => {
     expect(table('out')).toEqual({ seated: 2, hands: [], out: true });
     expect(table('5_busy_out')).toEqual({ seated: 5, hands: [], laid: { as: 'busy' }, out: true });
     expect(table('3f_long_OUT')).toEqual({ seated: 3, hands: [], level: 'fast', long: true, out: true });
+    expect(table('4_right')).toEqual({ seated: 4, hands: [], right: true });
     expect(table('finished')).toEqual({ seated: 2, hands: [], laid: { as: 'finished', tray: 0 } });
     expect(table('4_finished3')).toEqual({ seated: 4, hands: [], laid: { as: 'finished', tray: 3 } });
     expect(table('jam')).toEqual({ seated: 2, hands: [], laid: { as: 'jam' } });
