@@ -323,6 +323,25 @@ describe('real games, over the wire', () => {
     expect(await record(eve, 'real')).toMatchObject({ rounds: 0 });
   });
 
+  it('whoever a column was said to be, an edit makes it a guest\'s or someone else\'s, its scores and name left, and the record moves: no longer followed or not', async () => {
+    const { id } = (await (await ada.ask('/real', SENT)).json()) as { id: string };
+    for (const who of [bob, cy]) expect((await who.ask('/profile/people/ada', undefined, { method: 'DELETE' })).status).toBe(200);
+    await follow(ada, 'eve');
+    await follow(eve, 'ada');
+    // Cyrus is a guest after all; Bob was Eve; and Ada was the last of them, not the first.
+    const players = [{ name: 'Ada' }, { name: 'Bob', handle: 'eve' }, { name: 'Cyrus' }, { name: 'Dee', handle: 'ada' }];
+    expect(await (await ada.ask('/real', { ...SENT, players })).json()).toEqual({ id });
+    expect(await games(ada)).toMatchObject([{ id, finished: true, players: [{ name: 'Ada', you: false, handle: null }, { name: 'Bob', handle: 'eve' }, { name: 'Cyrus', handle: null }, { name: 'Dee', you: true, handle: 'ada' }], rounds: SENT.rounds }]);
+    for (const who of [bob, cy]) {
+      expect(await games(who)).toEqual([]);
+      expect(await record(who, 'real')).toMatchObject({ rounds: 0, points: 0 });
+    }
+    expect(await record(eve, 'real')).toMatchObject({ rounds: 2, points: 12, bestPoints: 8 });
+    expect(await record(ada, 'real')).toMatchObject({ rounds: 1, points: 6 });
+    // (Off it, and no longer following her, Bob is nobody she can put in it.)
+    expect(await (await ada.ask('/real', { ...SENT, players: [players[0], { name: 'Bob', handle: 'bob' }, ...players.slice(2)] })).json()).toEqual({ player: 1 });
+  });
+
   it('the guest of a name is made someone in all their writer\'s other games at once: by that writer alone, and only someone who follows them back', async () => {
     const guests = (n: number) => ({ draft: SENT.draft.replace('0', String(n)), players: [{ name: 'Ada', handle: 'ada' }, { name: n % 2 ? 'evie' : 'Evie' }], rounds: [[n, 4]], finished: true });
     for (const n of [1, 2, 3]) expect((await ada.ask('/real', guests(n))).status).toBe(200);

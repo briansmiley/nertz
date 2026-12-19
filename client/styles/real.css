@@ -22,14 +22,13 @@
   background: var(--card);
 }
 
-/* Another player: a line to write a name on, and under it who it could be, each a name to press; and who a guest could
-   be, on the card that asks it (`.real-who`). */
-.real-add {
+/* Someone, by name (Combo.tsx): a line to write on, and under it who it could be, each a name to press. */
+.combo {
   display: grid;
   gap: 0.45rem;
 }
 
-.real-add input {
+.combo input {
   width: 100%;
   padding: 0.2rem 0;
   border: 0;
@@ -40,27 +39,21 @@
   font: 400 1.05rem/1.4 var(--ui);
 }
 
-.real-add input:focus {
+.combo input:focus {
   outline: none;
   border-bottom-color: var(--marigold-edge);
 }
 
-.real-add ul,
-.real-who {
+.combo [role='listbox'] {
   display: flex;
   flex-wrap: wrap;
   gap: 0.1rem 0.9rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
-.real-add ul:empty {
+.combo [role='listbox']:empty {
   display: none;
 }
 
-.real-add li button,
-.real-who button,
 .real-table .nm,
 .real-table .n button {
   padding: 0;
@@ -71,24 +64,93 @@
   cursor: pointer;
 }
 
-.real-add li button,
-.real-who button {
-  font: 600 0.95rem/1.9rem var(--ui);
+.combo [role='option'] {
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--ink);
+  font: 600 0.95rem/1.9rem var(--ui);
   white-space: nowrap;
+  cursor: pointer;
 }
 
-/* (As many as you know: past a few lines of them, they scroll on the card.) */
-.real-who {
-  justify-content: center;
-  max-height: min(13rem, 28vh);
-  overflow-y: auto;
+/* (The one Enter takes.) */
+.combo [role='option'][aria-selected='true'] {
+  text-decoration: underline 1.5px var(--marigold-edge);
+  text-underline-offset: 0.3em;
 }
 
-.real-add small {
+.combo small {
   font-weight: 400;
   font-size: 0.8rem;
   color: var(--ink-soft);
+}
+
+/* On a card that asks who someone is, the names are a list, one to a line, as high as all of them (so that narrowing
+   them moves nothing) up to five and a half, the half to show that there are more; and the card no higher than the
+   window, or than a phone's keyboard leaves of it (`--seen`, Menu.tsx `Asked`): the list gives way. */
+.asked .paper-card:has(.combo) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-height: calc(var(--seen, 100dvh) - 16px);
+}
+
+.asked .paper-card > :not(.combo) {
+  flex: none;
+}
+
+.asked .combo {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.asked .combo input {
+  flex: none;
+}
+
+.asked .combo [role='listbox'] {
+  display: block;
+  height: calc(min(var(--offers), 5.5) * 2.4rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.asked .combo [role='option'] {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  padding: 0 0.5rem;
+  border-radius: 3px;
+  line-height: 2.4rem;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+/* (As in a dropdown, controls.css: the one it is now a little darker than the one the arrows or the pointer are on.) */
+.asked .combo [role='option'][aria-selected='true'] {
+  background: rgba(27, 39, 51, 0.07);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .asked .combo [role='option']:hover {
+    background: rgba(27, 39, 51, 0.07);
+  }
+}
+
+.asked .combo [role='option'][aria-current='true'] {
+  background: rgba(27, 39, 51, 0.1);
+}
+
+.asked .paper-card.short:has(.combo) {
+  padding-block: 0.8rem;
+}
+
+.asked .paper-card.short:has(.combo) > :not(.combo) {
+  display: none;
 }
 
 /* The sheet: as wide as the pad, and past it, scrolling sideways, once its players need more. */

@@ -4,7 +4,7 @@
 // not, and what each does, is actions.ts); and under them sound on or off, for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
 // the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table.
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isLive } from '../shared/engine';
 import { SPEEDS, speedText } from '../shared/protocol';
@@ -14,6 +14,7 @@ import { aid, speedOf, testing, useSight, type Aid } from './aids';
 import { post } from './net';
 import { useEscape } from './dismiss';
 import { store } from './store';
+import { useAboveKeyboard } from './viewport';
 import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, ScorePad, SeeBots, Slower, Speaker } from './icons';
 
 /** What the corner has open: the menu (your settings in it), or feedback, the score sheet of a table with a round on, or how much the game is played, which it leads to. */
@@ -198,17 +199,22 @@ export function Sure({ room }: { room: RoomView }) {
   return <Asked label={a.label} icon={<Icon />} yes={() => answer(true, room)} no={() => answer(false, room)} />;
 }
 
+/** Less room than this over a phone's keyboard (one on its side) is the field's and its list's alone: the rest of the card is back once the keyboard is down. */
+const SHORT = 300;
+
 /**
  * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says (in red for
  * `danger`, and waiting while `busy`: the yes is on its way), with whatever else it could be answered with over that
  * (`children`): Esc or a tap beside it is no, as the button under it is (`not`). Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
- * press or a key on it reaches nothing under it (Space there is not a draw, nor Esc the slip's).
+ * press or a key on it reaches nothing under it (Space there is not a draw, nor Esc the slip's). With a phone's keyboard
+ * up, for a field in it, it is in the middle of what that leaves.
  */
 export function Asked({ question, label, not = 'Cancel', icon, danger, busy, yes, no, children }: { question?: string; label: string; not?: string; icon?: ReactNode; danger?: boolean; busy?: boolean; yes: () => void; no: () => void; children?: ReactNode }) {
   useEscape(no);
+  const seen = useAboveKeyboard(true);
   return createPortal(
     <div className="asked" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.stopPropagation(), e.key === 'Escape' && no())} onClick={(e) => (e.stopPropagation(), e.target === e.currentTarget && no())}>
-      <div className="paper-card" role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
+      <div className={`paper-card${seen && seen.h < SHORT ? ' short' : ''}`} style={seen ? ({ top: seen.y + seen.h / 2, '--seen': `${seen.h}px` } as CSSProperties) : undefined} role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
         <h2>{question ?? 'Are you sure?'}</h2>
         {children}
         <button type="button" className={`go${danger ? ' danger' : ''}`} disabled={busy} onClick={yes}>
