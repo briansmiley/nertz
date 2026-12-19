@@ -1041,7 +1041,7 @@
 }
 
 .profile .versus .record dd {
-  font-size: 1.3rem;
+  font-size: calc(1.3rem * var(--fit, 1));
 }
 
 /* Your page yours alone, or anyone's signed in: a small lever by the word, inked when it is, at the far end of the

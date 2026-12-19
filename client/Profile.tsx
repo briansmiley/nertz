@@ -1,7 +1,7 @@
 // You, signed in: the name you go by and where your page is (both yours to change), your record, whether your page is
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
@@ -112,8 +112,38 @@ export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) 
 type Figure = [React.ReactNode, string, string?];
 
 function Figures({ figures }: { figures: Figure[] }) {
+  const list = useRef<HTMLDListElement>(null);
+  useLayoutEffect(() => {
+    const dl = list.current;
+    if (!dl) return;
+    /** Sets `--fit` (how much of its size every figure keeps) to the least that lets each fit its place, or the floor. */
+    const fit = (): void => {
+      const dds = [...dl.querySelectorAll('dd')];
+      dl.style.removeProperty('--fit');
+      if (!dds.length) return;
+      const floor = (0.8 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / parseFloat(getComputedStyle(dds[0]).fontSize);
+      let scale = 1;
+      // A narrower row gives each figure less room still (they shrink together), so look again until all fit.
+      for (let pass = 0; pass < 4; pass++) {
+        const worst = Math.min(...dds.map((dd) => ((dd.parentElement?.clientWidth ?? Infinity) - 6) / dd.scrollWidth));
+        if (worst >= 1) break;
+        scale = Math.max(floor, scale * worst);
+        dl.style.setProperty('--fit', String(scale));
+        if (scale === floor) break;
+      }
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(dl);
+    dl.querySelectorAll('dd').forEach((dd) => watch.observe(dd));
+    document.fonts?.addEventListener('loadingdone', fit);
+    return () => {
+      watch.disconnect();
+      document.fonts?.removeEventListener('loadingdone', fit);
+    };
+  });
   return (
-    <dl className="record">
+    <dl className="record" ref={list}>
       {figures.map(([n, what, more]) => (
         <div key={what} data-tip={more} className={more ? 'explained' : undefined}>
           <dt>{what}</dt>
