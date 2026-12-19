@@ -166,7 +166,7 @@ Things a player did:
 | `stuck` | Said they were stuck (`on: true`) or took it back (`on: false`). |
 | `end` | Voted to end the round (`on: true`) or took the vote back (`on: false`). |
 | `nertz` | Called Nertz. `unheard` lists the seats whose browsers had not received the call yet. |
-| `heard` | Their browser received the Nertz call, or the server stopped waiting for it to. Not every seat gets one before the round ends. |
+| `heard` | Their browser had shown the Nertz call for 0.1 s, or the server stopped waiting for it to. Not every seat gets one before the round ends. |
 
 **Cancelled draws.** Taking the card that lies under a drawn group cancels that draw. The group's `n` cards are removed from the end of `waste`, reversed, and added to the end of `stock`, which puts the stock back as it was, and `draw` becomes null. While the group is still landing (`t < at + n * 170`), any accepted `hold` or `move` of that card does this. For up to 1000 ms after it has landed, it still happens if the event carries `callsOff` equal to that draw's `at`, the round is still in play, and the group is untouched on top of the waste. (`callsOff` means the group was still landing on the player's own screen.) So remember each player's latest landed draw until it is cancelled or they draw again. A `hold` and the `move` after it can both carry the same `callsOff`; only the first cancels.
 

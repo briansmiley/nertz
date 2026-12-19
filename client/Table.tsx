@@ -915,7 +915,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const { status } = useNet();
   const online = status === 'online';
   const { others } = useReach();
-  /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace.) */
+  /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace, and one be taken up until the call is heard here: hand.ts, 'down'.) */
   const frozen = replaying || !isLive(game) || paused;
   /**
    * The seats of everyone else whose player has done nothing with their cards yet (`PlayerView.acted`), once the round

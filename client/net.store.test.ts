@@ -1,8 +1,8 @@
 // The store (client/net.ts) over a fake socket: the connection, the retry, this window's session and how it ends, what
 // a reload makes of it afterwards, and the page put up anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOSE_OVER, CLOSE_UPDATE } from '../shared/protocol';
-import { inPlay, lcg, roomOf } from '../shared/testkit';
+import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS } from '../shared/protocol';
+import { hold, inPlay, lcg, move, roomOf, table, work } from '../shared/testkit';
 import type { Health } from '../shared/types';
 import { fakeDocument } from './testkit';
 
@@ -341,6 +341,84 @@ describe('the connection', () => {
     expect(last().sent[0]).toMatchObject({ t: 'create', name: 'You' });
     last().deliver({ ...at('ABCD'), room: roomOf(inPlay([0, 1], lcg(8)), 0, { code: 'ABCD', testing: true }) });
     expect(last().sent.filter((m) => m.t === 'setup')).toEqual([{ t: 'setup', code: '10_nA*' }]);
+  });
+});
+
+describe('a Nertz call', () => {
+  /** A snapshot in which seat 1 has called, and this window (seat 0) has yet to say it heard. */
+  const called = (rev: number, code = 'ABCD') => ({ t: 'state', rev, ack: -1, room: roomOf(table([{ nertz: 'C3', work: ['S5', 'H4'] }, {}], { status: { at: 'grace', calledBy: 1, unheard: [0] } }), 0, { code }) });
+  /** The intents sent on the last line. */
+  const intents = () => last().sent.flatMap((m) => (m.t === 'intent' ? [m.intent] : []));
+  const HEARD = { k: 'heard' };
+  beforeEach(() => void vi.useFakeTimers());
+
+  it('is heard GRAB_MS after it first shows, once, however many snapshots come', async () => {
+    await seated();
+    last().deliver(called(1));
+    vi.advanceTimersByTime(GRAB_MS - 1);
+    last().deliver(called(2));
+    expect(intents()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(intents()).toEqual([HEARD]);
+    last().deliver(called(3)); // (sent before the server had our word)
+    vi.advanceTimersByTime(5 * GRAB_MS);
+    expect(intents()).toEqual([HEARD]);
+  });
+
+  it('a card can be taken up until then, stays in hand as the call is heard, and none can be after', async () => {
+    const net = await seated();
+    last().deliver(called(1));
+    expect(net.playable({ k: 'draw' })).toBe(false);
+    expect(net.send(hold('0:H4'))).toBe(true);
+    vi.advanceTimersByTime(GRAB_MS);
+    expect(intents()).toEqual([hold('0:H4'), HEARD]);
+    expect(net.current().room!.game!.players[0]!.holding).toBe('0:H4');
+    expect(net.send(hold('0:C3'))).toBe(false);
+    expect(net.send(move('0:H4', work(0)))).toBe(true);
+  });
+
+  it('is not said to be heard when a play has said so', async () => {
+    const net = await seated();
+    last().deliver(called(1));
+    net.send(hold('0:H4'));
+    net.send(move('0:H4', work(0)));
+    vi.advanceTimersByTime(GRAB_MS);
+    expect(intents()).toEqual([hold('0:H4'), move('0:H4', work(0))]);
+  });
+
+  it('is not said to be heard in a round that came after it', async () => {
+    await seated();
+    last().deliver(called(1));
+    last().deliver(at('ABCD', 2));
+    vi.advanceTimersByTime(GRAB_MS);
+    expect(intents()).toEqual([]);
+  });
+
+  it('a line that drops meanwhile takes the wait with it: the next says it, GRAB_MS after it shows the call', async () => {
+    await seated();
+    last().deliver(called(1));
+    last().closed();
+    vi.advanceTimersByTime(300);
+    expect(sockets()).toBe(2);
+    last().open();
+    last().deliver(called(0));
+    vi.advanceTimersByTime(GRAB_MS - 1);
+    expect(intents()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(intents()).toEqual([HEARD]);
+  });
+
+  it('another table joined meanwhile has the whole wait of its own', async () => {
+    const net = await seated();
+    last().deliver(called(1));
+    vi.advanceTimersByTime(GRAB_MS / 2);
+    net.join('WXYZ', 'Ada');
+    last().open();
+    last().deliver(called(0, 'WXYZ'));
+    vi.advanceTimersByTime(GRAB_MS - 1);
+    expect(intents()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(intents()).toEqual([HEARD]);
   });
 });
 
