@@ -91,7 +91,7 @@ function useWriting(account: string): { draft: Draft; saving: Saving; write: (ne
       const d = now.current;
       if (d.saved && !finished) return null;
       setSaving('saving');
-      const said = await saveReal({ draft: d.id, players: d.players, rounds: d.rounds, finished });
+      const said = await saveReal({ by: account, draft: d.id, players: d.players, rounds: d.rounds, finished });
       if (said === null) {
         setSaving('failed');
         if (!finished && open.current) timer.current = setTimeout(() => void send(), RETRY_MS);
@@ -343,8 +343,8 @@ export function RealKept({ account, game, back }: { account: Account; game: Real
   );
 }
 
-/** How many of these are guests of this name, in any case. */
-const guestsNamed = (name: string, players: { name: string; handle?: string | null }[]): number => players.filter((p) => !p.handle && p.name.toLowerCase() === name.toLowerCase()).length;
+/** Those of these of this name, in any case. */
+const called = <T extends { name: string }>(name: string, players: T[]): T[] => players.filter((p) => p.name.toLowerCase() === name.toLowerCase());
 
 /**
  * A finished game of yours, written on again: Save keeps it so (on the record of everyone in it at once), the way back
@@ -363,9 +363,12 @@ function Editing({ account, game, draft, done }: { account: Account; game: RealG
   const save = async (): Promise<void> => {
     setSaid('saving');
     const joined = sheet.players.filter((p): p is Known => !!p.handle && !game.players.some((was) => was.handle === p.handle));
-    // (Of two guests of one name, nothing says which is the one in the other games: neither is asked about.)
-    const linked = joined.filter((p) => guestsNamed(p.name, game.players) === 1 && guestsNamed(p.name, sheet.players) === 0);
-    const answer = await saveReal({ draft, players: sheet.players, rounds: scored, finished: true });
+    // (A column that was a guest's, and the only one of its name: of two, nothing says which is the guest in the other games.)
+    const linked = sheet.players.filter((p): p is Known => {
+      const was = called(p.name, game.players);
+      return !!p.handle && was.length === 1 && !was[0]!.handle && called(p.name, sheet.players).length === 1;
+    });
+    const answer = await saveReal({ by: account.id, draft, players: sheet.players, rounds: scored, finished: true });
     if (!answer || 'player' in answer) {
       // (Someone not in the game before is a guest again: their column and its scores are not to be lost with them.)
       if (answer) setSheet({ ...sheet, players: sheet.players.map((p, s) => (s === answer.player && joined.some((j) => j.handle === p.handle) ? { name: p.name } : p)) });

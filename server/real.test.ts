@@ -88,6 +88,9 @@ describe('real games kept', () => {
     expect(rounds.stats('bob', 'real')).toMatchObject({ rounds: 6 });
     // One emptied of players before it was finished is none; and so is the one of an account gone.
     const empty = rounds.saveReal('ada', 'd3', PLAYERS, [], false)!;
+    // (The finished one, sent late as it was being written, leaves the one begun since.)
+    expect(rounds.saveReal('ada', 'd2', PLAYERS, ROUNDS, false)).toBe(next);
+    expect(rounds.real('ada').map((g) => g.id)).toEqual([empty, next, done]);
     expect(rounds.saveReal('ada', 'd3', [], [], false)).toBeNull();
     expect(rounds.real('ada', 0, empty)).toEqual([]);
     rounds.saveReal('ada', 'd4', PLAYERS, ROUNDS, false);
@@ -260,6 +263,24 @@ describe('real games, over the wire', () => {
     const bobs = (await (await bob.ask('/real', { ...SENT, players: [{ name: 'Bob', handle: 'bob' }, { name: 'Dee' }], rounds: [[1, 2]] })).json()) as { id: string };
     expect(bobs.id).not.toBe(id);
     expect(await games(ada)).toMatchObject([{ id, rounds: edited.rounds }]);
+  });
+
+  it('tells a private page\'s handle to nobody in it but its writer, who can still edit it with them in it', async () => {
+    expect((await ada.ask('/real', SENT)).status).toBe(200);
+    expect((await cy.ask('/profile', { private: true }, { method: 'PUT' })).status).toBe(200);
+    const handles = async (who: Browser) => (await games(who))[0]!.players.map((p) => p.handle);
+    expect(await handles(bob)).toEqual(['ada', 'bob', null, null]);
+    for (const who of [ada, cy]) expect(await handles(who)).toEqual(['ada', 'bob', 'cyrus', null]);
+    expect((await ada.ask('/real', SENT)).status).toBe(200);
+    expect(await games(cy)).toHaveLength(1);
+  });
+
+  it('is kept for whoever wrote it alone: not for someone signed in since, in another window of that browser', async () => {
+    const { id } = (await (await ada.ask('/profile')).json()) as { id: string };
+    const guests = { ...SENT, by: id, players: [{ name: 'Dee' }, { name: 'Eli' }], rounds: [[1, 2]], finished: false };
+    expect((await bob.ask('/real', guests)).status).toBe(401);
+    expect(await games(bob)).toEqual([]);
+    expect((await ada.ask('/real', guests)).status).toBe(200);
   });
 
   it('is taken only from someone signed in, on our own pages, of players they follow and who follow them, and scores that are scores', async () => {

@@ -295,7 +295,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
         and ($id is null or g.id = $id)
       order by g.finished_at is null desc, g.created_at desc, g.id limit ${REAL_LISTED} offset $skip`,
   );
-  const realPlayers = db.prepare('select p.seat, p.name, p.account, f.handle from real_player p left join profile f on f.account = p.account where p.game = ? order by p.seat');
+  const realPlayers = db.prepare('select p.seat, p.name, p.account, f.handle, f.private from real_player p left join profile f on f.account = p.account where p.game = ? order by p.seat');
   const realScores = db.prepare('select round, seat, delta from real_score where game = ? order by round, seat');
   const dropReal = db.prepare('delete from real_game where id = ? and logged_by = ?');
   const realGuests = db.prepare(
@@ -431,7 +431,8 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       transaction(
         db,
         () => {
-          if (!finished) unwrite.run(by, draft);
+          // (Sent late by a browser that has not heard this one was finished, it takes the place of none begun since.)
+          if (!finished && !(realOfDraft.get(by, draft) as { finished: number } | undefined)?.finished) unwrite.run(by, draft);
           const kept = realGame.get({ $at: at, $by: by, $draft: draft, $finished: finished ? at : null }) as { id: string; finished: number };
           for (const c of realClear) c.run(kept.id);
           if (!kept.finished && !players.length) {
@@ -461,17 +462,18 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       ),
     real: (account, skip = 0, id) =>
       (realOf.all({ $account: account, $skip: skip, $id: id ?? null }) as { id: string; at: number; mine: number; finished: number; draft: string }[]).map((g): RealGame => {
-        const players = realPlayers.all(g.id) as { seat: number; name: string; account: string | null; handle: string | null }[];
+        const players = realPlayers.all(g.id) as { seat: number; name: string; account: string | null; handle: string | null; private: number | null }[];
         const rounds: RealRounds = [];
         for (const { round, seat, delta } of realScores.all(g.id) as { round: number; seat: number; delta: number }[]) (rounds[round - 1] ??= players.map(() => null))[seat] = delta;
         // (A round's number is its place: none is kept without a score. An account gone leaves its scores with no name.)
+        // A private page's handle is told to nobody else but whoever wrote the game down: it is what keeps them in it as it is edited.
         return {
           id: g.id,
           at: g.at,
           mine: g.mine === 1,
           finished: g.finished === 1,
           ...(g.mine === 1 && { draft: g.draft }),
-          players: players.map((p) => ({ name: p.name || '—', you: p.account === account, handle: p.handle })),
+          players: players.map((p) => ({ name: p.name || '—', you: p.account === account, handle: p.private && g.mine !== 1 && p.account !== account ? null : p.handle })),
           rounds,
         };
       }),

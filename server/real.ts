@@ -2,9 +2,9 @@
 // is those one wrote down or is in (`RealGame[]`), its unfinished one first, then the latest, `?skip=` past as many,
 // and `GET /real/<id>` one of them (404 for none); `POST /real` keeps one as it is now written (`RealGameSent`), and is
 // answered with its id (null for an unfinished one emptied, which goes), or 400 for one that is none: with
-// `{ player }`, the place on the sheet of the player it cannot be kept for, where that is why; `DELETE /real/<id>` takes
-// one off one's record: the game itself, for whoever wrote it down, and for anyone else in it, themselves (404 for a
-// game that is neither). Nobody is asked before they are put in one: only someone who follows its writer back is, and
+// `{ player }`, the place on the sheet of the player it cannot be kept for, where that is why (401, where `by` is not
+// who is signed in); `DELETE /real/<id>` takes one off one's record: the game itself, for whoever wrote it down, and for
+// anyone else in it, themselves (404 for a game that is neither). Nobody is asked before they are put in one: only someone who follows its writer back is, and
 // taking oneself off is their say. `/real/guests` is of a guest's `name` in the finished games one wrote down, and the
 // `handle` of who they are: how many (`{ games }`) have that guest and not that person (GET), and all of those made
 // theirs (POST); 400 for someone one could not put in a game. Only someone signed in, and a change only from our own pages.
@@ -81,6 +81,7 @@ export function realHandler({ accounts, rounds, home }: { accounts: Accounts; ro
     const said = await readJson(req, MAX_BODY_BYTES);
     if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
     if (guests) return isObj(said) ? guest(said.name, said.handle, rounds.linkReal) : json(res, 400, null);
+    if (isObj(said) && said.by !== undefined && said.by !== me.id) return json(res, 401, null); // (from a window that has not heard someone else signed in since)
     const kept = isObj(said) && typeof said.draft === 'string' ? rounds.realDraft(me.id, said.draft) : null;
     const game = realGame(said, me, [...mutuals(), ...(kept?.accounts ?? [])], kept?.finished ?? false);
     if (!game || 'player' in game) return json(res, 400, game);
