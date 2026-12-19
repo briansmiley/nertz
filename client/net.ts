@@ -193,7 +193,8 @@ export interface Dealing {
    * The draw you pressed for with a group of yours in flight, to go once that group is down (`queueDraw`): the group, by its
    * first card. Null: none. It is dropped when there is nothing left to wait for: that group is off the waste again
    * (the draw called off, the stocks turned over, another deal), or the round is not being played (over, called,
-   * paused); and with the line (`dropped`).
+   * paused); and (`unqueue`) with the line, as you stand up (playing would sit you back down), and once you draw again
+   * yourself.
    */
   queued: string | null;
 }
@@ -318,6 +319,7 @@ const state = store<NetState>({ status: 'idle', down: null, room: null, error: n
 let socket: Line | null = null;
 let sync: Sync = freshSync;
 let dealing: Dealing = freshDealing;
+const unqueue = (): void => void (dealing = { ...dealing, queued: null });
 let step: ReturnType<typeof setTimeout> | undefined;
 let attempts = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -630,7 +632,7 @@ function dropped(update = false): void {
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
   sync = { ...sync, pending: [] };
-  dealing = { ...dealing, queued: null };
+  unqueue();
   timed(null);
   call = void clearTimeout(call?.wait);
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
@@ -732,7 +734,10 @@ export const go = (): void => void post({ t: 'go' });
 export const ready = (on: boolean): void => void post({ t: 'ready', on });
 
 /** Ask for a seat (on), or give up your seat or your place in the queue and just watch (off): yourself, or as whoever deals the person `id`. */
-export const sit = (on: boolean, id?: number): void => void post({ t: 'sit', on, ...(id === undefined ? {} : { id }) });
+export function sit(on: boolean, id?: number): void {
+  if (!on && id === undefined) unqueue();
+  post({ t: 'sit', on, ...(id === undefined ? {} : { id }) });
+}
 
 export const pause = (on: boolean): void => void post({ t: 'pause', on });
 
@@ -775,6 +780,7 @@ export function playable(intent: Intent): boolean {
 export function send(taken: Intent): boolean {
   const intent = named(state.get().room, taken);
   if (!playable(intent)) return false;
+  if (intent.k === 'draw') unqueue();
   sync = onSend(sync, intent);
   post({ t: 'intent', seq: sync.seq, intent });
   show();

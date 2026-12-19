@@ -528,6 +528,36 @@ describe('a press on the stock with a group in flight', () => {
     expect(draws()).toBe(0);
   });
 
+  it('is forgotten when you draw again yourself as the group comes down, before it has gone', async () => {
+    const { press, answer } = await drawing();
+    press();
+    answer();
+    press();
+    vi.advanceTimersByTime(FLIGHT); // (down here, and the queued draw due a moment later)
+    expect(draws()).toBe(1);
+    press();
+    expect(draws()).toBe(2);
+    answer();
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(2);
+  });
+
+  it('is forgotten when you stand up, and not when you stand somebody else up', async () => {
+    const { net, press, answer } = await drawing();
+    press();
+    answer();
+    press();
+    net.sit(false);
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(1);
+    press();
+    answer();
+    press();
+    net.sit(false, 1);
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(3);
+  });
+
   it('is none when that group was the last of the stock: the waste is not turned over for it', async () => {
     const { press, answer } = await drawing('D2 S3 D4');
     press();
