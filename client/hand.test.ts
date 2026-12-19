@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { legalDrops } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
-import { cardSize, offFelt, pileGap, roomNear, type Pt } from '../shared/table';
+import { offFelt, placeNear, type Pt } from '../shared/table';
 import { hold, move, pile, slot, table, work } from '../shared/testkit';
 import type { GameState, Intent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
@@ -40,7 +40,7 @@ const bring = (t: Seated, c: Pt) => {
   expect(centre(t).x).toBeCloseTo(c.x);
   expect(centre(t).y).toBeCloseTo(c.y);
 };
-/** A point of this window where an Ace may start a pile. */
+/** A point of this window to let go an Ace at. */
 const room = (t: Seated, ace: string): Pt => {
   const to = legalDrops(t.game, 0, ace).find((d) => d.k === 'felt')!;
   return toScreen(t.L.felt, to);
@@ -120,7 +120,7 @@ describe('carrying a card (a mouse)', () => {
     expect(t.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
   });
 
-  it('an Ace comes down to the size of a pile over the felt, shows where it would start one, and starts it at that very point', () => {
+  it('an Ace comes down to the size of a pile over the felt, shows where it would start one, and starts it there', () => {
     const t = seatAt(game());
     const at = room(t, '0:DA');
     t.down(t.at('0:DA'));
@@ -130,55 +130,26 @@ describe('carrying a card (a mouse)', () => {
     t.move(at);
     expect(t.hand?.phase === 'carried' && t.hand.s).toBeCloseTo(t.L.fs);
     expect(centre(t).x).toBeCloseTo(at.x);
-    expect(t.sight).toMatchObject({ over: true, felt: { ok: true, rect: { w: t.L.fs * CARD_W } } });
+    expect(t.sight).toMatchObject({ over: true, felt: { w: t.L.fs * CARD_W } });
     t.up(at);
     const to = toTable(t.L.felt, at.x, at.y);
-    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: Math.round(to.x * 1000) / 1000, y: Math.round(to.y * 1000) / 1000 })]);
+    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.closeTo(to.x), y: expect.closeTo(to.y) })]);
   });
 
-  it('an Ace let go on top of a pile starts one just clear of it, where its outline showed it would: by mouse and by finger alike', () => {
-    const [{ w }, gap] = [cardSize(2, true), pileGap(2, true)];
+  it('an Ace let go on top of a pile starts one at the nearest free place, where its outline showed it would: by mouse and by finger alike', () => {
     for (const size of [undefined, phone, { W: 844, H: 390, touch: true }, { W: 1636, H: 948, touch: false }]) {
       const t = seatAt(game(), size);
       const there = t.game.slots[0]!.at;
       t.down(t.at('0:DA'));
       bring(t, t.slot(0)); // the card itself on the pile: where a mouse that points at the pile has it
-      const felt = t.sight?.felt;
-      expect(felt?.ok).toBe(true);
+      const felt = t.sight!.felt!;
+      const place = placeNear(there, [there], 2)!;
+      const c = toScreen(t.L.felt, place);
+      expect([middleOf(felt).x, middleOf(felt).y, felt.rot]).toEqual([expect.closeTo(c.x), expect.closeTo(c.y), place.r]);
       t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
-      const sent = t.sent[1];
-      const to = sent?.k === 'move' && sent.to.k === 'felt' ? sent.to : null;
-      if (!to) throw new Error('not started on the felt');
-      expect(t.game.slots.some((p) => p?.cards[0]?.id === '0:DA')).toBe(true); // the engine took it
-      expect(Math.abs(to.x - there.x)).toBeCloseTo(w + gap, 2); // beside it, up against the room it keeps
-      expect(to.y).toBeCloseTo(there.y, 2);
-      const c = toScreen(t.L.felt, to);
-      expect(felt!.rect.x + felt!.rect.w / 2).toBeCloseTo(c.x);
-      expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
+      expect(t.sent[1]).toEqual(move('0:DA', { k: 'felt', x: expect.closeTo(there.x), y: expect.closeTo(there.y) })); // where it was let go: beaten to the place, it goes to the next nearest there
+      expect(t.game.slots.find((p) => p?.cards[0]?.id === '0:DA')?.at).toEqual(place); // the engine put it there
     }
-  });
-
-  it('an Ace let go a little too near a pile starts one just clear of it, where its outline showed it would', () => {
-    const t = seatAt(game());
-    const [{ w }, gap] = [cardSize(2, true), pileGap(2, true)];
-    const there = t.game.slots[0]!.at;
-    const aim = { x: there.x + 0.7 * (w + gap), y: there.y };
-    t.down(t.at('0:DA'));
-    bring(t, toScreen(t.L.felt, aim));
-    const felt = t.sight?.felt;
-    expect(felt?.ok).toBe(true);
-    t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
-    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
-    const sent = t.sent[1];
-    const to = sent?.k === 'move' && sent.to.k === 'felt' ? sent.to : null;
-    if (!to) throw new Error('not started on the felt');
-    expect(t.game.slots.some((p) => p?.cards[0]?.id === '0:DA')).toBe(true); // the engine took it
-    expect(to.x - there.x).toBeGreaterThanOrEqual(w + gap);
-    expect(to.x - there.x).toBeCloseTo(w + gap, 2); // up against the room the pile keeps, no further off
-    expect(Math.hypot(to.x - aim.x, to.y - aim.y)).toBeLessThanOrEqual(w);
-    const c = toScreen(t.L.felt, to);
-    expect(felt!.rect.x + felt!.rect.w / 2).toBeCloseTo(c.x);
-    expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
   });
 
   it('an Ace let go where it may start a pile on the felt starts one there, though a Two of yours that would take it is within reach', () => {
@@ -186,33 +157,9 @@ describe('carrying a card (a mouse)', () => {
     const column = t.L.me!.workHit[2]!;
     t.down(t.at('0:DA'));
     bring(t, { x: column.x + column.w / 2, y: column.y - 0.5 * t.L.fs * CARD_W }); // straight above the Two, half a finger's reach off
-    expect(t.sight).toMatchObject({ pile: undefined, felt: { ok: true } });
+    expect(t.sight).toMatchObject({ pile: undefined, felt: expect.anything() });
     t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
     expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
-  });
-
-  it('an Ace let go in a crowd, with no room within two cards of it, starts a pile at the nearest room there is, where its outline showed it would', () => {
-    const { w, h } = cardSize(3, true);
-    const [sx, sy] = [w + pileGap(3, true) + 0.01, h + pileGap(3, true) + 0.01]; // three rows of three piles, just clear of each other
-    const aces = ['S1', 'H1', 'C1', 'D1'].flatMap((a) => [pile(a, 1), pile(a, 2)]).concat([pile('C1', 0)]);
-    const crowd = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }, {}], {
-      slots: aces.map((cards, i) => ({ cards, x: ((i % 3) - 1) * sx, y: (Math.floor(i / 3) - 1) * sy })),
-    });
-    const t = seatAt(crowd);
-    t.down(t.at('0:DA'));
-    const aim = { x: 0, y: 0 };
-    bring(t, toScreen(t.L.felt, aim));
-    const felt = t.sight?.felt;
-    expect(felt?.ok).toBe(true);
-    const placed = crowd.slots.flatMap((p) => (p ? [p.at] : []));
-    const there = roomNear(aim, placed, 3, true)!;
-    t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
-    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', ...there })]);
-    expect(t.game.slots.some((p) => p?.cards[0]?.id === '0:DA')).toBe(true); // the engine took it
-    expect(Math.hypot(there.x - aim.x, there.y - aim.y)).toBeGreaterThan(2 * w); // (no room within two cards of it)
-    const c = toScreen(t.L.felt, there);
-    expect(felt!.rect.x + felt!.rect.w / 2).toBeCloseTo(c.x);
-    expect(felt!.rect.y + felt!.rect.h / 2).toBeCloseTo(c.y);
   });
 
   it('one card let go anywhere it is not played, far from the pile that was taken meanwhile: the server is asked whether that was a snipe all the same', () => {
@@ -514,12 +461,13 @@ describe('tap to move', () => {
     expect(t.sent.length).toBe(sent);
   });
 
-  it('a tapped Ace starts its pile on the very spot of the felt that is tapped next', () => {
+  it('a tapped Ace starts its pile where the felt is tapped next', () => {
     const t = seatAt(game());
     const at = room(t, '0:DA');
     t.tap(t.at('0:DA'));
     t.tap(at);
-    expect(t.sent).toEqual([hold('0:DA'), { k: 'move', cardId: '0:DA', count: 1, to: { k: 'felt', x: expect.closeTo(toTable(t.L.felt, at.x, at.y).x, 3), y: expect.closeTo(toTable(t.L.felt, at.x, at.y).y, 3) } }]);
+    const to = toTable(t.L.felt, at.x, at.y);
+    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.closeTo(to.x), y: expect.closeTo(to.y) })]);
   });
 
   it('tapped onto a pile of the middle that will not take it: the server is asked whether that was a snipe, as for a card let go there', () => {
@@ -794,7 +742,7 @@ describe('a finger', () => {
       expect(column.y).toBeLessThan(t.L.me!.workHit[1]!.y); // it has risen above the row
       t.down(t.at('0:SA'));
       bring(t, { x: column.x + column.w / 2, y: column.y + 1 });
-      expect(t.sight).toMatchObject({ pile: undefined, felt: { ok: true } });
+      expect(t.sight).toMatchObject({ pile: undefined, felt: expect.anything() });
       letGo(t);
       expect(t.sent).toEqual([hold('0:SA'), move('0:SA', { k: 'felt', x: expect.any(Number), y: expect.any(Number) })]);
     });
@@ -1025,7 +973,7 @@ describe('telling the others where the card is', () => {
   });
 
   it('under a finger the card is over the felt before the finger is: it is on its way to a pile at the near edge all the same, and there when the card is', () => {
-    const near = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }], { slots: [{ cards: pile('S1', 1), x: 0, y: 0.7 }] });
+    const near = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }], { slots: [{ cards: pile('S1', 1), x: -0.55, y: 0.7 }] });
     const t = seatAt(near, phone);
     t.down(t.at('0:S2'));
     bring(t, by(t.slot(0), 0, t.L.fs * CARD_W * 0.35 + 2)); // two pixels short of the pile

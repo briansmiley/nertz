@@ -108,7 +108,7 @@ Controls:
 | --- | --- |
 | Drag a card (or a run from a work pile) onto the exact pile it fits | move it there. Anywhere else, it goes back |
 | ...or tap or click it, then the pile (with **Tap to play** on in your settings) | the same, without carrying it |
-| Let an Ace go anywhere on the felt in the middle where there is room for the card | start a centre pile right there (or, over a pile or too near one, at the nearest room, however far: its outline shows where) |
+| Let an Ace go anywhere over the felt in the middle | start a centre pile at the nearest free place (its outline shows where) |
 | Drag a finished pile (one you put the King on) to the tray, bottom right (or tap or click it, then the tray, with **Tap to play** on) | clear it and free its place. Until you have, you can do nothing else but call Nertz |
 | **Start**, or Space or Enter (the dealer, once the cards are dealt) | count "1, 2, 3, NERTZ!" and open play |
 | Click the empty stock | turn the waste back over into the stock |
@@ -122,14 +122,14 @@ Controls:
 There is no auto-play and no "throw it at the middle": a card lands only where it is released, and only if it fits there.
 Nothing shows where a card in hand may go until it is near a pile that takes it: then that pile is outlined, and that
 is where it lands if you let go. (A card let go a little off a pile still lands on it: within about the width of a card
-of the middle under a finger, a quarter of that with a mouse, unless it is an Ace over room on the felt. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
+of the middle under a finger, a quarter of that with a mouse, unless it is an Ace over the felt. Under a finger the card rises clear of the fingertip as it is carried off, and on a phone comes to one size
 on the way, upright or on its side, whatever size the hand's cards are.) What counts is
 where the pointer is when you let go; only if the pointer is over no pile at all does the centre of the card you grabbed
 decide, and failing both, the pile that lies mostly under the card (at a big table a card of your hand is twice the size
 of a pile in the middle). Each pile's drop area is the pile plus a small margin (a whole column, for a work pile),
 neighbouring areas never touch, and a card let go between two piles, neither of them mostly under it, goes to the
 nearer one that takes it if that is within reach, and otherwise back where it came from. The pile it was taken from
-counts as one of those piles (but for an Ace over room on the felt): a card let go over it, or nearer it than any pile that takes it, goes back, never onto a
+counts as one of those piles (but for an Ace over the felt): a card let go over it, or nearer it than any pile that takes it, goes back, never onto a
 pile beside it (on a phone the waste lies just below the last work pile, and the nertz pile below the first). So does a
 card let go in a work pile's column but not over its top card (in the room below it to fan into, say) with your finger
 back on the spot it was taken from, or nearer that spot than the top card.
@@ -250,17 +250,11 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   of your work piles. When the face-up cards leave a pile, the next face-down card turns over. A pile with nothing left takes
   any card or run.
 - **The middle** holds up to 4 piles per player in the round, shared by everyone. Every card but an Ace goes on the
-  specific pile it extends, up by suit to the King, one card at a time. An Ace starts a pile at the very point of the
-  felt where it is let go (see [The table](#the-table)), or, if there is no room right there (it is let go on top of a
-  pile, or too near one), at the nearest point no more than two cards' widths away that has room. The whole card must
-  lie on the felt, however the pile is tilted, and clear of every other pile by a small gap (0.14 of a card's width):
-  exactly what you see, and the same on everyone's screen. While you carry the Ace over the felt it is the size of a
-  pile in the middle, with an outline that shows where it would land (a gold ring and a tick) or that there is no room
-  near enough (a broken red ring, struck through, and a cross), and every pile shows the room it keeps round itself.
-  Let go with no room near enough and the Ace goes back. Two Aces for the same patch of felt: the first lands, the second goes back. The table
-  still holds at most 4 piles per player.
+  specific pile it extends, up by suit to the King, one card at a time. An Ace let go anywhere over the felt starts a
+  pile at the nearest free place (see [The table](#the-table)): while you carry it there its outline shows which. Two
+  Aces for the same place: the first to arrive has it, the second goes to the nearest one still free.
 - **Precise placement.** A card lands only when released on the one pile where it legally fits. If someone got there first
-  (the pile moved on, or the felt was taken), the card returns to where it came from. Nothing is ever rerouted to another pile.
+  (the pile moved on), the card returns to where it came from. Nothing is ever rerouted to another pile.
 - **Completed piles.** A pile with its King takes nothing more and stays where it is until the player who placed the King
   drags it to the **tray** at the side. Its place is then free for a new Ace. Tray piles still count for scoring.
 - **Clear first.** Clearing the pile away is the very next thing the player who placed the King must do: until it is in
@@ -384,31 +378,13 @@ on the pile itself (each pile in `GameState.slots` is its `cards` and where it l
 centre of the felt goes and how many pixels a unit is: a point (x, y) of the table is drawn at
 `(cx + x * u, cy + y * u)` (`toScreen` in `client/layout.ts`), and `toTable` is the exact inverse. So a pile is at
 the same place of the felt in every window, and a card covers the same rectangle of it for everyone
-(`cardSize(players, roomy)`: upright, 1.4 times as high as wide). The client makes the felt as large as fits between the
+(`cardSize(players)`: upright, 1.4 times as high as wide). The client makes the felt as large as fits between the
 hands and gives a card `w * u` pixels.
 
-**So the rules for putting a pile down are what you see.** Two piles clash if their cards would overlap or leave
-less than a gap of 0.14 of a card's width (`clash`: two rectangles); a pile is on the table if all four corners of
-its card are on the felt, far enough in from its edge (`tiltRoom`, a few px) that the card tilted as far as a pile
-ever is (2.5°) still lies on it (`onTable`). Nothing else. The engine uses exactly these to accept or refuse an Ace,
-and the client draws exactly these while an Ace is in hand: the outline of the card, the same card grown by the gap
-round every pile, and the edge of the felt, drawn that far in. Wherever there is visibly room for a card, a pile may
-go: every point of the felt but those few px round its edge can be covered by some pile, one pile shuts off four
-cards' worth of places and no more (9% of them with six players, 16% with two), and the next pile can lie 6 px beside
-it.
-
-**The size of a card** is chosen so that all four piles per player (every Ace in the round) together cover 30% of
-the felt, and never more than 0.4 units wide however few the players, so that a careless row of piles along the
-middle still leaves room for a pile above and below every one of them.
-
-**Larger while there is room.** A round seldom has all its piles out at once, so it starts out with larger cards
-(`GameState.roomy`): a fifth wider from five players on (with four, 0.4 units, 17% wider; with two or three it is 0.4
-units already). The pile that brings the table to 80% of the round's piles (four per player; piles carried off to
-the tray have left it), or that leaves no place for one more of the larger size, steps the cards down to the size
-above, for everyone and for the rest of the round (`staysRoomy`): every pile stays where it lies, still clear of the
-others, and the gap round each one widens, which makes room again. The felt itself is sized for the larger cards and does not move.
-All four piles per player fit, put down tidily, after a careless row, and with every Ace let go anywhere at random and
-landing where the game lands it (`shared/table.test.ts`).
+**Places.** A centre pile lies at one of a fixed set of places (`places(players)`), never drawn, and the same in every
+round of so many players. They are uneven, each with a tilt of its own, so that the piles look put down by hand; every
+one is wholly on the felt and at least 0.14 of a card's width from the next, and there are a few more of them than a
+round has piles (four per player). So an Ace always finds one (`placeNear`), and the cards are one size all round.
 
 **Hands.** Your own hand is laid out as it always was. Everyone else's is a compact row where they sit as you see
 it, in seat order clockwise from your left: along the top edge for seats across from you, at the left or right edge (turned to face the felt)
@@ -429,7 +405,7 @@ across the top between the two.
 
 Your own cards are 0.108 of the window's height wide (with room for 0.85 of a card below the row: a work pile of more
 than about eight cards squeezes its older cards to slivers), up to 150 px; an opponent's up to 96 px; a centre card up to 1.2
-times your own. `npx tsx lab/sizes.ts` prints this table (a centre card as a round starts out, larger).
+times your own. `npx tsx lab/sizes.ts` prints this table.
 
 (While the felt was a round table turned to each chair these were, at 1280 x 720, 49/37/36/25/28.)
 
@@ -511,9 +487,8 @@ the first of these that applies:
 
 1. Its nertz pile is empty: call Nertz, even with a finished pile still to clear.
 2. Carry a centre pile it finished (it placed the King) to the tray: before everything else, as the rules demand.
-3. Nertz top to the middle (anything but an Ace to the exact pile). An Ace starts its pile anywhere there is room: of
-   a handful of places it glances at all over the felt, the clear one nearest the middle, and if none of them is
-   clear, wherever the engine says there is room.
+3. Nertz top to the middle (anything but an Ace to the exact pile). An Ace starts its pile at
+   any free place: of a handful it glances at all over the felt, the one nearest the middle.
 4. Nertz top to a work pile: one it builds down on, or an empty one if there is none.
 5. Waste top, or the top of a work pile, to the middle.
 6. A work pile's whole face-up run onto another pile, but only if that turns over a face-down card or empties the pile.
@@ -652,12 +627,13 @@ that no longer apply. So your card moves the instant you let go, and if you lost
 supports your move: the card animates back. There is no rollback code. (`client/net.ts`: `onSnapshot`, `onSend`, `predict`.)
 
 **No fallback.** A move names its destination exactly: `{ k: 'work', i }` (one of your own piles), `{ k: 'slot', i }` (one
-pile of the middle) or, for an Ace, `{ k: 'felt', x, y }` (a point of the table, to a thousandth of a unit). The engine
-judges that pile, or that point, and nothing else. Two players dropping on the same pile, or two Aces on overlapping
-patches of felt, are simply two messages: the
+pile of the middle) or, for an Ace, `{ k: 'felt', x, y }` (a point of the table, to a thousandth of a unit: its
+pile goes to the free place nearest there). The engine
+judges that pile and nothing else. Two players dropping on the same pile are simply two messages: the
 first to arrive lands, the second is rejected and its sender's next snapshot no longer supports the predicted move, so
 the card animates home. A pile started on the felt takes the first slot nobody is using; if another Ace got in first
-the server may file it under a different slot than the client predicted, at the same place, which nobody can see.
+the server may file it under a different slot than the client predicted, which nobody can see, and if that Ace was let
+go at the same place, yours moves over to the next.
 
 **Holds and the grace window.** The server has to know who is mid-drag when Nertz is called, so drags are intents too:
 `{ k: 'hold', cardId }` when a drag starts (accepted only for a card that seat could pick up), `{ k: 'release' }` when it
@@ -837,7 +813,7 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
   engine.ts     the rules: the deal, every move, the end of a round, scoring, what each player may see
   protocol.ts   the messages between client and server, their limits and validation
   types.ts      Card, GameState, Intent, RoomView
-  table.ts      the felt everyone shares: its shape, the size of a card, which piles clash and which lie on it, where a new pile may go
+  table.ts      the felt everyone shares: its shape, the size of a card, the places a centre pile may lie
   settings.ts   faceDown: the small-table rule, how many cards each work pile buries
   chat.ts       chat and voice messages, their limits and validation
   feedback.ts   a report from the bug button, as it is sent: its shape and its limits
@@ -986,9 +962,6 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 - **The felt has one shape per table size** (2.8 times as wide as high up to three players, 2.2 times from four
   on), the same for every window: a window much taller or wider than 16:9 leaves some of its room unused, and a
   window narrower than 1280 px leaves the felt little between the side hands.
-- **A table can fill up before every Ace is out** if piles are put down wastefully enough: at random they all fit
-  at least 99 times in 100, but it is not impossible to shut the last Ace out. It then waits until a pile is
-  finished and cleared.
 - **Very long work piles.** There is little room between your hand and the felt, so a long pile is squeezed
   rather than rising: at 1280 x 720 a pile of two face-down and ten face-up cards shows its newest five or six cards
   with the whole rank, and the oldest as slivers about 11 px tall, which are hard to read and to grab.

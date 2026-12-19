@@ -84,7 +84,7 @@ export interface CentrePile {
   cards: [Card, ...Card[]];
   /**
    * In table space (the same for every player, and drawn at the same place of
-   * the felt on every screen): the very point its Ace was put down.
+   * the felt on every screen): one of `places` (shared/table.ts).
    */
   at: Spot;
 }
@@ -105,11 +105,6 @@ export interface GameState {
   tray: Card[][];
   /** How many times in this round the whole table has said it was stuck and had its stocks turned over (`resolveStuck`). */
   reshuffles: number;
-  /**
-   * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
-   * is put down after which `staysRoomy` says no: from then on they are the smaller, for the rest of the round.
-   */
-  roomy: boolean;
 }
 
 /**
