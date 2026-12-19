@@ -5,7 +5,7 @@ import { isHidden, isRed, KING, NERTZ_SIZE, piled, SUITS } from './engine';
 import { clamp } from './numbers';
 import { MAX_PLAYERS, MIN_PLAYERS } from './protocol';
 import { faceDown } from './settings';
-import { openPlace, tiltAt } from './table';
+import { placeNear } from './table';
 import type { AnyCard, BotLevel, Card, CentrePile, GameState, PlayerState, Suit } from './types';
 
 /** For trying things out (`setUpMiddle`): `seat`'s cards of `suit` from the Ace up to `top`, as one pile. */
@@ -13,7 +13,7 @@ type Run = { seat: number; suit: Suit; top: number };
 
 /**
  * For trying things out (never in production, server/aids.ts): a round in play rearranged so that the middle
- * holds the `centre` piles (each where a new pile may next go, in turn; one there is no room for is left out) and the
+ * holds the `centre` piles (each at the free place nearest the middle, in turn; one there is no slot for is left out) and the
  * tray the `tray` piles (each up to its King). Their cards come out of wherever they lay in the hands, the gaps they
  * leave filled from the stock while it lasts (the waste goes back onto it).
  */
@@ -26,9 +26,9 @@ function setUpMiddle(state: GameState, centre: readonly Run[], tray: readonly Ru
   };
   const slots = [...state.slots];
   const placed = centre.filter((run) => {
-    const at = slots.includes(null) ? openPlace(piled(slots), n, state.roomy) : null;
-    if (at) slots[slots.indexOf(null)] = { cards: cardsOf(run) as CentrePile['cards'], at: { ...at, r: tiltAt(at) } };
-    return at !== null;
+    const slot = slots.indexOf(null);
+    if (slot >= 0) slots[slot] = { cards: cardsOf(run) as CentrePile['cards'], at: placeNear({ x: 0, y: 0 }, piled(slots), n)! };
+    return slot >= 0;
   });
   const runs = [...placed, ...tray];
   const gone = (c: AnyCard) => !isHidden(c) && runs.some((r) => r.seat === c.owner && r.suit === c.suit && c.rank <= r.top);
@@ -120,9 +120,9 @@ export type CodedLayout = { as: 'busy' } | { as: 'jam' | 'stuck' } | { as: 'fini
 /**
  * For trying things out (`?setup=`): a table as a set-up code gives it. One hand is everyone's; several, one each in
  * seat order; or none, and the table laid out whole (`laid`). `out`: a bot goes out a moment after play opens.
- * `long`: the bots' names are as long as a name may be.
+ * `long`: the bots' names are as long as a name may be. `left`: every other bot has its nertz pile on the left.
  */
-export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel; laid?: CodedLayout; out?: true; long?: true };
+export type CodedTable = { seated: number; hands: CodedHand[]; level?: BotLevel; laid?: CodedLayout; out?: true; long?: true; left?: true };
 
 /** The letter after the seat count that says how fast the bots it seats play (`10f`): Slow if none. */
 const LEVELS: Record<string, BotLevel> = { s: 'slow', m: 'medium', f: 'fast', x: 'faster', i: 'insane' };
@@ -131,7 +131,7 @@ const RANKS = 'A23456789TJQK';
 // A rank with no suit (or with *) is all four suits: a link often loses a trailing *.
 const CARD = /^(10|[A2-9TJQK])([SHDC*]?)/;
 /** A part of a code that is a word, not a hand (none of them reads as one): `finished` may have the tray's piles after it. */
-const WORD = /^(?:(out|long|busy|jam|stuck)|(finished)(\d{0,2}))$/i;
+const WORD = /^(?:(out|long|left|busy|jam|stuck)|(finished)(\d{0,2}))$/i;
 
 /**
  * For trying things out (README, "Trying things out"): a table set up from a code in the address, `?setup=10_nA`.
@@ -139,7 +139,7 @@ const WORD = /^(?:(out|long|busy|jam|stuck)|(finished)(\d{0,2}))$/i;
  * then the hands. The number may have a letter after it for how fast the bots it seats play (`LEVELS`). A hand is its piles separated by `.`, each a letter (`PILE_KEYS`) and its cards, top first: a rank
  * (A 2-9 T or 10 J Q K) and a suit (S H D C; none, or `*`, for all four). The deal's own cards lie under them, as many as are
  * dealt there; `-` after the cards, none. Whatever a hand does not name is dealt as usual from the rest of its deck.
- * A part that is a word is no hand: `out` and `long` (`CodedTable`), which go with anything, and one of `busy`,
+ * A part that is a word is no hand: `out`, `long` and `left` (`CodedTable`), which go with anything, and one of `busy`,
  * `finished` (`finished3`: three piles in the tray), `jam` and `stuck`, which lay the whole table out (`CodedLayout`)
  * and so go with no hands. A bad code is said why (`error`).
  */
@@ -152,12 +152,12 @@ export function parseSetup(code: string): CodedTable | { error: string } {
   const level = letter ? LEVELS[letter] : undefined;
   if (letter && !level) return { error: `"${head![0]}": the bots' speed is s, m, f, x or i` };
   const hands: CodedHand[] = [];
-  const said: Pick<CodedTable, 'laid' | 'out' | 'long'> = {};
+  const said: Pick<CodedTable, 'laid' | 'out' | 'long' | 'left'> = {};
   for (const part of parts) {
     const word = WORD.exec(part);
     if (word) {
       const name = (word[1] ?? word[2])!.toLowerCase();
-      if (name === 'out' || name === 'long') said[name] = true;
+      if (name === 'out' || name === 'long' || name === 'left') said[name] = true;
       else if (said.laid) return { error: `"${part}": the table is laid out as ${said.laid.as} already` };
       else said.laid = name === 'finished' ? { as: 'finished', tray: Number(word[3]) } : name === 'busy' ? { as: 'busy' } : { as: name as 'jam' | 'stuck' };
       continue;

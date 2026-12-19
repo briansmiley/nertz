@@ -9,14 +9,14 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, STOCK_CARD_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
-import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
+import type { Account, BotLevel, CentrePile, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
-import { roomNear } from '../shared/table';
+import { placeNear, type Spot } from '../shared/table';
 import type { Named } from '../shared/chat';
 import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
@@ -198,30 +198,32 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 14;
+export const KEPT = 15;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
  * takes one up step by step to `KEPT`, and puts its `v` up with each. A version with none here is not brought back.
  */
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
-  // No bot is played by a language model any more (SMI-626): one that was comes back as the built-in bot of its pace, without its model and what it had run up asking it.
-  10: (kept) => ({ ...kept, players: kept.players.map(({ model: _, tally: __, ...p }: KeptPlayer & { model?: string; tally?: unknown }) => p) }),
-  // The chat is not kept (SMI-631): one kept with its lines comes back without them.
-  11: (kept) => ({ ...kept, social: { ...kept.social, lines: [] } }),
-  // A table has no settings (SMI-591): the empty ones it kept are dropped.
-  12: (kept) => {
-    const { settings: _, ...rest } = kept as Kept & { settings?: unknown };
-    return rest;
+  // The middle's piles lie at the places of the table, at the one size (SMI-702): each goes to the free one nearest where it lay.
+  14: (kept) => {
+    if (!kept.state) return kept;
+    const { roomy: _, ...state } = kept.state as GameState & { roomy?: boolean };
+    const lying: Spot[] = [];
+    const slots = state.slots.map((pile): CentrePile | null => {
+      if (!pile) return null;
+      const at = placeNear(pile.at, lying, state.players.length)!;
+      lying.push(at);
+      return { ...pile, at };
+    });
+    return { ...kept, state: { ...state, slots } };
   },
-  // Everyone seated has had their colour since some count (`Player.claim`): at a table kept before, since they sat down.
-  13: (kept) => ({ ...kept, players: kept.players.map((p) => (p.sat === undefined ? p : { ...p, claim: p.sat })) }),
 };
 
 /** Whether a table kept as version `v` comes back: it is `KEPT`, or `UPGRADES` has a step from it and from each version after it up to `KEPT`. The deploy asks this (scripts/kept.ts). */
@@ -287,18 +289,6 @@ export interface RoomOptions {
 
 /** How long a bot takes to change its mind when the move it had settled on is no longer there, ms (about: 0.6 to 1.4 times this). */
 const RETHINK_MS = 500;
-/**
- * Where a bot's card carried over to the middle is put down: where it was aimed, or, for a new pile (an Ace) whose
- * place was taken while it was on its way, the clear place nearest to it, as a person's hand would (client/hand.ts
- * `homeOf`). With no room left anywhere, where it was aimed: the drop is refused and the card goes home.
- */
-export function landing(game: GameState, intent: Extract<Intent, { k: 'move' }>): Intent {
-  const to = intent.to;
-  if (to.k !== 'felt' || feltFree(game, to) || !game.slots.includes(null)) return intent;
-  const near = roomNear(to, piled(game.slots), game.players.length, game.roomy);
-  return near ? { ...intent, to: { k: 'felt', x: near.x, y: near.y } } : intent;
-}
-
 /** How long a bot takes to react where there is nothing to decide (its finished pile to the tray; calling Nertz): the same for every level. */
 export const BOT_REACT_MS = 300;
 /**
@@ -1681,7 +1671,7 @@ export class Room {
   private dress(player: Player, to: Look): boolean {
     const was = player.look;
     const backs = rechosen(was.backs, to.backs);
-    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.backs === backs) return false;
+    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.nertzLeft === to.nertzLeft && was.backs === backs) return false;
     player.look = { ...to, backs };
     if (was.colour !== to.colour) player.claim = this.sittings++; // another colour: whoever has it already keeps it
     if (this.phase === 'playing') this.draw(player);
@@ -1795,7 +1785,7 @@ export class Room {
       bot.pending = null; // it could not pick that card up any more
       return this.decide(player);
     }
-    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand);
+    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand, player.look.nertzLeft);
     let i = 0;
     const step = () => {
       bot.timer = null;
@@ -1813,7 +1803,7 @@ export class Room {
         return;
       }
       bot.pending = null;
-      if (this.intent(player, player.ack + 1, landing(game, intent))) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
+      if (this.intent(player, player.ack + 1, intent)) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
       this.decide(player, frames.length * FLIGHT_STEP_MS);
     };
     step();
@@ -1862,6 +1852,7 @@ export class Room {
         if (this.state) this.state = to(this.state);
       },
       nameBots: (names) => this.players.filter((p) => p.bot).forEach((p, i) => (p.name = names[i % names.length]!)),
+      nertzLeft: () => this.players.filter((p) => p.bot).forEach((p, i) => i % 2 === 0 && this.dress(p, { ...p.look, nertzLeft: true })),
       played: (ms) => {
         for (const p of this.table) p.acted = true;
         this.played = ms; // (play opened just now: the clock reads this)

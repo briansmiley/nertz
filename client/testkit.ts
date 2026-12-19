@@ -58,15 +58,15 @@ const mid = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
  * is anything else about the room (paused, scored); `scene` overrides what the table says of itself (`frozen`, the
  * end of a round playing out, the tap-to-move rule).
  */
-export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = false, room = {}, scene = {} }: { you?: number; W?: number; H?: number; touch?: boolean; room?: Partial<RoomView>; scene?: Partial<Scene> } = {}): Seated {
+export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = false, left = false, room = {}, scene = {} }: { you?: number; left?: boolean; W?: number; H?: number; touch?: boolean; room?: Partial<RoomView>; scene?: Partial<Scene> } = {}): Seated {
   let grasp: Grasp = EMPTY;
   let view = viewFor(game, you);
   /** The tray stands slid out to be looked at (hand.ts 'look'), and the layout has it so, as in Table.tsx. */
   let looking = false;
-  let L = computeLayout(W, H, view, you);
+  let L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, trayOf('live', false), left ? [you] : []);
   /** The middle's piles over the last moment, as Table.tsx keeps them. */
   const past = pastTops(view);
-  const lay = () => (L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, trayOf('live', looking)));
+  const lay = () => (L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, trayOf('live', looking), left ? [you] : []));
   const telling = reporter((at) => seat.reports.push(at));
   const look = (): Scene => ({
     game: view,

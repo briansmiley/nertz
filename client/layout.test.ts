@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { applyIntent, canDrop, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
+import { applyIntent, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
+import { flightFrames } from '../shared/flight';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { CARD_RATIO, cardSize, feltHw, offFelt, openPlace, pileGap, roomAt, staysRoomy, TABLE, tiltAt, tiltRoom, type Spot } from '../shared/table';
+import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, keepOut, landingAt, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
-/** `game` with a full middle: every Ace in it started as a pile, each wherever there is room, the middle first. */
+/** `game` with a full middle: every Ace in it started as a pile, each at the free place nearest the middle. */
 function aced(game: GameState): GameState {
   const n = game.players.length;
   const aces: Card[] = [];
@@ -22,14 +23,12 @@ function aced(game: GameState): GameState {
     return { ...p, nertz: p.nertz.map(swap), work: p.work.map((w) => ({ ...w, cards: w.cards.map(swap) })), waste: p.waste.map(swap), stock };
   });
   const placed: Spot[] = [];
-  let roomy = game.roomy;
   const slots = aces.map((c): CentrePile => {
-    const at = openPlace(placed, n, roomy)!;
-    placed.push({ ...at, r: tiltAt(at) });
-    roomy &&= staysRoomy(placed, n); // (the cards step down as the engine has them do)
-    return { cards: [c], at: placed.at(-1)! };
+    const at = placeNear({ x: 0, y: 0 }, placed, n)!;
+    placed.push(at);
+    return { cards: [c], at };
   });
-  return { ...game, players, slots, roomy };
+  return { ...game, players, slots };
 }
 
 const overlap = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -124,7 +123,7 @@ describe('table layout', () => {
           expect(piles, at).toHaveLength(4 * n);
           for (const [i, a] of piles.entries()) {
             expect(a.w, at).toBeGreaterThan(W >= 1280 ? 43 : 31); // (the small laptop: its side hands leave the felt less width)
-            expect(a.w, at).toBeCloseTo(cardSize(n, game.roomy).w * L.felt.u);
+            expect(a.w, at).toBeCloseTo(cardSize(n).w * L.felt.u);
             expect(a.h / a.w, at).toBeCloseTo(CARD_H / CARD_W);
             for (const [x, y] of cornersOf(a)) expect(offFelt(toTable(L.felt, x, y), nOf(L)), at).toBeLessThanOrEqual(1e-9);
             for (const b of piles.slice(i + 1)) expect(overlap({ x: a.x - 2, y: a.y - 2, w: a.w + 4, h: a.h + 4 }, b), at).toBe(false);
@@ -317,7 +316,7 @@ describe('table layout', () => {
     const drawn = (r: Rect, turn: number): Rect => (turn ? { x: r.x + (r.w - r.h) / 2, y: r.y + (r.h - r.w) / 2, w: r.h, h: r.w } : r);
     for (const [W, H] of [...WINDOWS, [390, 780], [844, 390]] as [number, number][]) {
       for (let n = 2; n <= 6; n++) {
-        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, undefined, [], undefined, undefined, undefined, seats(n)); // (every hand with its nertz pile on the left: the count is at the pile's right corner, beside the first work pile)
         for (const s of [L.me!, ...L.opponents]) {
           const { x, y, d } = s.count;
           const pile = drawn(s.nertz, s.turn);
@@ -505,7 +504,7 @@ describe('table layout', () => {
     }
   });
 
-  it('draws a pile exactly where it was put down and nothing where there is none', () => {
+  it('draws a pile exactly where it lies and nothing where there is none', () => {
     const game = inPlay(seats(4), lcg(4));
     const ace = (owner: number): Card => ({ id: `ace${owner}`, owner, suit: 'S', rank: 1 });
     const placed: GameState = { ...game, slots: game.slots.map((s, i) => (i === 2 ? { cards: [ace(0)], at: { x: 1.25, y: -0.4, r: 1.5 } } : s)) };
@@ -519,91 +518,10 @@ describe('table layout', () => {
     expect([card.x, card.y, card.rot, card.pile, card.at]).toEqual([r.x, r.y, 1.5, 'slot', 2]);
     // Everyone has it at that very place.
     for (let you = 0; you < 4; you++) expect(computeLayout(1280, 720, placed, you).slots[2]).toEqual(r);
-    // What is drawn is what the rules go by: the card's rectangle on screen is its footprint in table space, and
-    // the room a pile keeps round it is the same number of px all round.
-    const size = cardSize(4, true);
+    // What is drawn is what the places go by: the card's rectangle on screen is its footprint in table space.
+    const size = cardSize(4);
     expect(r.w / L.felt.u).toBeCloseTo(size.w, 9);
     expect(r.h / L.felt.u).toBeCloseTo(size.h, 9);
-    expect(pileGap(4, true) * L.felt.u).toBeGreaterThan(4);
-    expect(pileGap(4, true) * L.felt.u).toBeLessThan(r.w * 0.2);
-  });
-
-  it('the picture is the rule: an Ace has room exactly where its outline is clear of every drawn keep-out and inside the drawn felt, on every screen', () => {
-    // What Table.tsx draws while an Ace is in hand (`landingAt`, `keepOut`, the felt's dashed edge `tiltRoom` in from it,
-    // with its rounded corners) held against what the engine accepts (`canDrop` on a point of the felt), in px, for
-    // every table size and window.
-    // Random places, and places on purpose just either side of every line.
-    const next = lcg(77);
-    let [yes, no, close] = [0, 0, 0];
-    for (let n = 2; n <= 6; n++) {
-      const { w, h } = cardSize(n, true);
-      const gap = pileGap(n, true);
-      const m = tiltRoom(n, true);
-      for (const [W, H] of WINDOWS) {
-        // A table with a good few piles on it, put down wherever the engine lets them go.
-        let game = inPlay(seats(n), lcg(n * 100 + W));
-        const ace = (i: number): Card => ({ id: `pile${i}`, owner: i % n, suit: 'S', rank: 1 });
-        const at: { x: number; y: number }[] = [];
-        for (let tries = 0; at.length < 3 * n && tries < 2000; tries++) {
-          const near = at.length > 0 && next() < 0.5 ? at[Math.floor(next() * at.length)]! : null;
-          const p = near
-            ? { x: near.x + (next() < 0.5 ? -1 : 1) * (w + gap + next() * 0.02), y: near.y + (next() - 0.5) * h }
-            : { x: (next() * 2 - 1) * feltHw(n), y: next() * 2 - 1 };
-          const q = { x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 };
-          if (roomAt(q, at, n, true)) at.push(q);
-        }
-        expect(at.length).toBeGreaterThanOrEqual(2 * n);
-        game = { ...game, slots: game.slots.map((_, i) => (at[i] ? { cards: [ace(i)], at: { ...at[i]!, r: tiltAt(at[i]!) } } : null)) };
-        // Seat 0 has an Ace on top of a work pile.
-        const mine: Card = { id: 'mine', owner: 0, suit: 'H', rank: 1 };
-        game = { ...game, players: game.players.map((p, i) => (i === 0 ? { ...p, work: [{ ...p.work[0]!, cards: [...p.work[0]!.cards, mine] }, ...p.work.slice(1)] } : p)) };
-        const u0 = computeLayout(W, H, game, 0).felt.u;
-        const eps = 0.75 / u0; // three quarters of a px either side of a line
-        const points: { x: number; y: number }[] = [];
-        for (const q of at) {
-          for (const sx of [-1, 1]) for (const e of [-eps, eps]) points.push({ x: q.x + sx * (w + gap + e), y: q.y + (next() - 0.5) * 1.8 * h }, { x: q.x + (next() - 0.5) * 1.8 * w, y: q.y + sx * (h + gap + e) });
-        }
-        for (let i = 0; i < 60; i++) {
-          const e = next() < 0.5 ? -eps : eps;
-          points.push({ x: (next() < 0.5 ? -1 : 1) * (feltHw(n) - m - w / 2 + e), y: (next() * 2 - 1) * (1 - TABLE.corner) }, { x: (next() * 2 - 1) * (feltHw(n) - TABLE.corner), y: (next() < 0.5 ? -1 : 1) * (1 - m - h / 2 + e) });
-          points.push({ x: (next() * 2 - 1) * feltHw(n), y: next() * 2 - 1 });
-        }
-        for (let you = 0; you < n; you += Math.max(1, n - 1)) {
-          const L = computeLayout(W, H, game, you);
-          const keep = L.slots.flatMap((r) => (r ? [keepOut(L, r, n, true)] : []));
-          const r = L.felt.u * TABLE.corner;
-          const k = L.felt.u * m; // (table.css: the dashed edge drawn this far in, its corners that much tighter)
-          /** How far outside the felt's dashed edge as drawn (a box with corners of radius r, k in) a point of the screen is, in px. */
-          const outside = (x: number, y: number) => {
-            const dx = Math.abs(x - L.felt.cx) - (L.middle.w / 2 - r);
-            const dy = Math.abs(y - L.felt.cy) - (L.middle.h / 2 - r);
-            return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r + k;
-          };
-          for (const p of points) {
-            // As Table.tsx does it: the outline about the card's centre on screen, the place sent to the thousandth.
-            const centre = toScreen(L.felt, p);
-            const there = toTable(L.felt, centre.x, centre.y);
-            const to = { k: 'felt' as const, x: Math.round(there.x * 1000) / 1000, y: Math.round(there.y * 1000) / 1000 };
-            const box = landingAt(L, centre);
-            // How deep the outline is into the nearest keep-out, and how far its worst corner is off the felt (px; negative: clear).
-            const into = Math.max(-Infinity, ...keep.map((k) => Math.min(Math.min(box.x + box.w, k.x + k.w) - Math.max(box.x, k.x), Math.min(box.y + box.h, k.y + k.h) - Math.max(box.y, k.y))));
-            const off = Math.max(...cornersOf(box).map(([x, y]) => outside(x, y)));
-            const worst = Math.max(into, off);
-            const ok = canDrop(game, 0, 'mine', to);
-            // (Near a line the thousandth the place is sent to can tip it either way: rounding moves it up to half a
-            // thousandth each way, a tenth of a px or two on a large felt.)
-            if (Math.abs(worst) < Math.max(0.1, 0.0008 * L.felt.u)) continue;
-            if (Math.abs(worst) < 1) close++;
-            expect([n, W, H, you, to.x, to.y, ok]).toEqual([n, W, H, you, to.x, to.y, worst < 0]);
-            ok ? yes++ : no++;
-          }
-        }
-      }
-    }
-    // It was a real test: plenty of places either way, many of them within a px of a line.
-    expect(yes).toBeGreaterThan(1000); // (fewer than the rest: larger cards leave less of the felt free)
-    expect(no).toBeGreaterThan(1500);
-    expect(close).toBeGreaterThan(1500);
   });
 
   it('keeps the tray where it is whatever is in it, shows the near side of every pile, and takes a drop anywhere out to the edge', () => {
@@ -1477,6 +1395,41 @@ describe("another player's card in the air", () => {
     }
   });
 
+  it('a card going from pile to pile within a hand with the nertz pile on the right goes to that pile of it here too, from the nertz pile and from the waste', () => {
+    const mid = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    for (let n = 2; n <= 6; n++) {
+      const game = inPlay(seats(n), lcg(n));
+      for (let k = 1; k < n; k++) {
+        const [mine, theirs] = [0, k].map((you) => computeLayout(1280, 720, game, you)) as [Layout, Layout];
+        const own = theirs.me!;
+        const hand = mine.opponents.find((o) => o.seat === k)!;
+        for (const from of ['nertz', 'waste'] as const) {
+          for (const i of [0, 1, 2, 3]) {
+            const to = own.workAt[i]!;
+            const p = toTable(theirs.felt, to.x + to.w / 2, to.y + to.h / 2);
+            const home = mid(hand[from]);
+            const drawn = aloftPath(mine.felt, n, { home, hw: hand.nertz.w, hand, at: { h: [(to.x - own[from].x) / to.w, 0], p: [p.x, p.y], w: 0 }, pile: undefined, linger: 0 });
+            const pile = mid(hand.workAt[i]!);
+            // (Not quite over it: the gaps in your own hand are a little wider than in another's.)
+            expect(Math.hypot(drawn.x - pile.x, drawn.y - pile.y), `${n} players, seat ${k}, ${from} to ${i}`).toBeLessThan(hand.nertz.w * 0.5);
+          }
+        }
+      }
+    }
+  });
+
+  it("a bot's card moved along its row ends over the pile it is put on, wherever its nertz pile is", () => {
+    const game = inPlay(seats(2), lcg(2));
+    const card = game.players[1]!.nertz.at(-1)!.id;
+    for (const left of [false, true]) {
+      const bot = computeLayout(1280, 720, game, 0, 'live', null, undefined, [], undefined, undefined, undefined, left ? [1] : []).opponents[0]!;
+      for (const i of [0, 1, 2, 3]) {
+        const last = flightFrames(game, 1, { k: 'move', cardId: card, count: 1, to: { k: 'work', i } }, 1, left).at(-1)!;
+        expect(last.h[0]).toBeCloseTo((bot.nertz.x - bot.workAt[i]!.x) / bot.nertz.w, 2); // (across the table: the other way round)
+      }
+    }
+  });
+
   it('a card going from pile to pile within a hand is drawn in that hand as this window draws it, mirrored for a hand across the table', () => {
     for (let n = 2; n <= 6; n++) {
       const game = inPlay(seats(n), lcg(n));
@@ -1513,8 +1466,8 @@ describe("the rules for another player's card in the air", () => {
     expect(pileFor(L, game, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
     expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
     expect(pileFor(L, game, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [0, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
-    expect(pileFor(L, game, 1, '1:H5', report(1.5, [0, 0.5]))).toBeUndefined();
+    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
+    expect(pileFor(L, game, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
     // On its path to that pile: a run goes by none, and straight to where it is.
     const at = report(1.5, [0.9, 0]);
     const hw = home.s * CARD_W;
@@ -1640,10 +1593,9 @@ describe('a group dealt off the stock', () => {
     let reached = false;
     for (const [W, H] of DESKTOPS) {
       const start = inPlay(seats(6), lcg(6));
-      // A pile as near your edge of the felt as the rules allow, straight above your stock.
+      // A pile hard against your edge of the felt, straight above your stock: nearer than any place, so that the hand reaches it.
       const stock = computeLayout(W, H, start, 0).me!.stock;
-      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - tiltRoom(6, true) - cardSize(6, true).h / 2 - 1e-6, r: 0 };
-      expect(roomAt(spot, [], 6, true)).toBe(true);
+      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - cardSize(6).h / 2 - 0.01, r: 0 };
       const club = (rank: number): Card => ({ id: `club${rank}`, owner: 1, suit: 'C', rank });
       const g: GameState = { ...start, slots: start.slots.map((s, i) => (i === 0 ? { cards: [club(1), club(2)], at: spot } : s)) };
       for (let k = 1; k <= 3; k++) {
@@ -1694,7 +1646,7 @@ describe('a phone held upright', () => {
         const me = L.me!;
         // Your hand: two rows, the work piles over the nertz pile and the stock, all of it on the screen.
         expect(me.workAt.every((r) => r.y < me.nertz.y && r.x >= 0 && r.x + r.w <= W), at).toBe(true);
-        expect(me.nertz.x < me.stock.x && me.stock.x < me.waste.x && me.waste.x + me.waste.w <= W && me.nertz.y + me.nertz.h <= H, at).toBe(true);
+        expect(me.stock.x < me.waste.x && me.waste.x + me.waste.w <= me.nertz.x && me.nertz.x + me.nertz.w <= W && me.nertz.y + me.nertz.h <= H, at).toBe(true); // (the stock at the left edge, the nertz pile at the right one)
         expect(me.work.every((r) => r.y + r.h <= me.nertz.y), at).toBe(true); // a dealt pile ends above the second row
         expect(me.nertz.w, at).toBeGreaterThanOrEqual(56); // cards a thumb can take hold of
         // The felt: on the screen, under the others and above your hand.

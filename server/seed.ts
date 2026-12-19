@@ -7,6 +7,7 @@
 // is `seed-<handle>`, and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.
 import sharp from 'sharp';
 import { transaction, type Db } from './db';
+import type { Crop } from '../shared/types';
 import type { Pictures } from './pictures';
 
 /** Whose account `npm run seed` signs you in as first, and whom the follows are about. */
@@ -18,6 +19,8 @@ export interface Seeded {
   name: string | null;
   /** Without one, their initial (or colour, at a table). */
   picture: boolean;
+  /** The square of it they show, if not the whole of it. */
+  crop?: Crop;
   private?: boolean;
   /** Main follows them. */
   followed?: boolean;
@@ -26,7 +29,7 @@ export interface Seeded {
 }
 
 export const SEEDED: readonly Seeded[] = [
-  { handle: MAIN, name: 'Main', picture: true },
+  { handle: MAIN, name: 'Main', picture: true, crop: { x: 0.2, y: 0.12, side: 0.6 } },
   { handle: 'rosie', name: 'Rosie', picture: true, followed: true, follows: true },
   { handle: 'aella', name: 'Aella', picture: true, followed: true, follows: true },
   { handle: 'drake', name: 'Drake', picture: true, followed: true, follows: true },
@@ -87,7 +90,7 @@ export const isSeeded = (account: string): boolean => account.startsWith('seed-'
 export async function seed(db: Db, pictures: Pictures): Promise<string> {
   const had = db.prepare("select picture from profile where account like 'seed-%' and picture is not null").all() as { picture: string }[];
   const drawn = new Map<string, string>();
-  for (const [n, s] of SEEDED.entries()) if (s.picture) drawn.set(s.handle, (await pictures.put(await portrait(n)))!);
+  for (const [n, s] of SEEDED.entries()) if (s.picture) drawn.set(s.handle, (await pictures.put(await portrait(n), s.crop))!);
   const now = new Date().toISOString();
   transaction(db, () => {
     for (const sql of [

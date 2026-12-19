@@ -6,7 +6,7 @@ import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied,
 import { PLAIN_LOOK, SLOTS_PER_PLAYER, WORK_PILES } from './protocol';
 import { MAX_PLAYERS } from './protocol';
 import { mulberry32 } from './numbers';
-import { openPlace, roomAt, type Spot } from './table';
+import { placeNear, places, type Spot } from './table';
 import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState, RoomView, Suit, WorkPile } from './types';
 
 // ---------------------------------------------------------------- seeded generators
@@ -83,7 +83,7 @@ export function nertzOf(g: GameState, seat: number, faces: readonly Face[]): Gam
 }
 
 /** `g` with `owner`'s `suit`, Ace up to `upTo`, taken from wherever it lies in their hand and lying in slot `i`. */
-export function withPile(g: GameState, i: number, owner: number, suit: Suit, upTo: number, at: Spot = { x: 0, y: 0, r: 0 }): GameState {
+export function withPile(g: GameState, i: number, owner: number, suit: Suit, upTo: number, at: Spot = placeNear({ x: 0, y: 0 }, piled(g.slots), g.players.length)!): GameState {
   const p = g.players.find((q) => q.seat === owner)!;
   const mine = (c: AnyCard): c is Card => !isHidden(c) && c.suit === suit && c.rank <= upTo;
   const cards = [...p.nertz, ...p.work.flatMap((w) => w.cards), ...p.waste, ...p.stock].filter(mine).sort((a, b) => a.rank - b.rank);
@@ -131,14 +131,14 @@ export interface Hand {
   /** Where the cards not named lie: under the stock (the default), or face-down under work pile `i` (one with cards named in it). */
   rest?: 'stock' | number;
 }
-/** A pile in the middle: the cards, wherever there is room (the middle first), or lying at a given point. */
+/** A pile in the middle: the cards, at the free place nearest the middle, or nearest a given point. */
 export type Laid = readonly Card[] | { cards: readonly Card[]; x: number; y: number } | null;
 
 /**
  * A whole round in play, seat `i` holding `hands[i]`: the piles each hand names, `slots` and `tray` in the middle, and
  * every card of every deck somewhere, so it passes `checkInvariants` (it fails here if it does not).
  */
-export function table(hands: readonly Hand[], { slots = [], tray = [], roomy = true, ...extra }: { slots?: readonly Laid[]; tray?: readonly Card[][] } & Partial<Omit<GameState, 'players' | 'slots' | 'tray'>> = {}): GameState {
+export function table(hands: readonly Hand[], { slots = [], tray = [], ...extra }: { slots?: readonly Laid[]; tray?: readonly Card[][] } & Partial<Omit<GameState, 'players' | 'slots' | 'tray'>> = {}): GameState {
   const n = hands.length;
   if (slots.length > 4 * n) throw new Error(`table: ${slots.length} slots for ${n} seats (at most ${4 * n})`);
   const placed: Spot[] = [];
@@ -146,7 +146,7 @@ export function table(hands: readonly Hand[], { slots = [], tray = [], roomy = t
     const s = slots[i] ?? null;
     const [ace, ...more] = s === null ? [] : 'cards' in s ? s.cards : s;
     if (!ace) return null;
-    const at = s !== null && 'x' in s ? { x: s.x, y: s.y, r: 0 } : { ...openPlace(placed, n, roomy)!, r: 0 };
+    const at = placeNear(s !== null && 'x' in s ? s : { x: 0, y: 0 }, placed, n)!;
     placed.push(at);
     return { cards: [ace, ...more], at };
   });
@@ -168,7 +168,7 @@ export function table(hands: readonly Hand[], { slots = [], tray = [], roomy = t
     }
     return { seat, ...p, draw: null, stuck: h.stuck ?? false, holding: null };
   });
-  const state: GameState = { players, status: { at: 'play' }, slots: laid, tray: tray.map((t) => [...t]), reshuffles: 0, roomy, ...extra };
+  const state: GameState = { players, status: { at: 'play' }, slots: laid, tray: tray.map((t) => [...t]), reshuffles: 0, ...extra };
   expect(checkInvariants(state)).toBeNull();
   return state;
 }
@@ -399,7 +399,9 @@ export function checkInvariants(state: GameState): string | null {
   }
   if (state.slots.length !== SLOTS_PER_PLAYER * state.players.length) return 'wrong number of centre slots';
   for (const [i, pile] of state.slots.entries()) {
-    if (pile && !roomAt(pile.at, piled(state.slots.slice(0, i)), state.players.length, state.roomy)) return `slot ${i}: off the table or overlapping another pile`;
+    if (!pile) continue;
+    const there = (q: Spot) => q.x === pile.at.x && q.y === pile.at.y;
+    if (!places(state.players.length).some(there) || state.slots.some((s, j) => j < i && s !== null && there(s.at))) return `slot ${i}: at no place of the table, or at another pile's`;
   }
   const middle: [string, Card[]][] = [...state.slots.map((s, i): [string, Card[]] => [`slot ${i}`, s?.cards ?? []]), ...state.tray.map((s, i): [string, Card[]] => [`tray ${i}`, s])];
   for (const [name, pile] of middle) {

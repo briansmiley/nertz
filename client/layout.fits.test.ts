@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
 import type { Card, GameState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
-import { computeLayout, countBox, NO_FITTINGS, shapeOf, TAG_H, tagged, tagOf, type Fittings, type Insets, type Layout, type Rect } from './layout';
+import { computeLayout, countBox, NO_FITTINGS, shapeOf, TAG_H, tagged, tagOf, type Fittings, type Insets, type Layout, type Rect, type Seat } from './layout';
 import { pillsAt } from './fittings';
 
 /** Phones upright and on their sides, small and low desktop windows, and the usual ones. */
@@ -239,6 +239,67 @@ describe('your cards and what stands round them', () => {
         const L = computeLayout(W, H, game, 0, 'live', null, { t: 30, l: 0, r: 0, b: 34 });
         expect(L.bar, where).toBe(73);
         for (const o of L.opponents) expect(o.box.y - TAG_H, where).toBeGreaterThanOrEqual(L.bar);
+      }
+    }
+  });
+
+  it('by default, with your nertz pile on the right, has your work piles from the fourth to the first and then your nertz pile, the stock and the waste where they were (upright: the row mirrored, at the right edge the nertz pile), and nothing over anything else', () => {
+    for (const [W, H] of [...WINDOWS, [280, 653], [393, 852], [852, 393], [1210, 339]] as [number, number][]) {
+      for (const keep of insetsOf(W, H)) {
+        const where = `${W}x${H}${keep.l || keep.b ? ', notched' : ''}`;
+        const game = longPiles(4, 8);
+        const [usual, L] = [computeLayout(W, H, game, 0, 'live', null, keep, [], undefined, undefined, undefined, [0]), computeLayout(W, H, game, 0, 'live', null, keep)];
+        const me = L.me!;
+        const xs = [...me.workAt].reverse().map((r) => r.x);
+        expect(xs, where).toEqual([...xs].sort((a, b) => a - b));
+        // (Upright the nertz pile is in the row under the work piles.)
+        if (L.shape !== 'tall') expect(me.nertz.x, where).toBeGreaterThan(me.workAt[0]!.x + me.workAt[0]!.w);
+        if (L.shape === 'tall') {
+          // (Upright, the second row is the one for the nertz pile on the left mirrored, the stock still before the waste: stock, waste, then the nertz pile at the right edge, its count at its left corner.)
+          expect([me.box, me.stock.w], where).toEqual([usual.me!.box, usual.me!.stock.w]);
+          expect(me.stock.x, where).toBe(me.box.x);
+          expect(me.waste.x - me.stock.x, where).toBeCloseTo(usual.me!.waste.x - usual.me!.stock.x);
+          expect(me.nertz.x + me.nertz.w, where).toBeCloseTo(me.box.x + me.box.w);
+          expect(me.count.x, where).toBeLessThan(me.nertz.x);
+        } else expect([me.stock, me.stockPad, me.waste, me.box], where).toEqual([usual.me!.stock, usual.me!.stockPad, usual.me!.waste, usual.me!.box]);
+        expect([L.opponents, L.middle, L.tray], where).toEqual([usual.opponents, usual.middle, usual.tray]);
+        const piles = [me.nertz, ...me.workAt, me.stock, me.waste];
+        expect(piles.some((a, i) => piles.some((b, j) => j > i && meets(a, b))), where).toBe(false);
+        const count = countBox(me.count, W, H, L.keep);
+        expect([...me.workAt, me.stock, me.waste].some((r) => meets(count, r)), where).toBe(false);
+        // Each work pile is taken hold of, and dropped on, where it lies.
+        me.workHit.forEach((r, i) => expect(r.x < me.workAt[i]!.x && r.x + r.w > me.workAt[i]!.x + me.workAt[i]!.w, where).toBe(true));
+        if (L.shape === 'tall') expect(pillsAt(L)!.w, where).toBeGreaterThanOrEqual(84 - 0.01); // (layout.ts `STUCK_LEAST`)
+      }
+    }
+  });
+
+  it("has everyone else's hand with the nertz pile where they have it, beside the stock or at the other end, in the very place it had: across, at a side, in columns and rows", () => {
+    const boxes = (o: Seat) => [o.nertz, ...o.workAt, o.stock, o.waste].map((r) => (o.turn ? { x: r.x + (r.w - r.h) / 2, y: r.y + (r.h - r.w) / 2, w: r.h, h: r.w } : r));
+    const gap = (a: Rect, b: Rect) => Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
+    for (const [W, H] of [...WINDOWS, [393, 852], [852, 393], [1210, 339]] as [number, number][]) {
+      for (const n of [2, 4, 6, 8, 10]) {
+        const game = inPlay(seats(n), lcg(n));
+        const left = seats(n).filter((s) => s % 2 === 1);
+        const at = (nertzLeft: number[], you = 0) => computeLayout(W, H, game, you, 'live', null, undefined, [], undefined, undefined, undefined, nertzLeft);
+        for (const you of [0, -1]) {
+          const [usual, L] = [at(left, you), at([], you)];
+          L.opponents.forEach((o, i) => {
+            const where = `${W}x${H}, ${n} players, seat ${o.seat} seen by ${you}`;
+            const was = usual.opponents[i]!;
+            if (!left.includes(o.seat)) return expect(o, where).toEqual(was);
+            expect([o.stock, o.waste, o.box, o.tag], where).toEqual([was.stock, was.waste, was.box, was.tag]);
+            // From the stock: the nertz pile, then the work piles from the first to the fourth.
+            const far = [o.nertz, ...o.workAt].map((r) => gap(r, o.stock));
+            expect(far, where).toEqual([...far].sort((a, b) => a - b));
+            const piles = boxes(o);
+            expect(piles.some((a, j) => piles.some((b, k) => k > j && meets(a, b))), where).toBe(false);
+            const { x, y, d } = o.count;
+            const disc = { x: x - d / 2, y: y - d / 2, w: d, h: d };
+            // (On cards under 10 px wide the least count that reads, 15 px, is wider than the pile and its gaps.)
+            if (o.nertz.w >= 10) expect(piles.slice(1).some((r) => meets(disc, r)), `the count, ${where}`).toBe(false);
+          });
+        }
       }
     }
   });

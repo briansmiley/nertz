@@ -26,7 +26,7 @@ describe('seed', () => {
     const count = (sql: string): number => (db.prepare(sql).get() as { n: number }).n;
     expect(count(`select count(*) n from "user"`)).toBe(SEEDED.length + 1);
     expect(count('select count(*) n from profile')).toBe(SEEDED.length);
-    expect(readdirSync(join(dir, 'pictures'))).toHaveLength(SEEDED.filter((s) => s.picture).length);
+    for (const kept of ['pictures', 'originals']) expect(readdirSync(join(dir, kept))).toHaveLength(SEEDED.filter((s) => s.picture).length);
     expect(count(`select count(*) n from follow where account = 'seed-${MAIN}'`)).toBeGreaterThanOrEqual(20);
     expect(count(`select count(*) n from follow where followed = 'seed-${MAIN}'`)).toBe(SEEDED.filter((s) => s.follows).length);
     db.close();

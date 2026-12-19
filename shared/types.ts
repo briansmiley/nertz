@@ -84,7 +84,7 @@ export interface CentrePile {
   cards: [Card, ...Card[]];
   /**
    * In table space (the same for every player, and drawn at the same place of
-   * the felt on every screen): the very point its Ace was put down.
+   * the felt on every screen): one of `places` (shared/table.ts).
    */
   at: Spot;
 }
@@ -105,11 +105,6 @@ export interface GameState {
   tray: Card[][];
   /** How many times in this round the whole table has said it was stuck and had its stocks turned over (`resolveStuck`). */
   reshuffles: number;
-  /**
-   * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
-   * is put down after which `staysRoomy` says no: from then on they are the smaller, for the rest of the round.
-   */
-  roomy: boolean;
 }
 
 /**
@@ -359,6 +354,9 @@ export interface RoomView {
 /** A way to sign in: with Google, or with a code sent to one's email. */
 export type Way = 'google' | 'email';
 
+/** The square of a picture that is shown of it: its top left corner, and how wide, in shares of the picture's shorter side (so the same at any size). */
+export type Crop = { x: number; y: number; side: number };
+
 /** Someone signed in (server/accounts.ts): `id` is who they are, for good. */
 export interface Account {
   id: string;
@@ -370,7 +368,7 @@ export interface Account {
   handle: string;
   /** Their page is theirs alone: to anyone else it is not there, and nobody at a table is told where it is. */
   private: boolean;
-  /** The deck style they chose, whichever browser they chose it in (client/account.ts). None until they have. Said to them alone. */
+  /** The deck style they chose, and which side their nertz pile is on, whichever browser they chose it in (client/account.ts). None until they have. Said to them alone. */
   deckStyle?: DeckStyle;
   /** Theirs is an address the server's ADMIN_EMAILS names: they can see how much the game is played (`Usage`). */
   admin?: true;

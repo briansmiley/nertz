@@ -11,12 +11,12 @@ import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } fro
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
-import { offFelt, TABLE, tiltRoom, type Pt } from '../shared/table';
+import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, DEAL, dealWait, drawnMini, keepOut, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, DEAL, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { clockAt, fitting, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -36,7 +36,7 @@ import { ballot, canResume, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
-import { Follow } from './Profile';
+import { Follow, YouGuest } from './Profile';
 import { onwardSays } from './Sheet';
 import { usePeople } from './account';
 import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
@@ -675,6 +675,26 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   // Whatever decks are at the table, in hand and in the middle as you see them, are fetched before their cards are turned up.
   const decks = room.players.flatMap((p) => [p.look.deck, seenLook(prefs, p.look, 'table').deck]);
   useEffect(() => decks.forEach((d) => warm(d)), [decks.join()]);
+  const info = (seat: number) => room.players.find((p) => p.seat === seat);
+  /** My own faces and backs: my choice, shown at once; or, if my backs are by lot, the one the table drew for me (it comes with the deal). */
+  const chosen = lookOf(prefs);
+  const myLook: Look = chosen.backs.k === 'lot' ? { ...chosen, backs: info(you)?.look.backs ?? chosen.backs } : chosen;
+  /** This seat's line of the round just scored. The finished table goes by it: whoever played the round may have left since. */
+  const lastRound = room.rounds.at(-1);
+  const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
+  /**
+   * Whose faces and backs the cards from `seat` have: yours, if it is yours (and the round's cards there are: not a leaver's whose seat you took); the player's who sits there, as they have them now; but on the
+   * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
+   * when the round ended.
+   */
+  const dress = (seat: number): Look => {
+    const l = line(seat);
+    const p = info(seat);
+    return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
+  };
+  /** The seats whose hands have their nertz pile on the left (`Look.nertzLeft`). */
+  const onLeft = game.players.filter((p) => dress(p.seat).nertzLeft).map((p) => p.seat).join();
+  const nertzLeft = useMemo(() => (onLeft ? onLeft.split(',').map(Number) : []), [onLeft]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is drawn
   // by the stylesheet and measured off the page (fittings.ts): the cards are laid out round it as it was measured.
   const fit = useFittings();
@@ -746,7 +766,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   }, [opened]);
   /** Where the tray is (`trayOf`). */
   const tray = trayOf(stage, carrying || opened !== null);
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray]);
+  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
@@ -950,7 +970,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const deck = useMemo(() => {
     const plan = new Map<string, Dealt>();
     if (!dealing || dealMs === null || calm()) return plan;
-    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)));
+    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)), undefined, nertzLeft);
     const on = new Map(laid.cards.map((c) => [c.card.id, c]));
     for (const p of hands) {
       const work = p.work.flatMap((w) => w.cards);
@@ -972,23 +992,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const grace = inGrace(game);
   /** Who paused the round, if it is paused (`Pause`). */
   const pausedBy = room.paused;
-  const info = (seat: number) => room.players.find((p) => p.seat === seat);
-  /** My own faces and backs: my choice, shown at once; or, if my backs are by lot, the one the table drew for me (it comes with the deal). */
-  const chosen = lookOf(prefs);
-  const myLook: Look = chosen.backs.k === 'lot' ? { ...chosen, backs: info(you)?.look.backs ?? chosen.backs } : chosen;
-  /** This seat's line of the round just scored. The finished table goes by it: whoever played the round may have left since. */
-  const lastRound = room.rounds.at(-1);
-  const line = (seat: number) => (results ? lastRound?.scores.find((s) => s.seat === seat) : undefined);
-  /**
-   * Whose faces and backs the cards from `seat` have: yours, if it is yours (and the round's cards there are: not a leaver's whose seat you took); the player's who sits there, as they have them now; but on the
-   * finished table, if whoever played the round has left (the seat is empty, or someone else's by now), as they were
-   * when the round ended.
-   */
-  const dress = (seat: number): Look => {
-    const l = line(seat);
-    const p = info(seat);
-    return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
-  };
   /** Each seat's look (`dress`), worked out once, not for each of its cards. */
   const looks = useMemo(() => new Map(game.players.map((p) => [p.seat, dress(p.seat)])), [room, prefs]);
   /** The line the place at `seat` goes by: its hand's, while that is at the table (`hands`); else none, and the place is whoever sits there. */
@@ -1019,11 +1022,10 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     setHot(see.tray);
     const el = preview.current;
     if (el) {
-      const r = see.pile ?? see.felt?.rect;
+      const r = see.pile ?? see.felt;
       el.hidden = !r;
-      if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, rotate: see.pile?.rot ? `${see.pile.rot}deg` : '', borderRadius: see.pile ? `${r.w / 15}px` : '' }); // (a card's corner: 6 of its 90, Face.tsx)
+      if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, rotate: r.rot ? `${r.rot}deg` : '', borderRadius: see.pile ? `${r.w / 15}px` : '' }); // (a card's corner: 6 of its 90, Face.tsx)
       el.classList.toggle('pile', !!see.pile);
-      el.classList.toggle('no', !see.pile && !see.felt?.ok);
     }
   };
 
@@ -1092,6 +1094,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   });
   // The server can take a card out of your hand (hand.ts, 'table'): then the drag is over and the card goes home.
   useEffect(() => void act({ k: 'table' }));
+  // Your hand laid out the other way round (the settings are in reach with a card tapped): the card goes back to its pile, where that is now.
+  useEffect(() => void act({ k: 'escape' }), [L.me?.left]);
   useEffect(() => {
     if (!held) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1191,6 +1195,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       <span className="who" ref={fitting('name')}>
         <PictureBy picture={info(you)?.picture} seat={you} />
         <span className="name">{name(you)}</span>
+        <YouGuest />
         <b>{points(total(you))}</b>
       </span>
     </div>
@@ -1208,8 +1213,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     return [{ seat, size, x: clamp(pile.x + pile.w / 2 - size * 2, 4, Math.max(4, W - size * 4 - 4)), y: pile.y, w: size * 4, h: pile.h }];
   });
   const finale = onCanvas(stage, 'slot');
-  /** An Ace is in hand. */
-  const placing = held?.k === 'card' && held.ace;
   const trayBox = box(L.trayNow);
 
   /** How many cards a hand's nertz pile has, on the pile (`Seat.count`), kept inside the window. */
@@ -1233,7 +1236,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       onPointerCancel={onPointerCancel}
       onPointerLeave={(e) => { if (e.pointerType !== 'mouse') return; mouseAt.current = null; if (!grasp.current.hand) stopPeek(); }}
     >
-      <div className={`felt${placing ? ' placing' : ''}`} style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px`, '--tilt-room': `${tiltRoom(game.players.length, game.roomy) * L.felt.u}px` } as CSSProperties} />
+      <div className="felt" style={{ left: L.middle.x, top: L.middle.y, width: L.middle.w, height: L.middle.h, '--corner': `${TABLE.corner * L.felt.u}px`, '--rim': `${L.rim}px` } as CSSProperties} />
       {L.slots.map((slot, i) => {
         if (!slot) return null;
         const full = finished(i) && stage === 'live' && !(held?.k === 'pile' && held.slot === i);
@@ -1389,9 +1392,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       {/* Where a card in hand may go is for the player to see for themselves: no pile is outlined for it until it is
           near enough one to go there if let go (`.landing.pile`). The tray is, for a finished pile: that says nothing. */}
       {carrying && <div className={`ring${hot ? ' hot' : ''}`} style={box(L.trayOpen)} />}
-      {/* An Ace is in hand that may go anywhere there is room: what is not room. Around every pile, the gap the rules
-          keep (shared/table.ts `clash`); the edge of the felt is the other limit, and is drawn up while this lasts. */}
-      {placing && L.slots.map((slot, i) => slot && <div key={i} className="keepout" style={box(keepOut(L, slot, game.players.length, game.roomy))} />)}
       <div ref={preview} className="landing" hidden />
 
       {ghosts.map((g) => (

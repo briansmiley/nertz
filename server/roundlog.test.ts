@@ -1,11 +1,11 @@
 // A round's log (server/roundlog.ts) is all of the round: played back, it comes to the cards the room had. (That what is
 // measured of it played back is what was measured of it as it was played: lab/notice.test.ts.)
 import { describe, expect, it } from 'vitest';
-import { applyIntent, deal, scoreRound } from '../shared/engine';
+import { deal, scoreRound } from '../shared/engine';
 import { rig, toPlay } from '../shared/testkit';
 import type { GameState } from '../shared/types';
 import { LOG_BYTES } from './room';
-import { cameToSoon, faces, renamed, replay, type Ended, type Entry } from './roundlog';
+import { cameToSoon, faces, logOf, renamed, replay, type Ended, type Entry } from './roundlog';
 import type { RoundRecord } from './rounds';
 import { round as simulated } from './simulate';
 import { aRoundAtATable, FakeConn, roomWith, startRound } from './testkit';
@@ -156,17 +156,15 @@ describe("a round's log", () => {
     expect(() => replay({ ...log, events: log.events.toSpliced(i, 0, log.events[i]!) })).toThrow(/played back/);
   });
 
-  it('plays back a pile started where the table would no longer have room for it: the log says it was taken, and where a pile may lie is not judged again', () => {
-    // Both hands have the Ace of spades on a work pile. Seat 0's starts a pile; seat 1's is put on the very same place.
+  it('plays back a log from before piles had places of their own: an Ace put down anywhere, its pile at the nearest place', () => {
+    // Both hands have the Ace of spades on a work pile. Seat 0's starts a pile; seat 1's is put down hard beside it.
     const dealt = toPlay(rig(deal([0, 1], () => 0.5), { work: ['S1', 'S2', 'H1', 'D5'] }));
     const ace = (seat: number): string => dealt.players[seat]!.work[0]!.cards[0]!.id;
     const at = { k: 'felt', x: 0, y: 0 } as const;
-    const first = applyIntent(dealt, 0, { k: 'move', cardId: ace(0), count: 1, to: at }, 1000);
-    if (!first.ok) throw new Error(first.reason);
-    expect(applyIntent(first.state, 1, { k: 'move', cardId: ace(1), count: 1, to: at }, 2000)).toEqual({ ok: false, reason: 'No room for a pile there' });
-    const log = { dealt, events: [[1000, 0, { k: 'move', cardId: ace(0), count: 1, to: at }], [2000, 1, { k: 'move', cardId: ace(1), count: 1, to: at }]] satisfies Entry[] };
-    const end = replay(log).at(-1)!.state;
-    expect(end.slots.filter((pile) => pile !== null).map((pile) => [pile.cards[0].id, pile.at.x, pile.at.y])).toEqual([[ace(0), 0, 0], [ace(1), 0, 0]]);
+    const then = { ...dealt, roomy: true }; // (as a log from then has it)
+    const log = { dealt: then, events: [[1000, 0, { k: 'move', cardId: ace(0), count: 1, to: at }], [2000, 1, { k: 'move', cardId: ace(1), count: 1, to: { ...at, x: 0.457 } }]] satisfies Entry[] };
+    expect(replay(log).at(-1)!.state.slots.flatMap((pile) => (pile ? [pile.cards[0].id] : []))).toEqual([ace(0), ace(1)]);
+    expect(logOf(renamed(then, faces(then)), [], LOG_BYTES)!.dealt).toEqual(renamed(dealt, faces(dealt)));
     // Anything else it would refuse is refused still: a Two is no start to a pile.
     const two = dealt.players[0]!.work[1]!.cards[0]!.id;
     expect(() => replay({ dealt, events: [[1000, 0, { k: 'move', cardId: two, count: 1, to: at }]] })).toThrow('Only an Ace starts a pile');

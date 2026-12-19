@@ -41,6 +41,19 @@ const inLot = (of: string) => (v: PlayerView) => v.look.backs.k === 'lot' && v.l
 
 afterEach(() => void vi.useRealTimers());
 
+describe('the nertz pile on the left', () => {
+  it('is said with the look, and shown to everyone at once, a round on or not; said any other way it is not said', () => {
+    const { room, conns, shown } = roomWith(2);
+    const [a] = conns as [FakeConn, FakeConn];
+    send(room, a, { t: 'start' });
+    send(room, a, deck({ nertzLeft: true }));
+    expect(shown(0).look).toEqual({ ...PLAIN_LOOK, nertzLeft: true });
+    send(room, a, deck({}));
+    expect(shown(0).look).toEqual(PLAIN_LOOK);
+    for (const nertzLeft of [false, 1, 'true', null]) expect(parseClientMsg({ t: 'deck', look: { ...PLAIN_LOOK, nertzLeft } })).toEqual(deck({}));
+  });
+});
+
 describe('a back by lot', () => {
   it('stays as drawn when the player says the rest again (a reconnect, or another setting changed)', () => {
     const { room, conns, shown } = roomWith(2);
