@@ -50,6 +50,11 @@ export function Door() {
   return <img className="art" src="/icons/leave.png" alt="" aria-hidden="true" />;
 }
 
+/** The score sheet: a pad with a tally on it. */
+export function ScorePad() {
+  return <img className="art" src="/icons/scores.png" alt="" aria-hidden="true" />;
+}
+
 /** Signing in: in through the door, the arrow green. */
 export function SignInDoor() {
   return <img className="art" src="/icons/signin.png" alt="" aria-hidden="true" />;
@@ -274,7 +279,7 @@ export function Crown() {
 }
 
 /** The menu's icons (public/icons), kept loaded and decoded: the slip is mounted only while open, so its first opening would paint them late. */
-const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'chart', 'turn-portrait', 'turn-portrait-on', 'turn-landscape', 'turn-landscape-on', 'screen-whole', 'screen-leave'];
+const MENU_ICONS = ['gear-bare', 'pause', 'resume', 'flag', 'redeal', 'reset', 'stand', 'offline', 'online', 'leave', 'volume', 'muted', 'bug', 'scores', 'chart', 'turn-portrait', 'turn-portrait-on', 'turn-landscape', 'turn-landscape-on', 'screen-whole', 'screen-leave'];
 const warm: HTMLImageElement[] = [];
 export function warmMenuIcons() {
   if (warm.length) return;
