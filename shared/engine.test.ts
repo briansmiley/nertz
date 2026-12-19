@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { round3 } from './numbers';
-import { cardSize, clash, onTable, openPlace, pileGap, roomNear, staysRoomy, TABLE } from './table';
+import { placeNear, places, TABLE, type Spot } from './table';
 import {
   applyIntent,
   calledBy,
@@ -11,7 +10,6 @@ import {
   landed,
   landsAt,
   expireGrace,
-  feltFree,
   finishDeal,
   grab,
   inGrace,
@@ -22,7 +20,6 @@ import {
   legalDrops,
   mustClear,
   openPlay,
-  piled,
   refused,
   canProgress,
   dragsOn,
@@ -45,7 +42,7 @@ import {
   type Result,
   type Rng,
 } from './engine';
-import { checkInvariants, allCards, card as c, cards as cs, downs, faceUps, felt, hold, inPlay, FUZZ_MS, legalMoves, MIXES, move, pile, randomIntent, roomOf, seeded, slot, stepDraws, deals, table, untilReached, work, type Hand, type Laid } from './testkit';
+import { checkInvariants, allCards, card as c, cards as cs, downs, faceUps, felt, hold, inPlay, FUZZ_MS, legalMoves, MIXES, move, pile, randomIntent, roomOf, seeded, slot, stepDraws, deals, table, untilReached, work, type Hand } from './testkit';
 import { CALL_OFF_MS, STOCK_CARD_MS } from './protocol';
 import type { AnyCard, Card, GameState, Intent, PileRef, PlayerState, PlayerView, Suit } from './types';
 
@@ -498,14 +495,12 @@ describe('centre slots', () => {
       expect(inMiddle(retry, 2, '2:H2')).toEqual([]);
     });
 
-    it('to bare felt: two aces race for one place, the first wins and the other returns', () => {
+    it('to bare felt: two aces race for one place, the first has it and the other lands beside it', () => {
       const s = deepFreeze(table([{ nertz: 'HA' }, { nertz: 'S9 SA' }]));
       const afterFirst = ok(applyIntent(s, 0, move('0:HA', felt(0, 0))));
-      rejected(applyIntent(afterFirst, 1, move('1:SA', felt(0, 0)))); // there is room elsewhere, but it was not aimed there
-      expect(ids(afterFirst.players[1]!.nertz)).toEqual(['1:S9', '1:SA']);
-      expect(afterFirst.slots.filter((p) => p !== null)).toHaveLength(1);
-      const retry = ok(applyIntent(afterFirst, 1, move('1:SA', felt(1, 0))));
-      expect(ids(retry.slots[1]!.cards)).toEqual(['1:SA']);
+      const afterSecond = ok(applyIntent(afterFirst, 1, move('1:SA', felt(0, 0))));
+      expect(afterSecond.slots.slice(0, 2).map((p) => ids(p!.cards))).toEqual([['0:HA'], ['1:SA']]);
+      expect(afterSecond.slots[1]!.at).not.toEqual(afterFirst.slots[0]!.at);
       // Same suit, different piles: two piles of one suit can coexist.
       const twin = table([{ nertz: 'HA' }, { nertz: 'HA' }]);
       expect(run(twin, [0, move('0:HA', felt(-1, 0))], [1, move('1:HA', felt(1, 0))]).slots.slice(0, 2).map((p) => ids(p!.cards))).toEqual([['0:HA'], ['1:HA']]);
@@ -1373,30 +1368,30 @@ describe('holding a card', () => {
 // ---------------------------------------------------------------- held-card grace
 
 describe('a refused drop', () => {
-  // Seat 0 has the Ace of spades on a red 2; seat 1 has an Ace of spades too. The middle of the felt is the only place either looks at.
+  // Seat 0 has the Ace of spades on a red 2; seat 1 has an Ace of spades too.
   const s = table([
     { nertz: 'D9', work: ['H2 SA', 'C3', [], []] },
     { work: ['SA', 'D5', [], []] },
   ]);
 
   it('still ends the drag: the hand is empty afterwards, as after a release', () => {
-    const raced = run(s, [0, hold('0:SA')], [1, move('1:SA', felt(0, 0))]);
-    const drop = move('0:SA', felt(0, 0));
-    rejected(applyIntent(raced, 0, drop));
-    expect(raced.players[0]!.holding).toBe('0:SA');
-    const after = refused(raced, 0, drop);
+    const held = run(s, [0, hold('0:SA')], [1, move('1:SA', felt(0, 0))]);
+    const drop = move('0:SA', slot(0)); // an Ace on an Ace
+    rejected(applyIntent(held, 0, drop));
+    expect(held.players[0]!.holding).toBe('0:SA');
+    const after = refused(held, 0, drop);
     expect(after.players[0]!.holding).toBeNull();
     expect(ids(after.players[0]!.work[0]!.cards)).toEqual(['0:H2', '0:SA']); // the card is where it came from
     // So a Nertz call right after finds nobody holding anything.
     expect(isOver(ok(applyIntent(after, 1, NERTZ)))).toBe(true);
-    expect(isOver(ok(applyIntent(raced, 1, NERTZ)))).toBe(false); // what it was like without
+    expect(isOver(ok(applyIntent(held, 1, NERTZ)))).toBe(false); // what it was like without
   });
 
   it('changes nothing for anything but a move, or when nothing was held', () => {
     const held = run(s, [0, hold('0:SA')]);
     for (const intent of [{ k: 'draw' }, hold('1:SA'), { k: 'clear', slot: 0 }, NERTZ, RELEASE] as Intent[]) expect(refused(held, 0, intent)).toBe(held);
-    expect(refused(s, 0, move('0:SA', felt(0, 0)))).toBe(s);
-    expect(refused(s, 9, move('0:SA', felt(0, 0)))).toBe(s);
+    expect(refused(s, 0, move('0:SA', slot(0)))).toBe(s);
+    expect(refused(s, 9, move('0:SA', slot(0)))).toBe(s);
   });
 
   it('in grace it is that seat\'s one move: they are out, and the round ends if they were the last', () => {
@@ -1789,13 +1784,13 @@ describe('checkInvariants', () => {
     const p = good.players[0]!;
     const card = p.work[0]!.cards[0] as Card;
     const without = withPlayer0(() => ({ work: [{ cards: [], down: 0 }, ...p.work.slice(1)] }));
-    const inSlot: GameState = { ...without, slots: [{ cards: [card], at: { x: 0, y: 0, r: 0 } }, ...good.slots.slice(1)] };
+    const inSlot: GameState = { ...without, slots: [{ cards: [card], at: places(good.players.length)[0]! }, ...good.slots.slice(1)] };
     if (card.rank === 1) expect(checkInvariants(inSlot)).toBeNull();
     else expect(checkInvariants(inSlot)).toMatch(/ace-up/);
     expect(checkInvariants({ ...good, slots: good.slots.slice(1) })).toMatch(/centre slots/);
     const ace = [...p.nertz, ...p.stock].find((x) => (x as Card).rank === 1) as Card;
     const moved = withPlayer0((q) => ({ nertz: q.nertz.filter((x) => x !== ace), stock: q.stock.filter((x) => x !== ace) }));
-    expect(checkInvariants({ ...moved, slots: [{ cards: [ace], at: { x: 0, y: 0, r: 0 } }, ...good.slots.slice(1)] })).toBeNull();
+    expect(checkInvariants({ ...moved, slots: [{ cards: [ace], at: places(good.players.length)[0]! }, ...good.slots.slice(1)] })).toBeNull();
     expect(checkInvariants({ ...moved, tray: [[ace]] })).toMatch(/tray/);
   });
   it('catches inconsistent grace', () => {
@@ -1891,20 +1886,16 @@ describe('starting a pile on the felt', () => {
     }
   });
 
-  it('an Ace starts a pile at the very point it is put down, in the first unused slot', () => {
+  it('an Ace starts a pile at the place nearest where it is put down, in the first unused slot', () => {
     const s = table([aces, aces]);
     const next = ok(applyIntent(s, 0, move('0:SA', felt(0.2, -0.3))));
     expect(ids(next.slots[0]!.cards)).toEqual(['0:SA']);
-    expect(next.slots[0]!.at).toMatchObject({ x: 0.2, y: -0.3 });
-    expect(Math.abs(next.slots[0]!.at.r)).toBeLessThanOrEqual(2.5);
+    expect(next.slots[0]!.at).toEqual(placeNear({ x: 0.2, y: -0.3 }, [], 2));
     expect(next.slots.slice(1).every((p) => p === null)).toBe(true);
     // The next one takes the next slot, wherever it is put; the place is in every player's view.
     const then = ok(applyIntent(next, 1, move('1:HA', felt(-0.4, 0.2))));
     expect(ids(then.slots[1]!.cards)).toEqual(['1:HA']);
     expect(viewFor(then, 0).slots.slice(0, 2).map((p) => p!.at)).toEqual(then.slots.slice(0, 2).map((p) => p!.at));
-    // Coordinates arrive rounded to a thousandth of the table, however they were sent.
-    const fine = ok(applyIntent(s, 0, move('0:SA', felt(0.20004, -0.29996))));
-    expect(fine.slots[0]!.at).toMatchObject({ x: 0.2, y: -0.3 });
   });
 
   it('every other card goes on the exact pile', () => {
@@ -1930,7 +1921,6 @@ describe('starting a pile on the felt', () => {
     // Seat 0 finished the hearts and has not carried them off: its Ace stays in its hand, on felt that is free for anyone else.
     const waiting = table([{ work: ['SA', 'C9', 'DA', 'C5'] }, aces], { slots: [{ cards: pile('HK'), x: 0.5, y: 0 }] });
     expect(mustClear(waiting, 0)).toBe(true);
-    expect(feltFree(waiting, { x: -0.5, y: 0 })).toBe(true);
     expect(applyIntent(waiting, 0, move('0:SA', felt(-0.5, 0)))).toEqual({ ok: false, reason: CLEAR_FIRST });
     expect(applyIntent(waiting, 0, { k: 'draw' })).toEqual({ ok: false, reason: CLEAR_FIRST });
     expect(canDrop(waiting, 0, '0:SA', felt(-0.5, 0))).toBe(false);
@@ -1946,15 +1936,17 @@ describe('starting a pile on the felt', () => {
     for (let i = 0; i < 8; i++) rejected(applyIntent(s, 0, move('0:SA', slot(i))));
   });
 
-  it('refuses a pile off the felt or hanging over its edge, and junk coordinates', () => {
+  it('takes an Ace let go anywhere over the felt, off its edge or on top of a pile: its pile lies at the nearest free place', () => {
+    const s = table([aces, aces], { slots: [{ cards: pile('C3', 1), x: 0, y: 0 }] });
+    for (const [x, y] of [[0, 0], [0.3, -0.2], [TABLE.hw, 1], [-TABLE.hw, 0]] as const) {
+      const next = ok(applyIntent(s, 0, move('0:SA', felt(x, y))));
+      expect(next.slots[1]!.at).toEqual(placeNear({ x, y }, [s.slots[0]!.at], 2));
+      expect(checkInvariants(next)).toBeNull();
+    }
+  });
+
+  it('refuses junk coordinates', () => {
     const s = table([aces, aces]);
-    const { w, h } = cardSize(2, true);
-    ok(applyIntent(s, 0, move('0:SA', felt(0, 1 - h / 2 - 0.02))));
-    rejected(applyIntent(s, 0, move('0:SA', felt(0, 1 - h / 2 + 0.02)))); // the card would hang over the edge
-    ok(applyIntent(s, 0, move('0:SA', felt(-(TABLE.hw - w / 2 - 0.02), 0)))); // right out at the end of the felt
-    rejected(applyIntent(s, 0, move('0:SA', felt(TABLE.hw - w / 2 + 0.02, 0))));
-    rejected(applyIntent(s, 0, move('0:SA', felt(TABLE.hw - w / 2 - 0.02, 1 - h / 2 - 0.02)))); // a rounded-off corner of the felt
-    rejected(applyIntent(s, 0, move('0:SA', felt(TABLE.hw, 1))));
     for (const bad of [NaN, Infinity, TABLE.hw + 0.5, -7, '0.1', null, undefined]) {
       rejected(applyIntent(s, 0, move('0:SA', { k: 'felt', x: bad, y: 0 } as unknown as PileRef)));
       rejected(applyIntent(s, 0, move('0:SA', { k: 'felt', x: 0, y: bad } as unknown as PileRef)));
@@ -1963,55 +1955,19 @@ describe('starting a pile on the felt', () => {
     rejected(applyIntent(s, 0, move('0:SA', { k: 'felt' } as unknown as PileRef)));
   });
 
-  it('refuses a pile that would overlap another or leave less than the gap, and nothing else: right beside a pile is fine', () => {
-    for (const n of [2, 4, 6]) {
-      const { w, h } = cardSize(n, true);
-      const gap = pileGap(n, true);
-      const s = table([aces, ...Array.from({ length: n - 1 }, () => ({}))], { slots: [{ cards: pile('C3', 1), x: 0, y: 0 }] });
-      rejected(applyIntent(s, 0, move('0:SA', felt(0, 0))));
-      rejected(applyIntent(s, 0, move('0:SA', felt(w * 0.9, 0)))); // side by side, overlapping
-      rejected(applyIntent(s, 0, move('0:SA', felt(w + gap * 0.5, 0)))); // clear, but closer than the gap
-      rejected(applyIntent(s, 0, move('0:SA', felt(0, -h * 0.9))));
-      rejected(applyIntent(s, 0, move('0:SA', felt(-(w + gap * 0.5), h + gap * 0.5)))); // corner to corner, too close both ways
-      // The gap away, to either side, above or below: there is room. One pile keeps off no more than that.
-      const beside = ok(applyIntent(s, 0, move('0:SA', felt(w + gap + 0.002, 0))));
-      expect(ids(beside.slots[1]!.cards)).toEqual(['0:SA']);
-      expect(checkInvariants(beside)).toBeNull();
-      ok(applyIntent(s, 0, move('0:SA', felt(-(w + gap + 0.002), h * 0.5))));
-      ok(applyIntent(s, 0, move('0:SA', felt(w * 0.5, h + gap + 0.002)))); // overlapping columns, but one above the other
-      ok(applyIntent(s, 0, move('0:SA', felt(0, -(h + gap + 0.002)))));
-      // It is the same for every player: the felt is not turned for anyone.
-      for (let seat = 1; seat < n; seat++) {
-        const theirs = table(Array.from({ length: n }, (_, i): Hand => (i === seat ? { work: ['SA'] } : {})), { slots: [{ cards: pile('C3'), x: 0, y: 0 }] });
-        ok(applyIntent(theirs, seat, move(`${seat}:SA`, felt(w + gap + 0.002, 0))));
-        rejected(applyIntent(theirs, seat, move(`${seat}:SA`, felt(w + gap * 0.5, 0))));
-      }
-    }
-  });
-
-  it('two Aces for the same patch of felt: the first lands, the second goes home; elsewhere there is room for both', () => {
+  it('two Aces for the same place: the first has it, the second the nearest one still free', () => {
     const s = table([aces, aces]);
-    const first = ok(applyIntent(ok(applyIntent(s, 0, hold('0:SA'))), 0, move('0:SA', felt(0.1, 0))));
-    const held = ok(applyIntent(first, 1, hold('1:HA')));
-    const late = move('1:HA', felt(0.12, 0.05)); // aimed while the felt was still bare
-    ok(applyIntent(ok(applyIntent(s, 1, hold('1:HA'))), 1, late)); // it would have landed a moment earlier
-    const r = applyIntent(held, 1, late);
-    rejected(r);
-    const after = refused(held, 1, late);
-    expect(after.players[1]!.holding).toBeNull(); // the drop is over: the card is back in its pile
-    expect(ids(after.players[1]!.work[1]!.cards)).toEqual(['1:HA']);
-    expect(after.slots.filter((pile) => pile !== null)).toHaveLength(1);
-    expect(after.slots.map((pile) => pile?.at)).toEqual(first.slots.map((pile) => pile?.at));
-    // The same Ace a little further off is fine, whoever was first.
-    const both = ok(applyIntent(held, 1, move('1:HA', felt(-0.5, 0))));
-    expect(both.slots.filter((pile) => pile !== null)).toHaveLength(2);
+    const both = run(s, [0, move('0:SA', felt(0.1, 0))], [1, move('1:HA', felt(0.1, 0))]);
+    const first = placeNear({ x: 0.1, y: 0 }, [], 2)!;
+    expect(both.slots.slice(0, 2).map((p) => p!.at)).toEqual([first, placeNear({ x: 0.1, y: 0 }, [first], 2)]);
+    expect(checkInvariants(both)).toBeNull();
   });
 
   it('holds at most four piles per player: with every slot in use there is no room, however much felt is bare', () => {
     // Fill the table one Ace at a time through the rules: both players' four Aces.
     let s = table([{ work: ['SA', 'HA', 'DA', 'CA'] }, { work: ['SA', 'HA', 'DA', 'CA'], nertz: 'C5' }]);
     const spare = legalDrops(s, 0, '0:SA').find((to) => to.k === 'felt')!;
-    expect(spare).toEqual(felt(0, 0)); // one place is always on offer while there is room: the clear one nearest the middle
+    expect(spare).toEqual(felt(0, 0)); // one drop is always on offer while there is room: at the middle
     const faces = ['SA', 'HA', 'DA', 'CA'];
     for (let n = 0; n < 8; n++) {
       const seat = n < 4 ? 0 : 1;
@@ -2021,28 +1977,23 @@ describe('starting a pile on the felt', () => {
       s = ok(applyIntent(s, seat, move(cardId, to)));
     }
     expect(s.slots.every((pile) => pile?.cards.length === 1)).toBe(true);
-    for (const at of [{ x: 0.9, y: 0 }, { x: -0.9, y: 0 }, { x: 0, y: 0 }]) expect(feltFree(s, at)).toBe(false);
   });
 
   it('a ninth Ace has nowhere to go while all eight piles lie, and somewhere again once one is cleared', () => {
     // Two decks have only eight Aces, so no real table gets here: the last of the eight piles is made up.
     const king = pile('SK');
-    const { h } = cardSize(2, true);
-    const spread = [[-0.5, 0], [0.5, 0], [-0.25, h * 1.2], [0.25, h * 1.2], [-0.25, -h * 1.2], [0.25, -h * 1.2], [1, 0]] as const;
-    const ones = [c('DA'), c('CA'), c('SA', 1), c('HA', 1), c('DA', 1), c('CA', 1)].map((ace, i) => ({ cards: [ace], x: spread[i]![0], y: spread[i]![1] }));
-    const seven = table([{ nertz: 'C9', work: ['HA'] }, { nertz: 'C9' }], { slots: [{ cards: king, x: 0, y: 0 }, ...ones] });
-    const [x, y] = spread[6];
+    const ones = [c('DA'), c('CA'), c('SA', 1), c('HA', 1), c('DA', 1), c('CA', 1)].map((ace) => [ace]);
+    const seven = table([{ nertz: 'C9', work: ['HA'] }, { nertz: 'C9' }], { slots: [king, ...ones] });
     const ninth: Card = { id: 'x', owner: 1, suit: 'D', rank: 1 };
-    const s: GameState = { ...seven, slots: seven.slots.map((p, i) => (i === 7 ? { cards: [ninth], at: { x, y, r: 0 } } : p)) };
+    const s: GameState = { ...seven, slots: seven.slots.map((p, i) => (i === 7 ? { cards: [ninth], at: placeNear({ x: 2, y: 0 }, [], 2)! } : p)) };
     expect(legalDrops(s, 0, '0:HA').filter((to) => to.k === 'felt')).toEqual([]);
     rejected(applyIntent(s, 0, move('0:HA', felt(-1.5, 0)))); // bare felt, but the round has its eight piles
-    expect(feltFree(s, { x: -1.5, y: 0 })).toBe(false);
     const cleared = ok(applyIntent(s, 0, { k: 'clear', slot: 0 }));
     expect(cleared.slots[0]).toBeNull(); // the felt it lay on is free again
     expect(cleared.tray).toEqual([king]);
     const again = ok(applyIntent(cleared, 0, move('0:HA', felt(0, 0))));
     expect(ids(again.slots[0]!.cards)).toEqual(['0:HA']);
-    expect(again.slots[0]!.at).toMatchObject({ x: 0, y: 0 });
+    expect(again.slots[0]!.at).toEqual(s.slots[0]!.at);
   });
 
   it('held-card grace: an Ace in hand still has somewhere to go while there is room, and its one move may be to the felt', () => {
@@ -2055,46 +2006,11 @@ describe('starting a pile on the felt', () => {
     expect(scoreRound(landed).find((x) => x.seat === 0)!.played).toBe(1);
   });
 
-  it('the cards of the middle step down with the pile after which staysRoomy says no, once and for the rest of the round', () => {
-    // Four players. Piles put down one at a time, each at the nearest place to the middle.
-    const n = 4;
-    const ids = [1, 2, 3].flatMap((owner) => ['SA', 'HA', 'DA', 'CA'].map((face) => c(face, owner))).concat(c('CA'));
-    const lying: Laid[] = [];
-    let roomy = true; // as every round starts out
-    for (const id of ids) {
-      const s = table([aces, {}, {}, {}], { slots: lying, roomy });
-      const at = openPlace(piled(s.slots), n, roomy)!;
-      const next = ok(applyIntent(s, 0, move('0:SA', felt(at.x, at.y))));
-      expect(next.roomy, `${lying.length + 1} piles`).toBe(roomy && staysRoomy(piled(next.slots), n));
-      expect(viewFor(next, 2).roomy).toBe(next.roomy);
-      expect(next.slots.slice(0, lying.length).map((p) => p?.at)).toEqual(s.slots.slice(0, lying.length).map((p) => p?.at)); // nothing moves
-      expect(checkInvariants(next)).toBeNull();
-      roomy = next.roomy;
-      lying.push({ cards: [id], x: at.x, y: at.y });
-    }
-    expect(roomy).toBe(false);
-  });
-
-  it('an Ace may start a pile at any place with room, however far from the others: the server checks room, not reach', () => {
-    // A crowd round the middle, with room left only far out at the ends of the felt.
-    const n = 4;
-    const { w, h } = cardSize(n, true);
-    const gap = pileGap(n, true);
-    const crowd = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => ({ x: round3(i * (w + gap + 0.01)), y: round3(j * (h + gap + 0.01)) })));
-    const s = table([aces, {}, {}, {}], { slots: crowd.map(({ x, y }, i) => ({ cards: [c(['SA', 'HA', 'DA', 'CA'][i % 4]!, 1 + Math.floor(i / 4))], x, y })) });
-    const aim = { x: 0, y: 0.05 };
-    const there = roomNear(aim, crowd, n, s.roomy)!;
-    expect(Math.hypot(there.x - aim.x, there.y - aim.y)).toBeGreaterThan(2 * w); // nothing within two cards of it
-    const landed = ok(applyIntent(s, 0, move('0:SA', felt(there.x, there.y))));
-    expect(landed.slots.find((p) => p?.cards[0]?.id === '0:SA')?.at).toMatchObject(there);
-    expect(checkInvariants(landed)).toBeNull();
-  });
-
-  it('checkInvariants catches piles on top of each other, and one off the table', () => {
+  it('checkInvariants catches two piles at one place, and one at none', () => {
     const s = table([{}, {}], { slots: [{ cards: [c('SA')], x: 0, y: 0 }, { cards: [c('SA', 1)], x: 0.5, y: 0 }] });
-    const secondAt = (x: number): GameState => ({ ...s, slots: s.slots.map((p, i) => (i === 1 ? { ...p!, at: { ...p!.at, x } } : p)) });
-    expect(checkInvariants(secondAt(0.05))).toMatch(/overlapping/);
-    expect(checkInvariants(secondAt(TABLE.hw - 0.05))).toMatch(/off the table/);
+    const secondAt = (at: Spot): GameState => ({ ...s, slots: s.slots.map((p, i) => (i === 1 ? { ...p!, at } : p)) });
+    expect(checkInvariants(secondAt(s.slots[0]!.at))).toMatch(/another pile/);
+    expect(checkInvariants(secondAt({ x: 0, y: 0, r: 0 }))).toMatch(/at no place/);
   });
 });
 
@@ -2139,14 +2055,10 @@ describe('random play keeps every invariant', () => {
             expect(allCards(state)).toHaveLength(52 * seatCount);
             expect(state.slots).toHaveLength(4 * seatCount);
             if (intent.k === 'move' && intent.to.k === 'felt') {
-              // A pile was started on bare felt: exactly there, in a slot that was empty, clear of every pile that was lying.
+              // A pile was started on the felt: at the nearest place free, in a slot that was empty.
               reached('started');
               const i = state.slots.findIndex((pile, j) => pile?.cards.length === 1 && before.slots[j] === null);
-              const place = state.slots[i]!.at;
-              expect(place.x).toBeCloseTo(intent.to.x, 3); // (to the thousandth of the table it is kept at)
-              expect(place.y).toBeCloseTo(intent.to.y, 3);
-              expect(onTable(place, seatCount, before.roomy)).toBe(true);
-              for (const pile of before.slots) if (pile) expect(clash(pile.at, place, seatCount, before.roomy)).toBe(false);
+              expect(state.slots[i]!.at).toEqual(placeNear(intent.to, before.slots.flatMap((p) => (p ? [p.at] : [])), seatCount));
             }
             if (calledBy(before) === null && inGrace(state).length > 0) reached('grace');
             if (calledBy(before) !== null) {

@@ -519,23 +519,20 @@ describe('an Ace on the felt', () => {
     s.act(1, move(theirs, felt(-0.5, -0.3)));
     expect(s.me(move(mine, felt(0.4, 0.3)))).toEqual([{ k: 'centre', who: 'me' }]);
     expect(s.frame.room!.game!.slots[0]!.cards.map((c) => c.id)).toEqual([mine]);
+    const { at } = s.frame.room!.game!.slots[0]!;
     expect(s.confirm()).toEqual([{ k: 'centre', who: 'other' }]); // their card arriving, and nothing for mine
     expect(s.frame.room!.game!.slots.slice(0, 2).map((p) => p!.cards[0].id)).toEqual([theirs, mine]);
-    expect(s.frame.room!.game!.slots[1]!.at).toMatchObject({ x: 0.4, y: 0.3 });
+    expect(s.frame.room!.game!.slots[1]!.at).toEqual(at);
   });
 
-  it('an Ace that lost the race for its patch of felt just goes home: it has other places to go, so no disappointed sound', () => {
+  it('an Ace beaten to its place goes to the next one, with no more to be heard of it', () => {
     const s = session(rigged());
     const mine = workTop(s.game, 0, 0);
-    const theirs = workTop(s.game, 1, 2);
-    s.act(1, move(theirs, felt(0.42, 0.28)));
+    s.act(1, move(workTop(s.game, 1, 2), felt(0.4, 0.3)));
     s.me({ k: 'hold', cardId: mine });
     expect(s.me(move(mine, felt(0.4, 0.3)))).toEqual([{ k: 'centre', who: 'me' }]);
-    const cues = s.confirm();
-    expect(cues).not.toContainEqual({ k: 'lost' });
-    expect(cues).toContainEqual({ k: 'home', who: 'me' });
-    expect(cues).toContainEqual({ k: 'centre', who: 'other' });
-    expect(workTop(s.frame.room!.game!, 0, 0)).toBe(mine);
+    expect(s.confirm()).toEqual([{ k: 'centre', who: 'other' }]);
+    expect(s.frame.room!.game!.slots[1]!.cards.map((c) => c.id)).toEqual([mine]);
   });
 });
 

@@ -68,7 +68,7 @@ export function offFelt(p: Pt, n: number): number {
 }
 
 /** Would piles at `a` and `b` touch, or leave less than the gap between their cards? */
-export function clash(a: Pt, b: Pt, n: number): boolean {
+function clash(a: Pt, b: Pt, n: number): boolean {
   const { w, h } = cardSize(n);
   const gap = GAP * w;
   return Math.abs(b.x - a.x) < w + gap && Math.abs(b.y - a.y) < h + gap;
@@ -87,7 +87,7 @@ function tiltRoom(n: number): number {
 }
 
 /** Does a pile at `p` lie on the table: all four corners of its card on the felt, `tiltRoom` in from its edge? */
-export function onTable(p: Pt, n: number): boolean {
+function onTable(p: Pt, n: number): boolean {
   const { w, h } = cardSize(n);
   // The felt is convex and the same in all four quarters: the corner farthest from the middle decides.
   return offFelt({ x: Math.abs(p.x) + w / 2, y: Math.abs(p.y) + h / 2 }, n) <= 1e-9 - tiltRoom(n);
@@ -128,10 +128,16 @@ function layOut(n: number): readonly Spot[] {
   }
   return at.map((p) => ({ ...p, r: round3(upTo(TILT)) }));
 }
-const PLACES = [2, 3, 4, 5, 6, 7, 8, 9, 10].map(layOut);
+/** Laid out the first time they are asked for (not as this file loads: it and protocol.ts load each other). */
+const PLACES = new Map<number, readonly Spot[]>();
 
 /** Every place a centre pile may lie on a table for `n` players, with the tilt of a pile there: more of them than a round has piles. */
-export const places = (n: number): readonly Spot[] => PLACES[seatsOf(n) - 2]!;
+export function places(n: number): readonly Spot[] {
+  const seats = seatsOf(n);
+  const known = PLACES.get(seats) ?? layOut(seats);
+  PLACES.set(seats, known);
+  return known;
+}
 
 /** The place nearest `p` with none of the piles `lying` at it, or undefined if there is one at every place. */
 export function placeNear(p: Pt, lying: readonly Pt[], n: number): Spot | undefined {

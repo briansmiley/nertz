@@ -101,33 +101,21 @@ describe('a hostile client over real sockets', () => {
     await Promise.all(clients.splice(0).map((c) => c.drop()));
   });
 
-  it('races: one pile, one patch of felt: exactly one lands every time, the other goes home, everyone converges', async () => {
+  it('races: for one pile exactly one card lands every time and the other goes home, for one place of the felt every Ace lands, and everyone converges', async () => {
     const { room, players } = await playing(3);
     // Three Aces of spades for the same place, sent in the same instant.
     const seqs = players.map((p) => p.intent(move(workTop(room.game!, p.seat, 0), felt(0.1, 0.1))));
     await vi.waitFor(() => players.forEach((p, i) => expect(p.last.ack).toBe(seqs[i])));
-    expect(piles(room.game!)).toHaveLength(1);
-    const at = room.game!.slots.findIndex((s) => s?.cards.length === 1);
-    const winner = room.game!.slots[at]!.cards[0].owner;
-    for (const p of players) expect(me(room.game!, p.seat).work[0]!.cards.length).toBe(p.seat === winner ? 0 : 1); // the losers' Aces lie where they lay
-    // Three twos of spades for that one pile.
-    const twos = players.map((p) => p.intent(move(workTop(room.game!, p.seat, 1), slot(at))));
-    await vi.waitFor(() => players.forEach((p, i) => expect(p.last.ack).toBe(twos[i])));
-    expect(room.game!.slots[at]!.cards.map((c) => c.rank)).toEqual([1, 2]);
-    expect(players.filter((p) => me(room.game!, p.seat).work[1]!.cards.length === 1)).toHaveLength(2);
-    // Overlapping, not identical, patches of felt: still one. A patch well clear of it: both.
-    const [a, b] = players as [Client, Client, Client];
-    const hearts = [a, b].map((p) => workTop(room.game!, p.seat, 2));
-    const s = [a.intent(move(hearts[0]!, felt(-0.5, -0.2))), b.intent(move(hearts[1]!, felt(-0.47, -0.18)))];
-    await vi.waitFor(() => [a, b].forEach((p, i) => expect(p.last.ack).toBe(s[i])));
-    expect(piles(room.game!)).toHaveLength(2);
-    const loser = [a, b].find((p) => me(room.game!, p.seat).work[2]!.cards.length === 1)!;
-    await loser.did(move(workTop(room.game!, loser.seat, 2), felt(1.2, -0.2)));
     expect(piles(room.game!)).toHaveLength(3);
-    // Off the table, on another pile, or not an Ace: refused.
+    expect(checkInvariants(room.game!)).toBeNull(); // (each at a place of its own)
+    // Three twos of spades for one of those piles.
+    const twos = players.map((p) => p.intent(move(workTop(room.game!, p.seat, 1), slot(0))));
+    await vi.waitFor(() => players.forEach((p, i) => expect(p.last.ack).toBe(twos[i])));
+    expect(room.game!.slots[0]!.cards.map((c) => c.rank)).toEqual([1, 2]);
+    expect(players.filter((p) => me(room.game!, p.seat).work[1]!.cards.length === 1)).toHaveLength(2);
+    // Not an Ace: refused, on bare felt and on a pile.
     const c = players[2]!;
-    for (const to of [felt(2.7, 0), felt(0.1, 0.1), felt(2.6, 0.8)]) await c.did(move(workTop(room.game!, c.seat, 2), to));
-    await c.did(move(workTop(room.game!, c.seat, 3), felt(0, -0.6)));
+    for (const to of [felt(0, -0.6), felt(0.1, 0.1)]) await c.did(move(workTop(room.game!, c.seat, 3), to));
     expect(piles(room.game!)).toHaveLength(3);
     expect(checkInvariants(room.game!)).toBeNull();
     await converged(room, players);

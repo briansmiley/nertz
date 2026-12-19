@@ -23,7 +23,6 @@ const view = (waste: Card[], mine: Partial<GameState['players'][number]> = {}): 
   slots: [{ cards: [card('D', 1), card('D', 2), card('D', 3)], at: { x: 0, y: 0, r: 0 } }, null, null, null],
   tray: [],
   reshuffles: 0,
-  roomy: true,
 });
 
 describe('plan', () => {

@@ -2,9 +2,9 @@
 // same patch of felt, the relay of card positions while a card is being
 // dragged, and bots playing whole rounds.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deal, feltFree, viewFor, type Rng } from '../shared/engine';
+import { deal, viewFor, type Rng } from '../shared/engine';
 import { DEAL_MS, DRAG_BURST, DRAG_HZ, DRAG_RATE, START_MS, type DragAt } from '../shared/protocol';
-import { cardSize, openPlace, TABLE, type Spot } from '../shared/table';
+import { cardSize, placeNear, places, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, felt, move, seeded, upWork } from '../shared/testkit';
 import type { Card, CentrePile, GameState, Intent, PileRef } from '../shared/types';
 import { chooseIntent, freshMemory } from './bot';
@@ -49,16 +49,12 @@ describe('the middle', () => {
     room.handle(a, { t: 'intent', seq: 2, intent: move(aceA, felt(0.22, 0.12)) });
     room.flush();
     const game = room.game!;
-    expect(game.slots[0]!.cards.map((x) => x.id)).toEqual([aceB]);
-    expect(game.slots.filter((s) => s !== null)).toHaveLength(1);
-    expect(game.slots[0]!.at).toMatchObject({ x: 0.2, y: 0.1 });
-    expect(game.players[0]!.nertz.at(-1)!.id).toBe(aceA); // back where it came from
-    expect(game.players[0]!.holding).toBeNull(); // and out of the hand
-    expect(a.states.at(-1)!.ack).toBe(2); // the refusal is an answer too
-    // Everyone is shown the one pile, at the same point of the table.
-    for (const conn of [a, b, c]) expect(conn.room.game!.slots[0]!.at).toMatchObject({ x: 0.2, y: 0.1 });
-    // A is free to put it somewhere else, and C beside that.
-    room.handle(a, { t: 'intent', seq: 3, intent: move(aceA, felt(-0.5, 0)) });
+    expect(game.slots.flatMap((s) => (s ? [s.cards.map((x) => x.id)] : []))).toEqual([[aceB], [aceA]]);
+    const first = placeNear({ x: 0.2, y: 0.1 }, [], 3)!;
+    const second = placeNear({ x: 0.22, y: 0.12 }, [first], 3)!;
+    expect(game.players[0]!.holding).toBeNull();
+    // Everyone is shown both piles, at the same places of the table.
+    for (const conn of [a, b, c]) expect(conn.room.game!.slots.slice(0, 2).map((s) => s!.at)).toEqual([first, second]);
     room.handle(c, { t: 'intent', seq: 1, intent: move(aceC, felt(1.6, -0.6)) });
     expect(room.game!.slots.filter((s) => s !== null)).toHaveLength(3);
     expect(checkInvariants(room.game!)).toBeNull();
@@ -230,9 +226,9 @@ describe('bots starting piles', () => {
     return { ...view, players: view.players.map((p) => (p.seat === seat ? { ...p, nertz: [king('n')], work: upWork([[king('w0')], [king('w1')], [king('w2')], [king('w3')]]), waste: [p.nertz.at(-1)!] } : p)) };
   };
 
-  it('starts its piles anywhere there is room, mostly about the middle, differently each time, and the same way whichever seat it has', () => {
+  it('starts its piles at any free place, mostly about the middle, differently each time, and the same way whichever seat it has', () => {
     for (const n of [2, 4, 6]) {
-      const { w, h } = cardSize(n, true);
+      const { w, h } = cardSize(n);
       for (const seat of [0, n - 1]) {
         const { view, ace } = withAce(n, seat, 3 + n);
         const table = wasteOnly(view, seat);
@@ -242,10 +238,10 @@ describe('bots starting piles', () => {
           const intent = choice!.intent as Extract<Intent, { k: 'move' }>;
           expect(intent).toMatchObject({ k: 'move', cardId: ace, count: 1, to: { k: 'felt' } });
           const to = intent.to as Extract<PileRef, { k: 'felt' }>;
-          expect(feltFree(table, to)).toBe(true);
+          expect(places(n).some((p) => p.x === to.x && p.y === to.y)).toBe(true);
           picks.push(to);
         }
-        expect(new Set(picks.map((p) => `${p.x},${p.y}`)).size).toBeGreaterThan(30);
+        expect(new Set(picks.map((p) => `${p.x},${p.y}`)).size).toBeGreaterThan(5);
         // About the middle: mostly in the inner half of the felt, on every side of it, and not all on one spot.
         expect(picks.filter((p) => Math.abs(p.x) < TABLE.hw / 2 && Math.abs(p.y) < 0.5).length).toBeGreaterThan(20);
         for (const side of [(p: { x: number; y: number }) => p.x > 0, (p: { x: number; y: number }) => p.x < 0, (p: { x: number; y: number }) => p.y > 0, (p: { x: number; y: number }) => p.y < 0]) expect(picks.filter(side).length).toBeGreaterThan(8);
@@ -260,27 +256,19 @@ describe('bots starting piles', () => {
     }
   });
 
-  it('finds the last free patch of a crowded table, and does not try when there is none', () => {
+  it('finds a free place on a crowded table, and does not try when every slot is in use', () => {
     const { view, ace } = withAce(2, 0);
-    // Six piles already lie where the bot would like to put its own: crowded round the middle of the table.
-    const taken: Spot[] = [];
-    for (let i = 0; i < 6; i++) taken.push({ ...openPlace(taken, 2, true)!, r: 0 });
-    expect(taken).toHaveLength(6);
-    const pile = (i: number, at: Spot): CentrePile => ({ cards: [{ id: `pile${i}`, owner: 1, suit: 'D', rank: 1 }], at });
-    const crowded = wasteOnly({ ...view, slots: view.slots.map((s, i) => (i < 6 ? pile(i, taken[i]!) : s)) }, 0);
+    const lying: Spot[] = [];
+    for (let i = 0; i < 8; i++) lying.push(placeNear({ x: 0, y: 0 }, lying, 2)!);
+    const withPiles = (k: number): GameState => wasteOnly({ ...view, slots: view.slots.map((s, i): CentrePile | null => (i < k ? { cards: [{ id: `pile${i}`, owner: 1, suit: 'D', rank: 1 }], at: lying[i]! } : s)) }, 0);
     for (let seed = 1; seed <= 10; seed++) {
-      const intent = chooseIntent(crowded, 0, freshMemory(), seeded(seed))!.intent;
-      expect(intent).toMatchObject({ k: 'move', cardId: ace });
-      expect(feltFree(crowded, (intent as Extract<Intent, { k: 'move' }>).to as { x: number; y: number })).toBe(true);
+      const intent = chooseIntent(withPiles(7), 0, freshMemory(), seeded(seed))!.intent as Extract<Intent, { k: 'move' }>;
+      expect(intent).toMatchObject({ k: 'move', cardId: ace, to: { k: 'felt' } });
+      const to = intent.to as Extract<PileRef, { k: 'felt' }>;
+      expect(lying.slice(0, 7).some((p) => p.x === to.x && p.y === to.y)).toBe(false);
     }
-    // A table so full that a glance or two finds nothing: it still finds the one place there is.
-    const packed: Spot[] = [...taken];
-    for (let at = openPlace(packed, 2, true); at && packed.length < 7; at = openPlace(packed, 2, true)) packed.push({ ...at, r: 0 });
-    const seven = wasteOnly({ ...view, slots: view.slots.map((s, i) => (i < 7 ? pile(i, packed[i]!) : s)) }, 0);
-    expect(chooseIntent(seven, 0, freshMemory(), () => 0.999)!.intent).toMatchObject({ k: 'move', cardId: ace, to: { k: 'felt' } }); // (every glance lands off in a corner)
     // All eight slots in use: the Ace has nowhere to go, so the bot does something else (here: flips).
-    const full = { ...crowded, slots: crowded.slots.map((s, i) => s ?? pile(i, { x: -2 + 0.01 * i, y: 0, r: 0 })) };
-    expect(chooseIntent(full, 0, freshMemory(), seeded(1))!.intent).toEqual({ k: 'draw' });
+    expect(chooseIntent(withPiles(8), 0, freshMemory(), seeded(1))!.intent).toEqual({ k: 'draw' });
   });
 
   it('tables of 2 to 6 bots play rounds out, every pile in a legal place throughout', () => {
