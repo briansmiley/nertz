@@ -454,6 +454,24 @@ describe('your deck style, kept with your account', () => {
     expect(kept).toEqual(own('damask'));
   });
 
+  it('changed again while it is being saved is not saved to someone else who has signed in by then: it waits for whose it is', async () => {
+    const page = await load();
+    await page.hear();
+    const late: (() => void)[] = (held = []);
+    page.pick('damask');
+    page.pick('hilbert');
+    await settled();
+    [held, who, kept] = [null, 'u2', undefined];
+    await page.hear();
+    late[0]!();
+    await settled();
+    expect(sent).toEqual([own('damask')]);
+    expect(kept).toBeUndefined();
+    [who, kept] = ['u1', own('damask')];
+    await page.hear();
+    expect(kept).toEqual(own('hilbert'));
+  });
+
   it('is not saved to someone else who has signed in since in another window: this one learns who it is', async () => {
     const page = await load();
     await page.hear();

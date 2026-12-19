@@ -269,16 +269,22 @@ function setWhose(next: Whose | null): void {
   }
 }
 
+/** Whether this browser's deck style is still to be saved to account `id`: never one someone else chose. (With no storage, whose it is is not known: it is.) */
+const due = (id: string): boolean => {
+  const w = whose();
+  return !w || (!w.saved && (w.of === id || w.of === ''));
+};
+
 let saving = false;
 /**
- * This browser's deck style saved to the account signed in: one save at a time, then again if it was changed meanwhile,
- * so that the last chosen is the last saved. With no answer, who is signed in is asked again in a while, which saves
- * it (`settleStyle`). The answer is not heard as who is signed in: they may have signed out since.
+ * This browser's deck style saved to the account signed in, while it is `due` there: one save at a time, then again if it
+ * was changed meanwhile, so that the last chosen is the last saved. With no answer, who is signed in is asked again in a
+ * while, which saves it (`settleStyle`). The answer is not heard as who is signed in: they may have signed out since.
  */
 async function saveStyle(): Promise<void> {
   if (saving) return;
   saving = true;
-  for (let you = signedIn(signed.get()); you; you = signedIn(signed.get())) {
+  for (let you = signedIn(signed.get()); you && due(you.id); you = signedIn(signed.get())) {
     const deckStyle = deckStyleOf(getPrefs());
     const res = await put({ deckStyle, id: you.id });
     if (!res?.ok) {
@@ -286,7 +292,7 @@ async function saveStyle(): Promise<void> {
       break;
     }
     saves++;
-    if (!sameStyle(deckStyle, deckStyleOf(getPrefs()))) continue;
+    if (!due(you.id) || !sameStyle(deckStyle, deckStyleOf(getPrefs()))) continue;
     setWhose({ of: you.id, saved: true });
     break;
   }
@@ -302,7 +308,7 @@ function settleStyle(said: Signed): void {
   const had = whose();
   const you = signedIn(said);
   if (!you) return void (waysIn(said) && had?.of === '' && setWhose(null)); // (it was a guest who chose it)
-  const owed = had && !had.saved && (had.of === you.id || had.of === '');
+  const owed = had && due(you.id);
   if (!owed && you.deckStyle) {
     takeStyle(you.deckStyle);
     return setWhose({ of: you.id, saved: true });
