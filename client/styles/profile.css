@@ -211,7 +211,7 @@ input.choosepicture {
 
 /* Another in its place (top right), and the one you have taken down (bottom right): each the biggest press, 44px, that
    a corner of the window has clear of the circle. Light on the dimmed picture, with a shadow for a light one. */
-.crop .corner {
+.crop .nook {
   position: absolute;
   right: 0;
   display: grid;
@@ -235,7 +235,7 @@ input.choosepicture {
   border-radius: 50% 50% 4px 50%;
 }
 
-.crop .corner svg {
+.crop .nook svg {
   width: 22px;
   height: 22px;
   fill: none;
@@ -251,13 +251,13 @@ input.choosepicture {
   stroke-width: 0.83;
 }
 
-.crop .corner:is(:focus-visible, :has(:focus-visible)) {
+.crop .nook:is(:focus-visible, :has(:focus-visible)) {
   outline: 3px solid var(--marigold);
   outline-offset: -3px;
 }
 
 @media (hover: hover) {
-  .crop .corner:hover {
+  .crop .nook:hover {
     background: rgba(14, 22, 30, 0.6);
   }
 }

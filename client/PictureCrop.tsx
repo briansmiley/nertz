@@ -118,12 +118,12 @@ export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onF
             />
             <span className="ring" aria-hidden="true" />
           </div>
-          <label className="corner another" data-tip="Choose another">
+          <label className="nook another" data-tip="Choose another">
             <ChoosePicture label="Choose another picture" onChoose={onChoose} />
             <Pencil />
           </label>
           {yours && (
-            <button type="button" className="corner remove" aria-label="Remove picture" data-tip="Remove picture" onClick={onRemove}>
+            <button type="button" className="nook remove" aria-label="Remove picture" data-tip="Remove picture" onClick={onRemove}>
               <svg viewBox="0 0 10 10" aria-hidden="true">
                 <path d="M2 2l6 6M8 2l-6 6" />
               </svg>

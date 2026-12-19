@@ -8,6 +8,7 @@ import { AMONG, type Account, type Among, type Person, type PlayerView, type Sta
 import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
+import { Pencil } from './icons';
 import { Asked } from './Menu';
 import { ChoosePicture, PictureCrop } from './PictureCrop';
 import { usePicture } from './picture';
