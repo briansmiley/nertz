@@ -102,7 +102,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     - `stuck`: nobody can move, and the bots have said so. Say so too: the stocks are turned over, and your next draw
       turns up your A♠, so play goes on. `?setup=3_stuck`.
 - `&nertzright` with either of these turns on **Nertz on right** in your settings (`?setup=4f&nertzright`); untick it
-  there to have it off again.
+  there to have it off again. Signed in, it is saved to your account, as if you had ticked it.
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 
 Controls:
@@ -1081,7 +1081,8 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   single hyphens between them, nobody else's and none of the few kept for the site (`RESERVED_HANDLES`,
   `server/accounts.ts`); a changed one frees the old, whose links then lead nowhere (no aliases). Profiles made before
   there were handles are given theirs when the server starts, made the same way (the first to have signed up has the
-  name's own). And whether that page is `private` (off unless they switch it on), and their deck style.
+  name's own). And whether that page is `private` (off unless they switch it on), and their deck style,
+  with whether they have **Nertz on right**.
 
 Who someone at a table is signed in as is what their socket's cookie said as it opened, and is never sent to anyone
 else: the room tells someone signed in only where the others signed in have their pages (`PlayerView.handle`), unless

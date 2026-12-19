@@ -2,7 +2,8 @@
 // which faces the middle's cards have on your screen), hotkeys and how the
 // chat is shown. They belong to this browser, not to the table, and are
 // remembered in localStorage when there is one (without it they last as long
-// as the page). The deck style alone (`deckStyleOf`) is also kept with the account of whoever is signed in
+// as the page). The deck style alone (`deckStyleOf`: your cards, and which side
+// your nertz pile is on) is also kept with the account of whoever is signed in
 // (client/account.ts): these are what the screen goes by all the same.
 import { signal, store } from './store';
 import { clamp } from '../shared/numbers';
@@ -121,8 +122,8 @@ export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'rand
   ...(p.colour !== null && { colour: p.colour }),
   ...(p.nertzRight && { nertzRight: true }),
 });
-/** All you chose on the Deck style page (where your nertz pile lies is chosen elsewhere, and stays with this browser). */
-export const deckStyleOf = (p: Parameters<typeof lookOf>[0] & Pick<Prefs, 'fourColour'>): DeckStyle => ({ look: lookOf({ ...p, nertzRight: false }), fourColour: p.fourColour });
+/** What is kept with your account: all you chose on the Deck style page, and your nertz pile on the right (chosen in the settings), which goes with your look. */
+export const deckStyleOf = (p: Parameters<typeof lookOf>[0] & Pick<Prefs, 'fourColour'>): DeckStyle => ({ look: lookOf(p), fourColour: p.fourColour });
 export const sameStyle = (a: DeckStyle, b: DeckStyle): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -281,7 +282,7 @@ export function setPrefs(patch: Partial<Prefs>): void {
 }
 
 /** The deck style your account has, taken over as this browser's. (With a lot, the one back it had stays, for when the lot is given up.) */
-export const takeStyle = ({ look: { deck, night, backs, bare, colour }, fourColour }: DeckStyle): void => change({ deck, night, fourColour, bare, colour: colour ?? null, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
+export const takeStyle = ({ look: { deck, night, backs, bare, colour, nertzRight }, fourColour }: DeckStyle): void => change({ deck, night, fourColour, bare, colour: colour ?? null, nertzRight: nertzRight === true, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
 
 export const setLevel = (which: keyof Levels, to: number): void => setPrefs({ levels: { ...prefs.get().levels, [which]: to } });
 

@@ -238,7 +238,7 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await change({ private: on })) === true;
 
-// Your deck style is kept with your account, so that it is yours wherever you sign in. The screen goes by this browser's
+// Your deck style (with which side your nertz pile is on) is kept with your account, so that it is yours wherever you sign in. The screen goes by this browser's
 // (client/prefs.ts); here it is taken from the account when the server says who is signed in, and saved to it as you
 // change it.
 

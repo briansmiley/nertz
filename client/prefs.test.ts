@@ -20,11 +20,11 @@ describe('cleanPrefs: Nertz pile on the right', () => {
     for (const bad of ['true', 1, null]) expect(cleanPrefs({ nertzRight: bad }).nertzRight).toBe(false);
   });
 
-  it('is told to the table with your look, and is no part of the deck style kept with your account', () => {
+  it('is told to the table with your look, and is kept with your account, in your deck style', () => {
     expect(lookOf(DEFAULT_PREFS)).not.toHaveProperty('nertzRight');
     const on = { ...DEFAULT_PREFS, nertzRight: true };
     expect(lookOf(on).nertzRight).toBe(true);
-    expect(deckStyleOf(on)).toEqual(deckStyleOf(DEFAULT_PREFS));
+    expect(deckStyleOf(on)).toEqual({ look: { ...PLAIN_LOOK, nertzRight: true }, fourColour: false });
   });
 });
 
@@ -196,7 +196,7 @@ describe('your deck style', () => {
   afterEach(() => vi.resetModules());
   const fresh = (): Promise<typeof import('./prefs')> => (vi.resetModules(), import('./prefs'));
 
-  it('is the look of your cards and the four colours, and no more of your prefs', () => {
+  it('is your look and the four colours, and no more of your prefs', () => {
     expect(deckStyleOf(DEFAULT_PREFS)).toEqual({ look: PLAIN_LOOK, fourColour: false });
     expect(deckStyleOf(cleanPrefs({ deck: 'pixel', night: true, back: 'damask', bare: true, colour: 4, fourColour: true, middleFaces: 'big' }))).toEqual({ look: { deck: 'pixel', night: true, backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 }, fourColour: true });
     expect(deckStyleOf({ ...DEFAULT_PREFS, back: 'damask', random: 'all' })).toEqual({ look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: null } }, fourColour: false });
@@ -216,12 +216,13 @@ describe('your deck style', () => {
     prefs.setPrefs({ deck: 'pixel' });
     prefs.setPrefs({ night: true });
     prefs.setPrefs({ fourColour: true });
-    expect(chosen).toBe(7);
+    prefs.setPrefs({ nertzRight: true });
+    expect(chosen).toBe(8);
     prefs.takeStyle({ look: { ...PLAIN_LOOK, deck: 'classic', backs: { k: 'own', back: 'hilbert' } }, fourColour: false });
-    expect(chosen).toBe(7);
-    expect(prefs.getPrefs()).toMatchObject({ deck: 'classic', night: false, fourColour: false, back: 'hilbert', random: null, bare: false, colour: null, muted: true, middleFaces: 'big' });
-    prefs.takeStyle({ look: { ...PLAIN_LOOK, night: true, backs: { k: 'lot', lot: 'all', drawn: null }, bare: true, colour: 2 }, fourColour: true });
-    expect(prefs.getPrefs()).toMatchObject({ deck: 'modern', night: true, fourColour: true, back: 'hilbert', random: 'all', bare: true, colour: 2 });
+    expect(chosen).toBe(8);
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'classic', night: false, fourColour: false, back: 'hilbert', random: null, bare: false, colour: null, nertzRight: false, muted: true, middleFaces: 'big' });
+    prefs.takeStyle({ look: { ...PLAIN_LOOK, night: true, backs: { k: 'lot', lot: 'all', drawn: null }, bare: true, colour: 2, nertzRight: true }, fourColour: true });
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'modern', night: true, fourColour: true, back: 'hilbert', random: 'all', bare: true, colour: 2, nertzRight: true });
   });
 });
 

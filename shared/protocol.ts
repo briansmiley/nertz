@@ -57,8 +57,9 @@ export interface Look {
   nertzRight?: boolean;
 }
 /**
- * All that is chosen on the Deck style page (client/BackPicker.tsx), as it is kept with an account (`Account.deckStyle`):
- * the look of one's cards, and whether one sees every card in four colours, which no table is told.
+ * What is kept with an account (`Account.deckStyle`): one's look, which is all that is chosen on the Deck style page
+ * (client/BackPicker.tsx) and, from the settings, the nertz pile on the right (`Look.nertzRight`; not there: on the
+ * left); and whether one sees every card in four colours, which no table is told.
  */
 export interface DeckStyle {
   look: Look;
