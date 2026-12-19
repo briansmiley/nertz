@@ -103,7 +103,7 @@ const NUDGE = 0.5;
  * The seed of the nudges for 2 players, 3, and so on to 10. Most leave a hole or a row somewhere: these were picked, by
  * measure and by eye, for places evenly spread and in no lines. Another size of card or felt wants them picked again.
  */
-const SEEDS = [2399, 2399, 1798, 445, 1878, 2325, 1962, 2233, 2359];
+const SEEDS = [2399, 2399, 1798, 445, 251, 2325, 1962, 2233, 2359];
 
 /**
  * The places for `n` players: columns across the felt, every other one a place shorter (those at the ends are, clear

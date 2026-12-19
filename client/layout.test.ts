@@ -1430,8 +1430,8 @@ describe("the rules for another player's card in the air", () => {
     expect(pileFor(L, game, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
     expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
     expect(pileFor(L, game, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [0, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
-    expect(pileFor(L, game, 1, '1:H5', report(1.5, [0, 0.5]))).toBeUndefined();
+    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
+    expect(pileFor(L, game, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
     // On its path to that pile: a run goes by none, and straight to where it is.
     const at = report(1.5, [0.9, 0]);
     const hw = home.s * CARD_W;
