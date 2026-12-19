@@ -108,22 +108,6 @@ export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) 
   return <Dropdown className="among" value={among} options={AMONG} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
 
-/** A figure, what it counts, and (where the word alone may not say) a little more about it. */
-type Figure = [React.ReactNode, string, string?];
-
-function Figures({ figures }: { figures: Figure[] }) {
-  return (
-    <dl className="record">
-      {figures.map(([n, what, more], i) => (
-        <div key={i} data-tip={more} className={more ? 'explained' : undefined}>
-          <dt>{what}</dt>
-          <dd>{n}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 /** Whether the page's W–L figures show as a win percentage, and the switch for it. */
 type Rate = { percent: boolean; flip: () => void };
 const useRate = (): Rate => {
@@ -140,6 +124,22 @@ function Wins({ rate, rounds, share, record }: { rate: Rate; rounds: number; sha
     <button type="button" className="rate" style={rate.percent ? { color } : undefined} data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
       {rate.percent ? percent(share) : record}
     </button>
+  );
+}
+
+/** A figure, what it counts, and (where the word alone may not say) a little more about it. */
+type Figure = [React.ReactNode, string, string?];
+
+function Figures({ figures }: { figures: Figure[] }) {
+  return (
+    <dl className="record">
+      {figures.map(([n, what, more], i) => (
+        <div key={i} data-tip={more} className={more ? 'explained' : undefined}>
+          <dt>{what}</dt>
+          <dd>{n}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
