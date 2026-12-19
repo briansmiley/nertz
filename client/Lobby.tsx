@@ -8,7 +8,7 @@ import { backOf, Face } from './cards/Face';
 import { useBackColour, useYourColour } from './colours';
 import { BackPicker, OwnBacks } from './BackPicker';
 import { usePrefs } from './prefs';
-import { FollowOrGuest } from './Profile';
+import { FollowOrGuest, YouGuest } from './Profile';
 import { useEscape } from './dismiss';
 import { hostNamed, Name } from './Host';
 import { botBack, sit, start, useReach } from './net';
@@ -179,7 +179,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
         )}
       </span>
       <span className="deeds">
-        <FollowOrGuest who={p} />
+        <FollowOrGuest who={p} you={p.id === room.me} />
         {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
         {me?.isHost && p.id !== room.me && <Unseat who={p} />}
       </span>
@@ -202,6 +202,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
         </span>
         <span className="note">
           you
+          <YouGuest />
           {hasSeat(me) && <StandUp room={room} who={me} />}
           {/* Spectating (you stood up, or came in to a full table): a seat is yours for the asking, the chair tucked in where
               standing up's was; at a full table, words, since a chair cannot say you will wait for one. */}
