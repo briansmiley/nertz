@@ -171,7 +171,7 @@ export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean })
           <span key={p.id} className={p.id === room.me ? 'you' : ''}>
             <Named who={p}>{p.name}</Named>
             {!p.connected && <AwayMark />}
-            <FollowOrGuest who={p} />
+            <FollowOrGuest who={p} you={p.id === room.me} />
             {!p.queued && (p.id === room.me || host) && (
               <button type="button" className="sit seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
                 <Sit />

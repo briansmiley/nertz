@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats } from './account';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signOut, usePage, useAccount, usePeople, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Pencil } from './icons';
@@ -125,6 +125,16 @@ function Figures({ figures }: { figures: Figure[] }) {
   );
 }
 
+/** One count against another over some rounds, the first in green and the second in red; a dash when there are no rounds. */
+const pair = (rounds: number, yours: number, theirs: number): React.ReactNode =>
+  rounds ? (
+    <>
+      <span className="vs-you">{written(yours)}</span>–<span className="vs-them">{written(theirs)}</span>
+    </>
+  ) : (
+    '–'
+  );
+
 /** Someone's record, as figures. */
 function recordOf(stats: Stats): Figure[] {
   /** A sum over the rounds, as so much a round. */
@@ -139,25 +149,16 @@ function recordOf(stats: Stats): Figure[] {
     [per(stats.cards), 'avg cards'],
     [stats.bestCards === null ? '–' : written(stats.bestCards), 'best cards'],
     [per(stats.nertzLeft), 'avg nertz left'],
-    [stats.rounds ? `${written(stats.snipes)}–${written(stats.sniped)}` : '–', 'snipes'],
+    [pair(stats.rounds, stats.snipes, stats.sniped), 'snipes'],
   ];
 }
 
-/** Yours against theirs, yours in green and theirs in red; a dash when you have played no rounds together. */
-const pair = (v: Versus, yours: number, theirs: number): React.ReactNode =>
-  v.rounds ? (
-    <>
-      <span className="vs-you">{written(yours)}</span>–<span className="vs-them">{written(theirs)}</span>
-    </>
-  ) : (
-    '–'
-  );
 /** The rounds you both played that neither finished ahead in. */
 const levelOf = (v: Versus): number => v.rounds - v.ahead - v.behind;
 /** You against someone, as one figure: the rounds you finished ahead of them, and behind, with the level ones (if any) in grey between (no rounds at all: a dash). */
 const winLoss = (v: Versus): React.ReactNode => {
   const level = levelOf(v);
-  if (!level) return pair(v, v.ahead, v.behind);
+  if (!level) return pair(v.rounds, v.ahead, v.behind);
   return (
     <>
       <span className="vs-you">{written(v.ahead)}</span>–<span className="vs-level">{written(level)}</span>–<span className="vs-them">{written(v.behind)}</span>
@@ -173,8 +174,8 @@ function versusOf(v: Versus): Figure[] {
     'edge',
     'How far ahead of them you finish on average, as a share of the table',
   ];
-  const points: Figure = [pair(v, v.points, v.theirs), 'points'];
-  const snipes: Figure = [pair(v, v.snipes, v.sniped), 'snipes'];
+  const points: Figure = [pair(v.rounds, v.points, v.theirs), 'points'];
+  const snipes: Figure = [pair(v.rounds, v.snipes, v.sniped), 'snipes'];
   return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
 }
 
@@ -271,11 +272,19 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
 }
 
 /**
- * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
- * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone.
+ * By your own name at a table, where the server keeps accounts and you are signed out: what is played is not going on
+ * one. Nothing while that is not known, or offline (what is played there is kept for whoever was last signed in).
  */
-export function FollowOrGuest({ who }: { who: PlayerView }) {
+export const YouGuest = () => (waysIn(useAccount()) ? <span className="youguest">Guest</span> : null);
+
+/**
+ * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
+ * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone. Beside your own
+ * (`you`), whether you are one yourself.
+ */
+export function FollowOrGuest({ who, you }: { who: PlayerView; you: boolean }) {
   const people = usePeople();
+  if (you) return <YouGuest />;
   if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
   if (!people || !who.guest) return null;
   return (
