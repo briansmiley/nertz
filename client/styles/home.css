@@ -461,7 +461,7 @@
     margin-top: 0;
   }
 
-  @container (min-width: 23rem) {
+  @container (min-width: 24rem) {
     .home .profile .stats > .record {
       display: grid;
       grid-template-rows: auto auto;
