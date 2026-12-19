@@ -692,9 +692,9 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const p = info(seat);
     return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
-  /** The seats whose hands have their nertz pile on the right (`Look.nertzRight`). */
-  const onRight = game.players.filter((p) => dress(p.seat).nertzRight).map((p) => p.seat).join();
-  const right = useMemo(() => (onRight ? onRight.split(',').map(Number) : []), [onRight]);
+  /** The seats whose hands have their nertz pile on the left (`Look.nertzLeft`). */
+  const onLeft = game.players.filter((p) => dress(p.seat).nertzLeft).map((p) => p.seat).join();
+  const nertzLeft = useMemo(() => (onLeft ? onLeft.split(',').map(Number) : []), [onLeft]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is drawn
   // by the stylesheet and measured off the page (fittings.ts): the cards are laid out round it as it was measured.
   const fit = useFittings();
@@ -766,7 +766,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   }, [opened]);
   /** Where the tray is (`trayOf`). */
   const tray = trayOf(stage, carrying || opened !== null);
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, right), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, right]);
+  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
@@ -970,7 +970,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const deck = useMemo(() => {
     const plan = new Map<string, Dealt>();
     if (!dealing || dealMs === null || calm()) return plan;
-    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)), undefined, right);
+    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)), undefined, nertzLeft);
     const on = new Map(laid.cards.map((c) => [c.card.id, c]));
     for (const p of hands) {
       const work = p.work.flatMap((w) => w.cards);
@@ -1099,7 +1099,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   // The server can take a card out of your hand (hand.ts, 'table'): then the drag is over and the card goes home.
   useEffect(() => void act({ k: 'table' }));
   // Your hand laid out the other way round (the settings are in reach with a card tapped): the card goes back to its pile, where that is now.
-  useEffect(() => void act({ k: 'escape' }), [L.me?.reversed]);
+  useEffect(() => void act({ k: 'escape' }), [L.me?.left]);
   useEffect(() => {
     if (!held) return;
     const onKey = (e: KeyboardEvent) => {

@@ -86,19 +86,19 @@ const NAME = { room: 120, least: 48 } as const;
 /** The count on your nertz pile, as it is drawn. */
 const badgeOf = (L: Layout): Rect | null => (L.me ? countBox(L.me.count, L.window.w, L.window.h, { ...L.keep, b: 0 }) : null);
 
-/** Upright: the gap in your second row between the count on your nertz pile and your stock (reversed: between your waste and the count on your nertz pile), where your line and the two pills stand. */
+/** Upright: the gap in your second row between the count on your nertz pile and your stock (nertz pile on the right: between your waste and the count on your nertz pile), where your line and the two pills stand. */
 function gapOf(L: Layout): { x: number; w: number } {
   const me = L.me!;
-  if (me.reversed) {
-    const x = right(me.waste) + 10;
-    return { x, w: Math.max(0, Math.min(me.nertz.x - 10, badgeOf(L)!.x - 2) - x) };
+  if (me.left) {
+    const x = Math.max(right(me.nertz) + 10, right(badgeOf(L)!) + 2);
+    return { x, w: Math.max(0, me.stock.x - 10 - x) };
   }
-  const x = Math.max(right(me.nertz) + 10, right(badgeOf(L)!) + 2);
-  return { x, w: Math.max(0, me.stock.x - 10 - x) };
+  const x = right(me.waste) + 10;
+  return { x, w: Math.max(0, Math.min(me.nertz.x - 10, badgeOf(L)!.x - 2) - x) };
 }
 
-/** Where your own line ends, under the row: at your nertz pile's right edge; reversed, short of your work piles, which fan down where it would be. */
-const nameEnd = (me: NonNullable<Layout['me']>): number => (me.reversed ? me.box.x - 8 : right(me.nertz));
+/** Where your own line ends, under the row: on the left, at your nertz pile's right edge; on the right, short of your work piles, which fan down where it would be. */
+const nameEnd = (me: NonNullable<Layout['me']>): number => (me.left ? right(me.nertz) : me.box.x - 8);
 
 export interface NameAt {
   x: number;
@@ -140,7 +140,7 @@ export function nameAt(L: Layout): NameAt | null {
  * The room "I'm stuck" and the vote are given: the stylesheet arranges them in it (table.css, `.by-stock`), by how much
  * of it there is. Upright, the gap in your second row, under your line. Otherwise the strip under your stock, as far
  * right as the tray (or feedback's button, or what the screen keeps); `reach`: how much further left the two may
- * reach when that is too narrow for them, short of your work piles (reversed: of the count on your nertz pile). `stock`: how wide your stock and waste are together.
+ * reach when that is too narrow for them, short of your work piles (nertz pile on the right: of the count on your nertz pile). `stock`: how wide your stock and waste are together.
  */
 export function pillsAt(L: Layout): (Rect & { reach: number; stock: number }) | null {
   const { me, fit } = L;
@@ -152,7 +152,7 @@ export function pillsAt(L: Layout): (Rect & { reach: number; stock: number }) | 
   }
   const base = me.stock.y + me.stock.h;
   const limit = Math.min(L.tray.x, fit.feedback?.x ?? Infinity, L.window.w - L.keep.r) - 8;
-  const before = me.reversed ? right(badgeOf(L)!) + 2 : right(me.workAt.at(-1)!) + 6;
+  const before = me.left ? right(me.workAt.at(-1)!) + 6 : right(badgeOf(L)!) + 2;
   return { x: me.stock.x, y: base, w: Math.max(0, limit - me.stock.x), h: Math.max(0, H - 8 - base), reach: Math.max(0, me.stock.x - before), stock: right(me.box) - me.stock.x };
 }
 

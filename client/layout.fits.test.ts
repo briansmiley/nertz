@@ -243,19 +243,19 @@ describe('your cards and what stands round them', () => {
     }
   });
 
-  it('with your nertz pile on the right, has your work piles from the fourth to the first and then your nertz pile, the stock and the waste where they were (upright: the row mirrored, at the right edge the nertz pile), and nothing over anything else', () => {
+  it('by default, with your nertz pile on the right, has your work piles from the fourth to the first and then your nertz pile, the stock and the waste where they were (upright: the row mirrored, at the right edge the nertz pile), and nothing over anything else', () => {
     for (const [W, H] of [...WINDOWS, [280, 653], [393, 852], [852, 393], [1210, 339]] as [number, number][]) {
       for (const keep of insetsOf(W, H)) {
         const where = `${W}x${H}${keep.l || keep.b ? ', notched' : ''}`;
         const game = longPiles(4, 8);
-        const [usual, L] = [computeLayout(W, H, game, 0, 'live', null, keep), computeLayout(W, H, game, 0, 'live', null, keep, [], undefined, undefined, undefined, [0])];
+        const [usual, L] = [computeLayout(W, H, game, 0, 'live', null, keep, [], undefined, undefined, undefined, [0]), computeLayout(W, H, game, 0, 'live', null, keep)];
         const me = L.me!;
         const xs = [...me.workAt].reverse().map((r) => r.x);
         expect(xs, where).toEqual([...xs].sort((a, b) => a - b));
         // (Upright the nertz pile is in the row under the work piles.)
         if (L.shape !== 'tall') expect(me.nertz.x, where).toBeGreaterThan(me.workAt[0]!.x + me.workAt[0]!.w);
         if (L.shape === 'tall') {
-          // (Upright, the second row is the usual one mirrored, the stock still before the waste: stock, waste, then the nertz pile at the right edge, its count at its left corner.)
+          // (Upright, the second row is the one for the nertz pile on the left mirrored, the stock still before the waste: stock, waste, then the nertz pile at the right edge, its count at its left corner.)
           expect([me.box, me.stock.w], where).toEqual([usual.me!.box, usual.me!.stock.w]);
           expect(me.stock.x, where).toBe(me.box.x);
           expect(me.waste.x - me.stock.x, where).toBeCloseTo(usual.me!.waste.x - usual.me!.stock.x);
@@ -280,14 +280,14 @@ describe('your cards and what stands round them', () => {
     for (const [W, H] of [...WINDOWS, [393, 852], [852, 393], [1210, 339]] as [number, number][]) {
       for (const n of [2, 4, 6, 8, 10]) {
         const game = inPlay(seats(n), lcg(n));
-        const right = seats(n).filter((s) => s % 2 === 1);
-        const at = (right: number[], you = 0) => computeLayout(W, H, game, you, 'live', null, undefined, [], undefined, undefined, undefined, right);
+        const left = seats(n).filter((s) => s % 2 === 1);
+        const at = (nertzLeft: number[], you = 0) => computeLayout(W, H, game, you, 'live', null, undefined, [], undefined, undefined, undefined, nertzLeft);
         for (const you of [0, -1]) {
-          const [usual, L] = [at([], you), at(right, you)];
+          const [usual, L] = [at(left, you), at([], you)];
           L.opponents.forEach((o, i) => {
             const where = `${W}x${H}, ${n} players, seat ${o.seat} seen by ${you}`;
             const was = usual.opponents[i]!;
-            if (!right.includes(o.seat)) return expect(o, where).toEqual(was);
+            if (!left.includes(o.seat)) return expect(o, where).toEqual(was);
             expect([o.stock, o.waste, o.box, o.tag], where).toEqual([was.stock, was.waste, was.box, was.tag]);
             // From the stock: the nertz pile, then the work piles from the first to the fourth.
             const far = [o.nertz, ...o.workAt].map((r) => gap(r, o.stock));

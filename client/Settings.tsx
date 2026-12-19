@@ -409,8 +409,8 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           </span>
         </label>
         <label className="check">
-          <input type="checkbox" checked={prefs.nertzRight} onChange={(e) => setPrefs({ nertzRight: e.target.checked })} />
-          <span>Nertz on right</span>
+          <input type="checkbox" checked={prefs.nertzLeft} onChange={(e) => setPrefs({ nertzLeft: e.target.checked })} />
+          <span>Nertz on left</span>
         </label>
         {others && (
           <label className="check">

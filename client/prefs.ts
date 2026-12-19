@@ -55,8 +55,8 @@ export interface Prefs {
    * has to be dragged. Dragging always works. The table is not told: to the server a card moved so is a drag like any.
    */
   tapToMove: boolean;
-  /** Your nertz pile on the right of your work piles, beside the stock (client/layout.ts `HandSpec.reversed`): the table is told (`Look.nertzRight`), and everyone sees your hand so. */
-  nertzRight: boolean;
+  /** Your nertz pile on the left of your work piles, not beside the stock as everyone starts (client/layout.ts `HandSpec.left`): the table is told (`Look.nertzLeft`), and everyone sees your hand so. */
+  nertzLeft: boolean;
   /** The time a message takes to the server and back, in a corner of the screen (client/net.ts measures it while this is on). */
   ping: boolean;
   /** Frames a second, beside the ping (client/App.tsx counts them while this is on). */
@@ -114,15 +114,15 @@ export const CHANNELS = ['mine', 'others', 'voice'] as const satisfies readonly 
 export const loudness = (p: Pick<Prefs, 'muted' | 'levels'>, ch: Channel): number => (p.muted && ch !== 'voice' ? 0 : (p.levels.master * p.levels[ch]) ** 2);
 
 /** Your cards as you chose them: by lot, a lot not drawn yet (the table draws it, and says what it drew). */
-export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour' | 'nertzRight'>): Look => ({
+export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour' | 'nertzLeft'>): Look => ({
   deck: p.deck,
   night: p.night,
   backs: p.random ? { k: 'lot', lot: p.random, drawn: null } : { k: 'own', back: p.back },
   bare: p.bare,
   ...(p.colour !== null && { colour: p.colour }),
-  ...(p.nertzRight && { nertzRight: true }),
+  ...(p.nertzLeft && { nertzLeft: true }),
 });
-/** What is kept with your account: all you chose on the Deck style page, and your nertz pile on the right (chosen in the settings), which goes with your look. */
+/** What is kept with your account: all you chose on the Deck style page, and your nertz pile on the left (chosen in the settings), which goes with your look. */
 export const deckStyleOf = (p: Parameters<typeof lookOf>[0] & Pick<Prefs, 'fourColour'>): DeckStyle => ({ look: lookOf(p), fourColour: p.fourColour });
 export const sameStyle = (a: DeckStyle, b: DeckStyle): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -139,7 +139,7 @@ export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'middleFaces'>, look:
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, nertzRight: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, nertzLeft: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -214,7 +214,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     botVoice: v.botVoice !== false,
     chatOver: v.chatOver !== false,
     tapToMove: v.tapToMove === true,
-    nertzRight: v.nertzRight === true,
+    nertzLeft: v.nertzLeft === true,
     ping: v.ping === true,
     fps: v.fps === true,
     offline: v.offline === true,
@@ -282,7 +282,7 @@ export function setPrefs(patch: Partial<Prefs>): void {
 }
 
 /** The deck style your account has, taken over as this browser's. (With a lot, the one back it had stays, for when the lot is given up.) */
-export const takeStyle = ({ look: { deck, night, backs, bare, colour, nertzRight }, fourColour }: DeckStyle): void => change({ deck, night, fourColour, bare, colour: colour ?? null, nertzRight: nertzRight === true, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
+export const takeStyle = ({ look: { deck, night, backs, bare, colour, nertzLeft }, fourColour }: DeckStyle): void => change({ deck, night, fourColour, bare, colour: colour ?? null, nertzLeft: nertzLeft === true, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
 
 export const setLevel = (which: keyof Levels, to: number): void => setPrefs({ levels: { ...prefs.get().levels, [which]: to } });
 
