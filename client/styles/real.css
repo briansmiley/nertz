@@ -81,7 +81,7 @@
 /* (As many as you know: past a few lines of them, they scroll on the card.) */
 .real-who {
   justify-content: center;
-  max-height: min(13.3rem, 35vh);
+  max-height: min(13.3rem, 30vh);
   overflow-y: auto;
 }
 
@@ -204,6 +204,7 @@
 
 .real-table .guest {
   color: var(--ink-soft);
+  font-style: italic;
 }
 
 .real-table .off {
