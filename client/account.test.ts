@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { AUTH_PATH, PROFILE_PATH } from '../shared/paths';
+import { AUTH_PATH, PICTURE_PATH, PROFILE_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
 import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
@@ -680,6 +680,25 @@ describe('a picture put up', () => {
     vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
     expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('is unread, and nothing put up, when the one you have cannot be fetched to be cut again', async () => {
+    sent.mockResolvedValue(new Response(null, { status: 404 }));
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
+    expect(await repicture('/pictures/0123456789abcdef.webp', { x: 0, y: 0, side: 64 })).toBe('unread');
+    expect(sent.mock.calls).toEqual([['/pictures/0123456789abcdef.webp']]);
+  });
+
+  it('is the square asked for of the one you have, fetched and put up again', async () => {
+    const cut = new Blob(['cut'], { type: 'image/webp' });
+    const bitmap = { width: 128, height: 128, close: () => {} };
+    const drawImage = vi.fn();
+    vi.stubGlobal('createImageBitmap', async () => bitmap);
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage }), toBlob: (done: (b: Blob) => void) => done(cut) }) });
+    sent.mockResolvedValueOnce(new Response('the one you have')).mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
+    expect(await repicture('/pictures/0123456789abcdef.webp', { x: 10, y: 20, side: 64 })).toBe(true);
+    expect(drawImage).toHaveBeenCalledWith(bitmap, 10, 20, 64, 64, 0, 0, 64, 64);
+    expect(sent.mock.calls).toEqual([['/pictures/0123456789abcdef.webp'], [PICTURE_PATH, expect.objectContaining({ method: 'PUT', body: cut })]]);
   });
 
   it('did not go when there is no answer', async () => {

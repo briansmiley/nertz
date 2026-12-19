@@ -331,7 +331,8 @@ const SENT_SIDE = 256;
 export type Crop = { x: number; y: number; side: number };
 
 /** A square of a picture (`crop`, else the middle one), shrunk to SENT_SIDE (never grown): as a WebP, or a PNG where the browser will not make a WebP. */
-async function square(file: Blob, crop?: Crop): Promise<Blob> {
+async function square(picture: Blob | string, crop?: Crop): Promise<Blob> {
+  const file = typeof picture === 'string' ? await (await fetch(picture)).blob() : picture;
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const middle = Math.min(bitmap.width, bitmap.height);
   const { x, y, side } = crop ?? { x: (bitmap.width - middle) / 2, y: (bitmap.height - middle) / 2, side: middle };
@@ -343,10 +344,10 @@ async function square(file: Blob, crop?: Crop): Promise<Blob> {
   return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/webp', 0.9));
 }
 
-/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went, or `unread` for a file that could not be read as a picture. */
-export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean | 'unread'> {
-  const body = file && (await square(file, crop).catch(() => null));
-  if (file && !body) return 'unread';
+/** A picture of you put up (the square `crop` of a file, or of the one at an address of ours), or yours taken down (for null): whether it went, or `unread` for one that could not be read as a picture. */
+export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread'> {
+  const body = picture && (await square(picture, crop).catch(() => null));
+  if (picture && !body) return 'unread';
   const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
   if (!res?.ok) {
     lapsed(res?.status ?? 0);

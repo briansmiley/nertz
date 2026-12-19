@@ -9,7 +9,7 @@ import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
-import { PictureCrop } from './PictureCrop';
+import { ChoosePicture, PictureCrop } from './PictureCrop';
 import { usePicture } from './picture';
 
 /** Which rounds are counted (every one, or one kind), drawn (people, bots, or both), and said. */
@@ -490,14 +490,14 @@ function YourHandle({ account }: { account: Account }) {
 }
 
 /**
- * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. Under the pointer, a pencil over it. Pressed, a
- * picture of your own to put up in its place: first moved and zoomed to fit the circle (PictureCrop). Yours, a cross
- * by it takes it down. One that could not be read, or put up or taken down, says so under it for a moment.
+ * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. Under the pointer, a pencil over it. Pressed, the
+ * one you have opens to be moved, zoomed, changed or taken down (PictureCrop); with none, a file is chosen first, and
+ * opens there. One that could not be read, or put up or taken down, says so under it for a moment.
  */
 function YourPicture({ account }: { account: Account }) {
   const [busy, setBusy] = useState(false);
-  /** A picture chosen, being fitted to the circle before it is put up. */
-  const [fitting, setFitting] = useState<File | null>(null);
+  /** The picture open in the dialog: a file chosen, or the address of the one you have. */
+  const [fitting, setFitting] = useState<File | string | null>(null);
   /** What went wrong, said for a moment (a new one each time, for its moment to start again). */
   const [said, say] = useState<{ text: string } | null>(null);
   useEffect(() => {
@@ -507,34 +507,39 @@ function YourPicture({ account }: { account: Account }) {
   }, [said]);
   const unread = (): void => say({ text: 'Couldn’t read that picture' });
   const shown = usePicture(account.picture);
-  const put = async (file: Blob | null, crop?: Crop): Promise<void> => {
+  const put = async (picture: Blob | string | null, crop?: Crop): Promise<void> => {
+    setFitting(null);
     setBusy(true);
-    const went = await repicture(file, crop);
+    const went = await repicture(picture, crop);
     setBusy(false);
     if (went === 'unread') unread();
-    else if (!went) say({ text: file ? 'Couldn’t put it up' : 'Couldn’t take it down' });
+    else if (!went) say({ text: picture ? 'Couldn’t put it up' : 'Couldn’t take it down' });
   };
+  const shows = (
+    <>
+      {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
+      <span className="edit" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M4 20h4L19 9l-4-4L4 16z" />
+          <path d="M13.5 6.5l4 4" />
+        </svg>
+      </span>
+    </>
+  );
   return (
     <>
       <span className={`yourpicture${busy ? ' busy' : ''}`}>
-        <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'}>
-          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} aria-label="Your picture" onChange={(e) => (setFitting(e.target.files?.[0] ?? null), (e.target.value = ''))} />
-          {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
-          <span className="edit" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M4 20h4L19 9l-4-4L4 16z" />
-              <path d="M13.5 6.5l4 4" />
-            </svg>
-          </span>
-        </label>
-        {fitting && <PictureCrop file={fitting} onCancel={() => setFitting(null)} onFail={() => (setFitting(null), unread())} onSave={(crop) => (setFitting(null), void put(fitting, crop))} />}
-        {account.picture && (
-          <button type="button" className="unpicture" aria-label="Remove picture" data-tip="Remove picture" disabled={busy} onClick={() => void put(null)}>
-            <svg viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M2 2l6 6M8 2l-6 6" />
-            </svg>
+        {account.picture ? (
+          <button type="button" className="press" data-tip="Change picture" aria-label="Your picture" disabled={busy} onClick={() => setFitting(account.picture)}>
+            {shows}
           </button>
+        ) : (
+          <label className="press" data-tip="Put up a picture">
+            <ChoosePicture label="Your picture" disabled={busy} onChoose={setFitting} />
+            {shows}
+          </label>
         )}
+        {fitting && <PictureCrop picture={fitting} onCancel={() => setFitting(null)} onFail={() => (setFitting(null), unread())} onSave={(crop) => void put(fitting, crop)} onChoose={setFitting} onRemove={() => void put(null)} />}
       </span>
       {said && (
         <p className="picturesaid" role="alert">
