@@ -125,7 +125,7 @@ export interface GameState {
  *   it grace too: it was in hand at the call, as that player saw it. Its one play with it hears the call as well.
  * - `over`: nothing can change any more; `end` says how it came to that.
  */
-export type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
+type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
 
 /**
  * How a round ended: `seat` called Nertz, and `out` got it: every seat whose nertz pile was empty when the round ended
@@ -249,6 +249,8 @@ export interface PlayerView {
   seat: number | null;
   /** With a seat: when they sat down (a count; lower is earlier). The lobby lists by it, so whoever sits down goes to the end, whichever seat they take. */
   sat?: number;
+  /** When they came by the colour they would have (the one they chose, else their seat's), by the same count: of two who would have one colour, the earlier has it (client/colours.ts). Kept by someone who has stood up, for their cards of the finished round. */
+  claim?: number;
   name: string;
   /** Where the picture they put up of themselves is (server/pictures.ts), if they are signed in and did. */
   picture?: string;
@@ -399,7 +401,6 @@ export interface Device {
  * people or more, and bots (`mixed`); one person or none, the rest bots (`bots`).
  */
 export const GAME_KINDS = ['humans', 'mixed', 'bots'] as const;
-export type GameKind = (typeof GAME_KINDS)[number];
 
 /** Which rounds are counted, for someone's record and for how much the game is played: every one, or one kind. */
 export const AMONG = ['all', ...GAME_KINDS] as const;

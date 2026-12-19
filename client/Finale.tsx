@@ -18,9 +18,9 @@ import { Crown } from './icons';
 /** How long each step of the end-of-round sequence takes (ms). */
 export const TIMING = { ruffle: 1400, flip: 1000, spread: 1100, open: 400, out: 1100, wash: 1400, sortEach: 1700, hold: 3250 };
 /**
- * On a phone the table is cleared between the wash and the sorting: the hands and the felt fade out, then the places
- * the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This long in all.
- * (A table with no room for the wash on its felt is cleared before the wash instead, and needs no pause: `Plan.clears`.)
+ * A table that is cleared (`Plan.clears`) is cleared between the wash and the sorting: the hands and the felt fade out,
+ * then the places the piles will be gathered at fade in, each with its name, and only then are the cards sorted. This
+ * long in all.
  */
 export const CLEAR_MS = 1300;
 /** While it clears, the wash is drawn in from where it lay on the felt to the middle of the ring of places: this long. */
@@ -33,7 +33,7 @@ const GATHER_MS = 900;
  */
 export const trayAt = TIMING.spread + TIMING.open + TIMING.out;
 export const washedAt = (trayPiles: number): number => (trayPiles ? trayAt + TIMING.wash : TIMING.spread + TIMING.open + 400);
-/** (`clear`: the table is cleared between the wash and the sorting, as a phone's is: `Plan.clears`.) */
+/** (`clear`: the table is cleared between the wash and the sorting: `Plan.clears`.) */
 export const sortAt = (trayPiles: number, clear = false): number => washedAt(trayPiles) + (clear ? CLEAR_MS : 0);
 /** The piles are gathered one turn at a time (players with the same score share one: `gatherOrder`): this long for `turns` turns. */
 export const sortMs = (turns: number): number => turns * TIMING.sortEach;
@@ -84,7 +84,7 @@ export const gatherTurns = (game: GameState, scores: readonly RoundScore[]): num
  * clock (sorting from `sortAt`); it lands LAND_MS later. The one schedule of the sorting: the canvas draws to it, and
  * the sound of each player's cards arriving is timed by it (`sortings`).
  */
-export const setsOut = (sortAt: number, turn: number, k: number, of: number): number => sortAt + turn * TIMING.sortEach + (k / of) * (TIMING.sortEach - LAND_MS - 250);
+const setsOut = (sortAt: number, turn: number, k: number, of: number): number => sortAt + turn * TIMING.sortEach + (k / of) * (TIMING.sortEach - LAND_MS - 250);
 
 /** One player's cards sorted out to them: whose, and when each lands (ms on the finale's clock, earliest first; none: no card of theirs reached the middle). */
 export interface Sorting {
@@ -112,9 +112,9 @@ const WASH_SPREAD = { x: 0.62, y: 0.6 };
 /** The label beside a sorted pile (name, played, penalty, net score): it is laid out in a box of exactly this size. */
 export const LABEL = { w: 176, h: 62 };
 /** The same on a cleared table (a phone), in fewer words: two of them stand side by side on a screen held upright. */
-export const LABEL_SHORT = { w: 136, h: 62 };
+const LABEL_SHORT = { w: 136, h: 62 };
 /** ...and held upright, with the label under its pile: the pile in a top corner (`TILE_PILE` high with its lean), the score beside it, the lines below. */
-export const LABEL_TILE = { w: 98, h: 120 };
+const LABEL_TILE = { w: 98, h: 120 };
 const TILE_PILE = 58;
 /** The loop the piles stand on round a cleared table, from nearly a rectangle to an oval (the power of a superellipse), in the order tried. */
 const RING = [6, 4, 3, 2.4, 2];
@@ -164,7 +164,7 @@ export function blockParts(p: SortedPile): Rect[] {
 }
 
 /** The NERTZ! stamp on a cleared table: its letters this high at a pile shown at full size, and about this many times as wide. */
-export const STAMP = { size: 16, wide: 4.4 };
+const STAMP = { size: 16, wide: 4.4 };
 
 /**
  * Where the NERTZ! stamp comes down again on a cleared table (`clearedAt`), the one across the caller's hand having
@@ -177,7 +177,7 @@ export function stampAt(p: SortedPile, k: number, others: readonly SortedPile[])
   const left = Math.min(...parts.map((r) => r.x));
   const right = Math.max(...parts.map((r) => r.x + r.w));
   const top = Math.min(...parts.map((r) => r.y));
-  const x = Math.max(left + w / 2, Math.min(right - w / 2, p.x + p.w / 2)) - w / 2;
+  const x = clamp(p.x + p.w / 2, left + w / 2, right - w / 2) - w / 2;
   const above = others.filter((o) => o.seat !== p.seat).flatMap(blockParts).filter((r) => r.x < x + w && x < r.x + r.w && r.y < top);
   return { x, y: Math.max(EDGE / 2, top - h / 2, ...above.map((r) => r.y + r.h + 1)), w, h };
 }
@@ -187,7 +187,7 @@ export function stampAt(p: SortedPile, k: number, others: readonly SortedPile[])
  * left by its lean, and all round by the corners of cards that are a little askew. Labels keep off this, not off
  * the bare rectangle. (They did once, and a label to the left of a tall pile had its last letters under the cards.)
  */
-export function pileReach(pile: Rect): Rect {
+function pileReach(pile: Rect): Rect {
   const turn = Math.sin(TILT / 2);
   const ex = (pile.h / 2) * turn;
   const ey = (pile.w / 2) * turn;
@@ -228,8 +228,11 @@ export interface Mover {
   rot0: number;
 }
 
+/** A label's search weighs what it lies over (px²) this many times more than how much its block meets another's: a block never costs a label its place clear of everything. */
+const WEIGH = 1e6;
+
 /** Where a pile's label lies relative to the pile: the text is set against the pile's side. */
-export type LabelSide = 'left' | 'right' | 'above' | 'below';
+type LabelSide = 'left' | 'right' | 'above' | 'below';
 
 export interface SortedPile extends Rect {
   seat: number;
@@ -251,19 +254,13 @@ export interface Plan {
   w: number;
   h: number;
   /**
-   * On a cleared table: where the wash is drawn in to as the table is cleared (the middle of the ring of places, and how far
-   * from it the cards' centres then go), from `at` ms on the finale's clock. Its cards grow to the size of the piles
-   * as they go: there is room for it now. (`at` null: the table was cleared before the wash, which spreads out right
-   * there, its cards growing as they go.)
+   * Whether the table is cleared (`clearedAt`) for the piles to be gathered round the window (`aroundEdges`), and if so
+   * where the wash is drawn in to as it is: the middle of the ring of places, and how far from it the cards' centres
+   * then go, from `at` ms on the finale's clock ('sort'). Its cards grow to the size of the piles as they go. Only
+   * once every card lies in the wash on the felt, among the hands: a table is never cleared before. (null: the piles
+   * are gathered on the felt.)
    */
-  gather?: { at: number | null; cx: number; cy: number; rx: number; ry: number };
-  /**
-   * When the table is cleared (`clearedAt`) for the piles to be gathered round the window (`aroundEdges`): never
-   * (null: they are gathered on the felt); on a phone at 'sort', once the wash has lain on the felt among the hands;
-   * and on any table where the wash on the felt has no room clear of every pile (`ROOM`), at 'spread', before a card
-   * of it lands, so that none lies over a hand or a pile.
-   */
-  clears: Extract<Stage, 'sort' | 'spread'> | null;
+  clears: { at: number; cx: number; cy: number; rx: number; ry: number } | null;
   /** A card in a sorted pile, as a share of that (smaller where the felt is low for its cards: a table for two). */
   scale: number;
   /** The label of a pile as it is laid out (LABEL, or LABEL_SHORT in fewer words), and how much smaller than that it is shown: `SortedPile.label` is the box it then fills. */
@@ -330,38 +327,34 @@ export function planFinale(L: Layout, game: GameState): Plan {
     mv.k = piles[mv.pile]!.total++;
   });
   for (const mv of shuffled) mv.of = piles[mv.pile]!.total;
-  return { ...table, sortAt: sortAt(game.tray.length, table.clears === 'sort'), movers: shuffled };
+  return { ...table, sortAt: sortAt(game.tray.length, !!table.clears), movers: shuffled };
 }
 
 /**
- * The least the wash on the felt may reach either side of its middle, as a share of a card: across, half its width
- * (the wash at least two cards wide); along, a tenth of its height (more than one line of cards). Less, and there is
- * no room for it clear of the piles: the table is cleared instead.
+ * The least the wash on the felt may reach either side of its middle, as a share of a card, to be gathered on the
+ * felt too: across, half its width (the wash at least two cards wide); along, a tenth of its height (more than one
+ * line of cards). Less, and the piles leave it no room there: they are gathered round the cleared window instead.
  */
 const ROOM = { x: 0.5, y: 0.1 };
 
 /**
- * Where the piles are gathered and the wash lies, and when the table is cleared for them (`Plan.clears`): on the felt
- * if the wash has room there (`ROOM`), else round the window, as on a phone. A phone's table is always cleared; with
- * no room on its felt either, that is done before the wash, which then spreads out straight on the cleared table.
+ * Where the piles are gathered and the wash lies, and whether the table is cleared for them (`Plan.clears`): on the
+ * felt if the wash has room there among the piles (`ROOM`), else round the window, as always on a phone.
  */
 function groundOf(L: Layout, game: GameState): Ground {
-  const room = (g: Ground) => g.rx >= ROOM.x * g.w && g.ry >= ROOM.y * g.h;
   if (L.shape === 'wide') {
     const felt = onTheFelt(L, game);
-    if (room(felt)) return felt;
+    if (felt.rx >= ROOM.x * felt.w && felt.ry >= ROOM.y * felt.h) return felt;
   }
-  const ring = aroundEdges(L, game);
-  if (L.shape !== 'wide' && room(ring)) return ring;
-  const { cx, cy, rx, ry } = ring.gather!;
-  return { ...ring, cx, cy, rx, ry, gather: { cx, cy, rx, ry, at: null }, clears: 'spread' };
+  return aroundEdges(L, game);
 }
 
 /**
  * Whether the table is cleared at `stage` (the hands and the felt are not shown, and the gathered piles have the whole
- * window): from the stage the round's plan clears it at (`Plan.clears`). The one place that says so.
+ * window): from 'sort' on, once every card is in the wash, if the round's plan clears it (`Plan.clears`). The one
+ * place that says so.
  */
-export const clearedAt = (plan: Plan | null, stage: Stage): boolean => !!plan?.clears && reached(stage, plan.clears);
+export const clearedAt = (plan: Plan | null, stage: Stage): boolean => !!plan?.clears && reached(stage, 'sort');
 
 /**
  * The wash keeps to the felt: an oval well inside its edge, clear of the rounded corners. And no card of it, turned
@@ -410,7 +403,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   // and up and down from it, each card turned any way. What is left of the felt's height above and below that is what
   // a pile in front of the seats at the top and the bottom can have, leaning as it grows.
   const coreHalf = h * CORE_RY + turned(w, h);
-  const scale = Math.max(0.45, Math.min(1, (d.ry - RIM - GAP - coreHalf) / pileReach({ x: 0, y: 0, w, h }).h));
+  const scale = clamp((d.ry - RIM - GAP - coreHalf) / pileReach({ x: 0, y: 0, w, h }).h, 0.45, 1);
   const pw = w * scale;
   const ph = h * scale;
   const core = Math.max(pw, d.rx * (n > 3 ? 0.2 : 0.26)) + turned(w, h);
@@ -450,11 +443,15 @@ function onTheFelt(L: Layout, game: GameState): Ground {
   /** The labels for the piles at `spots`, and how badly they sit (0: nothing overlaps and every label is where it likes). */
   const label = (spots: typeof round, most = TRIES.ring) => {
     // Labels. What a label must keep off: every hand with its name, your own hand down to the bottom edge, the tray,
-    // the drawn-in wash, every pile, the labels placed before it, and the edges of the window.
+    // the wash, every pile, the labels placed before it, and the edges of the window. Then, weighed only between places
+    // that do all that (`WEIGH`), the block behind it (`blockParts`) off every other pile's block and label's: two
+    // labels, or a label and a pile, can be apart and their blocks not.
     const hands: Rect[] = L.opponents.map(tagged);
     if (L.me) hands.push({ ...L.me.box, h: L.window.h - L.me.box.y });
     const reach = spots.map(pileReach);
     const fixed: Rect[] = [...hands, L.tray, heap, ...reach];
+    const blocks = reach.map((r) => grow(r, BLOCK_PAD));
+    const meets = (a: readonly Rect[], b: readonly Rect[]): number => Math.round(a.reduce((sum, r) => sum + b.reduce((s, q) => s + overlap(r, q), 0), 0)); // (whole px²: no rounding dust)
     const frame: Rect = { x: 4, y: 4, w: L.window.w - 8, h: L.window.h - 8 };
     const choices = spots.map((pile, i) => {
       const mid = { x: pile.x + pw / 2, y: pile.y + ph / 2 };
@@ -473,17 +470,25 @@ function onTheFelt(L: Layout, game: GameState): Ground {
       // (...or, where neighbours' labels are in the way of all that, half a label up or down: still right beside the pile.)
       const ys = [mid.y - LABEL.h / 2, flushFar, flushNear, mid.y - LABEL.h, mid.y];
       const xs = [mid.x - LABEL.w / 2, outer === 'right' ? pile.x : pile.x + pw - LABEL.w, outer === 'right' ? pile.x + pw - LABEL.w : pile.x];
-      const options: { side: LabelSide; box: Rect; cost: number }[] = [];
-      for (const side of [outer, inner, far, near]) {
-        for (const at of side === 'left' || side === 'right' ? ys : xs) {
-          const box: Rect = side === 'left' || side === 'right' ? { x: across[side], y: at, ...LABEL } : { x: at, y: along[side], ...LABEL };
+      // (...and failing all of those, a block's margin at a time anywhere its middle is level with the pile as drawn: a
+      // neighbour's block may leave room for this one's only a few pixels off a place above.)
+      const step = (from: number, to: number, not: number[]) => Array.from({ length: Math.floor((to - from) / (2 * BLOCK_PAD)) }, (_, j) => from + (j + 1) * 2 * BLOCK_PAD).filter((v) => not.every((u) => Math.abs(u - v) >= BLOCK_PAD));
+      const between = { ys: step(drawn.y - LABEL.h / 2, drawn.y + drawn.h - LABEL.h / 2, ys), xs: step(Math.min(...xs), Math.max(...xs), xs) };
+      const options: { side: LabelSide; box: Rect; block: Rect[]; cost: number }[] = [];
+      const sides = [outer, inner, far, near];
+      for (const [side, places] of [...sides.map((s) => [s, { ys, xs }] as const), ...sides.map((s) => [s, between] as const)]) {
+        const level = side === 'left' || side === 'right';
+        for (const at of level ? places.ys : places.xs) {
+          const box: Rect = level ? { x: across[side], y: at, ...LABEL } : { x: at, y: along[side], ...LABEL };
+          // The label's part of the block behind it: the label and the strip between it and its pile.
+          const block = blockParts({ ...pile, total: 0, label: box, side }).slice(1);
           // What it would lie over of the things that do not move, and how much of it would be off the window.
-          const cost = Math.round(OFF_WINDOW * (LABEL.w * LABEL.h - overlap(box, frame)) + fixed.reduce((sum, r) => sum + (r === drawn ? 0 : overlap(box, r)), 0)); // (whole px²: no rounding dust)
-          options.push({ side, box, cost });
+          const over = Math.round(OFF_WINDOW * (LABEL.w * LABEL.h - overlap(box, frame)) + fixed.reduce((sum, r) => sum + (r === drawn ? 0 : overlap(box, r)), 0));
+          options.push({ side, box, block, cost: over * WEIGH + meets(block, blocks.filter((_, j) => j !== i)) });
         }
       }
       // Places that lie over nothing are all that is tried, while there are any.
-      const clear = options.filter((o) => o.cost === 0);
+      const clear = options.filter((o) => o.cost < WEIGH);
       return clear.length > 0 ? clear : options;
     });
     // One label per pile with nothing overlapping, each on the best side that allows it: a search, since the first
@@ -502,7 +507,7 @@ function onTheFelt(L: Layout, game: GameState): Ground {
       }
       for (const option of choices[i]!) {
         pick[i] = option;
-        search(i + 1, cost + option.cost + Math.round(pick.slice(0, i).reduce((sum, other) => sum + overlap(option.box, other.box), 0)));
+        search(i + 1, cost + option.cost + pick.slice(0, i).reduce((sum, other) => sum + Math.round(overlap(option.box, other.box)) * WEIGH + meets(option.block, other.block), 0));
         if (least === 0) return;
       }
     };
@@ -531,8 +536,8 @@ function onTheFelt(L: Layout, game: GameState): Ground {
 }
 
 /**
- * On a cleared table: a phone's, or any with no room on its felt for the wash (`groundOf`). On a phone the cards are
- * washed on the felt as on any table; then the table is cleared (`clearedAt`), the wash is drawn in to the middle
+ * On a cleared table: a phone's, or any with no room on its felt for the wash among the piles (`groundOf`). The cards
+ * are washed on the felt as on any table, the piles not yet there (it may lie over the hands); then the table is cleared (`clearedAt`), the wash is drawn in to the middle
  * of the window, and nothing is in the way: the piles stand in a ring round the window, evenly spaced
  * along one loop, in the order of the seats: yours at the bottom in the middle, then clockwise, so with an even number
  * playing whoever sits straight across is at the top in the middle. The drawn-in wash has the room inside the ring.
@@ -556,12 +561,13 @@ function aroundEdges(L: Layout, game: GameState): Ground {
   const box: Rect = { x: Math.max(EDGE, L.keep.l + BLOCK_PAD), y: upright ? L.bar + 4 : EDGE, w: 0, h: 0 };
   box.w = W - Math.max(EDGE, L.keep.r + BLOCK_PAD) - box.x;
   // (A wider window keeps its whole bottom edge for its buttons: the menu's, Skip in the middle, feedback's.)
-  box.h = (wide ? L.at.knobs.y - BLOCK_PAD : H - EDGE) - box.y;
+  box.h = (wide && L.fit.knobs ? L.fit.knobs.y - BLOCK_PAD : H - EDGE) - box.y;
   const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
   // On its side: the chat button in the top left corner, the sound and settings buttons (and Skip) in the bottom left,
   // and the eye of those watching in the top right. Wider: the chat's buttons in the top left corner.
-  const buttons: Rect[] = upright ? [] : wide ? [L.at.chat] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }, ...(L.at.eye ? [L.at.eye] : [])];
-  const [top, bottom] = wide ? [L.at.chat.y + L.at.chat.h, box.y + box.h] : [LOW.top, H - LOW.knobs];
+  const chat = L.fit.chat ?? { x: 0, y: 0, w: 0, h: 0 };
+  const buttons: Rect[] = upright ? [] : wide ? [chat] : [{ x: 0, y: 0, w: L.keep.l + 150, h: LOW.top }, { x: 0, y: H - LOW.knobs, w: L.keep.l + 210, h: LOW.knobs }, ...(L.fit.eye ? [L.fit.eye] : [])];
+  const [top, bottom] = wide ? [chat.y + chat.h, box.y + box.h] : [LOW.top, H - LOW.knobs];
   const apart = (a: Rect, b: Rect, by: number): boolean => a.x + a.w + by <= b.x || b.x + b.w + by <= a.x || a.y + a.h + by <= b.y || b.y + b.h + by <= a.y;
 
   const lay = (k: number, power: number) => {
@@ -634,8 +640,8 @@ function aroundEdges(L: Layout, game: GameState): Ground {
   search: for (; k > 0.4; k -= 0.04) for (const power of upright ? RING : RING.slice(0, 1)) if ((laid = lay(k, power)).fits) break search;
   const { piles, w, h, my } = laid;
   // (No thinner than a wash is, and no wider than a heap of cards spreads.)
-  const rx = Math.max(w * 0.4, Math.min(laid.rx, w * 4.5));
-  const ry = Math.max(h * 0.3, Math.min(laid.ry, h * 3));
+  const rx = clamp(laid.rx, w * 0.4, w * 4.5);
+  const ry = clamp(laid.ry, h * 0.3, h * 3);
   const [fw, fh] = [L.fs * CARD_W, L.fs * CARD_H];
   return {
     area: { x: 0, y: 0, w: W, h: H },
@@ -644,10 +650,9 @@ function aroundEdges(L: Layout, game: GameState): Ground {
     h: fh,
     scale: w / fw,
     label: { ...(upright ? LABEL_TILE : LABEL_SHORT), short: true, tile: upright, k },
-    ...washOnFelt(L, n, fw, fh, piles),
-    gather: { at: washedAt(game.tray.length), cx, cy: my, rx, ry },
+    ...washOnFelt(L, n, fw, fh, []),
     heap: { x: cx - rx - w / 2, y: my - ry - h / 2, w: 2 * rx + w, h: 2 * ry + h },
-    clears: 'sort',
+    clears: { at: washedAt(game.tray.length), cx, cy: my, rx, ry },
   };
 }
 
@@ -778,11 +783,10 @@ export function frameAt(plan: Plan, stage: Stage, t: number, trayFrom: number, o
     let y = lerp(mv.y + h / 2, plan.cy + Math.sin(a) * r * ry, spread);
     let rot = lerp(mv.rot0, mv.spin * 0.5, spread);
     let size = 1;
-    if (plan.gather?.at === null) size = lerp(1, plan.scale, spread); // (the wash lies where it would be drawn in to)
-    else if (plan.gather) {
-      const g = glideEase(clamp((t - plan.gather.at - mv.delay * (GATHER_MS * 0.3)) / (GATHER_MS * 0.7), 0, 1));
-      x = lerp(x, plan.gather.cx + Math.cos(a) * r * plan.gather.rx, g);
-      y = lerp(y, plan.gather.cy + Math.sin(a) * r * plan.gather.ry, g);
+    if (plan.clears) {
+      const g = glideEase(clamp((t - plan.clears.at - mv.delay * (GATHER_MS * 0.3)) / (GATHER_MS * 0.7), 0, 1));
+      x = lerp(x, plan.clears.cx + Math.cos(a) * r * plan.clears.rx, g);
+      y = lerp(y, plan.clears.cy + Math.sin(a) * r * plan.clears.ry, g);
       size = lerp(1, plan.scale, g);
     }
     if (q > 0) {

@@ -13,7 +13,7 @@ import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishD
 import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
-import { blindCard, botAt, chooseIntent, freshMemory, type BotLevelOf, type BotMemory } from './bot';
+import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { roomNear } from '../shared/table';
@@ -68,8 +68,10 @@ interface Player {
   account: SignedAs | null;
   name: string;
   seat: number | null;
-  /** When they last sat down (a count, not a clock: lower is earlier). The lobby lists by this, not by seat: whoever sits down goes to the end. And of two who would have the same colour, whoever sat down first has it (client/colours.ts). */
+  /** When they last sat down (a count, not a clock: lower is earlier). The lobby lists by this, not by seat: whoever sits down goes to the end. */
   sat?: number;
+  /** When they came by the colour they would have (the one they chose, else their seat's): sitting down, moving to another seat, or choosing another (the same count as `sat`). Of two who would have one colour, whoever had it first keeps it (client/colours.ts). */
+  claim?: number;
   /** Their number in the queue for a seat (a count, not a clock: lower is earlier); null when they are not in it. Never set together with `seat`. */
   queued: number | null;
   /**
@@ -196,13 +198,13 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 13;
+export const KEPT = 14;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -218,7 +220,15 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
     const { settings: _, ...rest } = kept as Kept & { settings?: unknown };
     return rest;
   },
+  // Everyone seated has had their colour since some count (`Player.claim`): at a table kept before, since they sat down.
+  13: (kept) => ({ ...kept, players: kept.players.map((p) => (p.sat === undefined ? p : { ...p, claim: p.sat })) }),
 };
+
+/** Whether a table kept as version `v` comes back: it is `KEPT`, or `UPGRADES` has a step from it and from each version after it up to `KEPT`. The deploy asks this (scripts/kept.ts). */
+export function upgradesFrom(v: number): boolean {
+  while (v < KEPT && UPGRADES[v]) v++;
+  return v === KEPT;
+}
 
 /** Someone in the room as they are kept: all of a `Player` but what goes with a connection, and of a bot only how quick it is. */
 interface KeptPlayer extends Omit<Player, 'conn' | 'ack' | 'dirty' | 'told' | 'drags' | 'changes' | 'bot'> {
@@ -627,6 +637,7 @@ export class Room {
         // (Not for someone without one: a seat is theirs by asking, and by the queue.)
         if (this.phase !== 'lobby' || !seated(player) || this.players.some((p) => p.seat === msg.seat)) return;
         player.seat = msg.seat;
+        if (player.look.colour === undefined) player.claim = this.sittings++; // (another colour: whoever has it already keeps it)
         return this.changed();
       case 'deck':
         if (!this.dress(player, msg.look)) return;
@@ -1456,6 +1467,7 @@ export class Room {
   private sitDown(p: Player, seat: number): void {
     p.seat = seat;
     p.sat = this.sittings++;
+    p.claim = p.sat;
     p.queued = null;
   }
 
@@ -1615,8 +1627,8 @@ export class Room {
   // ------------------------------------------------------------ bots
 
   /** What a bot is at this table just now: its level, at the number of players dealt in and the piles out in the middle. */
-  private botNow(bot: NonNullable<Player['bot']>): BotLevelOf {
-    return botAt(bot.level, this.state?.players.length ?? 2, this.state?.slots.filter((pile) => pile !== null).length ?? 0);
+  private botNow(bot: NonNullable<Player['bot']>): BotNow {
+    return botAt(botOf(bot.level), this.state?.players.length ?? 2, this.state?.slots.filter((pile) => pile !== null).length ?? 0);
   }
 
   /**
@@ -1679,6 +1691,7 @@ export class Room {
     const backs = rechosen(was.backs, to.backs);
     if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.backs === backs) return false;
     player.look = { ...to, backs };
+    if (was.colour !== to.colour) player.claim = this.sittings++; // another colour: whoever has it already keeps it
     if (this.phase === 'playing') this.draw(player);
     // On the finished table their cards are theirs still: their line of it keeps up, so they stay as they last had them once they have left.
     const line = this.phase === 'results' ? this.lastRound?.scores.find((l) => l.id === player.id) : undefined;
@@ -1880,8 +1893,8 @@ export class Room {
    */
   private choose(player: Player): { intent: Intent; memory: BotMemory } | null {
     const bot = player.bot!;
-    const { observance, release, plans } = this.botNow(bot);
-    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release, plans);
+    const { observance, release, focus, plans } = this.botNow(bot);
+    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release, focus, plans);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
     return choice;
   }
@@ -1944,6 +1957,7 @@ export class Room {
         id: p.id,
         seat: p.seat,
         ...(seated(p) ? { sat: p.sat ?? 0 } : {}),
+        ...(p.claim !== undefined ? { claim: p.claim } : {}),
         name: p.name,
         ...(p.account?.picture ? { picture: p.account.picture } : {}),
         ...(you.account && p.account && !p.account.private && p !== you ? { handle: p.account.handle } : {}),

@@ -86,7 +86,7 @@ function useBeat(startMs: number | null): number {
 
 /**
  * `at` is the middle of the table (the centre of the felt), in the table's own coordinates; `chat`, where the chat's
- * buttons stand (`corners`). `onSeats`: for whoever deals, to lay the table's sheet over it; absent while it is up (and
+ * buttons stand (measured: fittings.ts). `onSeats`: for whoever deals, to lay the table's sheet over it; absent while it is up (and
  * Start's keys are the sheet's).
  */
 export function Opening({ room, at, chat, onSeats }: { room: RoomView; at: { x: number; y: number }; chat: Rect; onSeats?: () => void }) {

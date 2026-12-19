@@ -38,10 +38,10 @@ describe('what is up', () => {
     expect(view(home('/u/bob/following'), idle, ada)).toEqual({ k: 'home', side: 'theirs', handle: 'bob' });
   });
 
-  it("at someone's page, signed out: the way in; with no signing in at all, the form; and nothing yet until the server says which", () => {
+  it("at someone's page, signed out: the way in; with no signing in at all, the form; and the pad loading until the server says which", () => {
     expect(view(home('/u/ada'), idle, nobody)).toEqual({ k: 'home', side: 'in' });
     expect(view(home('/u/ada'), idle, 'off')).toEqual({ k: 'home', side: 'form' });
-    expect(view(home('/u/ada'), idle, 'unknown')).toEqual({ k: 'wait' });
+    expect(view(home('/u/ada'), idle, 'unknown')).toEqual({ k: 'home', side: 'wait' });
   });
 
   it('with no server to ask, a page is no one\'s: the form', () => {
@@ -49,11 +49,11 @@ describe('what is up', () => {
     expect(view(home('/u/ada'), { ...idle, offline: true }, 'off')).toEqual({ k: 'home', side: 'form' });
   });
 
-  it('at the way in: the way in for nobody signed in, the form once there is no way in, and nothing yet until the server says which', () => {
+  it('at the way in: the way in for nobody signed in, the form once there is no way in, and the pad loading until the server says which', () => {
     const wayIn = { path: '/', wayIn: true };
     expect(view(wayIn, idle, nobody)).toEqual({ k: 'home', side: 'in' });
     expect(view(wayIn, idle, 'off')).toEqual({ k: 'home', side: 'form' });
     expect(view(wayIn, idle, ada)).toEqual({ k: 'home', side: 'form' });
-    expect(view(wayIn, idle, 'unknown')).toEqual({ k: 'wait' });
+    expect(view(wayIn, idle, 'unknown')).toEqual({ k: 'home', side: 'wait' });
   });
 });

@@ -75,6 +75,11 @@ export function Chair() {
   return <img className="art" src="/icons/stand.png" alt="" aria-hidden="true" />;
 }
 
+/** A private table: a secret agent's hat and glasses; struck through in red while the table is public. */
+export function Incognito({ off }: { off: boolean }) {
+  return <img className="art" src={off ? '/icons/incognito-off.png' : '/icons/incognito.png'} alt="" aria-hidden="true" />;
+}
+
 /** A robot's head. */
 export function Robot() {
   return (

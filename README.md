@@ -20,6 +20,7 @@ Then open **http://localhost:5173** in two browser windows (two tabs of the same
 1. Window 1: type a name, press **New Table**. The server picks the table code; you land in the lobby with an
    invite link like `http://localhost:5173/?room=ABCD`.
 2. Window 2: paste the invite link (or open the home page and type the code, or pick the table under **Tables**), type a different name, press **Join table**.
+   By the link, **Join table ABCD** is the form's one big button (**Start or join another table** brings back New Table and the code).
    A code that no table has is refused with a message; it never opens a new table.
 3. Window 1: press **Deal the first round**. The cards are dealt and the table waits.
 4. Window 1: press **Start** (or Space). "1, 2, 3, NERTZ!" and everyone plays. Click the stock (or press Space) to
@@ -228,7 +229,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
 
 - 2 to 10 players. Each has their own 52-card deck with its own back colour: the one they chose (with their deck style,
   or from the dot beside their name in the lobby or beside their card back in the menu), or else their seat's. You see
-  yourself in the colour you chose; where two at a table chose the same, whoever came to it later is shown in another.
+  yourself in the colour you chose; where someone at a table already has it (by choosing it, or by sitting in the seat that has it), they keep it on every screen but yours, and you are shown to the others in another.
   A round's cards keep their colours until the next is dealt, whoever leaves or sits down meanwhile.
 - Deal, per player: a 13-card **nertz pile** (only the top card face up), 4 **work piles** with 0, 1, 2 and 3 face-down
   cards under one face-up card (10 cards), the other 29 cards face down as the **stock**, and an empty **waste**.
@@ -993,7 +994,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 - **The labels at the end of the round are tight with five or six players at 1280 x 720.** Six piles and six labels
   (176 px wide each) share the felt with the wash, so one or two labels sit above or below their pile, or half a
   label higher or lower beside it, instead of level with it; each has its player's colour chip. Label placement is
-  checked for 2 to 6 players at 1280 x 720 and 1440 x 900; in a smaller window labels may overlap something. The
+  checked for 2 to 6 players at 1280 x 720 and 1440 x 900, and for 7 to 10 at 1440 x 900; at 1280 x 800 with ten, and in a smaller window, labels may overlap something. The
   NERTZ! stamp across your own hand is large and stays up through the sequence.
 - **The wash is two canvases.** At the end of a round up to ~300 card backs move, so they are drawn on canvases rather
   than as elements: the sorted piles on one, and over it the wash and the cards on their way out of it. A frame draws
@@ -1084,7 +1085,7 @@ page it is a guest's. The same account in two windows (or on two devices) is one
 the older is closed (`Room.join`), so a round has at most one hand of an account, and the database holds it to that.
 
 `GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
-shared/types.ts) over every round, or those of one kind (`GameKind`, by who held hands in the round, a guest counting as
+shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
 a person): no bots (humans; a round played alone is one too, though nobody is beaten in it), two people or more and bots
 (mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Your page and
 someone else's choose among them under the record: the one chosen, as its drawing and its word (All, Humans, Humans and

@@ -277,6 +277,28 @@ describe('a colour chosen', () => {
     expect(shown(1).look).toEqual(PLAIN_LOOK);
   });
 
+  it('is theirs from when they chose it: whoever had a colour already has had it longer, by their seat or by choosing, and a look said again changes nothing', () => {
+    const { room, conns, kept } = roomWith(3);
+    const [, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    const claims = () => [0, 1, 2].map((i) => kept(i).claim!);
+    const sat = claims();
+    expect(sat).toEqual([...sat].sort((x, y) => x - y)); // in the order they sat down
+    send(room, c, deck({ colour: 1 })); // the colour P1 sits in: P1 had it first
+    expect(kept(1).claim).toBe(sat[1]);
+    expect(kept(2).claim).toBeGreaterThan(sat[2]!);
+    const chose = claims();
+    send(room, b, deck({ colour: 1 })); // P1 chooses it too, after P2 did: now P2 had it first
+    expect(kept(1).claim).toBeGreaterThan(chose[2]!);
+    const both = claims();
+    send(room, b, deck({ colour: 1, night: true })); // the same colour, said again with another look
+    send(room, c, deck({ colour: 1 }));
+    expect(claims()).toEqual(both);
+    send(room, c, { t: 'seat', seat: 5 }); // another seat changes nothing for someone who chose a colour
+    expect(claims()).toEqual(both);
+    send(room, conns[0]!, { t: 'seat', seat: 6 }); // and for someone who chose none it is another colour, had from now
+    expect(kept(0).claim).toBeGreaterThan(both[1]!);
+  });
+
   it('is kept with their line of the round just scored, as they last had it, so their cards on the finished table stay theirs once they have left', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);

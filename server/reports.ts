@@ -15,13 +15,13 @@ import type { Heading, Report } from './feedback';
  * How much the screenshots of reports not yet passed on may come to, bytes. Past it a report is kept without its
  * pictures: what anyone at all can send must not be able to fill the volume the accounts live on.
  */
-export const MAX_WAITING_IMAGE_BYTES = 200 << 20;
+const MAX_WAITING_IMAGE_BYTES = 200 << 20;
 
 /** How long a report is tried before it is given up on (its Linear issue deleted by hand, say): said in the log, and its pictures let go. */
 export const GIVE_UP_MS = 24 * 60 * 60 * 1000;
 
 /** A report's id, as the server makes it (and nothing else does): twelve hex digits. */
-export const REPORT_ID = /^[0-9a-f]{12}$/;
+const REPORT_ID = /^[0-9a-f]{12}$/;
 
 /** A new report's id. (Made whether or not there is anywhere to keep it: the logs, Discord and Linear name it too.) */
 export const newReportId = (): string => randomUUID().replaceAll('-', '').slice(0, 12);

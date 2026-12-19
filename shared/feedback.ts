@@ -15,6 +15,9 @@ export const FEEDBACK_UPLOAD_BYTES_PER_MS = 100;
 
 /** The sender's settings, as JSON, in characters. */
 export const FEEDBACK_MAX_SETTINGS = 2000;
+/** How many of voice chat's last events a report carries (client/voiceLog.ts), and how long each may be, in characters. */
+export const FEEDBACK_MAX_VOICE = 20;
+export const FEEDBACK_MAX_VOICE_LINE = 80;
 
 /** What the sender had set, and how their line and their screen were going, as they sent it: what the server cannot take of it is left out. */
 export interface FeedbackSetup {
@@ -28,8 +31,13 @@ export interface FeedbackSetup {
   reconnects?: number;
   /** The network as the browser says (Chrome alone, `navigator.connection`): its kind where it says one, and how quick, as `wifi 4g`. */
   network?: string;
-  /** Frames a second (client/perf.ts `sampleFps`). */
+  /** Frames a second (client/Feedback.tsx `sampleFps`). */
   fps?: number;
+  /**
+   * What voice chat did, oldest first, each said with how long before sending it was: `-42s link to 3 connected`. None
+   * if voice was never on in this page. `FEEDBACK_MAX_VOICE` of them at most, each `FEEDBACK_MAX_VOICE_LINE` characters.
+   */
+  voice?: string[];
 }
 
 /** A report on the wire. */

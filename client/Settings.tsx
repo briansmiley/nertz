@@ -11,7 +11,7 @@
 //   button is lit.
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
 //   and voice, whether the table is listed, and between rounds the seats.
-// - `TableRules`: the seats and house rules on the lobby sheet, for everyone to read.
+// - `TableRules`: the seats and whether the table is private, as art on the lobby sheet, for everyone to read.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { percent } from '../shared/numbers';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
@@ -19,7 +19,7 @@ import { BEACONS, type Account, type Beacon, type RoomView } from '../shared/typ
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { Bug, Gear, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
+import { Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
@@ -27,7 +27,9 @@ import { UsageSlip } from './Usage';
 import { linkDiscord, setBeacon, setPingDiscord, setPingEmail, signedIn, useAccount } from './account';
 import { usePush } from './push';
 import { useRemembered } from './record';
-import { useCorners } from './fittings';
+import { fitting } from './fittings';
+import { useWindow } from './viewport';
+import { shapeOf } from './layout';
 import { SaidWord, useHotkey } from './hotkey';
 import { CHANNELS, FACES, facesOf, getPrefs, HOTKEYS, keyName, setLevel, setPrefs, takeKey, touchOnly, usePrefs, type Faces, type Hotkey, type Levels, type Prefs } from './prefs';
 import { MicLevels } from './MicLevels';
@@ -47,7 +49,7 @@ const FACES_SAID: Record<Faces, [string, string]> = {
 /**
  * A small (i) beside a setting: its explanation shows on hover, on keyboard focus, or on a tap (which focuses it; a
  * tap anywhere else puts it away). Inside a checkbox's label, so a click on it must not tick the box. Its empty
- * `data-tip` keeps the tip of what it sits in (the locked table rules) from showing over its own. As it shows, its tip
+ * `data-tip` keeps the tip of anything it sits in from showing over its own. As it shows, its tip
  * is lifted out to lie where it hangs under the row, so the menu's scrolling settings don't cut it off: it lies over the
  * menu's foot instead. A scroll puts a tapped tip away; one pointed at or tabbed to (which can scroll) goes along with
  * its row.
@@ -337,19 +339,21 @@ export function Corner({ room }: { room?: RoomView | null }) {
   const actions = actionsAt(room ?? null, useReach(), useConnected());
   useDismiss(root, !!open, () => openCorner(null));
 
-  /** Where the buttons stand (layout.ts: the table keeps clear of exactly that). */
-  const at = useCorners(room);
+  /** The buttons stand where the stylesheet puts them (settings.css); the table measures them there (fittings.ts) and keeps clear. */
+  const { W, H, pad } = useWindow();
+  const shape = shapeOf(W, H - pad.b);
   /** Feedback has a button of its own, bottom right; where there is no room for one (a phone), the menu leads to it. */
-  const own = at.feedback;
+  const own = shape === 'wide';
   /** The menu, or a slip it led to, is up: the menu's button is lit, and pressed puts it away. */
   const menuUp = !!open && !(own && open === 'feedback');
   const feedback = open === 'feedback' && <FeedbackSlip room={room} back={own ? undefined : () => openCorner('menu')} close={() => openCorner(null)} />;
   return (
     // (One root for both: a press on either is inside, and leaves the other's slip to it.)
     <div className="corners" ref={root}>
-      <div className={`corner${at.shape === 'tall' ? ' top' : ''}`} style={{ left: at.knobs.x, top: at.knobs.y }}>
+      <div className={`corner${shape === 'tall' ? ' top' : ''}`}>
         <button
           type="button"
+          ref={fitting('knobs')}
           className={`knob${menuUp ? ' on' : ''}`}
           aria-expanded={menuUp}
           aria-controls="menu"
@@ -373,9 +377,10 @@ export function Corner({ room }: { room?: RoomView | null }) {
         {open === 'usage' && admin && <UsageSlip back={() => openCorner('menu')} />}
       </div>
       {own && (
-        <div className="corner right" style={{ left: own.x, top: own.y }}>
+        <div className="corner right">
           <button
             type="button"
+            ref={fitting('feedback')}
             className={`icon${open === 'feedback' ? ' on' : ''}`}
             aria-expanded={open === 'feedback'}
             aria-label="Feedback"
@@ -569,12 +574,12 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
             <Specs on={social.voice && social.watchVoice} disabled={!social.voice} what="Voice chat" onChange={(watchVoice) => setSocial({ watchVoice })} />
           </div>
           {/* (Between rounds it is under the seats; mid-round, when they are hidden, here on its own.) */}
-          {room.phase === 'playing' && <Private room={room} mine />}
+          {room.phase === 'playing' && <Private room={room} />}
           {room.phase !== 'playing' && (
             <>
-              <SeatCount room={room} mine />
+              <SeatCount room={room} />
               <div className="rules">
-                <Private room={room} mine />
+                <Private room={room} />
               </div>
             </>
           )}
@@ -586,22 +591,22 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
 }
 
 /**
- * How many may sit at the table: a number between a minus and a plus. Each tap is one seat more or fewer; the server keeps it within its bounds.
- * Not a house rule, so it sits above them. Set by whoever hosts (`mine`); greyed for everyone else, as the rules are.
+ * How many may sit at the table, in the host's menu: a number between a minus and a plus. Each tap is one seat more or
+ * fewer; the server keeps it within its bounds. Not a house rule, so it sits above them.
  */
-function SeatCount({ room, mine }: { room: RoomView; mine: boolean }) {
+function SeatCount({ room }: { room: RoomView }) {
   const n = room.seats.of;
   // (Where nobody else can come, the seats are for bots alone, and are as many as you seat.)
   if (!useReach().others) return null;
   return (
-    <div className={`stepper${mine ? '' : ' locked'}`} data-tip={mine ? undefined : 'Only the room host can set this.'}>
+    <div className="stepper">
       <span id="seats-label">Seats</span>
       <span role="group" aria-labelledby="seats-label">
-        <button type="button" aria-label="Fewer seats" disabled={!mine || n <= fewestSeats(room.seats)} onClick={() => setSeats(-1)}>
+        <button type="button" aria-label="Fewer seats" disabled={n <= fewestSeats(room.seats)} onClick={() => setSeats(-1)}>
           −
         </button>
         <output aria-live="polite">{n}</output>
-        <button type="button" aria-label="More seats" disabled={!mine || n >= MAX_PLAYERS} onClick={() => setSeats(1)}>
+        <button type="button" aria-label="More seats" disabled={n >= MAX_PLAYERS} onClick={() => setSeats(1)}>
           +
         </button>
       </span>
@@ -609,31 +614,78 @@ function SeatCount({ room, mine }: { room: RoomView; mine: boolean }) {
   );
 }
 
-/** Whether the table is left off the open tables list. Unlike the seats it can be switched mid-round too. */
-function Private({ room, mine }: { room: RoomView; mine: boolean }) {
+const PRIVATE = 'Left off the open tables list. Anyone with the code can still join.';
+
+/** Whether the table is left off the open tables list, in the host's menu. Unlike the seats it can be switched mid-round too. */
+function Private({ room }: { room: RoomView }) {
   // (A table nobody else can come to is on no list, and has no code.)
   if (!useReach().others) return null;
   return (
     <label className="check">
-      <input type="checkbox" checked={room.unlisted} disabled={!mine} onChange={(e) => setUnlisted(e.target.checked)} />
+      <input type="checkbox" checked={room.unlisted} onChange={(e) => setUnlisted(e.target.checked)} />
       <span>
-        Private table <Info>Left off the open tables list. Anyone with the code can still join.</Info>
+        Private table <Info>{PRIVATE}</Info>
       </span>
     </label>
   );
 }
 
-/** The seats and house rules on the lobby sheet, beside your backs: everyone sees what the table plays by; whoever hosts can change them there too. */
+/**
+ * The seats and whether the table is private, as art at the far side of your row on the lobby sheet: a chair and how
+ * many, and the agent's hat and glasses, faded and struck through while the table is public. Whoever hosts has a quiet
+ * up arrow over the number and a down arrow under it, always there, and taps the agent to switch it; for everyone
+ * else they are there to read.
+ */
 export function TableRules({ room }: { room: RoomView }) {
   const mine = room.players.find((p) => p.isHost)?.id === room.me;
   /** Where nobody else can come there is nothing here: the seats are as many as you seat, and the table is on no list. */
   if (!useReach().others) return null;
+  const n = room.seats.of;
+  const seats = `${n} seats`;
+  const kind = room.unlisted ? `Private table. ${PRIVATE}` : 'Public table: on the open tables list.';
+  const chair = <img className="art" src="/icons/chair.png" alt="" aria-hidden="true" />;
+  if (!mine)
+    return (
+      <div className="table-rules locked" data-tip="Only the room host can set these.">
+        <span className="seat-count" role="img" aria-label={seats}>
+          {chair}
+          <output aria-live="polite">{n}</output>
+        </span>
+        <span className={`private${room.unlisted ? ' on' : ''}`} role="img" aria-label={kind}>
+          <Incognito off={!room.unlisted} />
+          <small aria-hidden="true">{room.unlisted ? 'Private' : 'Public'}</small>
+        </span>
+      </div>
+    );
   return (
     <div className="table-rules">
-      <SeatCount room={room} mine={mine} />
-      <fieldset className={`rules${mine ? '' : ' locked'}`} data-tip={mine ? undefined : 'Only the room host can set these.'} aria-label="Table rules">
-        <Private room={room} mine={mine} />
-      </fieldset>
+      <span className="seat-count" role="group" aria-label="Seats" data-tip="Seats">
+        {chair}
+        <span className="seat-n">
+          <button type="button" className="step up" aria-label="One more seat" disabled={n >= MAX_PLAYERS} onClick={() => setSeats(1)}>
+            <Notch />
+          </button>
+          <output aria-live="polite" aria-label={seats}>
+            {n}
+          </output>
+          <button type="button" className="step down" aria-label="One fewer seat" disabled={n <= fewestSeats(room.seats)} onClick={() => setSeats(-1)}>
+            <Notch />
+          </button>
+        </span>
+      </span>
+      <button type="button" className={`private${room.unlisted ? ' on' : ''}`} aria-pressed={room.unlisted} aria-label="Private table" data-tip={kind} onClick={() => setUnlisted(!room.unlisted)}>
+        <Incognito off={!room.unlisted} />
+        <small aria-hidden="true">{room.unlisted ? 'Private' : 'Public'}</small>
+      </button>
     </div>
+  );
+}
+
+/** A small triangle pointing up (turned over by CSS for down). */
+function Notch() {
+  return (
+    <svg viewBox="0 0 10 6" aria-hidden="true">
+      <path d="M5 0 10 6H0Z" />
+    </svg>
   );
 }

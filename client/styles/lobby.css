@@ -122,6 +122,137 @@
   .seats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* You are the first place (Sitters), and the right column mirrors the left: its cards on the outer side, each name
+     beside its card, and what may be done to them inward, but for the × (outside the card, below). (Your row's slips
+     open from its left edge.) */
+  .seats .yourself {
+    display: block;
+    position: relative;
+  }
+
+  /* (Your row in a half: your card as small as the others', its dot with it, and beside it your name, giving way;
+     watching, the tag under your name, and a word button under "you".) */
+  .seats .yourself .top {
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+    margin: 0;
+  }
+
+  .seats .yourself .mybacks.compact .mini {
+    zoom: 0.3;
+  }
+
+  .seats .yourself .ownbacks .colour {
+    left: 14px;
+    bottom: -4px;
+  }
+
+  .seats .yourself .ownbacks .colour .dot {
+    width: 18px;
+    height: 18px;
+  }
+
+  .seats .yourself .note {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .seats .yourself .sit {
+    margin-left: 0;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .seats .yourself .who {
+    flex: 1 1 0;
+  }
+
+  .seats .yourself .person,
+  .seats .yourself .note {
+    grid-area: auto;
+  }
+
+  .seats .yourself .person {
+    flex-wrap: wrap;
+  }
+
+  /* (Room kept beside a long name for the host's mark, so the tag alone goes under it.) */
+  .seats .yourself .person > .name {
+    max-width: calc(100% - 1.6rem);
+  }
+
+  .seats .yourself .person::after {
+    content: '';
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .seats .yourself .badge {
+    order: 2;
+    margin-left: 0;
+  }
+
+  .seats li:nth-child(even) {
+    grid-template-areas:
+      'person person card'
+      'deeds note card';
+  }
+
+  .seats li:nth-child(even) .person {
+    justify-content: flex-end;
+  }
+
+  .seats li:nth-child(even) .note {
+    text-align: right;
+  }
+
+  /* For whoever deals, the × that sends someone away stands outside their card, half in the sheet's margin: a strip is
+     kept on the outer side of every row of a column with one, so its cards stay in line (yours, with no ×, and the empty
+     seats too). Its box takes the taps from the card's edge outward, the row's height. */
+  .seats:has(> li:nth-child(odd) .unseat) > li:nth-child(odd) {
+    padding-left: 1rem;
+  }
+
+  .seats:has(> li:nth-child(even) .unseat) > li:nth-child(even) {
+    padding-right: 1rem;
+  }
+
+  .seats > li:has(.unseat) {
+    position: relative;
+  }
+
+  .pad .seats .unseat {
+    position: absolute;
+    top: 50%;
+    left: -0.35rem;
+    width: 1.1rem;
+    padding: 0;
+    translate: 0 -50%;
+  }
+
+  .pad .seats li:nth-child(even) .unseat {
+    right: -0.35rem;
+    left: auto;
+  }
+
+  .pad .seats .unseat::after {
+    right: -0.25rem;
+    left: auto;
+    width: 2.1rem;
+    height: 40px;
+    translate: 0 -50%;
+  }
+
+  .pad .seats li:nth-child(even) .unseat::after {
+    right: auto;
+    left: -0.25rem;
+  }
+
+  /* (The rules' line over the seats, where there are none: offline.) */
+  .pad.lobby > .top:empty {
+    display: none;
+  }
 }
 
 .seats li {
@@ -473,28 +604,138 @@ button.code.copy small {
   margin-left: 0.3em;
 }
 
-/* The table's rules at the far side of your row: the seats and Private table on one line, or one over the other where
-   the row is short of room; where even that is too wide beside your name, on a line of their own under it. */
+/* The table's rules at the far side of your row, bare art on one line: a chair and how many seats, and the agent,
+   faded and struck through while the table is public. Where they are too wide beside your name, on a line of their own
+   under it. */
 .top {
   flex-wrap: wrap;
 }
 
 .top .table-rules {
   display: flex;
-  flex: 1 0 min-content;
-  flex-wrap: wrap;
+  flex: 1 0 auto;
   justify-content: flex-end;
   align-items: center;
-  gap: 0.35rem 1.4rem;
+  gap: 1.1rem;
 }
 
-/* (Its (i) stays beside the words.) */
-.top .table-rules .check > span {
+.table-rules button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.table-rules .seat-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.table-rules output {
+  min-width: 1ch;
+  font: 700 1.05rem/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.table-rules img.art {
+  width: 26px;
+  height: 26px;
+  transition:
+    transform 0.12s ease-out,
+    opacity 0.12s ease-out;
+}
+
+.table-rules .private:not(.on) img.art {
+  opacity: 0.45;
+}
+
+.table-rules .private {
+  position: relative;
+}
+
+/* Public or Private, said under the agent. It hangs below the icon like the seat arrows, so the row is no taller. */
+.table-rules .private small {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  font: 600 0.65rem/1 var(--ui);
+  color: var(--ink-soft);
   white-space: nowrap;
 }
 
-.top fieldset.rules {
-  position: static;
+@media (hover: hover) {
+  .table-rules button:hover img.art {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+
+/* For whoever hosts, a quiet up arrow over the number and a down arrow under it, always there. They hang off the
+   number rather than stack with it, so the row is no taller; each is a finger's height to tap (24px), reaching from the
+   number's middle outwards, and as wide as two digits. */
+.table-rules .seat-n {
+  position: relative;
+  display: inline-flex;
+}
+
+.table-rules .seat-n > .step {
+  --hit-w: 100%;
+  --hit-h: 100%;
+  position: absolute;
+  left: 50%;
+  width: 1.75rem;
+  height: 24px;
+  translate: -50% 0;
+  color: var(--ink-soft);
+  opacity: 0.6;
+}
+
+.table-rules .step.up {
+  bottom: 50%;
+  align-items: flex-start;
+}
+
+.table-rules .step.down {
+  top: 50%;
+  align-items: flex-end;
+}
+
+.table-rules .step svg {
+  width: 9px;
+  height: 5px;
+  fill: currentColor;
+}
+
+/* (Its tip a hair beyond the number's edge, top or bottom.) */
+.table-rules .step.up svg {
+  margin-top: 7px;
+}
+
+.table-rules .step.down svg {
+  margin-bottom: 7px;
+  rotate: 180deg;
+}
+
+.table-rules .step:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .table-rules .step:not(:disabled):hover {
+    opacity: 1;
+  }
+}
+
+/* For everyone but the host: there to read, and a word on hover as to why they can't be changed. */
+.table-rules.locked {
+  cursor: help;
 }
 
 .top .note {

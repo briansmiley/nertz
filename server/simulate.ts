@@ -3,29 +3,20 @@
 // same code gives the same round. The game never runs it: the server's tests play rounds with it (server/roundlog.test.ts,
 // server/fill.test.ts), and so do the lab's tools (lab/botsim.ts, lab/noticesim.ts).
 import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openPlay, startCountdown, viewFor, type Rng } from '../shared/engine';
+import { mulberry32 } from '../shared/numbers';
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import type { BotLevel, GameState, Intent } from '../shared/types';
-import { botAt, chooseIntent, freshMemory, type BotMemory } from './bot';
+import { botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotPlay } from './bot';
 import { BOT_REACT_MS } from './room';
 import { intentEntry, settled, type RoundLog, type Settled } from './roundlog';
 
 /** A round still going after this long is called off (and counted). */
 export const LIMIT_MS = 20 * 60_000;
 
-/** mulberry32 (as shared/testkit.ts, which needs vitest). */
-export function seeded(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export const seeded: (seed: number) => Rng = mulberry32;
 
 interface Bot {
-  level: BotLevel;
+  play: BotPlay;
   memory: BotMemory;
   pending: { intent: Intent; memory: BotMemory } | null;
   /** When it next looks, in ms of play. */
@@ -33,18 +24,20 @@ interface Bot {
 }
 
 /**
- * One round, a bot of each of `levels` in seats 0, 1, …: how long it went, who called Nertz, each seat's score, and
- * its `log`, as a room would have written it (server/roundlog.ts; lab/noticesim.ts measures the round from that).
+ * One round, a bot of each of `levels` (or one that plays as it is told: lab/playing.ts `botLike`) in seats 0, 1, …:
+ * how long it went, who called Nertz, each seat's score, and its `log`, as a room would have written it
+ * (server/roundlog.ts; lab/noticesim.ts measures the round from that). (One playing as it is told has no level for the
+ * log to tell.)
  * `saw` is shown the table as play opens and after each thing a bot does, with the time.
  */
-export function round(levels: readonly BotLevel[], seed: number, saw: (state: GameState, now: number) => void = () => {}) {
+export function round(levels: readonly (BotLevel | BotPlay)[], seed: number, saw: (state: GameState, now: number) => void = () => {}) {
   const rng = seeded(seed);
   const seats = levels.map((_, i) => i);
   let state: GameState = openPlay(startCountdown(finishDeal(deal(seats, rng))));
-  const bots: Bot[] = levels.map((level) => ({ level, memory: freshMemory(), pending: null, next: 0 }));
-  const level = (b: Bot) => botAt(b.level, levels.length, state.slots.filter((pile) => pile !== null).length);
+  const bots: Bot[] = levels.map((level) => ({ play: typeof level === 'string' ? botOf(level) : level, memory: freshMemory(), pending: null, next: 0 }));
+  const level = (b: Bot) => botAt(b.play, levels.length, state.slots.filter((pile) => pile !== null).length);
   for (const b of bots) b.next = level(b).delayMs * (0.5 + rng());
-  const log: RoundLog = { engine: null, size: seats.length, seats: levels.map((bot, seat) => ({ seat, account: null, bot })), dealt: state, events: [] };
+  const log: RoundLog = { engine: null, size: seats.length, seats: levels.map((bot, seat) => ({ seat, account: null, bot: typeof bot === 'string' ? bot : null })), dealt: state, events: [] };
   /** (As Room.settle, of a table of bots: all of them here, and none with a vote to end it.) */
   const how: Settled = { k: 'settled', jam: false, played: seats, here: seats, people: [] };
   saw(state, 0);
@@ -57,8 +50,8 @@ export function round(levels: readonly BotLevel[], seed: number, saw: (state: Ga
       return;
     }
     // (Only its look is ahead of the table's clock, by the flight of the card it just put down: the table is not.)
-    const { observance, release, delayMs, hand, pageMs, plans } = level(b);
-    b.pending = chooseIntent(viewFor(landed(state, now), seat), seat, b.memory, rng, observance, release, plans);
+    const { observance, release, focus, delayMs, hand, pageMs, plans } = level(b);
+    b.pending = chooseIntent(viewFor(landed(state, now), seat), seat, b.memory, rng, observance, release, focus, plans);
     if (b.pending) b.memory = { ...b.memory, blind: b.pending.memory.blind }; // (as Room.choose)
     const k = b.pending?.intent.k;
     const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * rng());

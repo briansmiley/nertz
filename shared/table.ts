@@ -43,7 +43,7 @@ const GAP = 0.14;
 const COVER = 0.3;
 /** How much wider a roomy table's cards are than those of a full one: a round seldom has all its piles out at once. */
 const LARGER = 1.2;
-const seatsOf = (n: number): number => Math.max(2, Math.min(10, Math.round(n) || 2));
+const seatsOf = (n: number): number => clamp(Math.round(n) || 2, 2, 10);
 
 /**
  * Half the width of the felt of a table for `n` players. Up to three, nobody sits at the sides and the felt is wide.
