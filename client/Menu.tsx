@@ -123,9 +123,9 @@ export function Menu({ room, actions, muted, onMute, onScores, onFeedback, onUsa
 /**
  * For trying things out, where the server has its aids on (`testing`): the keys' aids as buttons, for a phone, at the
  * foot of the menu, each with its word under it (a phone shows no tooltips). What a button has on says so: the table
- * frozen, how fast its time runs, what the bots see shown. The snail opens two sliders under the row, each stopped at
- * all there is to choose: the speed of the table's time (protocol.ts SPEEDS: the same `pace` the keys send), and how far
- * apart the cards of a draw come off the stock (DRAW_STEPS). The menu stays up while they are used; the rest put the menu away, to see what
+ * frozen, how fast its time runs, what the bots see shown. Under the row stands a slider for how far apart the cards of
+ * a draw come off the stock (protocol.ts DRAW_STEPS), and the snail opens one over it for the speed of the table's time
+ * (SPEEDS: the same `pace` the keys send). The menu stays up while they are used; the rest put the menu away, to see what
  * they did. A bot goes out only from a round in play with a bot in it, and the time is frozen or paced only once a round
  * has dealt (before, no clock says the pace back).
  */
@@ -137,7 +137,7 @@ function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
   const playing = !!room.game && isLive(room.game) && room.players.some((p) => p.bot && p.seat !== null && room.game!.players.some((g) => g.seat === p.seat));
   const buttons: { which: Aid | 'speed'; Icon: () => React.JSX.Element; word: string; tip: string; on?: boolean; off?: boolean }[] = [
     { which: 'freeze', Icon: Freeze, word: frozen ? 'Frozen' : 'Freeze', tip: frozen ? 'Let time go (Shift+F)' : 'Freeze time (Shift+F)', on: frozen, off: !room.clock },
-    { which: 'speed', Icon: Slower, word: speed === 1 ? 'Speed' : speedText(speed), tip: 'Speed (Shift+S: slower)', on: sliding || speed !== 1 || room.drawStep !== undefined, off: !room.clock },
+    { which: 'speed', Icon: Slower, word: speed === 1 ? 'Speed' : speedText(speed), tip: 'Speed (Shift+S: slower)', on: sliding || speed !== 1, off: !room.clock },
     { which: 'sight', Icon: SeeBots, word: 'Bot eyes', tip: 'What the bots see (Shift+B)', on: sight },
     { which: 'botOut', Icon: BotOut, word: 'Bot out', tip: 'A bot goes out now (Shift+N)', off: !playing },
     { which: 'replay', Icon: DealAgain, word: 'Replay deal', tip: 'Replay the deal, here only (Shift+D)', off: !room.game },
@@ -166,12 +166,8 @@ function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
           <small>{word}</small>
         </button>
       ))}
-      {sliding && (
-        <>
-          <Slider name="Table speed" stops={SPEEDS} at={speed} text={speedText} pick={(speed) => post({ t: 'pace', speed })} />
-          <Slider name="Draw, ms per card" stops={DRAW_STEPS} at={room.drawStep ?? STOCK_CARD_MS} text={String} pick={(ms) => post({ t: 'drawStep', ms })} />
-        </>
-      )}
+      {sliding && <Slider name="Table speed" stops={SPEEDS} at={speed} text={speedText} pick={(speed) => post({ t: 'pace', speed })} />}
+      <Slider name="Draw, ms per card" stops={DRAW_STEPS} at={room.drawStep ?? STOCK_CARD_MS} text={String} pick={(ms) => post({ t: 'drawStep', ms })} />
     </div>
   );
 }

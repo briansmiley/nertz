@@ -37,7 +37,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
 
 - **Shift+D** replays the deal in this window; **Shift+N**, for whoever deals, has a bot go out now.
 - **Shift+F** freezes the table's time, and again lets it go; **Shift+S** slows it, ½, ¼, ⅛ and round to full speed
-  (the menu has both as buttons, with a slider from ⅛× to 3×, and another for the draw alone: 60 to 200 ms between
+  (the menu has both as buttons, with a slider from ⅛× to 3×, and another for the draw alone: 60 to 500 ms between
   its cards, 170 as it is played). Bots, draws, the deal and the round's clock all go by
   it, in every window at the table, and the clock says so under its time; frozen, the people there may still play.
 - **Shift+B** outlines, round each bot's cards, what it has seen: green, the card it is about to move; red, each card of

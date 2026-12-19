@@ -235,7 +235,7 @@
   }
 }
 
-/* The snail's sliders (Menu.tsx `Aids`), under the row across its whole width, each under its name: every stop written
+/* The testing row's sliders (Menu.tsx `Aids`), under it across its whole width, each under its name: every stop written
    under it, and the one the table is at in ink. */
 .aids .speed {
   display: grid;

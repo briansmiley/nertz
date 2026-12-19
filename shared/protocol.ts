@@ -337,7 +337,7 @@ export const DEAL_MS = 3000;
  */
 export const STOCK_CARD_MS = 170;
 /** What STOCK_CARD_MS may be made at a table, for trying things out (server/room.ts `drawStep`). */
-export const DRAW_STEPS: readonly number[] = [60, 80, 100, 120, 140, STOCK_CARD_MS, 200];
+export const DRAW_STEPS: readonly number[] = [60, 80, 100, 120, 140, STOCK_CARD_MS, 200, 250, 300, 400, 500];
 /**
  * How long after its group is down by the server's clock a draw can still be called off by a take its owner's window
  * made with the group in flight on screen (`Intent` `callsOff`): that window has it down a round trip later. Past it,
