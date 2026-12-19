@@ -86,13 +86,13 @@ describe('with your nertz pile on the right', () => {
     expect(room.x - room.reach).toBeGreaterThanOrEqual(L.me!.count.x + L.me!.count.d / 2);
   });
 
-  it('held upright, your line and the pills are left of it, with as much room as they have on its other side', () => {
+  it('held upright, your line and the pills are right of your waste, with as much room as they have usually', () => {
     const [L, usual] = [laid(393, 852, corners(393, 852), true), laid(393, 852)];
     const [room, name] = [pillsAt(L)!, nameAt(L)!];
     expect([room.x, room.w]).toEqual([name.x, name.w]);
-    expect(room.x).toBe(L.me!.box.x);
+    expect(room.x).toBeGreaterThan(L.me!.waste.x + L.me!.waste.w);
     expect(room.x + room.w).toBeLessThan(L.me!.nertz.x);
-    expect(room.w).toBeGreaterThanOrEqual(Math.min(84, pillsAt(usual)!.w));
+    expect(room.w).toBeCloseTo(pillsAt(usual)!.w, 0);
   });
 });
 

@@ -86,10 +86,13 @@ const NAME = { room: 120, least: 48 } as const;
 /** The count on your nertz pile, as it is drawn. */
 const badgeOf = (L: Layout): Rect | null => (L.me ? countBox(L.me.count, L.window.w, L.window.h, { ...L.keep, b: 0 }) : null);
 
-/** Upright: the gap in your second row between the count on your nertz pile and your stock (reversed: left of your nertz pile), where your line and the two pills stand. */
+/** Upright: the gap in your second row between the count on your nertz pile and your stock (reversed: between your waste and the count on your nertz pile), where your line and the two pills stand. */
 function gapOf(L: Layout): { x: number; w: number } {
   const me = L.me!;
-  if (me.reversed) return { x: me.box.x, w: Math.max(0, me.nertz.x - 10 - me.box.x) };
+  if (me.reversed) {
+    const x = right(me.waste) + 10;
+    return { x, w: Math.max(0, Math.min(me.nertz.x - 10, badgeOf(L)!.x - 2) - x) };
+  }
   const x = Math.max(right(me.nertz) + 10, right(badgeOf(L)!) + 2);
   return { x, w: Math.max(0, me.stock.x - 10 - x) };
 }

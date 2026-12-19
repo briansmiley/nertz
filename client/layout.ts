@@ -381,7 +381,7 @@ interface HandSpec {
   mine: boolean;
   /** Lay the piles out from right to left. */
   flip?: boolean;
-  /** As its owner may have it (`Look.nertzRight`): the work piles from the fourth to the first, then the nertz pile; the stock and the waste where they always are. */
+  /** As its owner may have it (`Look.nertzRight`): the work piles from the fourth to the first, then the nertz pile beside the stock. Upright, in two rows, the second row is the mirror of the usual one, except that the stock still comes before the waste: stock, waste, then the nertz pile at the far edge. */
   reversed?: boolean;
   /** A work pile being looked at (hovered, or tapped on a touch screen): fanned out in full, rising as far as it needs to over the felt. */
   peek?: number | null;
@@ -389,7 +389,7 @@ interface HandSpec {
   open: Open;
   /**
    * A hand in two rows (a narrow upright screen): the work piles start at (x, y), and the nertz pile and the stock
-   * and waste lie on a second row under them, at `y`: the nertz pile at `nertzX` (already where `reversed` has it), the stock at `stockX`. `box` is
+   * and waste lie on a second row under them, at `y`: the nertz pile at `nertzX`, the stock at `stockX` (both already where `reversed` has them). `box` is
    * what the whole hand covers.
    */
   rows?: { y: number; nertzX: number; stockX: number; box: Rect };
@@ -434,12 +434,12 @@ const countD = (w: number): number => Math.round(clamp(Math.min(13 + 0.27 * w, 0
  * bottom right corner, or its top right one (`up`: where the bottom one would be on the menu's button). Seen from across
  * the table that is the pile's outer corner, with nothing beside it (unless `reversed`); otherwise the first work pile
  * is, or the stock, and the count keeps short of it. (In two rows the pile stands at the foot of the window, with no room under
- * it: the count goes further out sideways instead.)
+ * it: the count goes further out sideways instead, and reversed, to the pile's left corner: the pile is at the window's right edge.)
  */
 function countOn(h: Pick<HandSpec, 'w' | 'wide' | 'rows' | 'flip' | 'reversed' | 'countUp'>, nx: number, ny: number): Pt & { d: number } {
   const d = countD(h.w);
   const out = h.rows ? 2 * COUNT_OUT * d : h.flip && !h.reversed ? COUNT_OUT * d : Math.min(COUNT_OUT * d, h.wide - d / 2 - 2);
-  return { x: nx + h.w + out, y: h.countUp ? ny - COUNT_OUT * d : ny + h.w * RATIO + COUNT_OUT * d, d };
+  return { x: h.rows && h.reversed ? nx - out : nx + h.w + out, y: h.countUp ? ny - COUNT_OUT * d : ny + h.w * RATIO + COUNT_OUT * d, d };
 }
 
 /** The count as it is drawn (Table.tsx): kept inside the window and clear of what the screen keeps at its edges (`keep`), with a little room round it. */
@@ -1086,7 +1086,6 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
   // Your hand is placed last: a long work pile may rise into what cloth there is between the row and the felt.
   const reversed = !!mine && right.includes(mine.seat);
-  const stockX = W - edge - 2 * ow - gapT; // (upright)
   const own: HandSpec = {
     x: handX,
     y: ownTop,
@@ -1096,8 +1095,8 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     fan: ow * (ow < MINI_BELOW ? 0.55 : OWN.fan),
     workFan: oh * 0.3,
     workRoom: tall ? oh * TALL.room : H - 8 - ownTop - oh,
-    // (Upright and reversed, the nertz pile is beside the stock, the count on it and 4 clear between them.)
-    rows: tall ? { y: rowY, nertzX: reversed ? stockX - 4 - (0.5 + 2 * COUNT_OUT) * countD(ow) - ow : edge, stockX, box: { x: edge, y: ownTop, w: W - 2 * edge, h: H - 10 - ownTop } } : undefined,
+    // (Upright, reversed: the stock and the waste at the left edge, the nertz pile at the right one.)
+    rows: tall ? { y: rowY, nertzX: reversed ? W - edge - ow : edge, stockX: reversed ? edge : W - edge - 2 * ow - gapT, box: { x: edge, y: ownTop, w: W - 2 * edge, h: H - 10 - ownTop } } : undefined,
     workRise: [],
     minStrip: oh * 0.21,
     z: LAYERS.own,
