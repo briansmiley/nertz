@@ -50,9 +50,6 @@ function keptDraft(account: string): Draft {
 /** A kept game's sheet, to write on. */
 const writtenOf = (g: RealGame): Written => ({ players: g.players.map((p) => ({ name: p.name, ...(p.handle !== null && { handle: p.handle }) })), rounds: g.rounds });
 
-/** A sheet as it is sent. */
-const sent = ({ players, rounds }: Written): Written => ({ players, rounds });
-
 /** How the game being written stands with the server: kept as it is, being sent, not heard (tried again), or not taken because of that player. */
 type Saving = 'saved' | 'saving' | 'failed' | { player: number };
 
@@ -93,7 +90,7 @@ function useWriting(account: string): { draft: Draft; saving: Saving; write: (ne
       const d = now.current;
       if (d.saved && !finished) return null;
       setSaving('saving');
-      const said = await saveReal({ draft: d.id, ...sent(d), finished });
+      const said = await saveReal({ draft: d.id, players: d.players, rounds: d.rounds, finished });
       if (said === null) {
         setSaving('failed');
         if (!finished && open.current) timer.current = setTimeout(() => void send(), RETRY_MS);
@@ -318,8 +315,8 @@ function Writable({ account, sheet, write, off, linking }: { account: Account; s
   );
 }
 
-/** Why a sheet was not taken, said: a player who is not who they were written as (their handle is no longer theirs, or you do not both follow each other). Added again, they are found by the one they have now. */
-const Off = ({ players, off }: { players: Player[]; off: number | null }) => (off !== null && players[off] ? <p className="error">Can’t find {players[off].name}. Remove them and add them again.</p> : null);
+/** Why a sheet was not taken, said: a player who is not who they were written as (their handle is no longer theirs, or you do not both follow each other). Added again, they are found by the one they have now; a guest again (`Editing`), they can be left one. */
+const Off = ({ players, off }: { players: Player[]; off: number | null }) => (off !== null && players[off] ? <p className="error">Can’t find {players[off].name}.{players[off].handle && ' Remove them and add them again.'}</p> : null);
 
 /** A real game kept, as its sheet, and under it the way to take it off your record: the game itself if you wrote it down, else yourself from it (asked first). Yours, it is edited (`Editing`). */
 export function RealKept({ account, game, back }: { account: Account; game: RealGame; back: () => void }) {
@@ -351,6 +348,9 @@ export function RealKept({ account, game, back }: { account: Account; game: Real
   );
 }
 
+/** How many of these are guests of this name, in any case. */
+const guestsNamed = (name: string, players: { name: string; handle?: string | null }[]): number => players.filter((p) => !p.handle && p.name.toLowerCase() === name.toLowerCase()).length;
+
 /**
  * A finished game of yours, written on again: Save keeps it so (on the record of everyone in it at once), the way back
  * leaves it as it was. Saved with a guest now someone, it is asked once whether the guest of that name in your other
@@ -367,9 +367,15 @@ function Editing({ account, game, draft, done }: { account: Account; game: RealG
   const scored = sheet.rounds.filter((r) => r.some((n) => n !== null));
   const save = async (): Promise<void> => {
     setSaid('saving');
-    const linked = sheet.players.filter((p): p is Known => !!p.handle && !game.players.some((was) => was.handle === p.handle) && game.players.some((was) => was.handle === null && was.name === p.name));
-    const answer = await saveReal({ draft, ...sent({ players: sheet.players, rounds: scored }), finished: true });
-    if (!answer || 'player' in answer) return setSaid(answer ?? 'failed');
+    const joined = sheet.players.filter((p): p is Known => !!p.handle && !game.players.some((was) => was.handle === p.handle));
+    // (Of two guests of one name, nothing says which is the one in the other games: neither is asked about.)
+    const linked = joined.filter((p) => guestsNamed(p.name, game.players) === 1 && guestsNamed(p.name, sheet.players) === 0);
+    const answer = await saveReal({ draft, players: sheet.players, rounds: scored, finished: true });
+    if (!answer || 'player' in answer) {
+      // (Someone not in the game before is a guest again: their column and its scores are not to be lost with them.)
+      if (answer) setSheet({ ...sheet, players: sheet.players.map((p, s) => (s === answer.player && joined.some((j) => j.handle === p.handle) ? { name: p.name } : p)) });
+      return setSaid(answer ?? 'failed');
+    }
     const others = (await Promise.all(linked.map(async (p) => ({ ...p, games: await guestGames(p.name, p.handle) })))).filter((p) => p.games > 0);
     if (others.length) setAlso(others);
     else done();
