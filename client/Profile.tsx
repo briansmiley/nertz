@@ -518,8 +518,9 @@ function YourPicture({ account }: { account: Account }) {
   return (
     <>
       <span className={`yourpicture${busy ? ' busy' : ''}`}>
-        <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'}>
-          <ChoosePicture label="Your picture" disabled={busy} onClick={(e) => account.picture && (e.preventDefault(), setFitting(account.picture))} onChoose={setFitting} />
+        {/* (Held back on the label, not the input: Safari focuses a label's input after its click, over the dialog's own focus.) */}
+        <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'} onClick={(e) => account.picture && (e.preventDefault(), busy || setFitting(account.picture))}>
+          <ChoosePicture label="Your picture" disabled={busy} onChoose={setFitting} />
           {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
           <span className="edit" aria-hidden="true">
             <svg viewBox="0 0 24 24">

@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import type { Crop } from './account';
 import { useEscape, useModalFocus } from './dismiss';
 
@@ -144,14 +144,14 @@ export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onF
   );
 }
 
-/** The file input in a label you press to choose a picture (the same one twice, too); `onClick` may hold the choosing back. */
-export function ChoosePicture({ label, disabled, onClick, onChoose }: { label: string; disabled?: boolean; onClick?: (e: MouseEvent) => void; onChoose: (file: File) => void }) {
+/** The file input in a label you press to choose a picture (the same one twice, too). */
+export function ChoosePicture({ label, disabled, onChoose }: { label: string; disabled?: boolean; onChoose: (file: File) => void }) {
   const chosen = (input: HTMLInputElement) => {
     const file = input.files?.[0];
     input.value = '';
     if (file) onChoose(file);
   };
-  return <input type="file" className="choosepicture" accept="image/jpeg,image/png,image/webp" aria-label={label} disabled={disabled} onClick={onClick} onChange={(e) => chosen(e.currentTarget)} />;
+  return <input type="file" className="choosepicture" accept="image/jpeg,image/png,image/webp" aria-label={label} disabled={disabled} onChange={(e) => chosen(e.currentTarget)} />;
 }
 
 /** A magnifying glass with a − (out) or + (in) in it. */

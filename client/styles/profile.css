@@ -282,6 +282,10 @@
   .crop .choose {
     width: 100%;
   }
+
+  .crop .zoom {
+    align-self: end;
+  }
 }
 
 .yourpicture.busy img,
