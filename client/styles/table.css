@@ -539,6 +539,13 @@
   margin: 0 0 2px;
 }
 
+/* (On a folding phone's cover screen, 280 wide, "I'm stuck" and the vote need that height: it gives way while the vote is up.) */
+@media (max-width: 319px) {
+  .table.tall:has(.vote) .mine .youguest {
+    display: none;
+  }
+}
+
 .mine .who b {
   flex: none;
   margin-left: 0.4em; /* (a space, and 4px) */

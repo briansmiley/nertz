@@ -153,11 +153,6 @@
     height: 18px;
   }
 
-  .seats .yourself .note {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-
   .seats .yourself .sit {
     margin-left: 0;
     white-space: normal;
@@ -738,10 +733,12 @@ button.code.copy small {
   cursor: help;
 }
 
+/* (Where the line is too narrow for all of it, as on a phone, what you can press goes under the words.) */
 .top .note {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 2px 0.5rem;
   font-size: 0.8rem;
   color: var(--ink-soft);
 }
@@ -838,6 +835,10 @@ button.code.copy small {
     grid-area: 1 / 2;
     flex-wrap: nowrap;
     margin: 0;
+  }
+
+  .pad.lobby > .top .sit {
+    margin-left: 0;
   }
 
   .pad.lobby > .tools.top {
