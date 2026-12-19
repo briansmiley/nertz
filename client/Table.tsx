@@ -1469,10 +1469,10 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
           <small>Esc</small>
         </button>
       )}
-      {/* Beside it, once the next round is dealt: the way there. */}
+      {/* Beside it, once the next round is dealt: the way there. (Upright, at the other end of the bar, in the stopped clock's place: finale.css.) */}
       {playingOut && onward && (
-        <button type="button" className={`go onward${skipX !== null ? ' aside' : ''}`} style={{ top: fit.knobs ? fit.knobs.y + fit.knobs.h / 2 : undefined, left: skipX ?? undefined }} onClick={onward.go}>
-          {onwardSays(onward)}
+        <button type="button" className={`go onward${skipX !== null ? ' aside' : ''}`} style={{ top: fit.knobs ? fit.knobs.y + fit.knobs.h / 2 : undefined, ...(L.shape === 'tall' ? { right: W - (fit.knobs?.x ?? W) + 10 } : { left: skipX ?? undefined }) }} onClick={onward.go}>
+          {onwardSays(onward, skipX !== null)}
         </button>
       )}
     </div>

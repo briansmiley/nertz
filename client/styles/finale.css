@@ -390,7 +390,18 @@
 }
 
 .go.onward.aside {
-  margin-left: 54px;
+  margin-left: 62px;
+}
+
+.table.tall > .go.onward {
+  left: auto;
+  margin: 0;
+}
+
+/* (What it stands over on a phone, unseen but still measured, so the cards stay as they lie: upright the stopped clock, on its side your own line.) */
+.table.tall:has(> .onward) ~ .clock,
+.table.short:has(> .onward) .mine {
+  visibility: hidden;
 }
 
 .go.onward:active {

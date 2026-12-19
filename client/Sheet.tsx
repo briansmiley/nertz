@@ -72,8 +72,8 @@ const BEST_FIRST: Record<Column, (a: RoundLine, b: RoundLine) => number> = {
 export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort): RoundLine[] =>
   [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
 
-/** On the button from the end of a round to the next deal: for someone dealt in, that they are ready; else only the way there. */
-export const onwardSays = (onward: Onward): string => (onward.ready ? 'Ready' : 'To the table');
+/** On the button from the end of a round to the next deal: for someone dealt in, that they are ready; else only the way there (`brief`: on a phone). */
+export const onwardSays = (onward: Onward, brief: boolean): string => (onward.ready ? 'Ready' : brief ? 'Next' : 'Next round');
 
 /**
  * The score sheet of the table's rounds. Between rounds, with what there is to do then: the deal, for whoever deals,
@@ -156,7 +156,8 @@ export function Results({ room, onward, onClose }: { room: RoomView; onward?: On
           </button>
         ) : onward ? (
           <button type="button" className="go" onClick={onward.go}>
-            {onwardSays(onward)}
+            <span className="full">{onwardSays(onward, false)}</span>
+            <span className="brief">{onwardSays(onward, true)}</span>
           </button>
         ) : deals ? (
           <button className="go" disabled={!enoughToDeal(room)} onClick={start} aria-label={enoughToDeal(room) ? 'Next round' : undefined}>
