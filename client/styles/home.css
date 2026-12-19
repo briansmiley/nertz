@@ -546,8 +546,21 @@
   cursor: pointer;
 }
 
-.record .rate:hover {
-  opacity: 0.75;
+/* (Pressed anywhere on it: the figure or the word under it.) */
+.record div:has(.rate) {
+  position: relative;
+}
+
+.record .rate::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+@media (hover: hover) {
+  .record .rate:hover {
+    opacity: 0.75;
+  }
 }
 
 /* A word with more to say: a dashed line under it, and the more on hover. */

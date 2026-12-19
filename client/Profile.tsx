@@ -2,7 +2,7 @@
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useRef, useState } from 'react';
-import { written } from '../shared/numbers';
+import { percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
 import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
@@ -114,8 +114,8 @@ type Figure = [React.ReactNode, string, string?];
 function Figures({ figures }: { figures: Figure[] }) {
   return (
     <dl className="record">
-      {figures.map(([n, what, more]) => (
-        <div key={what} data-tip={more} className={more ? 'explained' : undefined}>
+      {figures.map(([n, what, more], i) => (
+        <div key={i} data-tip={more} className={more ? 'explained' : undefined}>
           <dt>{what}</dt>
           <dd>{n}</dd>
         </div>
@@ -137,8 +137,8 @@ function Wins({ rate, rounds, share, record }: { rate: Rate; rounds: number; sha
   const p = Math.round(share * 100);
   const color = p <= 50 ? `color-mix(in srgb, var(--ink-soft) ${p * 2}%, var(--theirs))` : `color-mix(in srgb, var(--yours) ${(p - 50) * 2}%, var(--ink-soft))`;
   return (
-    <button type="button" className="rate" style={rate.percent ? { color } : undefined} title={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
-      {rate.percent ? `${written(p)}%` : record}
+    <button type="button" className="rate" style={rate.percent ? { color } : undefined} data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+      {rate.percent ? percent(share) : record}
     </button>
   );
 }
