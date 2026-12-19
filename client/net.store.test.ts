@@ -584,7 +584,7 @@ describe('a press on the stock with a group in flight', () => {
     answer();
     vi.advanceTimersByTime(LATE);
     press();
-    vi.advanceTimersByTime(FLIGHT);
+    vi.advanceTimersByTime(STOCK_CARD_MS);
     press(); // (nor while it glides)
     vi.advanceTimersByTime(2 * FLIGHT);
     expect(draws()).toBe(1);
