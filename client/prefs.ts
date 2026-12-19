@@ -2,10 +2,11 @@
 // which faces the middle's cards have on your screen), hotkeys and how the
 // chat is shown. They belong to this browser, not to the table, and are
 // remembered in localStorage when there is one (without it they last as long
-// as the page).
-import { store } from './store';
+// as the page). The backs alone are also kept with the account of whoever is signed in (client/account.ts): these are
+// what the screen goes by all the same.
+import { signal, store } from './store';
 import { clamp } from '../shared/numbers';
-import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type Look } from '../shared/protocol';
+import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type BackLook, type Deck, type Look } from '../shared/protocol';
 import type { Whose } from './level';
 
 /** Whose faces you see on the cards in the middle: their owners', your own deck's, or Big print. Hands keep their owners'. */
@@ -109,14 +110,16 @@ export const CHANNELS = ['mine', 'others', 'voice'] as const satisfies readonly 
 /** A channel's gain as it plays: squared, so that a slider feels even. Muted, the game's channels are silent and voice chat is not. */
 export const loudness = (p: Pick<Prefs, 'muted' | 'levels'>, ch: Channel): number => (p.muted && ch !== 'voice' ? 0 : (p.levels.master * p.levels[ch]) ** 2);
 
-/** Your cards as you chose them: by lot, a lot not drawn yet (the table draws it, and says what it drew). */
-export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour'>): Look => ({
-  deck: p.deck,
-  night: p.night,
+/** Your backs as you chose them: by lot, a lot not drawn yet (the table draws it, and says what it drew). */
+export const backLookOf = (p: Pick<Prefs, 'back' | 'bare' | 'random' | 'colour'>): BackLook => ({
   backs: p.random ? { k: 'lot', lot: p.random, drawn: null } : { k: 'own', back: p.back },
   bare: p.bare,
   ...(p.colour !== null && { colour: p.colour }),
 });
+export const sameBacks = (a: BackLook, b: BackLook): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Your cards as you chose them. */
+export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour'>): Look => ({ deck: p.deck, night: p.night, ...backLookOf(p) });
 
 /**
  * A player's cards (`look`, as they chose them, yours included) as they are drawn on your screen, lying `where`
@@ -252,7 +255,7 @@ function apply(): void {
 
 export const getPrefs = prefs.get;
 
-export function setPrefs(patch: Partial<Prefs>): void {
+function change(patch: Partial<Prefs>): void {
   const next = cleanPrefs({ ...prefs.get(), ...patch });
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
@@ -261,6 +264,19 @@ export function setPrefs(patch: Partial<Prefs>): void {
   }
   prefs.set(next);
 }
+
+const backsChosen = signal();
+/** Calls `l` when you choose other backs in this window: not for any taken over from another window, or by `takeBacks`. */
+export const onBacksChosen = backsChosen.on;
+
+export function setPrefs(patch: Partial<Prefs>): void {
+  const was = backLookOf(prefs.get());
+  change(patch);
+  if (!sameBacks(was, backLookOf(prefs.get()))) backsChosen.tell();
+}
+
+/** The backs your account has, taken over as this browser's. (With a lot, the one back it had stays, for when the lot is given up.) */
+export const takeBacks = ({ backs, bare, colour = null }: BackLook): void => change({ bare, colour, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
 
 export const setLevel = (which: keyof Levels, to: number): void => setPrefs({ levels: { ...prefs.get().levels, [which]: to } });
 

@@ -23,7 +23,7 @@ import { emailOTP } from 'better-auth/plugins/email-otp';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
-import { cleanName, isHandle, MAX_HANDLE_LENGTH } from '../shared/protocol';
+import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseBackLook, type BackLook } from '../shared/protocol';
 import type { Account, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { windowed, type Windowed } from './limit';
@@ -55,6 +55,8 @@ export interface Accounts {
   rehandle(account: string, handle: string): boolean;
   /** Makes `account`'s page its own alone, or anyone's signed in again. */
   setPrivate(account: string, on: boolean): void;
+  /** Keeps the backs `account` chose for its cards. */
+  setBackLook(account: string, look: BackLook): void;
   /** Gives `account` picture `id` (server/pictures.ts), or none: the id of the one it had, null for none. */
   repicture(account: string, id: string | null): string | null;
   /**
@@ -350,11 +352,12 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   void (async () => {
     for (const { account } of untaken) await takeGooglePicture(account);
   })();
-  const named = db.prepare('select name, picture, handle, private, handle_chosen from profile where account = ?');
+  const named = db.prepare('select name, picture, handle, private, handle_chosen, back_look from profile where account = ?');
   const whose = db.prepare('select account as id, name, picture, private from profile where handle = ?');
   const rename = db.prepare('update profile set name = ? where account = ?');
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
   const setPrivate = db.prepare('update profile set private = ? where account = ?');
+  const setBackLook = db.prepare('update profile set back_look = ? where account = ?');
   const setPicture = db.prepare('update profile set picture = ? where account = ?');
   // (A private page's handle is not said even to whoever follows it, as it is not at a table.)
   const people = db.prepare(
@@ -377,9 +380,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     who: async (headers) => {
       // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number } | undefined);
+      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; back_look: string | null } | undefined);
+      const backLook = profile && profile.back_look !== null ? parseBackLook(JSON.parse(profile.back_look)) : null;
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }) } : null;
+      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(backLook && { backLook }), ...(admin && { admin: true as const }) } : null;
     },
     current: (account) => {
       const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
@@ -409,6 +413,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       }
     },
     setPrivate: (account, on) => void setPrivate.run(on ? 1 : 0, account),
+    setBackLook: (account, look) => void setBackLook.run(JSON.stringify(look), account),
     // (Read and written with nothing between: the database is this process's alone, and node:sqlite is synchronous.)
     repicture: (account, id) => {
       const had = (named.get(account) as { picture: string | null } | undefined)?.picture ?? null;

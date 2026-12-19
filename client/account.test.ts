@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
 import { AUTH_PATH, PROFILE_PATH } from '../shared/paths';
+import { PLAIN_LOOK, type BackLook } from '../shared/protocol';
 import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
 describe('who the server says is signed in', () => {
@@ -49,6 +50,9 @@ describe('who the server says is signed in', () => {
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: 'yes' })).not.toHaveProperty('admin'); // (only a yes that is one)
+    const backLook = { backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 };
+    expect(read(200, { id: 'u1', name: 'Ada', handle, backLook })).toMatchObject({ backLook });
+    for (const bad of [null, 'damask', { ...backLook, backs: { k: 'own', back: 'from a newer build' } }]) expect(read(200, { id: 'u1', name: 'Ada', handle, backLook: bad })).not.toHaveProperty('backLook');
   });
 });
 
@@ -299,6 +303,135 @@ describe('a signing in that has ended (signed out in another window, or the cook
     expect(await account.setPrivate(true)).toBe(false);
     await settled();
     expect(asked).toEqual(['PUT /profile']); // (a 401 is no news for nobody: /profile is not asked over and over)
+  });
+});
+
+describe('your backs, kept with your account', () => {
+  const own = (back: string): BackLook => ({ backs: { k: 'own', back }, bare: false }) as BackLook;
+  const PLAIN = { backs: PLAIN_LOOK.backs, bare: PLAIN_LOOK.bare };
+  /** What the server has: who is signed in (null: nobody), and their backs. */
+  let who: string | null;
+  let kept: BackLook | undefined;
+  /** The backs sent up to it, in order; whether it can be reached; and, while `held`, what lets each PUT through. */
+  let sent: BackLook[];
+  let up: boolean;
+  let held: (() => void)[] | null;
+  let storage: Map<string, string>;
+
+  beforeEach(() => {
+    [who, kept, sent, up, held, storage] = ['u1', undefined, [], true, null, new Map()];
+    vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      if (url !== PROFILE_PATH) return new Response('{}');
+      const said = init?.method === 'PUT' ? (JSON.parse(init.body!) as { backLook: BackLook }).backLook : null;
+      if (said) {
+        sent.push(said);
+        if (held) await new Promise<void>((go) => held!.push(go));
+      }
+      if (!up) return new Response(null, { status: 503 });
+      if (!who) return new Response(JSON.stringify({ ways: ['email'] }), { status: said ? 401 : 200 });
+      if (said) kept = said;
+      return new Response(JSON.stringify({ id: who, name: 'Ada', handle: 'ada', picture: null, private: false, backLook: kept }));
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
+  /** The page loaded (what the browser keeps is kept): `hear` asks the server who is signed in, and hears. */
+  async function load() {
+    vi.resetModules();
+    const prefs = await import('./prefs');
+    const account = await import('./account');
+    return { pick: (back: string) => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]), has: () => prefs.backLookOf(prefs.getPrefs()), hear: async () => (await account.enterCode('ada@example.com', '123456'), await settled()) };
+  }
+
+  it('are the account\'s wherever you sign in, over the browser\'s, and are not sent back', async () => {
+    kept = { backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 };
+    const page = await load();
+    who = null;
+    await page.hear();
+    page.pick('hilbert'); // (a guest's is the browser's alone)
+    expect(page.has()).toEqual(own('hilbert'));
+    who = 'u1';
+    await page.hear();
+    expect(page.has()).toEqual(kept);
+    expect(sent).toEqual([]);
+  });
+
+  it('go up from the browser to an account that has none, but not if none was ever chosen; signing out leaves them', async () => {
+    let page = await load();
+    await page.hear();
+    expect(page.has()).toEqual(PLAIN);
+    expect(sent).toEqual([]);
+    who = null;
+    await page.hear();
+    page.pick('damask');
+    who = 'u1';
+    page = await load();
+    await page.hear();
+    expect(sent).toEqual([own('damask')]);
+    expect(kept).toEqual(own('damask'));
+    who = null;
+    await page.hear();
+    expect(page.has()).toEqual(own('damask'));
+  });
+
+  it('are saved as you choose them, one at a time, the last chosen last', async () => {
+    const page = await load();
+    await page.hear();
+    held = [];
+    for (const back of ['damask', 'hilbert', 'plain', 'hilbert', 'damask', 'plain']) page.pick(back);
+    await settled();
+    expect(sent).toEqual([own('damask')]); // (the rest wait for it)
+    held.shift()!();
+    await settled();
+    expect(sent).toEqual([own('damask'), own('plain')]);
+    expect(page.has()).toEqual(own('plain')); // (the answer to the first does not undo what was chosen since)
+    held.shift()!();
+    await settled();
+    expect(sent).toHaveLength(2);
+    expect(kept).toEqual(own('plain'));
+  });
+
+  it('chosen before the server has said who is signed in are not undone by the account\'s: they go up', async () => {
+    kept = own('hilbert');
+    const page = await load();
+    page.pick('damask');
+    await page.hear();
+    expect(page.has()).toEqual(own('damask'));
+    expect(kept).toEqual(own('damask'));
+  });
+
+  it('chosen while the server cannot be reached stay, and go up the next time it says you are signed in, after a reload too', async () => {
+    kept = own('hilbert');
+    let page = await load();
+    await page.hear();
+    up = false;
+    page.pick('damask');
+    await settled();
+    expect(page.has()).toEqual(own('damask'));
+    up = true;
+    page = await load();
+    await page.hear();
+    expect(page.has()).toEqual(own('damask'));
+    expect(kept).toEqual(own('damask'));
+    // And once up, another device's choice is taken as ever.
+    kept = own('plain');
+    await page.hear();
+    expect(page.has()).toEqual(own('plain'));
+  });
+
+  it('not yet saved are never given to someone else who signs in here', async () => {
+    const page = await load();
+    await page.hear();
+    up = false;
+    page.pick('damask');
+    await settled();
+    [up, who, kept] = [true, 'u2', own('hilbert')];
+    sent.length = 0;
+    await page.hear();
+    expect(page.has()).toEqual(own('hilbert'));
+    expect(sent).toEqual([]);
   });
 });
 

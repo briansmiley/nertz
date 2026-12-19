@@ -231,6 +231,8 @@ const MIGRATIONS: string[] = [
                                                        from json_each(header, '$.seats') s)))
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
+  // The backs they chose for their cards (shared/protocol.ts `BackLook`), as JSON: null for none chosen yet.
+  `alter table profile add column back_look text;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

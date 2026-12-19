@@ -1,15 +1,16 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
-// nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
+// nothing of its own (but `UNSAVED_KEY`): it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // and who follows them (`/profile/people`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
-import { heard, owesSignOut, signedOut } from './record';
+import { backLookOf, DEFAULT_PREFS, getPrefs, onBacksChosen, sameBacks, takeBacks } from './prefs';
+import { heard, owesSignOut, remembered, signedOut } from './record';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
-import { handleOf, isRoomCode } from '../shared/protocol';
+import { handleOf, isRoomCode, parseBackLook, type BackLook } from '../shared/protocol';
 import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
@@ -58,9 +59,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; backLook?: unknown; admin?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }) };
+  const backLook = parseBackLook(v.backLook);
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(backLook && { backLook }), ...(v.admin === true && { admin: true as const }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -98,7 +100,8 @@ async function ask(): Promise<void> {
   } else if (said !== 'unknown') {
     if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
     unanswered = 0;
-    return set(said);
+    set(said);
+    return settleBacks(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
@@ -199,12 +202,13 @@ export async function signOut(): Promise<void> {
 }
 
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
-async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
+async function change(fields: { name?: string; handle?: string; private?: boolean; backLook?: BackLook }): Promise<true | number> {
   const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
   if (!res?.ok) return lapsed(res?.status ?? 0);
   const was = signedIn(signed.get())?.handle;
   const next = read(res.status, await res.json().catch(() => null));
   if (typeof next !== 'object') return 0;
+  asks++; // (an answer still on its way to who is signed in may be from before this)
   set(next);
   const now = signedIn(next)?.handle;
   if (was && now && now !== was) moved(was, now);
@@ -225,6 +229,70 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await change({ private: on })) === true;
+
+// Your backs are kept with your account, so that they are yours wherever you sign in. The screen goes by this browser's
+// (client/prefs.ts); here they are taken from the account when the server says who is signed in, and saved to it as you
+// choose others.
+
+/**
+ * Whose backs chosen here their account does not have yet: their id, or '' for whoever the server will say is signed
+ * in. Until it has them (however long the server could not be reached, and through a reload), they are not undone by
+ * what it has, and go up the next time the server says it is them, or they choose again.
+ */
+const UNSAVED_KEY = 'nertz.backs';
+function unsaved(): string | null {
+  try {
+    return localStorage.getItem(UNSAVED_KEY);
+  } catch {
+    return null;
+  }
+}
+function setUnsaved(whose: string | null): void {
+  try {
+    if (whose === null) localStorage.removeItem(UNSAVED_KEY);
+    else localStorage.setItem(UNSAVED_KEY, whose);
+  } catch {
+    // no storage: they are saved now or not at all
+  }
+}
+
+let saving = false;
+/** This browser's backs saved to the account signed in: one save at a time, then again if others were chosen meanwhile, so that the last chosen is the last saved. */
+async function saveBacks(): Promise<void> {
+  if (saving || !signedIn(signed.get())) return;
+  saving = true;
+  for (;;) {
+    const backLook = backLookOf(getPrefs());
+    if ((await change({ backLook })) !== true) break;
+    if (!sameBacks(backLook, backLookOf(getPrefs()))) continue;
+    setUnsaved(null);
+    break;
+  }
+  saving = false;
+}
+
+/**
+ * The server has said who is signed in: their account's backs are taken as this browser's. But if some chosen here are
+ * still to be saved to it, those are; and if it has none, it is given this browser's, unless they are the default.
+ */
+function settleBacks(said: Signed): void {
+  const you = signedIn(said);
+  if (!you) return void (waysIn(said) && setUnsaved(null)); // (a guest's are the browser's alone)
+  const whose = unsaved();
+  if (whose !== you.id && whose !== '') {
+    setUnsaved(null);
+    if (you.backLook) return takeBacks(you.backLook);
+    if (sameBacks(backLookOf(getPrefs()), backLookOf(DEFAULT_PREFS))) return;
+  }
+  setUnsaved(you.id);
+  void saveBacks();
+}
+
+onBacksChosen(() => {
+  if (waysIn(signed.get())) return;
+  setUnsaved(signedIn(signed.get())?.id ?? remembered()?.id ?? '');
+  void saveBacks();
+});
 
 /** The side of a picture as it is sent: the server draws it afresh at its own size (server/pictures.ts); this only keeps what is sent small. */
 const SENT_SIDE = 256;

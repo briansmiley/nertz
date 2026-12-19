@@ -54,6 +54,8 @@ export interface Look {
   bare: boolean;
   colour?: number;
 }
+/** The part of a look that is its backs': what is kept with the account of whoever chose them (`Account.backLook`). */
+export type BackLook = Pick<Look, 'backs' | 'bare' | 'colour'>;
 /** The look of a bot's cards, and of anyone's until they say theirs. */
 export const PLAIN_LOOK: Look = { deck: 'modern', night: false, backs: { k: 'own', back: 'plain' }, bare: false };
 
@@ -441,6 +443,14 @@ function parseBacks(raw: unknown): Backs | null {
   if (raw.k === 'own') return isBack(raw.back) ? { k: 'own', back: raw.back } : null;
   if (raw.k === 'lot') return isLot(raw.lot) ? { k: 'lot', lot: raw.lot, drawn: null } : null;
   return null;
+}
+
+/** Backs as someone chose them, if that is what `raw` is, all of it: null for anything else (a back there is no longer, or not yet). */
+export function parseBackLook(raw: unknown): BackLook | null {
+  if (!isObj(raw)) return null;
+  const { bare, colour } = raw;
+  const backs = parseBacks(raw.backs);
+  return backs && typeof bare === 'boolean' && (colour === undefined || isIndex(colour, MAX_PLAYERS)) ? { backs, bare, ...(colour !== undefined && { colour }) } : null;
 }
 
 function parseLook(raw: unknown): Look | null {

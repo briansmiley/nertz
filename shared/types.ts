@@ -2,7 +2,7 @@
 //
 // Pile convention, everywhere: the TOP of a pile is the LAST array element.
 
-import type { Look } from './protocol';
+import type { BackLook, Look } from './protocol';
 import type { Spot } from './table';
 
 export type Suit ='S' | 'H' | 'D' | 'C';
@@ -367,6 +367,8 @@ export interface Account {
   handle: string;
   /** Their page is theirs alone: to anyone else it is not there, and nobody at a table is told where it is. */
   private: boolean;
+  /** The backs they chose for their cards, whichever browser they chose them in (client/account.ts). None until they have. Said to them alone. */
+  backLook?: BackLook;
   /** Theirs is an address the server's ADMIN_EMAILS names: they can see how much the game is played (`Usage`). */
   admin?: true;
 }
