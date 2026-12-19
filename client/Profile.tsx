@@ -111,48 +111,38 @@ export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) 
 /** A figure, what it counts, and (where the word alone may not say) a little more about it. */
 type Figure = [React.ReactNode, string, string?];
 
+/**
+ * Sets `--fit`, the share of its size every figure in the list keeps: 1, or where one is wider than its place (or
+ * the line of them than the list), the most that lets them all fit. Too long for one line even at the least still easily
+ * read, they go to a second (`data-wrap`).
+ */
+function fit(dl: HTMLElement): void {
+  const places = [...dl.children] as HTMLElement[];
+  /** (To a pixel: these are rounded. The words under the figures keep their size, and may run a little past their places.) */
+  const fits = (): boolean =>
+    places.every((p) => (p.lastElementChild as HTMLElement).offsetWidth <= p.offsetWidth + 1 && p.offsetLeft + p.offsetWidth <= dl.offsetLeft + dl.offsetWidth + 1);
+  dl.removeAttribute('data-wrap');
+  for (let size = 100; size >= 60; size -= 5) {
+    dl.style.setProperty('--fit', String(size / 100));
+    if (fits()) return;
+  }
+  dl.setAttribute('data-wrap', '');
+}
+
 function Figures({ figures }: { figures: Figure[] }) {
   const list = useRef<HTMLDListElement>(null);
-  useLayoutEffect(() => {
-    const dl = list.current;
-    if (!dl) return;
-    /**
-     * Sets `--fit` (how much of its size every figure keeps) to the least that lets each fit its place. Past the floor,
-     * `data-tight` lets the figures wrap to a second line instead, each as wide as it is.
-     */
-    const fit = (): void => {
-      const dds = [...dl.querySelectorAll('dd')];
-      dl.style.removeProperty('--fit');
-      dl.removeAttribute('data-tight');
-      const [first] = dds;
-      if (!first) return;
-      const room = (e: Element): number => {
-        const cell = getComputedStyle(e.parentElement!);
-        return e.parentElement!.clientWidth - parseFloat(cell.paddingLeft) - parseFloat(cell.paddingRight);
-      };
-      const floor = (0.8 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / parseFloat(getComputedStyle(first).fontSize);
-      let scale = 1;
-      // A narrower row gives each figure less room still (they shrink together), so look again until all fit.
-      for (let pass = 0; pass < 6; pass++) {
-        const worst = Math.min(...dds.map((dd) => room(dd) / dd.scrollWidth));
-        if (worst >= 1) return;
-        scale = Math.max(floor, scale * worst);
-        dl.style.setProperty('--fit', String(scale));
-      }
-      if (dds.some((dd) => dd.scrollWidth > room(dd) + 0.5) || (scale === floor && [...dl.querySelectorAll('dt')].some((dt) => dt.scrollWidth > room(dt) + 0.5))) {
-        dl.setAttribute('data-tight', '');
-      }
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(dl);
-    dl.querySelectorAll('dd').forEach((dd) => watch.observe(dd));
-    document.fonts?.addEventListener('loadingdone', fit);
+  useLayoutEffect(() => fit(list.current!)); // (every time it is drawn: its figures may be others)
+  useEffect(() => {
+    const dl = list.current!;
+    const again = (): void => fit(dl);
+    const seen = new ResizeObserver(again); // (the list alone, as wide whatever its figures' size: fitting them sets nothing off again)
+    seen.observe(dl);
+    document.fonts.addEventListener('loadingdone', again);
     return () => {
-      watch.disconnect();
-      document.fonts?.removeEventListener('loadingdone', fit);
+      seen.disconnect();
+      document.fonts.removeEventListener('loadingdone', again);
     };
-  });
+  }, []);
   return (
     <dl className="record" ref={list}>
       {figures.map(([n, what, more]) => (
