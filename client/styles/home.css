@@ -530,7 +530,7 @@
 
 .record dd {
   margin: 0;
-  font: 700 1.5rem/1.75rem var(--num);
+  font: 700 calc(1.5rem * var(--fit, 1)) / 1.75rem var(--num); /* (smaller, all alike, where one is too long: Profile.tsx `fit`) */
   letter-spacing: 0.02em;
   color: var(--ink);
 }

@@ -1,7 +1,7 @@
 // You, signed in: the name you go by and where your page is (both yours to change), your record, whether your page is
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
@@ -111,9 +111,40 @@ export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) 
 /** A figure, what it counts, and (where the word alone may not say) a little more about it. */
 type Figure = [React.ReactNode, string, string?];
 
+/**
+ * Sets `--fit`, the share of its size every figure in the list keeps: 1, or where one is wider than its place (or
+ * the line of them than the list), the most that lets them all fit. Too long for one line even at the least still easily
+ * read, they go to a second (`data-wrap`).
+ */
+function fit(dl: HTMLElement): void {
+  const places = [...dl.children] as HTMLElement[];
+  /** (To a pixel: these are rounded. The words under the figures keep their size, and may run a little past their places.) */
+  const fits = (): boolean =>
+    places.every((p) => (p.lastElementChild as HTMLElement).offsetWidth <= p.offsetWidth + 1 && p.offsetLeft + p.offsetWidth <= dl.offsetLeft + dl.offsetWidth + 1);
+  dl.removeAttribute('data-wrap');
+  for (let size = 100; size >= 60; size -= 5) {
+    dl.style.setProperty('--fit', String(size / 100));
+    if (fits()) return;
+  }
+  dl.setAttribute('data-wrap', '');
+}
+
 function Figures({ figures }: { figures: Figure[] }) {
+  const list = useRef<HTMLDListElement>(null);
+  useLayoutEffect(() => fit(list.current!)); // (every time it is drawn: its figures may be others)
+  useEffect(() => {
+    const dl = list.current!;
+    const again = (): void => fit(dl);
+    const seen = new ResizeObserver(again); // (the list alone, as wide whatever its figures' size: fitting them sets nothing off again)
+    seen.observe(dl);
+    document.fonts.addEventListener('loadingdone', again);
+    return () => {
+      seen.disconnect();
+      document.fonts.removeEventListener('loadingdone', again);
+    };
+  }, []);
   return (
-    <dl className="record">
+    <dl className="record" ref={list}>
       {figures.map(([n, what, more]) => (
         <div key={what} data-tip={more} className={more ? 'explained' : undefined}>
           <dt>{what}</dt>
