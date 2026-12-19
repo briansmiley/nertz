@@ -124,12 +124,13 @@ function Figures({ figures }: { figures: Figure[] }) {
       const dds = [...dl.querySelectorAll('dd')];
       dl.style.removeProperty('--fit');
       dl.removeAttribute('data-tight');
-      if (!dds.length) return;
+      const [first] = dds;
+      if (!first) return;
       const room = (e: Element): number => {
         const cell = getComputedStyle(e.parentElement!);
         return e.parentElement!.clientWidth - parseFloat(cell.paddingLeft) - parseFloat(cell.paddingRight);
       };
-      const floor = (0.8 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / parseFloat(getComputedStyle(dds[0]).fontSize);
+      const floor = (0.8 * parseFloat(getComputedStyle(document.documentElement).fontSize)) / parseFloat(getComputedStyle(first).fontSize);
       let scale = 1;
       // A narrower row gives each figure less room still (they shrink together), so look again until all fit.
       for (let pass = 0; pass < 6; pass++) {
