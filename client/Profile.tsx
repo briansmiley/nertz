@@ -116,11 +116,11 @@ const useRate = (): Rate => {
   return { percent, flip: () => setPrefs({ winPercent: !percent }) };
 };
 
-/** A win share as a colour, strong at both ends (red at none, green at all) and the plain ink at half: 40 and 60 already lean red and green. */
+/** A win share as a colour, strong at both ends (red at none, green at all) and the plain ink at half, the tint rising quickly from there: 40 and 60 already read as red and green. */
 const rateColour = (share: number): string => {
   const p = Math.round(share * 100);
-  const end = p < 50 ? '#c1121f' : '#08782f';
-  return `color-mix(in oklab, ${end} ${Math.round(Math.sqrt(Math.abs(p - 50) / 50) * 100)}%, var(--ink))`;
+  const end = p < 50 ? '#cf1224' : '#08782f';
+  return `color-mix(in oklab, ${end} ${Math.round((Math.abs(p - 50) / 50) ** 0.25 * 100)}%, var(--ink))`;
 };
 
 /** A W–L figure that is a button: it switches every W–L figure between its record and a win percentage, coloured by `rateColour`. With no rounds, a dash. */
