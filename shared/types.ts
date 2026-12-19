@@ -37,22 +37,22 @@ export interface PlayerState {
   /**
    * The group in flight, or null: no draw under way. A `draw` puts its `n` cards on top of the waste in one step and
    * says when it was made (`at`, on the round's clock: `RoomView.clock`). They count as dealt one at a time,
-   * STOCK_CARD_MS apart, and turned up together one step after the last: so the draw is over, and its top card can be
-   * played, once that clock reads `at + n * STOCK_CARD_MS` (the engine's `landed`). Until then the card under the group
-   * can be taken (`hold`, `move`), which calls the draw off: the group goes back on the stock as it came off, and
+   * STOCK_CARD_MS apart (`step`, ms, where testing has changed that: `RoomView.drawStep`), and turned up together one
+   * step after the last: so the draw is over, and its top card can be played, once that clock reads a step for each card
+   * past `at` (the engine's `landed`). Until then the card under the group can be taken (`hold`, `move`), which calls the draw off: the group goes back on the stock as it came off, and
    * there is no draw under way. So it does if the round is over first. Each window deals the cards out
    * on its own clock. `off` is only ever on screen: how many of the group this window has dealt off the stock so
    * far (client/net.ts `dealtBy`), the rest lying on the stock yet; without it, all `n` are off. `down`, on screen
    * only too: the group is down here and gliding onto the waste, its top already playable, while the card it is
    * covering, still partly in sight, can yet be taken.
    */
-  draw: { n: number; at: number; off?: number; down?: true } | null;
+  draw: { n: number; at: number; step?: number; off?: number; down?: true } | null;
   /**
-   * The latest draw once its group is down (`landed`): when it was made, how many cards, and the top one. Till it is
+   * The latest draw once its group is down (`landed`): when it was made, how many cards (and their `step`), and the top one. Till it is
    * called off or another draw is made. A take its window made with the group still in flight (`callsOff`) can call
    * it off yet, for a moment, if the group lies untouched on the waste (the engine's `callable`).
    */
-  drew?: { n: number; at: number; top: string };
+  drew?: { n: number; at: number; step?: number; top: string };
   stuck: boolean;
   /** Has voted to end the round where it stands (see `RoundEnd`). */
   ending?: boolean;
@@ -155,8 +155,9 @@ export type Intent =
    * A group of three off the stock, all at once (`PlayerState.draw`). Refused
    * while a group is in flight.
    * On an empty stock: turn the waste back over into the stock.
+   * `step`: the draw's (`PlayerState.draw`), where testing has changed it. It is the server's to say, whoever sent it.
    */
-  | { k: 'draw' }
+  | { k: 'draw'; step?: number }
   | { k: 'stuck'; on: boolean }
   /** Vote (or stop voting) to end the round where it stands. */
   | { k: 'end'; on: boolean }
@@ -339,6 +340,8 @@ export interface RoomView {
    */
   /** `pace`: where testing has changed how fast the table's time runs (protocol.ts `Pace`: 0, frozen); absent at full speed. A window counts the clock on at it (client/Clock.tsx, client/net.ts `roundNow`). */
   clock: { ms: number; running: boolean; pace?: number } | null;
+  /** Where testing has changed how far apart the cards of a draw come off the stock: the ms between them (protocol.ts `DRAW_STEPS`), for the draws made from now on. Absent at STOCK_CARD_MS. */
+  drawStep?: number;
   /** The round is paused (`Pause`): every card is hidden, no move is taken and the bots wait. Null otherwise. */
   paused: Pause | null;
   /**

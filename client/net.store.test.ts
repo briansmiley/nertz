@@ -1,9 +1,10 @@
 // The store (client/net.ts) over a fake socket: the connection, the retry, this window's session and how it ends, what
 // a reload makes of it afterwards, and the page put up anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS } from '../shared/protocol';
+import { applyIntent } from '../shared/engine';
+import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { hold, inPlay, lcg, move, roomOf, table, work } from '../shared/testkit';
-import type { Health } from '../shared/types';
+import type { Health, Intent, RoomView } from '../shared/types';
 import { fakeDocument } from './testkit';
 
 /** Just enough of a browser WebSocket: the test plays the server. */
@@ -437,6 +438,107 @@ describe('a Nertz call', () => {
     expect(intents()).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(intents()).toEqual([HEARD]);
+  });
+});
+
+describe('a press on the stock with a group in flight', () => {
+  const DRAW: Intent = { k: 'draw' };
+  const FLIGHT = 3 * STOCK_CARD_MS;
+  const draws = () => last().sent.filter((m) => m.t === 'intent' && (m.intent as Intent).k === 'draw').length;
+  /** A window at a table in play, its stock `stock` cards deep, and the server's side of it: `answer` takes what the window has sent since, and sends it the table. */
+  async function drawing(stock?: string, waste = '') {
+    vi.useFakeTimers();
+    const net = await reload();
+    net.create('Ada');
+    last().open();
+    let game = table([{ waste, work: ['H4', 'S5'], ...(stock && { stock, rest: 0 }) }, {}]);
+    const started = performance.now();
+    const now = () => Math.round(performance.now() - started);
+    let [rev, seq] = [0, -1];
+    const answer = (extra: Partial<RoomView> = {}) => {
+      for (const m of last().sent) {
+        if (m.t !== 'intent' || (m.seq as number) <= seq) continue;
+        seq = m.seq as number;
+        const r = applyIntent(game, 0, m.intent as Intent, now());
+        if (r.ok) game = r.state;
+      }
+      last().deliver({ t: 'state', rev: rev++, ack: seq, room: roomOf(game, 0, { clock: { ms: now(), running: !extra.paused }, ...extra }) });
+    };
+    answer();
+    /** As the table does (client/Table.tsx). */
+    const press = () => void (net.send(DRAW) || net.queueDraw());
+    return { net, press, answer, mine: () => game.players[0]! };
+  }
+
+  it('is one more draw, however many presses, sent as the group comes down and not before; and the server takes it', async () => {
+    const { press, answer, mine } = await drawing();
+    press();
+    answer();
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(STOCK_CARD_MS);
+    press();
+    press();
+    press();
+    vi.advanceTimersByTime(2 * STOCK_CARD_MS - 1);
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(2);
+    expect(draws()).toBe(2);
+    answer();
+    expect(mine()).toMatchObject({ draw: { n: 3 }, waste: { length: 6 } });
+    vi.advanceTimersByTime(10 * FLIGHT);
+    expect(draws()).toBe(2);
+  });
+
+  it('a press with the group down, and gliding onto the waste, goes at once', async () => {
+    const { press, answer } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(FLIGHT);
+    expect(draws()).toBe(1);
+    press();
+    expect(draws()).toBe(2);
+  });
+
+  it('is forgotten when the draw is called off, the round is paused, or the line drops', async () => {
+    const { net, press, answer } = await drawing(undefined, 'C3');
+    press();
+    answer();
+    press();
+    expect(net.send(hold('0:C3'))).toBe(true); // the card under the group: the draw is off
+    answer();
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(1);
+    net.send({ k: 'release' });
+    press();
+    answer();
+    press();
+    answer({ paused: { by: 'player', id: 1 } });
+    answer();
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(2);
+    press();
+    answer();
+    press();
+    last().closed();
+    vi.advanceTimersByTime(300);
+    expect(sockets()).toBe(2);
+    last().open();
+    answer(); // the same group, in flight yet
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(0);
+  });
+
+  it('is none when that group was the last of the stock: the waste is not turned over for it', async () => {
+    const { press, answer } = await drawing('D2 S3 D4');
+    press();
+    answer();
+    press();
+    vi.advanceTimersByTime(FLIGHT);
+    press(); // (nor while it glides)
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(1);
+    press();
+    expect(draws()).toBe(2);
   });
 });
 

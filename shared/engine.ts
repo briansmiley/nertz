@@ -273,7 +273,8 @@ function play(state: GameState, index: number, intent: Intent, now: number, plac
 
   switch (intent.k) {
     case 'draw': {
-      if (me.draw) return 'A draw is under way';
+      // (On screen, a group gliding onto the waste (`draw.down`) is down: the next is dealt onto it. But the waste is not turned over till it is there.)
+      if (me.draw && !(me.draw.down && me.stock.length > 0)) return 'A draw is under way';
       delete me.drew; // (a draw down can be called off no more)
       // The waste's top is buried by the group, or turned over with the rest: held, it is in hand no longer.
       if (me.holding === top(me.waste)?.id) me.holding = null;
@@ -281,7 +282,7 @@ function play(state: GameState, index: number, intent: Intent, now: number, plac
         // The whole group in one step, in the order dealt: the stock's top card first, the last on top.
         const group = me.stock.splice(-DRAW_COUNT).reverse();
         me.waste.push(...group);
-        me.draw = { n: group.length, at: now };
+        me.draw = { n: group.length, at: now, ...(intent.step !== undefined && { step: intent.step }) };
       } else if (me.waste.length > 0) [me.stock, me.waste] = [me.waste.reverse(), []]; // turn the waste over: first card dealt is on top again
       else return 'Nothing to draw';
       break;
@@ -391,7 +392,10 @@ function undrawn(p: PlayerState, n: number): PlayerState {
 }
 
 /** When a group in flight is down, on the round's clock: a step for each of its cards, the last of them the turning up. */
-export const landsAt = (draw: NonNullable<PlayerState['draw']>): number => draw.at + draw.n * STOCK_CARD_MS;
+export const landsAt = (draw: NonNullable<PlayerState['draw']>): number => draw.at + draw.n * stepOf(draw);
+
+/** How far apart the cards of a group come off the stock, ms. The one place that says: whoever times a draw asks it. */
+export const stepOf = (draw: NonNullable<PlayerState['draw']>): number => draw.step ?? STOCK_CARD_MS;
 
 /**
  * How a draw ends, unless it is called off first (`calledOff`): every group in flight whose time has come by `now` (the
@@ -401,7 +405,7 @@ export const landsAt = (draw: NonNullable<PlayerState['draw']>): number => draw.
  */
 export function landed(state: GameState, now: number): GameState {
   const down = (p: PlayerState): p is PlayerState & { draw: NonNullable<PlayerState['draw']> } => !!p.draw && now >= landsAt(p.draw);
-  const land = (p: PlayerState): PlayerState => (down(p) ? { ...p, draw: null, drew: { n: p.draw.n, at: p.draw.at, top: top(p.waste)!.id } } : p);
+  const land = (p: PlayerState): PlayerState => (down(p) ? { ...p, draw: null, drew: { ...p.draw, top: top(p.waste)!.id } } : p);
   return isLive(state) && state.players.some(down) ? { ...state, players: state.players.map(land) } : state;
 }
 

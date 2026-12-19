@@ -254,7 +254,42 @@ describe('prediction', () => {
     expect([out.room!.game!.players[1]!.draw!.off, out.wait, out.dealing.at]).toEqual([1, null, 1000]);
     // No table: nothing in flight and nothing remembered, but that the window was looking.
     out = dealOut(out.dealing, freshSync, 60_000);
-    expect([out.room, out.wait, out.dealing]).toEqual([null, null, { flights: new Map(), led: null, pace: 1, looking: true, at: null }]);
+    expect([out.room, out.wait, out.dealing]).toEqual([null, null, { flights: new Map(), led: null, pace: 1, looking: true, at: null, queued: null }]);
+  });
+
+  it('a queued draw waits for its group to be down here, its faces and all, and goes once', () => {
+    const s = server(inPlay([0, 1], lcg(2)), 0);
+    const AT = 1000;
+    const snap = (game: GameState, rev: number, ack: number, ms: number, extra: object = {}) => ({ rev, ack, room: { ...roomOf(game, 0), clock: { ms, running: true }, ...extra } });
+    const sent = onSend(onSnapshot(freshSync, snap(s.game, 0, -1, AT), AT), { k: 'draw' }, AT);
+    const out = dealOut({ ...freshDealing, looking: true }, sent, AT);
+    const queued = { ...out.dealing, queued: out.dealing.flights.get(0)!.card };
+    const due = AT + 3 * STOCK_CARD_MS;
+    // The server has not answered: the group is not down here, however late it is.
+    expect(dealOut(queued, sent, due + 500)).toMatchObject({ next: false, wait: null, dealing: { queued: queued.queued } });
+    const r = applyIntent(s.game, 0, { k: 'draw' }, AT);
+    if (!r.ok) throw new Error(r.reason);
+    const answered = onSnapshot(sent, snap(r.state, 1, 1, AT), AT);
+    expect(dealOut(queued, answered, due - 1)).toMatchObject({ next: false, wait: 1, dealing: { queued: queued.queued } });
+    const goes = dealOut(queued, answered, due + 1);
+    expect(goes).toMatchObject({ next: true, dealing: { queued: null } });
+    expect(applyIntent(goes.room!.game!, 0, { k: 'draw' }).ok).toBe(true); // (gliding onto the waste: down, and the next can go on it)
+    expect(dealOut(goes.dealing, answered, due + 2).next).toBe(false);
+    // Nothing left to wait for: paused, or over.
+    const paused = onSnapshot(answered, snap(r.state, 2, 1, AT, { paused: { by: 'player', id: 1 } }), AT);
+    expect(dealOut(queued, paused, AT + 10).dealing.queued).toBeNull();
+    const called = onSnapshot(answered, snap({ ...r.state, status: { at: 'grace', calledBy: 1, unheard: [0] } }, 2, 1, AT), AT);
+    expect(dealOut(queued, called, AT + 10).dealing.queued).toBeNull();
+  });
+
+  it('deals a group out at the step it was made with (testing), and is down at it', () => {
+    const r = applyIntent(inPlay([0, 1], lcg(2)), 0, { k: 'draw', step: 80 }, 1000);
+    if (!r.ok) throw new Error(r.reason);
+    const p = r.state.players[0]!;
+    expect(landsAt(p.draw!)).toBe(1240);
+    expect([dealtBy(p, 1079, 1000).draw!.off, dealtBy(p, 1080, 1000).draw!.off, dealtBy(p, 1239, 1000).draw!.off]).toEqual([1, 2, 3]);
+    expect(dealtBy(p, 1240, 1000).draw).toEqual({ n: 3, at: 1000, step: 80, down: true });
+    expect(checkInvariants(r.state)).toBeNull();
   });
 
   it('reckons the round\'s clock from the snapshot that came quickest: steadily, never backwards, and afresh when it has been stopped or the round is another', () => {

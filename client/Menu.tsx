@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isLive } from '../shared/engine';
-import { SPEEDS, speedText } from '../shared/protocol';
+import { DRAW_STEPS, SPEEDS, speedText, STOCK_CARD_MS } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { answer, press, useAsked, type ActionId, type TableAction } from './actions';
 import { aid, speedOf, testing, useSight, type Aid } from './aids';
@@ -123,8 +123,9 @@ export function Menu({ room, actions, muted, onMute, onScores, onFeedback, onUsa
 /**
  * For trying things out, where the server has its aids on (`testing`): the keys' aids as buttons, for a phone, at the
  * foot of the menu, each with its word under it (a phone shows no tooltips). What a button has on says so: the table
- * frozen, how fast its time runs, what the bots see shown. The snail opens a slider under the row, stopped at every
- * speed there is (protocol.ts SPEEDS; moved, it sends the same `pace` the keys do), and the menu stays up while it is used; the rest put the menu away, to see what
+ * frozen, how fast its time runs, what the bots see shown. The snail opens two sliders under the row, each stopped at
+ * all there is to choose: the speed of the table's time (protocol.ts SPEEDS: the same `pace` the keys send), and how far
+ * apart the cards of a draw come off the stock (DRAW_STEPS). The menu stays up while they are used; the rest put the menu away, to see what
  * they did. A bot goes out only from a round in play with a bot in it, and the time is frozen or paced only once a round
  * has dealt (before, no clock says the pace back).
  */
@@ -136,7 +137,7 @@ function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
   const playing = !!room.game && isLive(room.game) && room.players.some((p) => p.bot && p.seat !== null && room.game!.players.some((g) => g.seat === p.seat));
   const buttons: { which: Aid | 'speed'; Icon: () => React.JSX.Element; word: string; tip: string; on?: boolean; off?: boolean }[] = [
     { which: 'freeze', Icon: Freeze, word: frozen ? 'Frozen' : 'Freeze', tip: frozen ? 'Let time go (Shift+F)' : 'Freeze time (Shift+F)', on: frozen, off: !room.clock },
-    { which: 'speed', Icon: Slower, word: speed === 1 ? 'Speed' : speedText(speed), tip: 'Speed (Shift+S: slower)', on: sliding || speed !== 1, off: !room.clock },
+    { which: 'speed', Icon: Slower, word: speed === 1 ? 'Speed' : speedText(speed), tip: 'Speed (Shift+S: slower)', on: sliding || speed !== 1 || room.drawStep !== undefined, off: !room.clock },
     { which: 'sight', Icon: SeeBots, word: 'Bot eyes', tip: 'What the bots see (Shift+B)', on: sight },
     { which: 'botOut', Icon: BotOut, word: 'Bot out', tip: 'A bot goes out now (Shift+N)', off: !playing },
     { which: 'replay', Icon: DealAgain, word: 'Replay deal', tip: 'Replay the deal, here only (Shift+D)', off: !room.game },
@@ -166,27 +167,29 @@ function Aids({ room, onDone }: { room: RoomView; onDone: () => void }) {
         </button>
       ))}
       {sliding && (
-        <label className="speed">
-          <input
-            type="range"
-            min={0}
-            max={SPEEDS.length - 1}
-            step={1}
-            value={SPEEDS.indexOf(speed)}
-            aria-label="Speed"
-            aria-valuetext={speedText(speed)}
-            onChange={(e) => post({ t: 'pace', speed: SPEEDS[Number(e.currentTarget.value)]! })}
-          />
-          <span className="stops" aria-hidden="true">
-            {SPEEDS.map((s) => (
-              <b key={s} className={s === speed ? 'at' : undefined}>
-                {speedText(s)}
-              </b>
-            ))}
-          </span>
-        </label>
+        <>
+          <Slider name="Table speed" stops={SPEEDS} at={speed} text={speedText} pick={(speed) => post({ t: 'pace', speed })} />
+          <Slider name="Draw, ms per card" stops={DRAW_STEPS} at={room.drawStep ?? STOCK_CARD_MS} text={String} pick={(ms) => post({ t: 'drawStep', ms })} />
+        </>
       )}
     </div>
+  );
+}
+
+/** A slider of the testing row's, with each of its stops written under it. */
+function Slider<T extends number>({ name, stops, at, text, pick }: { name: string; stops: readonly T[]; at: T; text: (stop: T) => string; pick: (stop: T) => void }) {
+  return (
+    <label className="speed">
+      <small>{name}</small>
+      <input type="range" min={0} max={stops.length - 1} step={1} value={stops.indexOf(at)} aria-label={name} aria-valuetext={text(at)} onChange={(e) => pick(stops[Number(e.currentTarget.value)]!)} />
+      <span className="stops" aria-hidden="true">
+        {stops.map((s) => (
+          <b key={s} className={s === at ? 'at' : undefined}>
+            {text(s)}
+          </b>
+        ))}
+      </span>
+    </label>
   );
 }
 
