@@ -13,15 +13,24 @@ describe('playerColours', () => {
     expect(seen([[{ id: 0, seat: 0 }, { id: 1, seat: 1 }, { id: 2, seat: 4 }]], 1)).toEqual([0, 1, 4]);
   });
 
-  it('gives a player the colour they chose, and whoever sat in that colour the one they left', () => {
-    // Seat 2 would be green (3): the bot in seat 3 takes seat 2's gold, and nobody else changes.
-    expect(seen([[{ id: 0, seat: 0 }, { id: 1, seat: 1 }, { id: 2, seat: 2, colour: 3 }, { id: 3, seat: 3 }]], 0)).toEqual([0, 1, 3, 2]);
+  it('leaves whoever sits in a colour in it when someone chooses it after: the chooser is in their own seat\'s, but on their own screen', () => {
+    // P2 chose green (3) after P3 sat down in the green seat: to everyone else nothing changes.
+    const table = [[{ id: 0, seat: 0, claim: 0 }, { id: 1, seat: 1, claim: 1 }, { id: 2, seat: 2, colour: 3, claim: 4 }, { id: 3, seat: 3, claim: 3 }]];
+    for (const viewer of [null, 0, 3]) expect(seen(table, viewer)).toEqual([0, 1, 2, 3]);
+    // P2 sees themselves in green, and P3 in the gold P2's seat has.
+    expect(seen(table, 2)).toEqual([0, 1, 3, 2]);
+    // Chosen before P3 sat down there, it is P2's to everyone but P3, who has chosen none and sees their seat's.
+    const before = [[{ id: 0, seat: 0, claim: 0 }, { id: 1, seat: 1, claim: 1 }, { id: 2, seat: 2, colour: 3, claim: 2 }, { id: 3, seat: 3, claim: 3 }]];
+    for (const viewer of [null, 0, 2]) expect(seen(before, viewer)).toEqual([0, 1, 3, 2]);
+    expect(seen(before, 3)).toEqual([0, 1, 2, 3]);
     // A colour no seated player has: nobody else changes.
     expect(seen([[{ id: 0, seat: 0, colour: 6 }, { id: 1, seat: 1 }]], 1)).toEqual([6, 1]);
   });
 
-  it('gives a colour two chose to whoever came to the table first, and the other their own seat\'s', () => {
+  it('gives a colour two chose to whoever had it first, and the other their own seat\'s', () => {
     expect(seen([[{ id: 5, seat: 0, colour: 4 }, { id: 2, seat: 1, colour: 4 }, { id: 0, seat: 2 }]], 0)).toEqual([0, 4, 2]);
+    // Not whoever came to the table first: P5 chose it before P2 did.
+    expect(seen([[{ id: 5, seat: 0, colour: 4, claim: 3 }, { id: 2, seat: 1, colour: 4, claim: 6 }, { id: 0, seat: 2, claim: 0 }]], 0)).toEqual([4, 1, 2]);
   });
 
   it('gives the viewer the colour they chose, whoever else chose it first', () => {
@@ -34,8 +43,9 @@ describe('playerColours', () => {
     // Both chose blue (1): the first has it, and the other, whose seat's it was, takes the colour of the first's seat.
     expect(seen([[{ id: 0, seat: 0, colour: 1 }, { id: 1, seat: 1, colour: 1 }]], null)).toEqual([1, 0]);
     expect(seen([[{ id: 0, seat: 3, colour: 4 }, { id: 1, seat: 4, colour: 4 }]], null)).toEqual([4, 3]);
-    // A viewer who chose none is bumped like anyone: the other chose the viewer's red.
-    expect(seen([[{ id: 0, seat: 0 }, { id: 1, seat: 1, colour: 0 }]], 0)).toEqual([1, 0]);
+    // A viewer who chose none keeps their seat's red, though the other chose it since; the other sees themselves in it.
+    expect(seen([[{ id: 0, seat: 0 }, { id: 1, seat: 1, colour: 0 }]], 0)).toEqual([0, 1]);
+    expect(seen([[{ id: 0, seat: 0 }, { id: 1, seat: 1, colour: 0 }]], 1)).toEqual([1, 0]);
   });
 
   it('never gives two one colour', () => {
@@ -77,6 +87,19 @@ describe('shownAt', () => {
     expect(shownAt(room(1, [player(0, 0, 4), player(1, 1, 2)]), null).seats.slice(0, 2)).toEqual([4, 1]);
   });
 
+  it('leaves you in your seat\'s colour when someone chooses it after you sat down, on every screen but theirs', () => {
+    const at = (me: number) => room(me, [{ ...player(0, 0), claim: 0 }, { ...player(1, 4), claim: 1 }, { ...player(2, 2, 4), claim: 5 }]);
+    for (const me of [0, 1]) expect(shownAt(at(me), null).players).toEqual({ 0: 0, 1: 4, 2: 2 });
+    expect(shownAt(at(2), 4)).toMatchObject({ players: { 0: 0, 1: 2, 2: 4 }, yours: 4 });
+  });
+
+  it('shows you in the colour you chose on the finished table too, though the round was not yours and one of its players has it', () => {
+    const lines = [line(0, 0, 8), line(1, 1)];
+    const players = [{ ...player(0, 0, 8), claim: 0 }, { ...player(1, 1), claim: 1 }, { ...player(2, 5, 8), claim: 7 }];
+    expect(shownAt(finished(2, lines, players), 8).yours).toBe(8);
+    expect(shownAt(finished(1, lines, players), null).players).toEqual({ 0: 8, 1: 1, 2: 5 });
+  });
+
   it('shows someone watching the colour they chose as theirs, and the seated as anyone sees them', () => {
     const shown = shownAt(room(2, [player(0, 0, 4), player(1, 1, 4), player(2, null)]), 4);
     expect(shown.seats.slice(0, 2)).toEqual([4, 1]);
@@ -96,8 +119,10 @@ describe('shownAt', () => {
       const taken = shownAt(finished(0, lines, [player(0, 0), player(3, 1, wish), player(2, 2)]), null);
       expect(taken.seats.slice(0, 3)).toEqual([0, 7, 2]);
       expect(taken.players).toEqual({ ...all.players, 3: wish === 3 ? 3 : 1 });
-      // On the newcomer's own screen too: the round was not theirs.
-      expect(shownAt(finished(3, lines, [player(0, 0), player(3, 1, wish), player(2, 2)]), wish).seats.slice(0, 3)).toEqual([0, 7, 2]);
+      // On the newcomer's own screen they are in the colour they chose, whoever of the round had it.
+      const own = shownAt(finished(3, lines, [player(0, 0), player(3, 1, wish), player(2, 2)]), wish);
+      expect(own.yours).toBe(wish);
+      expect(own.seats.slice(0, 3)).toEqual(wish === 3 ? [0, 7, 2] : [0, 1, 2]);
     }
     // Dealt again, the seat is whoever sits there.
     expect(shownAt(room(0, [player(0, 0), player(3, 1, 3), player(2, 2)]), null).seats.slice(0, 3)).toEqual([0, 3, 2]);

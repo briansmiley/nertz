@@ -1,26 +1,29 @@
 // Whose colour is which, on this screen. A seat has a colour of its own (client/cards/Face.tsx `BACKS`, in order), and
-// a player may have chosen one for their cards at every table (`Look.colour`, from `Prefs.colour`). You always see
-// yourself in yours; everyone else in theirs unless two would have the same, and whoever chose none in their seat's
-// unless someone has it. So two screens may show one player in two colours: nothing of the game goes by a colour.
+// a player may have chosen one for their cards at every table (`Look.colour`, from `Prefs.colour`); whoever chose none
+// would have their seat's. You always see yourself in yours, whatever anyone else has. Everyone else you see in theirs
+// unless someone had it before them (`PlayerView.claim`): then, on the others' screens only, they are in one still free.
+// Nobody's choice is ever changed. So two screens may show one player in two colours: nothing of the game goes by a colour.
 import { createContext, useContext } from 'react';
 import { hasSeat } from '../shared/protocol';
 import type { PlayerView, RoomView } from '../shared/types';
 import { BACKS } from './cards/Face';
 
-/** Someone with a colour: who (`PlayerView.id`), the seat whose cards are theirs, and the colour they chose, if any. */
+/** Someone with a colour: who (`PlayerView.id`), the seat whose cards are theirs, the colour they chose, if any, and when they came by the one they would have (`PlayerView.claim`: lower is earlier). */
 export interface Sitter {
   id: number;
   seat: number;
   colour?: number | undefined;
+  claim?: number | undefined;
 }
 
 /**
  * Everyone's colour (which of `n`), no two the same, on the screen of `viewer` (who, or null: nobody of these). It goes
- * by the person, never by who has a seat now. Each of `groups` is given its colours in turn, and nothing that comes
- * later changes them: first the colours chosen, the viewer's own before the others' in the order they came to the table
- * (`id`), so of two who chose the same the earlier has it; then whoever is left keeps their seat's colour if nobody has
- * it, and the rest take the colours still free, in order: first those of seats whose players have another, so that an
- * empty seat's is left for whoever sits in it. With nothing chosen that is each their seat's.
+ * by the person, never by who has a seat now. Each would have the colour they chose, or their seat's (with none chosen,
+ * or where theirs is had), and has it unless someone before them does: the viewer first of all, then by who came by theirs first (`claim`; with
+ * none, by who came to the table first, `id`). So choosing a colour never takes it from whoever has it, but on your own
+ * screen. Whoever is left without takes a colour still free, in order: first those of seats whose players have
+ * another, so that an empty seat's is left for whoever sits in it. Each of `groups` is given its colours in turn, and
+ * nothing that comes later changes them. With nothing chosen that is each their seat's.
  */
 export function playerColours(groups: readonly (readonly Sitter[])[], viewer: number | null, n: number = BACKS.length): Map<number, number> {
   const of = new Map<number, number>();
@@ -32,10 +35,12 @@ export function playerColours(groups: readonly (readonly Sitter[])[], viewer: nu
   };
   const first = (p: Sitter): number => (p.id === viewer ? 0 : 1);
   for (const group of groups) {
-    const order = [...group].sort((a, b) => first(a) - first(b) || a.id - b.id);
+    const order = [...group].sort((a, b) => first(a) - first(b) || (a.claim ?? a.id) - (b.claim ?? b.id) || a.id - b.id);
     for (const p of order) sat.add(p.seat);
-    for (const p of order) if (p.colour !== undefined && p.colour < n && !taken.has(p.colour)) give(p, p.colour);
-    for (const p of order) if (!of.has(p.id) && p.seat < n && !taken.has(p.seat)) give(p, p.seat);
+    for (const p of order) {
+      const theirs = [p.colour, p.seat].find((colour) => colour !== undefined && colour < n && !taken.has(colour));
+      if (theirs !== undefined) give(p, theirs);
+    }
     for (const p of order) {
       if (of.has(p.id)) continue;
       const free = Array.from({ length: n }, (_, colour) => colour).filter((colour) => !taken.has(colour));
@@ -61,9 +66,10 @@ export interface Shown {
  *
  * The cards on the table are their players': whoever sits at them while a round is played (someone who left it keeps
  * their seat until it is over), and on the finished table whoever played it, by its lines (`RoundLine.id`, and its
- * `look` for someone gone since), as the faces and backs go (client/Table.tsx `dress`). Those come first, so the round's
- * cards stay as they are for as long as it is on the screen, whoever leaves, sits down or takes a seat left; whoever
- * sat down since is coloured after them, and so may wait for the next deal for the colour they chose.
+ * `look` for someone gone since), as the faces and backs go (client/Table.tsx `dress`). Someone gone had theirs before
+ * anyone here, and whoever sat down or chose since came by theirs after the round's players: so the round's cards stay
+ * as they are for as long as it is on the screen, whoever leaves, sits down or takes a seat left, but on the screen of
+ * someone who chose one of their colours, who sees themselves in it all the same.
  */
 export function shownAt(room: RoomView | null, chosen: number | null): Shown {
   const players = room?.players ?? [];
@@ -72,13 +78,13 @@ export function shownAt(room: RoomView | null, chosen: number | null): Shown {
   const lines = room?.phase === 'results' ? (room.rounds.at(-1)?.scores ?? []) : [];
   const cast: Sitter[] = lines.map((l) => {
     const p = players.find((q) => q.id === l.id);
-    return { id: l.id, seat: l.seat, colour: p ? wish(p) : l.look?.colour };
+    return { id: l.id, seat: l.seat, colour: p ? wish(p) : l.look?.colour, claim: p ? p.claim : -1 };
   });
-  const rest: Sitter[] = players.filter(hasSeat).filter((p) => !cast.some((c) => c.id === p.id)).map((p) => ({ id: p.id, seat: p.seat, colour: wish(p) }));
+  const rest: Sitter[] = players.filter(hasSeat).filter((p) => !cast.some((c) => c.id === p.id)).map((p) => ({ id: p.id, seat: p.seat, colour: wish(p), claim: p.claim }));
   /** Whose cards a seat's are: the round's player, else whoever sits there; else nobody's (an id no player has), and it has a colour all the same. */
   const holder = BACKS.map((_, seat) => (cast.find((p) => p.seat === seat) ?? rest.find((p) => p.seat === seat))?.id ?? -1 - seat);
   const empty: Sitter[] = holder.flatMap((id, seat) => (id < 0 ? [{ id, seat }] : []));
-  const of = playerColours([cast, rest, empty], me?.id ?? null);
+  const of = playerColours([[...cast, ...rest], empty], me?.id ?? null);
   return {
     players: Object.fromEntries([...cast, ...rest].map((p) => [p.id, of.get(p.id)!])),
     seats: holder.map((id) => of.get(id)!),

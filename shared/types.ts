@@ -249,6 +249,8 @@ export interface PlayerView {
   seat: number | null;
   /** With a seat: when they sat down (a count; lower is earlier). The lobby lists by it, so whoever sits down goes to the end, whichever seat they take. */
   sat?: number;
+  /** When they came by the colour they would have (the one they chose, else their seat's), by the same count: of two who would have one colour, the earlier has it (client/colours.ts). Kept by someone who has stood up, for their cards of the finished round. */
+  claim?: number;
   name: string;
   /** Where the picture they put up of themselves is (server/pictures.ts), if they are signed in and did. */
   picture?: string;
