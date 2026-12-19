@@ -842,6 +842,24 @@
   color: var(--ink-soft);
 }
 
+/* Its W–L word is a button, the whole of it pressable at thumb size: the box grows out over the head with negative margins, the word staying where it was. */
+.peoplelist .you > button.wl {
+  min-width: 3rem;
+  min-height: 2.75rem;
+  margin: -0.9rem -0.6rem -0.9rem 0;
+  padding: 0 0.6rem;
+  border: 0;
+  background: none;
+  text-align: right;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .peoplelist .you > button.wl:hover {
+    color: var(--ink);
+  }
+}
+
 /* On a narrow pad (a phone held upright, or the desktop's beside the fan) a name is set smaller, to wrap at its words beside
    Follow rather than inside the longest of them; narrower still, the list words are smaller and closer, so W–L keeps clear of them. */
 @container (max-width: 22rem) {

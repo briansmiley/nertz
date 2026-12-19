@@ -10,6 +10,7 @@ import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Asked } from './Menu';
 import { PictureCrop } from './PictureCrop';
+import { setPrefs, usePrefs } from './prefs';
 import { usePicture } from './picture';
 
 /** Which rounds are counted (every one, or one kind), drawn (people, bots, or both), and said. */
@@ -108,20 +109,25 @@ export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) 
   return <Dropdown className="among" value={among} options={AMONG} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
 
-/** Whether the page's W–L figures show as a win percentage, and the switch for it. */
+/** Whether W–L figures show as a win percentage (one choice, kept in this browser, for every place they are), and the switch for it. */
 type Rate = { percent: boolean; flip: () => void };
 const useRate = (): Rate => {
-  const [percent, set] = useState(false);
-  return { percent, flip: () => set(!percent) };
+  const { winPercent: percent } = usePrefs();
+  return { percent, flip: () => setPrefs({ winPercent: !percent }) };
 };
 
-/** A W–L figure that is a button: it switches the page between its record and a win percentage, coloured from theirs (0) through the ink (50) to yours (100). With no rounds, a dash. */
+/** A win share as a colour, strong at both ends (red at none, green at all) and the plain ink at half: 40 and 60 already lean red and green. */
+const rateColour = (share: number): string => {
+  const p = Math.round(share * 100);
+  const end = p < 50 ? '#c1121f' : '#08782f';
+  return `color-mix(in oklab, ${end} ${Math.round(Math.sqrt(Math.abs(p - 50) / 50) * 100)}%, var(--ink))`;
+};
+
+/** A W–L figure that is a button: it switches every W–L figure between its record and a win percentage, coloured by `rateColour`. With no rounds, a dash. */
 function Wins({ rate, rounds, share, record }: { rate: Rate; rounds: number; share: number; record: React.ReactNode }) {
   if (!rounds) return '–';
-  const p = Math.round(share * 100);
-  const color = p <= 50 ? `color-mix(in srgb, var(--ink-soft) ${p * 2}%, var(--theirs))` : `color-mix(in srgb, var(--yours) ${(p - 50) * 2}%, var(--ink-soft))`;
   return (
-    <button type="button" className="rate" style={rate.percent ? { color } : undefined} data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+    <button type="button" className="rate" style={rate.percent ? { color: rateColour(share) } : undefined} data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
       {rate.percent ? percent(share) : record}
     </button>
   );
@@ -173,6 +179,8 @@ function recordOf(stats: Stats, rate: Rate): Figure[] {
 
 /** The rounds you both played that neither finished ahead in. */
 const levelOf = (v: Versus): number => v.rounds - v.ahead - v.behind;
+/** The share of their rounds you won, the level ones as half. */
+const wonOf = (v: Versus): number => (v.ahead + levelOf(v) / 2) / v.rounds;
 /** You against someone, as one figure: the rounds you finished ahead of them, and behind, with the level ones (if any) in grey between (no rounds at all: a dash). */
 const winLoss = (v: Versus): React.ReactNode => {
   const level = levelOf(v);
@@ -194,7 +202,7 @@ function versusOf(v: Versus, rate: Rate): Figure[] {
   ];
   const points: Figure = [pair(v.rounds, v.points, v.theirs), 'points'];
   const snipes: Figure = [pair(v.rounds, v.snipes, v.sniped), 'snipes'];
-  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [<Wins rate={rate} rounds={v.rounds} share={(v.ahead + levelOf(v) / 2) / v.rounds} record={winLoss(v)} />, rate.percent ? 'win %' : levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
+  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [<Wins rate={rate} rounds={v.rounds} share={wonOf(v)} record={winLoss(v)} />, rate.percent ? 'win %' : levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
 }
 
 /** Your record: the rounds `among` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
@@ -351,6 +359,7 @@ function ListCounts({ handle }: { handle: string }) {
  */
 export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
   const people = usePeople()?.filter(inList(list));
+  const rate = useRate();
   return (
     <div className={`profile peoplelist ${list}`}>
       <div className="you">
@@ -366,7 +375,11 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
             ),
           )}
         </h2>
-        {!!people?.length && <span className="wl">W–L</span>}
+        {!!people?.length && (
+          <button type="button" className="wl rate" data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+            {rate.percent ? 'win %' : 'W–L'}
+          </button>
+        )}
       </div>
       {people && (
         <ul>
@@ -382,7 +395,7 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
                   >
                     <TheirPicture picture={picture} name={called} />
                     <span className="name">{called}</span>
-                    <span className="wl">{versus ? winLoss(versus) : '–'}</span>
+                    <span className="wl">{!versus?.rounds ? '–' : rate.percent ? <span style={{ color: rateColour(wonOf(versus)) }}>{percent(wonOf(versus))}</span> : winLoss(versus)}</span>
                   </a>
                 ) : (
                   <span className="private" data-tip="Private page">
