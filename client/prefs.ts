@@ -276,7 +276,7 @@ export function setPrefs(patch: Partial<Prefs>): void {
 }
 
 /** The backs your account has, taken over as this browser's. (With a lot, the one back it had stays, for when the lot is given up.) */
-export const takeBacks = ({ backs, bare, colour = null }: BackLook): void => change({ bare, colour, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
+export const takeBacks = ({ backs, bare, colour }: BackLook): void => change({ bare, colour: colour ?? null, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
 
 export const setLevel = (which: keyof Levels, to: number): void => setPrefs({ levels: { ...prefs.get().levels, [which]: to } });
 

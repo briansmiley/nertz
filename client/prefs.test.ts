@@ -182,7 +182,7 @@ describe('the backs you chose', () => {
 
   it('are the back or the lot it is drawn from, the edge and the colour, and no more of your prefs', () => {
     expect(backLookOf(DEFAULT_PREFS)).toEqual({ backs: { k: 'own', back: 'plain' }, bare: false });
-    expect(backLookOf({ ...DEFAULT_PREFS, deck: 'pixel', night: true, back: 'damask', bare: true, colour: 4 })).toEqual({ backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 });
+    expect(backLookOf(cleanPrefs({ deck: 'pixel', night: true, back: 'damask', bare: true, colour: 4 }))).toEqual({ backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 });
     expect(backLookOf({ ...DEFAULT_PREFS, back: 'damask', random: 'all' })).toEqual({ backs: { k: 'lot', lot: 'all', drawn: null }, bare: false });
   });
 
