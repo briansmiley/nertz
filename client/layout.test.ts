@@ -318,7 +318,7 @@ describe('table layout', () => {
     const drawn = (r: Rect, turn: number): Rect => (turn ? { x: r.x + (r.w - r.h) / 2, y: r.y + (r.h - r.w) / 2, w: r.h, h: r.w } : r);
     for (const [W, H] of [...WINDOWS, [390, 780], [844, 390]] as [number, number][]) {
       for (let n = 2; n <= 6; n++) {
-        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0);
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, undefined, [], undefined, undefined, undefined, seats(n)); // (every hand with its nertz pile on the left: the count is at the pile's right corner, beside the first work pile)
         for (const s of [L.me!, ...L.opponents]) {
           const { x, y, d } = s.count;
           const pile = drawn(s.nertz, s.turn);
@@ -1730,7 +1730,7 @@ describe('a phone held upright', () => {
         const me = L.me!;
         // Your hand: two rows, the work piles over the nertz pile and the stock, all of it on the screen.
         expect(me.workAt.every((r) => r.y < me.nertz.y && r.x >= 0 && r.x + r.w <= W), at).toBe(true);
-        expect(me.nertz.x < me.stock.x && me.stock.x < me.waste.x && me.waste.x + me.waste.w <= W && me.nertz.y + me.nertz.h <= H, at).toBe(true);
+        expect(me.stock.x < me.waste.x && me.waste.x + me.waste.w <= me.nertz.x && me.nertz.x + me.nertz.w <= W && me.nertz.y + me.nertz.h <= H, at).toBe(true); // (the stock at the left edge, the nertz pile at the right one)
         expect(me.work.every((r) => r.y + r.h <= me.nertz.y), at).toBe(true); // a dealt pile ends above the second row
         expect(me.nertz.w, at).toBeGreaterThanOrEqual(56); // cards a thumb can take hold of
         // The felt: on the screen, under the others and above your hand.

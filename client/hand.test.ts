@@ -739,7 +739,7 @@ describe('a finger', () => {
       for (const [W, H] of [[393, 852], [411, 729]]) {
         for (const [id, i] of [['0:H9', 3], ['0:HQ', 0]] as const) {
           for (const k of [0.1, 0.25, 0.5, 0.75]) {
-            const t = seatAt(deal(), { W, H, touch: true });
+            const t = seatAt(deal(), { W, H, touch: true, left: true }); // (the waste at the right edge, under the work pile it is nearest)
             const lay = t.card(id);
             const [w, h] = [lay.s * CARD_W, lay.s * CARD_H];
             const f = { x: lay.x + w / 2, y: lay.y + h * k };
@@ -749,7 +749,7 @@ describe('a finger', () => {
             t.up(f);
             expect(t.sent, `${W}x${H} ${id} finger ${k} down it`).toEqual([hold(id), release]);
           }
-          const on = seatAt(deal(), { W, H, touch: true });
+          const on = seatAt(deal(), { W, H, touch: true, left: true });
           aim(on, on.at(id), on.work(i));
           expect(on.sight?.pile).toEqual(on.L.me!.work[i]);
           letGo(on);
@@ -760,7 +760,7 @@ describe('a finger', () => {
 
     it('a card carried onto the top card of a long work pile, which comes down near the waste, goes on it, with the finger on the waste', () => {
       const deal = () => table([{ nertz: 'C3', work: ['S5', 'H4', 'DA', 'CK HQ CJ H10 C9'], waste: 'H8' }, {}]);
-      const t = seatAt(deal(), phone);
+      const t = seatAt(deal(), { ...phone, left: true }); // (with the nertz pile on the left, the waste is under the fourth work pile)
       const top = t.L.me!.work[3]!;
       const waste = t.L.me!.waste;
       const f = { x: (waste.x + top.x + top.w) / 2, y: waste.y + 3 }; // over the waste, and below the top card
