@@ -248,11 +248,11 @@ describe('bots starting piles', () => {
         expect(picks.filter((p) => Math.abs(p.x) > w || Math.abs(p.y) > h / 2).length).toBeGreaterThan(10);
       }
       // No "own side": the same random numbers give the same place to whoever is asked.
-      const places = [0, n - 1].map((seat) => {
+      const picked = [0, n - 1].map((seat) => {
         const { view } = withAce(n, seat, 3 + n);
         return (chooseIntent(wasteOnly(view, seat), seat, freshMemory(), seeded(7))!.intent as Extract<Intent, { k: 'move' }>).to;
       });
-      expect(places[0]).toEqual(places[1]);
+      expect(picked[0]).toEqual(picked[1]);
     }
   });
 

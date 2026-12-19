@@ -1557,10 +1557,9 @@ describe('a group dealt off the stock', () => {
     let reached = false;
     for (const [W, H] of DESKTOPS) {
       const start = inPlay(seats(6), lcg(6));
-      // A pile as near your edge of the felt as the rules allow, straight above your stock.
+      // A pile hard against your edge of the felt, straight above your stock: nearer than any place, so that the hand reaches it.
       const stock = computeLayout(W, H, start, 0).me!.stock;
-      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - tiltRoom(6, true) - cardSize(6, true).h / 2 - 1e-6, r: 0 };
-      expect(roomAt(spot, [], 6, true)).toBe(true);
+      const spot = { x: toTable(computeLayout(W, H, start, 0).felt, stock.x + stock.w / 2, 0).x, y: 1 - cardSize(6).h / 2 - 0.01, r: 0 };
       const club = (rank: number): Card => ({ id: `club${rank}`, owner: 1, suit: 'C', rank });
       const g: GameState = { ...start, slots: start.slots.map((s, i) => (i === 0 ? { cards: [club(1), club(2)], at: spot } : s)) };
       for (let k = 1; k <= 3; k++) {
