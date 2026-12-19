@@ -54,6 +54,14 @@ export interface Look {
   bare: boolean;
   colour?: number;
 }
+/**
+ * All that is chosen on the Deck style page (client/BackPicker.tsx), as it is kept with an account (`Account.deckStyle`):
+ * the look of one's cards, and whether one sees every card in four colours, which no table is told.
+ */
+export interface DeckStyle {
+  look: Look;
+  fourColour: boolean;
+}
 /** The look of a bot's cards, and of anyone's until they say theirs. */
 export const PLAIN_LOOK: Look = { deck: 'modern', night: false, backs: { k: 'own', back: 'plain' }, bare: false };
 
@@ -449,6 +457,13 @@ function parseLook(raw: unknown): Look | null {
   if (!isObj(raw)) return null;
   const backs = parseBacks(raw.backs);
   return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare, ...(isIndex(raw.colour, MAX_PLAYERS) && { colour: raw.colour }) } : null;
+}
+
+/** A deck style, if that is what `raw` is, all of it: null for anything else (a back or a deck there is no longer, or not yet; a colour that is none). */
+export function parseDeckStyle(raw: unknown): DeckStyle | null {
+  if (!isObj(raw) || !isObj(raw.look) || typeof raw.fourColour !== 'boolean') return null;
+  const look = parseLook(raw.look);
+  return look && look.colour === raw.look.colour ? { look, fourColour: raw.fourColour } : null;
 }
 
 /** Strips control characters, collapses whitespace, trims and caps length. May return ''. */

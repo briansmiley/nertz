@@ -231,6 +231,9 @@ const MIGRATIONS: string[] = [
                                                        from json_each(header, '$.seats') s)))
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
+  // The deck style they chose (shared/protocol.ts `DeckStyle`), as JSON: null for none chosen yet.
+  `alter table profile add column back_look text;`,
+  `alter table profile rename column back_look to deck_style;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

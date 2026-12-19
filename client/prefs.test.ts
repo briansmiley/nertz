@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK, type Look } from '../shared/protocol';
-import { cleanPrefs, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, lookOf, loudness, micGain, seenLook, takeKey } from './prefs';
+import { cleanPrefs, deckStyleOf, DEFAULT_PREFS, gateLevel, GATE_MAX, hotkeyPressed, keyFree, lookOf, loudness, micGain, seenLook, takeKey } from './prefs';
 
 describe('cleanPrefs: Tap to play', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
@@ -173,6 +173,39 @@ describe('hotkeyPressed', () => {
   });
   it('is not the key with a modifier, or held down', () => {
     for (const over of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { repeat: true }]) expect(hotkeyPressed(press(over), 'KeyM')).toBe(false);
+  });
+});
+
+describe('your deck style', () => {
+  afterEach(() => vi.resetModules());
+  const fresh = (): Promise<typeof import('./prefs')> => (vi.resetModules(), import('./prefs'));
+
+  it('is the look of your cards and the four colours, and no more of your prefs', () => {
+    expect(deckStyleOf(DEFAULT_PREFS)).toEqual({ look: PLAIN_LOOK, fourColour: false });
+    expect(deckStyleOf(cleanPrefs({ deck: 'pixel', night: true, back: 'damask', bare: true, colour: 4, fourColour: true, middleFaces: 'big' }))).toEqual({ look: { deck: 'pixel', night: true, backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 }, fourColour: true });
+    expect(deckStyleOf({ ...DEFAULT_PREFS, back: 'damask', random: 'all' })).toEqual({ look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: null } }, fourColour: false });
+  });
+
+  it('is said as you change any of it, and not as anything else changes, the same is chosen again, or the account\'s is taken over', async () => {
+    const prefs = await fresh();
+    let chosen = 0;
+    prefs.onStyleChosen(() => chosen++);
+    prefs.setPrefs({ muted: true, middleFaces: 'big' });
+    prefs.setPrefs({ back: 'plain', random: null, deck: 'modern' });
+    expect(chosen).toBe(0);
+    prefs.setPrefs({ back: 'damask' });
+    prefs.setPrefs({ bare: true });
+    prefs.setPrefs({ colour: 3 });
+    prefs.setPrefs({ random: 'all' });
+    prefs.setPrefs({ deck: 'pixel' });
+    prefs.setPrefs({ night: true });
+    prefs.setPrefs({ fourColour: true });
+    expect(chosen).toBe(7);
+    prefs.takeStyle({ look: { ...PLAIN_LOOK, deck: 'classic', backs: { k: 'own', back: 'hilbert' } }, fourColour: false });
+    expect(chosen).toBe(7);
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'classic', night: false, fourColour: false, back: 'hilbert', random: null, bare: false, colour: null, muted: true, middleFaces: 'big' });
+    prefs.takeStyle({ look: { ...PLAIN_LOOK, night: true, backs: { k: 'lot', lot: 'all', drawn: null }, bare: true, colour: 2 }, fourColour: true });
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'modern', night: true, fourColour: true, back: 'hilbert', random: 'all', bare: true, colour: 2 });
   });
 });
 

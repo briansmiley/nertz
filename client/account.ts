@@ -1,15 +1,16 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
-// nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
+// nothing of its own (but `WHOSE_KEY`): it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // and who follows them (`/profile/people`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
-import { heard, owesSignOut, signedOut } from './record';
+import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
+import { heard, owesSignOut, remembered, signedOut } from './record';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
-import { handleOf, isRoomCode } from '../shared/protocol';
+import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
@@ -58,9 +59,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }) };
+  const deckStyle = parseDeckStyle(v.deckStyle);
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -74,15 +76,19 @@ let again: ReturnType<typeof setTimeout> | undefined;
 let unanswered = 0;
 /** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
 let asks = 0;
+/** How many times a deck style has been saved to the account (`saveStyle`): an answer asked for before one may have that from before it. */
+let saves = 0;
 
 /** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
 async function ask(): Promise<void> {
   const n = ++asks;
+  const before = saves;
   clearTimeout(again);
   again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   const { status, body } = await askJson(PROFILE_PATH);
   if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
+  if (before !== saves) return ask();
   const said = read(status, body);
   const you = signedIn(said);
   if (you && owesSignOut(you.id)) {
@@ -98,7 +104,8 @@ async function ask(): Promise<void> {
   } else if (said !== 'unknown') {
     if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
     unanswered = 0;
-    return set(said);
+    set(said);
+    return settleStyle(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
@@ -198,13 +205,18 @@ export async function signOut(): Promise<void> {
   await ask();
 }
 
+/** Asks the server to change what is said of your profile: with an `id`, only if that is who is signed in (else a 401). Null for no answer. */
+const put = (fields: { name?: string; handle?: string; private?: boolean; deckStyle?: DeckStyle; id?: string }): Promise<Response | null> =>
+  fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
 async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
-  const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+  const res = await put(fields);
   if (!res?.ok) return lapsed(res?.status ?? 0);
   const was = signedIn(signed.get())?.handle;
   const next = read(res.status, await res.json().catch(() => null));
   if (typeof next !== 'object') return 0;
+  asks++; // (an answer still on its way to who is signed in may be from before this)
   set(next);
   const now = signedIn(next)?.handle;
   if (was && now && now !== was) moved(was, now);
@@ -225,6 +237,92 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await change({ private: on })) === true;
+
+// Your deck style is kept with your account, so that it is yours wherever you sign in. The screen goes by this browser's
+// (client/prefs.ts); here it is taken from the account when the server says who is signed in, and saved to it as you
+// change it.
+
+/**
+ * Whose this browser's deck style is (an account's id, or '' for whoever the server will say is signed in), and whether
+ * that account has it yet. Until it has (however long the server could not be reached, and through a reload), what it has
+ * does not undo it. Null for nobody's: chosen by a guest, or before any was kept with an account.
+ */
+interface Whose {
+  of: string;
+  saved: boolean;
+}
+const WHOSE_KEY = 'nertz.deckStyle';
+function whose(): Whose | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(WHOSE_KEY) ?? 'null') as Partial<Record<keyof Whose, unknown>> | null;
+    return typeof v?.of === 'string' ? { of: v.of, saved: v.saved === true } : null;
+  } catch {
+    return null;
+  }
+}
+function setWhose(next: Whose | null): void {
+  try {
+    if (next) localStorage.setItem(WHOSE_KEY, JSON.stringify(next));
+    else localStorage.removeItem(WHOSE_KEY);
+  } catch {
+    // no storage: it is saved now or not at all
+  }
+}
+
+/** Whether this browser's deck style is still to be saved to account `id`: never one someone else chose. (With no storage, whose it is is not known: it is.) */
+const due = (id: string): boolean => {
+  const w = whose();
+  return !w || (!w.saved && (w.of === id || w.of === ''));
+};
+
+let saving = false;
+/**
+ * This browser's deck style saved to the account signed in, while it is `due` there: one save at a time, then again if it
+ * was changed meanwhile, so that the last chosen is the last saved. With no answer, who is signed in is asked again in a
+ * while, which saves it (`settleStyle`). The answer is not heard as who is signed in: they may have signed out since.
+ */
+async function saveStyle(): Promise<void> {
+  if (saving) return;
+  saving = true;
+  for (let you = signedIn(signed.get()); you && due(you.id); you = signedIn(signed.get())) {
+    const deckStyle = deckStyleOf(getPrefs());
+    const res = await put({ deckStyle, id: you.id });
+    if (!res?.ok) {
+      if (read(lapsed(res?.status ?? 0), null) === 'unknown') again ??= setTimeout(() => void ask(), AGAIN_MS.at(-1));
+      break;
+    }
+    saves++;
+    if (!due(you.id) || !sameStyle(deckStyle, deckStyleOf(getPrefs()))) continue;
+    setWhose({ of: you.id, saved: true });
+    break;
+  }
+  saving = false;
+}
+
+/**
+ * The server has said who is signed in: their account's deck style is taken as this browser's. But if one chosen here is
+ * still to be saved to it, that is; and if it has none, it is given this browser's, unless that is the default, or
+ * someone else's.
+ */
+function settleStyle(said: Signed): void {
+  const had = whose();
+  const you = signedIn(said);
+  if (!you) return void (waysIn(said) && had?.of === '' && setWhose(null)); // (it was a guest who chose it)
+  const owed = had && due(you.id);
+  if (!owed && you.deckStyle) {
+    takeStyle(you.deckStyle);
+    return setWhose({ of: you.id, saved: true });
+  }
+  if (!owed && (had || sameStyle(deckStyleOf(getPrefs()), deckStyleOf(DEFAULT_PREFS)))) return;
+  setWhose({ of: you.id, saved: false });
+  void saveStyle();
+}
+
+onStyleChosen(() => {
+  const now = signed.get();
+  setWhose(waysIn(now) ? null : { of: signedIn(now)?.id ?? remembered()?.id ?? '', saved: false });
+  void saveStyle();
+});
 
 /** The side of a picture as it is sent: the server draws it afresh at its own size (server/pictures.ts); this only keeps what is sent small. */
 const SENT_SIDE = 256;

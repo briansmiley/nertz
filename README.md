@@ -1075,7 +1075,7 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   single hyphens between them, nobody else's and none of the few kept for the site (`RESERVED_HANDLES`,
   `server/accounts.ts`); a changed one frees the old, whose links then lead nowhere (no aliases). Profiles made before
   there were handles are given theirs when the server starts, made the same way (the first to have signed up has the
-  name's own). And whether that page is `private` (off unless they switch it on).
+  name's own). And whether that page is `private` (off unless they switch it on), and their deck style.
 
 Who someone at a table is signed in as is what their socket's cookie said as it opened, and is never sent to anyone
 else: the room tells someone signed in only where the others signed in have their pages (`PlayerView.handle`), unless
