@@ -312,7 +312,7 @@ describe('your backs, kept with your account', () => {
   /** What the server has: who is signed in (null: nobody), and their backs. */
   let who: string | null;
   let kept: BackLook | undefined;
-  /** The backs sent up to it, in order; whether it can be reached; and, while `held`, what lets each PUT through. */
+  /** The backs sent up to it, in order; whether it can be reached; and, while `held`, what lets each answer through. */
   let sent: BackLook[];
   let up: boolean;
   let held: (() => void)[] | null;
@@ -323,18 +323,22 @@ describe('your backs, kept with your account', () => {
     vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
     vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
       if (url !== PROFILE_PATH) return new Response('{}');
-      const said = init?.method === 'PUT' ? (JSON.parse(init.body!) as { backLook: BackLook }).backLook : null;
-      if (said) {
-        sent.push(said);
-        if (held) await new Promise<void>((go) => held!.push(go));
-      }
-      if (!up) return new Response(null, { status: 503 });
-      if (!who) return new Response(JSON.stringify({ ways: ['email'] }), { status: said ? 401 : 200 });
-      if (said) kept = said;
-      return new Response(JSON.stringify({ id: who, name: 'Ada', handle: 'ada', picture: null, private: false, backLook: kept }));
+      const said = init?.method === 'PUT' ? (JSON.parse(init.body!) as { backLook: BackLook; id: string }) : null;
+      if (said) sent.push(said.backLook);
+      const answer = ((): Response => {
+        if (!up) return new Response(null, { status: 503 });
+        if (!who || (said && said.id !== who)) return new Response(JSON.stringify({ ways: ['email'] }), { status: said ? 401 : 200 });
+        if (said) kept = said.backLook;
+        return new Response(JSON.stringify({ id: who, name: 'Ada', handle: 'ada', picture: null, private: false, backLook: kept }));
+      })();
+      if (held) await new Promise<void>((go) => held!.push(go));
+      return answer;
     });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
   /** The page loaded (what the browser keeps is kept): `hear` asks the server who is signed in, and hears. */
@@ -432,6 +436,74 @@ describe('your backs, kept with your account', () => {
     await page.hear();
     expect(page.has()).toEqual(own('hilbert'));
     expect(sent).toEqual([]);
+  });
+
+  it('not yet saved are not given to someone else who has none either, and wait for whose they are through a signing out', async () => {
+    const page = await load();
+    await page.hear();
+    up = false;
+    page.pick('damask');
+    await settled();
+    sent.length = 0;
+    for (const next of [null, 'u2', 'u2']) {
+      [up, who] = [true, next];
+      await page.hear();
+    }
+    expect(sent).toEqual([]);
+    who = 'u1';
+    await page.hear();
+    expect(kept).toEqual(own('damask'));
+  });
+
+  it('are not saved to someone else who has signed in since in another window: this one learns who it is', async () => {
+    const page = await load();
+    await page.hear();
+    [who, kept] = ['u2', own('hilbert')];
+    page.pick('damask');
+    await settled();
+    expect(kept).toEqual(own('hilbert'));
+    expect(page.has()).toEqual(own('hilbert'));
+  });
+
+  it('go up by themselves a while after a save that got no answer', async () => {
+    const page = await load();
+    await page.hear();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    up = false;
+    page.pick('damask');
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    up = true;
+    await vi.waitFor(() => (vi.advanceTimersByTime(10_000), expect(kept).toEqual(own('damask'))));
+  });
+
+  it('saved with the answer late: it signs nobody in again who has signed out since', async () => {
+    const page = await load();
+    await page.hear();
+    expect(storage.has('nertz.account')).toBe(true);
+    const late: (() => void)[] = (held = []);
+    page.pick('damask');
+    await settled();
+    [held, who] = [null, null];
+    await page.hear();
+    late[0]!();
+    await settled();
+    expect(storage.has('nertz.account')).toBe(false);
+  });
+
+  it('are not undone by an answer from before they were saved', async () => {
+    kept = own('hilbert');
+    const page = await load();
+    await page.hear();
+    const late: (() => void)[] = (held = []);
+    const hearing = page.hear();
+    await settled();
+    held = null;
+    page.pick('damask');
+    await settled();
+    late[0]!();
+    await hearing;
+    expect(page.has()).toEqual(own('damask'));
+    expect(kept).toEqual(own('damask'));
   });
 });
 

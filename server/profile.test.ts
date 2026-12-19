@@ -112,7 +112,10 @@ describe('profile', () => {
     for (const bad of [null, 'damask', {}, { backs: own.backs }, { ...own, backs: { k: 'own', back: 'nope' } }, { ...own, backs: { k: 'lot', lot: 'nope' } }, { ...own, bare: 'no' }, { ...own, colour: 10 }, { ...own, colour: null }]) expect((await choose(bad)).status).toBe(400);
     expect((await ada.ask('/profile', { name: 'Countess', backLook: {} }, { method: 'PUT' })).status).toBe(400);
     expect(await profile(ada)).toMatchObject({ name: 'Ada', backLook: lot });
-    // Nobody else's, nor anyone else's to see.
+    // Nobody else's, nor anyone else's to see; nor saved to whoever is signed in now by a window that takes them for someone else.
+    const { id } = (await profile(ada)) as { id: string };
+    expect((await bob.ask('/profile', { backLook: own, id }, { method: 'PUT' })).status).toBe(401);
+    expect((await ada.ask('/profile', { backLook: lot, id }, { method: 'PUT' })).status).toBe(200);
     expect(await profile(bob)).not.toHaveProperty('backLook');
     await bob.ask('/profile/people/ada', undefined, { method: 'PUT' });
     for (const path of ['/stats/ada', '/profile/people']) expect(await (await bob.ask(path)).text()).not.toContain('backLook');

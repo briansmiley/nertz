@@ -52,7 +52,8 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
       // whether the page is private, yes or no; the backs of one's cards. A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
-      const { name: raw, handle: asked, private: hidden, backLook: chosen } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; backLook?: unknown };
+      const { name: raw, handle: asked, private: hidden, backLook: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; backLook?: unknown; id?: unknown };
+      if (id !== undefined && id !== me.id) return json(res, 401, { ways: accounts.ways }); // (from a window that has not heard someone else signed in since)
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
       const backLook = chosen === undefined ? undefined : parseBackLook(chosen);

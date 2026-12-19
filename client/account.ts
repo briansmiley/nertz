@@ -1,6 +1,6 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
-// nothing of its own (but `UNSAVED_KEY`): it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
+// nothing of its own (but `WHOSE_KEY`): it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // and who follows them (`/profile/people`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole } from './ask';
@@ -76,15 +76,19 @@ let again: ReturnType<typeof setTimeout> | undefined;
 let unanswered = 0;
 /** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
 let asks = 0;
+/** How many times backs have been saved to the account (`saveBacks`): an answer asked for before one may have those from before it. */
+let saves = 0;
 
 /** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
 async function ask(): Promise<void> {
   const n = ++asks;
+  const before = saves;
   clearTimeout(again);
   again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   const { status, body } = await askJson(PROFILE_PATH);
   if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
+  if (before !== saves) return ask();
   const said = read(status, body);
   const you = signedIn(said);
   if (you && owesSignOut(you.id)) {
@@ -201,9 +205,13 @@ export async function signOut(): Promise<void> {
   await ask();
 }
 
+/** Asks the server to change what is said of your profile: with an `id`, only if that is who is signed in (else a 401). Null for no answer. */
+const put = (fields: { name?: string; handle?: string; private?: boolean; backLook?: BackLook; id?: string }): Promise<Response | null> =>
+  fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
-async function change(fields: { name?: string; handle?: string; private?: boolean; backLook?: BackLook }): Promise<true | number> {
-  const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
+  const res = await put(fields);
   if (!res?.ok) return lapsed(res?.status ?? 0);
   const was = signedIn(signed.get())?.handle;
   const next = read(res.status, await res.json().catch(() => null));
@@ -235,37 +243,51 @@ export const setPrivate = async (on: boolean): Promise<boolean> => (await change
 // choose others.
 
 /**
- * Whose backs chosen here their account does not have yet: their id, or '' for whoever the server will say is signed
- * in. Until it has them (however long the server could not be reached, and through a reload), they are not undone by
- * what it has, and go up the next time the server says it is them, or they choose again.
+ * Whose this browser's backs are (an account's id, or '' for whoever the server will say is signed in), and whether that
+ * account has them yet. Until it has (however long the server could not be reached, and through a reload), what it has
+ * does not undo them. Null for nobody's: chosen by a guest, or before there were any with an account.
  */
-const UNSAVED_KEY = 'nertz.backs';
-function unsaved(): string | null {
+interface Whose {
+  of: string;
+  saved: boolean;
+}
+const WHOSE_KEY = 'nertz.backs';
+function whose(): Whose | null {
   try {
-    return localStorage.getItem(UNSAVED_KEY);
+    const v = JSON.parse(localStorage.getItem(WHOSE_KEY) ?? 'null') as Partial<Record<keyof Whose, unknown>> | null;
+    return typeof v?.of === 'string' ? { of: v.of, saved: v.saved === true } : null;
   } catch {
     return null;
   }
 }
-function setUnsaved(whose: string | null): void {
+function setWhose(next: Whose | null): void {
   try {
-    if (whose === null) localStorage.removeItem(UNSAVED_KEY);
-    else localStorage.setItem(UNSAVED_KEY, whose);
+    if (next) localStorage.setItem(WHOSE_KEY, JSON.stringify(next));
+    else localStorage.removeItem(WHOSE_KEY);
   } catch {
     // no storage: they are saved now or not at all
   }
 }
 
 let saving = false;
-/** This browser's backs saved to the account signed in: one save at a time, then again if others were chosen meanwhile, so that the last chosen is the last saved. */
+/**
+ * This browser's backs saved to the account signed in: one save at a time, then again if others were chosen meanwhile,
+ * so that the last chosen is the last saved. With no answer, who is signed in is asked again in a while, which saves
+ * them (`settleBacks`). The answer is not heard as who is signed in: they may have signed out since.
+ */
 async function saveBacks(): Promise<void> {
-  if (saving || !signedIn(signed.get())) return;
+  if (saving) return;
   saving = true;
-  for (;;) {
+  for (let you = signedIn(signed.get()); you; you = signedIn(signed.get())) {
     const backLook = backLookOf(getPrefs());
-    if ((await change({ backLook })) !== true) break;
+    const res = await put({ backLook, id: you.id });
+    if (!res?.ok) {
+      if (read(lapsed(res?.status ?? 0), null) === 'unknown') again ??= setTimeout(() => void ask(), AGAIN_MS.at(-1));
+      break;
+    }
+    saves++;
     if (!sameBacks(backLook, backLookOf(getPrefs()))) continue;
-    setUnsaved(null);
+    setWhose({ of: you.id, saved: true });
     break;
   }
   saving = false;
@@ -273,24 +295,26 @@ async function saveBacks(): Promise<void> {
 
 /**
  * The server has said who is signed in: their account's backs are taken as this browser's. But if some chosen here are
- * still to be saved to it, those are; and if it has none, it is given this browser's, unless they are the default.
+ * still to be saved to it, those are; and if it has none, it is given this browser's, unless they are the default, or
+ * someone else's.
  */
 function settleBacks(said: Signed): void {
+  const had = whose();
   const you = signedIn(said);
-  if (!you) return void (waysIn(said) && setUnsaved(null)); // (a guest's are the browser's alone)
-  const whose = unsaved();
-  if (whose !== you.id && whose !== '') {
-    setUnsaved(null);
-    if (you.backLook) return takeBacks(you.backLook);
-    if (sameBacks(backLookOf(getPrefs()), backLookOf(DEFAULT_PREFS))) return;
+  if (!you) return void (waysIn(said) && had?.of === '' && setWhose(null)); // (it was a guest who chose them)
+  const owed = had && !had.saved && (had.of === you.id || had.of === '');
+  if (!owed && you.backLook) {
+    takeBacks(you.backLook);
+    return setWhose({ of: you.id, saved: true });
   }
-  setUnsaved(you.id);
+  if (!owed && (had || sameBacks(backLookOf(getPrefs()), backLookOf(DEFAULT_PREFS)))) return;
+  setWhose({ of: you.id, saved: false });
   void saveBacks();
 }
 
 onBacksChosen(() => {
-  if (waysIn(signed.get())) return;
-  setUnsaved(signedIn(signed.get())?.id ?? remembered()?.id ?? '');
+  const now = signed.get();
+  setWhose(waysIn(now) ? null : { of: signedIn(now)?.id ?? remembered()?.id ?? '', saved: false });
   void saveBacks();
 });
 
