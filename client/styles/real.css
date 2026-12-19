@@ -87,8 +87,9 @@
 }
 
 /* On a card that asks who someone is, the names are a list, one to a line, as high as all of them (so that narrowing
-   them moves nothing) up to five and a half, the half to show that there are more; and the card no higher than the
-   window, or than a phone's keyboard leaves of it (`--seen`, Menu.tsx `Asked`): the list gives way. */
+   them moves nothing) up to five and a half; and the card no higher than the
+   window, or than a phone's keyboard leaves of it (`--seen`, Menu.tsx `Asked`): the list gives way. Its foot is shaded while
+   there are more under it: the paper at the end of the names, scrolled with them, covers the shade. */
 .asked .paper-card:has(.combo) {
   display: flex;
   flex-direction: column;
@@ -114,6 +115,9 @@
 .asked .combo [role='listbox'] {
   display: block;
   height: calc(min(var(--offers), 5.5) * 2.4rem);
+  background:
+    linear-gradient(transparent, var(--paper) 60%) bottom / 100% 1.6rem no-repeat local,
+    linear-gradient(transparent, rgba(27, 39, 51, 0.16) 70%, transparent) bottom / 100% 1.1rem no-repeat scroll;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
