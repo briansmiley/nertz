@@ -82,6 +82,30 @@ describe('the places', () => {
     }
   });
 
+  it('lie in no rows, columns or diagonals, yet evenly: nowhere is a card let go far from one', () => {
+    for (const n of COUNTS) {
+      const { w, h } = cardSize(n);
+      const all = places(n);
+      // Lines `2 * PI / hypot(a, b)` of a card apart, across the way (a, b): how far the places keep to them, from 0 to 1 (every one on a line).
+      for (let a = -7; a <= 7; a += 0.5) {
+        for (let b = 0; b <= 7; b += 0.5) {
+          const apart = Math.hypot(a, b);
+          if (apart < 2.6 || apart > 7) continue;
+          const turns = all.map((p) => (a * p.x) / w + (b * p.y) / h);
+          const sum = (f: (v: number) => number): number => turns.reduce((t, v) => t + f(v), 0);
+          expect(Math.hypot(sum(Math.cos), sum(Math.sin)) / all.length, `${n} players, lines across ${a}, ${b}`).toBeLessThan(0.65);
+        }
+      }
+      const r = lcg(n);
+      for (let k = 0; k < 2000; k++) {
+        const p = anywhere(r, 1, n);
+        if (!corners({ ...p, r: 0 }, n).every((c) => onFelt(c, n))) continue;
+        const at = placeNear(p, [], n)!;
+        expect(Math.hypot(at.x - p.x, at.y - p.y), `${n} players, ${p.x}, ${p.y}`).toBeLessThan(1.5 * w);
+      }
+    }
+  });
+
   it('placeNear is the nearest free one, wherever it is aimed, until there is a pile at every one', () => {
     for (const n of COUNTS) {
       const r = lcg(n);

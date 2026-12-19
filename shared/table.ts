@@ -96,14 +96,19 @@ function onTable(p: Pt, n: number): boolean {
 /** The least from one row of places to the next, in heights of a card; and the most from one column to the next, in widths. */
 const ROW = 1.15;
 const COLUMN = 1.9;
-/** How often each place is nudged out of line, and the most it moves at a time, in widths of a card. */
-const NUDGES = 4;
-const NUDGE = 0.25;
+/** How often each place is nudged, and the most it moves at a time, in widths of a card: enough that no line of the start is left. */
+const NUDGES = 25;
+const NUDGE = 0.5;
+/**
+ * The seed of the nudges for 2 players, 3, and so on to 10. Most leave a hole or a row somewhere: these were picked, by
+ * measure and by eye, for places evenly spread and in no lines. Another size of card or felt wants them picked again.
+ */
+const SEEDS = [2399, 2399, 1798, 445, 1878, 2325, 1962, 2233, 2359];
 
 /**
  * The places for `n` players: columns across the felt, every other one a place shorter (those at the ends are, clear
  * of the round corners), more places than a round has piles. Then each is nudged at random, never into another nor off
- * the felt, so that the piles look put down by hand. Drawn from a fixed seed: the same for everyone, every time.
+ * the felt, until the columns are gone and the piles look put down by hand. The same for everyone, every time.
  */
 function layOut(n: number): readonly Spot[] {
   const { w, h } = cardSize(n);
@@ -118,7 +123,7 @@ function layOut(n: number): readonly Spot[] {
     const high = i % 2 ? rows : rows - 1;
     for (let j = 0; j < high; j++) at.push({ x: round3(X * ((2 * i) / (cols - 1) - 1)), y: round3(((2 * Y) / (rows - 1)) * (j - (high - 1) / 2)) });
   }
-  const random = mulberry32(n);
+  const random = mulberry32(SEEDS[n - 2]!);
   const upTo = (most: number): number => (2 * random() - 1) * most;
   for (let k = 0; k < NUDGES; k++) {
     for (const [i, p] of at.entries()) {
