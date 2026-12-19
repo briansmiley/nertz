@@ -11,6 +11,8 @@ export const USAGE_PATH = '/usage';
 export const LOGS_PATH = '/logs';
 /** The games played with real cards one wrote down or is in, and `/real/<id>` one of them (server/real.ts). */
 export const REAL_PATH = '/real';
+/** A guest's name in the finished ones one wrote down, and who it is to be in all of them (server/real.ts). */
+export const REAL_GUESTS_PATH = `${REAL_PATH}/guests`;
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;

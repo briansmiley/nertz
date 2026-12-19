@@ -101,7 +101,14 @@ export interface Rounds {
    */
   saveReal(by: string, draft: string, players: { name: string; account: string | null }[], rounds: RealRounds, finished: boolean, at?: number): string | null;
   /** `by`'s game of `draft`, as it is kept: whether it is finished, and its players with an account (each as they are now). Null for none. */
-  realDraft(by: string, draft: string): { finished: boolean; accounts: { id: string; name: string | null; handle: string | null }[] } | null;
+  realDraft(by: string, draft: string): { finished: boolean; accounts: { id: string; handle: string | null }[] } | null;
+  /**
+   * How many of the finished real games `by` wrote down have a guest of this name (in any case) in them, and not
+   * `account`. One with two such guests is not counted: nothing says which of them it is.
+   */
+  realGuests(by: string, name: string, account: string): number;
+  /** Makes the guest in every one of those (`realGuests`) `account`, all or none of them, under the name they have: how many. */
+  linkReal(by: string, name: string, account: string): number;
   /**
    * The real games `account` wrote down, or is in and are finished: its unfinished one first, then the latest; REAL_LISTED
    * at most, past the first `skip`. Or (`id`) that one alone, if it is one of them.
@@ -277,7 +284,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
        on conflict (logged_by, draft) do update set finished_at = coalesce(finished_at, excluded.finished_at) returning id, finished_at is not null as finished`,
   );
   const realOfDraft = db.prepare('select id, finished_at is not null as finished from real_game where logged_by = ? and draft = ?');
-  const realAccounts = db.prepare('select p.account as id, f.name, f.handle from real_player p join profile f on f.account = p.account where p.game = ?');
+  const realAccounts = db.prepare('select p.account as id, f.handle from real_player p join profile f on f.account = p.account where p.game = ?');
   const realClear = ['delete from real_score where game = ?', 'delete from real_player where game = ?'].map((sql) => db.prepare(sql));
   const realNone = db.prepare('delete from real_game where id = ?');
   const realPlayer = db.prepare('insert into real_player (game, seat, name, account) values (?, ?, ?, ?)');
@@ -291,6 +298,18 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const realPlayers = db.prepare('select p.seat, p.name, p.account, f.handle from real_player p left join profile f on f.account = p.account where p.game = ? order by p.seat');
   const realScores = db.prepare('select round, seat, delta from real_score where game = ? order by round, seat');
   const dropReal = db.prepare('delete from real_game where id = ? and logged_by = ?');
+  const realGuests = db.prepare(
+    `select p.game, p.seat, p.name from real_player p join real_game g on g.id = p.game
+      where g.logged_by = $by and g.finished_at is not null and p.account is null
+        and not exists (select 1 from real_player o where o.game = p.game and o.account = $account)
+      order by p.game`,
+  );
+  const linkReal = db.prepare('update real_player set account = ? where game = ? and seat = ?');
+  // (Names compared here: SQLite's lower() knows only ASCII's letters.)
+  const guestsOf = (by: string, name: string, account: string): { game: string; seat: number }[] =>
+    (realGuests.all({ $by: by, $account: account }) as { game: string; seat: number; name: string }[])
+      .filter((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())
+      .filter((p, i, all) => all[i - 1]?.game !== p.game && all[i + 1]?.game !== p.game);
   const leaveReal = db.prepare('update real_player set account = null where game = ? and account = ?');
   // (Its unfinished game is nobody's to finish: it goes.)
   const forgetReal = ['delete from real_game where logged_by = ? and finished_at is null', "update real_player set account = null, name = '' where account = ?", 'update real_game set logged_by = null where logged_by = ?'].map((sql) => db.prepare(sql));
@@ -427,8 +446,19 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       ),
     realDraft: (by, draft) => {
       const kept = realOfDraft.get(by, draft) as { id: string; finished: number } | undefined;
-      return kept ? { finished: kept.finished === 1, accounts: realAccounts.all(kept.id) as { id: string; name: string | null; handle: string | null }[] } : null;
+      return kept ? { finished: kept.finished === 1, accounts: realAccounts.all(kept.id) as { id: string; handle: string | null }[] } : null;
     },
+    realGuests: (by, name, account) => guestsOf(by, name, account).length,
+    linkReal: (by, name, account) =>
+      transaction(
+        db,
+        () => {
+          const guests = guestsOf(by, name, account);
+          for (const { game, seat } of guests) linkReal.run(account, game, seat);
+          return guests.length;
+        },
+        true,
+      ),
     real: (account, skip = 0, id) =>
       (realOf.all({ $account: account, $skip: skip, $id: id ?? null }) as { id: string; at: number; mine: number; finished: number; draft: string }[]).map((g): RealGame => {
         const players = realPlayers.all(g.id) as { seat: number; name: string; account: string | null; handle: string | null }[];

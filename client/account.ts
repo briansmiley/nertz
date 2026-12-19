@@ -10,7 +10,7 @@ import { reach, subscribe as onNet } from './net';
 import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
 import { heard, owesSignOut, remembered, signedOut } from './record';
 import { store } from './store';
-import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import type { Account, Among, Page, Person, Played, RealGame, RealGameSent, RecordAmong, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
@@ -535,6 +535,16 @@ export async function saveReal(game: RealGameSent): Promise<{ id: string | null 
   if (who) await askPeople(who);
   return { player: said.player };
 }
+
+/** How many of the finished real games you wrote down have a guest of this name in them, and not the person of this handle: none, for no answer. */
+export async function guestGames(name: string, handle: string): Promise<number> {
+  const { status, body } = await askJson(`${REAL_GUESTS_PATH}?${new URLSearchParams({ name, handle })}`);
+  const said = body as { games?: unknown } | null;
+  return lapsed(status) === 200 && said && whole(said.games) ? said.games : 0;
+}
+
+/** Makes the guest of this name that person in all of those (`guestGames`): whether it was done. */
+export const linkGuests = async (name: string, handle: string): Promise<boolean> => (await changeReal(REAL_GUESTS_PATH, 'POST', { name, handle })).status === 200;
 
 /** Takes the real game `id` off your record (the game itself, if you wrote it down): whether it was taken. */
 export const unreal = async (id: string): Promise<boolean> => (await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE')).status === 200;

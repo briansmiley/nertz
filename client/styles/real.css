@@ -22,7 +22,8 @@
   background: var(--card);
 }
 
-/* Another player: a line to write a name on, and under it who it could be, each a name to press. */
+/* Another player: a line to write a name on, and under it who it could be, each a name to press; and who a guest could
+   be, on the card that asks it (`.real-who`). */
 .real-add {
   display: grid;
   gap: 0.45rem;
@@ -44,7 +45,8 @@
   border-bottom-color: var(--marigold-edge);
 }
 
-.real-add ul {
+.real-add ul,
+.real-who {
   display: flex;
   flex-wrap: wrap;
   gap: 0.1rem 0.9rem;
@@ -58,6 +60,7 @@
 }
 
 .real-add li button,
+.real-who button,
 .real-table .nm,
 .real-table .n button {
   padding: 0;
@@ -68,10 +71,18 @@
   cursor: pointer;
 }
 
-.real-add li button {
+.real-add li button,
+.real-who button {
   font: 600 0.95rem/1.9rem var(--ui);
   color: var(--ink);
   white-space: nowrap;
+}
+
+/* (As many as you know: past a few lines of them, they scroll on the card.) */
+.real-who {
+  justify-content: center;
+  max-height: min(13.3rem, 35vh);
+  overflow-y: auto;
 }
 
 .real-add small {
@@ -189,6 +200,10 @@
 .real-table tfoot .best b {
   border-color: var(--red);
   rotate: -4deg;
+}
+
+.real-table .guest {
+  color: var(--ink-soft);
 }
 
 .real-table .off {

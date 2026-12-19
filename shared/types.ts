@@ -401,13 +401,13 @@ export type RealRounds = (number | null)[][];
 
 /**
  * A real game as it is sent to be kept (`POST /real`), whole each time: as it is being written, and `finished`. Each
- * player is someone you follow, or who follows you, or you, or someone already in it (by `handle`), or a guest (a
- * `name`, on this game alone). `draft` is drawn by the browser for the sheet it is written on: sent again, it is the
- * same game, as it is now written.
+ * player has the `name` their column is written under, and is someone you follow and who follows you, or you, or someone
+ * already in it (by `handle`), or a guest (with none: a name on this game alone). `draft` is drawn by the browser for
+ * the sheet it is written on: sent again, it is the same game, as it is now written.
  */
 export interface RealGameSent {
   draft: string;
-  players: ({ handle: string } | { name: string })[];
+  players: { name: string; handle?: string }[];
   rounds: RealRounds;
   finished: boolean;
 }
