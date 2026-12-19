@@ -1490,7 +1490,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
           others && <p>{pausedBy.id === room.me ? 'You paused the round.' : `${room.players.find((p) => p.id === pausedBy.id)?.name ?? 'Someone'} paused the round.`}</p>
         )}
         {canResume(room) && online && (
-          <button type="button" className="go" autoFocus onClick={() => pause(false)}>
+          <button type="button" className="go" autoFocus={!reading} onClick={() => pause(false)}>
             Resume game
           </button>
         )}

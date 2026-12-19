@@ -454,6 +454,11 @@
   padding-top: max(1.5rem, 8vh);
 }
 
+/* Opened over a round (Settings.tsx `Corner`), it lies over the paused card and the seats sheet too. */
+.corners > .solo.over {
+  z-index: calc(var(--z-sheet) + 1);
+}
+
 /* A phone, on its side or upright: the round, then Next round (or who deals it) and the tools, in one band at the head of the sheet,
    as on the lobby's sheet, so none of them is under the fold; the sheet a little tighter, so more of it is above it. */
 @media (orientation: landscape) and (max-height: 499px), (orientation: portrait) and (max-width: 639px) {
