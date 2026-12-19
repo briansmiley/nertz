@@ -134,6 +134,16 @@ function Figures({ figures }: { figures: Figure[] }) {
   );
 }
 
+/** One count against another over some rounds, the first in green and the second in red; a dash when there are no rounds. */
+const pair = (rounds: number, yours: number, theirs: number): React.ReactNode =>
+  rounds ? (
+    <>
+      <span className="vs-you">{written(yours)}</span>–<span className="vs-them">{written(theirs)}</span>
+    </>
+  ) : (
+    '–'
+  );
+
 /** Someone's record, as figures: of real games (`real`), only those their points say. */
 function recordOf(stats: Stats, real: boolean): Figure[] {
   /** A sum over the rounds, as so much a round. */
@@ -156,25 +166,16 @@ function recordOf(stats: Stats, real: boolean): Figure[] {
     [per(stats.cards), 'avg cards'],
     [stats.bestCards === null ? '–' : written(stats.bestCards), 'best cards'],
     [per(stats.nertzLeft), 'avg nertz left'],
-    [stats.rounds ? `${written(stats.snipes)}–${written(stats.sniped)}` : '–', 'snipes'],
+    [pair(stats.rounds, stats.snipes, stats.sniped), 'snipes'],
   ];
 }
 
-/** Yours against theirs, yours in green and theirs in red; a dash when you have played no rounds together. */
-const pair = (v: Versus, yours: number, theirs: number): React.ReactNode =>
-  v.rounds ? (
-    <>
-      <span className="vs-you">{written(yours)}</span>–<span className="vs-them">{written(theirs)}</span>
-    </>
-  ) : (
-    '–'
-  );
 /** The rounds you both played that neither finished ahead in. */
 const levelOf = (v: Versus): number => v.rounds - v.ahead - v.behind;
 /** You against someone, as one figure: the rounds you finished ahead of them, and behind, with the level ones (if any) in grey between (no rounds at all: a dash). */
 const winLoss = (v: Versus): React.ReactNode => {
   const level = levelOf(v);
-  if (!level) return pair(v, v.ahead, v.behind);
+  if (!level) return pair(v.rounds, v.ahead, v.behind);
   return (
     <>
       <span className="vs-you">{written(v.ahead)}</span>–<span className="vs-level">{written(level)}</span>–<span className="vs-them">{written(v.behind)}</span>
@@ -190,8 +191,8 @@ function versusOf(v: Versus, real: boolean): Figure[] {
     'edge',
     'How far ahead of them you finish on average, as a share of the table',
   ];
-  const points: Figure = [pair(v, v.points, v.theirs), 'points'];
-  const snipes: Figure = [pair(v, v.snipes, v.sniped), 'snipes'];
+  const points: Figure = [pair(v.rounds, v.points, v.theirs), 'points'];
+  const snipes: Figure = [pair(v.rounds, v.snipes, v.sniped), 'snipes'];
   return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, ...(real ? [] : [snipes])];
 }
 
