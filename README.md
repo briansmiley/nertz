@@ -905,7 +905,7 @@ is a few kilobytes and a busy table is a few messages a second.
 - A new preview starts from a copy of **staging's database**, taken once, after its volume is made: read-only
   from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
   put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
-  pictures (`pictures/`) with them; report screenshots do not, so those are missing there. Until the copy is in place the app has
+  pictures (`pictures/`) with them; the originals those were cut from (`originals/`) and report screenshots do not, so those are missing there. Until the copy is in place the app has
   an `UNSEEDED` secret, so a run cancelled by the next push leaves the copy to that run. If staging cannot be reached,
   the preview starts empty, with a warning on the run, and the next push tries again (over anything made on it since).
 - Closing the PR destroys the app, and with it its volume ("When you destroy an app, you delete its volumes and volume

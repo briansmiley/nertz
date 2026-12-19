@@ -351,6 +351,9 @@ export interface RoomView {
 /** A way to sign in: with Google, or with a code sent to one's email. */
 export type Way = 'google' | 'email';
 
+/** The square of a picture that is shown of it: its top left corner, and how wide, in shares of the picture's shorter side (so the same at any size). */
+export type Crop = { x: number; y: number; side: number };
+
 /** Someone signed in (server/accounts.ts): `id` is who they are, for good. */
 export interface Account {
   id: string;

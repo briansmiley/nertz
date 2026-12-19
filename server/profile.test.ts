@@ -345,7 +345,8 @@ describe('profile', () => {
 
   describe('picture', () => {
     const PICTURE = '/profile/picture';
-    const kept = (): string[] => (existsSync(join(dir, 'pictures')) ? readdirSync(join(dir, 'pictures')) : []);
+    /** The files kept: each picture's square, and its original, by the same name. */
+    const kept = (of: 'pictures' | 'originals' = 'pictures'): string[] => (existsSync(join(dir, of)) ? readdirSync(join(dir, of)) : []);
     /** A photo as a phone takes one: a JPEG, wider than tall, with where and on what it was taken. */
     const photo = (): Promise<Buffer> =>
       sharp({ create: { width: 600, height: 400, channels: 3, background: '#c33' } })
@@ -382,9 +383,93 @@ describe('profile', () => {
       expect(second).not.toBe(first);
       expect((await fetch(`http://localhost:${server.port}${first}`)).status).toBe(404);
       expect(kept()).toHaveLength(1);
+      expect(kept('originals')).toEqual(kept());
       const down = await ada.ask(PICTURE, undefined, { method: 'DELETE' });
       expect(await down.json()).toMatchObject({ picture: null });
-      expect(kept()).toEqual([]);
+      expect([...kept(), ...kept('originals')]).toEqual([]);
+    });
+
+    /** Red at the left and blue at the right, twice as wide as tall, with where it was taken. */
+    const halves = (): Promise<Buffer> =>
+      sharp({ create: { width: 2400, height: 1200, channels: 3, background: '#f00' } })
+        .composite([{ input: { create: { width: 1200, height: 1200, channels: 3, background: '#00f' } }, left: 1200, top: 0 }])
+        .jpeg()
+        .withExif({ IFD0: { Make: 'Phonemaker' } })
+        .toBuffer();
+    const put = async (browser: Browser, crop: string, sent: Buffer): Promise<string> => ((await (await browser.ask(`${PICTURE}?crop=${crop}`, sent, { method: 'PUT' })).json()) as { picture: string }).picture;
+    const recut = (browser: Browser, of: string, crop: string): Promise<Response> => browser.ask(`${PICTURE}?of=${of}&crop=${crop}`, undefined, { method: 'PUT' });
+    const another = async (browser: Browser, of: string, crop: string): Promise<string> => ((await (await recut(browser, of, crop)).json()) as { picture: string }).picture;
+    /** Which of red and blue a square is (its middle). */
+    const colour = async (picture: string): Promise<string> => {
+      const { dominant } = await sharp(Buffer.from(await (await fetch(`http://localhost:${server.port}${picture}`)).arrayBuffer())).stats();
+      return dominant.r > dominant.b ? 'red' : 'blue';
+    };
+    const original = async (browser: Browser): Promise<Buffer> => Buffer.from(await (await browser.ask(PICTURE)).arrayBuffer());
+
+    it('keeps the original too, smaller and with nothing of where it was taken, for its owner alone', async () => {
+      const ada = await signedIn(ADA);
+      expect((await ada.ask(PICTURE)).status).toBe(404);
+      const picture = await put(ada, '0,0,0.5', await halves());
+      const got = await ada.ask(PICTURE);
+      expect([got.status, got.headers.get('content-type'), got.headers.get('cache-control')]).toEqual([200, 'image/webp', 'private, no-store']);
+      const bytes = Buffer.from(await got.arrayBuffer());
+      const meta = await sharp(bytes).metadata();
+      expect([meta.width, meta.height, meta.exif]).toEqual([1024, 512, undefined]);
+      expect(bytes.includes('Phonemaker')).toBe(false);
+      // Signed out, or someone else: not theirs. And at no address of the squares'.
+      expect((await new Browser(server.port).ask(PICTURE)).status).toBe(401);
+      expect((await (await signedIn(BOB)).ask(PICTURE)).status).toBe(404);
+      const id = picture.slice('/pictures/'.length);
+      expect((await fetch(`http://localhost:${server.port}/originals/${id}`)).status).toBe(404);
+    });
+
+    it('is cut again from its original, which stays as it was', async () => {
+      const ada = await signedIn(ADA);
+      const left = await put(ada, '0,0,1', await halves());
+      expect(await colour(left)).toBe('red');
+      const before = await original(ada);
+      const right = await another(ada, left, '1,0,1');
+      expect(right).not.toBe(left);
+      expect(await colour(right)).toBe('blue');
+      expect((await original(ada)).equals(before)).toBe(true);
+      expect(kept()).toEqual([right.slice('/pictures/'.length)]);
+      expect(kept('originals')).toEqual(kept());
+      // Anywhere past its edges is held inside it; what is no square, or a square of nothing, is refused.
+      const past = await another(ada, right, '9,9,9');
+      expect(await colour(past)).toBe('blue');
+      for (const bad of ['1,1', '0,0,0', 'a,b,c', '0,0,Infinity']) expect((await recut(ada, past, bad)).status).toBe(400);
+      expect((await (await signedIn(BOB)).ask(`${PICTURE}?crop=0,0,1`, undefined, { method: 'PUT' })).status).toBe(400);
+    });
+
+    it('is not cut again once it has been changed for another, nor put back if it went while it was cut', async () => {
+      const ada = await signedIn(ADA);
+      const first = await put(ada, '0,0,1', await halves());
+      const second = await put(ada, '1,0,1', await halves());
+      expect((await recut(ada, first, '0,0,1')).status).toBe(409);
+      expect(await profile(ada)).toMatchObject({ picture: second });
+      // (Taken down just as the square is cut.)
+      const toBuffer = sharp.prototype.toBuffer;
+      const cutting = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (this: unknown) {
+        expect((await ada.ask(PICTURE, undefined, { method: 'DELETE' })).status).toBe(200);
+        return toBuffer.call(this);
+      });
+      try {
+        expect((await recut(ada, second, '0,0,1')).status).toBe(409);
+      } finally {
+        cutting.mockRestore();
+      }
+      expect(await profile(ada)).toMatchObject({ picture: null });
+      expect([...kept(), ...kept('originals')]).toEqual([]);
+    });
+
+    it('put up before originals were kept is its own original', async () => {
+      const ada = await signedIn(ADA);
+      const picture = await put(ada, '0,0,1', await halves());
+      rmSync(join(dir, 'originals'), { recursive: true });
+      const square = await original(ada);
+      expect((await sharp(square).metadata()).width).toBe(128);
+      expect(await another(ada, picture, '0,0,0.5')).not.toBe(picture);
+      expect((await original(ada)).equals(square)).toBe(true);
     });
 
     it('takes nothing that is not a picture, nor too much, nor from nobody or another site', async () => {
@@ -400,7 +485,7 @@ describe('profile', () => {
       expect(tooMuch === null || tooMuch.status === 413).toBe(true);
       expect((await ada.ask(PICTURE, await photo(), { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
       expect((await new Browser(server.port).ask(PICTURE, await photo(), { method: 'PUT' })).status).toBe(401);
-      expect(kept()).toEqual([]);
+      expect([...kept(), ...kept('originals')]).toEqual([]);
       expect(await profile(ada)).toMatchObject({ picture: null });
       expect((await fetch(`http://localhost:${server.port}/pictures/../nertz.db`)).status).toBe(404);
       expect((await fetch(`http://localhost:${server.port}/pictures/0123456789abcdef.webp`)).status).toBe(404);
@@ -432,15 +517,16 @@ describe('profile', () => {
       } finally {
         drawing.mockRestore();
       }
-      expect(kept()).toEqual([]);
+      expect([...kept(), ...kept('originals')]).toEqual([]);
     });
 
     it('goes with the account', async () => {
       const ada = await signedIn(ADA);
       await ada.ask(PICTURE, await photo(), { method: 'PUT' });
       expect(kept()).toHaveLength(1);
+      expect(kept('originals')).toEqual(kept());
       expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
-      expect(kept()).toEqual([]);
+      expect([...kept(), ...kept('originals')]).toEqual([]);
     });
   });
 

@@ -11,7 +11,7 @@ import { heard, owesSignOut, remembered, signedOut } from './record';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
-import type { Account, Among, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
+import type { Account, Among, Crop, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -324,32 +324,43 @@ onStyleChosen(() => {
   void saveStyle();
 });
 
-/** The side of a picture as it is sent: the server draws it afresh at its own size (server/pictures.ts); this only keeps what is sent small. */
-const SENT_SIDE = 256;
+/** The longest side of a picture as it is sent: the server draws it afresh (server/pictures.ts); this only keeps what is sent small, whatever a phone's camera made. */
+const SENT_SIDE = 1024;
 
-/** The square of a picture to put up, in the picture's own px (turned upright, as its camera said): from its top left corner, and how wide. */
-export type Crop = { x: number; y: number; side: number };
-
-/** A square of a picture (`crop`, else the middle one), shrunk to SENT_SIDE (never grown): as a WebP, or a PNG where the browser will not make a WebP. */
-async function square(file: Blob, crop?: Crop): Promise<Blob> {
+/** A picture turned upright, as its camera said, and shrunk to SENT_SIDE (never grown): as a JPEG, which every browser will make. */
+async function shrunk(file: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const middle = Math.min(bitmap.width, bitmap.height);
-  const { x, y, side } = crop ?? { x: (bitmap.width - middle) / 2, y: (bitmap.height - middle) / 2, side: middle };
-  const out = Math.max(1, Math.round(Math.min(SENT_SIDE, side)));
+  const by = Math.min(1, SENT_SIDE / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = out;
-  canvas.getContext('2d')!.drawImage(bitmap, x, y, side, side, 0, 0, out, out);
+  canvas.width = Math.max(1, Math.round(bitmap.width * by));
+  canvas.height = Math.max(1, Math.round(bitmap.height * by));
+  const draw = canvas.getContext('2d')!;
+  draw.imageSmoothingQuality = 'high';
+  draw.fillStyle = '#fff'; // (under a picture that can be seen through: a JPEG cannot)
+  draw.fillRect(0, 0, canvas.width, canvas.height);
+  draw.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/webp', 0.9));
+  return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/jpeg', 0.9));
 }
 
-/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went, or `unread` for a file that could not be read as a picture. */
-export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean | 'unread'> {
-  const body = file && (await square(file, crop).catch(() => null));
-  if (file && !body) return 'unread';
-  const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
+/** Where the original of the picture you have (its address) is, for you alone (server/profile.ts). Another for each picture, so the page never shows the one before from its own memory. */
+export const originalOf = (picture: string): string => `${PICTURE_PATH}?of=${picture}`;
+
+/**
+ * A picture of you put up: the square `crop` of a file, or (for its address) another square of the original of the one
+ * you have, which the server cuts. Or yours taken down, for null. Whether it went, or `unread` for a file that could not be read as a picture.
+ */
+export async function repicture(picture: Blob | string, crop: Crop): Promise<boolean | 'unread'>;
+export async function repicture(picture: null): Promise<boolean>;
+export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread'> {
+  const body = picture instanceof Blob ? await shrunk(picture).catch(() => null) : undefined;
+  if (body === null) return 'unread';
+  const square = crop && `crop=${crop.x},${crop.y},${crop.side}`;
+  const at = typeof picture === 'string' ? `${originalOf(picture)}&${square}` : square ? `${PICTURE_PATH}?${square}` : PICTURE_PATH;
+  const res = await fetch(at, { method: picture ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body && { headers: { 'content-type': body.type }, body }) }).catch(() => null);
   if (!res?.ok) {
     lapsed(res?.status ?? 0);
+    if (res?.status === 409) void ask(); // (changed in another window: here is the one you have)
     return false;
   }
   const next = read(res.status, await res.json().catch(() => null));
