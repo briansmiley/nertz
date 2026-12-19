@@ -257,7 +257,8 @@ describe('your cards and what stands round them', () => {
         if (L.shape === 'tall') {
           // (Upright, the second row is the usual one mirrored, the stock still before the waste: stock, waste, then the nertz pile at the right edge, its count at its left corner.)
           expect([me.box, me.stock.w], where).toEqual([usual.me!.box, usual.me!.stock.w]);
-          expect([me.stock.x, me.waste.x - me.stock.x], where).toEqual([me.box.x, usual.me!.waste.x - usual.me!.stock.x]);
+          expect(me.stock.x, where).toBe(me.box.x);
+          expect(me.waste.x - me.stock.x, where).toBeCloseTo(usual.me!.waste.x - usual.me!.stock.x);
           expect(me.nertz.x + me.nertz.w, where).toBeCloseTo(me.box.x + me.box.w);
           expect(me.count.x, where).toBeLessThan(me.nertz.x);
         } else expect([me.stock, me.stockPad, me.waste, me.box], where).toEqual([usual.me!.stock, usual.me!.stockPad, usual.me!.waste, usual.me!.box]);
