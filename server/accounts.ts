@@ -24,7 +24,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH } from '../shared/protocol';
-import type { Account, Beacon, Device, DiscordPings, Way } from '../shared/types';
+import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { windowed, type Windowed } from './limit';
 import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
@@ -66,21 +66,14 @@ export interface Accounts {
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
   setBeacon(account: string, beacon: Beacon): void;
-  /** Whether the pings of those `account` follows come to its address. */
-  setPingEmail(account: string, on: boolean): void;
-  /** Whether the pings of those `account` follows come by Discord DM. */
-  setPingDiscord(account: string, on: boolean): void;
-  /** A DM to `account` went, or could not be delivered: said on their switch, for as long as it is on. */
-  delivered(account: string, went: boolean): void;
   /** This browser takes `account`'s pings from now on (and nobody else's: it was whoever's it was before). */
   subscribe(account: string, device: Device): void;
   /** The browser reached at `endpoint` takes no more pings. */
   unsubscribe(endpoint: string): void;
   /**
    * Who is pinged when `account` sits down, by its Beacon: nobody for one that is off, else those who follow it (for
-   * `mutuals`, only those it follows back); and how a ping reaches each: their address, if they take pings there, who
-   * they are on Discord, if they linked it and take pings there, and the browsers they take them on. Whoever takes them
-   * no way at all is left out.
+   * `mutuals`, only those it follows back), each with the browsers they take pings on. Whoever takes them on none is
+   * left out.
    */
   pinged(account: string): Pinged[];
   /**
@@ -97,8 +90,6 @@ export interface Accounts {
 /** Someone a ping goes to (`Accounts.pinged`). */
 export interface Pinged {
   id: string;
-  email: string | null;
-  discord: string | null;
   devices: Device[];
 }
 
@@ -111,11 +102,6 @@ export interface AccountsOptions {
   google: { id: string; secret: string } | null;
   /** Signing in with a code sent to one's email, if there is a Resend key to send it with, and who it is sent from. */
   email: { resend: string; from: string } | null;
-  /**
-   * Pings by Discord DM, if all of it is there: an OAuth client, by which someone links their Discord to their account
-   * (never a way to sign in); the token of the bot that writes to them; and the invite to the server the bot is in.
-   */
-  discord?: { id: string; secret: string; bot: string; invite: string } | null;
   /** The addresses of those who can see how much the game is played (`Account.admin`, server/stats.ts), in lower case: nobody's, unless said. */
   admins?: readonly string[];
 }
@@ -156,18 +142,9 @@ export function accountsFromEnv(env: NodeJS.ProcessEnv = process.env): AccountsO
   ].filter((name) => typeof name === 'string');
   if (missing.length || !url || !secret) return { missing, asked: !!(id || googleSecret || resend || secret) };
   const admins = (env.ADMIN_EMAILS ?? '').split(',').map((a) => a.trim().toLowerCase()).filter(Boolean);
-  return { url: url.replace(/\/+$/, ''), secret, google, email, admins, ...discordFromEnv(env) };
+  return { url: url.replace(/\/+$/, ''), secret, google, email, admins };
 }
 
-/** Pings by Discord DM, if the environment has all four of what they take; with only some, none, and the log says what is missing. */
-function discordFromEnv(env: NodeJS.ProcessEnv): Pick<AccountsOptions, 'discord'> {
-  const names = ['DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'DISCORD_BOT_TOKEN', 'DISCORD_INVITE_URL'] as const;
-  const [id, secret, bot, invite] = names.map((name) => env[name]);
-  if (id && secret && bot && invite) return { discord: { id, secret, bot, invite } };
-  const missing = names.filter((name) => !env[name]);
-  if (missing.length < names.length) console.warn(`pings by Discord are off: ${missing.join(', ')} not set`);
-  return {};
-}
 
 /** The name a profile starts from: the first of the names Google gives, null for none. */
 export const firstName = (name: string): string | null => cleanName(name.trim().split(' ')[0] ?? '') || null;
@@ -303,9 +280,6 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     // account at the address.
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        // Discord is linked to an account by whoever is signed in to it, and is no way in; nothing else is linked.
-        const provider = (ctx.body as { provider?: unknown } | null)?.provider;
-        if ((ctx.path === '/sign-in/social' && provider === 'discord') || (ctx.path === '/link-social' && provider !== 'discord')) throw new APIError('FORBIDDEN', { message: 'Not a way in', code: 'NOT_A_WAY_IN' });
         if (ctx.path === SEND_PATH && !allowance.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough codes for this address today', code: 'ADDRESS_LIMIT' });
       }),
       after: createAuthMiddleware(async (ctx) => {
@@ -315,13 +289,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       }),
     },
     // Name and picture are Google's, taken afresh at each signing in: nobody sets their own.
-    socialProviders: {
-      ...(options.google && { google: { clientId: options.google.id, clientSecret: options.google.secret, overrideUserInfoOnSignIn: true } }),
-      // (Only who they are there: their Discord address is not asked for, and need not be the account's.)
-      ...(options.discord && { discord: { clientId: options.discord.id, clientSecret: options.discord.secret, disableDefaultScope: true, scope: ['identify'] } }),
-    },
-    // (Linked by whoever is signed in, on purpose: whatever address they have at Discord, which is not asked for.)
-    ...(options.discord && { account: { accountLinking: { allowDifferentEmails: true, trustedProviders: ['discord'] } } }),
+    socialProviders: options.google ? { google: { clientId: options.google.id, clientSecret: options.google.secret, overrideUserInfoOnSignIn: true } } : {},
     // By email, a code: asked for (three a minute from any one place, as Better Auth has it), sent, and typed back
     // within ten minutes, three tries at most. Kept hashed. Only for signing in: there are no passwords here to reset.
     plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: 3, storeOTP: 'hashed', sendVerificationOTP: sendCode(options.email) })] : [],
@@ -329,7 +297,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       '/update-user',
       '/change-email',
       '/delete-user',
-      ...(options.discord ? [] : ['/link-social']),
+      '/link-social',
       '/unlink-account',
       '/list-accounts',
       '/email-otp/check-verification-otp',
@@ -401,8 +369,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   void (async () => {
     for (const { account } of untaken) await takeGooglePicture(account);
   })();
-  const named = db.prepare('select name, picture, handle, private, handle_chosen, beacon, ping_email, ping_discord from profile where account = ?');
-  const discordOf = db.prepare("select accountId as id from account where userId = ? and providerId = 'discord'");
+  const named = db.prepare('select name, picture, handle, private, handle_chosen, beacon from profile where account = ?');
   const whose = db.prepare('select account as id, name, picture, private from profile where handle = ?');
   const rename = db.prepare('update profile set name = ? where account = ?');
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
@@ -421,17 +388,12 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
-  const setPingEmail = db.prepare('update profile set ping_email = ? where account = ?');
-  const setPingDiscord = db.prepare('update profile set ping_discord = ? where account = ?');
-  const delivered = db.prepare("update profile set ping_discord = ? where account = ? and ping_discord <> 'off'");
   const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth) values (?, ?, ?, ?)');
   const unsubscribe = db.prepare('delete from device where endpoint = ?');
   const devices = db.prepare('select endpoint, p256dh, auth from device where account = ?');
-  // Who follows them (`mutuals`: and is followed back), each with their address if they take pings there.
+  // Who follows them (`mutuals`: and is followed back).
   const followers = db.prepare(
-    `select follow.account as id, case when profile.ping_email then "user".email end as email,
-       case when profile.ping_discord <> 'off' then (select accountId from account where userId = follow.account and providerId = 'discord') end as discord
-     from follow join profile on profile.account = follow.account join "user" on "user".id = follow.account
+    `select follow.account as id from follow
      where follow.followed = ? and (? = 'followers' or exists (select 1 from follow back where back.account = ? and back.followed = follow.account))`,
   );
   const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
@@ -443,9 +405,9 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     who: async (headers) => {
       // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; beacon: Beacon; ping_email: number; ping_discord: DiscordPings } | undefined);
+      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; beacon: Beacon } | undefined);
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }), beacon: profile.beacon, pingEmail: options.email ? profile.ping_email === 1 : null, discord: options.discord ? { linked: !!discordOf.get(session.user.id), pings: profile.ping_discord, invite: options.discord.invite } : null } : null;
+      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }), beacon: profile.beacon } : null;
     },
     current: (account) => {
       const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
@@ -490,17 +452,12 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
-    setPingEmail: (account, on) => void setPingEmail.run(on ? 1 : 0, account),
-    setPingDiscord: (account, on) => void setPingDiscord.run(on ? 'on' : 'off', account),
-    delivered: (account, went) => void delivered.run(went ? 'on' : 'failed', account),
     subscribe: (account, { endpoint, p256dh, auth }) => void subscribe.run(endpoint, account, p256dh, auth),
     unsubscribe: (endpoint) => void unsubscribe.run(endpoint),
     pinged: (account) => {
       const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';
       if (beacon === 'off') return [];
-      return (followers.all(account, beacon, account) as { id: string; email: string | null; discord: string | null }[])
-        .map((to) => ({ ...to, email: options.email ? to.email : null, discord: options.discord ? to.discord : null, devices: devices.all(to.id) as unknown as Device[] }))
-        .filter((to) => to.email !== null || to.discord !== null || to.devices.length > 0);
+      return (followers.all(account, beacon, account) as { id: string }[]).map((to) => ({ id: to.id, devices: devices.all(to.id) as unknown as Device[] })).filter((to) => to.devices.length > 0);
     },
     signInAs: async (handle) => {
       const them = whose.get(handle) as { id: string } | undefined;
@@ -534,22 +491,19 @@ function sendCode({ resend, from }: NonNullable<AccountsOptions['email']>) {
       throw err;
     }
   };
-  function post({ email, otp }: { email: string; otp: string }): Promise<void> {
-    return mail({ resend, from }, email, {
-      subject: `${otp} is your Nertz code`,
-      text: `${otp}\n\nUse it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.`,
-      html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Use it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.</p>`,
+  async function post({ email, otp }: { email: string; otp: string }): Promise<void> {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${resend}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from,
+        to: [email],
+        subject: `${otp} is your Nertz code`,
+        text: `${otp}\n\nUse it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.`,
+        html: `<p style="font:700 32px/1.2 sans-serif;letter-spacing:4px;margin:0 0 16px">${otp}</p><p style="font:15px/1.4 sans-serif;color:#55616c;margin:0">Use it to sign in within ten minutes. If you didn't request this code, it is safe to ignore.</p>`,
+      }),
+      signal: AbortSignal.timeout(10_000),
     });
+    if (!res.ok) throw new Error(`Resend: ${res.status} ${await res.text().catch(() => '')}`);
   }
-}
-
-/** Sends one email to `to`, by Resend; throws if it is not taken to be sent. */
-export async function mail({ resend, from }: NonNullable<AccountsOptions['email']>, to: string, letter: { subject: string; text: string; html: string }): Promise<void> {
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${resend}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from, to: [to], ...letter }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`Resend: ${res.status} ${await res.text().catch(() => '')}`);
 }

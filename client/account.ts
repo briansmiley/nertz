@@ -11,7 +11,7 @@ import { forgetPush } from './push';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode } from '../shared/protocol';
-import { BEACONS, DISCORD_PINGS, type Account, type Among, type Beacon, type Page, type Person, type Played, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { BEACONS, type Account, type Among, type Beacon, type Page, type Person, type Played, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -59,16 +59,9 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown; beacon?: unknown; pingEmail?: unknown; discord?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown; beacon?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', pingEmail: typeof v.pingEmail === 'boolean' ? v.pingEmail : null, discord: readDiscord(v.discord) };
-}
-
-/** Pings by Discord, as the server says they stand: null for none, or an invite that is no link. */
-function readDiscord(said: unknown): Account['discord'] {
-  const v = said as { linked?: unknown; pings?: unknown; invite?: unknown } | null;
-  if (!v || typeof v.invite !== 'string' || !v.invite.startsWith('https://')) return null;
-  return { linked: v.linked === true, pings: DISCORD_PINGS.find((p) => p === v.pings) ?? 'off', invite: v.invite };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off' };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -167,15 +160,6 @@ export async function signIn(): Promise<void> {
   else await ask(); // no way to Google: see whether there is still any signing in, so the way in is not left there doing nothing
 }
 
-/** Off to Discord to say who you are there, and back to this very page: your account is linked to it, for the bot to write to. */
-export async function linkDiscord(): Promise<void> {
-  const back = here();
-  const url = await post('/link-social', { provider: 'discord', callbackURL: back, errorCallbackURL: back })
-    .then(async (res) => ((await res.json()) as { url?: unknown }).url)
-    .catch(() => null);
-  if (typeof url === 'string') leaveFor(url);
-}
-
 /** What came of asking for a code: sent; not, for an address that is none; not yet, for asking too often from here; not today, for an address sent its day's codes; not, for the email not going; or no answer. */
 export type Asked = 'sent' | 'bad' | 'busy' | 'enough' | 'unsent' | 'failed';
 
@@ -217,7 +201,7 @@ export async function signOut(): Promise<void> {
 }
 
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
-async function change(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon; pingEmail?: boolean; pingDiscord?: boolean }): Promise<true | number> {
+async function change(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
   const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
   if (!res?.ok) return lapsed(res?.status ?? 0);
   const was = signedIn(signed.get())?.handle;
@@ -246,12 +230,6 @@ export const setPrivate = async (on: boolean): Promise<boolean> => (await change
 
 /** Who your Beacon pings when you sit down at a public table: whether it was taken. */
 export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await change({ beacon })) === true;
-
-/** Whether the pings of those you follow come to your address: whether it was taken. */
-export const setPingEmail = async (on: boolean): Promise<boolean> => (await change({ pingEmail: on })) === true;
-
-/** Whether the pings of those you follow come by Discord DM: whether it was taken. */
-export const setPingDiscord = async (on: boolean): Promise<boolean> => (await change({ pingDiscord: on })) === true;
 
 /** The side of a picture as it is sent: the server draws it afresh at its own size (server/pictures.ts); this only keeps what is sent small. */
 const SENT_SIDE = 256;

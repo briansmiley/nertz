@@ -6,8 +6,8 @@ import { PUSH_PATH } from '../shared/paths';
 import { askJson } from './ask';
 
 /**
- * What this browser can do about pings. `none`: nothing, and nothing is shown (the server sends none to browsers, or
- * this one cannot take them). `home`: an iPhone, which can only once the game is on its home screen and opened from
+ * What this browser can do about pings. `none`: nothing, and no switch is shown (the server sends none, or this one
+ * cannot take them). `home`: an iPhone, which can only once the game is on its home screen and opened from
  * there. `blocked`: it has been told never to show the game's notifications. Else whether it takes them.
  */
 export type Pushes = 'none' | 'home' | 'blocked' | 'off' | 'on';
@@ -31,10 +31,11 @@ export async function forgetPush(): Promise<void> {
 }
 
 /**
- * Whether this browser takes the pings of `who` (whoever is signed in), and the way to say it should or should not.
- * One that already does is theirs from now on, whoever's it was.
+ * Whether this browser takes the pings of `who` (whoever is signed in), the way to say it should or should not, and
+ * whether the server sends pings at all (with none sent there is no Beacon to show). One that already takes them is
+ * theirs from now on, whoever's it was.
  */
-export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>] {
+export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>, boolean] {
   const [pushes, setPushes] = useState<Pushes>('none');
   const [key, setKey] = useState<string | null>(null);
   useEffect(() => {
@@ -65,5 +66,5 @@ export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>] {
     const now = had ?? (await push.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
     setPushes((await tell('PUT', now.toJSON())) ? 'on' : 'off');
   };
-  return [pushes, (on) => set(on).catch(() => {})];
+  return [pushes, (on) => set(on).catch(() => {}), key !== null];
 }

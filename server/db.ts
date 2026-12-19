@@ -232,13 +232,10 @@ const MIGRATIONS: string[] = [
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
   // Beacon (server/beacon.ts). `beacon`: who of their followers is pinged when they sit down at a public table, nobody
-  // unless they say. `ping_email`: whether the pings of those they follow come to their address. `ping_discord`: whether
-  // they come by Discord DM, and if so whether the last one could not be delivered ('failed'). `device`: a browser
-  // that takes those pings (web push), as it gave itself to be reached, and whose it is: a browser is one account's
+  // unless they say. `device`: a browser
+  // that takes the pings of those its account follows (web push), as it gave itself to be reached, and whose it is: a browser is one account's
   // at a time, and its row goes with the account (server/accounts.ts), or when its push service says it is gone.
   `alter table profile add column beacon text not null default 'off' check (beacon in ('off', 'mutuals', 'followers'));
-   alter table profile add column ping_email integer not null default 0 check (ping_email in (0, 1));
-   alter table profile add column ping_discord text not null default 'off' check (ping_discord in ('off', 'on', 'failed'));
    create table device (
      endpoint text primary key,
      account text not null,

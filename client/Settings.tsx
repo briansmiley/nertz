@@ -24,7 +24,7 @@ import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { UsageSlip } from './Usage';
-import { linkDiscord, setBeacon, setPingDiscord, setPingEmail, signedIn, useAccount } from './account';
+import { setBeacon, signedIn, useAccount } from './account';
 import { usePush } from './push';
 import { useRemembered } from './record';
 import { fitting } from './fittings';
@@ -105,13 +105,12 @@ const BEACON_SAID: Record<Beacon, string> = { off: 'Off', mutuals: 'Mutuals', fo
 
 /**
  * Your Beacon, for whoever is signed in: who is pinged when you sit down at a public table (the word, lit while it is on,
- * then the choices), and under it how the pings of those you follow reach you: to this browser (only where it and the
- * server can; an iPhone is told what it takes), to your address (only where the server sends email), and by Discord DM
- * (only where the server has a bot): first a button to link your Discord, then the switch, which says to join the
- * game's server (the bot can only write to someone it shares one with), and so if a DM could not be delivered.
+ * then the choices), and under it whether the pings of those you follow come to this browser (only where it can take
+ * them; an iPhone is told what it takes). Nothing of it where the server sends no pings.
  */
 function YourBeacon({ you }: { you: Account }) {
-  const [pushes, setPush] = usePush(you.id);
+  const [pushes, setPush, sends] = usePush(you.id);
+  if (!sends) return null;
   return (
     <div className="beacon">
       <div className="faces">
@@ -130,45 +129,18 @@ function YourBeacon({ you }: { you: Account }) {
           ))}
         </span>
       </div>
-      {(pushes !== 'none' || you.pingEmail !== null || you.discord) && (
+      {pushes !== 'none' && (
         <div className="checks">
           <span className="lead">
             Get pings <Info>From people you follow, when they sit at a table</Info>
           </span>
-          {pushes !== 'none' && (
-            <label className="check" data-tip={pushes === 'blocked' ? "Blocked in this browser's settings" : undefined}>
-              <input type="checkbox" checked={pushes === 'on'} disabled={pushes === 'home' || pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
-              <span>
-                Notifications
-                {pushes === 'home' && <small>add page to Home Screen</small>}
-              </span>
-            </label>
-          )}
-          {you.pingEmail !== null && (
-            <label className="check">
-              <input type="checkbox" checked={you.pingEmail} onChange={(e) => void setPingEmail(e.target.checked)} />
-              <span>Email</span>
-            </label>
-          )}
-          {you.discord && !you.discord.linked && (
-            <button type="button" className="link" onClick={() => void linkDiscord()}>
-              Link Discord
-            </button>
-          )}
-          {you.discord?.linked && (
-            <label className="check">
-              <input type="checkbox" checked={you.discord.pings !== 'off'} onChange={(e) => void setPingDiscord(e.target.checked)} />
-              <span>
-                Discord DM
-                <small className={you.discord.pings === 'failed' ? 'failed' : undefined}>
-                  {you.discord.pings === 'failed' && "couldn't DM you: "}
-                  <a href={you.discord.invite} target="_blank" rel="noreferrer">
-                    join the Nertz server
-                  </a>
-                </small>
-              </span>
-            </label>
-          )}
+          <label className="check" data-tip={pushes === 'blocked' ? "Blocked in this browser's settings" : undefined}>
+            <input type="checkbox" checked={pushes === 'on'} disabled={pushes === 'home' || pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
+            <span>
+              Notifications
+              {pushes === 'home' && <small>add page to Home Screen</small>}
+            </span>
+          </label>
         </div>
       )}
     </div>

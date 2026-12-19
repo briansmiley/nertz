@@ -12,7 +12,7 @@ import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BY
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
-import { byDiscord, byEmail, byPush, openBeacon, pushFromEnv, type PushOptions, type Ways } from './beacon';
+import { byPush, openBeacon, pushFromEnv, type Push, type PushOptions } from './beacon';
 import { openPictures } from './pictures';
 import { isSeeded, seed } from './seed';
 import { dataFromEnv, openDb, transaction } from './db';
@@ -107,8 +107,8 @@ export interface ServerOptions {
   listAfterMs?: number;
   /** The keys pings to browsers are signed with (server/beacon.ts). Without them, or without accounts, none are sent. */
   push?: PushOptions | null;
-  /** How pings go (server/beacon.ts): by what `accounts` and `push` set up, unless a test sends them its own way. */
-  pings?: Ways;
+  /** How a ping goes to a browser (server/beacon.ts): signed with `push`'s keys, unless a test sends them its own way. */
+  pings?: Push;
   /** Tables one address may open in any ten minutes before it is refused another. Defaults to TABLES_PER_ADDRESS; with testing on, no limit. */
   tablesPerAddress?: number;
 }
@@ -225,10 +225,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const tableOf = (account: string): string | null => [...rooms.values()].find((room) => listed(room) && room.hasHere(account))?.code ?? null;
   const pushKey = options.push?.publicKey ?? null;
   const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }) : null;
-  const beacon =
-    accounts && options.accounts && home
-      ? openBeacon({ accounts, url: home, ways: options.pings ?? { ...(options.accounts.email && { email: byEmail(options.accounts.email) }), ...(options.push && { push: byPush(options.push) }), ...(options.accounts.discord && { discord: byDiscord(options.accounts.discord.bot) }) } })
-      : null;
+  // (Nowhere to send a ping without the keys: then there is no Beacon, and nothing of it is shown.)
+  const pings = options.pings ?? (options.push ? byPush(options.push) : null);
+  const beacon = accounts && home && pings ? openBeacon({ accounts, url: home, push: pings }) : null;
   /**
    * Someone signed in has come to a table: their followers are pinged if they may be called to it (`Room.calls`), and
    * for a table just opened only once it would be on the home page's list, its host's time to make it private first.
