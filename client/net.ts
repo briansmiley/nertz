@@ -788,15 +788,16 @@ export function send(taken: Intent): boolean {
 }
 
 /**
- * A press on the stock that `send` refused: if that is for a group of yours still in flight here, the draw goes as soon
- * as it is down (`Dealing.queued`): one, however often you press. None if that group was the last of the stock:
- * there are no next cards to ask for, and the waste turned over would take the group away as it turns up.
+ * A press on the stock that `send` refused: if that is for a group of yours in flight here with its last card off the
+ * stock (the last third of the draw: an earlier press, a double-click, is none), the draw goes as soon as it is down
+ * (`Dealing.queued`): one, however often you press. None if that group was the last of the stock: there are no next
+ * cards to ask for, and the waste turned over would take the group away as it turns up.
  */
 export function queueDraw(): void {
   const room = state.get().room;
   const me = room?.game?.players.find((p) => p.seat === room.seat);
-  if (!socket?.open || !sync.synced || me?.draw?.off === undefined || mustClear(room!.game!, me.seat)) return;
-  if (me.stock.length > me.draw.n - me.draw.off) dealing = { ...dealing, queued: dealing.flights.get(me.seat)!.card }; // (what is not off yet lies on the stock)
+  if (!socket?.open || !sync.synced || me?.draw?.off === undefined || me.draw.off !== me.draw.n || mustClear(room!.game!, me.seat)) return; // (a group of three, the only one with a draw behind it, has its last card off at `off === n`)
+  if (me.stock.length > 0) dealing = { ...dealing, queued: dealing.flights.get(me.seat)!.card };
 }
 
 export const subscribe = state.subscribe;

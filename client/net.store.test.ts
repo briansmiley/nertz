@@ -444,6 +444,8 @@ describe('a Nertz call', () => {
 describe('a press on the stock with a group in flight', () => {
   const DRAW: Intent = { k: 'draw' };
   const FLIGHT = 3 * STOCK_CARD_MS;
+  /** From here to the group's landing, a press is kept: the third card is off the stock. */
+  const LATE = 2 * STOCK_CARD_MS;
   const draws = () => last().sent.filter((m) => m.t === 'intent' && (m.intent as Intent).k === 'draw').length;
   /** A window at a table in play, its stock `stock` cards deep, and the server's side of it: `answer` takes what the window has sent since, and sends it the table. */
   async function drawing(stock?: string, waste = '') {
@@ -475,11 +477,11 @@ describe('a press on the stock with a group in flight', () => {
     press();
     answer();
     expect(draws()).toBe(1);
-    vi.advanceTimersByTime(STOCK_CARD_MS);
+    vi.advanceTimersByTime(LATE);
     press();
     press();
     press();
-    vi.advanceTimersByTime(2 * STOCK_CARD_MS - 1);
+    vi.advanceTimersByTime(STOCK_CARD_MS - 1);
     expect(draws()).toBe(1);
     vi.advanceTimersByTime(2);
     expect(draws()).toBe(2);
@@ -487,6 +489,18 @@ describe('a press on the stock with a group in flight', () => {
     expect(mine()).toMatchObject({ draw: { n: 3 }, waste: { length: 6 } });
     vi.advanceTimersByTime(10 * FLIGHT);
     expect(draws()).toBe(2);
+  });
+
+  it('is not kept in the first two thirds of the draw: a double-click is one draw', async () => {
+    const { press, answer } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(100);
+    press();
+    vi.advanceTimersByTime(LATE - 101);
+    press(); // (just before the third card is off)
+    vi.advanceTimersByTime(10 * FLIGHT);
+    expect(draws()).toBe(1);
   });
 
   it('a press with the group down, and gliding onto the waste, goes at once', async () => {
@@ -503,6 +517,7 @@ describe('a press on the stock with a group in flight', () => {
     const { net, press, answer } = await drawing(undefined, 'C3');
     press();
     answer();
+    vi.advanceTimersByTime(LATE);
     press();
     expect(net.send(hold('0:C3'))).toBe(true); // the card under the group: the draw is off
     answer();
@@ -511,6 +526,7 @@ describe('a press on the stock with a group in flight', () => {
     net.send({ k: 'release' });
     press();
     answer();
+    vi.advanceTimersByTime(LATE);
     press();
     answer({ paused: { by: 'player', id: 1 } });
     answer();
@@ -518,6 +534,7 @@ describe('a press on the stock with a group in flight', () => {
     expect(draws()).toBe(2);
     press();
     answer();
+    vi.advanceTimersByTime(LATE);
     press();
     last().closed();
     vi.advanceTimersByTime(300);
@@ -532,8 +549,9 @@ describe('a press on the stock with a group in flight', () => {
     const { press, answer } = await drawing();
     press();
     answer();
+    vi.advanceTimersByTime(LATE);
     press();
-    vi.advanceTimersByTime(FLIGHT); // (down here, and the queued draw due a moment later)
+    vi.advanceTimersByTime(STOCK_CARD_MS); // (down here, and the queued draw due a moment later)
     expect(draws()).toBe(1);
     press();
     expect(draws()).toBe(2);
@@ -546,12 +564,14 @@ describe('a press on the stock with a group in flight', () => {
     const { net, press, answer } = await drawing();
     press();
     answer();
+    vi.advanceTimersByTime(LATE);
     press();
     net.sit(false);
     vi.advanceTimersByTime(2 * FLIGHT);
     expect(draws()).toBe(1);
     press();
     answer();
+    vi.advanceTimersByTime(LATE);
     press();
     net.sit(false, 1);
     vi.advanceTimersByTime(2 * FLIGHT);
@@ -562,6 +582,7 @@ describe('a press on the stock with a group in flight', () => {
     const { press, answer } = await drawing('D2 S3 D4');
     press();
     answer();
+    vi.advanceTimersByTime(LATE);
     press();
     vi.advanceTimersByTime(FLIGHT);
     press(); // (nor while it glides)
