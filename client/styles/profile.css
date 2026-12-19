@@ -178,6 +178,7 @@ input.choosepicture {
 .crop .window {
   position: absolute;
   inset: 0;
+  isolation: isolate; /* (its ring's shade stays under the corners' icons) */
   overflow: hidden;
   border-radius: 4px;
   background: var(--ink);
