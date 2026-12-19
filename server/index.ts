@@ -181,9 +181,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   /** Pictures people put up of themselves, likewise (server/pictures.ts). */
   const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
   const accounts = await attempt('accounts are off: they could not be opened', () => (db && options.accounts ? openAccounts(db, options.accounts, pictures) : null));
-  // The made-up accounts of staging and previews (server/seed.ts), beside everyone real: made afresh at each boot there (`SEED=1`:
-  // .github/workflows/deploy.yml) and on every preview, as its own code makes them. The game runs without them.
-  if ((process.env.SEED === '1' || deployedForTesting()) && db && accounts && pictures) {
+  // Staging's made-up accounts (server/seed.ts), beside everyone real: made afresh at each boot (`SEED=1`, which only
+  // staging is deployed with: .github/workflows/deploy.yml). Every preview starts from a copy of them. The game runs without them.
+  if (process.env.SEED === '1' && db && accounts && pictures) {
     await seed(db, pictures).then(
       (main) => console.log(`seeded: sign in as Main at ${DEV_AS_PATH}/${main}`),
       (err: unknown) => console.error('the seed failed', err),

@@ -697,8 +697,8 @@ describe('a picture put up', () => {
 
   it('is only the square asked for, and no picture, when it is the one you have cut again', async () => {
     sent.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
-    expect(await repicture('yours', { x: 0, y: 0.1, side: 0.6 })).toBe(true);
-    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?crop=0,0.1,0.6`, { method: 'PUT', credentials: 'same-origin' }]]);
+    expect(await repicture('/pictures/0123456789abcdef.webp', { x: 0, y: 0.1, side: 0.6 })).toBe(true);
+    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?of=/pictures/0123456789abcdef.webp&crop=0,0.1,0.6`, { method: 'PUT', credentials: 'same-origin' }]]);
   });
 
   it('did not go when there is no answer', async () => {

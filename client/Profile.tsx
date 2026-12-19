@@ -551,7 +551,7 @@ function YourPicture({ account }: { account: Account }) {
             picture={fitting === 'yours' ? originalOf(account.picture!) : fitting}
             onCancel={() => setFitting(null)}
             onFail={() => (setFitting(null), unread())}
-            onSave={(crop) => void put(repicture(fitting, crop), 'Couldn’t put it up')}
+            onSave={(crop) => void put(repicture(fitting === 'yours' ? account.picture! : fitting, crop), 'Couldn’t put it up')}
             onChoose={setFitting}
             onRemove={() => void put(repicture(null), 'Couldn’t take it down')}
           />

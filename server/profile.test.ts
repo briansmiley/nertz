@@ -396,7 +396,9 @@ describe('profile', () => {
         .jpeg()
         .withExif({ IFD0: { Make: 'Phonemaker' } })
         .toBuffer();
-    const put = async (browser: Browser, crop: string, sent?: Buffer): Promise<string> => ((await (await browser.ask(`${PICTURE}?crop=${crop}`, sent, { method: 'PUT' })).json()) as { picture: string }).picture;
+    const put = async (browser: Browser, crop: string, sent: Buffer): Promise<string> => ((await (await browser.ask(`${PICTURE}?crop=${crop}`, sent, { method: 'PUT' })).json()) as { picture: string }).picture;
+    const recut = (browser: Browser, of: string, crop: string): Promise<Response> => browser.ask(`${PICTURE}?of=${of}&crop=${crop}`, undefined, { method: 'PUT' });
+    const another = async (browser: Browser, of: string, crop: string): Promise<string> => ((await (await recut(browser, of, crop)).json()) as { picture: string }).picture;
     /** Which of red and blue a square is (its middle). */
     const colour = async (picture: string): Promise<string> => {
       const { dominant } = await sharp(Buffer.from(await (await fetch(`http://localhost:${server.port}${picture}`)).arrayBuffer())).stats();
@@ -426,16 +428,38 @@ describe('profile', () => {
       const left = await put(ada, '0,0,1', await halves());
       expect(await colour(left)).toBe('red');
       const before = await original(ada);
-      const right = await put(ada, '1,0,1');
+      const right = await another(ada, left, '1,0,1');
       expect(right).not.toBe(left);
       expect(await colour(right)).toBe('blue');
       expect((await original(ada)).equals(before)).toBe(true);
       expect(kept()).toEqual([right.slice('/pictures/'.length)]);
       expect(kept('originals')).toEqual(kept());
       // Anywhere past its edges is held inside it; what is no square, or a square of nothing, is refused.
-      expect(await colour(await put(ada, '9,9,9'))).toBe('blue');
-      for (const bad of ['1,1', '0,0,0', 'a,b,c', '0,0,Infinity']) expect((await ada.ask(`${PICTURE}?crop=${bad}`, undefined, { method: 'PUT' })).status).toBe(400);
+      const past = await another(ada, right, '9,9,9');
+      expect(await colour(past)).toBe('blue');
+      for (const bad of ['1,1', '0,0,0', 'a,b,c', '0,0,Infinity']) expect((await recut(ada, past, bad)).status).toBe(400);
       expect((await (await signedIn(BOB)).ask(`${PICTURE}?crop=0,0,1`, undefined, { method: 'PUT' })).status).toBe(400);
+    });
+
+    it('is not cut again once it has been changed for another, nor put back if it went while it was cut', async () => {
+      const ada = await signedIn(ADA);
+      const first = await put(ada, '0,0,1', await halves());
+      const second = await put(ada, '1,0,1', await halves());
+      expect((await recut(ada, first, '0,0,1')).status).toBe(409);
+      expect(await profile(ada)).toMatchObject({ picture: second });
+      // (Taken down just as the square is cut.)
+      const toBuffer = sharp.prototype.toBuffer;
+      const cutting = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (this: unknown) {
+        expect((await ada.ask(PICTURE, undefined, { method: 'DELETE' })).status).toBe(200);
+        return toBuffer.call(this);
+      });
+      try {
+        expect((await recut(ada, second, '0,0,1')).status).toBe(409);
+      } finally {
+        cutting.mockRestore();
+      }
+      expect(await profile(ada)).toMatchObject({ picture: null });
+      expect([...kept(), ...kept('originals')]).toEqual([]);
     });
 
     it('put up before originals were kept is its own original', async () => {
@@ -444,7 +468,7 @@ describe('profile', () => {
       rmSync(join(dir, 'originals'), { recursive: true });
       const square = await original(ada);
       expect((await sharp(square).metadata()).width).toBe(128);
-      expect(await put(ada, '0,0,0.5')).not.toBe(picture);
+      expect(await another(ada, picture, '0,0,0.5')).not.toBe(picture);
       expect((await original(ada)).equals(square)).toBe(true);
     });
 

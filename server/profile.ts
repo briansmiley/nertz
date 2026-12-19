@@ -17,9 +17,8 @@ import type { Rounds } from './rounds';
 /** All of it that can be changed, and room to spare. */
 const MAX_BODY_BYTES = 1024;
 
-/** The square a request asks for, `?crop=x,y,side`: undefined for none said, null for what is not one. */
-function cropOf(req: IncomingMessage): Crop | null | undefined {
-  const said = new URL(req.url ?? '/', 'http://localhost').searchParams.get('crop');
+/** The square asked for, `?crop=x,y,side`: undefined for none said, null for what is not one. */
+function cropOf(said: string | null): Crop | null | undefined {
   if (said === null) return undefined;
   const [x = NaN, y = NaN, side = NaN] = said.split(',').map(Number);
   return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(side) && side > 0 ? { x, y, side } : null;
@@ -117,7 +116,9 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
 
   /**
    * PUT a picture of yourself, with the square of it to show (`cropOf`), or with no body another square of the one you
-   * have, or DELETE yours: answered with your profile as it now is. GET: its original, which nobody else is ever given.
+   * have, or DELETE yours: answered with your profile as it now is. Which one another square is of is said (`?of=`, its
+   * address): no longer the one you have (changed in another window), it is 409, and the one you have stays. GET: its
+   * original, which nobody else is ever given.
    */
   async function picture(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
@@ -132,12 +133,21 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const said = Number(req.headers['content-length']) > MAX_SENT_BYTES;
     const sent = method !== 'PUT' ? null : said ? TOO_BIG : await readUpTo(req, MAX_SENT_BYTES);
     if (sent === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
-    const crop = cropOf(req);
+    const asked = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    const crop = cropOf(asked.get('crop'));
+    const recut = sent?.length === 0;
+    if (recut && asked.get('of') !== me.picture) return json(res, 409, null);
     const id = !sent || crop === null ? null : sent.length ? await pictures.put(sent, crop) : had && crop ? await pictures.recut(had, crop) : null;
     if (method === 'PUT' && !id) return json(res, 400, null);
-    // (Asked again: the account may have gone while the picture was drawn. Then it is not kept.)
-    if (!(await accounts.who(req.headers))) return (pictures.remove(id), json(res, 401, { ways: accounts.ways }));
-    pictures.remove(accounts.repicture(me.id, id));
+    let unused = id; // the new one, until the account has it; then the one it had
+    try {
+      // (Asked again: the account may have gone while the picture was drawn, or have another picture than the one cut.)
+      if (!(await accounts.who(req.headers))) return json(res, 401, { ways: accounts.ways });
+      if (recut && accounts.current(me.id)?.picture !== me.picture) return json(res, 409, null);
+      unused = accounts.repicture(me.id, id);
+    } finally {
+      pictures.remove(unused);
+    }
     const now = await accounts.who(req.headers);
     if (now) changed(now);
     json(res, 200, now);

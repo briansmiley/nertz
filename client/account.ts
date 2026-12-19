@@ -347,18 +347,20 @@ async function shrunk(file: Blob): Promise<Blob> {
 export const originalOf = (picture: string): string => `${PICTURE_PATH}?of=${picture}`;
 
 /**
- * A picture of you put up: the square `crop` of a file, or (for `yours`) another square of the original of the one you
- * have, which the server cuts. Or yours taken down, for null. Whether it went, or `unread` for a file that could not be read as a picture.
+ * A picture of you put up: the square `crop` of a file, or (for its address) another square of the original of the one
+ * you have, which the server cuts. Or yours taken down, for null. Whether it went, or `unread` for a file that could not be read as a picture.
  */
-export async function repicture(picture: Blob | 'yours', crop: Crop): Promise<boolean | 'unread'>;
+export async function repicture(picture: Blob | string, crop: Crop): Promise<boolean | 'unread'>;
 export async function repicture(picture: null): Promise<boolean>;
-export async function repicture(picture: Blob | 'yours' | null, crop?: Crop): Promise<boolean | 'unread'> {
+export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread'> {
   const body = picture instanceof Blob ? await shrunk(picture).catch(() => null) : undefined;
   if (body === null) return 'unread';
-  const at = crop ? `${PICTURE_PATH}?crop=${crop.x},${crop.y},${crop.side}` : PICTURE_PATH;
+  const square = crop && `crop=${crop.x},${crop.y},${crop.side}`;
+  const at = typeof picture === 'string' ? `${originalOf(picture)}&${square}` : square ? `${PICTURE_PATH}?${square}` : PICTURE_PATH;
   const res = await fetch(at, { method: picture ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body && { headers: { 'content-type': body.type }, body }) }).catch(() => null);
   if (!res?.ok) {
     lapsed(res?.status ?? 0);
+    if (res?.status === 409) void ask(); // (changed in another window: here is the one you have)
     return false;
   }
   const next = read(res.status, await res.json().catch(() => null));
