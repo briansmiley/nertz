@@ -2,7 +2,7 @@
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useRef, useState } from 'react';
-import { written } from '../shared/numbers';
+import { percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
 import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
@@ -108,14 +108,33 @@ export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) 
   return <Dropdown className="among" value={among} options={AMONG} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
 
+/** Whether the page's W–L figures show as a win percentage, and the switch for it. */
+type Rate = { percent: boolean; flip: () => void };
+const useRate = (): Rate => {
+  const [percent, set] = useState(false);
+  return { percent, flip: () => set(!percent) };
+};
+
+/** A W–L figure that is a button: it switches the page between its record and a win percentage, coloured from theirs (0) through the ink (50) to yours (100). With no rounds, a dash. */
+function Wins({ rate, rounds, share, record }: { rate: Rate; rounds: number; share: number; record: React.ReactNode }) {
+  if (!rounds) return '–';
+  const p = Math.round(share * 100);
+  const color = p <= 50 ? `color-mix(in srgb, var(--ink-soft) ${p * 2}%, var(--theirs))` : `color-mix(in srgb, var(--yours) ${(p - 50) * 2}%, var(--ink-soft))`;
+  return (
+    <button type="button" className="rate" style={rate.percent ? { color } : undefined} data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+      {rate.percent ? percent(share) : record}
+    </button>
+  );
+}
+
 /** A figure, what it counts, and (where the word alone may not say) a little more about it. */
 type Figure = [React.ReactNode, string, string?];
 
 function Figures({ figures }: { figures: Figure[] }) {
   return (
     <dl className="record">
-      {figures.map(([n, what, more]) => (
-        <div key={what} data-tip={more} className={more ? 'explained' : undefined}>
+      {figures.map(([n, what, more], i) => (
+        <div key={i} data-tip={more} className={more ? 'explained' : undefined}>
           <dt>{what}</dt>
           <dd>{n}</dd>
         </div>
@@ -125,12 +144,12 @@ function Figures({ figures }: { figures: Figure[] }) {
 }
 
 /** Someone's record, as figures. */
-function recordOf(stats: Stats): Figure[] {
+function recordOf(stats: Stats, rate: Rate): Figure[] {
   /** A sum over the rounds, as so much a round. */
   const per = (sum: number): string => (stats.rounds ? written(sum / stats.rounds, 1) : '–');
   return [
     [written(stats.rounds), stats.rounds === 1 ? 'round' : 'rounds'],
-    [stats.rounds ? `${written(stats.won)}–${written(stats.rounds - stats.won)}` : '–', 'W–L'],
+    [<Wins rate={rate} rounds={stats.rounds} share={stats.won / stats.rounds} record={`${written(stats.won)}–${written(stats.rounds - stats.won)}`} />, rate.percent ? 'win %' : 'W–L'],
     [written(stats.nertz), 'Nertz'],
     [stats.ahead === null ? '–' : `${written(stats.ahead * 100)}%`, 'ahead', 'Average ending rank: 1st = 100%, last = 0%'],
     [per(stats.points), 'avg score'],
@@ -165,7 +184,7 @@ const winLoss = (v: Versus): React.ReactNode => {
 };
 
 /** Yours against someone, as figures: the rounds you both played, how often each of you finished ahead, your points against theirs over them, and your snipes on them against theirs on you. */
-function versusOf(v: Versus): Figure[] {
+function versusOf(v: Versus, rate: Rate): Figure[] {
   const percent = Math.round(v.edge * 100);
   const edge: Figure = [
     v.rounds ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
@@ -174,19 +193,20 @@ function versusOf(v: Versus): Figure[] {
   ];
   const points: Figure = [pair(v, v.points, v.theirs), 'points'];
   const snipes: Figure = [pair(v, v.snipes, v.sniped), 'snipes'];
-  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
+  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [<Wins rate={rate} rounds={v.rounds} share={(v.ahead + levelOf(v) / 2) / v.rounds} record={winLoss(v)} />, rate.percent ? 'win %' : levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
 }
 
 /** Your record: the rounds `among` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
 function Record({ among, choose }: { among: Among; choose: (a: Among) => void }) {
   const stats = useStats(among);
+  const rate = useRate();
   const had = useRef(false);
   had.current ||= stats !== null;
   if (!had.current) return null;
   return (
     <div className="stats">
       <Which among={among} choose={choose} vs />
-      {stats && <Figures figures={recordOf(stats)} />}
+      {stats && <Figures figures={recordOf(stats, rate)} />}
     </div>
   );
 }
@@ -200,6 +220,7 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
   const [among, choose] = useAmong();
   const [page, again] = usePage(handle, among);
   const known = typeof page === 'object' ? page : null;
+  const rate = useRate();
   return (
     <div className="profile theirs">
       <div className="you">
@@ -216,11 +237,11 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
       {known && (
         <div className="stats">
           <Which among={among} choose={choose} vs />
-          <Figures figures={recordOf(known.stats)} />
+          <Figures figures={recordOf(known.stats, rate)} />
           {known.versus && (
             <div className="versus">
               <h3>You vs {known.name ?? 'them'}</h3>
-              <Figures figures={versusOf(known.versus)} />
+              <Figures figures={versusOf(known.versus, rate)} />
             </div>
           )}
         </div>
