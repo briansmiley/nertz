@@ -140,7 +140,7 @@ export interface Seat {
   tag?: Rect;
   /** Laid out the other way round, nertz pile on the right: how the hand of someone sitting across the table looks from here. */
   flip: boolean;
-  /** Your own, with your nertz pile on the right of your work piles (`HandSpec.reversed`). */
+  /** With its nertz pile on the right of its work piles, as its owner sees it (`HandSpec.reversed`). */
   reversed: boolean;
   /** A neighbour's hand runs down the side of the window, turned to face the felt: 90 on your left, -90 on your right. */
   turn: 0 | 90 | -90;
@@ -381,7 +381,7 @@ interface HandSpec {
   mine: boolean;
   /** Lay the piles out from right to left. */
   flip?: boolean;
-  /** Your own, as your settings may have it (prefs.ts `nertzRight`): the work piles from the fourth to the first, then the nertz pile; the stock and the waste where they always are. */
+  /** As its owner may have it (`Look.nertzRight`): the work piles from the fourth to the first, then the nertz pile; the stock and the waste where they always are. */
   reversed?: boolean;
   /** A work pile being looked at (hovered, or tapped on a touch screen): fanned out in full, rising as far as it needs to over the felt. */
   peek?: number | null;
@@ -432,13 +432,13 @@ const countD = (w: number): number => Math.round(clamp(Math.min(13 + 0.27 * w, 0
 /**
  * The count on a hand's nertz pile, whose top card lies at (`nx`, `ny`) as the hand is drawn: just out from the card's
  * bottom right corner, or its top right one (`up`: where the bottom one would be on the menu's button). Seen from across
- * the table that is the pile's outer corner, with nothing beside it; otherwise the first work pile is (`reversed`: the
- * stock), and the count keeps short of it. (In two rows the pile stands at the foot of the window, with no room under
+ * the table that is the pile's outer corner, with nothing beside it (unless `reversed`); otherwise the first work pile
+ * is, or the stock, and the count keeps short of it. (In two rows the pile stands at the foot of the window, with no room under
  * it: the count goes further out sideways instead.)
  */
-function countOn(h: Pick<HandSpec, 'w' | 'wide' | 'rows' | 'flip' | 'countUp'>, nx: number, ny: number): Pt & { d: number } {
+function countOn(h: Pick<HandSpec, 'w' | 'wide' | 'rows' | 'flip' | 'reversed' | 'countUp'>, nx: number, ny: number): Pt & { d: number } {
   const d = countD(h.w);
-  const out = h.rows ? 2 * COUNT_OUT * d : h.flip ? COUNT_OUT * d : Math.min(COUNT_OUT * d, h.wide - d / 2 - 2);
+  const out = h.rows ? 2 * COUNT_OUT * d : h.flip && !h.reversed ? COUNT_OUT * d : Math.min(COUNT_OUT * d, h.wide - d / 2 - 2);
   return { x: nx + h.w + out, y: h.countUp ? ny - COUNT_OUT * d : ny + h.w * RATIO + COUNT_OUT * d, d };
 }
 
@@ -801,9 +801,9 @@ const OPP_SIZE = [0, 0.062, 0.056, 0.046, 0.04, 0.035];
  * the bottom edge, everyone else in seat order clockwise from your left as a
  * compact hand, along the top edge for the seats across from you and at the
  * left and right edges for your neighbours. The felt is as large as fits
- * between all the hands. (`reversed`: your own hand's piles, `HandSpec.reversed`.)
+ * between all the hands. (`right`: the seats with their nertz pile on the right, `HandSpec.reversed`.)
  */
-export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: DrawnHand[] = game.players, trayIs: Tray = trayOf(stage, false), reversed = false): Layout {
+export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: DrawnHand[] = game.players, trayIs: Tray = trayOf(stage, false), right: readonly number[] = []): Layout {
   const H = fullH - keep.b; // the strip at the bottom that the screen keeps is simply not used
   const cards: Placed[] = [];
   const n = game.players.length; // (the felt and its cards are sized for those in the round)
@@ -1040,6 +1040,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       mine: false,
       // Across the table a hand is seen from the other side: its owner's left is your right.
       flip: where === 'top',
+      reversed: right.includes(p.seat),
       open,
     };
     if (sides && (where === 'left' || where === 'right')) {
@@ -1063,7 +1064,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       const share = (bottom - top) / count;
       const tight = share < TAG_H + handH && count > 1;
       const y = tight ? top + TAG_H + (k * (bottom - top - TAG_H - handH)) / (count - 1) : top + k * share + TAG_H + Math.max(0, (share - TAG_H - handH) / 2);
-      // (On the right the hand is mirrored: either way the nertz pile is at the outer edge.)
+      // (On the right the hand is mirrored: either way the stock is nearest the felt.)
       return placeHand(p, { ...spec, flip: !left, x: left ? sideL : W - sideR - handW, y }, cards);
     }
     if (inRows) {
@@ -1084,6 +1085,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   });
 
   // Your hand is placed last: a long work pile may rise into what cloth there is between the row and the felt.
+  const reversed = !!mine && right.includes(mine.seat);
   const stockX = W - edge - 2 * ow - gapT; // (upright)
   const own: HandSpec = {
     x: handX,

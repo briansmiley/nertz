@@ -19,6 +19,13 @@ describe('cleanPrefs: Nertz pile on the right', () => {
     expect(cleanPrefs({ nertzRight: true }).nertzRight).toBe(true);
     for (const bad of ['true', 1, null]) expect(cleanPrefs({ nertzRight: bad }).nertzRight).toBe(false);
   });
+
+  it('is told to the table with your look, and is no part of the deck style kept with your account', () => {
+    expect(lookOf(DEFAULT_PREFS)).not.toHaveProperty('nertzRight');
+    const on = { ...DEFAULT_PREFS, nertzRight: true };
+    expect(lookOf(on).nertzRight).toBe(true);
+    expect(deckStyleOf(on)).toEqual(deckStyleOf(DEFAULT_PREFS));
+  });
 });
 
 describe('cleanPrefs: Show frame rate', () => {

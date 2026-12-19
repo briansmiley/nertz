@@ -90,7 +90,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     and 3♠ on your waste, your hearts up to the 5 in the middle; the second seat's nertz pile empty).
   - a part that is a word says something of the whole table. With any hands, or none: `out`, a bot goes out a moment
     after play opens (the "got Nertz!" banner, the end of the round played out on the table, then the sheet:
-    `?setup=out`); `long`, the bots' names are as long as a name may be (`?setup=3_long_out`). In place of hands, one
+    `?setup=out`); `long`, the bots' names are as long as a name may be (`?setup=3_long_out`); `right`,
+    every other bot has its nertz pile on the right, as with **Nertz on right** (`?setup=4_right`). In place of hands, one
     of:
     - `busy`: the middle is already full of everyone's piles, with a few finished in the tray, so with `out` the end
       of the round has a real wash to sort (`?setup=5_busy_out`).
@@ -100,7 +101,7 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
       down and say so too, and the round ends jammed (Stalemate on the sheet). `?setup=jam`.
     - `stuck`: nobody can move, and the bots have said so. Say so too: the stocks are turned over, and your next draw
       turns up your A♠, so play goes on. `?setup=3_stuck`.
-- `&nertzright` with either of these turns on **Nertz pile on the right** in your settings (`?setup=4f&nertzright`); untick it
+- `&nertzright` with either of these turns on **Nertz on right** in your settings (`?setup=4f&nertzright`); untick it
   there to have it off again.
 - `/decks`: your deck style (backs and faces), a page of its own; the card beside your name on the home page goes there.
 

@@ -368,6 +368,15 @@ label.check {
   gap: 0.55rem 1.4rem;
 }
 
+/* (Under Nertz on right, or beside it offline; beside them both, a name long enough to take two lines.) */
+.checks .right {
+  grid-column: 2;
+}
+
+.checks .tall {
+  grid-row: span 2;
+}
+
 /* Your cards: your back at the start of the line, its name wrapping if long, and at the end whose faces (the word over the choices). */
 .deck {
   position: relative; /* where the faces' (i) opens: under the whole line */

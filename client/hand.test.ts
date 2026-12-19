@@ -1024,21 +1024,6 @@ describe('telling the others where the card is', () => {
     expect(t.reports).toHaveLength(2); // the hand is open: the report that was waiting is not sent
   });
 
-  it('with your nertz pile on the right, a card going along your nertz and work piles is reported going the other way, as the others have your hand; one off the waste as it goes', () => {
-    const t = seatAt(game(), { reversed: true });
-    const along = (id: string): number => {
-      const [from, w] = [t.at(id), t.card(id).s * CARD_W];
-      t.down(from);
-      t.move(by(from, -2 * w, 0));
-      const [h] = t.sight!.report!.h;
-      t.up(from);
-      return h;
-    };
-    expect(along('0:DQ')).toBeCloseTo(2, 2);
-    expect(along('0:H4')).toBeCloseTo(2, 2);
-    expect(along('0:S2')).toBeCloseTo(-2, 2);
-  });
-
   it('under a finger the card is over the felt before the finger is: it is on its way to a pile at the near edge all the same, and there when the card is', () => {
     const near = table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'], waste: 'S2' }, { waste: 'S2' }], { slots: [{ cards: pile('S1', 1), x: 0, y: 0.7 }] });
     const t = seatAt(near, phone);

@@ -54,7 +54,7 @@ export interface Prefs {
    * has to be dragged. Dragging always works. The table is not told: to the server a card moved so is a drag like any.
    */
   tapToMove: boolean;
-  /** Your own hand with your nertz pile on the right of your work piles, beside the stock (client/layout.ts `HandSpec.reversed`). Nobody else is told, or sees your hand so. */
+  /** Your nertz pile on the right of your work piles, beside the stock (client/layout.ts `HandSpec.reversed`): the table is told (`Look.nertzRight`), and everyone sees your hand so. */
   nertzRight: boolean;
   /** The time a message takes to the server and back, in a corner of the screen (client/net.ts measures it while this is on). */
   ping: boolean;
@@ -113,15 +113,16 @@ export const CHANNELS = ['mine', 'others', 'voice'] as const satisfies readonly 
 export const loudness = (p: Pick<Prefs, 'muted' | 'levels'>, ch: Channel): number => (p.muted && ch !== 'voice' ? 0 : (p.levels.master * p.levels[ch]) ** 2);
 
 /** Your cards as you chose them: by lot, a lot not drawn yet (the table draws it, and says what it drew). */
-export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour'>): Look => ({
+export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'random' | 'colour' | 'nertzRight'>): Look => ({
   deck: p.deck,
   night: p.night,
   backs: p.random ? { k: 'lot', lot: p.random, drawn: null } : { k: 'own', back: p.back },
   bare: p.bare,
   ...(p.colour !== null && { colour: p.colour }),
+  ...(p.nertzRight && { nertzRight: true }),
 });
-/** All you chose on the Deck style page. */
-export const deckStyleOf = (p: Parameters<typeof lookOf>[0] & Pick<Prefs, 'fourColour'>): DeckStyle => ({ look: lookOf(p), fourColour: p.fourColour });
+/** All you chose on the Deck style page (where your nertz pile lies is chosen elsewhere, and stays with this browser). */
+export const deckStyleOf = (p: Parameters<typeof lookOf>[0] & Pick<Prefs, 'fourColour'>): DeckStyle => ({ look: lookOf({ ...p, nertzRight: false }), fourColour: p.fourColour });
 export const sameStyle = (a: DeckStyle, b: DeckStyle): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
