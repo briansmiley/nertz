@@ -3,9 +3,9 @@
 // intent, or nothing. The Room owns the timers and submits the intent through
 // the same path as a human's, so the engine may still refuse it (a lost race):
 // the bot then simply looks again later.
-import { completedBy, DRAW_COUNT, faceUp, feltFree, isHidden, isLive, legalDrops, piled, type Rng } from '../shared/engine';
+import { completedBy, DRAW_COUNT, faceUp, isHidden, isLive, legalDrops, piled, type Rng } from '../shared/engine';
 import { SLOTS_PER_PLAYER } from '../shared/protocol';
-import { feltHw, openPlace, type Pt } from '../shared/table';
+import { feltHw, placeNear } from '../shared/table';
 import { plan } from './plan';
 import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerState } from '../shared/types';
 
@@ -186,23 +186,22 @@ export function candidates(view: GameState, seat: number): Candidate[] {
 
 /**
  * A place in the middle that takes the card: any of them, if several do. An
- * Ace starts its pile anywhere there is room: of a handful of places it
- * glances at all over the felt, the clear one nearest the middle; and if none
- * of those is clear, wherever the engine says there is room.
+ * Ace starts its pile at any free place: of a handful it glances at all over
+ * the felt, the one nearest the middle.
  */
 export function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng): PileRef | undefined {
   const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
   const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
   if (any?.k !== 'felt') return any;
-  let best: Pt = any;
+  let best = any;
   let nearest = Infinity;
+  const hw = feltHw(view.players.length);
   for (let look = 0; look < 5; look++) {
-    // (To the thousandth, as it goes over the wire: the place that is checked is the very place that is asked for.)
-    const at = { x: Math.round((rng() * 2 - 1) * feltHw(view.players.length) * 1000) / 1000, y: Math.round((rng() * 2 - 1) * 1000) / 1000 };
-    const d = Math.hypot(at.x / feltHw(view.players.length), at.y);
-    if (d < nearest && feltFree(view, at)) [best, nearest] = [at, d];
+    const { x, y } = placeNear({ x: (rng() * 2 - 1) * hw, y: rng() * 2 - 1 }, piled(view.slots), view.players.length)!;
+    const d = Math.hypot(x / hw, y);
+    if (d < nearest) [best, nearest] = [{ k: 'felt', x, y }, d];
   }
-  return { k: 'felt', x: best.x, y: best.y };
+  return best;
 }
 
 /** The intent that makes the move `c` (one of `candidates(view, seat)`): onto its work pile, or out to a place in the middle that takes it (`slotFor`). */
@@ -278,8 +277,7 @@ export function chooseIntent(
   if (me.draw) return null;
   if (plans) {
     // In place of c to g: the first move of the best few it can see ahead (server/plan.ts), never its own last run undone.
-    const room = view.slots.includes(null) && openPlace(piled(view.slots), view.players.length, view.roomy) !== null;
-    const step = plan(view, seat, room, (s) => s.from !== undefined && memory.last?.cardId === s.card.id && memory.last.from === s.to);
+    const step = plan(view, seat, view.slots.includes(null), (s) => s.from !== undefined && memory.last?.cardId === s.card.id && memory.last.from === s.to);
     const to: PileRef | undefined = step ? (step.to === undefined ? slotFor(view, seat, step.card, rng) : { k: 'work', i: step.to }) : undefined;
     if (step && to) return acted({ k: 'move', cardId: step.card.id, count: step.count, to }, step.from === undefined ? null : { cardId: step.card.id, from: step.from });
     // Nothing gains: g, the waste's top onto a work pile it builds down on (in reach there, and the card under it up).

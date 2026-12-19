@@ -4,7 +4,7 @@
 // just the same element animating to new coordinates.
 import { OPP } from '../shared/flight';
 import { canDrop, completedBy, DEAL_MS, hasOpened, isHidden, WORK_PILES } from '../shared/engine';
-import { cardSize, feltHw, offFelt, pileGap, roundedEdge, TABLE, type Pt } from '../shared/table';
+import { cardSize, feltHw, offFelt, roundedEdge, TABLE, type Pt } from '../shared/table';
 import type { AnyCard, GameState, PlayerState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { clamp } from '../shared/numbers';
@@ -842,8 +842,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   // yours: (0, 1) is straight down, towards you. (Whoever watches without a seat does so from behind the first player,
   // whose hand is then at the bottom; on a phone it is in the rows or the columns with the rest.)
   const behind = mine || tall || low ? 0 : Math.min(1, others.length);
-  // The felt is sized for the larger cards a round starts out with, so that it holds still when they step down (`GameState.roomy`).
-  const size = cardSize(n, true);
+  const size = cardSize(n);
   const hw = feltHw(n);
   // In rows, the felt runs the width of the screen, and how high that makes it is known before anything else is placed.
   const feltRoom = W - 2 * (tall ? 6 : edge);
@@ -973,7 +972,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const over = sides && nameOver > nameBeside;
   const u = low ? col.u : sides ? Math.max(nameBeside, nameOver) : fits(room, band);
   const felt: Felt = { cx: W / 2, cy, u };
-  const fw = cardSize(n, game.roomy).w * u;
+  const fw = size.w * u;
   const fh = fw * RATIO;
   const fs = fw / CARD_W;
   const middle: Rect = { x: felt.cx - hw * u, y: cy - u, w: 2 * hw * u, h: 2 * u };
@@ -1163,21 +1162,11 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
 
 // ---------------------------------------------------------------- an Ace in hand
 
-/**
- * What is drawn while an Ace that may start a pile anywhere is in hand. The
- * picture is the rule (shared/table.ts): the Ace's outline (`landingAt`) may
- * come up to the line round every pile (`keepOut`) and to the edge of the felt,
- * and no further. client/layout.test.ts holds the two against the engine.
- */
-
 /** The outline of the pile an Ace would start with its centre at `centre` (a point of this screen): exactly the card that would lie there. */
 export const landingAt = (L: Pick<Layout, 'fs'>, centre: Pt): Rect => {
   const [w, h] = [L.fs * CARD_W, L.fs * CARD_H];
   return { x: centre.x - w / 2, y: centre.y - h / 2, w, h };
 };
-
-/** The room a pile lying at `slot` keeps round it on a table for `n` players (`roomy`: its cards the larger size still): its card, grown by the gap. */
-export const keepOut = (L: Pick<Layout, 'felt'>, slot: Rect, n: number, roomy: boolean): Rect => grow({ x: slot.x, y: slot.y, w: slot.w, h: slot.h }, pileGap(n, roomy) * L.felt.u);
 
 // ---------------------------------------------------------------- other players' cards in the air
 

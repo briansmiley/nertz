@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FakeConn, roomWith, send as told, startRound } from '../server/testkit';
 import { applyIntent, deal as dealRound, finishDeal, inGrace, isHidden, landsAt, refused, startCountdown } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { checkInvariants, card as c, felt, inPlay, lcg, move, roomOf, table, toPlay, upWork, wire, withPile, work } from '../shared/testkit';
+import { checkInvariants, card as c, felt, inPlay, lcg, move, pile, roomOf, slot, table, toPlay, upWork, wire, withPile, work } from '../shared/testkit';
 import type { Card, GameState, Intent } from '../shared/types';
 import { dealOut, dealtBy, freshDealing, freshLink, freshSync, glideMs, hearsCall, hello, onSend, onSnapshot, predict, roundNow, type Sync } from './net';
 
@@ -590,15 +590,15 @@ describe('prediction', () => {
 
 describe('a refused drop in the replay', () => {
   it('ends the hold, as it will on the server: the predicted hand is empty once the race is known to be lost', () => {
-    const s = server(dealWithAces(), 0);
+    const s = server(table([{ work: ['S2', 'D5', 'C9', 'H9'] }, { work: ['S2'] }], { slots: [pile('SA')] }), 0);
     const [mine, theirs] = s.game.players.map((p) => p.work[0]!.cards[0]!) as [Card, Card];
-    const to = { k: 'felt', x: 0, y: 0 } as const;
+    const to = slot(0);
     let sync = onSnapshot(freshSync, s.snapshot());
     sync = send(sync, { k: 'hold', cardId: mine.id });
     sync = send(sync, { k: 'move', cardId: mine.id, count: 1, to });
-    expect(predict(sync)!.game!.slots[0]!.cards.map((c) => c.id)).toEqual([mine.id]);
+    expect(predict(sync)!.game!.slots[0]!.cards.at(-1)!.id).toBe(mine.id);
 
-    // The other Ace lands first. Our hold has reached the server, our move has not been answered yet.
+    // The other Two lands first. Our hold has reached the server, our move has not been answered yet.
     s.apply(0, { k: 'hold', cardId: mine.id }, 1);
     s.apply(1, { k: 'move', cardId: theirs.id, count: 1, to });
     sync = onSnapshot(sync, s.snapshot());

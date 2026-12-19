@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { AUTH_PATH, PROFILE_PATH } from '../shared/paths';
+import { AUTH_PATH, PICTURE_PATH, PROFILE_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
 import { claimedBy, read, readPeople, readPage, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
@@ -726,8 +726,27 @@ describe('a picture put up', () => {
 
   it('is unread, and nothing sent, for a file that cannot be read as a picture', async () => {
     vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
-    expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
+    expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }), { x: 0, y: 0, side: 1 })).toBe('unread');
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('is sent whole, shrunk, with the square to show of it', async () => {
+    const small = new Blob(['small'], { type: 'image/jpeg' });
+    const bitmap = { width: 4000, height: 3000, close: () => {} };
+    const drawImage = vi.fn();
+    const canvas = { width: 0, height: 0, getContext: () => ({ fillRect: () => {}, drawImage }), toBlob: (done: (b: Blob) => void) => done(small) };
+    vi.stubGlobal('createImageBitmap', async () => bitmap);
+    vi.stubGlobal('document', { createElement: () => canvas });
+    sent.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
+    expect(await repicture(new Blob(['a photo']), { x: 0.25, y: 0, side: 0.5 })).toBe(true);
+    expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 1024, 768);
+    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?crop=0.25,0,0.5`, expect.objectContaining({ method: 'PUT', body: small })]]);
+  });
+
+  it('is only the square asked for, and no picture, when it is the one you have cut again', async () => {
+    sent.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
+    expect(await repicture('/pictures/0123456789abcdef.webp', { x: 0, y: 0.1, side: 0.6 })).toBe(true);
+    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?of=/pictures/0123456789abcdef.webp&crop=0,0.1,0.6`, { method: 'PUT', credentials: 'same-origin' }]]);
   });
 
   it('did not go when there is no answer', async () => {

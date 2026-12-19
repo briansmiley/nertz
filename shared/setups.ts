@@ -5,7 +5,7 @@ import { isHidden, isRed, KING, NERTZ_SIZE, piled, SUITS } from './engine';
 import { clamp } from './numbers';
 import { MAX_PLAYERS, MIN_PLAYERS } from './protocol';
 import { faceDown } from './settings';
-import { openPlace, tiltAt } from './table';
+import { placeNear } from './table';
 import type { AnyCard, BotLevel, Card, CentrePile, GameState, PlayerState, Suit } from './types';
 
 /** For trying things out (`setUpMiddle`): `seat`'s cards of `suit` from the Ace up to `top`, as one pile. */
@@ -13,7 +13,7 @@ type Run = { seat: number; suit: Suit; top: number };
 
 /**
  * For trying things out (never in production, server/aids.ts): a round in play rearranged so that the middle
- * holds the `centre` piles (each where a new pile may next go, in turn; one there is no room for is left out) and the
+ * holds the `centre` piles (each at the free place nearest the middle, in turn; one there is no slot for is left out) and the
  * tray the `tray` piles (each up to its King). Their cards come out of wherever they lay in the hands, the gaps they
  * leave filled from the stock while it lasts (the waste goes back onto it).
  */
@@ -26,9 +26,9 @@ function setUpMiddle(state: GameState, centre: readonly Run[], tray: readonly Ru
   };
   const slots = [...state.slots];
   const placed = centre.filter((run) => {
-    const at = slots.includes(null) ? openPlace(piled(slots), n, state.roomy) : null;
-    if (at) slots[slots.indexOf(null)] = { cards: cardsOf(run) as CentrePile['cards'], at: { ...at, r: tiltAt(at) } };
-    return at !== null;
+    const slot = slots.indexOf(null);
+    if (slot >= 0) slots[slot] = { cards: cardsOf(run) as CentrePile['cards'], at: placeNear({ x: 0, y: 0 }, piled(slots), n)! };
+    return slot >= 0;
   });
   const runs = [...placed, ...tray];
   const gone = (c: AnyCard) => !isHidden(c) && runs.some((r) => r.seat === c.owner && r.suit === c.suit && c.rank <= r.top);
