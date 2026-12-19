@@ -746,6 +746,12 @@ button.code.copy small {
   color: var(--ink-soft);
 }
 
+/* (Close enough that "you", it and the chair are one line in half a phone's width.) */
+.top .note .youguest {
+  margin-inline: -3px -4px;
+  font-size: inherit;
+}
+
 .top .standup svg {
   width: 16px;
   height: 16px;

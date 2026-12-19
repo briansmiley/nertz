@@ -527,6 +527,18 @@
   color: var(--chalk-dim);
 }
 
+/* (Upright the line has no room for it beside a name: it goes under.) */
+.table.tall .mine .who {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) auto;
+}
+
+.table.tall .mine .youguest {
+  grid-area: 2 / 1 / auto / -1;
+  justify-self: center;
+  margin: 0 0 2px;
+}
+
 .mine .who b {
   flex: none;
   margin-left: 0.4em; /* (a space, and 4px) */

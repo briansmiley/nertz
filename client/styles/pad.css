@@ -300,6 +300,11 @@
   margin-left: 0.4rem;
 }
 
+/* (On the sheet's lines, which centre what is in them: down onto the name's baseline.) */
+.scores .youguest {
+  translate: 0 0.1em;
+}
+
 .solo {
   min-height: 100%;
   display: grid;
