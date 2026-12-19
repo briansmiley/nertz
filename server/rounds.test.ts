@@ -392,8 +392,10 @@ describe('rounds kept', () => {
     rounds.keep(round([hand(0, 'ada', 1), hand(1, 'gone', 2)]));
     await openReports(old, { dir: null }).add('0123456789ab', 1, { text: 'hi', name: 'Gone' }, { id: 'gone', admin: true });
     // As the database was before: an account deleted leaving all that, and none of what this makes.
+    // (The Beacon's migration, which came after, undone first.)
+    old.exec("drop table device; alter table profile drop column beacon");
     old.exec("delete from profile where account = 'gone'; drop table offline_sitting");
-    old.exec(`pragma user_version = ${(old.prepare('pragma user_version').get() as { user_version: number }).user_version - 1}`);
+    old.exec(`pragma user_version = ${(old.prepare('pragma user_version').get() as { user_version: number }).user_version - 2}`);
     old.close();
 
     const db = openDb(file);

@@ -231,6 +231,18 @@ const MIGRATIONS: string[] = [
                                                        from json_each(header, '$.seats') s)))
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
+  // Beacon (server/beacon.ts). `beacon`: who of their followers is pinged when they sit down at a public table, nobody
+  // unless they say. `device`: a browser
+  // that takes the pings of those its account follows (web push), as it gave itself to be reached, and whose it is: a browser is one account's
+  // at a time, and its row goes with the account (server/accounts.ts), or when its push service says it is gone.
+  `alter table profile add column beacon text not null default 'off' check (beacon in ('off', 'mutuals', 'followers'));
+   create table device (
+     endpoint text primary key,
+     account text not null,
+     p256dh text not null,
+     auth text not null
+   ) strict, without rowid;
+   create index device_account on device (account);`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

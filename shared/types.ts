@@ -369,6 +369,19 @@ export interface Account {
   private: boolean;
   /** Theirs is an address the server's ADMIN_EMAILS names: they can see how much the game is played (`Usage`). */
   admin?: true;
+  /** Their Beacon: who is pinged when they sit down at a public table with a seat free (server/beacon.ts). */
+  beacon: Beacon;
+}
+
+/** Who someone's Beacon pings: nobody; those who follow them and whom they follow back; or everyone who follows them. */
+export const BEACONS = ['off', 'mutuals', 'followers'] as const;
+export type Beacon = (typeof BEACONS)[number];
+
+/** A browser that takes pings, as it gives itself to be reached (`PushSubscription.toJSON`), flat. */
+export interface Device {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
 }
 
 /**
