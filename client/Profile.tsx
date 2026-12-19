@@ -151,12 +151,21 @@ const pair = (v: Versus, yours: number, theirs: number): React.ReactNode =>
   ) : (
     '–'
   );
-/** You against someone, as one figure: the rounds you finished ahead of them, and behind (none at all: a dash). */
-const winLoss = (v: Versus): React.ReactNode => pair(v, v.ahead, v.behind);
+/** The rounds you both played that neither finished ahead in. */
+const levelOf = (v: Versus): number => v.rounds - v.ahead - v.behind;
+/** You against someone, as one figure: the rounds you finished ahead of them, and behind, with the level ones (if any) in grey between (no rounds at all: a dash). */
+const winLoss = (v: Versus): React.ReactNode => {
+  const level = levelOf(v);
+  if (!level) return pair(v, v.ahead, v.behind);
+  return (
+    <>
+      <span className="vs-you">{written(v.ahead)}</span>–<span className="vs-level">{written(level)}</span>–<span className="vs-them">{written(v.behind)}</span>
+    </>
+  );
+};
 
 /** Yours against someone, as figures: the rounds you both played, how often each of you finished ahead, your points against theirs over them, and your snipes on them against theirs on you. */
 function versusOf(v: Versus): Figure[] {
-  const level = v.rounds - v.ahead - v.behind;
   const percent = Math.round(v.edge * 100);
   const edge: Figure = [
     v.rounds ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
@@ -165,7 +174,7 @@ function versusOf(v: Versus): Figure[] {
   ];
   const points: Figure = [pair(v, v.points, v.theirs), 'points'];
   const snipes: Figure = [pair(v, v.snipes, v.sniped), 'snipes'];
-  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), 'W–L', level ? `${level} level` : undefined], edge, points, snipes];
+  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
 }
 
 /** Your record: the rounds `among` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
