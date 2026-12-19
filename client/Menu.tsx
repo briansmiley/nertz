@@ -3,7 +3,7 @@
 // table's actions; Play offline or online, at a table or at none, which has its name on it (which are there, open or
 // not, and what each does, is actions.ts); and under them sound on or off, for an
 // admin how much the game is played (Usage.tsx), which opens in the same place, where feedback has no button of its own
-// the way to it, likewise, and at the far end leaving the table.
+// the way to it, likewise (and to the score sheet, while a round is on), and at the far end leaving the table.
 import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { isLive } from '../shared/engine';
@@ -14,10 +14,10 @@ import { aid, speedOf, testing, useSight, type Aid } from './aids';
 import { post } from './net';
 import { useEscape } from './dismiss';
 import { store } from './store';
-import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, SeeBots, Slower, Speaker } from './icons';
+import { Again, BotOut, Bug, Chair, Chart, DealAgain, Door, Flag, Freeze, Globe, GlobeOff, PauseIcon, Play, Redeal, ScorePad, SeeBots, Slower, Speaker } from './icons';
 
-/** What the corner has open: the menu (your settings in it), or feedback or how much the game is played, which it leads to. */
-export type Panel = 'menu' | 'feedback' | 'usage';
+/** What the corner has open: the menu (your settings in it), or feedback, the score sheet of a table with a round on, or how much the game is played, which it leads to. */
+export type Panel = 'menu' | 'feedback' | 'scores' | 'usage';
 
 /** The one slip the corner has open, or none: the ☰ opens the menu, and so does the score sheet's gear. */
 const corner = store<Panel | null>(null);
@@ -53,10 +53,10 @@ export function Back({ onClick }: { onClick: () => void }) {
 
 /**
  * Your settings (`children`) over the lines of what to do. Muting and the vote leave the slip up (what they did is on
- * it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`), or for an admin how much the game is
+ * it); anything else puts it away (`onDone`) or opens feedback (`onFeedback`) or the score sheet (`onScores`), or for an admin how much the game is
  * played (`onUsage`, none for anyone else). One that cannot be undone puts it away and asks (`Sure`).
  */
-export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; muted: boolean; onMute: () => void; onFeedback?: () => void; onUsage?: () => void; onDone: () => void; children: ReactNode }) {
+export function Menu({ room, actions, muted, onMute, onScores, onFeedback, onUsage, onDone, children }: { room: RoomView | null | undefined; actions: TableAction[]; muted: boolean; onMute: () => void; onScores?: () => void; onFeedback?: () => void; onUsage?: () => void; onDone: () => void; children: ReactNode }) {
   const act = (a: TableAction) => {
     const Icon = ICONS[a.id];
     return (
@@ -95,6 +95,11 @@ export function Menu({ room, actions, muted, onMute, onFeedback, onUsage, onDone
           <button type="button" className="icon" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} data-tip={muted ? 'Unmute' : 'Mute'} onClick={(e) => (e.currentTarget.blur(), onMute())}>
             <Speaker off={muted} />
           </button>
+          {onScores && (
+            <button type="button" className="icon" aria-label="Score sheet" data-tip="Score sheet" onClick={onScores}>
+              <ScorePad />
+            </button>
+          )}
           {onUsage && (
             <button type="button" className="icon" aria-label="Played" data-tip="Played" onClick={onUsage}>
               <Chart />

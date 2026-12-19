@@ -2,10 +2,11 @@
 // which faces the middle's cards have on your screen), hotkeys and how the
 // chat is shown. They belong to this browser, not to the table, and are
 // remembered in localStorage when there is one (without it they last as long
-// as the page).
-import { store } from './store';
+// as the page). The deck style alone (`deckStyleOf`) is also kept with the account of whoever is signed in
+// (client/account.ts): these are what the screen goes by all the same.
+import { signal, store } from './store';
 import { clamp } from '../shared/numbers';
-import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type Look } from '../shared/protocol';
+import { isBack, isDeck, isLot, MAX_PLAYERS, type Back, type Deck, type DeckStyle, type Look } from '../shared/protocol';
 import type { Whose } from './level';
 
 /** Whose faces you see on the cards in the middle: their owners', your own deck's, or Big print. Hands keep their owners'. */
@@ -117,6 +118,9 @@ export const lookOf = (p: Pick<Prefs, 'deck' | 'night' | 'back' | 'bare' | 'rand
   bare: p.bare,
   ...(p.colour !== null && { colour: p.colour }),
 });
+/** All you chose on the Deck style page. */
+export const deckStyleOf = (p: Parameters<typeof lookOf>[0] & Pick<Prefs, 'fourColour'>): DeckStyle => ({ look: lookOf(p), fourColour: p.fourColour });
+export const sameStyle = (a: DeckStyle, b: DeckStyle): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * A player's cards (`look`, as they chose them, yours included) as they are drawn on your screen, lying `where`
@@ -252,7 +256,7 @@ function apply(): void {
 
 export const getPrefs = prefs.get;
 
-export function setPrefs(patch: Partial<Prefs>): void {
+function change(patch: Partial<Prefs>): void {
   const next = cleanPrefs({ ...prefs.get(), ...patch });
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
@@ -261,6 +265,19 @@ export function setPrefs(patch: Partial<Prefs>): void {
   }
   prefs.set(next);
 }
+
+const styleChosen = signal();
+/** Calls `l` when you change your deck style in this window: not for one taken over from another window, or by `takeStyle`. */
+export const onStyleChosen = styleChosen.on;
+
+export function setPrefs(patch: Partial<Prefs>): void {
+  const was = deckStyleOf(prefs.get());
+  change(patch);
+  if (!sameStyle(was, deckStyleOf(prefs.get()))) styleChosen.tell();
+}
+
+/** The deck style your account has, taken over as this browser's. (With a lot, the one back it had stays, for when the lot is given up.) */
+export const takeStyle = ({ look: { deck, night, backs, bare, colour }, fourColour }: DeckStyle): void => change({ deck, night, fourColour, bare, colour: colour ?? null, ...(backs.k === 'own' ? { back: backs.back, random: null } : { random: backs.lot }) });
 
 export const setLevel = (which: keyof Levels, to: number): void => setPrefs({ levels: { ...prefs.get().levels, [which]: to } });
 

@@ -54,6 +54,14 @@ export interface Look {
   bare: boolean;
   colour?: number;
 }
+/**
+ * All that is chosen on the Deck style page (client/BackPicker.tsx), as it is kept with an account (`Account.deckStyle`):
+ * the look of one's cards, and whether one sees every card in four colours, which no table is told.
+ */
+export interface DeckStyle {
+  look: Look;
+  fourColour: boolean;
+}
 /** The look of a bot's cards, and of anyone's until they say theirs. */
 export const PLAIN_LOOK: Look = { deck: 'modern', night: false, backs: { k: 'own', back: 'plain' }, bare: false };
 
@@ -73,13 +81,14 @@ export function anotherBack(had: Back | undefined, pool: readonly Back[] = Objec
  * asked. `sheet`: the score sheet after round 1; `later`: after round 3; `stalemate`: the score sheet after a round
  * everyone agreed to end; `seats`: round 2 dealt, its seats sheet open; `full`: the lobby with every seat taken;
  * `paused`: a round in play, paused; `feedback`, `settings`: a round in play with that slip open (the window opens
- * those itself). `busy`: a round in play (`paused`, `feedback`, `settings`) has its middle full of piles and a few in
+ * those itself); `scores`: round 4 in play, with the score sheet of the three before it open; `dealt`: a round ends,
+ * and its host (someone else) deals the next while its end plays out. `busy`: a round in play (`paused`, `feedback`, `settings`, `scores`) has its middle full of piles and a few in
  * the tray. `watch`: you get up from the table first, to watch it (`seated` bots at it, without you). `away`: the
  * table (in its lobby, or on a sheet) is then someone else's, who is away, and waits for them. Each table so opened
  * is dealt the same every time. Only what a set-up code (`?setup=`, shared/setups.ts
  * `parseSetup`) cannot say is a screen: the cards of a round in play, and a bot going out of it, are a code's.
  */
-export const SCREENS = ['sheet', 'later', 'stalemate', 'seats', 'full', 'paused', 'feedback', 'settings'] as const;
+export const SCREENS = ['sheet', 'later', 'stalemate', 'seats', 'full', 'paused', 'feedback', 'settings', 'scores', 'dealt'] as const;
 export type Screen = (typeof SCREENS)[number];
 /** For trying things out: the longest set-up code a table may be asked to be laid out by (`?setup=`). */
 const MAX_SETUP_CODE = 2000;
@@ -305,10 +314,12 @@ export const WORK_PILES = 4;
 export const SLOTS_PER_PLAYER = 4;
 /** How long a player who was holding a card when Nertz was called has to put it down. */
 export const GRACE_MS = 4000;
+/** How long after a call shows in a window a card can still be taken up there, to be put down within `GRACE_MS`: then the window says it has heard. */
+export const GRAB_MS = 100;
 /**
- * The longest a call waits to reach a window, from when it is made (within `GRACE_MS`). A window says at once that it
- * has it, a round trip after the call; one that has not by then (asleep in the background, or on a line slower than
- * this) is taken to have, and a card it takes up from then on is too late.
+ * The longest a call waits to be heard in a window, from when it is made (within `GRACE_MS`). A window says it has
+ * heard a round trip and `GRAB_MS` after the call; one that has not by then (asleep in the background, or on a line
+ * slower than this) is taken to have, and a card it takes up from then on is too late.
  */
 export const HEAR_MS = 1000;
 /** How long the deal at the start of a round takes. Nobody can play, or see a face, until it is over. */
@@ -447,6 +458,13 @@ function parseLook(raw: unknown): Look | null {
   if (!isObj(raw)) return null;
   const backs = parseBacks(raw.backs);
   return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare, ...(isIndex(raw.colour, MAX_PLAYERS) && { colour: raw.colour }) } : null;
+}
+
+/** A deck style, if that is what `raw` is, all of it: null for anything else (a back or a deck there is no longer, or not yet; a colour that is none). */
+export function parseDeckStyle(raw: unknown): DeckStyle | null {
+  if (!isObj(raw) || !isObj(raw.look) || typeof raw.fourColour !== 'boolean') return null;
+  const look = parseLook(raw.look);
+  return look && look.colour === raw.look.colour ? { look, fourColour: raw.fourColour } : null;
 }
 
 /** Strips control characters, collapses whitespace, trims and caps length. May return ''. */

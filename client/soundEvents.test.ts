@@ -4,7 +4,7 @@
 // dealt out as far as this window has it (net.ts `dealOut`).
 import { describe, expect, it } from 'vitest';
 import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isLive, refused, resolveJam, resolveStuck, startCountdown, withHands } from '../shared/engine';
-import { CALL_OFF_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
+import { CALL_OFF_MS, DEAL_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { felt, inPlay, lcg, move, rig, roomOf, slot, toPlay, upWork, withPile, work, workTop } from '../shared/testkit';
 import type { Card, GameState, Intent, RoomView } from '../shared/types';
 import { dealOut, freshDealing, freshSync, glideMs, named, onSend, onSnapshot, type Dealing, type Sync } from './net';
@@ -406,6 +406,17 @@ describe('sound cues from rendered state', () => {
     // The round being scored is not a deal, and the scored table makes no card sounds.
     expect(soundCues({ room: first, online: true }, { room: sheet, online: true })).toEqual([]);
     expect(soundCues({ room: sheet, online: true }, { room: { ...sheet, players: [] }, online: true })).toEqual([]);
+  });
+
+  it('a deal come to late, from the end of the last round, is heard from where it has got to; one already dealt not at all, but for the count', () => {
+    const sheet = { room: roomOf(rigged(), 0, { phase: 'results' }), online: true };
+    const dealing = dealRound([0, 1, 2], lcg(9));
+    const to = (game: GameState, timerMs: number | null) => soundCues(sheet, { room: roomOf(game, 0, { round: 2, timerMs }), online: true });
+    expect(to(dealing, DEAL_MS)).toEqual([{ k: 'deal', work: 7 }]);
+    expect(to(dealing, DEAL_MS - 1000)).toEqual([{ k: 'deal', work: 7, late: 1000 }]);
+    const ready = finishDeal(dealing);
+    expect(to(ready, null)).toEqual([]);
+    expect(to(startCountdown(ready), START_MS)).toEqual([{ k: 'count', at: startBeats(START_MS) }]);
   });
 
   it('the same round dealt again (Restart round) gives the deal cue, once, and nothing else', () => {

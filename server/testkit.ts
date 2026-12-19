@@ -200,7 +200,7 @@ export class Client {
       const msg = JSON.parse(text) as ServerMsg;
       if (msg.t === 'state') {
         this.states.push(msg);
-        // A window says it has a Nertz call as soon as it does, as a browser's does (client/net.ts).
+        // A window says it heard a Nertz call as soon as it has it (a browser's waits `GRAB_MS` first: client/net.ts).
         const { game, seat, round } = msg.room;
         if (game && seat !== null && yetToHear(game).includes(seat) && this.heardIn !== round) {
           this.heardIn = round;

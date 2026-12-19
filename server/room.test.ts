@@ -145,6 +145,15 @@ describe('Room', () => {
       expect(away.view.players.filter((p) => p.isHost)).toMatchObject([{ name: 'Sam', connected: false }]);
     }
     expect(open('settings').room.game!.status.at).toBe('play');
+    const scores = open('scores', { seated: 3 });
+    expect([scores.room.round, scores.room.game!.status.at, scores.view.rounds.length]).toEqual([4, 'play', 3]);
+    // (`dealt`: the round ends, and its host, someone else, deals the next in their own time.)
+    const dealt = open('dealt', { seated: 3 });
+    expect([dealt.room.round, dealt.room.phase]).toEqual([1, 'playing']);
+    vi.advanceTimersByTime(2000);
+    expect([dealt.room.round, dealt.room.phase]).toEqual([1, 'results']);
+    vi.advanceTimersByTime(2500);
+    expect([dealt.room.round, dealt.room.phase]).toEqual([2, 'playing']);
     // (`&watch`: you get up first, and watch the bots play, without a seat.)
     const watched = open('paused', { seated: 3, watch: true });
     expect([watched.room.game!.status.at, watched.view.players.length, watched.view.seats.taken]).toEqual(['play', 4, 3]);

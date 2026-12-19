@@ -68,8 +68,10 @@ interface Player {
   account: SignedAs | null;
   name: string;
   seat: number | null;
-  /** When they last sat down (a count, not a clock: lower is earlier). The lobby lists by this, not by seat: whoever sits down goes to the end. And of two who would have the same colour, whoever sat down first has it (client/colours.ts). */
+  /** When they last sat down (a count, not a clock: lower is earlier). The lobby lists by this, not by seat: whoever sits down goes to the end. */
   sat?: number;
+  /** When they came by the colour they would have (the one they chose, else their seat's): sitting down, moving to another seat, or choosing another (the same count as `sat`). Of two who would have one colour, whoever had it first keeps it (client/colours.ts). */
+  claim?: number;
   /** Their number in the queue for a seat (a count, not a clock: lower is earlier); null when they are not in it. Never set together with `seat`. */
   queued: number | null;
   /**
@@ -196,13 +198,13 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 13;
+export const KEPT = 14;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -218,6 +220,8 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
     const { settings: _, ...rest } = kept as Kept & { settings?: unknown };
     return rest;
   },
+  // Everyone seated has had their colour since some count (`Player.claim`): at a table kept before, since they sat down.
+  13: (kept) => ({ ...kept, players: kept.players.map((p) => (p.sat === undefined ? p : { ...p, claim: p.sat })) }),
 };
 
 /** Whether a table kept as version `v` comes back: it is `KEPT`, or `UPGRADES` has a step from it and from each version after it up to `KEPT`. The deploy asks this (scripts/kept.ts). */
@@ -618,6 +622,7 @@ export class Room {
         // (Not for someone without one: a seat is theirs by asking, and by the queue.)
         if (this.phase !== 'lobby' || !seated(player) || this.players.some((p) => p.seat === msg.seat)) return;
         player.seat = msg.seat;
+        if (player.look.colour === undefined) player.claim = this.sittings++; // (another colour: whoever has it already keeps it)
         return this.changed();
       case 'deck':
         if (!this.dress(player, msg.look)) return;
@@ -1045,7 +1050,7 @@ export class Room {
 
   /**
    * The windows a call by `caller` has yet to reach, once it is made: everyone else who plays the round from a window of
-   * their own (here, sitting at their cards, a person). The round waits for them to say they have it, or `hearMs`.
+   * their own (here, sitting at their cards, a person). The round waits for them to say they heard it, or `hearMs`.
    */
   private listening(caller: Player): number[] {
     return this.hearMs > 0 ? this.table.filter((p) => p !== caller && playing(p) && !p.bot && p.conn).map((p) => p.seat) : [];
@@ -1447,6 +1452,7 @@ export class Room {
   private sitDown(p: Player, seat: number): void {
     p.seat = seat;
     p.sat = this.sittings++;
+    p.claim = p.sat;
     p.queued = null;
   }
 
@@ -1670,6 +1676,7 @@ export class Room {
     const backs = rechosen(was.backs, to.backs);
     if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.backs === backs) return false;
     player.look = { ...to, backs };
+    if (was.colour !== to.colour) player.claim = this.sittings++; // another colour: whoever has it already keeps it
     if (this.phase === 'playing') this.draw(player);
     // On the finished table their cards are theirs still: their line of it keeps up, so they stay as they last had them once they have left.
     const line = this.phase === 'results' ? this.lastRound?.scores.find((l) => l.id === player.id) : undefined;
@@ -1832,7 +1839,7 @@ export class Room {
         this.host = host;
       },
       addBot: (level = 'slow') => this.addBot(by, level),
-      start: (rng) => this.start(by, rng),
+      start: (rng) => this.start(this.host ?? by, rng),
       go: () => this.go(by),
       pause: () => this.pause(by, true),
       later: (ms, fn) => void this.later(ms, fn),
@@ -1935,6 +1942,7 @@ export class Room {
         id: p.id,
         seat: p.seat,
         ...(seated(p) ? { sat: p.sat ?? 0 } : {}),
+        ...(p.claim !== undefined ? { claim: p.claim } : {}),
         name: p.name,
         ...(p.account?.picture ? { picture: p.account.picture } : {}),
         ...(you.account && p.account && !p.account.private && p !== you ? { handle: p.account.handle } : {}),

@@ -2,7 +2,7 @@
 //
 // Pile convention, everywhere: the TOP of a pile is the LAST array element.
 
-import type { Look } from './protocol';
+import type { DeckStyle, Look } from './protocol';
 import type { Spot } from './table';
 
 export type Suit ='S' | 'H' | 'D' | 'C';
@@ -120,9 +120,9 @@ export interface GameState {
  * - `play`: the nertz tops are turned over and the round is on.
  * - `grace`: `calledBy` called "Nertz!". Everyone is frozen but those who were holding a playable card at the call:
  *   each may still make exactly one move with it. Who they are is not kept here: exactly the seats holding a card (`inGrace`).
- *   The call reaches each window a moment after it is made: `unheard` are the seats whose windows have not said yet that
- *   they have it (`heard`). Until then a seat may still take a card up, as it could just before, and that card earns
- *   it grace too: it was in hand at the call, as that player saw it. Its one play with it hears the call as well.
+ *   The call reaches each window a moment after it is made, and is heard there `GRAB_MS` after it shows: `unheard` are
+ *   the seats whose windows have not said so yet (`heard`). Until then a seat may still take a card up, and that card
+ *   earns it grace too. Its one play with it hears the call as well.
  * - `over`: nothing can change any more; `end` says how it came to that.
  */
 type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
@@ -165,7 +165,7 @@ export type Intent =
    * `RoundStatus`). Only the server can say who they are, and it always does; none, and everyone hears it at once.
    */
   | { k: 'nertz'; unheard?: number[] }
-  /** Nertz has been called, and this window has it. */
+  /** Nertz has been called, and has shown in this window for `GRAB_MS`. */
   | { k: 'heard' }
   /** Move the completed pile in `slot` to the tray. Only for the player who placed its King, and the only thing they may do until it is done. */
   | { k: 'clear'; slot: number }
@@ -249,6 +249,8 @@ export interface PlayerView {
   seat: number | null;
   /** With a seat: when they sat down (a count; lower is earlier). The lobby lists by it, so whoever sits down goes to the end, whichever seat they take. */
   sat?: number;
+  /** When they came by the colour they would have (the one they chose, else their seat's), by the same count: of two who would have one colour, the earlier has it (client/colours.ts). Kept by someone who has stood up, for their cards of the finished round. */
+  claim?: number;
   name: string;
   /** Where the picture they put up of themselves is (server/pictures.ts), if they are signed in and did. */
   picture?: string;
@@ -365,6 +367,8 @@ export interface Account {
   handle: string;
   /** Their page is theirs alone: to anyone else it is not there, and nobody at a table is told where it is. */
   private: boolean;
+  /** The deck style they chose, whichever browser they chose it in (client/account.ts). None until they have. Said to them alone. */
+  deckStyle?: DeckStyle;
   /** Theirs is an address the server's ADMIN_EMAILS names: they can see how much the game is played (`Usage`). */
   admin?: true;
 }

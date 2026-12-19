@@ -366,6 +366,62 @@ describe('carrying a card (a mouse)', () => {
   });
 });
 
+describe('Nertz is called, and has yet to be heard in this window', () => {
+  const called: Intent = { k: 'nertz', unheard: [0] };
+  const played = [hold('0:H4'), move('0:H4', work(0))];
+
+  it('a card can still be taken up and played, by a drag or a tap: the one, and no other after it', () => {
+    for (const play of ['drag', 'tap'] as const) {
+      const t = seatAt(game());
+      t.plays(1, called);
+      if (play === 'drag') t.drag(t.at('0:H4'), t.work(0));
+      else (t.tap(t.at('0:H4')), t.tap(t.work(0)));
+      expect(t.sent).toEqual(played);
+      t.drag(t.at('0:S2'), t.slot(0));
+      expect(t.sent).toEqual(played);
+    }
+  });
+
+  it('a card in hand when it is heard stays there, and can be put down', () => {
+    const t = seatAt(game());
+    t.plays(1, called);
+    t.down(t.at('0:H4'));
+    t.move(by(t.at('0:H4'), 0, -60));
+    t.plays(0, { k: 'heard' });
+    expect(t.hand?.phase).toBe('carried');
+    t.move(t.work(0));
+    t.up(t.work(0));
+    expect(t.sent).toEqual(played);
+  });
+
+  it('a press from before the call takes its card up until the call is heard, and not after', () => {
+    const t = seatAt(game());
+    t.down(t.at('0:H4'));
+    t.plays(1, called);
+    t.move(t.work(0));
+    t.up(t.work(0));
+    expect(t.sent).toEqual(played);
+
+    const late = seatAt(game());
+    late.down(late.at('0:H4'));
+    late.plays(1, called);
+    late.plays(0, { k: 'heard' });
+    late.move(late.work(0));
+    late.up(late.work(0));
+    expect([late.hand, late.sent]).toEqual([null, []]);
+  });
+
+  it('nothing else is started: no deal off the stock, no pile fanned out, no look in the tray', () => {
+    const t = seatAt(table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 'CK'] }, {}], { tray: [pile('S13', 1)] }), { ...phone, scene: { tapToMove: false } });
+    t.plays(1, called);
+    t.down(middleOf(t.L.me!.stockPad), 'stock');
+    t.up(middleOf(t.L.me!.stockPad));
+    t.tap(t.at('0:H4'));
+    t.tap({ x: t.L.tray.x + 3, y: t.L.tray.y + t.L.tray.h / 2 });
+    expect([t.hand, t.sent, t.did]).toEqual([null, [], []]);
+  });
+});
+
 describe('tap to move', () => {
   it('a tap (or a click) takes the card up where it lies: the server is told, it stands lifted, and no pointer has it; the next tap, on a pile that takes it, puts it there', () => {
     const t = seatAt(game());

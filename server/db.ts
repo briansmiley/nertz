@@ -231,6 +231,9 @@ const MIGRATIONS: string[] = [
                                                        from json_each(header, '$.seats') s)))
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
+  // The deck style they chose (shared/protocol.ts `DeckStyle`), as JSON: null for none chosen yet.
+  `alter table profile add column back_look text;`,
+  `alter table profile rename column back_look to deck_style;`,
   // Games played with real cards, written down afterwards (server/rounds.ts `saveReal`): who wrote it down (`logged_by`,
   // an account, as for `hand`: nobody once that account is gone), its players in the order of the sheet's columns
   // (`seat`), each by the name they were written under and, for one with an account, whose, and what each scored in

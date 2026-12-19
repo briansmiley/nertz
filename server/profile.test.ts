@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PLAIN_LOOK } from '../shared/protocol';
 import { DRAWN_HANDLE_LENGTH, firstName, giveHandle, HANDLE_ALPHABET, handleFrom, handlesFor, NAMED_TRIES, RESERVED_HANDLES } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
@@ -53,7 +54,7 @@ describe('profile', () => {
     const { handle } = (await profile(ada)) as { handle: string };
     expect(await profile(ada)).toEqual({ id, name: 'Ada', picture: null, handle: 'ada', private: false });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
-    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1 }]);
+    expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
     expect(firstName('   ')).toBeNull();
   });
@@ -92,6 +93,42 @@ describe('profile', () => {
     expect((await ada.ask('/profile', { private: true }, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
     expect((await new Browser(server.port).ask('/profile', { private: true }, { method: 'PUT' })).status).toBe(401);
     expect(await profile(ada)).toMatchObject({ name: 'Countess', private: false });
+  });
+
+  it('keeps your deck style, wherever you sign in, and says it to nobody else; it goes with the account', async () => {
+    const ada = await signedIn(ADA);
+    const bob = await signedIn(BOB);
+    const choose = (deckStyle: unknown): Promise<Response> => ada.ask('/profile', { deckStyle }, { method: 'PUT' });
+    expect(await profile(ada)).not.toHaveProperty('deckStyle'); // (none chosen yet)
+    const own = { look: { deck: 'pixel', night: true, backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 }, fourColour: true };
+    const res = await choose(own);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ name: 'Ada', deckStyle: own });
+    expect(await profile(await signedIn(ADA))).toMatchObject({ deckStyle: own });
+    // The whole of it each time: a lot (never said as drawn), and no colour, in place of what was there.
+    expect((await choose({ look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: 'damask' } }, fourColour: false })).status).toBe(200);
+    const lot = { look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: null } }, fourColour: false };
+    expect(((await profile(ada)) as { deckStyle: unknown }).deckStyle).toEqual(lot);
+    // Nothing that is not all of it, and good; and a bad one spoils the whole.
+    for (const bad of [null, 'damask', {}, own.look, { look: own.look }, { ...own, fourColour: 1 }, ...[{ deck: 'nope' }, { night: undefined }, { backs: { k: 'own', back: 'nope' } }, { backs: { k: 'lot', lot: 'nope' } }, { bare: 'no' }, { colour: 10 }, { colour: null }].map((part) => ({ ...own, look: { ...own.look, ...part } }))]) expect((await choose(bad)).status).toBe(400);
+    expect((await ada.ask('/profile', { name: 'Countess', deckStyle: {} }, { method: 'PUT' })).status).toBe(400);
+    expect(await profile(ada)).toMatchObject({ name: 'Ada', deckStyle: lot });
+    // Nobody else's, nor anyone else's to see; nor saved to whoever is signed in now by a window that takes them for someone else.
+    const { id } = (await profile(ada)) as { id: string };
+    expect((await bob.ask('/profile', { deckStyle: own, id }, { method: 'PUT' })).status).toBe(401);
+    expect((await ada.ask('/profile', { deckStyle: lot, id }, { method: 'PUT' })).status).toBe(200);
+    expect(await profile(bob)).not.toHaveProperty('deckStyle');
+    await bob.ask('/profile/people/ada', undefined, { method: 'PUT' });
+    for (const path of ['/stats/ada', '/profile/people']) expect(await (await bob.ask(path)).text()).not.toContain('deckStyle');
+    expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+    expect(await profile(await signedIn(ADA))).not.toHaveProperty('deckStyle');
+  });
+
+  it('takes a back there is no longer for none', async () => {
+    const ada = await signedIn(ADA);
+    write("update profile set deck_style = ?", JSON.stringify({ look: { ...PLAIN_LOOK, backs: { k: 'own', back: 'long gone' } }, fourColour: false }));
+    expect(await profile(ada)).toMatchObject({ name: 'Ada' });
+    expect(await profile(ada)).not.toHaveProperty('deckStyle');
   });
 
   describe('handle', () => {
@@ -558,6 +595,7 @@ describe('profile', () => {
     write("update profile set name = null where name = '李'");
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
     for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
+    write('alter table profile drop column deck_style');
     write('drop table offline_sitting');
     write('alter table profile drop column google_picture');
     write('alter table round drop column reshuffles');
@@ -586,6 +624,7 @@ describe('profile', () => {
     await server.close();
     // (The database as it was before the migration that adds the switch.)
     for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
+    write('alter table profile drop column deck_style');
     write('drop table offline_sitting');
     write('alter table profile drop column google_picture');
     write('alter table round drop column reshuffles');

@@ -11,14 +11,14 @@
 // - nothing is compared across a reconnect, a reload or a change of table, so
 //   whatever happened meanwhile is not replayed.
 import { calledBy, hasOpened, inGrace, reburiedSince, reshuffledSince } from '../shared/engine';
-import { START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
+import { DEAL_MS, START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
 import type { GameState, RoomView } from '../shared/types';
 
 export type Who = 'me' | 'other';
 
 export type Cue =
-  /** A new round's cards appeared. `work` is how many cards go to the work piles of the hand you watch (7 under the small-table rule, else 10): they leave the deck first, then the 13 of the nertz pile. */
-  | { k: 'deal'; work: number }
+  /** A new round's cards appeared. `work` is how many cards go to the work piles of the hand you watch (7 under the small-table rule, else 10): they leave the deck first, then the 13 of the nertz pile. `late`: the deal had been going this long (ms) when this window came to it. */
+  | { k: 'deal'; work: number; late?: number }
   /** A card (or run) was picked up. */
   | { k: 'pickup'; who: Who }
   /** Before play opens, a hand was reburied: `n` face-down cards moved between its stock and its work piles. */
@@ -57,7 +57,7 @@ export type Cue =
   /** The tray slid out (`out`) or back, in your own window: a soft rustle of leather. */
   | { k: 'tray'; out: boolean };
 
-/** A number whose moment passed less than this long ago still ticks (the snapshot took a moment to get here). */
+/** A number (or a deal) whose moment passed less than this long ago is still on time (the snapshot took a moment to get here). */
 const BEAT_SLACK_MS = 150;
 
 /** When each number of the count still to come is said, in seconds from now, given `startMs` left until play opens. */
@@ -96,11 +96,21 @@ function places(game: GameState): Map<string, Place> {
   return at;
 }
 
-/** The cue for the cards just dealt: the flicks follow your hand's work piles (someone sitting out hears the first hand's). */
+/** The dealer's count starts. (Its ticks are scheduled from the duration the snapshot carried.) */
+const countCue = (b: RoomView): Cue => ({ k: 'count', at: startBeats(b.timerMs ?? START_MS) });
+
+/**
+ * The cue for a round new to this window: the cards being dealt, the flicks following your hand's work piles (someone
+ * sitting out hears the first hand's). A window that stayed at the last round's end (stage.ts `lingering`) may come to
+ * it later: once the cards lie dealt there is nothing to hear, but for the count that brought it.
+ */
 function dealCue(b: RoomView): Cue[] {
   if (b.phase !== 'playing' || !b.game) return [];
+  if (b.game.status.at === 'countdown') return [countCue(b)];
+  if (b.game.status.at === 'ready') return [];
+  const late = b.game.status.at === 'dealing' && b.timerMs !== null ? DEAL_MS - b.timerMs : 0;
   const hand = b.game.players.find((p) => p.seat === b.seat) ?? b.game.players[0];
-  return [{ k: 'deal', work: hand?.work.flatMap((w) => w.cards).length ?? 10 }];
+  return [{ k: 'deal', work: hand?.work.flatMap((w) => w.cards).length ?? 10, ...(late > BEAT_SLACK_MS && { late }) }];
 }
 
 /**
@@ -131,8 +141,8 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
   const cues = new Map<string, Cue>();
   const add = (cue: Cue, key = '') => cues.set(`${cue.k}:${'who' in cue ? cue.who : ''}:${key}`, cue);
 
-  // The opening: the count starts once (its ticks are scheduled from the duration the snapshot carried), play opens once.
-  if (b.game.status.at === 'countdown' && a.game.status.at !== 'countdown') add({ k: 'count', at: startBeats(b.timerMs ?? START_MS) });
+  // The opening: the count starts once, play opens once.
+  if (b.game.status.at === 'countdown' && a.game.status.at !== 'countdown') add(countCue(b));
   if (a.game.status.at === 'countdown' && b.game.status.at !== 'countdown' && !hasOpened(b.game)) add({ k: 'uncount' });
   if (hasOpened(b.game) && !hasOpened(a.game)) add({ k: 'open' });
 

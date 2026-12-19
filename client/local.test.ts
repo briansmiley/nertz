@@ -126,6 +126,18 @@ describe('a local line', () => {
     expect(odd.closed).toEqual([{ code: CLOSE_OVER, reason: 'Malformed message' }]);
   });
 
+  it("a bot's call waits to be heard here, as any call does", async () => {
+    vi.useFakeTimers();
+    const w = await seated();
+    w.say({ t: 'setup', code: 'out' });
+    for (let i = 0; i < 100 && w.room()!.game?.status.at !== 'grace'; i++) await vi.advanceTimersByTimeAsync(50);
+    expect(w.room()!.game!.status).toMatchObject({ at: 'grace', unheard: [w.room()!.seat] });
+    w.say({ t: 'intent', seq: 1, intent: { k: 'heard' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.room()!.phase).toBe('results');
+    w.line.close();
+  });
+
   it('plays rounds through with nobody but its bots, one after another, and is gone with its timers when the window leaves', async () => {
     vi.useFakeTimers();
     vi.spyOn(Math, 'random').mockImplementation(lcg(5)); // (the same cards and the same bots every time)
