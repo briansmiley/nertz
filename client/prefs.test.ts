@@ -46,6 +46,14 @@ describe('cleanPrefs: four-colour suits', () => {
   });
 });
 
+describe('cleanPrefs: win percentage', () => {
+  it('is on only when stored as true', () => {
+    expect(cleanPrefs(null).winPercent).toBe(false);
+    expect(cleanPrefs({ winPercent: true }).winPercent).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ winPercent: bad }).winPercent).toBe(false);
+  });
+});
+
 describe('cleanPrefs: the score sheet\'s sort', () => {
   it('keeps a column and its direction, and falls back to the round\'s points', () => {
     expect(cleanPrefs(null).sheetSort).toEqual({ by: 'round', reversed: false });
