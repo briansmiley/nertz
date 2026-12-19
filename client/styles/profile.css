@@ -460,8 +460,8 @@
   }
 }
 
-/* (What a figure counts keeps to one line, a little past its share of the line if it must.) */
-.profile .record dt {
+/* (A figure, and what it counts, each keep to one line, a little past their share of the line if they must.) */
+.profile .record :is(dt, dd) {
   white-space: nowrap;
 }
 
@@ -1033,7 +1033,7 @@
   min-width: 0;
 }
 
-/* (Five to the line: each as wide as its figure needs, a pair never broken, a size down from the record's.) */
+/* (Five to the line: each as wide as its figure needs, a size down from the record's.) */
 .profile .versus .record div {
   flex: 1 1 auto;
   min-width: 0;
@@ -1042,7 +1042,6 @@
 
 .profile .versus .record dd {
   font-size: 1.3rem;
-  white-space: nowrap;
 }
 
 /* Your page yours alone, or anyone's signed in: a small lever by the word, inked when it is, at the far end of the
