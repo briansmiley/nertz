@@ -25,8 +25,9 @@
   bottom: auto;
 }
 
-/* Feedback's own button, bottom right, the size of the menu's: its slip opens up from it, to its left. */
+/* Feedback's own button, and before it the score sheet's, bottom right, the size of the menu's: its slip opens up from it, to its left. */
 .corner.right {
+  gap: 8px;
   left: auto;
   right: max(12px, var(--keep-r, 0px));
 }

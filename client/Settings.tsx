@@ -3,7 +3,8 @@
 //   (Menu.tsx): your settings at the top (`YourSettings`: sound, motion, keys),
 //   and under them sound on or off (also a key of your choosing, M at first),
 //   what can be done to the table during a round (actions.ts), and on a phone
-//   the way to feedback (elsewhere it has a button of its own, bottom right).
+//   the way to feedback and, while a round is on, to the score sheet (elsewhere
+//   each has a button of its own, bottom right).
 //   While the sound is off, a small badge in the chat bar (Chat.tsx)
 //   says so, and turns it back on. The score sheet's gear opens the same menu.
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
@@ -16,10 +17,11 @@ import type { RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
-import { Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
+import { Bug, Gear, Incognito, MenuIcon, ScorePad, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
+import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
 import { signedIn, useAccount } from './account';
 import { useRemembered } from './record';
@@ -260,10 +262,15 @@ export function Corner({ room }: { room?: RoomView | null }) {
   /** The buttons stand where the stylesheet puts them (settings.css); the table measures them there (fittings.ts) and keeps clear. */
   const { W, H, pad } = useWindow();
   const shape = shapeOf(W, H - pad.b);
-  /** Feedback has a button of its own, bottom right; where there is no room for one (a phone), the menu leads to it. */
+  /** Feedback and the score sheet have buttons of their own, bottom right; where there is no room for them (a phone), the menu leads to them. */
   const own = shape === 'wide';
+  /** The score sheet can be opened: there are rounds on it, and one is on (between rounds it is up, or on its way). */
+  const scores = !!room && room.phase === 'playing' && room.rounds.length > 0;
+  useEffect(() => {
+    if (open === 'scores' && !scores) openCorner(null); // (the round it was opened over is scored, and its end plays out)
+  }, [open, scores]);
   /** The menu, or a slip it led to, is up: the menu's button is lit, and pressed puts it away. */
-  const menuUp = !!open && !(own && open === 'feedback');
+  const menuUp = !!open && !(own && (open === 'feedback' || open === 'scores'));
   const feedback = open === 'feedback' && <FeedbackSlip room={room} back={own ? undefined : () => openCorner('menu')} close={() => openCorner(null)} />;
   return (
     // (One root for both: a press on either is inside, and leaves the other's slip to it.)
@@ -286,7 +293,7 @@ export function Corner({ room }: { room?: RoomView | null }) {
           <SaidWord said={said} />
         </button>
         {open === 'menu' && (
-          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
+          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onScores={own || !scores ? undefined : () => openCorner('scores')} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
             <YourSettings room={room} prefs={prefs} />
           </Menu>
         )}
@@ -294,10 +301,24 @@ export function Corner({ room }: { room?: RoomView | null }) {
         {open === 'usage' && admin && <UsageSlip back={() => openCorner('menu')} />}
       </div>
       {own && (
-        <div className="corner right">
+        <div className="corner right" ref={fitting('feedback')}>
+          {scores && (
+            <button
+              type="button"
+              className={`icon${open === 'scores' ? ' on' : ''}`}
+              aria-expanded={open === 'scores'}
+              aria-label="Score sheet"
+              data-tip="Score sheet"
+              onClick={(e) => {
+                openCorner(open === 'scores' ? null : 'scores');
+                e.currentTarget.blur(); // keep Space for drawing
+              }}
+            >
+              <ScorePad />
+            </button>
+          )}
           <button
             type="button"
-            ref={fitting('feedback')}
             className={`icon${open === 'feedback' ? ' on' : ''}`}
             aria-expanded={open === 'feedback'}
             aria-label="Feedback"
@@ -312,6 +333,7 @@ export function Corner({ room }: { room?: RoomView | null }) {
           {feedback}
         </div>
       )}
+      {open === 'scores' && scores && <Results room={room} onClose={() => openCorner(null)} />}
     </div>
   );
 }

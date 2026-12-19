@@ -23,13 +23,13 @@ import { nag, send, useClearFirst } from './clearFirst';
 import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening } from './Opening';
-import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
+import { ending, handsAt, stageOf, stepAtMount, unrevealed, type Onward } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
 import { BotWait } from './BotSight';
 import { onDrag, onSnipe, pause, playable, post, useNet, useReach } from './net';
-import { openCorner, sheetUp } from './Menu';
+import { openCorner, sheetUp, useCorner } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
 import { ballot, canResume, perform, standing } from './actions';
@@ -37,6 +37,7 @@ import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
 import { Follow } from './Profile';
+import { onwardSays } from './Sheet';
 import { usePeople } from './account';
 import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
@@ -646,9 +647,10 @@ function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; chil
 /**
  * `sheet` (the scores) is laid over the table when the end-of-round sequence has played out. `seats` (the lobby's
  * sheet) is whoever deals', laid over it from the names under Start until they press it: the cards are dealt, nothing
- * is played, and the table can still be seated as in the lobby.
+ * is played, and the table can still be seated as in the lobby. `onward`: the next round is dealt already, and this is
+ * the way to it from the end of this one.
  */
-export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode; seats: (close: () => void) => ReactNode }) {
+export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: ReactNode; onward: Onward | null; seats: (close: () => void) => ReactNode }) {
   const backColour = useBackColour();
   const game = room.game!;
   // The aids for trying things out: a table opened into a screen has its seats sheet open as it comes; Shift+D replays the deal.
@@ -658,6 +660,8 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   const unplayed = beforeStart(game);
   const dealer = room.players.find((p) => p.id === room.me)?.isHost === true;
   const seatsOpen = seating && unplayed && dealer;
+  /** The score sheet of the rounds so far lies over the round (Settings.tsx `Corner`): no key plays under it. */
+  const reading = useCorner() === 'scores';
   useEffect(() => {
     if (!unplayed || !dealer) setSeating(false);
   }, [unplayed, dealer]);
@@ -1078,7 +1082,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
   // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw'). A control the
   // keyboard has reached keeps Space to press or tick itself (one clicked with the mouse blurs, so Space still draws).
   useEffect(() => {
-    if (frozen) return;
+    if (frozen || reading) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat) return;
       const control = e.target instanceof Element ? e.target.closest('input,textarea,select,button,[role=button],a[href]') : null;
@@ -1399,7 +1403,7 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
       <Cards cards={L.cards} game={game} byId={byId} before={before} reburied={reburied} deck={deck} looks={looks} prefs={prefs} replay={replay} replaying={replaying} results={results} stage={stage} tray={tray} cardClass={cardClass} handles={handles} />
 
       {/* (Not while the pile is in hand, on its way: that is what the notice asks for.) */}
-      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.fit.chat ?? NOWHERE} onSeats={seatsOpen ? undefined : () => setSeating(true)} />
+      <Opening room={room} at={{ x: L.felt.cx, y: L.felt.cy }} chat={L.fit.chat ?? NOWHERE} onSeats={seatsOpen || reading ? undefined : () => setSeating(true)} />
 
       {/* And for everyone, across the middle of the table: who it was, or that the round was ended by agreement or the table jammed. It comes, stands a moment, and is gone before the piles are washed. */}
       {(called || ended) && stage !== 'sheet' && !dimming && (
@@ -1463,6 +1467,12 @@ export function Table({ room, sheet, seats }: { room: RoomView; sheet: ReactNode
         >
           <FastForward />
           <small>Esc</small>
+        </button>
+      )}
+      {/* Beside it, once the next round is dealt: the way there. */}
+      {playingOut && onward && (
+        <button type="button" className={`go onward${skipX !== null ? ' aside' : ''}`} style={{ top: fit.knobs ? fit.knobs.y + fit.knobs.h / 2 : undefined, left: skipX ?? undefined }} onClick={onward.go}>
+          {onwardSays(onward)}
         </button>
       )}
     </div>

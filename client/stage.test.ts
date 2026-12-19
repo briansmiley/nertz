@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { deal, finishDeal, startCountdown } from '../shared/engine';
 import { inPlay, lcg, roomOf, seats } from '../shared/testkit';
 import type { PlayerView } from '../shared/types';
 import { CLEAR_MS, finaleSteps, sortAt, sortMs, TIMING, washedAt } from './Finale';
 import { computeLayout } from './layout';
-import { ending, handsAt, stageOf, stepAtMount, unrevealed } from './stage';
+import { ending, handsAt, lingering, stageOf, stepAtMount, unrevealed, withTableOf } from './stage';
 
 describe('the stage of the table', () => {
   it('is live the moment the next round is dealt, whatever step the last one had got to', () => {
@@ -66,6 +67,47 @@ describe('the stage of the table', () => {
       expect([at.flip, at.spread! - at.flip!]).toEqual([TIMING.ruffle, TIMING.flip]);
       expect(sortAt(tray, true) - sortAt(tray)).toBe(CLEAR_MS);
     }
+  });
+});
+
+describe('the round this window is at', () => {
+  // Seat 0 hosts; this window is seat 1's, and saw round 3 scored.
+  const scored = roomOf(inPlay(seats(3), lcg(7)), 1, { phase: 'results', round: 3 });
+  const dealing = deal(seats(3), lcg(8));
+  const dealt = roomOf(dealing, 1, { round: 4, timerMs: 3000 });
+
+  it('is the scored one until the next is dealt, and still then, until it is gone on from', () => {
+    expect(lingering(scored, null)).toBe(scored);
+    expect(lingering(dealt, scored)).toBe(scored);
+    expect(lingering(roomOf(finishDeal(dealing), 1, { round: 4 }), scored)).toBe(scored);
+    expect(lingering(dealt, null)).toBeNull(); // (gone on, or a reload: it is at the deal)
+    // Dealt over while it lingers: still there.
+    expect(lingering(roomOf(deal(seats(3), lcg(9)), 1, { round: 4 }), scored)).toBe(scored);
+  });
+
+  it('is the deal at once for whoever deals, or has come to', () => {
+    expect(lingering(roomOf(dealing, 0, { round: 4 }), { ...scored, me: 0, seat: 0 })).toBeNull();
+    expect(lingering({ ...dealt, players: dealt.players.map((p) => ({ ...p, isHost: p.id === 1 })) }, scored)).toBeNull();
+  });
+
+  it('is the live one for everyone once the dealer has said Start', () => {
+    expect(lingering(roomOf(startCountdown(finishDeal(dealing)), 1, { round: 4 }), scored)).toBeNull();
+    expect(lingering(roomOf(inPlay(seats(3), lcg(8)), 1, { round: 4 }), scored)).toBeNull();
+  });
+
+  it('is not one the table has left: reset to its lobby, rounds on, another table, or none', () => {
+    expect(lingering({ ...dealt, phase: 'lobby', round: 0, game: null }, scored)).toBeNull();
+    expect(lingering({ ...dealt, round: 5 }, scored)).toBeNull();
+    expect(lingering({ ...dealt, code: 'WXYZ' }, scored)).toBeNull();
+    expect(lingering(null, scored)).toBeNull();
+  });
+
+  it('shows the finished table with who is here as it is now', () => {
+    const players = dealt.players.filter((p) => p.id !== 2);
+    const shown = withTableOf(scored, { ...dealt, players });
+    expect([shown.phase, shown.round, shown.timerMs]).toEqual(['results', 3, null]);
+    expect(shown.game).toBe(scored.game);
+    expect(shown.players).toBe(players);
   });
 });
 

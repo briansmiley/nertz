@@ -2,13 +2,15 @@
 import { Activity, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { plays } from '../shared/engine';
 import { freeSeats, hasSeat } from '../shared/protocol';
+import type { RoomView } from '../shared/types';
 import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
 import { Colours, shownAt, type Shown } from './colours';
 import { usePrefs } from './prefs';
 import { Chat } from './Chat';
 import { Sure } from './Menu';
-import { reachOf, sit, useNet, useRtt } from './net';
+import { reachOf, ready, sit, useNet, useRtt } from './net';
+import { useRoundHere, type Onward } from './stage';
 import { Corner } from './Settings';
 import { useFittings } from './fittings';
 import { shapeOf } from './layout';
@@ -88,22 +90,25 @@ const FORM: HomeView = { k: 'home', side: 'form' };
  * Whose colour is which on this screen (client/colours.ts), said to everything drawn on it: by who is at the table, if
  * this window is at one, and the colour you chose. Said anew only when it has changed: every card is drawn by it.
  */
-function Coloured({ children }: { children: ReactNode }) {
-  const said = JSON.stringify(shownAt(useNet().room, usePrefs().colour));
+function Coloured({ room, children }: { room: RoomView | null; children: ReactNode }) {
+  const said = JSON.stringify(shownAt(room, usePrefs().colour));
   return <Colours value={useMemo(() => JSON.parse(said) as Shown, [said])}>{children}</Colours>;
 }
 
+const sayReady = () => ready(true);
+
 export function App() {
+  const { room, onward } = useRoundHere(useNet().room, sayReady);
   return (
-    <Coloured>
-      <Screen />
+    <Coloured room={room}>
+      <Screen room={room} onward={onward} />
     </Coloured>
   );
 }
 
-function Screen() {
+/** `room`: as this window is at it, which may still be at the end of the last round (`onward`: client/stage.ts `useRoundHere`). */
+function Screen({ room, onward }: { room: RoomView | null; onward: Onward | null }) {
   const net = useNet();
-  const room = net.room;
   const reach = reachOf(net);
   const up = useView();
   useSounds(room, net.status === 'online');
@@ -149,7 +154,7 @@ function Screen() {
   return (
     <>
       <Corner room={room} />
-      {room.game && room.phase !== 'lobby' && <Table room={room} sheet={<Results room={room} />} seats={(close) => <TableSheet room={room} onClose={close} />} />}
+      {room.game && room.phase !== 'lobby' && <Table room={room} sheet={<Results room={room} onward={onward} />} onward={onward} seats={(close) => <TableSheet room={room} onClose={close} />} />}
       <BotSight room={room} />
       {room.phase === 'lobby' && <Lobby room={room} />}
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />

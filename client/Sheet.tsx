@@ -11,7 +11,8 @@ import { start } from './net';
 import { clockText } from './Clock';
 import { Pad } from './Pad';
 import { Crown } from './icons';
-import { scoredMost } from '../shared/engine';
+import { inRound, scoredMost } from '../shared/engine';
+import type { Onward } from './stage';
 import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
 
 /** On the score sheet, for someone seated with no line of the round: here and dealt into it, they sat it out (a hand nobody touched has no line); here and not, they sat down since, and come in at the next deal; not here to be dealt in, away. */
@@ -71,14 +72,26 @@ const BEST_FIRST: Record<Column, (a: RoundLine, b: RoundLine) => number> = {
 export const sheetOrder = (lines: readonly RoundLine[], { by, reversed }: Sort): RoundLine[] =>
   [...lines].sort((a, b) => (reversed ? -1 : 1) * (BEST_FIRST[by](a, b) || BEST_FIRST.round(a, b) || BEST_FIRST.total(a, b)));
 
-export function Results({ room }: { room: RoomView }) {
+/** On the button from the end of a round to the next deal: for someone dealt in, that they are ready; else only the way there. */
+export const onwardSays = (onward: Onward): string => (onward.ready ? 'Ready' : 'To the table');
+
+/**
+ * The score sheet of the table's rounds. Between rounds, with what there is to do then: the deal, for whoever deals,
+ * who is seated and who is not, the table's reset; or, the next round dealt already, the way to it (`onward`). Opened
+ * while a round is on (`onClose` puts it away, as Done and a press beside it do), it is only to read.
+ */
+export function Results({ room, onward, onClose }: { room: RoomView; onward?: Onward | null; onClose?: () => void }) {
   const colourOf = useColourOf();
   const me = room.players.find((p) => p.id === room.me);
   const host = room.players.find((p) => p.isHost);
+  const between = !onClose;
+  const deals = between && !!me?.isHost;
+  /** Whether they have a hand of the round on the table. */
+  const dealt = (p: PlayerView) => !!room.game && inRound(room.game, p.seat);
   /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
   const of = (s: { id: number }) => room.players.find((p) => p.id === s.id);
   return (
-    <main className="solo over">
+    <main className="solo over" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <Pad wide className="results">
         <Sheet
           rounds={room.rounds}
@@ -94,20 +107,21 @@ export function Results({ room }: { room: RoomView }) {
               up,
               who: (
                 <>
-                  {p && !p.bot && p.seat !== null && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
-                  <Name host={p?.isHost} room={room} className="nm">
+                  {between && p && !p.bot && p.seat !== null && (p.id === room.me || deals) && <StandUp room={room} who={p} />}
+                  <Name host={p?.isHost} room={between ? room : undefined} className="nm">
                     <span style={up ? undefined : { color: colourOf(s) }} data-tip={up && up !== 'Away' ? up : undefined}>
-                      {me?.isHost && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
+                      {deals && p?.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{s.name}</Named>}
                     </span>
                   </Name>
                   {up === 'Away' && <AwayMark />}
                   {p ? <FollowOrGuest who={p} /> : handle && <Follow handle={handle} name={s.name} small />}
-                  {p && me?.isHost && p.id !== room.me && <Unseat who={p} />}
+                  {p && deals && p.id !== room.me && <Unseat who={p} />}
                 </>
               ),
             };
           }}
           // Whoever is seated with no line of the round is shown under it (`comingIn`). Dealt into it: the round's table (`game`, kept until the next deal) has a hand in their seat and no line has it, so it was theirs, untouched; a line in it is someone else's, who has left that seat since.
+          // (A round on, its table is `game`: whoever has a hand in it is playing, which wants no saying.)
           more={(rows, total) =>
             room.players
               .filter(hasSeat)
@@ -116,37 +130,47 @@ export function Results({ room }: { room: RoomView }) {
                 <tr key={`new${p.id}`} className={`joining${p.connected ? '' : ' up'}${p.id === room.me ? ' you' : ''}`}>
                   <th scope="row">
                     <span className="who">
-                    {!p.bot && (p.id === room.me || me?.isHost) && <StandUp room={room} who={p} />}
-                    <Name host={p.isHost} room={room} className="nm">
+                    {between && !p.bot && (p.id === room.me || deals) && <StandUp room={room} who={p} />}
+                    <Name host={p.isHost} room={between ? room : undefined} className="nm">
                       <span style={p.connected ? { color: colourOf(p) } : undefined}>
-                        {me?.isHost && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{p.name}</Named>}
+                        {deals && p.bot && p.seat !== null ? <BotName name={p.name} seat={p.seat} /> : <Named who={p}>{p.name}</Named>}
                       </span>
                     </Name>
                     {!p.connected && <AwayMark />}
                     <FollowOrGuest who={p} />
-                    {me?.isHost && p.id !== room.me && <Unseat who={p} />}
+                    {deals && p.id !== room.me && <Unseat who={p} />}
                     </span>
                   </th>
                   <td colSpan={3} className="note">
-                    {p.connected && comingIn(p, !!room.game?.players.some((g) => g.seat === p.seat) && !rows.some((s) => s.seat === p.seat))}
+                    {p.connected && (between || !dealt(p)) && comingIn(p, between && dealt(p) && !rows.some((s) => s.seat === p.seat))}
                   </td>
                   {total(p.score, p.rounds, p.calls)}
                 </tr>
               ))
           }
-          under={<Watching room={room} />}
+          under={between && <Watching room={room} />}
         />
-        {me?.isHost ? (
+        {onClose ? (
+          <button type="button" className="go" autoFocus onClick={onClose}>
+            Done
+          </button>
+        ) : onward ? (
+          <button type="button" className="go" onClick={onward.go}>
+            {onwardSays(onward)}
+          </button>
+        ) : deals ? (
           <button className="go" disabled={!enoughToDeal(room)} onClick={start} aria-label={enoughToDeal(room) ? 'Next round' : undefined}>
             {enoughToDeal(room) ? <><span className="full">Next round</span><span className="brief">Next</span></> : <Short />}
           </button>
         ) : (
           <p className="wait">Waiting for {hostNamed(host)} to deal the next round.</p>
         )}
-        <div className="tools">
-          {me?.isHost && <AddBot room={room} />}
-          <Act id="reset" room={room} />
-        </div>
+        {between && (
+          <div className="tools">
+            {deals && <AddBot room={room} />}
+            <Act id="reset" room={room} />
+          </div>
+        )}
       </Pad>
     </main>
   );

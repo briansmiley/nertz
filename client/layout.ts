@@ -744,7 +744,7 @@ const ownWidth = (W: number, H: number, tall: boolean): number =>
 /**
  * What stands round the cards, as it is on the page: the rectangle of each piece, measured (fittings.ts). Null: not
  * there. The chat's row of buttons; the eye of those watching where it stands on its own (top right, a phone on its
- * side); the menu's button; feedback's own; the round's clock; your own line; "I'm stuck"; the vote; Skip; the grace
+ * side); the menu's button; feedback's own, with the score sheet's beside it; the round's clock; your own line; "I'm stuck"; the vote; Skip; the grace
  * countdown.
  */
 export interface Fittings {

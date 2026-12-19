@@ -42,7 +42,7 @@ export interface Aided {
   hostAway(name: string): void;
   /** A bot sits down: slow if not said. */
   addBot(level?: BotLevel): void;
-  /** Start: the round is dealt, by `rng` if given (the room's own if not). */
+  /** Start, by whoever deals: the round is dealt, by `rng` if given (the room's own if not). */
   start(rng?: Rng): void;
   /** The dealer's "1, 2, 3...". */
   go(): void;
@@ -70,6 +70,8 @@ export interface Aided {
 const LONG_NAMES = ['Bartholomew Quincey', 'Maximiliana Rosewood', 'Constantinople Jones', 'Wilhelmina Blackwood', 'Archibald Pennyworth', 'Seraphina Montgomery', 'Ptolemy Vanderbilt', 'Evangeline Holloway', 'Leopoldine Ashcombe'];
 /** How long after play opens a bot goes out, at a table whose code says one does (`out`). */
 const OUT_MS = 1500;
+/** How long into the end of the round its host deals the next, at a table opened into `dealt`. */
+const DEALT_MS = 2500;
 /** How long each round played out on the way to a screen's sheet ran, in turn: 4:12, 6:47, 2:58. */
 const SCREEN_ROUND_MS = [252_000, 407_000, 178_000];
 /** What a table opened into a screen is dealt by, so that it is dealt the same every time: a seeded linear congruential generator. */
@@ -138,12 +140,24 @@ export function screen(room: Aided, { screen, seated = 2, long = false, busy = f
     room.rearrange((game) => ({ ...game, status: { at: 'over', end: { by: 'vote', voters: 2 } } }));
     room.settle();
   }
-  if (screen === 'later') for (let i = 0; i < 3; i++) playOut(i);
+  if (screen === 'dealt') {
+    open(room, rng);
+    underWay(room, 0);
+    // (Each in its own time, for a window there to see the round end.)
+    room.later(OUT_MS, () => {
+      botOut(room);
+      room.hurry();
+      room.hostAway(long ? LONG_NAMES.at(-1)! : 'Sam');
+      room.changed();
+      room.later(DEALT_MS, () => room.start(rng));
+    });
+  }
+  if (screen === 'later' || screen === 'scores') for (let i = 0; i < 3; i++) playOut(i);
   if (screen === 'seats') {
     room.start(rng);
     room.hurry(); // round 2 dealt: the window opens its seats sheet
   }
-  if (screen === 'paused' || screen === 'feedback' || screen === 'settings') {
+  if (screen === 'paused' || screen === 'feedback' || screen === 'settings' || screen === 'scores') {
     open(room, rng);
     if (busy) underWay(room, 0);
   }

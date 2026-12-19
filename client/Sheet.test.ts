@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PLAIN_LOOK } from '../shared/protocol';
 import type { PlayerView, RoundLine } from '../shared/types';
-import { comingIn, sheetOrder } from './Sheet';
+import { comingIn, onwardSays, sheetOrder } from './Sheet';
 import { seatless } from './Seats';
 
 /** A line of the sheet: whose, what they played and had left in the nertz pile, and what they have kept across rounds. */
@@ -40,6 +40,11 @@ describe('the score sheet', () => {
     expect(comingIn(seated(true), false)).toBe('In next round');
     expect(comingIn(seated(true), true)).toBe('Sat it out');
     expect(comingIn(seated(false), true)).toBe('Away');
+  });
+
+  it('offers someone dealt into the next round to say they are ready, and anyone else only the way to it', () => {
+    expect(onwardSays({ ready: true, go: () => {} })).toBe('Ready');
+    expect(onwardSays({ ready: false, go: () => {} })).toBe('To the table');
   });
 
   it('labels someone with no seat: away if not here, else waiting if queued, else spectating', () => {

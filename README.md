@@ -53,6 +53,9 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   - `seats`: round 2 dealt, waiting for Start, with the seats sheet open.
   - `full`: the lobby with every seat taken.
   - `feedback`, `settings`: a round in play with that slip of the menu open.
+  - `scores`: round 4 in play with the score sheet of the three before it open over it (`&busy` too).
+  - `dealt`: a round ends, and its host (Sam, as with `&away`) deals the next while its end plays out: the button to go
+    on to the deal, there and on the sheet.
   - `&watch` with any of these but `finished`, `jam` and `stuck`: you get up from the table first and watch it, with
     the bots at it (`seated` of them): the line along the foot that says you are watching, and its Take a seat or Join the
     queue (`?screen=paused&watch&seated=10`: a round in play at a full table; `paused` is in play, not paused, without you).

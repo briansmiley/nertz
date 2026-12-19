@@ -1839,7 +1839,7 @@ export class Room {
         this.host = host;
       },
       addBot: (level = 'slow') => this.addBot(by, level),
-      start: (rng) => this.start(by, rng),
+      start: (rng) => this.start(this.host ?? by, rng),
       go: () => this.go(by),
       pause: () => this.pause(by, true),
       later: (ms, fn) => void this.later(ms, fn),
