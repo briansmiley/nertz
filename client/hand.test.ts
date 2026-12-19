@@ -40,7 +40,7 @@ const bring = (t: Seated, c: Pt) => {
   expect(centre(t).x).toBeCloseTo(c.x);
   expect(centre(t).y).toBeCloseTo(c.y);
 };
-/** A point of this window to let go an Ace at, and the place its pile takes. */
+/** A point of this window to let go an Ace at. */
 const room = (t: Seated, ace: string): Pt => {
   const to = legalDrops(t.game, 0, ace).find((d) => d.k === 'felt')!;
   return toScreen(t.L.felt, to);
@@ -132,8 +132,8 @@ describe('carrying a card (a mouse)', () => {
     expect(centre(t).x).toBeCloseTo(at.x);
     expect(t.sight).toMatchObject({ over: true, felt: { w: t.L.fs * CARD_W } });
     t.up(at);
-    const to = placeNear(toTable(t.L.felt, at.x, at.y), [game().slots[0]!.at], 2)!;
-    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: to.x, y: to.y })]);
+    const to = toTable(t.L.felt, at.x, at.y);
+    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.closeTo(to.x), y: expect.closeTo(to.y) })]);
   });
 
   it('an Ace let go on top of a pile starts one at the nearest free place, where its outline showed it would: by mouse and by finger alike', () => {
@@ -147,7 +147,7 @@ describe('carrying a card (a mouse)', () => {
       const c = toScreen(t.L.felt, place);
       expect([middleOf(felt).x, middleOf(felt).y, felt.rot]).toEqual([expect.closeTo(c.x), expect.closeTo(c.y), place.r]);
       t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
-      expect(t.sent[1]).toEqual(move('0:DA', { k: 'felt', x: place.x, y: place.y }));
+      expect(t.sent[1]).toEqual(move('0:DA', { k: 'felt', x: expect.closeTo(there.x), y: expect.closeTo(there.y) })); // where it was let go: beaten to the place, it goes to the next nearest there
       expect(t.game.slots.find((p) => p?.cards[0]?.id === '0:DA')?.at).toEqual(place); // the engine put it there
     }
   });
@@ -461,13 +461,13 @@ describe('tap to move', () => {
     expect(t.sent.length).toBe(sent);
   });
 
-  it('a tapped Ace starts its pile at the place nearest where the felt is tapped next', () => {
+  it('a tapped Ace starts its pile where the felt is tapped next', () => {
     const t = seatAt(game());
     const at = room(t, '0:DA');
     t.tap(t.at('0:DA'));
     t.tap(at);
-    const to = placeNear(toTable(t.L.felt, at.x, at.y), [game().slots[0]!.at], 2)!;
-    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: to.x, y: to.y })]);
+    const to = toTable(t.L.felt, at.x, at.y);
+    expect(t.sent).toEqual([hold('0:DA'), move('0:DA', { k: 'felt', x: expect.closeTo(to.x), y: expect.closeTo(to.y) })]);
   });
 
   it('tapped onto a pile of the middle that will not take it: the server is asked whether that was a snipe, as for a card let go there', () => {

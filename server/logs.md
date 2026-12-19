@@ -158,7 +158,7 @@ Things a player did:
 | `k` | Meaning |
 |---|---|
 | `hold` | Picked up the card `cardId` (started dragging it). If cards lie on top of it in a work pile, they are lifted with it. The cards stay in their pile until a `move` succeeds. May carry `callsOff` (see "Cancelled draws" below). |
-| `move` | Put the card `cardId` on the pile `to`, along with the `count - 1` cards lying on top of it. `to` is `{k:'work',i}` (one of their own work piles), `{k:'slot',i}` (a pile in the middle), or `{k:'felt',x,y}` (an Ace starting a new pile on an empty spot of the table; it takes the first empty slot). `count` is always present. An accepted move also clears the seat's `stuck` and `holding`. May carry `callsOff` too. |
+| `move` | Put the card `cardId` on the pile `to`, along with the `count - 1` cards lying on top of it. `to` is `{k:'work',i}` (one of their own work piles), `{k:'slot',i}` (a pile in the middle), or `{k:'felt',x,y}` (an Ace let go at that point of the table; it starts a new pile at the nearest free place, in the first empty slot). `count` is always present. An accepted move also clears the seat's `stuck` and `holding`. May carry `callsOff` too. |
 | `release` | Put the held card back without moving it. |
 | `draw` | Drew up to three cards. They come off the end of `stock` one at a time and are added to the end of `waste`, so the last one drawn is the new top. With one or two cards left in the stock, it draws those. If the stock was empty, the event draws nothing: instead the whole `waste` array is reversed and becomes the `stock`, and `waste` is empty. If the player was holding the waste's top card, `holding` becomes null. |
 | `clear` | Carried the finished pile in slot `slot` to the tray. Also clears the seat's `stuck`. |

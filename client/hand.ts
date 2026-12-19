@@ -9,7 +9,7 @@
 // starts a pile at the nearest free place, however far that is.
 import { canDrop, grab, piled, yetToHear } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
-import { cardSize, offFelt, placeNear, type Pt } from '../shared/table';
+import { cardSize, offFelt, placeNear, TABLE, type Pt } from '../shared/table';
 import type { GameState, Intent, PileRef } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dropTarget, inside, landingAt, middle, toScreen, toTable, type CardRect, type Layout, type Placed, type Rect } from './layout';
@@ -244,16 +244,17 @@ const pileUnder = <T extends { hit: Rect; rect?: Rect }>(d: Grip, at: Aim, piles
 const gap = (r: Rect, p: Pt): number => Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.w), Math.max(r.y - p.y, 0, p.y - r.y - r.h));
 /**
  * An Ace that is over no pile of yours and any of it over the felt aims at the felt under `centre`: at the free place
- * nearest there, however far, where its pile will lie (`rect`). None if it may not start one.
+ * nearest there, however far, where its pile will lie (`rect`). None if it may not start one. What is sent (`to`) is the
+ * point itself: beaten to that place, the pile still goes to the next nearest where it was let go.
  */
 function feltUnder(d: Grip, centre: Pt, { game, you, L }: Scene): { to: PileRef; rect: CardRect } | undefined {
   if (d.held.k !== 'card' || !d.held.ace) return undefined;
   const n = game.players.length;
   const at = toTable(L.felt, centre.x, centre.y);
-  const place = offFelt(at, n) > cardSize(n).h / 2 ? undefined : placeNear(at, piled(game.slots), n);
-  if (!place) return undefined;
-  const to: PileRef = { k: 'felt', x: place.x, y: place.y };
-  return canDrop(game, you, d.held.id, to) ? { to, rect: { ...landingAt(L, toScreen(L.felt, place)), rot: place.r } } : undefined;
+  if (offFelt(at, n) > cardSize(n).h / 2) return undefined;
+  const to = { k: 'felt', x: round3(clamp(at.x, -TABLE.hw, TABLE.hw)), y: round3(clamp(at.y, -1, 1)) } as const; // (no further out than a message may name)
+  const place = placeNear(to, piled(game.slots), n);
+  return place && canDrop(game, you, d.held.id, to) ? { to, rect: { ...landingAt(L, toScreen(L.felt, place)), rot: place.r } } : undefined;
 }
 
 /**
