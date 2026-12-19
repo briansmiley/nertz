@@ -110,7 +110,7 @@ Events and snipes refer to a card by its `id` string, never by the whole card ob
 
 ### `dealt`
 
-`dealt` is the starting position: `{ players, status, slots, tray, reshuffles, roomy }`. Pile and slot numbers count from 0.
+`dealt` is the starting position: `{ players, status, slots, tray, reshuffles }`. Pile and slot numbers count from 0.
 
 **In every pile, the top card is the last element of the array.**
 
@@ -136,7 +136,6 @@ The other fields of `dealt`:
 | `tray` | Finished piles that were cleared off the middle, oldest first. Each is a plain array of 13 cards. They still count toward scores. |
 | `reshuffles` | The reshuffle count so far (0 at the start). |
 | `status` | The state of the round: `{ at: 'play' }` when play opens, `grace` after a Nertz call. |
-| `roomy` | Whether the middle's cards are still drawn at their larger size. It only affects whether a new pile fits at a given spot. |
 
 To measure how full the middle is at any moment, take the share of `slots` that are not null.
 
