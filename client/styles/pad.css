@@ -288,6 +288,18 @@
   }
 }
 
+/* By your own name, signed out: the word, small, never cut short (the name gives way). */
+.youguest {
+  flex: none;
+  font: 500 0.8rem/1 var(--ui);
+  color: var(--ink-soft);
+}
+
+.scores .youguest,
+.watching .youguest {
+  margin-left: 0.4rem;
+}
+
 .solo {
   min-height: 100%;
   display: grid;
