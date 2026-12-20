@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { SLOTS_PER_PLAYER } from './protocol';
 import { cardSize, CARD_RATIO, feltHw, offFelt, placeNear, places, TABLE, type Pt, type Spot } from './table';
@@ -104,6 +105,11 @@ describe('the places', () => {
         expect(Math.hypot(at.x - p.x, at.y - p.y), `${n} players, ${p.x}, ${p.y}`).toBeLessThan(1.5 * w);
       }
     }
+  });
+
+  it('are where they were: kept tables have piles lying at them', () => {
+    const now = createHash('sha256').update(JSON.stringify(COUNTS.map(places))).digest('hex').slice(0, 12);
+    expect(now, `a place has moved, and a kept table has its piles at the old ones, where a new pile could lie over one. Put KEPT up, with an upgrade that moves kept piles to the new places (server/room.ts, as UPGRADES[14] did), and then put '${now}' here`).toBe('cd6a72ad82f8');
   });
 
   it('placeNear is the nearest free one, wherever it is aimed, until there is a pile at every one', () => {

@@ -78,8 +78,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     Faster: `10f_nA`); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
     own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
   - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
-    piles from the left, `w` the waste, `s` the stock, `m` the middle (each card the top of a pile of that deck's
-    from its Ace: `m5H` puts A♥-5♥ down).
+    piles, from the one beside the nertz pile out (so from the right, unless **Nertz on left** is on), `w` the waste,
+    `s` the stock, `m` the middle (each card the top of a pile of that deck's from its Ace: `m5H` puts A♥-5♥ down).
   - a card is a rank (`A`, `2`-`9`, `T` or `10`, `J`, `Q`, `K`) and a suit (`S`, `H`, `D`, `C`); a rank alone
     is all four suits (`A` = `ASAHADAC`; `A*` works too).
   - under the cards named, as many of the deal's own lie as would have been dealt there (face down, on a work pile);
