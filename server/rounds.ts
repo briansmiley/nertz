@@ -339,14 +339,19 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
     },
     keep(r, at = Date.now(), offline) {
       if (!r.hands.length) return; // (nobody played it)
+      // (A round has one hand of an account at most, and the table sees to that. Should one ever come with two, the second
+      // is kept as nobody's: the database would refuse the round, and everyone else's hand with it.)
+      const second = new Set(r.hands.filter((h, i) => h.account !== null && r.hands.findIndex((o) => o.account === h.account) < i).map((h) => h.seat));
+      const whose = <T extends { seat: number; account: string | null }>(h: T): string | null => (second.has(h.seat) ? null : h.account);
       let logs = logsKept;
       transaction(db, () => {
         const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null, r.reshuffles);
         if (!made.changes) return;
         const id = made.lastInsertRowid;
-        for (const h of r.hands) hand.run(id, h.seat, h.player, h.name, h.account, h.bot, h.out, h.played, h.nertzLeft, h.delta, r.end.by === 'nertz' && r.end.out.includes(h.seat) ? 1 : 0);
+        for (const h of r.hands) hand.run(id, h.seat, h.player, h.name, whose(h), h.bot, h.out, h.played, h.nertzLeft, h.delta, r.end.by === 'nertz' && r.end.out.includes(h.seat) ? 1 : 0);
         if (r.log) {
-          const { events, ...header } = r.log;
+          const { events, ...said } = r.log;
+          const header = { ...said, seats: said.seats.map((s) => ({ ...s, account: whose(s) })) };
           const [head, done] = [JSON.stringify({ engine: process.env.FLY_IMAGE_REF ?? null, ...header }), JSON.stringify(events)];
           // Room is made before it is written, so that it takes the place the logs that go leave: the file need not grow.
           let bytes = (logs ?? (logsSize.get() as { bytes: number }).bytes) + Buffer.byteLength(head) + Buffer.byteLength(done);

@@ -512,10 +512,14 @@ export class Room {
    * the table, and keeps it: they are nobody in this one. (A place they only watched from and are away from is given up.)
    */
   private sign(player: Player, signed: SignedAs | null): void {
-    const other = signed && this.players.find((p) => p !== player && p.account?.id === signed.id && !gone(p));
-    if (other && !seated(other) && !other.conn) this.remove(other);
-    player.account = signed && (!other || !this.players.includes(other)) ? kept(signed) : null;
+    const others = signed ? this.players.filter((p) => p !== player && p.account?.id === signed.id && this.hasPlace(p, player)) : [];
+    for (const p of others) if (!seated(p) && !p.conn) this.remove(p);
+    player.account = signed && !others.some((p) => this.players.includes(p)) ? kept(signed) : null;
     if (player.account) player.name = signed!.name ?? player.name;
+  }
+  /** Whether `p`'s place here is theirs still, with `beside` to be signed in as the same account: not once they are gone, unless a hand of theirs lies in the round `beside` has one in too (a round has one hand of an account at most). */
+  private hasPlace(p: Player, beside: Player): boolean {
+    return !gone(p) || (this.holds(p) && this.holds(beside));
   }
 
   /**
@@ -1208,6 +1212,7 @@ export class Room {
     // (Handed over with each card named by its face, in the log and the snipes alike: play is over, and nothing is hidden.)
     const names = faces(this.state);
     this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: renamed(sniped, names), reshuffles: this.state.reshuffles, ...(log ? { log: renamed(log, names) } : {}) });
+    this.lapse(true);
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.social.tell(this.players, roundOver(this.round, this.lastRound!));
@@ -1437,9 +1442,15 @@ export class Room {
     this.changed();
   }
 
-  /** Whoever here, or away, was signed in by a signing in that is over plays on as nobody, and their hand with them. */
-  lapse(): void {
-    const over = this.players.filter((p) => p.account && !this.stands(p.account.session));
+  /**
+   * Whoever here, or away, was signed in by a signing in that is over plays on as nobody, and their hand with them.
+   *
+   * FOR THIS RELEASE ONLY: a table kept by a build from before this did not say by which signing in (every seat taken
+   * since does). Whoever sits there so is taken at that build's word until their window is back (`sign`) or the round is
+   * `scored`, so that nobody's round is lost to the update. With no such table left, `scored` and what it does here go.
+   */
+  lapse(scored = false): void {
+    const over = this.players.filter((p) => p.account && !this.stands(p.account.session) && (scored || p.account.session !== undefined));
     for (const p of over) p.account = null;
     if (over.length) this.changed();
   }
