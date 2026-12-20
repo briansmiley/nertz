@@ -1,5 +1,5 @@
-// Who is put in a real game being written (client/Real.tsx): who is offered for it and in what order, and whether
-// taking one out is asked about first.
+// The players of a real game (client/Real.tsx): who is offered for one being written and in what order, whether taking
+// one out is asked about first, and what each comes to.
 import { cleanName } from '../shared/protocol';
 import type { RealGame, RealRounds } from '../shared/types';
 import type { Offer } from './Combo';
@@ -45,3 +45,10 @@ export function toAdd(free: Offer[], typed: string): { offers: Offer[]; more: nu
 
 /** Whether the player at `seat` has a score in any round: taken out, there is something to lose. */
 export const hasScore = (rounds: RealRounds, seat: number): boolean => rounds.some((r) => r[seat] != null);
+
+/** What the player at `seat` comes to: their total, or (`average`) that over the rounds they have a score in, none for one with no score at all. */
+export function comesTo(rounds: RealRounds, seat: number, average: boolean): number | null {
+  const scores = rounds.flatMap((r) => r[seat] ?? []);
+  const total = scores.reduce((sum, n) => sum + n, 0);
+  return average ? (scores.length ? total / scores.length : null) : total;
+}

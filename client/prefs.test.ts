@@ -48,6 +48,9 @@ describe('cleanPrefs: four-colour suits', () => {
 
 describe('cleanPrefs: win percentage', () => {
   it('is on only when stored as true', () => {
+    expect(cleanPrefs(null).realAverage).toBe(false);
+    expect(cleanPrefs({ realAverage: true }).realAverage).toBe(true);
+    expect(cleanPrefs({ realAverage: 1 }).realAverage).toBe(false);
     expect(cleanPrefs(null).winPercent).toBe(false);
     expect(cleanPrefs({ winPercent: true }).winPercent).toBe(true);
     for (const bad of ['true', 1, null]) expect(cleanPrefs({ winPercent: bad }).winPercent).toBe(false);

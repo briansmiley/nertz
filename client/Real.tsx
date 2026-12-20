@@ -2,12 +2,13 @@
 // latest of yours (`RealGames`), all of them a page of their own (`RealHistory`), and the way to write one down: the
 // pad turned to the sheet as it is being written (`RealSide`): its players across the top, each someone you follow
 // and who follows you (or you), or a guest by a name; a line a round, a score each; the totals at the foot. Who plays
-// is said in one way wherever a sheet is written on (`Writable`): the next on a line over it, one out by the cross over
-// their name, and who one is by pressing the name. It is kept as
+// is said in one way wherever a sheet is written on (`Writable`): the next on a line over it, and one taken out, or said
+// to be someone else, by pressing their name. It is kept as
 // it is written, on the server (and in this browser, until the server has it), unfinished and seen by you alone until
 // Finish, and from then on the record of everyone with an account in it. One kept (`RealKept`) is its sheet: whoever
 // wrote it down can edit it (and say who is who in it) or delete it, and anyone else in it take themselves off.
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { uuid } from '../shared/ids';
 import { MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, REAL_LISTED, type Account, type RealGame, type RealRounds } from '../shared/types';
@@ -15,7 +16,9 @@ import { guestGames, linkGuests, moreReal, saveReal, unreal, usePeople, useReal,
 import { showPage } from './address';
 import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
-import { called, hasScore, latestFirst, named, toAdd, type Known } from './realPlayers';
+import { setPrefs, usePrefs } from './prefs';
+import { useDismiss, useModalFocus } from './dismiss';
+import { called, comesTo, hasScore, latestFirst, named, toAdd, type Known } from './realPlayers';
 
 /** A player of a game being written, by the name their column is written under: someone with an account, by their handle, or a guest. */
 interface Player {
@@ -145,7 +148,7 @@ function useWriting(account: string): { draft: Draft; saving: Saving; write: (ne
 }
 
 /** A score as it is written: with a true minus. */
-const written = (n: number | null): string => (n === null ? '' : n < 0 ? `−${-n}` : String(n));
+const written = (n: number | null, places = 0): string => (n === null ? '' : `${Number(n.toFixed(places)) < 0 ? '−' : ''}${Math.abs(n).toFixed(places)}`);
 
 /** What a score field holds, as a score: none for nothing (or nothing that is one), and no further than a score goes. */
 const typed = (s: string): number | null => {
@@ -157,19 +160,24 @@ const typed = (s: string): number | null => {
 type Dropping = { player: number } | { round: number };
 
 /**
- * The sheet: a column a player, a line a round, the totals under a double rule, the best of them ringed. Written
- * on (`edit`), each score is a field and there is a line more than there are rounds. Over each name is a cross that
- * takes that player out, at once unless they have a score (then asked first, as a round is, taken out by its number).
- * Guests' names are in pencil, and a name pressed is asked after: whoever of `who` it is (the one it is now among them).
- * A player the game was not taken for (`off`) is in red.
+ * The sheet: a column a player, a line a round, and under a double rule what each comes to, the best of them ringed:
+ * their total, or their average (the letter in the margin says which, and pressed is the other). A name pressed is that
+ * player's page; written on (`edit`), it says what can be done with them (`NameMenu`). Written on, each score is a field
+ * and there is a line more than there are rounds; a player taken out goes at once unless they have a score (then asked
+ * first, as a round is, taken out by its number). Guests' names are in pencil. A player the game was not taken for
+ * (`off`) is in red. `leaves`: a page can be gone to from it, with nothing written lost.
  */
-function Sheet({ players, rounds, edit }: { players: { name: string; you?: boolean; off?: boolean; guest?: boolean }[]; rounds: RealRounds; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
+function Sheet({ players, rounds, leaves = true, edit }: { players: { name: string; handle?: string | null; you?: boolean; off?: boolean; guest?: boolean }[]; rounds: RealRounds; leaves?: boolean; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
   const [dropping, setDropping] = useState<Dropping | null>(null);
   /** The column asked after. */
   const [asking, setAsking] = useState<number | null>(null);
-  const totals = players.map((_, seat) => rounds.reduce((sum, r) => sum + (r[seat] ?? 0), 0));
-  /** The best total, once the totals differ. */
-  const best = new Set(totals).size > 1 ? Math.max(...totals) : null;
+  /** The column whose name was pressed, and the name on the page, for what can be done with them to be under it. */
+  const [pressed, setPressed] = useState<{ seat: number; at: DOMRect } | null>(null);
+  const { realAverage: average } = usePrefs();
+  const feet = players.map((_, seat) => comesTo(rounds, seat, average));
+  const reached = feet.filter((n) => n !== null);
+  /** The best of them, once they differ. */
+  const best = new Set(reached).size > 1 ? Math.max(...reached) : null;
   const lines: RealRounds = edit && rounds.length < MAX_REAL_ROUNDS ? [...rounds, players.map(() => null)] : rounds;
   const asked = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
   /** Who the column at `seat` can be said to be: nobody, if that is only who it is already. */
@@ -189,17 +197,12 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
             <th className="n" />
             {players.map((p, seat) => (
               <th key={seat} scope="col" className={p.you ? 'yours' : undefined}>
-                {edit && (
-                  <button type="button" className="x" aria-label={`Remove ${p.name}`} data-tip="Remove" onClick={() => drop({ player: seat })}>
-                    ×
-                  </button>
-                )}
-                {edit && whoAt(seat).length ? (
-                  <button type="button" className={`nm${p.off ? ' off' : p.guest ? ' guest' : ''}`} data-tip={`Who is ${p.name}?`} onClick={() => setAsking(seat)}>
+                {edit || p.handle ? (
+                  <button type="button" className={`nm${p.off ? ' off' : edit && p.guest ? ' guest' : ''}`} data-tip={p.name} onClick={(e) => (edit ? setPressed({ seat, at: e.currentTarget.getBoundingClientRect() }) : showPage(p.handle!))}>
                     {p.name}
                   </button>
                 ) : (
-                  <span className={`nm${p.off ? ' off' : edit && p.guest ? ' guest' : ''}`}>{p.name}</span>
+                  <span className="nm">{p.name}</span>
                 )}
               </th>
             ))}
@@ -230,17 +233,31 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
             </tr>
           ))}
         </tbody>
-        <tfoot>
+        <tfoot className={average ? 'average' : undefined}>
           <tr>
-            <th scope="row" className="n" aria-label="Total" />
-            {totals.map((total, seat) => (
-              <td key={seat} className={`${players[seat]!.you ? 'yours' : ''}${total === best ? ' best' : ''}`}>
-                <b>{rounds.length ? written(total) : ''}</b>
+            <th scope="row" className="n">
+              <button type="button" aria-label={average ? 'Average' : 'Total'} data-tip={average ? 'Average' : 'Total'} onClick={() => setPrefs({ realAverage: !average })}>
+                {average ? 'A' : 'T'}
+              </button>
+            </th>
+            {feet.map((n, seat) => (
+              <td key={seat} className={`${players[seat]!.you ? 'yours' : ''}${n !== null && n === best ? ' best' : ''}`}>
+                <b>{rounds.length ? written(n, average ? 1 : 0) : ''}</b>
               </td>
             ))}
           </tr>
         </tfoot>
       </table>
+      {pressed && edit && players[pressed.seat] && (
+        <NameMenu
+          name={players[pressed.seat]!.name}
+          at={pressed.at}
+          page={leaves && players[pressed.seat]!.handle ? () => showPage(players[pressed.seat]!.handle!) : undefined}
+          change={whoAt(pressed.seat).length ? () => setAsking(pressed.seat) : undefined}
+          remove={() => drop({ player: pressed.seat })}
+          close={() => setPressed(null)}
+        />
+      )}
       {dropping && edit && asked && <Asked question={`Remove ${asked}?`} label="Remove" danger yes={() => (edit.drop(dropping), setDropping(null))} no={() => setDropping(null)} />}
       {asking !== null && edit && who.length > 0 && (
         <Asked question={`Who is ${players[asking]!.name}?`} label="Who" no={() => setAsking(null)}>
@@ -255,6 +272,27 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
         </Asked>
       )}
     </div>
+  );
+}
+
+/** What can be done with a player of a sheet being written, under their name (`at`): gone to their page, said to be someone else, taken out. Esc, or a press anywhere else, is none of them. */
+function NameMenu({ name, at, page, change, remove, close }: { name: string; at: DOMRect; page?: () => void; change?: () => void; remove: () => void; close: () => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  useDismiss(list, true, close);
+  useModalFocus(list, true);
+  const line = (word: string, then: () => void) => (
+    <button type="button" role="menuitem" onClick={() => (close(), then())}>
+      {word}
+    </button>
+  );
+  return createPortal(
+    // (In the middle under the name, and no nearer an edge of the window than lets all of it be seen.)
+    <div ref={list} className="name-menu" role="menu" aria-label={name} style={{ top: `min(${at.bottom}px, 100dvh - 8.5rem)`, left: `clamp(4.5rem, ${at.left + at.width / 2}px, 100vw - 4.5rem)` }}>
+      {page && line('Profile', page)}
+      {change && line('Change', change)}
+      {line('Remove', remove)}
+    </div>,
+    document.body,
   );
 }
 
@@ -298,8 +336,10 @@ function Writable({ account, sheet, write, off, kept }: { account: Account; shee
       {players.length < MAX_REAL_PLAYERS && <AddPlayer free={free} focus={!kept && !players.length} add={(p) => write({ players: [...players, p], rounds: rounds.map((r) => [...r, null]) })} />}
       {players.length > 0 && (
         <Sheet
-          players={players.map((p, seat) => ({ name: p.name, you: p.handle === account.handle, off: seat === off, guest: !p.handle }))}
+          players={players.map((p, seat) => ({ name: p.name, handle: p.handle, you: p.handle === account.handle, off: seat === off, guest: !p.handle }))}
           rounds={rounds}
+          // (Off a kept game being edited, what is not saved yet would be lost; one being written is kept as it is.)
+          leaves={!kept}
           edit={{
             // (On the line past the last round, it is the next round's first score.)
             score: (round, seat, n) => write({ players, rounds: [...rounds, ...(round === rounds.length ? [players.map((): number | null => null)] : [])].map((r, i) => (i === round ? r.map((was, s) => (s === seat ? n : was)) : r)) }),

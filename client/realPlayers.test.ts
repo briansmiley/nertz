@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RealGame } from '../shared/types';
-import { hasScore, latestFirst, OFFERED, toAdd, type Known } from './realPlayers';
+import { comesTo, hasScore, latestFirst, OFFERED, toAdd, type Known } from './realPlayers';
 
 const person = (handle: string, name = handle): Known => ({ name, handle });
 const game = (...handles: (string | null)[]): RealGame => ({ id: handles.join(), at: 0, mine: true, finished: true, players: handles.map((handle) => ({ name: handle ?? 'Guest', you: false, handle })), rounds: [] });
@@ -48,5 +48,16 @@ describe('taking a player out of a real game', () => {
     expect(hasScore(rounds, 1)).toBe(false);
     expect(hasScore(rounds, 2)).toBe(true);
     expect(hasScore([], 0)).toBe(false);
+  });
+});
+
+describe('what a player of a real game comes to', () => {
+  const rounds = [[10, 4, null], [3, null, null], [-1, 5, null]];
+  it('is their total, or their average over the rounds they played alone', () => {
+    expect([0, 1, 2].map((seat) => comesTo(rounds, seat, false))).toEqual([12, 9, 0]);
+    expect([0, 1, 2].map((seat) => comesTo(rounds, seat, true))).toEqual([4, 4.5, null]); // (the third sat them all out)
+  });
+  it('counts a round of nought as played', () => {
+    expect(comesTo([[6], [0]], 0, true)).toBe(3);
   });
 });
