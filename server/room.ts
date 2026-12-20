@@ -9,15 +9,14 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, feltFree, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, piled, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
-import type { Account, BotLevel, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
+import type { Account, BotLevel, CentrePile, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
-import { roomNear } from '../shared/table';
-import type { Named } from '../shared/chat';
+import { placeNear, type Spot } from '../shared/table';
 import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
@@ -105,8 +104,6 @@ interface Player {
   calls?: number;
   /** The faces and backs this player chose; everyone sees their cards drawn so. */
   look: Look;
-  /** Where the chat begins for them: see `Member.chatFrom` (server/chat.ts). Set as they first join, and kept with them. */
-  chatFrom?: number;
   /** This player's allowance of card-position reports (`drag`). */
   drags?: Bucket;
   /** This player's allowance of messages that change the table: it bounds what one connection can make the server send everyone. */
@@ -145,8 +142,6 @@ const playing = (p: Player): p is Seated => taking(p) && !p.standing;
 const gone = (p: Player): boolean => p.out === 'left' || p.out === 'kicked';
 /** The seat to ask the engine about for `p`: the one whose cards they play, or one that no hand has (they have none, or are up from theirs). */
 const at = (p: Player): number => (taking(p) ? p.seat : -1);
-/** `p` as a line of the chat names them. */
-const named = (p: Player): Named => ({ who: p.id, name: p.name });
 /**
  * A round as `you` are told it: its lines' handles as players' are (`Room.view`), only to someone signed in and never
  * their own: by who they are, or by their page, for a line of theirs from before they left and came back.
@@ -198,30 +193,39 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 14;
+export const KEPT = 16;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41', 16: '68c85b667a48' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
  * takes one up step by step to `KEPT`, and puts its `v` up with each. A version with none here is not brought back.
  */
 const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
-  // No bot is played by a language model any more (SMI-626): one that was comes back as the built-in bot of its pace, without its model and what it had run up asking it.
-  10: (kept) => ({ ...kept, players: kept.players.map(({ model: _, tally: __, ...p }: KeptPlayer & { model?: string; tally?: unknown }) => p) }),
-  // The chat is not kept (SMI-631): one kept with its lines comes back without them.
-  11: (kept) => ({ ...kept, social: { ...kept.social, lines: [] } }),
-  // A table has no settings (SMI-591): the empty ones it kept are dropped.
-  12: (kept) => {
-    const { settings: _, ...rest } = kept as Kept & { settings?: unknown };
-    return rest;
+  // The middle's piles lie at the places of the table, at the one size (SMI-702): each goes to the free one nearest where it lay.
+  14: (kept) => {
+    if (!kept.state) return kept;
+    const { roomy: _, ...state } = kept.state as GameState & { roomy?: boolean };
+    const lying: Spot[] = [];
+    const slots = state.slots.map((pile): CentrePile | null => {
+      if (!pile) return null;
+      const at = placeNear(pile.at, lying, state.players.length)!;
+      lying.push(at);
+      return { ...pile, at };
+    });
+    return { ...kept, state: { ...state, slots } };
   },
-  // Everyone seated has had their colour since some count (`Player.claim`): at a table kept before, since they sat down.
-  13: (kept) => ({ ...kept, players: kept.players.map((p) => (p.sat === undefined ? p : { ...p, claim: p.sat })) }),
+  // Nothing of the chat is kept but the host's switches (SMI-653): where it was up to goes.
+  15: (was) => {
+    const { startTold: _, ...kept } = was as Kept & { startTold?: number };
+    const { text, voice, watchText, watchVoice } = kept.social;
+    const players = kept.players.map(({ chatFrom: _, ...p }: KeptPlayer & { chatFrom?: number }) => p);
+    return { ...kept, social: { text, voice, watchText, watchVoice }, players };
+  },
 };
 
 /** Whether a table kept as version `v` comes back: it is `KEPT`, or `UPGRADES` has a step from it and from each version after it up to `KEPT`. The deploy asks this (scripts/kept.ts). */
@@ -261,7 +265,6 @@ export interface Kept {
   players: KeptPlayer[];
   /** Who opened the room: their `Player.id`. */
   host: number | null;
-  startTold: number;
   /** What the round's clock had run up. */
   played: number | null;
 }
@@ -279,6 +282,8 @@ export interface RoomOptions {
   hearMs?: number;
   /** Told each round as it is scored (server/rounds.ts keeps them). */
   record?: (round: RoundRecord) => void;
+  /** Told whenever someone signed in comes to the table as `account`, new to it (not coming back): server/beacon.ts pings their followers. */
+  came?: (room: Room, account: string) => void;
   /** Whether the aids for trying things out are on (server/aids.ts), asked each time: `testing` (the default), which goes by this process's environment. */
   testing?: () => boolean;
   /** What a player may change the table by (see `CHANGE_BURST`, `CHANGE_RATE`); a test that floods on purpose raises it. */
@@ -287,18 +292,6 @@ export interface RoomOptions {
 
 /** How long a bot takes to change its mind when the move it had settled on is no longer there, ms (about: 0.6 to 1.4 times this). */
 const RETHINK_MS = 500;
-/**
- * Where a bot's card carried over to the middle is put down: where it was aimed, or, for a new pile (an Ace) whose
- * place was taken while it was on its way, the clear place nearest to it, as a person's hand would (client/hand.ts
- * `homeOf`). With no room left anywhere, where it was aimed: the drop is refused and the card goes home.
- */
-export function landing(game: GameState, intent: Extract<Intent, { k: 'move' }>): Intent {
-  const to = intent.to;
-  if (to.k !== 'felt' || feltFree(game, to) || !game.slots.includes(null)) return intent;
-  const near = roomNear(to, piled(game.slots), game.players.length, game.roomy);
-  return near ? { ...intent, to: { k: 'felt', x: near.x, y: near.y } } : intent;
-}
-
 /** How long a bot takes to react where there is nothing to decide (its finished pile to the tray; calling Nertz): the same for every level. */
 export const BOT_REACT_MS = 300;
 /**
@@ -398,8 +391,6 @@ export class Room {
   private hearTimer: Later | null = null;
   /** While the round is played and not paused, the end of its quiet since the last move taken (`QUIET_MS`, `quiet`): called off with the round timer, and by a pause. */
   private quietTimer: Later | null = null;
-  /** The last round whose start the chat was told of. */
-  private startTold = 0;
   /** A fact of the table: back from a restart (`restored`), with everyone away, and play not opened since (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
   private back = false;
   /** Who paused the round in play, if it is paused (`Pause`, with the player themself): someone in the room, or the server stopping for an update (`halt`). */
@@ -424,6 +415,7 @@ export class Room {
   private readonly schedule: (flush: () => void) => void;
   private readonly hearMs: number;
   private readonly record: RoomOptions['record'];
+  private readonly came: RoomOptions['came'];
   private readonly testing: () => boolean;
   private readonly changes: { burst: number; rate: number };
 
@@ -436,6 +428,7 @@ export class Room {
     this.schedule = options.schedule ?? setImmediate;
     this.hearMs = options.hearMs ?? 0;
     this.record = options.record;
+    this.came = options.came;
     this.testing = options.testing ?? testing;
     this.changes = options.changes ?? { burst: CHANGE_BURST, rate: CHANGE_RATE };
   }
@@ -488,6 +481,7 @@ export class Room {
     player.token = token; // this window is them now: its reconnects find them
     // (Come back signed in as someone already seated at the table, in another window, they are nobody here: one hand to an account.)
     const as = seated(player) && this.seatedAs(account, player) ? null : account;
+    const arrived = as !== null && player.account?.id !== as.id;
     Object.assign(player, { name, account: as, conn, ack: -1, told: 0 });
     this.conns.set(conn, player);
     this.note(player, { k: 'here' });
@@ -496,7 +490,22 @@ export class Room {
     this.fill(); // a seat for them if they are waiting for one; cards, if theirs were dealt while they were away
     this.settle();
     this.changed();
+    if (arrived) this.came?.(this, as.id);
     return null;
+  }
+
+  /**
+   * The name `account` goes by here, if its followers may be called to this table (server/beacon.ts): it is here, the
+   * table is public, a seat is free, and their page is not private (nobody is then told where they are). Else null.
+   */
+  calls(account: string): string | null {
+    const who = this.present(account);
+    return who && !who.account!.private && !this.unlisted && freeSeats(this.seats) > 0 ? who.name : null;
+  }
+
+  /** Whoever is signed in as `account` here just now: seated or watching, with a window open. */
+  present(account: string): Player | undefined {
+    return this.players.find((p) => p.account?.id === account && p.conn && !gone(p));
   }
 
   /** Any message other than `join`/`create` from a connection that has joined. Unknown connections are ignored. */
@@ -643,7 +652,6 @@ export class Room {
     this.stopBots();
     this.cancel(this.hostAway?.timer);
     this.hostAway = null;
-    this.social.close();
   }
 
   /**
@@ -696,7 +704,6 @@ export class Room {
       ids: this.ids,
       state: this.state,
       aside: this.aside,
-      startTold: this.startTold,
       social: this.social.kept(),
       players: this.players.map(({ conn, ack, dirty, told, drags, changes, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level } : {}) })),
       host: this.host?.id ?? null,
@@ -739,7 +746,6 @@ export class Room {
     room.aside = kept.aside;
     room.players = kept.players.map(({ bot, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: { level: bot, memory: freshMemory(), timer: null, pending: null } } : {}) }));
     room.host = room.players.find((p) => p.id === kept.host) ?? null;
-    room.startTold = kept.startTold;
     room.played = kept.played;
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
     room.back = true;
@@ -771,7 +777,7 @@ export class Room {
   /** The room as the home page lists it, for anyone: see `TableSummary`. */
   /** Whether someone signed in as `account` is here just now (seated or watching, with a window open), their page not private. */
   hasHere(account: string): boolean {
-    return this.players.some((p) => p.account?.id === account && !p.account.private && p.conn && !gone(p) && !p.bot);
+    return this.present(account)?.account?.private === false;
   }
 
   summary(): TableSummary {
@@ -904,8 +910,6 @@ export class Room {
     if (this.phase !== 'playing' || !this.state) return;
     this.state = openPlay(this.state);
     this.log = { dealt: this.state, events: [], bytes: 0 };
-    // Told once a round, where the chat is: not again if the round is dealt over and started anew.
-    if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
     this.playingSince = Date.now();
     // Rule 2 (see `who is where`): whoever is still away as play opens is stood up; they watch, their score kept, and
@@ -925,7 +929,7 @@ export class Room {
    * refused on arrival there, and of every pile for a card its window put back, wherever it was let go (`seen`: each
    * pile's top a moment before the card was taken up, shared/tops.ts `PICKUP_GRACE`). Only while the card is in their
    * hand, and never of a card played before `took` says, whatever the window says. Counted once for each card that
-   * did it, shown with the round's scores, and told to everyone in the room at once, and where the chat is.
+   * did it, shown with the round's scores, and told to everyone in the room at once.
    * A window has one say of each card it takes up (`took`), and of no more piles than the round has: what it says is
    * written in the round's log, which is not a window's to fill.
    */
@@ -955,8 +959,6 @@ export class Room {
     this.snipes.push({ by: snipe.by, of: victim.seat, card: snipe.card });
     const msg: ServerMsg = { t: 'snipe', by: snipe.by, of: victim.seat };
     for (const p of this.players) p.conn?.send(msg);
-    const by = this.players.find((p) => p.seat === snipe.by);
-    if (by) this.social.tell(this.players, { k: 'sniped', by: named(by), of: named(victim) });
   }
 
   private pastOf(game: GameState): ReturnType<typeof pastTops> {
@@ -1528,7 +1530,7 @@ export class Room {
     if (cards) this.letGo(p);
     p.out = how;
     delete p.standing; // (for good, now)
-    if (gone(p)) this.social.left(p, this.players);
+    if (gone(p)) this.social.away(p, this.players);
     else this.social.unseated(p, this.players); // (watching, as far as the chat goes, from now: their seat is held only for their cards)
     this.dealIn();
     if (!this.holds(p)) delete p.ready; // (ready for the hand they had, not whichever they sit down to)
@@ -1600,7 +1602,7 @@ export class Room {
     this.cancel(p.bot?.timer);
     this.players = this.players.filter((q) => q !== p);
     if (this.host === p) this.host = this.heir();
-    this.social.left(p, this.players);
+    this.social.away(p, this.players);
   }
 
   /** Who the table falls to when its host is gone: a person at it, and one who is here if there is one. */
@@ -1661,12 +1663,10 @@ export class Room {
     }
     this.round = 0;
     this.sitting = uuid();
-    this.startTold = 0;
     this.rounds = [];
     this.state = null;
     this.phase = 'lobby';
     this.fill();
-    this.social.tell(this.players, { k: 'reset', by: named(by) });
     this.changed();
   }
 
@@ -1674,7 +1674,7 @@ export class Room {
   private dress(player: Player, to: Look): boolean {
     const was = player.look;
     const backs = rechosen(was.backs, to.backs);
-    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.backs === backs) return false;
+    if (was.deck === to.deck && was.night === to.night && was.bare === to.bare && was.colour === to.colour && was.nertzLeft === to.nertzLeft && was.backs === backs) return false;
     player.look = { ...to, backs };
     if (was.colour !== to.colour) player.claim = this.sittings++; // another colour: whoever has it already keeps it
     if (this.phase === 'playing') this.draw(player);
@@ -1788,7 +1788,7 @@ export class Room {
       bot.pending = null; // it could not pick that card up any more
       return this.decide(player);
     }
-    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand);
+    const frames = flightFrames(this.state!, at(player), intent, this.botNow(bot).hand, player.look.nertzLeft);
     let i = 0;
     const step = () => {
       bot.timer = null;
@@ -1806,7 +1806,7 @@ export class Room {
         return;
       }
       bot.pending = null;
-      if (this.intent(player, player.ack + 1, landing(game, intent))) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
+      if (this.intent(player, player.ack + 1, intent)) bot.memory = memory; // (a refused drop changes the table too: the card goes home)
       this.decide(player, frames.length * FLIGHT_STEP_MS);
     };
     step();
@@ -1855,6 +1855,7 @@ export class Room {
         if (this.state) this.state = to(this.state);
       },
       nameBots: (names) => this.players.filter((p) => p.bot).forEach((p, i) => (p.name = names[i % names.length]!)),
+      nertzLeft: () => this.players.filter((p) => p.bot).forEach((p, i) => i % 2 === 0 && this.dress(p, { ...p.look, nertzLeft: true })),
       played: (ms) => {
         for (const p of this.table) p.acted = true;
         this.played = ms; // (play opened just now: the clock reads this)

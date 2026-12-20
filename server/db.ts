@@ -234,6 +234,20 @@ const MIGRATIONS: string[] = [
   // The deck style they chose (shared/protocol.ts `DeckStyle`), as JSON: null for none chosen yet.
   `alter table profile add column back_look text;`,
   `alter table profile rename column back_look to deck_style;`,
+  // Beacon (server/beacon.ts). `beacon`: who of their followers is pinged when they sit down at a public table, nobody
+  // unless they say. `device`: a browser that takes the pings of those its account follows (web push), as it gave itself
+  // to be reached, and whose it is. A browser is one account's
+  // at a time, and its row goes with the account (server/accounts.ts), or when its push service says it is gone.
+  `alter table profile add column beacon text not null default 'off' check (beacon in ('off', 'mutuals', 'followers'));
+   create table device (
+     endpoint text primary key,
+     account text not null,
+     p256dh text not null,
+     auth text not null
+   ) strict, without rowid;
+   create index device_account on device (account);`,
+  // `added`: a browser's place in the order they were last heard from (the oldest go first: `MAX_DEVICES`, server/accounts.ts).
+  `alter table device add column added integer not null default 0;`,
   // Games played with real cards, written down afterwards (server/rounds.ts `saveReal`): who wrote it down (`logged_by`,
   // an account, as for `hand`: nobody once that account is gone), its players in the order of the sheet's columns
   // (`seat`), each by the name they were written under and, for one with an account, whose, and what each scored in

@@ -368,15 +368,6 @@ label.check {
   gap: 0.55rem 1.4rem;
 }
 
-/* (Under Show ping, or where it would be offline; beside them both, a name long enough to take two lines.) */
-.checks .right {
-  grid-column: 2;
-}
-
-.checks .tall {
-  grid-row: span 2;
-}
-
 /* Your cards: your back at the start of the line, its name wrapping if long, and at the end whose faces (the word over the choices). */
 .deck {
   position: relative; /* where the faces' (i) opens: under the whole line */
@@ -449,6 +440,85 @@ label.check {
 .end-vote small {
   font-size: 0.8rem;
   color: var(--ink-soft);
+}
+
+/* Your Beacon, set off by a rule like the host's part: its heading (a lit point beside it while you send), and under it
+   what you send and what you receive, each a word and what it is set to, in two columns. */
+.beacon {
+  position: relative; /* where its (i) opens */
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: 0.6rem 1.1rem;
+  margin-top: 0.3rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--rule);
+  font-weight: 600;
+  font-size: 0.95rem;
+  line-height: 1.3;
+}
+
+.beacon h3 {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+}
+
+/* (Hung in the margin: the word stays in line with the other headings, lit or not.) */
+.beacon h3.lit::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  margin: 0 5px 0 -14px;
+  border-radius: 50%;
+  background: var(--marigold);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 0 6px 1px var(--marigold);
+}
+
+.beacon .faces button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.beacon label {
+  align-self: center;
+  cursor: pointer;
+}
+
+.beacon .check {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.beacon .check input {
+  margin: 0;
+}
+
+.beacon small {
+  display: block;
+  margin: 0;
+  font-weight: 400;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.beacon .how button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.beacon .how small {
+  margin-top: 0.2rem;
 }
 
 /* The (i) beside a setting: its explanation drops down under the whole row on hover, focus or tap. */

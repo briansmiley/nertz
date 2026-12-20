@@ -3,6 +3,7 @@
 // window does itself at a table (`useAids`). Nothing of the line's or the table's own is here: they are handed in.
 import { useEffect, useRef, useState } from 'react';
 import { store } from './store';
+import { setPrefs } from './prefs';
 import { DEAL_MS, SCREENS, type ClientMsg, type ScreenAsked, type Speed } from '../shared/protocol';
 import { parseSetup } from '../shared/setups';
 import type { RoomView } from '../shared/types';
@@ -81,6 +82,7 @@ export function askSetup(code: string, post: (msg: ClientMsg) => unknown): void 
 
 /**
  * The aids of a table as it is drawn (client/Table.tsx), where `testing` is on:
+ * - a table opened with `&nertzleft` in the address: your setting for it is on (prefs.ts), as if you had ticked it;
  * - a table opened into a screen (`?screen=`): `seats`, its seats sheet is open as it comes; or a slip of the corner's is, opened here (`openCorner`);
  * - Shift+F / Shift+S: the table's time is frozen or let go, or made slower, round 1, ½, ¼, ⅛ (`aid`: each posts the `pace`; refused where `testing` is off);
  * - Shift+N: a bot goes out now, to see and hear it without playing a round through (`post`; the server refuses it where `testing` is off);
@@ -93,9 +95,12 @@ export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openC
   useEffect(() => {
     if (screen === 'feedback' || screen === 'scores') openCorner(screen);
     else if (screen === 'settings') openCorner('menu');
+    if (aids && new URLSearchParams(location.search).has('nertzleft')) setPrefs({ nertzLeft: true });
   }, []);
   const replay = replays.use();
-  const [replaying, setReplaying] = useState(false);
+  /** The last replay to have run its time: one asked for since is being shown, from the same drawing that puts its cards back in the deck. */
+  const [shown, setShown] = useState(replay);
+  const replaying = replay !== shown;
   const now = useRef(room);
   now.current = room;
   useEffect(() => {
@@ -109,9 +114,8 @@ export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openC
     return () => window.removeEventListener('keydown', onKey);
   }, [aids]);
   useEffect(() => {
-    if (replay === 0) return;
-    setReplaying(true);
-    const t = setTimeout(() => setReplaying(false), DEAL_MS);
+    if (!replaying) return;
+    const t = setTimeout(() => setShown(replay), DEAL_MS);
     return () => clearTimeout(t);
   }, [replay]);
   return { seats: screen === 'seats', replay, replaying };

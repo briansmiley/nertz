@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { AUTH_PATH, PROFILE_PATH } from '../shared/paths';
+import { AUTH_PATH, PICTURE_PATH, PROFILE_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
 import { claimedBy, read, readPeople, readPage, readReal, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
@@ -29,7 +29,7 @@ describe('who the server says is signed in', () => {
   });
 
   it('tells who is signed in from the ways in', () => {
-    const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false };
+    const ada = { id: 'u1', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const };
     expect(signedIn(ada)).toBe(ada);
     expect(waysIn(ada)).toBeNull();
     expect(signedIn({ ways: ['email'] })).toBeNull();
@@ -40,13 +40,13 @@ describe('who the server says is signed in', () => {
 
   it('is whoever the profile is', () => {
     const handle = '0123456789abcdef';
-    expect(read(200, { id: 'u1', name: 'Ada', handle, private: false, extra: 'x' })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false });
+    expect(read(200, { id: 'u1', name: 'Ada', handle, private: false, extra: 'x' })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off' });
     expect(read(200, { id: 'u1', name: 'Ada', handle, private: true })).toMatchObject({ private: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, private: 'yes' })).toMatchObject({ private: false }); // (only a yes that is one)
     expect(read(200, { id: 'u1', name: 'Ada', picture: '/pictures/0123456789abcdef.webp', handle })).toMatchObject({ picture: '/pictures/0123456789abcdef.webp' });
     expect(read(200, { id: 'u1', name: 'Ada', picture: 'https://evil.example/me.webp', handle })).toMatchObject({ picture: null }); // (only ever one of ours)
-    expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false });
-    expect(read(200, { id: 'u1', name: null, handle })).toEqual({ id: 'u1', name: null, picture: null, handle, private: false });
+    expect(read(200, { id: 'u1', name: 'Ada', handle })).toEqual({ id: 'u1', name: 'Ada', picture: null, handle, private: false, beacon: 'off' });
+    expect(read(200, { id: 'u1', name: null, handle })).toEqual({ id: 'u1', name: null, picture: null, handle, private: false, beacon: 'off' });
     expect(read(200, { id: 'u1', name: 'Ada', image: null })).toBe('off'); // (no page: not a profile)
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: true })).toMatchObject({ admin: true });
     expect(read(200, { id: 'u1', name: 'Ada', handle, admin: 'yes' })).not.toHaveProperty('admin'); // (only a yes that is one)
@@ -345,7 +345,7 @@ describe('your deck style, kept with your account', () => {
     vi.resetModules();
     const prefs = await import('./prefs');
     const account = await import('./account');
-    return { pick: (back: string) => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]), has: () => prefs.deckStyleOf(prefs.getPrefs()), hear: async () => (await account.enterCode('ada@example.com', '123456'), await settled()) };
+    return { pick: (back: string) => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]), left: (nertzLeft: boolean) => prefs.setPrefs({ nertzLeft }), isLeft: () => prefs.getPrefs().nertzLeft, has: () => prefs.deckStyleOf(prefs.getPrefs()), hear: async () => (await account.enterCode('ada@example.com', '123456'), await settled()) };
   }
 
   it('is the account\'s wherever you sign in, over the browser\'s, and is not sent back', async () => {
@@ -394,6 +394,54 @@ describe('your deck style, kept with your account', () => {
     await settled();
     expect(sent).toHaveLength(2);
     expect(kept).toEqual(own('plain'));
+  });
+
+  it('has your nertz pile on the left with it: up as you tick it, down on another browser, and off again over one that has it on', async () => {
+    const left = { ...own('plain'), look: { ...PLAIN_LOOK, nertzLeft: true } };
+    let page = await load();
+    await page.hear();
+    page.left(true);
+    await settled();
+    expect(sent).toEqual([left]);
+    expect(kept).toEqual(left);
+    // Another browser, with nothing of its own: it comes down, and is not sent back.
+    storage.clear();
+    page = await load();
+    expect(page.isLeft()).toBe(false);
+    await page.hear();
+    expect(page.isLeft()).toBe(true);
+    expect(sent).toHaveLength(1);
+    // Unticked elsewhere, the account's look has no word of it: that is off, over this browser's on.
+    kept = own('plain');
+    await page.hear();
+    expect(page.isLeft()).toBe(false);
+    expect(sent).toHaveLength(1);
+    // Unticked here, that goes up too.
+    page.left(true);
+    await settled();
+    page.left(false);
+    await settled();
+    expect(kept).toEqual(own('plain'));
+  });
+
+  it('ticked by a guest, Nertz on left goes up to an account that has no style, and gives way to the one an account has', async () => {
+    who = null;
+    let page = await load();
+    await page.hear();
+    page.left(true);
+    expect(sent).toEqual([]);
+    who = 'u1';
+    await page.hear();
+    expect(kept?.look.nertzLeft).toBe(true);
+    [who, kept, sent] = [null, own('damask'), []];
+    storage.clear();
+    page = await load();
+    await page.hear();
+    page.left(true);
+    who = 'u1';
+    await page.hear();
+    expect(page.isLeft()).toBe(false);
+    expect(sent).toEqual([]);
   });
 
   it('chosen before the server has said who is signed in is not undone by the account\'s: it goes up', async () => {
@@ -660,7 +708,7 @@ describe('what the server really answers (server/rounds.ts), as it comes over th
 
 describe('who sits down, on the first page', () => {
   const ways = { ways: ['google', 'email'] } as const;
-  const named = { id: 'u', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false };
+  const named = { id: 'u', name: 'Ada', picture: null, handle: '0123456789abcdef', private: false, beacon: 'off' as const };
   it('signed in with a name: you; signed in without one: a name to write', () => {
     expect(sitter(named, false)).toBe('you');
     expect(sitter({ ...named, name: null }, false)).toBe('name');
@@ -693,8 +741,27 @@ describe('a picture put up', () => {
 
   it('is unread, and nothing sent, for a file that cannot be read as a picture', async () => {
     vi.stubGlobal('createImageBitmap', () => Promise.reject(new DOMException('cannot decode', 'InvalidStateError')));
-    expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }))).toBe('unread');
+    expect(await repicture(new Blob(['not a picture'], { type: 'image/png' }), { x: 0, y: 0, side: 1 })).toBe('unread');
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('is sent whole, shrunk, with the square to show of it', async () => {
+    const small = new Blob(['small'], { type: 'image/jpeg' });
+    const bitmap = { width: 4000, height: 3000, close: () => {} };
+    const drawImage = vi.fn();
+    const canvas = { width: 0, height: 0, getContext: () => ({ fillRect: () => {}, drawImage }), toBlob: (done: (b: Blob) => void) => done(small) };
+    vi.stubGlobal('createImageBitmap', async () => bitmap);
+    vi.stubGlobal('document', { createElement: () => canvas });
+    sent.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
+    expect(await repicture(new Blob(['a photo']), { x: 0.25, y: 0, side: 0.5 })).toBe(true);
+    expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 1024, 768);
+    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?crop=0.25,0,0.5`, expect.objectContaining({ method: 'PUT', body: small })]]);
+  });
+
+  it('is only the square asked for, and no picture, when it is the one you have cut again', async () => {
+    sent.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
+    expect(await repicture('/pictures/0123456789abcdef.webp', { x: 0, y: 0.1, side: 0.6 })).toBe(true);
+    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?of=/pictures/0123456789abcdef.webp&crop=0,0.1,0.6`, { method: 'PUT', credentials: 'same-origin' }]]);
   });
 
   it('did not go when there is no answer', async () => {

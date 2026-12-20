@@ -12,6 +12,22 @@ describe('cleanPrefs: Tap to play', () => {
   });
 });
 
+describe('cleanPrefs: Nertz pile on the left', () => {
+  it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
+    expect(DEFAULT_PREFS.nertzLeft).toBe(false);
+    expect(cleanPrefs({ tapToMove: true }).nertzLeft).toBe(false);
+    expect(cleanPrefs({ nertzLeft: true }).nertzLeft).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ nertzLeft: bad }).nertzLeft).toBe(false);
+  });
+
+  it('is told to the table with your look, and is kept with your account, in your deck style', () => {
+    expect(lookOf(DEFAULT_PREFS)).not.toHaveProperty('nertzLeft');
+    const on = { ...DEFAULT_PREFS, nertzLeft: true };
+    expect(lookOf(on).nertzLeft).toBe(true);
+    expect(deckStyleOf(on)).toEqual({ look: { ...PLAIN_LOOK, nertzLeft: true }, fourColour: false });
+  });
+});
+
 describe('cleanPrefs: Show frame rate', () => {
   it('is off unless you ticked it, and prefs stored before it was yours have it off', () => {
     expect(DEFAULT_PREFS.fps).toBe(false);
@@ -27,6 +43,14 @@ describe('cleanPrefs: four-colour suits', () => {
     expect(cleanPrefs({ muted: true }).fourColour).toBe(false);
     expect(cleanPrefs({ fourColour: true }).fourColour).toBe(true);
     for (const bad of ['true', 1, null]) expect(cleanPrefs({ fourColour: bad }).fourColour).toBe(false);
+  });
+});
+
+describe('cleanPrefs: win percentage', () => {
+  it('is on only when stored as true', () => {
+    expect(cleanPrefs(null).winPercent).toBe(false);
+    expect(cleanPrefs({ winPercent: true }).winPercent).toBe(true);
+    for (const bad of ['true', 1, null]) expect(cleanPrefs({ winPercent: bad }).winPercent).toBe(false);
   });
 });
 
@@ -180,7 +204,7 @@ describe('your deck style', () => {
   afterEach(() => vi.resetModules());
   const fresh = (): Promise<typeof import('./prefs')> => (vi.resetModules(), import('./prefs'));
 
-  it('is the look of your cards and the four colours, and no more of your prefs', () => {
+  it('is your look and the four colours, and no more of your prefs', () => {
     expect(deckStyleOf(DEFAULT_PREFS)).toEqual({ look: PLAIN_LOOK, fourColour: false });
     expect(deckStyleOf(cleanPrefs({ deck: 'pixel', night: true, back: 'damask', bare: true, colour: 4, fourColour: true, middleFaces: 'big' }))).toEqual({ look: { deck: 'pixel', night: true, backs: { k: 'own', back: 'damask' }, bare: true, colour: 4 }, fourColour: true });
     expect(deckStyleOf({ ...DEFAULT_PREFS, back: 'damask', random: 'all' })).toEqual({ look: { ...PLAIN_LOOK, backs: { k: 'lot', lot: 'all', drawn: null } }, fourColour: false });
@@ -200,12 +224,13 @@ describe('your deck style', () => {
     prefs.setPrefs({ deck: 'pixel' });
     prefs.setPrefs({ night: true });
     prefs.setPrefs({ fourColour: true });
-    expect(chosen).toBe(7);
+    prefs.setPrefs({ nertzLeft: true });
+    expect(chosen).toBe(8);
     prefs.takeStyle({ look: { ...PLAIN_LOOK, deck: 'classic', backs: { k: 'own', back: 'hilbert' } }, fourColour: false });
-    expect(chosen).toBe(7);
-    expect(prefs.getPrefs()).toMatchObject({ deck: 'classic', night: false, fourColour: false, back: 'hilbert', random: null, bare: false, colour: null, muted: true, middleFaces: 'big' });
-    prefs.takeStyle({ look: { ...PLAIN_LOOK, night: true, backs: { k: 'lot', lot: 'all', drawn: null }, bare: true, colour: 2 }, fourColour: true });
-    expect(prefs.getPrefs()).toMatchObject({ deck: 'modern', night: true, fourColour: true, back: 'hilbert', random: 'all', bare: true, colour: 2 });
+    expect(chosen).toBe(8);
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'classic', night: false, fourColour: false, back: 'hilbert', random: null, bare: false, colour: null, nertzLeft: false, muted: true, middleFaces: 'big' });
+    prefs.takeStyle({ look: { ...PLAIN_LOOK, night: true, backs: { k: 'lot', lot: 'all', drawn: null }, bare: true, colour: 2, nertzLeft: true }, fourColour: true });
+    expect(prefs.getPrefs()).toMatchObject({ deck: 'modern', night: true, fourColour: true, back: 'hilbert', random: 'all', bare: true, colour: 2, nertzLeft: true });
   });
 });
 

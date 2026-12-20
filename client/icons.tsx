@@ -85,6 +85,16 @@ export function Incognito({ off }: { off: boolean }) {
   return <img className="art" src={off ? '/icons/incognito-off.png' : '/icons/incognito.png'} alt="" aria-hidden="true" />;
 }
 
+/** Changing it: a pencil. */
+export function Pencil() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 20h4L19 9l-4-4L4 16z" />
+      <path d="M13.5 6.5l4 4" />
+    </svg>
+  );
+}
+
 /** A robot's head. */
 export function Robot() {
   return (

@@ -12,6 +12,8 @@
 //   kept in its place if that one is.
 // - Anything else of the server's (who is signed in, records, pictures, the tables, feedback, the game's socket) is
 //   never touched: it is the network's to answer or not.
+// It also shows the pings of those one follows (server/beacon.ts), sent to this browser if it was asked to take them
+// (client/push.ts): each says who is at a table, and tapped, opens that table.
 // A new build is a new worker with a cache of its own, which takes over at once and drops the old one's. Into it go the
 // old one's whole copies of the files at the same address (the same contents), and only the rest from the network.
 // Nothing is kept that is not whole: a load cut off part way must not leave a broken copy for good.
@@ -117,4 +119,25 @@ self.addEventListener('fetch', (e) => {
   // The app's own pages: home (with or without a table's code), someone's page and the decks page: every address client/address.ts makes (client/sw.test.ts holds this to it). Not a file, nor anything the server answers itself (signing in comes back through `/api/auth`).
   if (request.mode === 'navigate' && (url.pathname === '/' || /^\/decks\/?$/i.test(url.pathname) || url.pathname.startsWith('/u/'))) return e.respondWith(page(request));
   if (url.pathname !== '/' && PATHS.includes(url.pathname)) return e.respondWith(file(request, FILES[PATHS.indexOf(url.pathname)]));
+});
+
+// A ping: `{ title, body, url }`. One of the same table takes the place of the last.
+self.addEventListener('push', (e) => {
+  const ping = e.data?.json();
+  if (ping?.title) e.waitUntil(self.registration.showNotification(ping.title, { body: ping.body, icon: '/icon-512.png', tag: ping.url, data: ping.url }));
+});
+
+// Tapped: the table it names, in the window that is at it if there is one, else a new one. Never another window of the
+// game's: a round may be on in it (one played offline has no table in its address to tell by).
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data;
+  if (typeof url !== 'string' || new URL(url, self.location.origin).origin !== self.location.origin) return;
+  const table = (at) => new URL(at, self.location.origin).searchParams.get('room');
+  e.waitUntil(
+    (async () => {
+      const there = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => table(url) && table(c.url) === table(url));
+      await (there ? there.focus() : self.clients.openWindow(url));
+    })(),
+  );
 });

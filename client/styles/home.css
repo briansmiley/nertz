@@ -530,9 +530,37 @@
 
 .record dd {
   margin: 0;
-  font: 700 1.5rem/1.75rem var(--num);
+  font: 700 calc(1.5rem * var(--fit, 1)) / 1.75rem var(--num); /* (smaller, all alike, where one is too long: Profile.tsx `fit`) */
   letter-spacing: 0.02em;
   color: var(--ink);
+}
+
+/* A W–L figure you can press (to a win percentage and back): it looks like the figure, not a control. */
+.record .rate {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* (Pressed anywhere on it: the figure or the word under it.) */
+.record div:has(.rate) {
+  position: relative;
+}
+
+.record .rate::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+@media (hover: hover) {
+  .record .rate:hover {
+    opacity: 0.75;
+  }
 }
 
 /* A word with more to say: a dashed line under it, and the more on hover. */

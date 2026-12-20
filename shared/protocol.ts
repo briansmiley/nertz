@@ -46,6 +46,7 @@ export const shownBack = (backs: Backs): Back | null => (backs.k === 'own' ? bac
  * white edge, what is inside it drawn larger, out to the edge of the card), and the colour they would have them in
  * (`colour`: which of the table's colours, one to a seat, client/cards/Face.tsx `BACKS`; none: whichever their seat has).
  * Whose colour is which on a screen, where two would have the same, is that screen's to say (client/colours.ts).
+ * And how their hand is laid out: `nertzLeft`, the nertz pile on the left of the work piles; not there: on the right, beside the stock (client/layout.ts `HandSpec.left`).
  */
 export interface Look {
   deck: Deck;
@@ -53,10 +54,12 @@ export interface Look {
   backs: Backs;
   bare: boolean;
   colour?: number;
+  nertzLeft?: boolean;
 }
 /**
- * All that is chosen on the Deck style page (client/BackPicker.tsx), as it is kept with an account (`Account.deckStyle`):
- * the look of one's cards, and whether one sees every card in four colours, which no table is told.
+ * What is kept with an account (`Account.deckStyle`): one's look, which is all that is chosen on the Deck style page
+ * (client/BackPicker.tsx) and, from the settings, the nertz pile on the left (`Look.nertzLeft`; not there: on the
+ * left); and whether one sees every card in four colours, which no table is told.
  */
 export interface DeckStyle {
   look: Look;
@@ -310,6 +313,8 @@ export const freeSeats = (s: Seats): number => Math.max(0, s.of - s.taken);
 /** The fewest seats the table may be set to: never fewer than are taken (nobody is stood up), nor than a round needs. */
 export const fewestSeats = (s: Seats): number => Math.max(MIN_PLAYERS, s.taken);
 export const WORK_PILES = 4;
+/** How many cards a nertz pile is dealt. */
+export const NERTZ_SIZE = 13;
 /** Centre slots per player in the round. */
 export const SLOTS_PER_PLAYER = 4;
 /** How long a player who was holding a card when Nertz was called has to put it down. */
@@ -322,8 +327,15 @@ export const GRAB_MS = 100;
  * slower than this) is taken to have, and a card it takes up from then on is too late.
  */
 export const HEAR_MS = 1000;
-/** How long the deal at the start of a round takes. Nobody can play, or see a face, until it is over. */
-export const DEAL_MS = 3000;
+/**
+ * The deal at the start of a round, as every window draws it (client/layout.ts `dealWait`). After `lead` ms the work
+ * piles are dealt off each deck, spread evenly over `work` ms however many cards there are (a small table deals fewer,
+ * each at a slower step); then, after a `pause`, the nertz pile is counted off as one quick ribbon, a card every
+ * `stream` ms. Each card takes `duration` s to land, and `rest` ms after the last is down the work tops turn over.
+ */
+export const DEAL = { lead: 255, work: 1450, pause: 180, stream: 55, duration: 0.38, ease: [0.2, 0.8, 0.2, 1], rest: 255 } as const;
+/** How long the deal takes, from its first moment to the work tops turning over. Nobody can play, or see a face, until it is over. */
+export const DEAL_MS = DEAL.lead + DEAL.work + DEAL.pause + (NERTZ_SIZE - 1) * DEAL.stream + DEAL.duration * 1000 + DEAL.rest;
 /**
  * Dealing from the stock takes time, as it does with real cards: one draw deals a group of three, and its cards
  * come off the stock one at a time, this far apart, the group turning up this long after the third. So a draw takes
@@ -457,7 +469,7 @@ function parseBacks(raw: unknown): Backs | null {
 function parseLook(raw: unknown): Look | null {
   if (!isObj(raw)) return null;
   const backs = parseBacks(raw.backs);
-  return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare, ...(isIndex(raw.colour, MAX_PLAYERS) && { colour: raw.colour }) } : null;
+  return isDeck(raw.deck) && typeof raw.night === 'boolean' && typeof raw.bare === 'boolean' && backs ? { deck: raw.deck, night: raw.night, backs, bare: raw.bare, ...(isIndex(raw.colour, MAX_PLAYERS) && { colour: raw.colour }), ...(raw.nertzLeft === true && { nertzLeft: true }) } : null;
 }
 
 /** A deck style, if that is what `raw` is, all of it: null for anything else (a back or a deck there is no longer, or not yet; a colour that is none). */

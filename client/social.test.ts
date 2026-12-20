@@ -1,7 +1,7 @@
 // The chat's lines as this window shows them (client/social.ts), fed by the server over a fake socket: the notice that
 // a round is over waits until the table here has shown how it ended.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatEvent, type ChatLine } from '../shared/chat';
+import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatLine } from '../shared/chat';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 
 class FakeSocket {
@@ -49,26 +49,28 @@ async function atTable() {
   socket.onopen?.();
   socket.deliver(table('ABCD'));
   const state = () => social.currentSocial();
-  const hear = (lines: ChatLine[], history = false) => FakeSocket.last!.deliver({ t: 'chat', lines, history });
+  /** Each line as the server passes it on: without the number the test knows it by, which is the one this window gives it. */
+  const hear = (lines: Line[]) => lines.forEach(({ id: _, ...line }) => FakeSocket.last!.deliver({ t: 'chat', line }));
   return { ...net, ...social, state, hear, shown: () => state().lines.map((l) => l.id), passing: () => state().passing.map((p) => [p.line.id, p.at]) };
 }
 
 /** A snapshot of the table `code`, as seen from seat 0 (Ada). */
 const table = (code: string) => ({ t: 'state', rev: 0, ack: -1, room: roomOf(inPlay([0, 1], lcg(8)), 0, { code }) });
 
-/** The line drops and the window comes back to its table (`code`), sent first the history since it first came there (`lines`). Needs the fake timers. */
-function reconnect(lines: ChatLine[], code = 'ABCD'): void {
+/** The line drops and the window comes back to its table. Needs the fake timers. */
+function reconnect(): void {
   FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
   vi.advanceTimersByTime(300);
   const socket = FakeSocket.last!;
   socket.readyState = FakeSocket.OPEN;
   socket.onopen?.();
-  socket.deliver({ t: 'chat', lines, history: true });
-  socket.deliver(table(code));
+  socket.deliver(table('ABCD'));
 }
 
+type Line = ChatLine & { id: number };
 let id = 0;
-const line = (event: ChatEvent): ChatLine => ({ ...event, id: ++id, at: 0 });
+beforeEach(() => void (id = 0)); // (a window numbers its lines from 1)
+const line = (said: ChatLine): Line => ({ ...said, id: ++id });
 const over = (round: number) => line({ k: 'over', round, end: 'vote', best: [{ who: 1, name: 'Bo', points: 7 }] });
 const said = (text: string) => line({ k: 'said', by: { who: 1, name: 'Bo' }, text });
 
@@ -83,7 +85,7 @@ describe('the notice that a round is over', () => {
     t.hear([end]);
     expect(t.shown()).toEqual([a.id]);
     expect(t.passing()).toEqual([[a.id, 1000]]);
-    // Said while the end plays out, and a snipe in the last instant: at once.
+    // Said while the end plays out: at once.
     vi.setSystemTime(5000);
     const b = said('gg');
     t.hear([b]);
@@ -114,10 +116,6 @@ describe('the notice that a round is over', () => {
     const old = over(2);
     t.hear([old]);
     expect(t.shown()).toEqual([first.id, old.id]);
-    // What the room remembers, sent to a window as it sits down.
-    const end = over(3);
-    t.hear([first, old, end], true);
-    expect(t.shown()).toEqual([first.id, old.id, end.id]);
   });
 
   it('is let through if the next round is dealt before the end is shown, or the table goes', async () => {
@@ -129,25 +127,13 @@ describe('the notice that a round is over', () => {
     t.setUnrevealed(4);
     expect(t.shown()).toEqual([end.id]);
 
+    id = 0;
     const u = await atTable();
     u.setUnrevealed(5);
     const five = over(5);
     u.hear([five]);
     u.setUnrevealed(null);
     expect(u.shown()).toEqual([five.id]);
-  });
-
-  it('stays held through the history sent again on a reconnect, while the table is still showing that end', async () => {
-    const t = await atTable();
-    t.setUnrevealed(3);
-    const a = said('hi');
-    const end = over(3);
-    t.hear([a]);
-    t.hear([end]);
-    t.hear([a, end], true);
-    expect(t.shown()).toEqual([a.id]);
-    t.setUnrevealed(null);
-    expect(t.shown()).toEqual([a.id, end.id]);
   });
 
   it('leaves the unread count to what people say', async () => {
@@ -198,48 +184,133 @@ describe('the lines unread', () => {
   });
 });
 
-describe('what was said while the line was down', () => {
-  it('is news as the window comes back: unread, and over the table, past the last line it had', async () => {
-    vi.useFakeTimers();
+describe('the lines kept', () => {
+  it('are the last few, and none that has gone is unread', async () => {
     const t = await atTable();
-    t.hear([], true); // (sat down: nothing said since)
-    const a = said('before');
-    t.hear([a]);
-    t.readPassing();
-    vi.setSystemTime(20_000);
-    const b = said('meanwhile');
-    const dealt = line({ k: 'started', round: 2 });
-    reconnect([a, b, dealt]);
-    expect(t.shown()).toEqual([a.id, b.id, dealt.id]);
-    expect(t.state().unread).toEqual([b.id]);
-    expect(t.passing()).toEqual([
-      [b.id, 20_300],
-      [dealt.id, 20_300],
-    ]); // (as it is back, after the 300ms the reconnect waits)
-    // Back again with nothing said meanwhile: nothing new.
-    t.readPassing();
-    reconnect([a, b, dealt]);
-    expect(t.state().unread).toEqual([]);
-    expect(t.passing()).toEqual([]);
+    t.setUnrevealed(3);
+    const end = over(3);
+    t.hear([end]);
+    const all = Array.from({ length: t.LINES_KEPT + 2 }, (_, i) => said(`line ${i}`));
+    t.hear(all);
+    const last = all.slice(2).map((l) => l.id);
+    expect(t.shown()).toEqual(last);
+    expect(t.state().unread).toEqual(last);
+    // The notice held back, from before them all, is let in among them: still no more.
+    t.setUnrevealed(null);
+    expect(t.shown()).toEqual(last);
   });
 
-  it('is not the history sent as you sit down (a page loaded again), nor at the table you go to next', async () => {
+  it('stay over a reconnect, unread as they were, and go with the table', async () => {
     vi.useFakeTimers();
     const t = await atTable();
-    t.hear([said('one'), said('two'), said('three')], true);
+    const a = said('before');
+    t.hear([a]);
+    reconnect();
+    const b = said('after');
+    t.hear([b]);
+    expect(t.shown()).toEqual([a.id, b.id]);
+    expect(t.state().unread).toEqual([a.id, b.id]);
+    t.leave();
+    expect(t.shown()).toEqual([]);
     expect(t.state().unread).toEqual([]);
-    expect(t.passing()).toEqual([]);
-    // Another table, whose lines count from 1 again: the last line had at the one before is nothing to it.
+  });
+});
+
+describe('who comes and goes', () => {
+  /** The table as it is with `others` at it besides you (Ada, 0), and whoever of them is `voice` in voice. */
+  const now = (others: { id: number; away?: true; up?: 'left'; bot?: 'slow' }[], voice: number[], { code = 'ABCD', on = true, text = true } = {}) => {
+    const socket = FakeSocket.last!;
+    const base = table(code);
+    const [me, other] = base.room.players;
+    const players = [me!, ...others.map(({ id, away, ...p }) => ({ ...other!, name: `P${id}`, id, connected: !away, ...p }))];
+    socket.deliver({ t: 'social', text, voice: on, watchText: true, watchVoice: true, inVoice: voice.map((id) => ({ id, muted: false })) });
+    socket.deliver({ ...base, rev: ++rev, room: { ...base.room, players } });
+  };
+  let rev = 0;
+  const [P1, P2, P3] = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  async function watched() {
+    vi.useFakeTimers();
+    rev = 0;
+    const t = await atTable();
+    const came = vi.spyOn(await import('./sound'), 'voiceCame').mockImplementation(() => {});
+    now([P1], []);
+    let had = 0;
+    /** The lines told since last asked, once the moment they are gathered over has gone by, and the boops. */
+    const told = () => {
+      vi.advanceTimersByTime(t.GATHER_MS);
+      const lines = t.state().lines.slice(had).flatMap((l) => (l.k === 'coming' ? [`${l.by.map((n) => n.name).join(', ')} ${l.on ? 'joined' : 'left'} ${l.to}`] : []));
+      had = t.state().lines.length;
+      return [lines, came.mock.calls.splice(0).map(([on]) => on)];
+    };
+    told();
+    return { ...t, told };
+  }
+
+  it('is told in a line, those close together in one, with a boop for voice; not of you, a bot, or who was there as you came', async () => {
+    const t = await watched();
+    expect(t.state().lines).toEqual([]);
+    now([P1, P2], []);
+    now([P1, P2, P3, { id: 4, bot: 'slow' }], [0]);
+    expect(t.told()).toEqual([['P2, P3 joined table'], []]);
+    now([P1, P2, P3], [0, 1]);
+    now([P1, P2, P3], [0, 1, 2]);
+    expect(t.told()).toEqual([['P1, P2 joined voice'], [true]]);
+    now([P1, P2, P3], [2, 3]);
+    expect(t.told()).toEqual([['P3 joined voice', 'P1 left voice'], [true, false]]);
+    now([P1, P2, P3], [2, 3, 1]);
+    now([P1, P2, P3], [2, 3]); // in and out again before it is told
+    expect(t.told()).toEqual([[], []]);
+    // Gone from the table (up from their cards for good, which lie there still), and so from voice: one line.
+    now([P1, P2, { id: 3, up: 'left' }], [2]);
+    expect(t.told()).toEqual([['P3 left table'], [false]]);
+    now([P1, P2], [2]);
+    expect(t.told()).toEqual([[], []]);
+    expect(t.state().unread).toEqual([]);
+  });
+
+  it('is not told of someone whose line drops and comes back, at the table or in voice', async () => {
+    const t = await watched();
+    now([P1], [1]);
+    t.told();
+    now([{ id: 1, away: true }], []);
+    expect(t.told()).toEqual([[], []]);
+    now([P1], []);
+    now([P1], [1]);
+    expect(t.told()).toEqual([[], []]);
+    // Back, and not in voice again: then they have left it.
+    now([{ id: 1, away: true }], []);
+    t.told();
+    now([P1], []);
+    expect(t.told()).toEqual([['P1 left voice'], [false]]);
+  });
+
+  it('is told once this window\'s own line is back, of who came and went meanwhile and nobody else', async () => {
+    const t = await watched();
+    now([P1, P2], [1, 2]);
+    t.told();
+    FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
+    vi.advanceTimersByTime(300);
+    FakeSocket.last!.readyState = FakeSocket.OPEN;
+    FakeSocket.last!.onopen?.();
+    expect(t.told()).toEqual([[], []]);
+    now([P1, P3], [1]);
+    expect(t.told()).toEqual([['P3 joined table', 'P2 left table'], [false]]);
+  });
+
+  it('has no line with text chat off, nor for voice switched off, and nothing at the next table of the last', async () => {
+    const t = await watched();
+    now([P1, P2], [1], { text: false });
+    expect(t.told()).toEqual([[], [true]]);
+    now([P1, P2], [1]);
+    expect(t.told()).toEqual([[], []]);
+    now([P1, P2], [], { on: false });
+    expect(t.told()).toEqual([[], [false]]);
     t.leave();
     t.create('Ada');
     FakeSocket.last!.readyState = FakeSocket.OPEN;
     FakeSocket.last!.onopen?.();
-    const there = (n: number): ChatLine => ({ k: 'said', by: { who: 1, name: 'Bo' }, text: `there ${n}`, id: n, at: 0 });
-    t.hear([there(1)], true);
-    FakeSocket.last!.deliver(table('WXYZ'));
-    expect(t.state().unread).toEqual([]);
-    reconnect([there(1), there(2)], 'WXYZ');
-    expect(t.state().unread).toEqual([2]);
+    now([P3], [3], { code: 'WXYZ' });
+    expect(t.told()).toEqual([[], []]);
   });
 });
 

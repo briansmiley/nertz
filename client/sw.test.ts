@@ -46,7 +46,16 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
   const store = (name: string) => stores.get(name) ?? stores.set(name, new Map()).get(name)!;
   const handlers: Record<string, (e: never) => void> = {};
   const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8').replace("'__BUILD__'", "'test'").replace('__FILES__', JSON.stringify(files));
-  const self = { location: { origin: ORIGIN }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
+  /** The game's windows, by address; the ones brought to the front, or opened; and the notifications shown. */
+  const windows: string[] = [];
+  const [focused, opened, shown]: [string[], string[], unknown[][]] = [[], [], []];
+  const clients = {
+    claim: async () => {},
+    matchAll: async () => windows.map((path) => ({ url: ORIGIN + path, focus: async () => void focused.push(path) })),
+    openWindow: async (url: string) => void opened.push(url),
+  };
+  const registration = { showNotification: async (...said: unknown[]) => void shown.push(said) };
+  const self = { registration, location: { origin: ORIGIN }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients };
   const asked: string[] = [];
   let full = false;
   const fetch = async (request: string | { url: string }, init?: { cache?: string }): Promise<Answer> => {
@@ -90,7 +99,13 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
   const held = () => Object.fromEntries([...stores].map(([name, kept]) => [name, Object.fromEntries([...kept].map(([f, a]) => [f, a.body]))]));
   /** From now on, nothing more can be kept. */
   const fill = () => void (full = true);
-  return { get, asked, run, held, fill };
+  /** A ping comes in holding `data`, or the notification of one holding `data` is tapped. */
+  const ping = async (type: 'push' | 'notificationclick', data: unknown) => {
+    let done: Promise<unknown> = Promise.resolve();
+    handlers[type]!({ data: { json: () => data }, notification: { data, close: () => {} }, waitUntil: (p: Promise<unknown>) => void (done = p) } as never);
+    await done;
+  };
+  return { get, asked, run, held, fill, ping, windows, focused, opened, shown };
 }
 const down = (): never => {
   throw new TypeError('Failed to fetch');
@@ -267,5 +282,26 @@ describe('a load cut off part way', () => {
     await w.run('install');
     expect(w.asked.sort()).toEqual(files.filter((f) => f !== menu).sort());
     expect(w.held()['nertz-test']).toEqual(contents);
+  });
+});
+
+describe('a ping', () => {
+  const url = `${ORIGIN}/?room=ABCD`;
+  it('is shown, saying who is at a table', async () => {
+    const w = worker(down);
+    await w.ping('push', { title: 'Ada is at a table', body: 'Table ABCD', url });
+    expect(w.shown).toEqual([['Ada is at a table', expect.objectContaining({ body: 'Table ABCD', data: url })]]);
+  });
+
+  it('tapped, brings the window at that table to the front, or opens a new one: never another, where a game may be on', async () => {
+    const w = worker(down);
+    w.windows.push('/', '/?room=WXYZ', '/u/ada');
+    await w.ping('notificationclick', url);
+    expect([w.focused, w.opened]).toEqual([[], [url]]);
+    w.windows.push('/?setup=2&room=ABCD');
+    await w.ping('notificationclick', url);
+    expect([w.focused, w.opened]).toEqual([['/?setup=2&room=ABCD'], [url]]);
+    for (const not of [undefined, 'https://evil.example/?room=ABCD']) await w.ping('notificationclick', not);
+    expect(w.opened).toEqual([url]);
   });
 });

@@ -5,12 +5,11 @@
 //
 // Placement is exact. A card lands only if it is put down on one specific pile (the one under the pointer, else the
 // one under the card's centre, else the one that lies mostly under the card) and fits there; nothing is rerouted. The
-// pile it was taken from is aimed at the same way: let go there, it is put back. Only an Ace let go on the felt where
-// there is no room for a pile right there (on top of a pile, or up against one) starts one at the nearest place that
-// has room, however far that is.
+// pile it was taken from is aimed at the same way: let go there, it is put back. Only an Ace let go over the felt
+// starts a pile at the nearest free place, however far that is.
 import { canDrop, grab, piled, yetToHear } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
-import { cardSize, offFelt, roomNear, type Pt } from '../shared/table';
+import { cardSize, offFelt, placeNear, TABLE, type Pt } from '../shared/table';
 import type { GameState, Intent, PileRef } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dropTarget, inside, landingAt, middle, toScreen, toTable, type CardRect, type Layout, type Placed, type Rect } from './layout';
@@ -34,7 +33,7 @@ const STAND = 0.16;
 
 /**
  * What is in hand: one of your cards (with any run on top of it), or a finished centre pile on its way to the tray.
- * `ace`: it is an Ace, which may start a pile wherever there is room.
+ * `ace`: it is an Ace, which starts a pile wherever it is let go over the felt.
  */
 export type Held = { k: 'card'; id: string; ace: boolean } | { k: 'pile'; slot: number };
 
@@ -151,7 +150,7 @@ export const drawnAt = (d: InHand, i: number): Pt => {
 };
 
 /**
- * The scale what is in hand is drawn at over the felt. An Ace, which may start a pile wherever there is room: the
+ * The scale what is in hand is drawn at over the felt. An Ace, which starts a pile there: the
  * size of a pile in the middle, exactly what would lie there. Any other card on a phone: TOUCH_CARD_PX. Otherwise as
  * it lay.
  */
@@ -197,7 +196,7 @@ function pilesFor(id: string, { game, you, L }: Scene): Target[] {
  * Where what is in hand was taken from, as one more place to aim at, last: let go over it, or nearer it than any pile
  * that takes the card, it is put back, not put on a pile beside it. (`hit`: a work pile's whole column; the waste or
  * the nertz pile, the card where it lies. `lay`: the card where it lies.) It has no pile to go on, and no outline. None
- * for an Ace over room on the felt: that is where it is let go, though its middle is still over its own column.
+ * for an Ace over the felt: that is where it is let go, though its middle is still over its own column.
  */
 interface Home {
   hit: Rect;
@@ -225,7 +224,7 @@ const reachOf = (d: Grip, L: Layout): number => (d.touch ? Math.max(26, L.fs * C
 /**
  * The one pile the hand is over: the drop area under the pointer; only if the pointer is over none, the one under the
  * centre of the grabbed card; failing both, the one that lies mostly under the card; and last, the nearest within
- * `reach` (none for an Ace over room on the felt: that is where it is let go). (A card held by its corner is aimed
+ * `reach` (none for an Ace over the felt: that is where it is let go). (A card held by its corner is aimed
  * with the pointer, not with a centre that is half a card away.) Drop areas never overlap, and a card that only touches one is not over it.
  *
  * `home`, where it was taken from, comes last, with one more say: a pile picked only for the room around its top card
@@ -244,23 +243,18 @@ const pileUnder = <T extends { hit: Rect; rect?: Rect }>(d: Grip, at: Aim, piles
 /** How far `p` is from `r` (0 inside it). */
 const gap = (r: Rect, p: Pt): number => Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.w), Math.max(r.y - p.y, 0, p.y - r.y - r.h));
 /**
- * An Ace that is over no pile of yours aims at the felt under `centre`: that very point if a pile may start there,
- * else the nearest point that has room. So one let go too near a pile, or on top of one (where a mouse puts it: a
- * finger carries it risen above the pile it is on), or hanging over the edge, lands just clear of it; one let go in a
- * crowd, at the nearest room anywhere on the felt. Only on a table with no room left does it go home. `rect` is where
- * it would land. Returned as soon as any of the card is over the felt, whether or not a pile may start there (`ok`),
- * for the outline.
+ * An Ace that is over no pile of yours and any of it over the felt aims at the felt under `centre`: at the free place
+ * nearest there, however far, where its pile will lie (`rect`). None if it may not start one. What is sent (`to`) is the
+ * point itself: beaten to that place, the pile still goes to the next nearest where it was let go.
  */
-function feltUnder(d: Grip, centre: Pt, { game, you, L }: Scene): { to: PileRef; rect: Rect; ok: boolean } | undefined {
+function feltUnder(d: Grip, centre: Pt, { game, you, L }: Scene): { to: PileRef; rect: CardRect } | undefined {
   if (d.held.k !== 'card' || !d.held.ace) return undefined;
   const n = game.players.length;
   const at = toTable(L.felt, centre.x, centre.y);
-  if (offFelt(at, n) > cardSize(n, game.roomy).h / 2) return undefined;
-  const to: PileRef = { k: 'felt', x: round3(at.x), y: round3(at.y) };
-  if (canDrop(game, you, d.held.id, to)) return { to, rect: landingAt(L, centre), ok: true };
-  const near = roomNear(at, piled(game.slots), n, game.roomy);
-  if (near && canDrop(game, you, d.held.id, { k: 'felt', ...near })) return { to: { k: 'felt', ...near }, rect: landingAt(L, toScreen(L.felt, near)), ok: true };
-  return { to, rect: landingAt(L, centre), ok: false };
+  if (offFelt(at, n) > cardSize(n).h / 2) return undefined;
+  const to = { k: 'felt', x: round3(clamp(at.x, -TABLE.hw, TABLE.hw)), y: round3(clamp(at.y, -1, 1)) } as const; // (no further out than a message may name)
+  const place = placeNear(to, piled(game.slots), n);
+  return place && canDrop(game, you, d.held.id, to) ? { to, rect: { ...landingAt(L, toScreen(L.felt, place)), rot: place.r } } : undefined;
 }
 
 /**
@@ -313,8 +307,8 @@ export interface Sight {
   over: boolean;
   /** A finished pile is carried over the tray. */
   tray: boolean;
-  /** Where the Ace carried over the felt would start a pile, and whether one may start there. */
-  felt: { rect: Rect; ok: boolean } | undefined;
+  /** Where the Ace carried over the felt would start a pile. */
+  felt: CardRect | undefined;
   /** The pile the card would be put on if let go now: the very one a release picks. */
   pile: CardRect | undefined;
   /** Where it is, for the others. */
@@ -329,8 +323,8 @@ export function sight(d: InHand, scene: Scene): Sight {
   if (d.held.k === 'pile') return { over, tray: !!at && !!pileUnder(d, at, [{ hit: scene.L.trayHit }], 0), felt: undefined, pile: undefined, report: null };
   const piles = pilesFor(d.held.id, scene);
   const room = at ? feltUnder(d, centre, scene) : undefined;
-  const pile = at ? pileUnder(d, at, piles, room?.ok ? 0 : reachOf(d, scene.L), homeOf(d, scene, !!room?.ok)) : undefined;
-  const felt = pile ? undefined : room;
+  const pile = at ? pileUnder(d, at, piles, room ? 0 : reachOf(d, scene.L), homeOf(d, scene, !!room)) : undefined;
+  const felt = pile ? undefined : room?.rect;
   return { over, tray: false, felt, pile: pile?.rect, report: whereabouts(d, piles.filter((t) => t.to.k === 'slot'), scene) };
 }
 
@@ -354,7 +348,7 @@ function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { h
 /**
  * Puts down what is in hand. Only the pile `at` points to counts: one that takes the card (failing the pointer and
  * the card's centre, the one that lies mostly under it; the nearest, if it is a little off, unless the pile it came
- * from is nearer: `homeOf`), or for an Ace the spot of the felt `feltUnder` shows; for a finished pile, the tray. A
+ * from is nearer: `homeOf`), or for an Ace the place `feltUnder` shows; for a finished pile, the tray. A
  * tap (no card in `at`) shows no outline, so it has no reach: it means exactly what is under the finger. Anywhere
  * else, over the pile it came from, and with no `at`, it is put back. If the move is refused by the server a moment
  * later (someone got there first) the card goes home just the same, and the server takes it out of the hand by itself.
@@ -366,8 +360,8 @@ function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const back: Effect[] = [...(d.ids.length === 1 ? [{ k: 'tried' as const, card: d.held.id, seen: d.tops.map((top) => top ?? null) }] : []), send({ k: 'release' })];
   if (!at) return back;
   const felt = feltUnder(d, at.card ? middle(at.card) : at.pointer, scene);
-  const aimed = pileUnder(d, at, pilesFor(d.held.id, scene), felt?.ok || !at.card ? 0 : reachOf(d, L), homeOf(d, scene, !!felt?.ok));
-  const to = aimed ? aimed.to : felt?.ok ? felt.to : undefined;
+  const aimed = pileUnder(d, at, pilesFor(d.held.id, scene), felt || !at.card ? 0 : reachOf(d, L), homeOf(d, scene, !!felt));
+  const to = aimed ? aimed.to : felt?.to;
   const move: Intent | undefined = to && { k: 'move', cardId: d.held.id, count: d.ids.length, to };
   return move && scene.plays(move) ? [send(move)] : back;
 }
@@ -411,8 +405,10 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       if ((scene.frozen && !late) || d || !g.main || !g.on) return stay;
       const placed = g.on === 'stock' ? undefined : scene.byId.get(g.on.card);
       if (scene.waiting >= 0 && (g.on === 'stock' || placed?.mine)) return { ...was, effects: [{ k: 'nag' }] };
-      // The stock: a click deals a group off it, or (empty) turns the waste back over.
-      if (g.on === 'stock' || (placed?.mine && placed.pile === 'stock')) return late ? stay : { ...was, effects: [{ k: 'deal' }] };
+      // The stock: a click deals a group off it, or (empty) turns the waste back over. So does one on its place that finds a
+      // card of the waste there: that is a group only now gliding off it.
+      const gliding = placed?.mine && placed.pile === 'waste' && !!scene.L.me && inside(scene.L.me.stock, g.x, g.y);
+      if (g.on === 'stock' || (placed?.mine && placed.pile === 'stock') || gliding) return late ? stay : { ...was, effects: [{ k: 'deal' }] };
       const grip = gripAt(g, g.on.card, scene);
       return grip ? { ...was, hand: { ...grip, phase: 'pressed', pointer: g.pointer }, effects: [] } : stay;
     }

@@ -30,6 +30,8 @@ export type Doing =
   | { k: 'travelling' | 'turning'; by: Whose }
   /** Waiting in the deck before the deal, with `under` cards beneath it that are dealt after it. */
   | { k: 'deck'; under: number; by: Whose }
+  /** Dealt off the deck, on its way to its pile: `under` as it was in the deck. */
+  | { k: 'dealt'; under: number; by: Whose }
   /** In your own hand ('held') or, as reported, in someone else's ('carried'): the `i`th of the cards in it. */
   | { k: 'held' | 'carried'; i: number };
 
@@ -38,10 +40,10 @@ export const IN_PILE: Doing = { k: 'pile' };
 /**
  * A card doing `now` that the layout moves from the place `from` to the place `to`, moved by `by`: travelling to
  * another pile, or within its own. One that is still on its way to the pile it is in (the round ends as it lands, and
- * its pile is laid out anew) goes on travelling, moved by whoever was moving it, until it is there.
+ * its pile is laid out anew) goes on travelling, moved by whoever was moving it, until it is there; so does one being dealt.
  */
 export const moving = (from: string, to: string, by: Whose, now: Doing): Doing =>
-  from !== to ? { k: 'travelling', by } : now.k === 'travelling' || now.k === 'turning' ? { k: 'travelling', by: now.by } : IN_PILE;
+  from !== to ? { k: 'travelling', by } : now.k === 'dealt' ? now : now.k === 'travelling' || now.k === 'turning' ? { k: 'travelling', by: now.by } : IN_PILE;
 
 /** In a player's hand: the pointer (or that player's reports) says where it is, not the layout. */
 export const inHand = (d: Doing): d is Doing & { k: 'held' | 'carried' } => d.k === 'held' || d.k === 'carried';
@@ -81,5 +83,7 @@ export function levelOf(lies: number, d: Doing): number {
       return air.flying + at - 2 * (at % 100) + 99;
     case 'deck':
       return air.deck + d.under; // (under 52: a card leaving the deck is over those still in it)
+    case 'dealt':
+      return air.flying + 199 - d.under; // over those dealt before it, whichever pile each goes to
   }
 }

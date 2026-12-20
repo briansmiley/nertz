@@ -24,7 +24,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
-import type { Account, Way } from '../shared/types';
+import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { windowed, type Windowed } from './limit';
 import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
@@ -66,6 +66,18 @@ export interface Accounts {
   people(account: string): { id: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
+  /** Sets who `account`'s Beacon pings. */
+  setBeacon(account: string, beacon: Beacon): void;
+  /** This browser takes `account`'s pings from now on (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
+  subscribe(account: string, device: Device): void;
+  /** The browser reached at `endpoint` takes no more pings. */
+  unsubscribe(endpoint: string): void;
+  /**
+   * Who is pinged when `account` sits down, by its Beacon: nobody for one that is off, else those who follow it (for
+   * `mutuals`, only those it follows back), each with the browsers they take pings on. Whoever takes them on none is
+   * left out.
+   */
+  pinged(account: string): Pinged[];
   /**
    * Local development only (server/index.ts says when): a new session for whoever's page `handle` is, as the Set-Cookie
    * lines that sign a browser in as them (and forget whoever it was before). Null for nobody's.
@@ -75,6 +87,15 @@ export interface Accounts {
   signOut(headers: IncomingHttpHeaders): Promise<string[]>;
   /** Everything accounts keep of `account`: its profile, whoever it follows and whoever follows it, its sessions, its link to Google, and it. (Run it in a transaction, with whatever else of theirs goes too.) */
   forget(account: string): void;
+}
+
+/** The most browsers one account takes pings on. */
+export const MAX_DEVICES = 10;
+
+/** Someone a ping goes to (`Accounts.pinged`). */
+export interface Pinged {
+  id: string;
+  devices: Device[];
 }
 
 export interface AccountsOptions {
@@ -128,6 +149,7 @@ export function accountsFromEnv(env: NodeJS.ProcessEnv = process.env): AccountsO
   const admins = (env.ADMIN_EMAILS ?? '').split(',').map((a) => a.trim().toLowerCase()).filter(Boolean);
   return { url: url.replace(/\/+$/, ''), secret, google, email, admins };
 }
+
 
 /** The name a profile starts from: the first of the names Google gives, null for none. */
 export const firstName = (name: string): string | null => cleanName(name.trim().split(' ')[0] ?? '') || null;
@@ -352,7 +374,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   void (async () => {
     for (const { account } of untaken) await takeGooglePicture(account);
   })();
-  const named = db.prepare('select name, picture, handle, private, handle_chosen, deck_style from profile where account = ?');
+  const named = db.prepare('select name, picture, handle, private, handle_chosen, deck_style, beacon from profile where account = ?');
   const whose = db.prepare('select account as id, name, picture, private from profile where handle = ?');
   const rename = db.prepare('update profile set name = ? where account = ?');
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
@@ -371,7 +393,17 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   );
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
-  const forgets = ['delete from follow where ? in (account, followed)', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
+  const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
+  const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth, added) values (?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
+  const trim = db.prepare('delete from device where account = :me and endpoint not in (select endpoint from device where account = :me order by added desc limit :most)');
+  const unsubscribe = db.prepare('delete from device where endpoint = ?');
+  const devices = db.prepare('select endpoint, p256dh, auth from device where account = ?');
+  // Who follows them (`mutuals`: and is followed back).
+  const followers = db.prepare(
+    `select follow.account as id from follow
+     where follow.followed = ? and (? = 'followers' or exists (select 1 from follow back where back.account = ? and back.followed = follow.account))`,
+  );
+  const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
   const handler = toNodeHandler(auth);
   return {
@@ -380,10 +412,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     who: async (headers) => {
       // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null } | undefined);
+      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined);
       const deckStyle = profile && profile.deck_style !== null ? parseDeckStyle(JSON.parse(profile.deck_style)) : null;
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(deckStyle && { deckStyle }), ...(admin && { admin: true as const }) } : null;
+      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(deckStyle && { deckStyle }), ...(admin && { admin: true as const }), beacon: profile.beacon } : null;
     },
     current: (account) => {
       const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
@@ -428,6 +460,18 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         follower: p.follower === 1,
       })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
+    setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
+    subscribe: (account, { endpoint, p256dh, auth }) =>
+      transaction(db, () => {
+        subscribe.run(endpoint, account, p256dh, auth);
+        trim.run({ me: account, most: MAX_DEVICES });
+      }),
+    unsubscribe: (endpoint) => void unsubscribe.run(endpoint),
+    pinged: (account) => {
+      const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';
+      if (beacon === 'off') return [];
+      return (followers.all(account, beacon, account) as { id: string }[]).map((to) => ({ id: to.id, devices: devices.all(to.id) as unknown as Device[] })).filter((to) => to.devices.length > 0);
+    },
     signInAs: async (handle) => {
       const them = whose.get(handle) as { id: string } | undefined;
       if (!them) return null;
