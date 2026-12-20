@@ -9,14 +9,14 @@
 // reports until the snapshot that ends the hold lets it land or go home.
 import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
+import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, DEAL, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { clockAt, fitting, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -370,9 +370,10 @@ const CardView = memo(function CardView(p: CardProps) {
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
     const show = setTimeout(() => o.set(1), seen - performance.now()); // (the card over it has gone)
-    if (doing.current.k !== 'deck') return () => clearTimeout(show);
+    const inDeck = doing.current;
+    if (inDeck.k !== 'deck') return () => clearTimeout(show);
     const turn = setTimeout(() => {
-      be({ k: 'travelling', by: whose.current });
+      be({ k: 'dealt', under: inDeck.under, by: whose.current });
       fly(DEAL);
     }, leaves - performance.now());
     return () => (clearTimeout(show), clearTimeout(turn));
@@ -962,7 +963,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const must = useClearFirst(room);
 
   // The deal. Every player's cards start as one deck lying on their stock as more of it, laid out with it
-  // (layout.ts `undealt`), and the nertz pile and the work piles are dealt off it one card after another, everyone's
+  // (layout.ts `undealt`), and the work piles (a row at a time) and then the nertz pile are dealt off it one card after another, everyone's
   // at once, each card on its own clock; a card that shows no edge is seen once the one over it has gone, so the stock
   // lowers as it would. `timerMs` says how far along the server is: in a window that arrives late (a reload) the cards
   // already dealt are simply in place and the rest follow on time.
@@ -973,9 +974,9 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)), undefined, nertzLeft);
     const on = new Map(laid.cards.map((c) => [c.card.id, c]));
     for (const p of hands) {
-      const work = p.work.flatMap((w) => w.cards);
-      const out = [...work, ...p.nertz];
-      const leaves = (i: number) => dealWait(i, dealMs, work.length);
+      const out = dealOrder(p);
+      const work = out.length - p.nertz.length;
+      const leaves = (i: number) => dealWait(i, dealMs, work);
       out.forEach((c, i) => {
         const wait = leaves(i);
         const at = on.get(c.id);

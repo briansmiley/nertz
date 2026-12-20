@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applyIntent, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
+import { applyIntent, DEAL, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { flightFrames } from '../shared/flight';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
-import type { AnyCard, Card, CentrePile, GameState } from '../shared/types';
+import type { AnyCard, Card, CentrePile, GameState, PlayerState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, DEAL, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -1500,17 +1500,16 @@ describe('the deal', () => {
     expect(waits.every((w, i) => w !== null && (i === 0 || w > waits[i - 1]!))).toBe(true); // one after another
     expect(DEAL.work / 10).toBeLessThan(DEAL.duration * 1000); // overlapping: the next has left before this one lands
     const landed = waits[LEAVING - 1]! + DEAL.duration * 1000;
-    expect(landed).toBeLessThanOrEqual(DEAL_MS - 200);
-    expect(landed).toBeGreaterThan(DEAL_MS / 2); // and it fills the time: this is a deal, not a flash
+    expect(landed).toBeCloseTo(DEAL_MS - DEAL.rest); // the last is down, then the rest before the tops turn
   });
 
   it('takes as long over a short deal as a full one: the work piles are spread over the same time, the nertz pile follows as before', () => {
     const at = (i: number, work: number) => dealWait(i, DEAL_MS, work)!;
-    expect(at(10, 10)).toBe(100 + 1300 + 180); // a full table: first nertz card, as it always was
+    expect(at(10, 10)).toBe(DEAL.lead + DEAL.work + DEAL.pause); // a full table: the first nertz card
     expect(at(4, 4)).toBe(at(10, 10)); // four work cards: the nertz pile starts at the same moment
-    expect(at(3, 4) - at(0, 4)).toBeCloseTo(1300 * (3 / 4)); // evenly spread
+    expect(at(3, 4) - at(0, 4)).toBeCloseTo(DEAL.work * (3 / 4)); // evenly spread
     expect(at(13, 4) - at(4, 4)).toBe(at(19, 10) - at(10, 10)); // the nertz ribbon is the same
-    expect(at(9, 10)).toBe(100 + 9 * 130); // full table unchanged
+    expect(at(9, 10)).toBeCloseTo(DEAL.lead + DEAL.work * (9 / 10)); // one beat throughout, from one row to the next too
   });
 
   it('in a window that arrives late, leaves the cards already dealt in place and deals the rest on the same schedule', () => {
@@ -1521,6 +1520,18 @@ describe('the deal', () => {
     expect(gone).toBeLessThan(LEAVING);
     waits.forEach((w, i) => expect(w).toBe(i < gone ? null : dealWait(i, DEAL_MS)! - late));
     expect(Array.from({ length: LEAVING }, (_, i) => dealWait(i, 0)).every((w) => w === null)).toBe(true); // nothing left to deal
+  });
+
+  it('deals the work piles a row at a time, each pile bottom first, then the nertz pile', () => {
+    const card = (id: string) => ({ id }) as AnyCard;
+    const hand = (lens: number[], nertz = 2) => ({
+      work: lens.map((n, w) => ({ cards: Array.from({ length: n }, (_, i) => card(`w${w + 1}c${i + 1}`)) })),
+      nertz: Array.from({ length: nertz }, (_, i) => card(`n${i + 1}`)),
+    }) as unknown as PlayerState;
+    const ids = (p: PlayerState) => dealOrder(p).map((c) => c.id);
+    expect(ids(hand([1, 2, 3, 4]))).toEqual(['w1c1', 'w2c1', 'w3c1', 'w4c1', 'w2c2', 'w3c2', 'w4c2', 'w3c3', 'w4c3', 'w4c4', 'n1', 'n2']);
+    expect(ids(hand([2, 0, 1, 3], 0))).toEqual(['w1c1', 'w3c1', 'w4c1', 'w1c2', 'w4c2', 'w4c3']); // uneven, one empty
+    expect(ids(hand([0, 0, 0, 0], 1))).toEqual(['n1']);
   });
 
   it('lays the deck still to be dealt out as the top of the stock, seen just as a stock holding its cards is, and lower as each leaves', () => {
@@ -1538,7 +1549,9 @@ describe('the deal', () => {
         for (const p of dealt.players) {
           const deck = p.stock.slice(p.stock.length - (p.deck ?? 0));
           expect(deck.every((c) => L.cards.some((l) => l.card.id === c.id && l.pile === 'stock'))).toBe(true);
-          expect(p.stock.length + p.work.reduce((n, w) => n + w.cards.length, 0) + p.nertz.length).toBe(g.players[p.seat]!.stock.length + LEAVING);
+          const all = [...p.stock, ...p.work.flatMap((w) => w.cards), ...p.nertz];
+          expect(all).toHaveLength(g.players[p.seat]!.stock.length + LEAVING);
+          expect(new Set(all.map((c) => c.id)).size).toBe(all.length); // each once: in the deck or in its pile, however far the deal has got
         }
         const mine = dealt.players[0]!;
         tops.push(L.cards.find((c) => c.card.id === mine.stock.at(-1)!.id)!.y);

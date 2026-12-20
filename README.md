@@ -159,9 +159,9 @@ What you see around a round:
   its card simply crosses the table at a pace you can follow.
 
 - **The deal.** Every round opens with each player's deck, in their own back colour, lying where their stock goes. The
-  four work piles and then the nertz pile are dealt off it one card after another, everyone's at the same time, yours
+  four work piles (a row at a time) and then the nertz pile are dealt off it one card after another, everyone's at the same time, yours
   large and the others' small (a hand across the table is dealt the other way round, like the hand itself). It takes
-  about three seconds and nothing can be touched meanwhile. Then the four work tops of every hand turn over at the same
+  a little over three seconds and nothing can be touched meanwhile. Then the four work tops of every hand turn over at the same
   moment on every screen, so that everyone can look at their layout. The nertz piles stay face-down. With "reduce
   motion" switched on the cards simply fade in where they belong; the wait and the turn are the same.
 - **The start.** The table now waits, for as long as it takes, for the dealer. The dealer has a big **Start** button in
@@ -239,7 +239,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   A round's cards keep their colours until the next is dealt, whoever leaves or sits down meanwhile.
 - Deal, per player: a 13-card **nertz pile** (only the top card face up), 4 **work piles** with 0, 1, 2 and 3 face-down
   cards under one face-up card (10 cards), the other 29 cards face down as the **stock**, and an empty **waste**.
-  While the cards are being dealt (3 seconds) nobody can play, deal from the stock, vote or call, and nobody is shown a face.
+  While the cards are being dealt (a little over 3 seconds) nobody can play, deal from the stock, vote or call, and nobody is shown a face.
 - **The start.** When the cards are down the work piles' top cards are turned over; the nertz piles stay face-down and
   still nobody can do anything. The round begins when the dealer says so: "1, 2, 3, Nertz!" (about two seconds), and on
   the word every nertz top is turned over and play is open for everyone at once. There is no time limit on the dealer.
@@ -686,7 +686,7 @@ card, the face-up ones included, so no layout can be read early, not even off th
 the work tops are shown and every nertz top is still hidden, the owner's included. Ids never change, so the cards on
 screen are the ones that turn over later. The server owns the clock and the button, exactly as for grace, with the same one round timer:
 
-- `dealing` is timed for `DEAL_MS` (3 s); when it runs out, `finishDeal` and one flush. Snapshots carry `timerMs`.
+- `dealing` is timed for `DEAL_MS` (3.18 s, added up from the deal's own timing, `DEAL` in shared/protocol.ts); when it runs out, `finishDeal` and one flush. Snapshots carry `timerMs`.
 - `ready` has no timer at all. `{ t: 'go' }` from the host (even if they are sitting the round out) applies
   `startCountdown`; from anyone else, or in any other stage, it is ignored.
 - `countdown` is timed for `START_MS` (3 beats of `START_BEAT_MS`, 2.1 s); when it runs out, `openPlay`, the bots are

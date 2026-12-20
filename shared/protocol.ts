@@ -313,6 +313,8 @@ export const freeSeats = (s: Seats): number => Math.max(0, s.of - s.taken);
 /** The fewest seats the table may be set to: never fewer than are taken (nobody is stood up), nor than a round needs. */
 export const fewestSeats = (s: Seats): number => Math.max(MIN_PLAYERS, s.taken);
 export const WORK_PILES = 4;
+/** How many cards a nertz pile is dealt. */
+export const NERTZ_SIZE = 13;
 /** Centre slots per player in the round. */
 export const SLOTS_PER_PLAYER = 4;
 /** How long a player who was holding a card when Nertz was called has to put it down. */
@@ -325,8 +327,15 @@ export const GRAB_MS = 100;
  * slower than this) is taken to have, and a card it takes up from then on is too late.
  */
 export const HEAR_MS = 1000;
-/** How long the deal at the start of a round takes. Nobody can play, or see a face, until it is over. */
-export const DEAL_MS = 3000;
+/**
+ * The deal at the start of a round, as every window draws it (client/layout.ts `dealWait`). After `lead` ms the work
+ * piles are dealt off each deck, spread evenly over `work` ms however many cards there are (a small table deals fewer,
+ * each at a slower step); then, after a `pause`, the nertz pile is counted off as one quick ribbon, a card every
+ * `stream` ms. Each card takes `duration` s to land, and `rest` ms after the last is down the work tops turn over.
+ */
+export const DEAL = { lead: 255, work: 1450, pause: 180, stream: 55, duration: 0.38, ease: [0.2, 0.8, 0.2, 1], rest: 255 } as const;
+/** How long the deal takes, from its first moment to the work tops turning over. Nobody can play, or see a face, until it is over. */
+export const DEAL_MS = DEAL.lead + DEAL.work + DEAL.pause + (NERTZ_SIZE - 1) * DEAL.stream + DEAL.duration * 1000 + DEAL.rest;
 /**
  * Dealing from the stock takes time, as it does with real cards: one draw deals a group of three, and its cards
  * come off the stock one at a time, this far apart, the group turning up this long after the third. So a draw takes

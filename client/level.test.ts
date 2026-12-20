@@ -72,6 +72,16 @@ describe('a card\'s level', () => {
     }
   });
 
+  it('dealt, a card is over those dealt before it, whichever pile each goes to, and over the deck; laid out anew on the way it stays so', () => {
+    for (const by of ['yours', 'theirs'] as const) {
+      const dealt = (under: number): Doing => ({ k: 'dealt', under, by });
+      const lies = by === 'yours' ? 6400 : 1000;
+      expect(levelOf(lies + 10, dealt(18))).toBeGreaterThan(levelOf(lies + 30, dealt(19)));
+      expect(levelOf(lies, dealt(51))).toBeGreaterThan(levelOf(lies, { k: 'deck', under: 51, by }));
+      expect(moving('work 2', 'work 2', by, dealt(5))).toEqual(dealt(5));
+    }
+  });
+
   it('a card in your own hand is over everything; one someone else carries is over every card of theirs on its way', () => {
     const flying = Math.max(...LYING.flatMap((z) => (['yours', 'theirs', 'table'] as const).flatMap((by) => [levelOf(z, travelling(by)), levelOf(z, turning(by)), levelOf(z, { k: 'deck', under: 52, by })])));
     expect(levelOf(1000, { k: 'held', i: 0 })).toBeGreaterThan(flying);
@@ -97,7 +107,7 @@ describe('a card\'s level', () => {
           const aloft = [
             ...others.flatMap((z) => [levelOf(z, travelling('theirs')), levelOf(z, turning('theirs'))]),
             ...Array.from({ length: 13 }, (_, i) => levelOf(theirs, { k: 'carried', i })),
-            ...Array.from({ length: 52 }, (_, under) => levelOf(theirs, { k: 'deck', under, by: 'theirs' })),
+            ...Array.from({ length: 52 }, (_, under) => [levelOf(theirs, { k: 'deck', under, by: 'theirs' }), levelOf(theirs, { k: 'dealt', under, by: 'theirs' })]).flat(),
           ];
           expect(Math.max(...aloft), where).toBeLessThan(Math.min(...yours));
           expect(Math.min(...aloft), where).toBeGreaterThan(Math.max(...others));

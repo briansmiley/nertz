@@ -3,7 +3,7 @@
 // keyed by its id, so a card moving between piles - yours or anyone's - is
 // just the same element animating to new coordinates.
 import { OPP } from '../shared/flight';
-import { canDrop, completedBy, DEAL_MS, hasOpened, isHidden, WORK_PILES } from '../shared/engine';
+import { canDrop, completedBy, DEAL, DEAL_MS, hasOpened, isHidden, WORK_PILES } from '../shared/engine';
 import { cardSize, feltHw, offFelt, roundedEdge, TABLE, type Pt } from '../shared/table';
 import type { AnyCard, GameState, PlayerState } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
@@ -1272,14 +1272,6 @@ export function aloftPath(
 
 // ---------------------------------------------------------------- the deal
 
-/**
- * The deal at the start of a round. After `lead` ms the work piles are dealt
- * off each deck, spread evenly over `work` ms however many there are (a table
- * without face-downs deals fewer, each at a slower step); then, after a `pause`, the nertz pile
- * is counted off as one quick ribbon (a card every `stream` ms). Each card
- * takes `duration` s to land, and the last is down a beat before the server's
- * DEAL_MS is up and the face-up cards turn over.
- */
 /** How long a card takes to glide to its place (`move`) and to turn over (`flip`), in s; reduced motion has none (client/Table.tsx). */
 export const MOTION = { move: 0.15, flip: 0.16 } as const;
 /**
@@ -1290,7 +1282,12 @@ export const MOTION = { move: 0.15, flip: 0.16 } as const;
  */
 export const SLIDE = { duration: 0.16, ease: [0, 0, 0.58, 1] } as const;
 
-export const DEAL = { lead: 100, work: 1300, pause: 180, stream: 50, duration: 0.38, ease: [0.2, 0.8, 0.2, 1] } as const;
+/** A hand's cards in the order they leave its deck: the work piles a row at a time (each pile's bottom card first), then the nertz pile. */
+export function dealOrder(p: Pick<PlayerState, 'work' | 'nertz'>): AnyCard[] {
+  const rows = Math.max(0, ...p.work.map((w) => w.cards.length));
+  const work = Array.from({ length: rows }, (_, r) => p.work.flatMap((w) => w.cards[r] ?? []));
+  return [...work.flat(), ...p.nertz];
+}
 
 /**
  * How long until the `i`th card to leave a deck does so (the `work` work-pile
@@ -1310,11 +1307,11 @@ export function dealWait(i: number, dealMs: number, work = 10): number | null {
  */
 export function undealt(p: PlayerState, dealMs: number): DrawnHand {
   const work = p.work.reduce((n, w) => n + w.cards.length, 0);
-  const out = [...p.work.flatMap((w) => w.cards), ...p.nertz];
+  const out = dealOrder(p);
   const gone = out.findIndex((_, i) => dealWait(i, dealMs, work) !== null);
   if (gone < 0) return p;
-  let i = 0;
-  const kept = (cards: AnyCard[]) => cards.filter(() => i++ < gone);
+  const dealt = new Set(out.slice(0, gone).map((c) => c.id));
+  const kept = (cards: AnyCard[]) => cards.filter((c) => dealt.has(c.id));
   const deck = out.slice(gone).reverse();
   return { ...p, work: p.work.map((w) => ({ ...w, cards: kept(w.cards) })), nertz: kept(p.nertz), stock: [...p.stock, ...deck], deck: deck.length };
 }
