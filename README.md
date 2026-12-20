@@ -314,8 +314,7 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   is not such a card: its time stops there, and once the round is over it goes back on the stock as it came off.
   "The moment of the call" is 0.1 s (`GRAB_MS`) after it reaches your screen: a card you take up before then counts as
   in your hand at the call. So the round waits for each player's window to say it has heard the call, at most 1 second
-  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have. One whose line has
-  answered that the call is there, and that says nothing, is waited for less: see below.
+  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have.
 - **Scoring**, strictly: +1 for each of your cards in the middle (piles and tray), −2 for each card left in your nertz pile.
   No bonus for going out. Scores add up over rounds. A hand nobody touched (no move, draw or card taken up: away since
   the deal, or idle) is not scored: it has no line on the score sheet, costs its player nothing and is not among their
@@ -672,10 +671,7 @@ The server owns only the clock. The room keeps one round timer for whichever tim
 `countdown` or `grace`); grace is timed on the call itself, the change into `grace` in the room's `intent`, for 4 seconds,
 and on expiry the room applies `expireGrace`. Within it the room waits at most `HEAR_MS` (1 second, `hearMs` of the
 room; 0 in the room's own tests, where the call reaches everyone at once) for the windows to hear it, then applies
-`heard` for each that has not; a window that goes away is not waited for. Nor is one that keeps silent waited for that
-long: behind the snapshot that brings it the call goes a ping, which a browser answers by itself (`Conn.echo`), so the
-room knows when the call is there. From then the window has its 0.1 s, as long again as the line took to answer, and
-0.3 s over (`HEAR_SLACK_MS`) to say so. The room stays in phase `playing` until `isOver`, then scores and moves to
+`heard` for each that has not; a window that goes away is not waited for. The room stays in phase `playing` until `isOver`, then scores and moves to
 `results`. Snapshots carry one `timerMs`, the milliseconds left of the timed status when the snapshot was sent (a
 duration to count down locally, not a timestamp), or `null`; `game.status` names the stage it belongs to.
 

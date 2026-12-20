@@ -34,14 +34,6 @@ export class FakeConn implements Conn {
   close(): void {
     this.closed = true;
   }
-  /** Its line, asked whether all it was sent has got there (`Conn.echo`), has yet to answer: `answer` has it do so. */
-  echoes: ((ms: number) => void)[] = [];
-  echo(there: (ms: number) => void): void {
-    this.echoes.push(there);
-  }
-  answer(ms: number): void {
-    for (const there of this.echoes.splice(0)) there(ms);
-  }
   of<T extends ServerMsg['t']>(t: T): Of<T>[] {
     return this.msgs.filter((m): m is Of<T> => m.t === t);
   }
@@ -198,8 +190,6 @@ export class Client {
   closeCode: number | null = null;
   /** The round whose Nertz call this window last said it heard. */
   private heardIn = -1;
-  /** It never says it heard one: a window changed by its player. */
-  mute = false;
   private constructor(
     readonly ws: WebSocket,
     readonly token: string,
@@ -212,7 +202,7 @@ export class Client {
         this.states.push(msg);
         // A window says it heard a Nertz call as soon as it has it (a browser's waits `GRAB_MS` first: client/net.ts).
         const { game, seat, round } = msg.room;
-        if (game && seat !== null && yetToHear(game).includes(seat) && !this.mute && this.heardIn !== round) {
+        if (game && seat !== null && yetToHear(game).includes(seat) && this.heardIn !== round) {
           this.heardIn = round;
           this.intent({ k: 'heard' });
         }

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { calledBy, deal, hasOpened, inGrace, isHidden, viewFor } from '../shared/engine';
-import { CLOSE_OVER, DEAL_MS, DRAG_BURST, GRAB_MS, HEAR_MS, HEAR_SLACK_MS, START_MS, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, DEAL_MS, DRAG_BURST, START_MS, type ServerMsg } from '../shared/protocol';
 import { checkInvariants, felt, FUZZ_MS, hold, nertzOf, run, MIXES, move, randomIntent, rig, seeded, slot, untilReached, wire, workTop } from '../shared/testkit';
 import type { AnyCard, GameState, PileRef } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
@@ -177,18 +177,6 @@ describe('a hostile client over real sockets', () => {
     const back = await open(a.code, 'P0', a.token);
     expect(back.seat).toBe(a.seat);
     await converged(room, [back, b, c]);
-  });
-
-  it('a window that never says it heard a Nertz call is taken to have once its line has answered for it: it has no second to look its hand over in', async () => {
-    const { room, players } = await playing(2, [0]);
-    const [a, b] = players as [Client, Client];
-    b.mute = true;
-    const called = performance.now();
-    a.intent({ k: 'nertz' });
-    await vi.waitFor(() => expect(room.phase).toBe('results'), { timeout: 2 * HEAR_MS, interval: 5 });
-    const waited = performance.now() - called;
-    expect(waited).toBeGreaterThan(GRAB_MS + HEAR_SLACK_MS - 5); // (an honest one, slow to say so, has all of that)
-    expect(waited).toBeLessThan(HEAR_MS - 100);
   });
 
   it('a snipe is only for a card in hand, beaten by one played since it was taken up, whatever the window says it saw', async () => {

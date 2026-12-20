@@ -319,21 +319,16 @@ export const NERTZ_SIZE = 13;
 export const SLOTS_PER_PLAYER = 4;
 /** How long a player who was holding a card when Nertz was called has to put it down. */
 export const GRACE_MS = 4000;
-/** How long after a call shows in a window a card can still be taken up there, to be put down within `GRACE_MS`: then the window says it has heard. */
+/** How long after a call shows in a window a card can still be taken up there, to be put down within `GRACE_MS`: then the window says it has heard. The window keeps this time itself: the server only hears, in order, what it sent before and after. */
 export const GRAB_MS = 100;
 /**
  * The longest a call waits to be heard in a window, from when it is made (within `GRACE_MS`). A window says it has
  * heard a round trip and `GRAB_MS` after the call; one that has not by then (asleep in the background, or on a line
- * slower than this) is taken to have, and a card it takes up from then on is too late.
+ * slower than this) is taken to have, and a card it takes up from then on is too late. So a window that chose to say
+ * nothing would have most of this second for one card. Waiting less would cost honest players theirs, whenever a line or
+ * a page stands still for a moment: from the server the two look alike.
  */
 export const HEAR_MS = 1000;
-/**
- * How late a window may be in saying so once its line has answered for it (server/room.ts `Conn.echo`: the call is
- * there), over the `GRAB_MS` and as long again as the line took to answer. One that says nothing is waited for no
- * longer than that: its 0.1 s is as anyone's, and not a whole `HEAR_MS`. Wide, so that a line that stumbles or a
- * window busy drawing never costs an honest player theirs.
- */
-export const HEAR_SLACK_MS = 300;
 /**
  * The deal at the start of a round, as every window draws it (client/layout.ts `dealWait`). After `lead` ms the work
  * piles are dealt off each deck, spread evenly over `work` ms however many cards there are (a small table deals fewer,
