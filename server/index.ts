@@ -267,6 +267,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   // A changed table is kept every KEEP_MS, between rounds too, until forgotten. A change of visibility or of an
   // account at it cannot wait, nor can a round just scored: first the record, then the sheet.
   const kept = db && { put: db.prepare('insert or replace into room (code, kept) values (?, ?)'), drop: db.prepare('delete from room where code = ?') };
+  /** Stopping for an update (`update`): no socket is taken any more, so a window that tries again at once waits for the server that starts next. And the tables are kept with who is in voice (`Room.kept`). */
+  let updating = false;
   /** The `rev` each table was last kept at. */
   const keptAt = new WeakMap<Room, number>();
   // A failed write can cost a round even if the next one works. Say so until the next boot. Nothing about
@@ -283,9 +285,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       const written: Room[] = [];
       transaction(db, () => {
         for (const room of these) {
-          if (keptAt.get(room) === room.rev) continue;
+          if (!updating && keptAt.get(room) === room.rev) continue; // (who is in voice, kept as it stops, is no part of `rev`)
           writing(`table ${room.code}`, () => {
-            kept.put.run(room.code, JSON.stringify(room.kept()));
+            kept.put.run(room.code, JSON.stringify(room.kept(updating)));
             written.push(room);
           });
         }
@@ -419,8 +421,6 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const alive = new WeakSet<WebSocket>();
   /** When the heartbeat's ping went out to each socket that has not answered it yet (ms, this process's clock). */
   const pinged = new WeakMap<WebSocket, number>();
-  /** Stopping for an update (`update`): no socket is taken any more, so a window that tries again at once waits for the server that starts next. */
-  let updating = false;
 
   http.on('upgrade', (req, socket, head) => {
     if (updating || req.url?.split('?')[0] !== WS_PATH) return socket.destroy();
@@ -532,6 +532,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
 
   const update = (): void => {
     updating = true;
+    clearInterval(keeper); // (kept below for the last time, with everyone still here)
     atEach(rooms.values(), (room) => (room.halt(), room.flush()));
     keep(rooms.values());
     for (const ws of wss.clients) ws.close(CLOSE_UPDATE);

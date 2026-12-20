@@ -781,12 +781,22 @@ minutes (with testing on, any number): filling it takes many addresses. There is
 
 ## Chat and voice
 
-A small **Chat** button sits in the top-left corner of the lobby, the table and the score sheet. It opens a panel with
-text chat, voice controls and the host's two switches; **Hide** folds it back to the button, which shows a red diamond when there
-is something unread; opened, the lines that were unread each have a red dot on their left until the chat is closed
-again. A line from someone else comes with a soft, low two-note boop (on your own channel, so Mute silences it). The lines shown under the button (over the table while it is closed, under the line to type in while open) are
-the newest that fit above the felt. During a round the open panel is only as wide as the room beside your hand and the felt, and while you
-hold a card it fades and lets the pointer through. Keys typed in the panel are never game hotkeys.
+Top left on every screen of a table, in one row: a speech bubble (**Chat**), a headset (**Voice**), and, where there are
+any, an eye with how many are watching. The bubble has a red diamond while something is unread. There is no panel: what
+is said is written on the cloth under the buttons, and Chat adds a line to type in above it. The lines that were unread
+each have a red dot on their left until the chat is closed again. A line from someone else comes with a soft, low two-note
+boop (on your own channel, so Mute silences it). While you hold a card all of it fades and lets the pointer through, and
+keys typed in it are never game hotkeys.
+
+With the chat closed, a line just said passes over the table for nine seconds (unless **Show chat over the table** is off
+in the settings). The lines have a room of their own, worked out from where the cards are laid (`linesAt`,
+client/fittings.ts): never on the felt or on anything of yours, and clear of everyone else's cards where the window has
+such a room. A phone has none: there they lie over no more of the others' cards than two lines take. The newest that fit
+are shown, each cut short after two rows (one, where there is room for no more). Pressing a line reads them all and
+sends them away; pressing one that is cut short opens the chat. With the chat open every line is whole, and they scroll, in a
+room that may lie over the others' cards but still not over the felt or yours. The line you type in is at the top of that
+room; where it is too low for both, it is in the row of the buttons. Nothing of the chat is drawn or takes a tap outside
+its room, and with a card in hand none of it takes any.
 
 - **Text chat.** Enter sends. Plain text, at most 300 characters, shown with the sender's name in their colour. The
   server stamps the sender and allows each player 5 messages per 5 seconds (the excess is dropped; the client keeps the
@@ -799,33 +809,48 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
 - **Who comes and goes** is written by each window itself, from who is at the table and in voice (`look`, client/social.ts):
   "Ada joined the table", "Ada left the table", "Ada joined voice", "Ada left voice". Those within half a second of the
   first share a line (`GATHER_MS`). Nothing is said of yourself, of bots, or of someone whose connection drops and comes
-  back, at the table or in voice. Not while text chat is off.
-- **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and the microphone is asked for only when you
-  press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
-  who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
-  gate. The microphone goes out through a Web Audio gain and a gate (an AudioWorklet) in the context made at Join; where
-  there is no running context it goes out as it is. A context that is not running (made by a page loaded again, with no
-  click; stopped by a phone that was locked or took a call) is asked to run again when it stops and at every press until
-  it does, and the microphone goes through it from then. It is a WebRTC mesh, audio only:
-  every pair of players in voice has one direct peer connection (15 for a full table of 6). Offers, answers and ICE
-  candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
-  players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
-  the lower seat makes the offer. Leaving voice, leaving the table or the host switching voice off closes the connections
-  and releases the microphone. A dropped websocket closes the connections at once but keeps the microphone for ten
-  seconds; back sooner, the client rejoins by itself; down longer, the microphone is released and taken again once back
-  if it was unmuted. A page loaded again at its table (as every page is after a deploy) rejoins too, muted if it was:
-  the browser may ask for the microphone again.
-  Someone joining or leaving voice is a soft boop for everyone else, rising or falling (your own channel), with its line
-  in the chat.
-- **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
+  back: at the table, however long it took; in voice, while their place is held (after that they have left it, and join
+  again). Not of anything that happened while text chat was off. Someone joining or leaving voice
+  is also a soft boop, rising or falling (your own channel).
+- **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and **Join** on it asks for the microphone. Then:
+  **Leave** (in Join's place; the slip stays open), a microphone beside your name and in the row of buttons that mutes
+  you, who else is there and who is muted, a ring around whoever is making sound (your own goes by what is sent), and your
+  microphone's level and gate.
+- **When the microphone is on.** In voice or not, muted or not, is what the page itself knows (`VoiceState`,
+  client/voice.ts): from a press of Join until Leave, leaving the table, the host's switches, or being somebody else
+  there (kicked, or the account at the seat signed out or changed: `become`, server/room.ts). A page that keeps running goes by that alone: with the line down its microphone is let
+  go after ten seconds (`HOLD_MS`), and as it is back, however long that took and whatever the server has kept, it is in
+  voice again if it was, muted as it is now. Leaving or muting with the line down counts. But a page that had no word from
+  the server for a minute (`AWAY_MS`: the line down, a laptop asleep, a frozen tab) comes back muted, also if it is loaded
+  again: they hear the others, and press the microphone to speak.
+- **A page loaded again** has no such memory, and goes by what the page before left it as it went (`Handed`) and by the
+  server, which must still hold the place: then it is in voice again, muted if either says so, and the browser may ask for
+  the microphone again. Any other window (another tab, another device, a copy of this tab) presses Join, which takes the
+  place over.
+- **Who is in voice** for the others is the server's to say (`places`, server/chat.ts), by player. The place of someone
+  whose connection drops is held for ten seconds, and they are listed as away until their window says it is in voice
+  again. As the server stops, the places are kept for the next one, which holds them for thirty seconds from when it is up
+  (`RESTART_HOLD_MS`): a deploy puts nobody out. After a crash there are none: the copy kept for one is up to half a
+  minute old, and somebody may have muted themself since. The host's switches end a place, held or not, and a window
+  that missed it is told as it is back.
+- **How voices travel.** A WebRTC mesh, audio only: every pair of players in voice has one direct peer connection (15 for
+  six of them), so each can see the others' network addresses. Offers, answers and ICE candidates go through the game's
+  websocket (`{ t: 'signal', to }`, `to` a player's id); the server forwards them only between two players of the same
+  table whose windows are both in voice, stamps the sender's id, and never looks inside. The player with the lower id
+  makes the offer. The microphone goes out through a Web Audio gain and a gate (an AudioWorklet) in the context made at
+  Join; where there is no running context it goes out as it is. A context that is not running (made by a page loaded
+  again, with no click; stopped by a phone that was locked or took a call) is asked to run again when it stops and at
+  every press until it does, and the microphone goes through it from then.
+- **No relay (STUN only).** Peers find each other with public STUN servers (`ICE_SERVERS` in client/voice.ts). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which
-  costs bandwidth and is not set up. The place for it is the one `ICE_SERVERS` constant in `client/voice.ts`.
-- **Host switches.** "Text chat" and "Voice chat", both on by default, are in the chat panel on every screen. Only the
-  host (whoever may deal) can flip them, at any time; everyone else sees them greyed out. Text off: the server refuses
-  messages and the chat is put away; the lines a window has are still there when it is switched back on.
-  Voice off: everyone is disconnected from voice at once and the Join button is hidden; switching it back on lets people
-  join again, nobody is put back automatically.
+  costs bandwidth and is not set up. The place for one is the server's `ICE_SERVERS` setting (`.env.example`), which it
+  passes on to every window: its name and password with it, so only ones that soon run out.
+- **Host switches.** **Allow text chat** and **Allow voice chat**, each with a second switch for those only watching, all
+  on at first. They are under **Host** in the settings of whoever hosts, at any time; nobody else sees them. Text off: the
+  server refuses messages and the chat is put away; the lines a window has are still there when it is switched back on.
+  Someone watching who may not type can still open the chat to read. Voice off: everyone it is off for is out of voice at
+  once and the headset is gone; switching it back on lets people join again, nobody is put back automatically.
 
 Voice has been checked in headless Chromium with fake microphones only (connection state and audio packet counters, not
 by ear), and not in Safari or Firefox or across real networks.
@@ -903,7 +928,7 @@ is a few kilobytes and a busy table is a few messages a second.
   it up.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
-  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat switches; no card in
+  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat switches, who is in voice; no card in
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
   then that the connection is lost) and keep trying; the next server brings the tables back with everyone away,
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
@@ -917,8 +942,9 @@ is a few kilobytes and a busy table is a few messages a second.
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
   that cannot be is not brought back. A table from a newer build stays on the volume untouched, its code still taken.
-  The same change deletes every upgrade from a version older than production's (the
-  `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
+  (A field a table may be without, and that the last version passes over, leaves `KEPT` as it is: then a deploy can be
+  taken back too. The places in voice are one.) The same change deletes every upgrade from a version older than
+  production's (the `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
 - Outgrowing one machine (unlikely) means routing by table code, for example with Fly's `fly-replay` header, so that a table
   always lands on the machine that owns it.
 
@@ -938,7 +964,8 @@ but `open`, and leaves the new server running.
   can play, but their rounds are lost. With `off` no database was asked for. Both apps should have `DATA_DIR` set.
 - With `lost` the file went away or the server failed to keep a table or a round. The log says which write failed.
   Later writes may work, but only a restart clears the warning.
-- If the database opened but sign-in failed, the log says `accounts are off` and why.
+- If the database opened but sign-in failed, the log says `accounts are off` and why. A table brought back meanwhile
+  keeps whose hands are whose.
 
 If the wait before the switch runs out, the old server is still up. Once no game is on, start a new run of
 Deploy in Actions on the latest commit of the branch.
@@ -1018,7 +1045,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 - **Very long work piles.** There is little room between your hand and the felt, so a long pile is squeezed
   rather than rising: at 1280 x 720 a pile of two face-down and ten face-up cards shows its newest five or six cards
   with the whole rank, and the oldest as slivers about 11 px tall, which are hard to read and to grab.
-- **The open chat panel** lies over a neighbour seated at the left edge. Hide it to see them.
+- **The open chat** lies over a neighbour seated at the left edge. Close it to see them.
 - **The labels at the end of the round are tight with five or six players at 1280 x 720.** Six piles and six labels
   (176 px wide each) share the felt with the wash, so one or two labels sit above or below their pile, or half a
   label higher or lower beside it, instead of level with it; each has its player's colour chip. Label placement is
@@ -1050,8 +1077,6 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   very first thing you do is something audible, it may be silent.
 - **In a very small window** (roughly under 700 px wide or 520 px high) the mute button and gear, bottom left, can sit
   over the line of text under your nertz pile.
-- **Chat in a small window.** With the panel open during a round in a window under about 1250 px wide, it lies over the
-  captions under your nertz pile and, narrower still, over the pile's edge. Hide it to play.
 
 ## Accounts
 
@@ -1096,7 +1121,7 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
 - **Offline sittings** (`offline_sitting`): which account a sitting played offline belongs to.
 - **Real games** (`real_game`, `real_player`, `real_score`): games with real cards, written down by someone signed in, and who took themselves off one.
 - **Follows** (`follow`): who follows whom.
-- **Browsers** (`device`): where Beacon's pings go, for whoever has Receive on there.
+- **Browsers** (`device`): where Beacon's pings go, for whoever has Receive on there, for as long as they are signed in there.
 - **Reports** (`server/reports.ts`): what players send with the bug button (see [Feedback](#feedback)).
 - **Accounts**: Better Auth's own tables (user, session, account, verification), which it brings up to date on boot:
   who signed in, as Google or their email says. Deleting an account takes its sign-ins with it.
@@ -1123,7 +1148,8 @@ already in another window, which is left alone. Who they are is never sent to an
 in only where the others signed in have their pages (`PlayerView.handle`), unless a page is private, and a guest not even
 that. Only a socket opened from a page of ours (its `Origin` is `PUBLIC_URL`) is signed in as anyone: from any other page
 it is a guest's. The same account come to a table from a second window (or device) is one player there: the newer window
-takes them over and the older is closed (`Room.join`), so a round has at most one hand of an account, and the database
+takes them over and the older is closed (`Room.join`). Whoever else that window was at the table gives their place up, and a
+table they hosted is still theirs. So a round has at most one hand of an account, and the database
 holds it to that: someone who has left with a hand still in the round counts, so another window with a hand in it that becomes them is a guest
 until that round is scored, and should two hands of an account ever come to the record, the second is kept as nobody's (`Rounds.keep`).
 

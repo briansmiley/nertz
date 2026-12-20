@@ -406,6 +406,8 @@ export class Room {
   /** While the host is away: since when (the table's time, `tableMs`), and the timer that hands the table on once that is `HOST_AWAY_MS` ago. See `keepHost`. */
   private hostAway: { since: number; timer: Later | null } | null = null;
   private flushScheduled = false;
+  /** The next change is to be kept at once (`changed`): someone here is signed in otherwise than before (`become`), or it cannot wait (`keepNow`). */
+  private keeping = false;
   /**
    * The timer of the round's timed status, while one runs, and when it is up (ms epoch): the deal (`dealing`), the
    * "1, 2, 3" (`countdown`) or the wait for held cards once Nertz is called (`grace`); the status says which. Each is
@@ -523,7 +525,7 @@ export class Room {
     this.sign(player, signed);
     this.conns.set(conn, player);
     this.note(player, { k: 'here' });
-    this.social.joined(player, this.players);
+    this.social.joined(player, () => this.players);
     if (fresh && (sit || (!this.roundOn && this.seatFor(player) !== null))) player.queued = ++this.queue;
     this.fill(); // a seat for them if they are waiting for one; cards, if theirs were dealt while they were away
     this.settle();
@@ -539,8 +541,15 @@ export class Room {
   private sign(player: Player, signed: SignedAs | null): void {
     const others = signed ? this.players.filter((p) => p !== player && p.account?.id === signed.id && this.hasPlace(p, player)) : [];
     for (const p of others) if (!seated(p) && !p.conn) this.fold(p, player);
-    player.account = signed && !others.some((p) => this.players.includes(p)) ? kept(signed) : null;
+    this.become(player, signed && !others.some((p) => this.players.includes(p)) ? kept(signed) : null);
     if (player.account) player.name = signed!.name ?? player.name;
+  }
+  /** `p` is signed in as `account` from now on. Voice was not theirs if it was somebody else who joined it: whoever is there now presses Join. (A guest who signs in is who they were.) */
+  private become(p: Player, account: Player['account']): void {
+    const other = p.account && p.account.id !== account?.id;
+    if (p.account?.id !== account?.id || p.account?.session !== account?.session) this.keeping = true;
+    p.account = account;
+    if (other) this.social.replaced(p, this.players);
   }
   /** `was`, only watching here, is `player` from now on: a table they hosted is still theirs. The window `was` had, if any, is whoever asked's to close. */
   private fold(was: Player, player: Player): Conn | null {
@@ -708,6 +717,7 @@ export class Room {
 
   /** The room is being forgotten: stops its timers and its bots. */
   close(): void {
+    this.social.close();
     this.stopRoundTimer();
     this.stopBots();
     this.cancel(this.hostAway?.timer);
@@ -747,8 +757,8 @@ export class Room {
     if (at === 'dealing' || at === 'countdown') this.state = { ...this.state!, status: { at: 'ready' } };
   }
 
-  /** The table as it is now, to keep: see `Kept`. */
-  kept(): Kept {
+  /** The table as it is now, to keep: see `Kept`. `stopping`: as the server stops, and not in case it crashes (`Social.kept`). */
+  kept(stopping = false): Kept {
     return {
       v: KEPT,
       code: this.code,
@@ -764,7 +774,7 @@ export class Room {
       ids: this.ids,
       state: this.state,
       aside: this.aside,
-      social: this.social.kept(),
+      social: this.social.kept(stopping),
       players: this.players.map(({ conn, ack, dirty, told, drags, changes, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level } : {}) })),
       host: this.host?.id ?? null,
       played: this.played === null ? null : this.playedMs(),
@@ -797,7 +807,6 @@ export class Room {
     room.rounds = kept.rounds;
     room.capacity = kept.capacity;
     room.unlisted = kept.unlisted ?? false;
-    room.social.restore(kept.social);
     room.snipes = kept.snipes;
     room.sitting = kept.sitting;
     room.queue = kept.queue;
@@ -806,6 +815,7 @@ export class Room {
     room.state = kept.state;
     room.aside = kept.aside;
     room.players = kept.players.map(({ bot, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: { level: bot, memory: freshMemory(), timer: null, pending: null } } : {}) }));
+    room.social.restore(kept.social, () => room.players);
     room.host = room.players.find((p) => p.id === kept.host) ?? null;
     room.played = kept.played;
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
@@ -1369,7 +1379,7 @@ export class Room {
     this.note(player, { k: 'away' });
     this.letGo(player);
     this.dealIn();
-    this.social.away(player, this.players);
+    this.social.dropped(player, () => this.players);
     this.settle(); // the remaining connected players may now all be stuck
   }
 
@@ -1495,7 +1505,7 @@ export class Room {
    */
   private unsign(scored = false): boolean {
     const over = this.players.filter((p) => p.account && !this.stands(p.account.session) && (scored || p.account.session !== undefined));
-    for (const p of over) p.account = null;
+    for (const p of over) this.become(p, null);
     if (over.length) this.signGuests();
     return over.length > 0;
   }
@@ -1503,7 +1513,7 @@ export class Room {
   /** `account` is gone (server/profile.ts): whoever here was signed in as it plays on as nobody's, no hand of theirs is kept as its, and nobody is told where its page was. */
   forgetAccount(account: string): void {
     const theirs = this.players.filter((p) => p.account?.id === account);
-    for (const p of theirs) p.account = null;
+    for (const p of theirs) this.become(p, null);
     if (this.reline(account, null) || theirs.length) this.keepNow();
   }
 
@@ -2007,8 +2017,8 @@ export class Room {
 
   /** A new score sheet, a change of account or the table going private or public: keep the new revision at once. */
   private keepNow(): void {
+    this.keeping = true;
     this.changed();
-    this.keep?.(this);
   }
 
   /** Records a change: bumps rev, marks who is owed a snapshot (default everyone) and schedules one flush. */
@@ -2017,6 +2027,10 @@ export class Room {
     if (this.state) this.pastOf(this.state).saw(this.state);
     this.rev++;
     this.changedAt = Date.now();
+    if (this.keeping && !only) {
+      this.keeping = false;
+      this.keep?.(this);
+    }
     for (const p of only ? [only] : this.players) if (!p.bot && p.conn) p.dirty = true;
     if (this.flushScheduled) return;
     this.flushScheduled = true;

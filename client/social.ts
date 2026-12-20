@@ -2,13 +2,14 @@
 // switches and who is in voice, fed by the server's chat messages (never by
 // snapshots); and what is open under the chat bar. It is what drives voice.ts.
 import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatLine, type Named, type SocialSettings, type VoiceMember } from '../shared/chat';
-import type { Rect } from './layout';
 import { hasSeat } from '../shared/protocol';
+import type { RoomView } from '../shared/types';
 import { windowed } from '../server/limit';
+import type { LinesAt } from './fittings';
 import { current, onSocial, post, subscribe as onNet } from './net';
 import { chatLine, voiceCame } from './sound';
 import { store } from './store';
-import { dropped as voiceDropped, leaveVoice, onSignal, rejoin, setIce, sync } from './voice';
+import { dropped as voiceDropped, leaveVoice, onSignal, seated, setIce, sync } from './voice';
 
 /** What is open under the chat bar: the line to type in, the voice slip, the slip of those watching, or nothing. */
 export type Open = 'chat' | 'voice' | 'watchers' | null;
@@ -22,6 +23,8 @@ export interface SocialState extends SocialSettings {
   /** The last `LINES_KEPT` lines said while this window was at the table. They are kept here alone: a page loaded again has none. */
   lines: readonly Heard[];
   inVoice: readonly VoiceMember[];
+  /** Those whose place in voice the server holds while their connection is away (shared/chat.ts, `held`). */
+  voiceHeld: readonly VoiceMember[];
   /**
    * Those of `lines` from other people (their ids) that arrived while the chat was not open. Opening it keeps them, each with
    * a red mark among the lines, until it is closed again; lines that come while it is open are seen as they come. A
@@ -33,8 +36,8 @@ export interface SocialState extends SocialSettings {
   passing: readonly { line: Heard; at: number }[];
   /** The notice that a round is over, kept out of `lines` and `passing` while the table here has yet to show how it ended (see `setUnrevealed`). */
   held: Heard | null;
-  /** The felt, where the table in this window shows one: the lines under the chat stop short of it (Chat.tsx, `useLinesAbove`). */
-  board: Rect | null;
+  /** The room the lines under the chat have, where the table in this window shows one (fittings.ts, `linesAt`). */
+  space: LinesAt | null;
 }
 
 /** How long a line just said stays over the table, and how many of them at most. */
@@ -45,7 +48,7 @@ export const LINES_KEPT = 50;
 /** Those who come or go within this long of the first are told in one line each way, and those in or out of voice heard in one boop. */
 export const GATHER_MS = 500;
 
-const fresh: SocialState = { lines: [], text: true, voice: true, watchText: true, watchVoice: true, inVoice: [], unread: [], open: null, passing: [], held: null, board: null };
+const fresh: SocialState = { lines: [], text: true, voice: true, watchText: true, watchVoice: true, inVoice: [], voiceHeld: [], unread: [], open: null, passing: [], held: null, space: null };
 const state = store(fresh);
 /** The round whose result the table in this window has yet to show; null with no table. */
 let unrevealed: number | null = null;
@@ -72,47 +75,57 @@ function add(line: Heard, news = false): void {
   set({ ...kept([...lines, line], news && open !== 'chat' ? [...unread, line.id] : unread), passing: passed(line) });
 }
 
-/** The people at table `code` but you, and those of them in voice: their names, by id. */
+/** The people at table `code` but you (`me`: who that is may change there, signed in or out), and those of them in voice: their names, by id. */
 interface Here {
   code: string;
+  me: number;
   table: ReadonlyMap<number, string>;
   voice: ReadonlyMap<number, string>;
 }
 /** Who was here as last told; null at no table. Kept while the line is down: what changed meanwhile is told once it is back. */
 let here: Here | null = null;
+/** And as it was last seen, which is told a moment later. */
+let seen: Here | null = null;
 let gathering: ReturnType<typeof setTimeout> | undefined;
 
-/** Who is here now; null while that is not known (at no table, or the line is down). One whose own line is down is at the table still, and in voice if they were: their window joins again as it is back. */
+/** Who is here now; null while that is not known (at no table, or the line is down). One whose own line is down is at the table still, and in voice for as long as the server keeps their place (`HOLD_MS`). */
 function present(): Here | null {
   const { room, status } = current();
   if (!room || status !== 'online') return null;
   const others = room.players.filter((p) => !p.bot && p.id !== room.me && p.up !== 'left' && p.up !== 'kicked');
-  const talking = new Set(state.get().inVoice.map((m) => m.id));
-  const was = here?.code === room.code ? here.voice : null;
+  const { inVoice, voiceHeld } = state.get();
+  const talking = new Set([...inVoice, ...voiceHeld].map((m) => m.id));
   const names = (of: typeof others) => new Map(of.map((p) => [p.id, p.name]));
-  return { code: room.code, table: names(others), voice: names(others.filter((p) => talking.has(p.id) || (!p.connected && was?.has(p.id)))) };
+  return { code: room.code, me: room.me, table: names(others), voice: names(others.filter((p) => talking.has(p.id))) };
 }
 
 /** Those in `a` and not in `b`. */
 const beyond = (a: ReadonlyMap<number, string>, b: ReadonlyMap<number, string>): Named[] => [...a].flatMap(([who, name]) => (b.has(who) ? [] : [{ who, name }]));
 
+/** The lists `look` last went by. A card played here changes neither, and there is nothing to look at. */
+let looked: { players: unknown; inVoice: unknown } | null = null;
+
 /** Who is here may have changed: if so, it is told a moment from now (`tell`). Whoever is here as you come is no news. */
 function look(): void {
+  const [players, { inVoice }] = [current().room?.players, state.get()];
+  if (looked?.players === players && looked?.inVoice === inVoice) return;
   const now = present();
   if (!now) return;
+  looked = { players, inVoice };
+  seen = now;
   const was = here;
-  if (was?.code === now.code && [beyond(now.table, was.table), beyond(was.table, now.table), beyond(now.voice, was.voice), beyond(was.voice, now.voice)].some((d) => d.length)) {
+  if (was?.code === now.code && was.me === now.me && [beyond(now.table, was.table), beyond(was.table, now.table), beyond(now.voice, was.voice), beyond(was.voice, now.voice)].some((d) => d.length)) {
     gathering ??= setTimeout(tell, GATHER_MS);
   } else here = now;
 }
 
-/** Tells who has come and gone since last told: a line each, where there is chat to read it in, and a boop for voice. */
+/** Tells who was seen to come and go since last told, the line up or down by now: a line each, where there is chat to read it in, and a boop for voice. */
 function tell(): void {
+  clearTimeout(gathering);
   gathering = undefined;
-  const [was, now] = [here, present()];
-  if (!was || !now) return; // (the line is down: looked at again once it is back)
+  const [was, now] = [here, seen];
+  if (!was || !now) return;
   here = now;
-  if (was.code !== now.code) return;
   const line = (by: Named[], to: Coming['to'], on: boolean): void => {
     if (by.length && state.get().text) add({ k: 'coming', by, to, on, id: ++heard });
   };
@@ -135,11 +148,12 @@ onSocial((msg) => {
     if (news) chatLine(); // (not for your own lines, nor for how a round went)
   } else if (msg.t === 'social') {
     setIce(msg.ice);
-    set({ text: msg.text, voice: msg.voice, watchText: msg.watchText, watchVoice: msg.watchVoice, inVoice: msg.inVoice });
-    sync(msg.inVoice);
-    look();
+    if (msg.text !== state.get().text) tell(); // (who came and went before the switch is told, or not, as it was then)
+    set({ text: msg.text, voice: msg.voice, watchText: msg.watchText, watchVoice: msg.watchVoice, inVoice: msg.inVoice, voiceHeld: msg.held ?? [] /* (none from the server before this one, if a deploy is taken back) */ });
+    // (Sent before the first snapshot of a connection, it waits for that: only then does this window know who it is.)
+    if (current().status === 'online') (barred(), sync(msg.inVoice), look());
   } else if (msg.t === 'outOfVoice') {
-    outOfVoice(); // the host's switches keep us out: the microphone is released at once
+    outOfVoice(); // the host's switches keep us out, or somebody else is signed in here: the microphone is released at once
   } else {
     void onSignal(msg.from, msg.data);
   }
@@ -152,21 +166,36 @@ onNet(() => {
   if (!net.room) {
     outOfVoice();
     state.set(fresh);
-    here = null;
+    here = seen = looked = null;
     clearTimeout(gathering);
     gathering = undefined;
   } else {
     if (wasOnline && net.status !== 'online') {
-      voiceDropped(); // the others are told we went; `sync` rejoins once the new socket is seated
-      set({ inVoice: [] });
+      voiceDropped();
+      set({ inVoice: [], voiceHeld: [] });
     }
-    if (net.status === 'online') rejoin(net.room.code); // (the page loaded again, as for a new build: back in voice if it was)
+    if (net.status === 'online') {
+      // (Another table, or another player at this one: sent away, or signed in or out. Voice was not theirs.)
+      const other = here && (here.code !== net.room.code || here.me !== net.room.me);
+      if (other) outOfVoice();
+      if (other || !wasOnline) seated(state.get().voiceHeld);
+      barred();
+    }
     // (The last of those watching sat down: their slip has nothing to show, and must not keep the chat's lines hidden.)
     if (state.get().open === 'watchers' && net.room.players.every(hasSeat)) set({ open: null });
     look();
   }
   wasOnline = net.status === 'online';
 });
+
+/** Whether the host's switches let you into voice at `room`: those watching may be kept out. */
+export const mayVoice = (room: RoomView, { voice, watchVoice }: SocialSettings): boolean => voice && (watchVoice || room.seat !== null);
+
+/** Kept out by them, a microphone still being asked for is not waited for, nor for the server to refuse it. */
+function barred(): void {
+  const { room } = current();
+  if (room && !mayVoice(room, state.get())) outOfVoice();
+}
 
 /** Kept out of voice, or out of the table (see `leaveVoice`): its slip put away with it. Leave in the slip keeps it open. */
 export function outOfVoice(): void {
@@ -200,11 +229,12 @@ export const setOpen = (open: Open): void => set({ open, unread: state.get().ope
 /** A line passing over the table is tapped: nothing is unread any more (whether or not it is still passing), and the lines over the table leave it at once. */
 export const readPassing = (): void => set({ unread: [], passing: [] });
 
-/** Where the table in this window has its felt (Table.tsx), or null: none shown. */
-export function setBoard(board: Rect | null): void {
-  const was = state.get().board;
-  if (was === board || (was && board && was.x === board.x && was.y === board.y && was.w === board.w && was.h === board.h)) return;
-  set({ board });
+/** The room the table in this window leaves the chat's lines (Table.tsx), or null: none shown. */
+export function setSpace(space: LinesAt | null): void {
+  const was = state.get().space;
+  const same = (a: LinesAt, b: LinesAt) => a.field?.left === b.field?.left && a.field?.width === b.field?.width && (['still', 'passing'] as const).every((k) => a[k].w === b[k].w && a[k].h === b[k].h);
+  if (was === space || (was && space && same(was, space))) return;
+  set({ space });
 }
 
 export const currentSocial = state.get;

@@ -6,8 +6,8 @@
 //
 // Of two players the one with the lower id always makes the offer, so two
 // offers can never cross.
-import type { VoiceMember } from '../shared/chat';
-import { current, post } from './net';
+import { HOLD_MS, type VoiceMember } from '../shared/chat';
+import { current, lastWord, onWord, post } from './net';
 import { GATE_MAX, gateLevel, getPrefs, loudness, micGain, setPrefs, watchPrefs } from './prefs';
 import { store } from './store';
 import { note } from './voiceLog';
@@ -28,11 +28,19 @@ export function setIce(servers: readonly RTCIceServer[] | undefined): void {
 
 const SPEAKING_LEVEL = 0.02;
 const METER_MS = 120;
+/** Without a word from the server for this long (the line down, the laptop asleep, the tab frozen), a page in voice comes back muted (`wake`). */
+const AWAY_MS = 60_000;
 
 interface VoiceState {
-  /** 'asking' while the browser is asking for the microphone. */
-  status: 'off' | 'asking' | 'on';
+  /**
+   * The player is in voice, and their microphone may be on: from their press of Join until they leave, are put out, or
+   * are at this table as this player no more. It is this page's to know, the line up or down, and the microphone
+   * follows it (`take`, `letGo`). Only a page loaded again starts with it, from the page before (`handed`).
+   */
+  inVoice: boolean;
   muted: boolean;
+  /** The microphone: not held, being asked of the browser, or held. */
+  status: 'off' | 'asking' | 'on';
   error: string | null;
   /** Players (by id) making sound right now (this one included). */
   speaking: readonly number[];
@@ -50,7 +58,7 @@ interface Peer {
 
 type Signal = { sdp: RTCSessionDescriptionInit } | { ice: RTCIceCandidateInit };
 
-const state = store<VoiceState>({ status: 'off', muted: false, error: null, speaking: [], links: {} });
+const state = store<VoiceState>({ inVoice: false, muted: false, status: 'off', error: null, speaking: [], links: {} });
 const link = (id: number, to: Link | null): void => {
   const { [id]: was, ...rest } = state.get().links;
   if (was !== (to ?? undefined)) set({ links: to ? { ...rest, [id]: to } : rest });
@@ -80,7 +88,7 @@ let meterTimer: ReturnType<typeof setInterval> | undefined;
 const peers = new Map<number, Peer>();
 const meters = new Map<number, { node: AnalyserNode; source: MediaStreamAudioSourceNode }>();
 /** Counts presses of Join, so an answer to an earlier microphone request is recognised as stale. */
-let asks = 0;
+let asks = 0; // (and whenever else it is asked for (`take`), or let go (`letGo`))
 
 const set = (next: Partial<VoiceState>): void => state.set({ ...state.get(), ...next });
 
@@ -89,53 +97,86 @@ const status = (): VoiceState['status'] => state.get().status;
 const myId = (): number | undefined => current().room?.me;
 
 /**
- * What survives a reload, as the seat does (client/net.ts, `keep`): while this window is in voice, sessionStorage says
- * at which table and whether muted, and a page loaded again there joins by itself (`rejoin`). A deploy is such a
- * reload: every page at a table loads the new build (client/net.ts, `renew`). Written wherever either changes.
+ * What a page in voice leaves the one it is loaded again as (as every page is for a new build), written as it goes and
+ * taken out by the next: so no copy of this tab has it, nor any other window of the player's.
  */
-const VOICE_KEY = 'nertz.voice';
-function keep(): void {
-  const room = current().room?.code;
-  try {
-    if (status() === 'on' && room) sessionStorage.setItem(VOICE_KEY, JSON.stringify({ room, muted: state.get().muted }));
-    else sessionStorage.removeItem(VOICE_KEY);
-  } catch {
-    // storage unavailable: after a reload, Join is pressed again
-  }
+interface Handed {
+  room: string;
+  me: number;
+  muted: boolean;
+  /** Its `lastWord`. */
+  word: number;
 }
-/**
- * What the page before this one left, read once. It stays kept until this page is in voice or out of it (`keep`): a page
- * loaded again before the microphone is given (a stale copy from the service worker, renewed at once) leaves it for the next.
- */
-let before = ((): { room?: unknown; muted?: unknown } | null => {
-  try {
-    return JSON.parse(sessionStorage.getItem(VOICE_KEY) ?? 'null') as { room?: unknown; muted?: unknown } | null;
-  } catch {
-    return null; // storage unavailable (or not ours)
-  }
-})();
+const HANDED_KEY = 'nertz.voice';
+/** What the page before this one left, until this one is seated. */
+let handed: Partial<Handed> | null = null;
+try {
+  handed = JSON.parse(sessionStorage.getItem(HANDED_KEY) ?? 'null') as typeof handed;
+  sessionStorage.removeItem(HANDED_KEY);
+} catch {
+  // storage unavailable (or not ours): after a reload, Join is pressed again
+}
+if (typeof addEventListener !== 'undefined') {
+  addEventListener('pagehide', () => {
+    const { room } = current();
+    const { inVoice, muted } = state.get();
+    const next = inVoice && room ? { room: room.code, me: room.me, muted, word: lastWord() } : handed;
+    try {
+      if (next) sessionStorage.setItem(HANDED_KEY, JSON.stringify(next));
+    } catch {
+      // storage unavailable
+    }
+  });
+  // (Gone and come back as it was, the page has its own memory.)
+  addEventListener('pageshow', () => {
+    try {
+      sessionStorage.removeItem(HANDED_KEY);
+    } catch {
+      // storage unavailable
+    }
+  });
+}
 
-/**
- * This window is at the table `room`: if it was in voice there before the page was loaded again, it joins again, muted
- * if it was; so it does if a long drop let its microphone go (`dropped`). Back sooner, it still has it.
- */
-export function rejoin(room: string): void {
-  clearTimeout(hold);
-  const was = before;
-  before = null;
-  if (!was) return;
-  if (was.room !== room) return keep();
-  set({ muted: was.muted === true });
-  void joinVoice();
+/** Whether a page that last had a word from the server at `since` was away too long to come back with its microphone open: whoever is at it may not know that it is. The one place that is decided. */
+const long = (since: number | undefined): boolean => !(Date.now() - since! < AWAY_MS);
+/** Back from such a time already, though the server has yet to say a word: muted for it, or Join pressed since. So a press of the microphone then holds. */
+let awake = false;
+/** Muted, if the page was away for long. Asked before each word of the server's is taken in, so before anything it leads to; and by the meter, the first thing to run in a page awake again. */
+function wake(): void {
+  if (awake || !state.get().inVoice || !long(lastWord())) return;
+  awake = true;
+  setMuted(true);
+}
+onWord(() => {
+  wake();
+  awake = false;
+});
+
+/** Tells the server, if this window is seated: in voice as we are now, or out of it. */
+function tell(on: boolean): void {
+  if (current().status === 'online') post({ t: 'voice', on, muted: state.get().muted });
+}
+
+/** The microphone's own tracks are silent while muted. */
+function hush(): void {
+  for (const t of mic?.getAudioTracks() ?? []) t.enabled = !state.get().muted;
 }
 
 // ---------------------------------------------------------------- the microphone
 
-/** Asks for the microphone (only now) and joins the table's voice chat. Call from a click (or after a reload: `rejoin`). */
-export async function joinVoice(): Promise<void> {
-  if (state.get().status !== 'off') return;
-  before = null; // (joined by hand meanwhile: `rejoin` has nothing left to do)
-  set({ status: 'asking', error: null });
+/** Join: in voice at this table from now. Call from a click. (Not with the line down: there is no one to say whether we may.) */
+export function joinVoice(): Promise<void> {
+  if (current().status !== 'online') return Promise.resolve();
+  awake = long(lastWord());
+  set({ error: null, inVoice: true });
+  return take();
+}
+
+/** Asks for the microphone, if it is not held or asked for already, and tells the table once it is there. */
+async function take(): Promise<void> {
+  if (status() === 'asking') return;
+  if (status() === 'on') return tell(true);
+  set({ status: 'asking' });
   const ask = ++asks;
   // Made inside the click, so the browser lets it (and the audio elements later) play. It tells who is speaking and carries your microphone's level and gate (`Send`): voice goes on without one.
   let made: AudioContext | null = null;
@@ -150,39 +191,43 @@ export async function joinVoice(): Promise<void> {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch {
     void made?.close();
-    if (ask === asks && status() === 'asking') {
-      set({ status: 'off', error: 'No microphone: check the browser permission.' });
-      keep();
-    }
+    if (ask !== asks) return;
+    leaveVoice();
+    set({ error: 'No microphone: check the browser permission.' });
     return;
   }
-  // (A context that is not running yet is wired once it is: `upkeep`.)
-  const wired = made?.state === 'running' ? await wire(made, stream) : null;
-  if (ask !== asks || status() !== 'asking') {
-    // Left the table while the browser was asking.
-    for (const t of [...stream.getTracks(), ...(wired?.stream.getTracks() ?? [])]) t.stop();
+  if (ask !== asks) {
+    // Let go while the browser was asking (`letGo`).
+    for (const t of stream.getTracks()) t.stop();
     void made?.close();
     return;
   }
+  // Ours from here, for `letGo` to stop at any moment; and silent at once if we are muted.
   mic = stream;
   ctx = made;
-  send = wired;
-  tune();
-  for (const t of mic.getAudioTracks()) t.enabled = !state.get().muted;
+  hush();
   meterTimer = setInterval(measure, METER_MS);
   ctx?.addEventListener('statechange', upkeep);
   note(made ? 'joined' : 'joined, no audio engine');
-  void upkeep();
+  await upkeep(); // (wired before anyone is sent it; a context that is not running yet, once it is)
+  if (ask !== asks) return;
   set({ status: 'on' });
-  keep();
-  post({ t: 'voice', on: true, muted: state.get().muted });
+  tell(true);
 }
 
-/** Out of voice: every connection closed and the microphone released. `tell` is false when the server already knows. */
-export function leaveVoice(tell = true): void {
-  clearTimeout(hold);
-  if (state.get().status === 'off') return;
+/** Leave: out of voice from now, and until Join is pressed again. `say`: to the server too (if the line is down, as it is back: `seated`); not when it is the server that put us out. */
+export function leaveVoice(say = true): void {
+  if (!state.get().inVoice) return;
+  set({ inVoice: false });
+  letGo();
+  if (say) tell(false);
+}
+
+/** The microphone released, or no longer asked for, and every connection closed. */
+function letGo(): void {
+  asks++;
   hangUp();
+  if (mic) note('left');
   for (const t of [...(mic?.getTracks() ?? []), ...(send?.stream.getTracks() ?? [])]) t.stop();
   mic = null;
   send = null;
@@ -196,17 +241,13 @@ export function leaveVoice(tell = true): void {
   }
   ctx = null;
   upkept = '';
-  note('left');
   set({ status: 'off', speaking: [] });
-  keep();
-  if (tell) post({ t: 'voice', on: false, muted: state.get().muted });
 }
 
 export function setMuted(muted: boolean): void {
-  for (const t of mic?.getAudioTracks() ?? []) t.enabled = !muted;
   set({ muted });
-  keep();
-  if (state.get().status === 'on') post({ t: 'voice', on: true, muted });
+  hush();
+  if (status() === 'on') tell(true);
 }
 
 /** Your microphone's level as its slider shows it: 0 while you are muted (the saved level is kept, to come back to). */
@@ -357,41 +398,49 @@ function hangUp(): void {
   for (const id of [...peers.keys()]) closePeer(id);
 }
 
-/** How long a dropped websocket keeps the microphone: a blip neither flickers the browser's light nor asks again. */
-export const HOLD_MS = 10_000;
 let hold: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * The websocket dropped: the connections are closed and `sync` makes them again once we are back. Still down after
- * `HOLD_MS`, the microphone is released as by Leave, and `rejoin` takes it again once back if it was unmuted.
+ * The websocket dropped: the connections are closed, and `sync` makes them again once we are back. The microphone is
+ * held (or still asked for) for `HOLD_MS`, so a blip neither flickers the browser's light nor asks again; still down
+ * then, it is let go until we are.
  */
 export function dropped(): void {
   hangUp();
-  if (status() !== 'on') return;
   clearTimeout(hold);
-  hold = setTimeout(() => {
-    const room = current().room?.code;
-    const muted = state.get().muted;
-    leaveVoice(false); // (the server let us go with the socket)
-    if (room && !muted) before = { room, muted };
-  }, HOLD_MS);
+  hold = setTimeout(letGo, HOLD_MS);
 }
+
+/**
+ * This window has been seated at its table, and says where it stands. A page that has been running goes by itself: in
+ * voice it carries on, muted as it is now (or away for long, `wake`), and otherwise it gives up any place the server still holds. Only a page
+ * loaded again has the server's word to go by, `held`: in voice if the page before it was and the place is held still,
+ * muted if either says so, or it was away for long.
+ */
+export function seated(held: readonly VoiceMember[]): void {
+  clearTimeout(hold);
+  const { room } = current();
+  const place = held.find((m) => m.id === room?.me);
+  if (handed && place && handed.room === room?.code && handed.me === place.id) set({ inVoice: true, muted: place.muted || handed.muted !== false || long(handed.word) });
+  else if (ran && place && !state.get().inVoice) tell(false);
+  handed = null;
+  ran = true;
+  if (state.get().inVoice) void take();
+}
+/** This page has been seated before: what it knows of its place is its own. (Newly loaded, it leaves a place it was not handed to the window that has it, or to run out.) */
+let ran = false;
 
 /** The server said who is in voice: connect to whoever is new, drop whoever has gone. */
 export function sync(members: readonly VoiceMember[]): void {
   const me = myId();
-  if (state.get().status !== 'on' || me === undefined) return;
-  if (!members.some((m) => m.id === me)) {
-    // The server does not have us (a new socket after a reconnect, or our join is still on its way): say so. Were we kept out, it says that instead ({ t: 'outOfVoice' }).
-    hangUp();
-    post({ t: 'voice', on: true, muted: state.get().muted });
-    return;
-  }
+  const mine = members.find((m) => m.id === me);
+  if (mine && !state.get().inVoice) return tell(false); // (the server has us in voice, and we are not: a word of ours crossed with one of its)
+  if (status() !== 'on' || !mine) return;
   for (const id of [...peers.keys()]) if (!members.some((m) => m.id === id)) closePeer(id);
   for (const { id } of members) {
     if (id === me || peers.has(id)) continue;
     const peer = open(id);
-    if (me < id) void offer(id, peer);
+    if (me! < id) void offer(id, peer);
   }
 }
 
@@ -502,10 +551,12 @@ function rms(node: AnalyserNode): number {
 }
 
 function measure(): void {
+  wake();
   const speaking: number[] = [];
   for (const [id, { node }] of meters) if (rms(node) > SPEAKING_LEVEL) speaking.push(id);
   speaking.sort((a, b) => a - b);
   if (speaking.join() !== state.get().speaking.join()) set({ speaking });
 }
 
+export const currentVoice = state.get;
 export const useVoice = state.use;

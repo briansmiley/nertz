@@ -483,6 +483,57 @@ describe('Room', () => {
     }
   });
 
+  it('the host who comes as someone with another place here hosts as them, and is gone from the place they had', () => {
+    const { room, conns } = roomWith(2);
+    const phone = new FakeConn();
+    room.join(phone, 'Ann', 'tok-phone', true, signedAs('ann'));
+    const back = new FakeConn();
+    room.join(back, 'Ann', 'tok-0000', false, signedAs('ann')); // (from the window that hosts, seated as a guest)
+    expect(whereAll(room, back)).toEqual(['P1@1', 'Ann@2']);
+    expect(back.room.players.find((p) => p.isHost)?.id).toBe(back.room.me);
+    expect([conns[0]!.closed, phone.closed]).toEqual([true, true]);
+    // And where it is their old place watching that goes, as they sign in where they are.
+    standUp(room, back);
+    room.disconnect(back);
+    room.resigned(conns[1]!, signedAs('ann'));
+    expect(whereAll(room, conns[1]!)).toEqual(['P1@1']);
+    expect(conns[1]!.room.players.find((p) => p.isHost)?.id).toBe(conns[1]!.room.me);
+  });
+
+  it('keeps the table at once as a window comes back signed in as someone else, and as a guest is their account again', () => {
+    const kept: string[] = [];
+    const { room, conns } = roomWith(1, { keep: (r) => kept.push(r.kept().players.map((p) => p.account?.handle ?? '-').join()) });
+    const now = (does: () => void): string[] => (kept.splice(0), does(), kept.splice(0));
+    const [ann, guest] = [new FakeConn(), new FakeConn()];
+    expect(now(() => room.join(ann, 'Ann', 'tok-ann0', true, { ...signedAs('ann'), session: 's' }))).toEqual(['-,ann-page']);
+    guest.signed = () => signedAs('ann');
+    room.join(guest, 'Guest', 'tok-gue0', true, null);
+    room.disconnect(conns[0]!);
+    expect(now(() => room.join(new FakeConn(), 'P0', 'tok-0000', false, signedAs('bob'), true))).toEqual(['bob-page,ann-page,-']);
+    expect(now(() => room.disconnect(ann, 'left'))).toEqual(['bob-page,ann-page']);
+  });
+
+  it('keeps the table at once as an account at it ends, changes, signs in or out, and a round it ends with only once it is scored', () => {
+    const kept: string[] = [];
+    let stands = true;
+    const { room, conns } = roomWith(1, { keep: (r) => kept.push(`${r.phase} ${r.kept().players.map((p) => p.account?.handle ?? '-').join()}`), stands: () => stands });
+    const ann = new FakeConn();
+    room.join(ann, 'Ann', 'tok-ann0', true, { ...signedAs('ann'), session: 's' });
+    const now = (does: () => void): string[] => (kept.splice(0), does(), kept.splice(0));
+    expect(now(() => room.reaccount({ ...signedAs('ann'), handle: 'annie' }))).toEqual(['lobby -,annie']);
+    expect(now(() => room.resigned(ann, null))).toEqual(['lobby -,-']);
+    expect(now(() => room.resigned(ann, { ...signedAs('ann'), session: 's' }))).toEqual(['lobby -,ann-page']);
+    stands = false;
+    expect(now(() => room.lapse())).toEqual(['lobby -,-']);
+    expect(now(() => room.lapse())).toEqual([]);
+    stands = true;
+    room.resigned(ann, { ...signedAs('ann'), session: 's' });
+    startRound(room, conns[0]!);
+    for (const c of [conns[0]!, ann]) sendIntent(room, c, 0, { k: 'draw' });
+    stands = false; // (run out unheard, as the round ends)
+    expect(now(() => [conns[0]!, ann].forEach((c) => sendIntent(room, c, 1, { k: 'end', on: true })))).toEqual(['results -,-']);
+  });
+
   it('the watching host who signs in as someone seated still hosts as that player', () => {
     const { room, conns } = roomWith(2);
     const host = conns[0]!;
@@ -4440,6 +4491,35 @@ describe('a table kept over a restart of the server', () => {
       await back.did({ k: 'draw' });
       expect(room.game!.players).not.toEqual(hands);
       await back.close();
+    });
+
+    it('whoever is in voice as it stops has their place in what is kept, also if that is kept once more before it is gone; one that just dies has none', async () => {
+      const a = await Client.open(server.port, null, 'Ann');
+      const b = await Client.open(server.port, a.code, 'Bob');
+      const room = server.rooms.get(a.code)!;
+      await startOver(room, a, [a, b]);
+      b.send({ t: 'voice', on: true, muted: true });
+      await vi.waitFor(() => expect(room.kept(true).social.places).toHaveLength(1));
+      const places = () => (JSON.parse(rows(join(dir, 'nertz.db'), 'room')[0]!.kept as string) as Kept).social.places?.map(({ id, muted }) => ({ id, muted }));
+      server.keep();
+      expect(places()).toBeUndefined();
+      server.update();
+      expect(places()).toEqual([{ id: b.last.room.me, muted: true }]);
+      await vi.waitFor(() => expect(room.connected).toBe(0));
+      server.keep();
+      expect(places()).toEqual([{ id: b.last.room.me, muted: true }]);
+    });
+
+    it('and at a table nothing else has changed at since it was last kept', async () => {
+      const a = await Client.open(server.port, null, 'Ann');
+      const room = server.rooms.get(a.code)!;
+      server.keep();
+      a.send({ t: 'voice', on: true, muted: false });
+      await vi.waitFor(() => expect(room.kept(true).social.places).toHaveLength(1));
+      server.update();
+      await vi.waitFor(() => expect(a.closeCode).toBe(CLOSE_UPDATE));
+      await restarted();
+      expect(server.rooms.get(a.code)!.kept(true).social.places).toMatchObject([{ id: a.last.room.me, muted: false }]);
     });
 
     it('the host changing just the chat switches still changes what is kept', async () => {
