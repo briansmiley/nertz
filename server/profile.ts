@@ -18,6 +18,9 @@ import type { Rounds } from './rounds';
 /** All of it that can be changed, and room to spare. */
 const MAX_BODY_BYTES = 1024;
 
+/** The most pictures being sent or drawn at once, each its account's only one: what they come to is held in memory until its turn (server/pictures.ts). */
+const MOST_PICTURES = 16;
+
 /** The square asked for, `?crop=x,y,side`: undefined for none said, null for what is not one. */
 function cropOf(said: string | null): Crop | null | undefined {
   if (said === null) return undefined;
@@ -63,6 +66,8 @@ export function deviceIn(said: unknown): Device | null {
 
 export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }: ProfileKeeping) {
   const { ours, who, body, nobody } = preamble({ accounts, home });
+  /** The accounts a picture is being read or drawn for. */
+  const drawing = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
     if (path === PICTURE_PATH) return picture(req, res);
     if (path === PUSH_PATH) return push(req, res);
@@ -167,7 +172,8 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
    * PUT a picture of yourself, with the square of it to show (`cropOf`), or with no body another square of the one you
    * have, or DELETE yours: answered with your profile as it now is. Which one another square is of is said (`?of=`, its
    * address): no longer the one you have (changed in another window), it is 409, and the one you have stays. GET: its
-   * original, which nobody else is ever given.
+   * original, which nobody else is ever given. One picture of an account's is taken at a time, and MOST_PICTURES of
+   * everyone's: past that it is to be sent again (429), and is not read.
    */
   async function picture(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
@@ -179,6 +185,20 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       const had = asker.picture && pictureAt(asker.picture);
       return had ? pictures.serveOriginal(had, req, res) : json(res, 404, null);
     }
+    if (method !== 'PUT') return repicture(req, res, asker);
+    if (drawing.has(asker.id) || drawing.size >= MOST_PICTURES) return json(res, 429, null);
+    drawing.add(asker.id);
+    try {
+      await repicture(req, res, asker);
+    } finally {
+      drawing.delete(asker.id);
+    }
+  }
+
+  /** Another picture for `asker`, or none, as they ask. */
+  async function repicture(req: IncomingMessage, res: ServerResponse, asker: Account): Promise<void> {
+    if (!pictures) return;
+    const method = req.method;
     const read = async (): Promise<Buffer | null | typeof TOO_BIG> => (method !== 'PUT' ? null : Number(req.headers['content-length']) > MAX_SENT_BYTES ? TOO_BIG : readUpTo(req, MAX_SENT_BYTES));
     const came = await body(req, res, asker, MAX_SENT_BYTES, read);
     if (!came) return;
@@ -189,13 +209,13 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const recut = sent?.length === 0;
     if (recut && asked.get('of') !== me.picture) return json(res, 409, null);
     const id = !sent || crop === null ? null : sent.length ? await pictures.put(sent, crop) : had && crop ? await pictures.recut(had, crop) : null;
-    if (method === 'PUT' && !id) return json(res, 400, null);
     let unused = id; // the new one, until the account has it; then the one it had
     try {
       // (Asked again: the account may have gone while the picture was drawn, or have another picture than the one cut.)
       const still = accounts.current(me.id);
       if (!still) return void nobody(res);
       if (recut && still.picture !== me.picture) return json(res, 409, null);
+      if (method === 'PUT' && !id) return json(res, 400, null);
       unused = accounts.repicture(me.id, id);
     } finally {
       pictures.remove(unused);

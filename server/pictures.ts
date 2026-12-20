@@ -57,8 +57,8 @@ export interface Pictures {
 let drawing: Promise<unknown> = Promise.resolve();
 
 /**
- * What `draw` draws: null for nothing it can. One at a time: the server has two CPUs, and several pictures drawn at
- * once would take both from the game.
+ * What `draw` draws: null for nothing it can. One at a time: the server has one CPU, and a share of
+ * it (fly.toml), and several pictures drawn at once would take it from the game.
  */
 function inTurn<T>(draw: () => Promise<T | null>): Promise<T | null> {
   const drawn = drawing.then(draw).catch(() => null); // (not a picture, or a broken one)
@@ -151,10 +151,13 @@ export function openPictures(dir: string): Pictures {
       return drawn && keep(drawn.original, drawn.square);
     },
     async recut(id, crop) {
-      // (Read before anything waits: another cut of it may remove it meanwhile.)
-      const original = await readFile(fullest(id)).catch(() => null);
-      const square = original && (await inTurn(() => cut(original, crop)));
-      return square && keep(original, square);
+      // (Read in its turn, not before: what waits holds nothing. Gone by then, its account has another picture or none.)
+      const drawn = await inTurn(async () => {
+        const original = await readFile(fullest(id));
+        const square = await cut(original, crop);
+        return square && { original, square };
+      });
+      return drawn && keep(drawn.original, drawn.square);
     },
     remove,
     serve(path, req, res) {

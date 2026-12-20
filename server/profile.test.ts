@@ -529,6 +529,31 @@ describe('profile', () => {
       expect((await fetch(`http://localhost:${server.port}/pictures/0123456789abcdef.webp`)).status).toBe(404);
     });
 
+    // SMI-711: every one sent was read, and its original with it, before its turn: one account could fill the memory with them.
+    it('is drawn one at a time for each account, and for so many accounts at once: the next is told to wait, with nothing of it read', async () => {
+      const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
+      const first = await put(ada, '0,0,1', await halves());
+      /** A picture begun and never finished: what it is answered, if that does not wait for the rest. */
+      const begun = (browser: Browser, at = PICTURE) => {
+        const asked = request({ host: 'localhost', port: server.port, path: at, method: 'PUT', headers: { origin: ACCOUNTS.url, cookie: browser.cookie, 'content-type': 'application/octet-stream' } });
+        const status = new Promise<number | undefined>((resolve) => asked.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', () => resolve(undefined)));
+        asked.write(Buffer.alloc(1024));
+        return { status, end: () => void asked.destroy() };
+      };
+      const one = begun(ada);
+      try {
+        await vi.waitFor(async () => expect((await recut(ada, 'none', '0,0,0.5')).status).toBe(429)); // (a 409, until that one has come)
+        expect((await recut(ada, first, '0,0,0.5')).status).toBe(429);
+        expect(await begun(ada).status).toBe(429);
+        expect(await profile(ada)).toMatchObject({ picture: first });
+        expect(await colour(await put(bob, '1,0,1', await halves()))).toBe('blue'); // (nobody else waits for theirs)
+      } finally {
+        one.end();
+      }
+      // (That one let go, its account's next is taken.)
+      await vi.waitFor(async () => expect((await recut(ada, first, '0,0,0.5')).status).toBe(200));
+    });
+
     it('from nobody is refused before any of it is read', async () => {
       // A body begun and never finished, of no size said: were it read before whose it is was asked, no answer would come.
       const put = request({ host: 'localhost', port: server.port, path: PICTURE, method: 'PUT', headers: { origin: ACCOUNTS.url, 'content-type': 'application/octet-stream' } });
