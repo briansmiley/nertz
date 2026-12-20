@@ -32,13 +32,14 @@ import { onDrag, onSnipe, pause, playable, post, queueDraw, useNet, useReach } f
 import { openCorner, sheetUp, useCorner } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
-import { ballot, canResume, perform, standing } from './actions';
+import { ballot, canResume, pauseKeyAction, perform, standing } from './actions';
 import { useDismiss } from './dismiss';
 import { usePicture } from './picture';
 import { AskKick, AskStandUp, Name } from './Host';
 import { Follow, YouGuest } from './Profile';
 import { onwardSays } from './Sheet';
 import { usePeople } from './account';
+import { useHotkey } from './hotkey';
 import { calm, lookOf, seenLook, usePrefs, type Prefs } from './prefs';
 import { beaten, hush, sniped as snipeSound, stage as stageSound, useTraySound } from './sound';
 import { clamp, smoothstep } from '../shared/numbers';
@@ -1078,6 +1079,10 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     } else if (was && was.phase !== 'pressed') letGo(was);
     return d;
   };
+
+  // The pause key, like Space, does nothing under the score sheet.
+  const pausing = reading ? null : pauseKeyAction(room);
+  useHotkey(prefs.pauseKey, pausing ? () => (perform(pausing, room), pausing === 'pause' ? 'Paused' : 'Resumed') : null);
 
   // Space draws like a click on the stock, and puts back a card that stands tapped (hand.ts, 'draw'). A control the
   // keyboard has reached keeps Space to press or tick itself (one clicked with the mouse blurs, so Space still draws).

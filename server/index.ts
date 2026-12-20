@@ -31,7 +31,7 @@ import { seatAt, type Tables } from './seat';
 const ROOM_TTL_MS = 10 * 60_000; // a room with no connections lives this long
 const LOBBY_TTL_MS = 60_000; // ...unless it never dealt a round: an abandoned lobby holds nothing worth keeping
 const SWEEP_MS = 60_000;
-const KEEP_MS = 30_000; // a table with a round on is kept this often (see `keep`)
+const KEEP_MS = 30_000; // a changed table is kept this often (see `keep`)
 const UPDATE_MS = 500; // stopping for an update, the server stays this long after closing its sockets, for the windows to hear why
 const HEARTBEAT_MS = 30_000;
 const MAX_ROOMS = 2000;
@@ -74,7 +74,7 @@ export interface NertzServer {
   rooms: Map<string, Room>;
   /** Deletes rooms that have had no connections for their TTL (shorter for a table that never dealt). Runs on a timer; exposed for tests. */
   sweep(now?: number): void;
-  /** Keeps every table with a round on that has changed since it was last kept, as it is now. Runs on a timer; exposed for tests. */
+  /** Keeps every table that has changed since it was last kept, as it is now. Runs on a timer; exposed for tests. */
   keep(): void;
   /**
    * Before `close`, when the server is to be started anew (a deploy): every round stands still (`Room.halt`), every
@@ -202,24 +202,15 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const real = accounts && rounds && realHandler({ accounts, rounds, home });
   /** Who each open socket is signed in as: what its cookie said as it opened, for as long as it is open and the account is there. */
   const signed = new Map<WebSocket, Account>();
-  /** Does `change` to every table, and keeps at once each one it changed: what is kept of an account is never what it was before. */
-  const keepChanged = (change: (room: Room) => void): void =>
-    keep(
-      [...rooms.values()].filter((room) => {
-        const rev = room.rev;
-        change(room);
-        return room.rev !== rev;
-      }),
-    );
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
   const gone = (account: string): void => {
     for (const [ws, as] of signed) if (as.id === account) signed.delete(ws);
-    keepChanged((room) => room.forgetAccount(account));
+    for (const room of rooms.values()) room.forgetAccount(account);
   };
   /** An account has changed (its page made private, its picture): its sockets are it as it now is, and so is whoever sits at a table as it. */
   const changed = (account: Account): void => {
     for (const [ws, as] of signed) if (as.id === account.id) signed.set(ws, account);
-    keepChanged((room) => room.reaccount(account));
+    for (const room of rooms.values()) room.reaccount(account);
   };
   /** A table anyone may see listed (`/tables`): someone at it just now, not private, and not just opened (its host may be about to make it private). */
   const listed = (room: Room, now = Date.now()): boolean => room.connected > 0 && !room.unlisted && now - room.openedAt >= listAfterMs;
@@ -243,36 +234,35 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         setTimeout(() => guard('a beacon', call), Math.max(0, room.openedAt + listAfterMs - Date.now())).unref();
       }
     : undefined;
-  // A table is kept in the database from one server to the next: while a round of it is on, every KEEP_MS if anything
-  // at it has changed since (so what a crash costs is the last half minute), at once as an account at it goes or
-  // changes (`keepChanged`), and whatever it is doing as the server goes down (`update`). Kept no longer once that round
-  // is scored (what is kept is never a round already in the record) or the table is forgotten.
+  // A changed table is kept every KEEP_MS, between rounds too, until forgotten. A change of visibility or of an
+  // account at it cannot wait, nor can a round just scored: first the record, then the sheet.
   const kept = db && { put: db.prepare('insert or replace into room (code, kept) values (?, ?)'), drop: db.prepare('delete from room where code = ?') };
   /** The `rev` each table was last kept at. */
   const keptAt = new WeakMap<Room, number>();
   const unkeep = (code: string): void => guard('forgetting a kept table', () => void kept?.drop.run(code));
-  /** Keeps tables as they are now, in one write: `these`, or else those with a round on that have changed since they were last kept. */
-  const keep = (these?: Iterable<Room>): void => {
+  /** Writes `these`, or every changed table, together. Only a write that went through counts. */
+  const keep = (these: Iterable<Room> = rooms.values()): void => {
     if (!db || !kept) return;
-    guard('keeping the tables', () =>
+    guard('keeping the tables', () => {
+      const written: Room[] = [];
       transaction(db, () => {
-        const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.rev);
-        for (const room of due) {
+        for (const room of these) {
+          if (keptAt.get(room) === room.rev) continue;
           guard(`table ${room.code}`, () => {
             kept.put.run(room.code, JSON.stringify(room.kept()));
-            keptAt.set(room, room.rev);
+            written.push(room);
           });
         }
-      }),
-    );
+      });
+      for (const room of written) keptAt.set(room, room.rev);
+    });
   };
   /** What every table is told to do with a round that has ended. */
   const record: RoomOptions['record'] = (round) => {
     if (!rounds) return;
     guard('keeping a round', () => rounds.keep(round));
-    unkeep(round.code);
   };
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, came, ...(options.changes && { changes: options.changes }) };
+  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, keep: (room) => keep([room]), came, ...(options.changes && { changes: options.changes }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer. Each account at one is as it is now, and they are kept again so, at once: an account

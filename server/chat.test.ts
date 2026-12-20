@@ -264,7 +264,7 @@ describe('voice', () => {
     join(room, c2);
     expect(a.social.inVoice.map((m) => m.id)).toEqual([0, 2]);
 
-    send(room, c2, { t: 'leave' });
+    room.disconnect(c2, 'left');
     expect(a.social.inVoice.map((m) => m.id)).toEqual([0]);
   });
 });

@@ -100,19 +100,25 @@ export class Social {
     this.announce(members);
   }
 
-  handle(member: Member, members: readonly Member[], isHost: boolean, msg: SocialClientMsg): void {
+  /** Returns true only when one of the switches kept with the table moved. */
+  handle(member: Member, members: readonly Member[], isHost: boolean, msg: SocialClientMsg): true | void {
     switch (msg.t) {
       case 'chat':
         return this.say(member, members, msg.text);
       case 'social': {
         if (!isHost) return;
-        this.text = msg.text ?? this.text;
-        this.voice = msg.voice ?? this.voice;
-        this.watchText = msg.watchText ?? this.watchText;
-        this.watchVoice = msg.watchVoice ?? this.watchVoice;
+        let changed = false;
+        for (const key of ['text', 'voice', 'watchText', 'watchVoice'] as const) {
+          const to = msg[key];
+          if (to === undefined || this[key] === to) continue;
+          this[key] = to;
+          changed = true;
+        }
+        if (!changed) return;
         // Voice switched off puts everyone out at once, and off for those watching puts them out; nobody is put back in when it returns.
         for (const m of [...this.inVoice.keys()]) if (!this.mayVoice(m)) this.putOut(m);
-        return this.announce(members);
+        this.announce(members);
+        return true;
       }
       case 'voice': {
         if (msg.on && !this.mayVoice(member)) return this.putOut(member);

@@ -1,15 +1,16 @@
 // What the lobby's sheet and the score sheet both offer of the table's places: names, bots, standing up, those
 // watching, and the foot's tools.
-import { Fragment, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { plays } from '../shared/engine';
 import { signedIn, useAccount } from './account';
-import { cleanName, freeSeats, hasSeat, levelsFor, MAX_NAME_LENGTH, MIN_PLAYERS } from '../shared/protocol';
+import { cleanName, freeSeats, hasSeat, levelsFor, MAX_NAME_LENGTH, MAX_MEMBERS, MIN_PLAYERS } from '../shared/protocol';
 import type { BotLevel, PlayerView, RoomView } from '../shared/types';
 import { openAction, press, type ActionId } from './actions';
 import { useDismiss } from './dismiss';
 import { Dropdown, Pop } from './Dropdown';
 import { AskKick, AskStandUp, handsOn, NewHost } from './Host';
-import { Chair, Door, RobotPlus, Sit } from './icons';
-import { ICONS } from './Menu';
+import { Chair, Door, Eye, RobotPlus, Sit } from './icons';
+import { ICONS, useCovered } from './Menu';
 import { addBot, nameBot, removeBot, sit, useReach } from './net';
 import { FollowOrGuest } from './Profile';
 
@@ -39,7 +40,7 @@ export function AddBot({ room }: { room: RoomView }) {
   const [level, setLevel] = useState<BotLevel>('medium');
   const levels = levelsFor(!!signedIn(useAccount())?.admin);
   // A full table has no slip to open: the robot is there, faded, and says why.
-  if (freeSeats(room.seats) === 0) {
+  if (freeSeats(room.seats) === 0 || room.players.length >= MAX_MEMBERS) {
     return (
       <span className="pop-at">
         <button type="button" className="icon bare" aria-disabled="true" aria-label="Add a bot: the table is full" data-tip="The table is full">
@@ -149,8 +150,73 @@ export function StandUp({ room, who }: { room: RoomView; who: PlayerView }) {
   );
 }
 
-/** On the score sheet and the watchers' lists, for someone with no seat: not here, away (asking for one or not: the server seats nobody away); here, waiting for one, or spectating. */
-export const seatless = (p: PlayerView): string => (!p.connected ? 'Away' : p.queued ? 'Waiting for a seat' : 'Spectating');
+export const SEAT_STATUS = { sitting: 'Sitting next round', next: 'Next in line', waiting: 'In the queue', away: 'Away', watching: 'Spectating' };
+type Status = keyof typeof SEAT_STATUS;
+interface Place {
+  status: Status;
+  action: 'seat' | 'queue' | 'watch' | null;
+  full?: boolean;
+}
+
+/** The room lists the queue first asked first. Someone away keeps their place but takes no seat until they are back. */
+export function seatless(room: Pick<RoomView, 'players' | 'seats'>, who: PlayerView): Place {
+  if (!who.connected) return { status: 'away', action: who.queued ? null : 'queue' };
+  const free = freeSeats(room.seats);
+  const waiting = room.players.filter((p) => p.queued && p.connected);
+  if (!who.queued) {
+    const full = waiting.length >= free;
+    return { status: 'watching', action: full ? 'queue' : 'seat', full };
+  }
+  const ahead = waiting.findIndex((p) => p.id === who.id);
+  return { status: ahead < free ? 'sitting' : ahead === free ? 'next' : 'waiting', action: 'watch', full: ahead >= free };
+}
+
+type Watcher = { who: PlayerView; place: Place };
+
+/** A seat for yourself, or for someone else by the host's word. At a full table the host chooses one name
+ * from the whole list. Only you can change your mind about waiting. */
+export function SitControl(props: { place: Place; other?: PlayerView; strip?: boolean } | { watchers: Watcher[]; me: number }) {
+  if ('watchers' in props) {
+    const choices = props.watchers.filter(({ who, place }) => who.id !== props.me && place.action === 'queue');
+    if (!choices.length) return null;
+    return (
+      <select className="sit" aria-label="Add to the queue" value="" onChange={(e) => sit(true, Number(e.target.value))}>
+        <option value="" disabled>Queue…</option>
+        {choices.map(({ who }) => <option key={who.id} value={who.id}>{who.name}</option>)}
+      </select>
+    );
+  }
+  const { place: { action }, other, strip } = props;
+  if (!action || (other && action !== 'seat')) return null;
+  const seat = action === 'seat';
+  const label = other ? `Seat ${other.name}` : seat ? 'Take a seat' : action === 'queue' ? 'Join the queue' : 'Just watch';
+  const art = seat && !strip;
+  return (
+    <button type="button" className={art ? 'sit seat-art' : 'sit'} aria-label={art ? label : undefined} data-tip={art ? label : undefined} onClick={() => sit(action !== 'watch', other?.id)}>
+      {seat && <Sit />}
+      {!art && label}
+    </button>
+  );
+}
+
+/** Along the foot of the felt. In the lobby the same words and button go by your name. */
+export function Spectating({ room }: { room: RoomView }) {
+  const me = room.players.find((p) => p.id === room.me);
+  if (useCovered() || !me || room.phase === 'lobby') return null;
+  let place: Place;
+  if (!hasSeat(me)) place = seatless(room, me);
+  else if (!plays(me)) place = { status: 'watching', action: null };
+  else if (room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)) place = { status: 'sitting', action: null };
+  else return null;
+  return (
+    <p className="spectating">
+      {place.status === 'sitting' ? <Sit /> : <Eye />}
+      <b>{SEAT_STATUS[place.status]}</b>
+      {place.full && <span className="note">Table full</span>}
+      <SitControl place={place} strip />
+    </p>
+  );
+}
 
 /** Someone away, by the name: the door out, faint, with the word on hover. */
 export const AwayMark = () => (
@@ -163,37 +229,31 @@ export const AwayMark = () => (
 /** `butYou`: leave you out, where you have a place of your own (the lobby's top line). */
 export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean }) {
   const host = room.players.find((p) => p.id === room.me)?.isHost;
-  const list = (label: string, them: PlayerView[]) =>
-    them.length > 0 && (
-      <p className="watching">
+  const groups: Record<Status, Watcher[]> = { sitting: [], next: [], waiting: [], away: [], watching: [] };
+  for (const who of room.players) {
+    if (hasSeat(who) || (butYou && who.id === room.me)) continue;
+    const place = seatless(room, who);
+    groups[place.status].push({ who, place });
+  }
+  return Object.values(groups).map((group) => {
+    if (!group.length) return null;
+    const label = SEAT_STATUS[group[0]!.place.status];
+    return (
+      <p className="watching" key={label}>
         <small>{label}</small>
-        {them.map((p) => (
-          <span key={p.id} className={p.id === room.me ? 'you' : ''}>
-            <Named who={p}>{p.name}</Named>
-            {!p.connected && <AwayMark />}
-            <FollowOrGuest who={p} you={p.id === room.me} />
-            {!p.queued && (p.id === room.me || host) && (
-              <button type="button" className="sit seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
-                <Sit />
-              </button>
-            )}
-            {p.queued && p.id === room.me && (
-              <button type="button" className="sit" onClick={() => sit(false)}>
-                Just watch
-              </button>
-            )}
-            {host && p.id !== room.me && <Unseat who={p} />}
+        {host && <SitControl watchers={group} me={room.me} />}
+        {group.map(({ who, place }) => (
+          <span key={who.id} className={who.id === room.me ? 'you' : ''}>
+            <Named who={who}>{who.name}</Named>
+            {!who.connected && <AwayMark />}
+            <FollowOrGuest who={who} you={who.id === room.me} />
+            {(who.id === room.me || host) && <SitControl place={place} other={who.id === room.me ? undefined : who} />}
+            {host && who.id !== room.me && <Unseat who={who} />}
           </span>
         ))}
       </p>
     );
-  return (
-    <>
-      {['Waiting for a seat', 'Away', 'Spectating'].map((label) => (
-        <Fragment key={label}>{list(label, room.players.filter((p) => p.seat === null && seatless(p) === label && !(butYou && p.id === room.me)))}</Fragment>
-      ))}
-    </>
-  );
+  });
 }
 
 /** One of the table's actions (actions.ts) as an icon among the sheet's tools, while it is open to you. */

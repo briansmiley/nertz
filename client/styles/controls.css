@@ -462,9 +462,35 @@ img.art {
   }
 }
 
-/* Taking a seat beside a name (spectating): the chair tucked in, bare. */
-.watching .sit.seat-art,
-.voice-slip li > button.seat-art:not(.mic-at) {
+/* Asking for a place or giving it up, on paper or felt. A quiet word beside a name, even for a host with twenty watching. */
+select.sit,
+button.sit:not(.seat-art) {
+  margin-left: 0.3rem;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 600 0.85rem/1.3 var(--ui);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+select.sit {
+  appearance: none;
+  width: 4em;
+  margin: 0;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .sit:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* Taking a seat beside a name: the chair tucked in, bare. */
+button.sit.seat-art {
   display: inline-grid;
   place-items: center;
   margin-left: 0.3rem;
@@ -485,19 +511,6 @@ img.art {
   .seat-art:hover img.art {
     transform: translateY(-2px) rotate(-4deg);
   }
-}
-
-.watching .sit,
-.top .sit,
-.voice-slip li > button:not(.mic-at) {
-  margin-left: 0.3rem;
-  padding: 1px 9px 2px;
-  border: 1.5px solid var(--ink);
-  border-radius: 99px;
-  font: 600 0.8rem/1.3 var(--ui);
-  color: var(--ink);
-  background: var(--marigold);
-  cursor: pointer;
 }
 
 /* A dropdown (Dropdown.tsx): the one chosen and a caret, a line under it only under the pointer or while open (as

@@ -837,6 +837,14 @@ button.code.copy small {
     margin: 0;
   }
 
+  .pad.lobby > .top.watcher .person {
+    flex-wrap: wrap;
+  }
+
+  .pad.lobby > .top.watcher .badge {
+    margin-left: 0;
+  }
+
   .pad.lobby > .top .sit {
     margin-left: 0;
   }
