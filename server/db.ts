@@ -304,6 +304,27 @@ const MIGRATIONS: string[] = [
    alter table profile add column beacon text not null default 'off';
    update profile set beacon = was;
    alter table profile drop column was;`,
+  // `rev`: which revision of a real game is kept, another at every change to its sheet, so that nothing made from an older
+  // one is written over it (server/rounds.ts `saveReal`). Each column of its sheet has an id of its own, its writer's
+  // browser's to draw, the same through every change; those from before have one that starts with a dash, as none drawn
+  // does: nothing says which of their guests were someone who took themselves off. `real_left`: who has since, for its
+  // writer not to put them back. `real_gone`: the drafts of those its writer deleted, in that order, for no window left
+  // open to make them again.
+  `alter table real_game add column rev text not null default '';
+   update real_game set rev = lower(hex(randomblob(16)));
+   alter table real_player add column id text not null default '';
+   update real_player set id = '-' || lower(hex(randomblob(16)));
+   create unique index real_player_id on real_player (game, id);
+   create table real_left (
+     game text not null references real_game (id) on delete cascade,
+     account text not null,
+     primary key (game, account)
+   ) strict, without rowid;
+   create table real_gone (
+     logged_by text not null,
+     draft text not null,
+     primary key (logged_by, draft)
+   ) strict;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

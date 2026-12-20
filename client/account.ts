@@ -8,16 +8,18 @@
 // much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, onRefused, useAnswer, whole, type Answer, type Asking } from './ask';
-import { cameIn, here, leaveFor, leavePage, moved } from './address';
+import { leftBy, writingSaver } from './realKeep';
+import type { Said, Saver } from './realSheet';
+import { addressIn, cameIn, here, leaveFor, leavePage, moved } from './address';
 import { onSignedOnLine, reach, redial, signedOnLine, subscribe as onNet } from './net';
 import { dropRounds } from './record';
 import './push'; // (pings to this browser go by who is signed in: client/who.ts `onWho`)
 import { forgetStyle } from './style'; // (and so does how the cards are dressed)
 import { store } from './store';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
-import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
-import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { BEACONS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -40,6 +42,9 @@ const set = (next: Signed): void => {
   if (you && was?.id === you.id && was.handle !== you.handle) moved(was.handle, you.handle); // (the address following your page)
   signed.set(next);
   heard(you ?? (waysIn(next) ? null : undefined));
+  // (A real game written here that the server has not heard: its sheet, if that is up, sends it itself.)
+  const at = typeof location === 'undefined' ? null : addressIn(location.pathname);
+  if (you && leftBy(you.id) && !(at?.list === 'real' && !at.game)) void writer(you.id).refresh();
 };
 /** Nobody is signed in here, whatever the server has yet to say: the ways in are for it to say. */
 const nobody = (over: () => void): void => {
@@ -473,99 +478,194 @@ export function readPeople(status: number, body: unknown): Person[] | null {
   return each(body, read);
 }
 
+/** A real game's player, as the server said them on a line of a list. */
+function readListed(p: unknown): RealLine['players'][number] | null {
+  const said = p as { name?: unknown; you?: unknown; handle?: unknown } | null;
+  return said && text(said.name) && typeof said.you === 'boolean' && (said.handle === null || (text(said.handle) && handleOf(said.handle) === said.handle)) ? { name: said.name, you: said.you, handle: said.handle } : null;
+}
+/** And on its sheet. */
+function readPlayer(p: unknown): RealPlayer | null {
+  const listed = readListed(p);
+  const { id, who } = (p ?? {}) as { id?: unknown; who?: unknown };
+  return listed && text(id) && (who === null || text(who)) ? { id, who, ...listed } : null;
+}
+
 /** A real game, as the server said it: null for what is not one. */
-function readGame(g: unknown): RealGame | null {
-  const v = g as { id?: unknown; at?: unknown; mine?: unknown; draft?: unknown; finished?: unknown; players?: unknown; rounds?: unknown } | null;
-  if (!v || !text(v.id) || !whole(v.at) || typeof v.mine !== 'boolean' || typeof v.finished !== 'boolean' || (v.draft !== undefined && !text(v.draft))) return null;
-  const players = each(v.players, (p) => {
-    const said = p as { name?: unknown; you?: unknown; handle?: unknown } | null;
-    return said && text(said.name) && typeof said.you === 'boolean' && (said.handle === null || (text(said.handle) && handleOf(said.handle) === said.handle)) ? { name: said.name, you: said.you, handle: said.handle } : null;
-  });
-  const rounds = players && each(v.rounds, (r) => (Array.isArray(r) && r.length === players.length && r.every((n) => n === null || whole(n)) ? (r as (number | null)[]) : null));
-  return players && rounds ? { id: v.id, at: v.at, mine: v.mine, ...(v.draft !== undefined && { draft: v.draft }), finished: v.finished, players, rounds } : null;
+export function readGame(g: unknown): RealGame | null {
+  const v = g as Partial<Record<keyof RealGame, unknown>> | null;
+  const players = each(v?.players, readPlayer);
+  const rounds = players && each(v!.rounds, (r) => (Array.isArray(r) && r.length === players.length && r.every((n) => n === null || whole(n)) ? (r as (number | null)[]) : null));
+  const yours = v?.yours as { draft?: unknown; rev?: unknown } | null | undefined;
+  if (!v || !players || !rounds || !text(v.id) || !whole(v.at) || typeof v.finished !== 'boolean' || yours === undefined || (yours && (!text(yours.draft) || !text(yours.rev)))) return null;
+  return { id: v.id, at: v.at, yours: yours && { draft: yours.draft as string, rev: yours.rev as string }, finished: v.finished, players, rounds };
 }
 
 /** What an answer about your real games comes to: null for none to show (nobody signed in, no good answer). */
-export function readReal(status: number, body: unknown): RealGame[] | null {
-  return status === 200 ? each(body, readGame) : null;
-}
+export const readReal = (status: number, body: unknown): RealLine[] | null =>
+  status !== 200
+    ? null
+    : each(body, (g) => {
+        const v = g as Partial<Record<keyof RealLine, unknown>> | null;
+        const players = each(v?.players, readListed);
+        return v && players && text(v.id) && whole(v.at) && typeof v.finished === 'boolean' && (v.total === null || whole(v.total)) ? { id: v.id, at: v.at, finished: v.finished, players, total: v.total } : null;
+      });
 
-/** Your real games as last heard (the first `REAL_LISTED`), and who you are. */
-const real = store<{ of: string; games: RealGame[] } | null>(null);
+/** Your real games as last heard: the first of them, as many as have been asked for, and whether those are `all`; and who you are. */
+interface Reals {
+  of: string;
+  games: RealLine[];
+  all: boolean;
+}
+const real = store<Reals | null>(null);
 /** How many times a real game has been finished, edited or taken off here: your record of them is asked for afresh at each. */
 const realChanges = store(0);
+/** How often they have been asked for: only the last asking is heard. */
+let realAsks = 0;
 
-async function askReal(who: string): Promise<void> {
-  const { status, body } = await askJson(REAL_PATH);
-  const games = readReal(status, body);
-  if (games && signedIn(signed.get())?.id === who) real.set({ of: who, games });
+/** Asks for the first of `who`'s real games afresh, until there are more than `past` of them or no more: list by list, each those after the last of the one before. */
+async function askReal(who: string, past = 0): Promise<void> {
+  const n = ++realAsks;
+  const games: RealLine[] = [];
+  for (let all = false; !all && games.length <= past; ) {
+    const last = games.at(-1);
+    const { status, body } = await askJson(last ? `${REAL_PATH}?${new URLSearchParams({ at: String(last.at), id: last.id })}` : REAL_PATH, { as: who });
+    const got = readReal(status, body);
+    if (!got || n !== realAsks || signedIn(signed.get())?.id !== who) return;
+    games.push(...got);
+    all = got.length < REAL_LISTED;
+    if (all || games.length > past) real.set({ of: who, games, all });
+  }
 }
+/** As many of them afresh as are listed. */
+const againReal = (who: string): Promise<void> => askReal(who, Math.max(0, (real.get()?.of === who ? real.get()!.games.length : 0) - 1));
 
-/** The real games you wrote down or are in, your unfinished one first, then the latest, asked for afresh each time something that shows them comes up: null until they are known. */
-export function useReal(): RealGame[] | null {
+/**
+ * The real games you wrote down or are in, your unfinished one first, then the latest: as many as have been asked for
+ * (`more`, for as many again as are listed at once), asked for afresh each time something that shows them comes up. Null until they are known.
+ */
+export function useReal(): (Pick<Reals, 'games' | 'all'> & { more: () => Promise<void> }) | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = real.use();
-  useEffect(() => void (who && askReal(who)), [who]);
-  return known?.of === who ? known.games : null;
+  useEffect(() => void (who && againReal(who)), [who]);
+  return who && known?.of === who ? { games: known.games, all: known.all, more: () => askReal(who, known.games.length) } : null;
 }
 
-/** Your real games past the first `skip`, as many as are listed at once: null for no answer. */
-export async function moreReal(skip: number): Promise<RealGame[] | null> {
-  const { status, body } = await askJson(`${REAL_PATH}?skip=${skip}`);
-  return readReal(status, body);
+/** The real game `by` is writing, as it is kept: null for none, undefined for no answer. */
+export async function realWriting(by: string): Promise<RealGame | null | undefined> {
+  const { status, body } = await askJson(REAL_WRITING_PATH, { as: by });
+  const game = status === 200 ? (body as { game?: unknown } | null)?.game : undefined; // (an answer cut short is none)
+  return game === null ? null : (readGame(game) ?? undefined);
 }
+
+/** Each real game as it was last heard of, however it was (asked for, or answered to a change of it), by whose window heard and its id: 'none' for none of theirs. */
+const heardGames = store<Record<string, RealGame | 'none'>>({});
+const heardGame = (of: string, id: string, game: RealGame | 'none'): void => heardGames.set({ ...heardGames.get(), [`${of} ${id}`]: game });
 
 /** The real game `id`, yours or one you are in, afresh as one is changed here: 'none' for none of those, null until known. */
 export function useRealGame(id: string): RealGame | 'none' | null {
   const who = signedIn(useAccount())?.id ?? null;
-  const [game, setGame] = useState<{ id: string; game: RealGame | 'none' }>();
+  const heard = heardGames.use();
   useAnswer(
     who && `${REAL_PATH}/${encodeURIComponent(id)}`,
     (status, body) => (status === 404 ? 'none' : status === 200 ? readGame(body) : null),
-    (g) => g && setGame({ id, game: g }),
-    { again: realChanges.use() },
+    (g) => g && who && heardGame(who, id, g),
+    { again: realChanges.use(), as: who },
   );
-  return game?.id === id ? game.game : null;
+  return heard[`${who} ${id}`] ?? null;
 }
 
-/** A change to your real games, asked of the server: what it answered (status 0 for nothing); once taken, and `counts`, your games and your record of them asked for afresh. */
-async function changeReal(path: string, method: 'POST' | 'DELETE', body?: object, counts = true): Promise<Answer> {
-  const who = signedIn(signed.get())?.id;
-  const answer = who ? await askJson(path, { method, body, as: who }) : { status: 0, body: null };
-  if (who && answer.status === 200 && counts) {
-    await askReal(who);
+/**
+ * A change to the real games of `by`, whose window this is, asked of the server (which does nothing for anyone else):
+ * what it answered (status 0 for nothing); once taken, and `counts`, or if one was changed elsewhere, your games and your
+ * record of them asked for afresh.
+ */
+async function changeReal(path: string, method: 'POST' | 'DELETE', by: string, body?: object, counts = true): Promise<Answer> {
+  const answer = await askJson(path, { method, body, as: by });
+  const game = readGame((answer.body as { game?: unknown } | null)?.game);
+  if (game) heardGame(by, game.id, game);
+  if ((answer.status === 200 && counts) || answer.status === 409) {
+    await againReal(by);
     realChanges.set(realChanges.get() + 1);
   }
   return answer;
 }
 
-/**
- * Keeps a real game as it is written now (server/real.ts): its id (null, for an unfinished one emptied). `{ player }`
- * for one not taken because of that player, by their place on the sheet; null for one not taken otherwise.
- */
-export async function saveReal(game: RealGameSent): Promise<{ id: string | null } | { player: number } | null> {
-  const { status, body } = await changeReal(REAL_PATH, 'POST', game, game.finished);
-  const said = body as { id?: unknown; player?: unknown } | null;
-  if (status === 200) return said && (said.id === null || text(said.id)) ? { id: said.id } : null;
-  if (status !== 400 || !said || !whole(said.player)) return null;
-  // (Who you know, asked afresh: added again, that player is whoever they are now.)
-  const who = signedIn(signed.get())?.id;
-  if (who) await askPeople(who);
-  return { player: said.player };
+/** What an answer to a sheet sent comes to. */
+export function readSaid(status: number, body: unknown): Said {
+  const said = body as { game?: unknown; off?: unknown; full?: unknown } | null;
+  if (status === 200 || status === 409) {
+    const game = readGame(said?.game);
+    return game ? (status === 200 ? { game } : { stale: game }) : status === 409 && said?.game === null ? { stale: null } : null;
+  }
+  if (status === 0 || status === 401 || status === 429 || status >= 500) return null; // (401: it waits for its writer)
+  const off = status === 400 && said?.off && typeof said.off === 'object' ? Object.entries(said.off).filter((o): o is [string, string] => text(o[1])) : [];
+  if (off.length) return { off: Object.fromEntries(off) };
+  return status === 400 && said?.full === true ? 'full' : 'no';
 }
 
-/** How many of the finished real games you wrote down have a guest of this name in them, and not the person of this handle: none, for no answer. */
-export async function guestGames(name: string, handle: string): Promise<number> {
-  const { status, body } = await askJson(`${REAL_GUESTS_PATH}?${new URLSearchParams({ name, handle })}`);
-  const said = body as { games?: unknown } | null;
-  return status === 200 && said && whole(said.games) ? said.games : 0;
+/** Sends the sheet of a real game of `by`'s as it is now written, to be kept (server/real.ts). */
+export async function saveReal(by: string, game: RealGameSent): Promise<Said> {
+  const { status, body } = await changeReal(REAL_PATH, 'POST', by, game, game.finished);
+  const said = readSaid(status, body);
+  if (said && typeof said === 'object' && 'off' in said) knownAsks.set(knownAsks.get() + 1);
+  return said;
 }
 
-/** Makes the guest of this name that person in all of those (`guestGames`): whether it was done. */
-export const linkGuests = async (name: string, handle: string): Promise<boolean> => (await changeReal(REAL_GUESTS_PATH, 'POST', { name, handle })).status === 200;
+/** The saver of the real game `of` is writing. */
+export const writer = (of: string): Saver => writingSaver(of, { post: (sheet) => saveReal(of, sheet), read: () => realWriting(of) });
 
-/** Takes the real game `id` off your record (the game itself, if you wrote it down): whether it was taken. */
-export const unreal = async (id: string): Promise<boolean> => (await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE')).status === 200;
+/** Who can be put in a real game, as last heard, and whose window heard. */
+const known = store<{ of: string; list: RealPerson[] } | null>(null);
+/** How many times someone was found not to be one of them: they are asked for afresh at each. */
+const knownAsks = store(0);
+
+/** What an answer to who can be put in one comes to: null for no good one. */
+export const readKnown = (status: number, body: unknown): RealPerson[] | null =>
+  status !== 200
+    ? null
+    : each(body, (p) => {
+        const listed = readListed(p);
+        const { who } = (p ?? {}) as { who?: unknown };
+        return listed && listed.handle !== null && text(who) ? { who, name: listed.name, handle: listed.handle, you: listed.you } : null;
+      });
+
+/** Who you can put in a real game, you first, afresh each time something that offers them comes up: none until they are known. */
+export function useKnown(): RealPerson[] {
+  const who = signedIn(useAccount())?.id ?? null;
+  const heard = known.use();
+  useAnswer(who && REAL_PEOPLE_PATH, readKnown, (list) => list && who && known.set({ of: who, list }), { again: knownAsks.use(), as: who });
+  return heard?.of === who ? heard.list : NOBODY;
+}
+const NOBODY: RealPerson[] = [];
+
+/** The same as they are now: null until the server has said since this came up, and said again every so often, for as long as it is. */
+export function useKnownNow(by: string): RealPerson[] | null {
+  const [now, setNow] = useState<RealPerson[] | null>(null);
+  useAnswer(REAL_PEOPLE_PATH, readKnown, (list) => list && setNow(list), { every: KNOWN_MS, as: by });
+  return now;
+}
+const KNOWN_MS = 5000;
+
+/** The finished real games `by` wrote down that have a guest of this name in them, and not `who`, each at its revision: none, for no answer. */
+export async function guestGames(by: string, name: string, who: string): Promise<Record<string, string>> {
+  const { status, body } = await askJson(`${REAL_GUESTS_PATH}?${new URLSearchParams({ name, who })}`, { as: by });
+  const games = status === 200 && (body as { games?: unknown } | null)?.games;
+  return games && typeof games === 'object' ? Object.fromEntries(Object.entries(games).filter((g): g is [string, string] => text(g[1]))) : {};
+}
+
+/** Makes the guest of this name `who` in those `games` (`guestGames`), where they are as they were: whether it was heard. (`guestGames` again says which were not.) */
+export const linkGuests = async (by: string, name: string, who: string, games: Record<string, string>): Promise<boolean> => (await changeReal(REAL_GUESTS_PATH, 'POST', by, { name, who, games })).status === 200;
+
+/** Deletes a real game `by` wrote down, as it was at this revision: whether it is gone. (Another by now, it is not, and `useRealGame` has it.) */
+export async function deleteReal(by: string, id: string, rev: string): Promise<boolean> {
+  const { status } = await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE', by, { rev });
+  return status === 200 || status === 404;
+}
+/** Takes `by` off a real game someone else wrote down: whether they are off it. */
+export async function leaveReal(by: string, id: string): Promise<boolean> {
+  const { status } = await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}/me`, 'DELETE', by);
+  return status === 200 || status === 404;
+}
 
 /** Who you follow and who follows you as last heard, and who you are. */
 const people = store<{ of: string; list: Person[] } | null>(null);

@@ -108,6 +108,14 @@ export function switchList(list: List): void {
   changed();
 }
 
+/** The real game being written is kept, as `game`: its own address in the place of the sheet's, where that is up. */
+export function keptAs(game: string): void {
+  const at = addressIn(location.pathname);
+  if (at?.list !== 'real' || at.game) return;
+  history.replaceState(history.state, '', pathOf({ ...at, game }));
+  changed();
+}
+
 /** Goes to the decks page, from here (unless already on it): the browser's back comes back. */
 export function showDecks(): void {
   if (!decksIn(location.pathname)) go('/decks');
@@ -167,10 +175,34 @@ export function setRoom(code: string | null): void {
   changed();
 }
 
+/** How many things there are in this window that would be lost with it. */
+let holds = 0;
+const askFirst = (e: BeforeUnloadEvent): void => e.preventDefault();
+/** Has the browser ask before this window goes, until it is let go of (what this returns) by everyone who holds it. */
+export function holdWindow(): () => void {
+  if (!holds++) addEventListener('beforeunload', askFirst);
+  return () => void (--holds || removeEventListener('beforeunload', askFirst));
+}
+
+/** The page held (`holdPage`), and what is told of the browser leaving it. */
+let holding: { path: string; left: () => void } | null = null;
+
+/** Holds the window, and it at the page it is on, for something there that would be lost: the browser's back (or forward) comes to nothing but `left`, until it is let go of (what this returns). */
+export function holdPage(left: () => void): () => void {
+  const mine = (holding = { path: here(), left });
+  const free = holdWindow();
+  return () => (free(), void (holding === mine && (holding = null)));
+}
+
 /**
  * The browser's back or forward has landed on another address. At a table that address is put back as the table's:
  * left as it landed, it would name a page with the table still up, and a reload would go there instead of sitting
- * back down.
+ * back down. Off a page that is held, that page is put back, to be gone back from once it is let go of.
  */
-const landed = (): void => (table ? setRoom(table) : changed());
+const landed = (): void => {
+  if (table) return setRoom(table);
+  if (!holding) return changed();
+  history.pushState(FROM_HERE, '', holding.path);
+  holding.left();
+};
 if (typeof window !== 'undefined') window.addEventListener('popstate', landed);

@@ -86,6 +86,10 @@ export interface Accounts {
    * With that key (`undo`), take the follow off as the list is read.
    */
   people(account: string, undo?: string): { id: string; unfollow?: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
+  /** Who `other` is to `account` alone, for it to say them by (`RealPerson.who`, `Person.unfollow`): nothing anyone else could know them by, nor the account's id. */
+  refer(account: string, other: string): string;
+  /** Whether `who`, as `account` says it (`refer`), is nobody who still has an account. */
+  isGone(account: string, who: string): boolean;
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
@@ -436,8 +440,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
      where profile.account in (select followed from follow where account = :me union select account from follow where followed = :me)
      order by lower(coalesce(name, case when not private then handle end)), case when not private then handle end`,
   );
+  const referKey = hkdfSync('sha256', options.secret, '', 'nertz/person', 32);
+  const refer = (account: string, other: string): string => createHmac('sha256', referKey).update(JSON.stringify([account, other])).digest('hex');
+  const everyone = db.prepare('select id from "user"');
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
-  const unfollowKey = hkdfSync('sha256', options.secret, '', 'nertz/private-unfollow', 32);
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
   const subscribe = db.prepare('insert or replace into device (endpoint, account, session, p256dh, auth, added) values (?, ?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
@@ -523,7 +529,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const rows = people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[];
       return rows.flatMap(({ id, name, handle, picture, following, follower }) => {
         // A private follow has a name of its own, different for each follower. Neither account id leaves the server.
-        const key = following && !handle ? createHmac('sha256', unfollowKey).update(JSON.stringify([account, id])).digest('hex') : null;
+        const key = following && !handle ? refer(account, id) : null;
         if (key && key === undo) {
           unfollow.run(account, id);
           following = 0;
@@ -532,6 +538,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         return [{ id, name, handle, picture: picture && pictureUrl(picture), following: !!following, follower: !!follower, ...(following && key && { unfollow: key }) }];
       });
     },
+    refer,
+    isGone: (account, who) => !(everyone.all() as { id: string }[]).some(({ id }) => refer(account, id) === who),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
     subscribe: ({ account, session }, { endpoint, p256dh, auth }) =>

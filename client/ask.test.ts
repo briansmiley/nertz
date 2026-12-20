@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AS_HEADER } from '../shared/paths';
 import { asking, askJson, each, whole } from './ask';
 
 /** The server, as the test plays it: every question asked of it, each to be answered when the test says. */
@@ -96,6 +97,14 @@ describe('asking for as long as it is wanted', () => {
     expect(asked.map((a) => a.url)).toEqual(['/tables']);
     await asked[0]!.answer(200, '{"open":0}');
     expect(heard).toEqual(['200:{"open":0}']);
+  });
+
+  it('asks as whoever it is told to, each time, when nobody is known to be signed in here', async () => {
+    vi.useFakeTimers();
+    const stop = asking('/real/people', read, () => {}, 5000, 'u1');
+    await vi.advanceTimersByTimeAsync(5000);
+    stop();
+    expect(asked.map((a) => (a.init.headers as Record<string, string>)[AS_HEADER])).toEqual(['u1', 'u1']);
   });
 
   it('tells what the reader makes of no answer, too', async () => {

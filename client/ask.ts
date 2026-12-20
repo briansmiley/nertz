@@ -66,13 +66,13 @@ export async function askJson(url: string, { method = 'GET', body: says, as = sh
 }
 
 /**
- * Asks `url` now, and every `every` ms after if that is said: `heard` is told what `read` makes of each answer. Returns
+ * Asks `url` now (as whoever `Asking` would have it, unless `as` says), and every `every` ms after if that is said: `heard` is told what `read` makes of each answer. Returns
  * the way to stop, after which nothing more is asked, and an answer still on its way is not heard.
  */
-export function asking<T>(url: string, read: Read<T>, heard: (value: T) => void, every?: number): () => void {
+export function asking<T>(url: string, read: Read<T>, heard: (value: T) => void, every?: number, as?: string | null): () => void {
   let stale = false;
   const ask = (): void =>
-    void askJson(url).then(({ status, body }) => {
+    void askJson(url, as ? { as } : {}).then(({ status, body }) => {
       const value = read(status, body); // (read even when no longer heard: what a reader notes of it, as client/account.ts notes a sign-in ended, still counts)
       if (!stale) heard(value);
     });
@@ -85,9 +85,9 @@ export function asking<T>(url: string, read: Read<T>, heard: (value: T) => void,
 }
 
 /**
- * `asking`, for as long as what shows it is up: afresh each time `url` or `again` changes (and every `every` ms), what
+ * `asking`, for as long as what shows it is up: afresh each time `url`, `again` or `as` changes (and every `every` ms), what
  * was asked before then never heard. Nothing is asked for a null `url`.
  */
-export function useAnswer<T>(url: string | null, read: Read<T>, heard: (value: T) => void, { again, every }: { again?: unknown; every?: number } = {}): void {
-  useEffect(() => (url === null ? undefined : asking(url, read, heard, every)), [url, again, every]);
+export function useAnswer<T>(url: string | null, read: Read<T>, heard: (value: T) => void, { again, every, as }: { again?: unknown; every?: number; as?: string | null } = {}): void {
+  useEffect(() => (url === null ? undefined : asking(url, read, heard, every, as)), [url, again, every, as]);
 }

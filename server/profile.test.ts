@@ -11,6 +11,7 @@ import { DRAWN_HANDLE_LENGTH, firstName, giveHandle, HANDLE_ALPHABET, handleFrom
 import { openDb } from './db';
 import { sweepAccounts } from './forget';
 import { startServer, type NertzServer } from './index';
+import type { RealRounds } from '../shared/types';
 import { openRounds } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, rows as allRows, type Googler } from './testkit';
 
@@ -375,8 +376,10 @@ describe('profile', () => {
       snipe: { card: 'AS', of_seat: 1 },
       round_log: { header: '{"seats":[{"account":"gone"}]}', events: '[]' },
       room: { code: 'ABCD', kept: '{}' }, // Room.restored checks the players as the table comes back.
-      real_game: { id: 'g', draft: 'd', finished_at: 1 },
-      real_player: { game: 'g', name: 'Ada' },
+      real_game: { id: 'g', draft: 'd', finished_at: 1, rev: 'r' },
+      real_player: { game: 'g', name: 'Ada', id: 'p' },
+      real_left: { game: 'g' },
+      real_gone: { draft: 'd' },
       real_score: { game: 'g' },
       report: { id: 'r', status: 'kept', sent: null, kind: null, text: 'hi', name: 'Ada', room: null, context: null, title: null, issue: null, issue_id: null, post: null, setup: null },
     };
@@ -419,6 +422,8 @@ describe('profile', () => {
       delete from profile;
       delete from "user";
       drop view real_hand;
+      drop table real_left;
+      drop table real_gone;
       drop table real_score;
       drop table real_player;
       drop table real_game;
@@ -448,6 +453,11 @@ describe('profile', () => {
       create view real_hand as select * from real_score;
       drop index real_game_writing;
       alter table real_game drop column finished_at;
+      drop table real_left;
+      drop table real_gone;
+      drop index real_player_id;
+      alter table real_player drop column id;
+      alter table real_game drop column rev;
       pragma user_version = 27;
       insert into real_game values ('g', 1, null, 'd');
       insert into real_player values ('g', 0, 'Ann', null);
@@ -505,11 +515,16 @@ describe('profile', () => {
     `);
     const rounds = openRounds(db);
     const players = [{ name: 'Ada', account: 'ada' }, { name: 'Bob', account: 'bob' }, { name: 'Guest', account: null }];
-    rounds.saveReal('ada', 'done', players, [[5, 9, 0]], true);
-    rounds.saveReal('ada', 'writing', players, [[1, 2, 3]], false);
+    const keep = (draft: string, scores: RealRounds, finished: boolean) =>
+      rounds.saveReal('ada', { draft, was: null, rev: draft, players: players.map((p, i) => ({ id: `c${i}`, name: p.name, who: p.account })), rounds: scores, finished }, (who) => ({ account: who }));
+    keep('done', [[5, 9, 0]], true);
+    keep('writing', [[1, 2, 3]], false);
+    db.exec("insert into real_gone values ('ada', 'old'); insert into real_left select id, 'ida' from real_game where draft = 'done'");
     db.close();
     await start();
     expect(rows('real_game')).toMatchObject([{ logged_by: null, draft: 'done' }]);
+    expect(rows('real_game')[0]!.rev).not.toBe('done'); // (nothing made from it with her in it is written over it)
+    expect([rows('real_left'), rows('real_gone')]).toEqual([[], []]);
     expect(rows('real_player')).toMatchObject([{ name: '', account: null }, { name: 'Bob', account: 'bob' }, { name: 'Guest', account: null }]);
     expect(rows('real_score')).toHaveLength(3);
     expect(rows('device')).toMatchObject([{ endpoint: 'here' }]);
@@ -920,6 +935,7 @@ describe('profile', () => {
       expect(await list(cy)).toEqual([{ ...privateBob, following: true, follower: false, unfollow: expect.any(String) }]);
       expect(await list(ada)).toEqual([row]);
       expect((await follow(ada, path)).status).toBe(404);
+      expect((await ada.ask(`${FOLLOWING}/${path}`, undefined, { method: 'DELETE', as: null })).status).toBe(401); // (no window from before has this key to send: it says whose it is)
       expect(await (await unfollow(ada, path + '?list')).json()).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
       expect(await list(ada)).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
       expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([]);
@@ -1079,7 +1095,7 @@ describe('profile', () => {
     // (The database as it was before the migration that makes them: and one with no name, from signing in by email.)
     write("update profile set name = null where name = '李'");
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
-    for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
+    for (const real of ['view real_hand', 'table real_left', 'table real_gone', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('drop table device');
     write('alter table profile drop column beacon');
     write('alter table profile drop column deck_style');
@@ -1110,7 +1126,7 @@ describe('profile', () => {
     await ada.ask('/profile', { private: true }, { method: 'PUT' });
     await server.close();
     // (The database as it was before the migration that adds the switch.)
-    for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
+    for (const real of ['view real_hand', 'table real_left', 'table real_gone', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('drop table device');
     write('alter table profile drop column beacon');
     write('alter table profile drop column deck_style');

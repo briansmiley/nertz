@@ -3,7 +3,7 @@ import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
 import { AS_HEADER, PICTURE_PATH, PROFILE_PATH, SESSION_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
-import { claimedBy, read, readPeople, readPage, readReal, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
+import { claimedBy, read, readPeople, readGame, readKnown, readPage, readReal, readSaid, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 import { heard } from './who';
 
 describe('who the server says is signed in', () => {
@@ -663,17 +663,48 @@ describe('who you follow and who follows you, as the server says it', () => {
 });
 
 describe('your real games, as the server says them', () => {
-  const game = { id: 'ab12', at: 5, mine: true, draft: 'd1', finished: false, players: [{ name: 'Ada', you: true, handle: 'ada' }, { name: 'Dee', you: false, handle: null }], rounds: [[3, null], [1, 2]] };
-  it('are each its sheet: yours to edit by its draft, and whether it is finished', () => {
-    expect(readReal(200, [game, { ...game, mine: false, draft: undefined, finished: true }])).toEqual([game, { ...game, mine: false, draft: undefined, finished: true }]);
+  const players = [{ name: 'Ada', you: true, handle: 'ada' }, { name: 'Dee', you: false, handle: null }];
+  const line = { id: 'ab12', at: 5, finished: false, players, total: 4 };
+  const columns = [{ id: 'c1', who: 'w1', ...players[0]! }, { id: 'c2', who: null, ...players[1]! }];
+  const game = { id: 'ab12', at: 5, yours: { draft: 'd1', rev: 'r1' }, finished: false, players: columns, rounds: [[3, null], [1, 2]] };
+  it('are each a line: who was in it, and what you came to, if you were', () => {
+    expect(readReal(200, [line, { ...line, total: null, finished: true }])).toEqual([line, { ...line, total: null, finished: true }]);
     expect(readReal(401, null)).toBeNull();
   });
 
-  it('are none for anything that is not one: a handle that is not one, a round the wrong width, no word of finished', () => {
-    expect(readReal(200, [{ ...game, players: [{ name: 'Ada', you: true, handle: '../stats' }, game.players[1]] }])).toBeNull();
-    expect(readReal(200, [{ ...game, rounds: [[1]] }])).toBeNull();
-    expect(readReal(200, [{ ...game, finished: undefined }])).toBeNull();
-    expect(readReal(200, [{ ...game, draft: 7 }])).toBeNull();
+  it('are none for anything that is not one: a handle that is not one, no word of finished or of what you came to', () => {
+    expect(readReal(200, [{ ...line, players: [{ name: 'Ada', you: true, handle: '../stats' }, players[1]] }])).toBeNull();
+    expect(readReal(200, [{ ...line, finished: undefined }])).toBeNull();
+    expect(readReal(200, [game])).toBeNull();
+  });
+
+  it('one is its sheet, yours to edit by its draft and revision; none, for a round the wrong width, or no word of whose', () => {
+    expect(readGame(game)).toEqual(game);
+    expect(readGame({ ...game, yours: null })).toEqual({ ...game, yours: null });
+    for (const not of [null, { ...game, rounds: [[1]] }, { ...game, players }, { ...game, yours: undefined }, { ...game, yours: { draft: 'd1' } }]) expect(readGame(not)).toBeNull();
+  });
+
+  it('what came of one sent: kept, or another is; who it is not kept with, or no room; a no; and no answer, for the server gone wrong or an answer that does not read', () => {
+    expect(readSaid(200, { game })).toEqual({ game });
+    expect(readSaid(200, { game: null })).toBeNull();
+    expect(readSaid(409, { game })).toEqual({ stale: game });
+    expect(readSaid(409, { game: null })).toEqual({ stale: null });
+    expect(readSaid(400, { off: { c1: 'Bob', c2: '—' } })).toEqual({ off: { c1: 'Bob', c2: '—' } });
+    expect(readSaid(400, { off: { c1: 7 } })).toBe('no');
+    expect(readSaid(400, { full: true })).toBe('full');
+    for (const status of [400, 403, 413]) expect(readSaid(status, null)).toBe('no');
+    for (const status of [0, 401, 429, 502]) expect(readSaid(status, null)).toBeNull();
+    expect(readSaid(200, null)).toBeNull();
+  });
+});
+
+describe('who you can put in a real game, as the server says them', () => {
+  it('are each a word for them, and what they go by: none without it, or for nobody signed in', () => {
+    const ada = { who: 'w1', name: 'Ada', handle: 'ada', you: true };
+    expect(readKnown(200, [ada])).toEqual([ada]);
+    expect(readKnown(200, [{ ...ada, who: undefined }])).toBeNull();
+    expect(readKnown(200, [{ ...ada, handle: null }])).toBeNull();
+    expect(readKnown(401, null)).toBeNull();
   });
 });
 

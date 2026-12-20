@@ -52,6 +52,13 @@ describe('what is up', () => {
     expect(view(home('/u/ada'), idle, 'unknown')).toEqual({ k: 'home', side: 'wait' });
   });
 
+  it('the real game being written is up before the server says who is signed in, for whoever was last; nothing else of theirs is', () => {
+    expect(view(home('/u/ada/real'), idle, 'unknown', true)).toEqual({ k: 'home', side: 'real', game: null });
+    expect(view(home('/u/ada/real'), idle, 'unknown')).toEqual({ k: 'home', side: 'wait' });
+    expect(view(home('/u/ada/real/0a1b2c'), idle, 'unknown', true)).toEqual({ k: 'home', side: 'wait' });
+    expect(view(home('/u/ada/real'), idle, nobody, true)).toEqual({ k: 'home', side: 'in' });
+  });
+
   it('with no server to ask, a page is no one\'s: the form', () => {
     expect(view(home('/u/ada'), { ...idle, offline: true }, 'unknown')).toEqual({ k: 'home', side: 'form' });
     expect(view(home('/u/ada'), { ...idle, offline: true }, 'off')).toEqual({ k: 'home', side: 'form' });

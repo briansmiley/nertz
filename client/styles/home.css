@@ -378,8 +378,9 @@
 }
 
 /* A phone on its side: the wide screen's two columns, the name standing still at the left, and the pad pared down to
-   fit the height (a longer one, with your record under it, scrolls by). */
-@media (orientation: landscape) and (max-height: 499px) {
+   fit the height (a longer one, with your record under it, scrolls by). (Not a narrow window made wider than it is high
+   by a keyboard: there is no room in it for two.) */
+@media (orientation: landscape) and (max-height: 499px) and (min-width: 500px) {
   .home {
     grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
     align-items: safe center;

@@ -156,9 +156,12 @@ if (typeof window !== 'undefined')
   });
 
 /** Account `id` is gone for good: so is whatever this browser keeps under its id. */
-export function forgetAll(id: string): void {
+export const forgetAll = (id: string): void => dropKeys((key) => key.startsWith('nertz.') && key.endsWith(`.${id}`));
+/** Whatever is kept under a key that is one of `its` is no more. */
+export function dropKeys(its: (key: string) => boolean): void {
+  for (const key of [...unkept.keys()].filter(its)) unkept.delete(key);
   try {
-    for (const key of Object.keys(localStorage)) if (key.startsWith('nertz.') && key.endsWith(`.${id}`)) localStorage.removeItem(key);
+    for (const key of Object.keys(localStorage).filter(its)) localStorage.removeItem(key);
   } catch {
     // no storage: nothing is kept
   }

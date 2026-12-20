@@ -9,8 +9,12 @@ export const STATS_PATH = '/stats';
 export const USAGE_PATH = '/usage';
 /** The rounds one played, as they were played, and `/logs/<handle>` someone's or `/logs/everyone` everybody's (server/stats.ts). */
 export const LOGS_PATH = '/logs';
-/** The games played with real cards one wrote down or is in, and `/real/<id>` one of them (server/real.ts). */
+/** The games played with real cards one wrote down or is in, `/real/<id>` one of them, and `/real/<id>/me` oneself in it (server/real.ts). */
 export const REAL_PATH = '/real';
+/** The one being written down. */
+export const REAL_WRITING_PATH = `${REAL_PATH}/writing`;
+/** Who one can put in one (`RealPerson`). */
+export const REAL_PEOPLE_PATH = `${REAL_PATH}/people`;
 /** A guest's name in the finished ones one wrote down, and who it is to be in all of them (server/real.ts). */
 export const REAL_GUESTS_PATH = `${REAL_PATH}/guests`;
 /** One's own profile (server/profile.ts). */

@@ -1,6 +1,6 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
 import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, signOut, useAccount, waysIn } from './account';
-import { goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
+import { addressIn, goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
 import { RealHistory, RealSide } from './Real';
@@ -113,6 +113,9 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   const remembered = useRemembered();
   const unfinished = useUnfinished();
   const offlineYou = !reach.server && remembered?.name ? remembered : null;
+  /** Whose real game it is: while the server has not said who is signed in, that of whoever was last, at the page that is up. */
+  const page = addressIn(location.pathname);
+  const writer = signedIn ?? (account === 'unknown' && remembered && page ? { id: remembered.id, handle: page.handle } : null);
   const sits = offlineYou ? 'you' : sitterOf(account, before || waited);
   const clean = cleanName(name);
   /** The name you sit down under: your account's, or the one written in the field. */
@@ -188,8 +191,8 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
       <Pad side={side} up={up} onUp={setUp}>
         {(side === 'following' || side === 'followers') && signedIn ? (
           <PeopleList list={side} head={<Back onClick={() => goBack(signedIn.handle)} />} onTable={pick} />
-        ) : at.side === 'real' && signedIn ? (
-          <RealSide key={signedIn.id} account={signedIn} game={at.game} back={() => goBack(signedIn.handle)} />
+        ) : at.side === 'real' && writer ? (
+          <RealSide key={writer.id} account={writer} game={at.game} back={() => goBack(writer.handle)} />
         ) : side === 'games' && signedIn ? (
           <RealHistory key={signedIn.id} account={signedIn} back={() => goBack(signedIn.handle)} />
         ) : side === 'page' && signedIn ? (

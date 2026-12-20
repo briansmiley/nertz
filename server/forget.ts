@@ -20,7 +20,11 @@ function statements(gone: (column: string) => string, has = (_table: string) => 
       // A game they were writing is nobody's to finish. One finished stays, with everyone's scores.
       `delete from real_game where ${gone('logged_by')} and finished_at is null`,
       `update real_game set logged_by = null where ${gone('logged_by')}`,
+      // (Another revision of each it is in: nothing made from one that has it in it is written over that.)
+      `update real_game set rev = lower(hex(randomblob(16))) where id in (select game from real_player where ${gone('account')})`,
       `update real_player set account = null, name = '' where ${gone('account')}`,
+      `delete from real_left where ${gone('account')}`,
+      `delete from real_gone where ${gone('logged_by')}`,
       // By the header itself: a seat dealt in that never played has no hand.
       `update round_log
           set header = json_set(header, '$.seats', json((select json_group_array(iif(${seat}, json_set(s.value, '$.account', null), json(s.value)))
