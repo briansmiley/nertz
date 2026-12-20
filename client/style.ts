@@ -104,6 +104,13 @@ function settleStyle(you: Known | null): void {
 
 onWho((you) => void (broughtOver ? broughtOver.then(() => settleStyle(you)) : settleStyle(you)));
 
+/** Account `id` is gone for good: if the cards are dressed as theirs, they are nobody's from now on, and as any browser's are to begin with. (One of theirs not saved goes with all that is under its id: client/who.ts `forgetAll`.) */
+export function forgetStyle(id: string): void {
+  if (readKey(WHOSE_KEY) !== id) return;
+  takeStyle(deckStyleOf(DEFAULT_PREFS));
+  writeKey(WHOSE_KEY, null);
+}
+
 onStyleChosen(() => {
   const of = shown() === null ? null : (shown() ?? remembered()?.id ?? WHOEVER);
   writeKey(WHOSE_KEY, of);

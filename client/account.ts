@@ -12,7 +12,7 @@ import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { onSignedOnLine, reach, redial, signedOnLine, subscribe as onNet } from './net';
 import { dropRounds } from './record';
 import './push'; // (pings to this browser go by who is signed in: client/who.ts `onWho`)
-import './style'; // (and so does how the cards are dressed)
+import { forgetStyle } from './style'; // (and so does how the cards are dressed)
 import { store } from './store';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
@@ -357,6 +357,7 @@ export async function deleteAccount(): Promise<boolean> {
   const gone = status === 204;
   if (gone) {
     forgetAll(id);
+    forgetStyle(id);
     void dropRounds(id);
     if (shown() === id && (remembered()?.id ?? id) === id) nobody(() => heard(null));
   }

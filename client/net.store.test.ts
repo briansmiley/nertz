@@ -1612,6 +1612,7 @@ describe('who the line to the table is signed in as', () => {
     await becomes('bob');
     expect(sockets()).toBe(2);
     expect(FakeSocket.all[0]!.shut).toBe(true);
+    expect((await import('./LineCard')).saysOf(net.current().down)).toBeNull(); // (no line was lost: nothing is said of it, then or once it is open)
     last().open();
     expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', back: true }); // (by what name is the table's to say)
     welcome('bob');
@@ -1619,6 +1620,14 @@ describe('who the line to the table is signed in as', () => {
     expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
     await becomes('bob');
     expect(sockets()).toBe(2);
+  });
+
+  it('a line opened anew that does not get there is lost, like any other', async () => {
+    const { net, becomes } = await atTable();
+    await becomes('bob');
+    last().closed();
+    expect(net.current().down?.why).toBe('lost');
+    expect((await import('./LineCard')).saysOf(net.current().down)).toBe('lost');
   });
 
   it('a line that says someone else still, opened anew, is left at that: it is not opened over and over', async () => {

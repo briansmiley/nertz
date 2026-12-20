@@ -943,6 +943,32 @@ describe('over the wire', () => {
     for (const c of [a, other, late]) await c.close();
   });
 
+  it('what goes wrong at one table, as an account ends, changes or is looked at again, is that table\'s alone', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const [bad, good] = [await Client.open(server.port, null, 'Cy'), await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie)];
+    const broken = server.rooms.get(bad.code)!;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const does of ['lapse', 'forgetAccount', 'reaccount'] as const)
+        vi.spyOn(broken, does).mockImplementation(() => {
+          throw new Error(`no ${does}`);
+        });
+      expect((await ada.ask('/profile', { name: 'Countess' }, { method: 'PUT' })).status).toBe(200);
+      await vi.waitFor(() => expect(good.last.room.players[0]!.name).toBe('Countess'));
+      expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+      await vi.waitFor(() => expect(good.last.room.players[0]!.guest).toBe(true));
+      await good.close();
+      await vi.waitFor(() => expect(server.rooms.get(good.code)!.connected).toBe(0));
+      server.sweep(Date.now() + 24 * 60 * 60 * 1000);
+      expect([...server.rooms.keys()]).toEqual([bad.code]);
+      expect(errors.mock.calls.map(([what]) => what as string).every((what) => what === `error in table ${bad.code}`)).toBe(true);
+    } finally {
+      errors.mockRestore();
+    }
+    await bad.close();
+  });
+
   it('a round played offline is added to your record once, as yours against bots, whoever the browser says played it', async () => {
     const [ada, guest] = [new Browser(server.port), new Browser(server.port)];
     await ada.signIn(ADA);

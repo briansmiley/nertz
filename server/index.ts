@@ -164,14 +164,17 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     }
   };
 
+  /** Does `what` to each of `these`: what goes wrong at one table is said in the log, and is that table's alone. */
+  const atEach = (these: Iterable<Room>, what: (room: Room) => void): void => {
+    for (const room of these) guard(`table ${room.code}`, () => what(room));
+  };
+
   const sweep = (now = Date.now()): void => {
     // (A signing in that runs out says nothing as it does: looked for here.)
     lapse();
     accounts?.tidy();
-    for (const [room, since] of idleSince) {
-      if (now - since < (room.phase === 'lobby' ? LOBBY_TTL_MS : ROOM_TTL_MS)) continue;
-      forget(room);
-    }
+    const idle = [...idleSince].filter(([room, since]) => now - since >= (room.phase === 'lobby' ? LOBBY_TTL_MS : ROOM_TTL_MS));
+    atEach(idle.map(([room]) => room), forget);
   };
 
   // ---------------------------------------------------------------- http
@@ -211,14 +214,11 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   /** Whether a signing in still stands. */
   const stands = (session: string | undefined): boolean => !!accounts?.stands(session);
   /** Does `change` to every table, and keeps at once each one it changed: what is kept of an account is never what it was before. */
-  const keepChanged = (change: (room: Room) => void): void =>
-    keep(
-      [...rooms.values()].filter((room) => {
-        const rev = room.rev;
-        change(room);
-        return room.rev !== rev;
-      }),
-    );
+  const keepChanged = (change: (room: Room) => void): void => {
+    const was = new Map([...rooms.values()].map((room) => [room, room.rev]));
+    atEach(was.keys(), change);
+    keep([...was].flatMap(([room, rev]) => (room.rev === rev ? [] : [room])));
+  };
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
   const gone = (account: string): void => {
     lapse();
@@ -271,12 +271,10 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     guard('keeping the tables', () =>
       transaction(db, () => {
         const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.rev);
-        for (const room of due) {
-          guard(`table ${room.code}`, () => {
-            kept.put.run(room.code, JSON.stringify(room.kept()));
-            keptAt.set(room, room.rev);
-          });
-        }
+        atEach(due, (room) => {
+          kept.put.run(room.code, JSON.stringify(room.kept()));
+          keptAt.set(room, room.rev);
+        });
       }),
     );
   };
@@ -507,7 +505,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
 
   const update = (): void => {
     updating = true;
-    for (const room of rooms.values()) guard(`table ${room.code}`, () => (room.halt(), room.flush()));
+    atEach(rooms.values(), (room) => (room.halt(), room.flush()));
     keep(rooms.values());
     for (const ws of wss.clients) ws.close(CLOSE_UPDATE);
   };

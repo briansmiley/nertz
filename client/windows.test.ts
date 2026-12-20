@@ -320,6 +320,20 @@ describe('what this browser keeps for an account', () => {
     expect([remembered(), page.account.displayed()]).toEqual([null, null]);
   });
 
+  it('a deleted account leaves no word of itself, nor its cards dressed as it had them, for whoever is next', async () => {
+    const page = await signedIn('ada');
+    pick(page, 'damask');
+    await settled();
+    expect(storage.get('nertz.styleOf')).toBe('ada');
+    expect(await page.account.deleteAccount()).toBe(true);
+    await settled();
+    expect([...storage].filter(([k, v]) => k.includes('ada') || v === 'ada')).toEqual([]);
+    expect(styleOf(page)).toEqual(own('plain'));
+    await page.account.enterCode('bob', '123456');
+    await settled();
+    expect(profiles.bob!.deckStyle).toBeUndefined();
+  });
+
   it('goes with the account when that is deleted, and nobody else’s does', async () => {
     const page = await signedIn('ada');
     const round = (account: string) => ({ id: `r-${account}`, account, at: 0, round: { number: 1 } });
