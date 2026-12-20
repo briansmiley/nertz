@@ -17,7 +17,7 @@ import { Pad } from './Pad';
 import { Spread } from './Spread';
 import { useGone, useTables } from './tables';
 import { keepTyped, lastName, rememberedName, rememberName, satDownAs } from './name';
-import { useRemembered } from './who';
+import { useRemembered, useUnfinished } from './who';
 import type { HomeView, Side } from './view';
 
 /**
@@ -111,6 +111,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
   }, []);
   /** Offline, whoever was signed in here last (client/who.ts): still you, with no page to open, until you sign out. */
   const remembered = useRemembered();
+  const unfinished = useUnfinished();
   const offlineYou = !reach.server && remembered?.name ? remembered : null;
   const sits = offlineYou ? 'you' : sitterOf(account, before || waited);
   const clean = cleanName(name);
@@ -262,6 +263,11 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
             {(error ?? gone) && (
               <p className="error" role="alert">
                 {error ?? gone}
+              </p>
+            )}
+            {unfinished && (
+              <p className="error" role="alert">
+                Not signed out yet. Keep this page open.
               </p>
             )}
             {joinFirst ? (

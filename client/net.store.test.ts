@@ -148,7 +148,7 @@ describe('the connection', () => {
     vi.advanceTimersByTime(300);
     expect(sockets()).toBe(2);
     last().open();
-    expect(last().sent[0]).toEqual({ t: 'join', room: 'ABCD', name: 'Ada', token });
+    expect(last().sent[0]).toEqual({ t: 'join', room: 'ABCD', name: 'Ada', token, back: true });
     expect(last().sent.filter((m) => m.t === 'join')).toHaveLength(1);
     last().deliver({ t: 'error', message: 'Malformed message' }); // before this connection's first snapshot
     expect(net.current()).toMatchObject({ status: 'reconnecting', room: { code: 'ABCD' }, error: 'Malformed message' });
@@ -1613,7 +1613,7 @@ describe('who the line to the table is signed in as', () => {
     expect(sockets()).toBe(2);
     expect(FakeSocket.all[0]!.shut).toBe(true);
     last().open();
-    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'bob' });
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', back: true }); // (by what name is the table's to say)
     welcome('bob');
     last().deliver(at('ABCD', 1));
     expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });

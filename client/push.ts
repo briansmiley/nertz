@@ -1,20 +1,22 @@
 // Pings to this browser (server/beacon.ts): whether it takes them is the browser's own to say (its subscription at its
 // push service, made with the server's key and shown by the service worker, public/sw.js), and the server is told
-// which account each is for. All that is kept here is whose pings they are (`OF_KEY`): each time it is known who is
-// signed in (client/who.ts), the server is told again of a browser that takes theirs, and one that takes anyone else's
-// takes none from then on (`settlePush`), however the signing in ended, and with no server to tell.
+// which account each is for, and by which signing in: it sends none once that is over. All that is kept here is whose
+// pings they are (`OF_KEY`), until one end or the other has ended them (`drop`): each time it is known who is
+// signed in (client/who.ts), the server is told again of a browser that takes theirs, and one that takes anyone else's,
+// or was turned off, takes none from then on (`settlePush`), however the signing in ended, and with no server to tell.
 import { useEffect, useState } from 'react';
 import { PUSH_PATH } from '../shared/paths';
 import { askJson } from './ask';
+import { alone } from './queue';
 import { onWho, readKey, writeKey } from './who';
 
 /**
  * What this browser can do about pings. `none`: nothing, and no switch is shown (the server sends none, or this one
  * cannot take them). `home`: an iPhone, which can only once the game is on its home screen and opened from
  * there. `blocked`: it has been told never to show the game's notifications. Else whether it takes them, or could not be
- * made to just now (`failed`).
+ * made to just now (`failed`), or be made not to (`stuck`: turned off, and it may be pinged still).
  */
-export type Pushes = 'none' | 'home' | 'blocked' | 'off' | 'on' | 'failed';
+export type Pushes = 'none' | 'home' | 'blocked' | 'off' | 'on' | 'failed' | 'stuck';
 
 /** The server told that this browser takes the pings of `who`: whether it was. */
 const tell = async (who: string, sub: PushSubscription): Promise<boolean> => (await askJson(PUSH_PATH, { method: 'PUT', body: sub.toJSON(), as: who })).status === 204;
@@ -36,48 +38,68 @@ const onHomeScreen = (): boolean => (navigator as { standalone?: boolean }).stan
 const OF_KEY = 'nertz.pushOf';
 /** Whose pings this browser takes (an account's id), if it takes any. */
 const takenFor = (): string | null => readKey(OF_KEY);
-const setTakenFor = (who: string | null): void => writeKey(OF_KEY, who);
+const setTakenFor = (who: string | null): void => (writeKey(OF_KEY, who), void writeKey(OFF_KEY, null));
+/** Kept while they were turned off and neither end has heard. */
+const OFF_KEY = 'nertz.pushOff';
 
-/** What is done to the subscription, one thing at a time: each sees what the one before it left. */
+/** What is done to the subscription, one thing at a time, in whichever window (and by the service worker, under the same lock): each sees what the one before it left. */
 let last: Promise<unknown> = Promise.resolve();
 function inTurn<T>(job: () => Promise<T>): Promise<T> {
-  const done = last.then(job);
+  const done = last.then(() => alone(OF_KEY, job));
   last = done.catch(() => {});
   return done;
 }
 
-async function drop(push: PushManager | null): Promise<void> {
+/** How long after pings could be ended at neither end that is tried again. */
+const AGAIN_MS = 30_000;
+let again: ReturnType<typeof setTimeout> | undefined;
+/**
+ * This browser takes nobody's pings from now on: its subscription is given up, and the server told, of whoever's it was.
+ * Either will do: whether one did. If neither, it is tried again in a while, and each time it is known who is signed in.
+ */
+async function drop(push: PushManager | null): Promise<boolean> {
+  clearTimeout(again);
   const had = await push?.getSubscription();
-  if (had) await Promise.all([had.unsubscribe(), askJson(PUSH_PATH, { method: 'DELETE', body: { endpoint: had.endpoint }, as: null, patience: 10_000 })]);
+  const of = takenFor();
+  if (had) {
+    const told = of !== null && askJson(PUSH_PATH, { method: 'DELETE', body: { endpoint: had.endpoint, of }, as: null, patience: 10_000 });
+    const [here, there] = await Promise.all([had.unsubscribe().catch(() => false), told]);
+    if (!here && !(there && there.status === 204)) {
+      if (of !== null) again = setTimeout(() => void inTurn(async () => void (takenFor() === of && (await drop(await manager())))).catch(() => {}), AGAIN_MS);
+      return false;
+    }
+  }
   setTakenFor(null);
+  return true;
 }
 
-/** This browser takes no more pings, whoever's they were. */
-export const forgetPush = (): Promise<void> => inTurn(async () => drop(await manager()));
-
-/** The browser, as the server was last told of it from this page, and for whom: told again as either changes, and once each time the page is loaded (it may have forgotten: the browser gone from it, or signed in anew since). */
-let toldOf: string | null = null;
+/** This browser takes no more pings, whoever's they were: whether either end has ended them yet. */
+export const forgetPush = (): Promise<boolean> =>
+  inTurn(async () => {
+    if (takenFor() !== null) writeKey(OFF_KEY, '1');
+    return drop(await manager());
+  });
 
 /**
  * Who is signed in is known (an account's id, or null for nobody): pings taken here for anyone else are taken no more;
- * and the server is told again of a browser that takes theirs, as it is now (its push service may have given it
- * another address, or forgotten it: then it asks for one again).
+ * and the server is told again of a browser that takes theirs, as it is now and by the signing in there is now (its push
+ * service may have given it another address, or forgotten it: then it asks for one again).
  */
 export const settlePush = (who: string | null): Promise<void> =>
   inTurn(async () => {
     const of = takenFor();
-    if (who === null || of !== who) return ((toldOf = null), drop(await manager()));
+    if (of === null) return;
     const push = await manager();
+    if (of !== who || readKey(OFF_KEY)) return void (await drop(push));
     if (!push || Notification.permission !== 'granted') return;
     let sub = await push.getSubscription();
     if (!sub) {
       const key = await serverKey();
       if (key) sub = await push.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     }
-    const now = sub && `${who} ${sub.endpoint}`;
-    if (sub && now !== toldOf && (await tell(who, sub))) toldOf = now;
+    if (sub) await tell(who, sub);
   });
-onWho(({ now }) => void settlePush(now).catch(() => {}));
+onWho((you) => void settlePush(you?.id ?? null).catch(() => {}));
 
 /** Whether `had` was made with the server's `key`: one made with another takes none of its pings. */
 function madeWith(had: PushSubscription, key: string): boolean {
@@ -92,7 +114,7 @@ async function take(push: PushManager, who: string, key: string): Promise<boolea
   const now = had ?? (await push.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   const taken = await tell(who, now);
   if (taken) setTakenFor(who);
-  else await drop(push);
+  else if (!had) await now.unsubscribe(); // (one there was already is left: it may be someone else's, signed in here since)
   return taken;
 }
 
@@ -104,6 +126,7 @@ export const pushesFor = (who: string, key: string): Promise<Pushes> =>
     if (Notification.permission === 'denied') return 'blocked';
     const had = await push.getSubscription();
     if (!had || takenFor() !== who) return 'off';
+    if (readKey(OFF_KEY)) return (await drop(push)) ? 'off' : 'stuck';
     if (!madeWith(had, key)) return (await take(push, who, key).catch(() => false)) ? 'on' : 'failed';
     return (await tell(who, had)) ? 'on' : 'failed';
   });

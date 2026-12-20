@@ -1,9 +1,9 @@
 // Several windows of one browser, over the storage they share and a server of the test's own: who is signed in is known
 // to every one of them (client/who.ts), and what each does is done to the account it shows or to none.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AS_HEADER, AUTH_PATH, PROFILE_PATH, PUSH_PATH } from '../shared/paths';
+import { AS_HEADER, AUTH_PATH, PROFILE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
-import { fakeDocument } from './testkit';
+import { fakeDocument, fakeLocks } from './testkit';
 
 type Page = { account: typeof import('./account'); prefs: typeof import('./prefs') };
 const own = (back: string): DeckStyle => ({ look: { ...PLAIN_LOOK, backs: { k: 'own', back } }, fourColour: false }) as DeckStyle;
@@ -19,6 +19,12 @@ let profiles: Record<string, { name: string; deckStyle?: DeckStyle }>;
 let asked: string[];
 /** While set, an answer waits for it before it is heard. */
 let holding: ((ask: string) => Promise<void> | undefined) | null;
+/** While set, a status answered in place of the server's own. */
+let failing: ((ask: string) => number | undefined) | null;
+/** Whether a change of what is kept is told at all: it never is to the window that made it, which for one alone is none. */
+let telling: boolean;
+/** No more than this is kept in all, in characters. */
+let room: number;
 /** And while this is, what is asked waits for it on its way to the server. */
 let delaying: ((ask: string) => Promise<void> | undefined) | null;
 let worker: object | undefined;
@@ -31,7 +37,9 @@ async function server(url: string, init: { method?: string; body?: string; heade
   asked.push(`${ask} ${as ?? '-'}`);
   await delaying?.(ask);
   const answer = ((): Response => {
-    if (url === `${AUTH_PATH}/sign-out`) return ((cookie = null), new Response('{}'));
+    const no = failing?.(ask);
+    if (no) return new Response('null', { status: no });
+    if (url === SESSION_PATH) return cookie && as === cookie ? ((cookie = null), new Response(null, { status: 204 })) : new Response('null', { status: 401 });
     if (url === `${AUTH_PATH}/sign-in/email-otp`) return ((cookie = (JSON.parse(init.body!) as { email: string }).email), new Response('{}'));
     if (url === PUSH_PATH) return new Response(method === 'GET' ? JSON.stringify({ key: 'a2V5' }) : null, { status: method === 'GET' ? 200 : 204 });
     if (url !== PROFILE_PATH) return new Response('{}');
@@ -64,26 +72,28 @@ const styleOf = ({ prefs }: Page): DeckStyle => prefs.deckStyleOf(prefs.getPrefs
 const pick = ({ prefs }: Page, back: string): void => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]);
 
 beforeEach(() => {
-  [storage, windows, cookie, asked, holding, delaying, worker] = [new Map(), [], null, [], null, null, undefined];
+  [storage, windows, cookie, asked, holding, delaying, worker, failing, room, telling] = [new Map(), [], null, [], null, null, undefined, null, Infinity, true];
   profiles = { ada: { name: 'Ada' }, bob: { name: 'Bob' } };
   vi.stubGlobal('fetch', server);
   // (Every window is told of each change, the one that made it too, which a browser would not: to hear of its own again changes nothing.)
-  const tell = (key: string): void => queueMicrotask(() => windows.forEach((w) => w.get('storage')?.forEach((l) => l({ key }))));
+  const tell = (key: string): void => void (telling && queueMicrotask(() => windows.forEach((w) => w.get('storage')?.forEach((l) => l({ key })))));
   const methods: Record<string, unknown> = {
     getItem: (k: string) => storage.get(k) ?? null,
-    setItem: (k: string, v: string) => void (storage.get(k) !== v && (storage.set(k, v), tell(k))),
+    setItem: (k: string, v: string) => {
+      if ([...storage].reduce((n, [key, had]) => n + (key === k ? 0 : key.length + had.length), k.length + v.length) > room) throw new Error('QuotaExceededError');
+      void (storage.get(k) !== v && (storage.set(k, v), tell(k)));
+    },
     removeItem: (k: string) => void (storage.delete(k) && tell(k)),
   };
   vi.stubGlobal('localStorage', new Proxy(methods, { ownKeys: () => [...storage.keys()], getOwnPropertyDescriptor: (_, k) => ({ value: storage.get(String(k)), enumerable: true, configurable: true }) }));
   vi.stubGlobal('location', { pathname: '/', search: '', origin: 'http://localhost' });
   vi.stubGlobal('document', fakeDocument({ querySelector: () => null, addEventListener: () => {} }));
   vi.stubGlobal('Notification', { permission: 'granted' });
-  let held: Promise<unknown> = Promise.resolve();
   vi.stubGlobal('navigator', {
     userAgent: 'Test',
     platform: 'Test',
     maxTouchPoints: 0,
-    locks: { request: (_: string, fn: () => Promise<void>) => (held = held.then(fn, fn)) },
+    locks: fakeLocks(),
     get serviceWorker() {
       return worker ?? { getRegistration: async () => undefined };
     },
@@ -137,6 +147,66 @@ describe('several windows of one browser', () => {
     expect((JSON.parse(storage.get('nertz.account')!) as { name: string }).name).toBe('Ada Two');
   });
 
+  // SMI-711: the account each began as was checked, and then whoever the cookie was by then was signed out.
+  it('someone else signed in as a sign-out is on its way is not signed out by it', async () => {
+    const one = await signedIn('ada');
+    const held: (() => void)[] = [];
+    delaying = (ask) => (ask === 'DELETE /profile/session' ? new Promise<void>((ok) => void held.push(ok)) : undefined);
+    const out = one.account.signOut();
+    await settled();
+    [cookie, delaying] = ['bob', null];
+    for (const go of held) go();
+    await out;
+    await settled();
+    expect([cookie, remembered(), storage.has('nertz.signOut')]).toEqual(['bob', 'bob', false]);
+  });
+
+  it('a sign-out kept before it named anyone ends nothing', async () => {
+    storage.set('nertz.signOut', '1');
+    cookie = 'bob';
+    const page = await open();
+    await page.account.signIn();
+    expect([cookie, remembered()]).toEqual(['bob', 'bob']);
+  });
+
+  it('a change answered after Sign out was pressed does not undo it', async () => {
+    const one = await signedIn('ada');
+    telling = false;
+    let go = (): void => {};
+    holding = (ask) => (ask === 'PUT /profile' ? new Promise<void>((ok) => (go = ok)) : undefined);
+    const renamed = one.account.rename('Ada Two');
+    await settled();
+    const out = one.account.signOut();
+    go();
+    await Promise.all([renamed, out]);
+    await settled();
+    expect([cookie, remembered(), storage.has('nertz.signOut')]).toEqual([null, null, false]);
+  });
+
+  it('two changes of one thing answered the other way round: what is shown is what the server has; and one of another thing undoes neither', async () => {
+    const one = await signedIn('ada');
+    telling = false;
+    const held: (() => void)[] = [];
+    holding = (ask) => (ask === 'PUT /profile' ? new Promise<void>((ok) => void held.push(ok)) : undefined);
+    const first = one.account.rename('One');
+    const hidden = one.account.setPrivate(true);
+    const second = one.account.rename('Two');
+    await settled();
+    for (const go of [held[2]!, held[1]!, held[0]!]) (go(), await settled());
+    await Promise.all([first, hidden, second]);
+    await settled();
+    expect((JSON.parse(storage.get('nertz.account')!) as { name: string }).name).toBe('Two');
+  });
+
+  it('back in front, a window asks again who is signed in: no word of it may have come', async () => {
+    const one = await signedIn('ada');
+    cookie = 'bob';
+    windows[0]!.get('focus')!.forEach((l) => l({}));
+    await settled();
+    expect(remembered()).toBe('bob');
+    expect(await one.account.rename('Bob Two')).toBe(true);
+  });
+
   it('a deck style changed in two of them at once: the last chosen is the one kept', async () => {
     const one = await signedIn('ada');
     const two = await signedIn('ada');
@@ -168,6 +238,22 @@ describe('what this browser keeps for an account', () => {
     expect(styleOf(page)).toEqual(own('damask'));
   });
 
+  // SMI-711: a page from before, open still, had it taken for that account's again, over what they had chosen since.
+  it('a word left by a page from before undoes no choice made since', async () => {
+    let page = await signedIn('ada');
+    failing = (ask) => (ask === 'PUT /profile' ? 503 : undefined);
+    pick(page, 'damask');
+    await settled();
+    await page.account.enterCode('bob', '123456');
+    await settled();
+    storage.set('nertz.deckStyle', JSON.stringify({ of: 'ada', saved: false }));
+    failing = null;
+    page = await signedIn('ada');
+    await settled();
+    expect(profiles.ada!.deckStyle).toEqual(own('damask'));
+    expect(storage.has('nertz.deckStyle')).toBe(false);
+  });
+
   it('a deck style not saved yet, kept by a page from before, goes up to its account all the same, after someone else too', async () => {
     let page = await open();
     pick(page, 'damask');
@@ -179,6 +265,14 @@ describe('what this browser keeps for an account', () => {
     await settled();
     expect(profiles.ada!.deckStyle).toEqual(own('damask'));
     expect(storage.has('nertz.deckStyle')).toBe(false);
+  });
+
+  it('a deleted account is forgotten as the server says so, whether or not it can say more', async () => {
+    const page = await signedIn('ada');
+    failing = (ask) => (ask === 'GET /profile' ? 503 : undefined);
+    expect(await page.account.deleteAccount()).toBe(true);
+    await settled();
+    expect([remembered(), page.account.displayed()]).toEqual([null, null]);
   });
 
   it('goes with the account when that is deleted, and nobody else’s does', async () => {
@@ -195,6 +289,20 @@ describe('what this browser keeps for an account', () => {
 });
 
 describe('signing out', () => {
+  // SMI-711: with no room to write the debt down, they were signed in again once the page was loaded anew.
+  it('offline, with no room left in the browser, is kept all the same: loaded again and back online, they are signed out', async () => {
+    const page = await signedIn('ada');
+    room = [...storage].reduce((n, [k, v]) => n + k.length + v.length, 0);
+    failing = () => 503;
+    void page.account.signOut();
+    await settled();
+    failing = null;
+    const again = await open();
+    await again.account.signIn();
+    await settled();
+    expect([cookie, remembered()]).toEqual([null, null]);
+  });
+
   it('is not held up by the browser letting go of its notifications', async () => {
     const page = await signedIn('ada');
     worker = { getRegistration: () => new Promise(() => {}) };

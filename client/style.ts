@@ -5,11 +5,10 @@
 // and it goes up once its own account is signed in here again.
 import { PROFILE_PATH } from '../shared/paths';
 import { parseDeckStyle, type DeckStyle } from '../shared/protocol';
-import type { Account } from '../shared/types';
 import { askJson } from './ask';
 import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
 import { alone } from './queue';
-import { change, readKey, remembered, shown, writeKey } from './who';
+import { change, onWho, readKey, remembered, shown, writeKey, type Known } from './who';
 
 /** Whose the deck style this browser shows is: an account's id, or WHOEVER; none for a guest's own, or before any was kept with an account. */
 const WHOSE_KEY = 'nertz.styleOf';
@@ -27,21 +26,30 @@ function unsaved(of: string): DeckStyle | null {
     return null;
   }
 }
-const setUnsaved = (of: string, style: DeckStyle | null): void => writeKey(unsavedKey(of), style && JSON.stringify(style));
+const setUnsaved = (of: string, style: DeckStyle | null): boolean => writeKey(unsavedKey(of), style && JSON.stringify(style));
 
-const old = readKey(OLD_KEY);
-if (old !== null) {
+/**
+ * What was kept the old way, kept this way: by the first window to come to it, under the lock a save takes, and gone once
+ * the browser has it so. One not saved is that account's only if nothing has been kept since: neither another choice of
+ * theirs, nor the cards dressed as somebody else's (a page from before, open still, goes on writing it).
+ */
+async function bringOver(): Promise<void> {
+  const old = readKey(OLD_KEY);
+  if (old === null) return;
+  let kept = true;
   try {
-    const v = JSON.parse(old) as { of?: unknown; saved?: unknown } | null;
-    if (typeof v?.of === 'string') {
-      writeKey(WHOSE_KEY, v.of);
-      if (v.saved !== true) setUnsaved(v.of, deckStyleOf(getPrefs()));
+    const { of, saved } = (JSON.parse(old) ?? {}) as { of?: unknown; saved?: unknown };
+    const whose = readKey(WHOSE_KEY);
+    if (typeof of === 'string' && (whose === null || whose === of)) {
+      if (saved !== true && !unsaved(of)) kept = setUnsaved(of, deckStyleOf(getPrefs()));
+      kept = writeKey(WHOSE_KEY, of) && kept;
     }
   } catch {
     // nothing that reads: nobody's
   }
-  writeKey(OLD_KEY, null);
+  if (kept) writeKey(OLD_KEY, null);
 }
+const broughtOver = readKey(OLD_KEY) === null ? null : alone(WHOSE_KEY, bringOver).catch(() => {});
 
 /** How long a save waits for its answer; and how long after one that got none it is tried again. */
 const PATIENCE_MS = 20_000;
@@ -79,7 +87,7 @@ async function save(): Promise<void> {
  * one of theirs not saved yet is, if there is one, and is saved; and an account that has none is given what this browser
  * shows, unless that is the default, or someone else's, which gives way to the default.
  */
-export function settleStyle(you: Pick<Account, 'id' | 'deckStyle'> | null): void {
+function settleStyle(you: Known | null): void {
   const of = readKey(WHOSE_KEY);
   const chosen = unsaved(WHOEVER);
   setUnsaved(WHOEVER, null);
@@ -93,6 +101,8 @@ export function settleStyle(you: Pick<Account, 'id' | 'deckStyle'> | null): void
   writeKey(WHOSE_KEY, you.id);
   void save();
 }
+
+onWho((you) => void (broughtOver ? broughtOver.then(() => settleStyle(you)) : settleStyle(you)));
 
 onStyleChosen(() => {
   const of = shown() === null ? null : (shown() ?? remembered()?.id ?? WHOEVER);

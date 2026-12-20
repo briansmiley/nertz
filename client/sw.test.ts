@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { SERVER_PATHS, WS_PATH } from '../shared/paths';
+import { fakeLocks } from './testkit';
 import { addressIn, cameIn, decksIn, goBack, moved, setRoom, showDecks, showPage, showWayIn } from './address';
 
 const ORIGIN = 'https://nertz.example';
@@ -57,7 +58,7 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
   /** What this browser's push service gives a worker that asks to be reached. */
   const given = { endpoint: 'new', unsubscribed: false, toJSON: () => ({ endpoint: 'new' }), unsubscribe: async () => void (given.unsubscribed = true) };
   const registration = { showNotification: async (...said: unknown[]) => void shown.push(said), pushManager: { subscribe: async () => given } };
-  const self = { registration, location: { origin: ORIGIN, hostname }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients };
+  const self = { registration, navigator: { locks: fakeLocks() }, location: { origin: ORIGIN, hostname }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients };
   const asked: string[] = [];
   let full = false;
   /** What was sent to the server, as `METHOD` and what it said. */
@@ -314,12 +315,15 @@ describe('a ping', () => {
     }
   });
 
-  it('goes on reaching a browser whose push service has given it another address, if someone is signed in there still', async () => {
+  it('goes on reaching a browser whose push service has given it another address, if it was being reached: the server is told which, and by nobody', async () => {
     const old = { endpoint: 'old', options: { applicationServerKey: 'key' } };
     const w = worker(() => answer('', 204));
     await w.moved(old);
-    expect([w.told, w.given.unsubscribed]).toEqual([[['DELETE', { endpoint: 'old' }], ['PUT', { endpoint: 'new' }]], false]);
-    const nobody = worker(() => answer('', 401));
+    expect([w.told, w.given.unsubscribed]).toEqual([[['PUT', { endpoint: 'new', was: 'old' }]], false]);
+    const unheard = worker(down);
+    await unheard.moved(old);
+    expect(unheard.given.unsubscribed).toBe(false); // (the game tells of it as it is next opened)
+    const nobody = worker(() => answer('', 404));
     await nobody.moved(old);
     expect(nobody.given.unsubscribed).toBe(true);
   });

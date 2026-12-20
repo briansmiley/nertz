@@ -9,9 +9,9 @@
 import { FEEDBACK_PATH } from '../shared/paths';
 import { FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackReport } from '../shared/feedback';
 import { newId, queue, send as sent } from './queue';
-import { remembered } from './who';
 
-export type Report = Omit<FeedbackReport, 'id'>;
+/** A report, and who wrote it (`as`): whoever the window showed then, null for nobody or not known. */
+export type Report = Omit<FeedbackReport, 'id' | 'as'> & { as: string | null };
 /**
  * A report as it is kept: with an id of its own, which is how it is taken out again; and how many times it has been
  * tried from here and put off (none: never, or kept before these were counted).
@@ -65,30 +65,29 @@ const send = (report: Kept, patience: number): Promise<Answer> =>
  * big a picture must not cost the words), and then dropped; one put off `PICTURED_TRIES` times with them goes on without
  * them (on a slow line they may never get there).
  */
-const { kept, write, settle, again, flush } = queue<Kept>(KEY, AGAIN_MS, (all) => all[0], async (next) => {
+const { change, settle, again, flush } = queue<Kept>(KEY, AGAIN_MS, (all) => all[0], async (next) => {
   const answer = await send(next, KEPT_PATIENCE_MS);
   if (answer.k === 'later') {
     if (!answer.again) return false;
     again();
     const tries = (next.tries ?? 0) + 1;
-    settle(next.id, pictured(next) && tries >= PICTURED_TRIES ? bare({ ...next, tries }) : { ...next, tries });
+    await settle(next.id, pictured(next) && tries >= PICTURED_TRIES ? bare({ ...next, tries }) : { ...next, tries });
     return 'pass';
   }
-  if (answer.k === 'refused' && pictured(next)) settle(next.id, bare(next));
-  else settle(next.id);
+  if (answer.k === 'refused' && pictured(next)) await settle(next.id, bare(next));
+  else await settle(next.id);
   return true;
 });
 export { flush };
 
 /** Sends `report`; or, if it cannot be sent just now, keeps it for later: all of it, or (with no room for it in the browser) none. */
 export async function post(report: Report): Promise<Posted> {
-  const mine: Kept = { ...report, id: newId(), as: remembered()?.id ?? null };
+  const mine: Kept = { ...report, id: newId() };
   const answer = await send(mine, PATIENCE_MS);
   if (answer.k === 'taken') return { k: 'sent' };
   if (answer.k === 'later') {
-    const before = kept().slice(-(MOST - 1));
     if (answer.again) again();
-    if (write([...before, mine])) return { k: 'kept' };
+    if (await change((kept, tries) => (tries ? null : [...kept.slice(-(MOST - 1)), mine]))) return { k: 'kept' };
   }
   return { k: 'error', message: answer.message ?? FAILED };
 }

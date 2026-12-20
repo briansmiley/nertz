@@ -1,8 +1,9 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
 // nothing of its own: it asks, and writes down who it is (client/who.ts) for every window of this browser. It asks again
-// as another window does so, as something it asked is refused, and as the line to its table says someone else
-// (`agree`). The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
+// as another window does so, as this one comes back in front, as something it asked is refused, and as the line to its
+// table says someone else. Only an answer to that says who is signed in; the answer to a change says what became of what
+// was changed, and nothing else (`change`). The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // and who follows them (`/profile/people`), the real games they wrote down or are in (`/real`), and for an admin how
 // much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -11,10 +12,10 @@ import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { onSignedOnLine, reach, redial, signedOnLine, subscribe as onNet } from './net';
 import { dropRounds } from './record';
 import './push'; // (pings to this browser go by who is signed in: client/who.ts `onWho`)
+import './style'; // (and so does how the cards are dressed)
 import { store } from './store';
-import { settleStyle } from './style';
-import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, owesSignOut, remembered, shown, signedOut } from './who';
-import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owing, paid, remembered, revised, shown } from './who';
+import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
@@ -30,12 +31,23 @@ export const signedIn = (s: Signed): Account | null => (typeof s === 'object' &&
 export const waysIn = (s: Signed): Way[] | null => (typeof s === 'object' && 'ways' in s ? s.ways : null);
 
 const signed = store<Signed>('unknown');
+/** The server has said who is signed in, or it is not known any more: this window shows that, and all that goes by it is told (client/who.ts `heard`). What was being changed of anyone else is let go of. */
 const set = (next: Signed): void => {
   const you = signedIn(next);
-  heard(you ?? (waysIn(next) ? null : undefined));
+  if (you?.id !== shown()) changing.clear();
   if (you) cameIn(you.handle); // (signed in from the way in: it is your page)
   signed.set(next);
+  heard(you ?? (waysIn(next) ? null : undefined));
 };
+/** Nobody is signed in here, whatever the server has yet to say: the ways in are for it to say. */
+const nobody = (over: () => void): void => {
+  changing.clear();
+  leaveYourPage();
+  if (reach().server) signed.set('unknown');
+  over();
+};
+/** Who this window shows, to whoever looks at it (an account's id): online, as the server said; offline, whoever was last. Null for nobody, or not known. */
+export const displayed = (): string | null => shown() ?? (reach().server ? null : (remembered()?.id ?? null));
 
 /**
  * Who sits down, at the top of the pad. Signed in (with a name): you, your picture and name, which open your page.
@@ -79,77 +91,84 @@ const AGAIN_MS = [1000, 2000, 5000, 30_000];
 /** The next try, while the last ask got no answer (one at a time: any ask puts it off), and how many in a row got none. */
 let again: ReturnType<typeof setTimeout> | undefined;
 let unanswered = 0;
+/** How long the server is waited for to take a sign-out. */
+const PATIENCE_MS = 5000;
 /** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
 let asks = 0;
 /** Whether it has been asked at all: until something wants to know, nothing is asked of itself. */
 let asked = false;
 
-/** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
+/**
+ * Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. A sign-out
+ * owed it (client/who.ts `forget`) is told it first, by whose it is: it ends their signing in if that is who is signed in
+ * here still, and nobody else's. Until it has, they are not taken to be signed in again.
+ */
 async function ask(): Promise<void> {
   asked = true;
   const n = ++asks;
-  const before = changed();
   clearTimeout(again);
   again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
+  const owed = owing();
+  if (owed) {
+    const { status } = await askJson(SESSION_PATH, { method: 'DELETE', as: owed, patience: PATIENCE_MS });
+    if (status === 204 || status === 401) paid(owed); // (401: nobody is signed in there any more, or someone else is)
+    if (n !== asks || !reach().server) return;
+  }
+  const before = changed();
   const { status, body } = await askJson(PROFILE_PATH, { as: null }); // (as nobody in particular: who it is is what is asked)
   if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
   if (before !== changed()) return ask(); // (something of theirs was changed meanwhile, in whichever window: this may be from before it)
   const said = read(status, body);
   const you = signedIn(said);
-  if (you && owesSignOut(you.id)) {
-    // Signed out here (client/who.ts `forget`): until the server takes the sign-out, nobody is known to be
-    // signed in here, and it is tried again as a `/profile` with no answer is.
-    const res = await post('/sign-out', {}).catch(() => null);
-    if (n !== asks || !reach().server) return;
-    if (res?.ok) {
-      signedOut();
-      return ask();
-    }
-    set('unknown');
-  } else if (said !== 'unknown') {
-    if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
+  if (you && you.id === owing()) set('unknown');
+  else if (said !== 'unknown') {
     unanswered = 0;
-    set(said);
-    if (you || waysIn(said)) settleStyle(you);
-    return agree();
+    return set(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
 
-// Back in front, or the network back, while the server has not answered: asked now, not at the next try.
+let looking: Promise<void> | null = null;
+/** Who is signed in is asked again, if anything here has wanted to know: once, for all that has it do so while it is at it. */
+const look = (): void => {
+  if (asked && reach().server) looking ??= ask().finally(() => (looking = null));
+};
+
+// Back in front, or the network back: asked again. (Another window may have said nothing of what was done in it: one
+// with no storage has no way to.)
 if (typeof window !== 'undefined') {
-  const inFront = (): void => void (again !== undefined && document.visibilityState !== 'hidden' && ask());
+  const inFront = (): void => {
+    if (document.visibilityState === 'hidden') return;
+    dialled = false;
+    look();
+  };
   window.addEventListener('focus', inFront);
   window.addEventListener('online', inFront);
   document.addEventListener('visibilitychange', inFront);
 }
-
-let reasking: Promise<void> | null = null;
-/** Something asked as whoever this window shows was refused (client/ask.ts): who is signed in is asked again, and this window learns it: once, for any number refused together. */
-onRefused(() => {
-  if (signedIn(signed.get())) reasking ??= ask().finally(() => (reasking = null));
-});
+// Something asked as whoever this window shows was refused (client/ask.ts): it learns why.
+onRefused((as) => void (as === shown() && look()));
 // Another window of this browser has been told that someone else is signed in, or has changed something of theirs.
 onElsewhere(() => void (asked && reach().server && ask()));
 
-/** Who the line to this window's table was last opened anew for (`agree`): once for each, until it says so too. */
-let dialled: string | null | undefined;
+/** The line to this window's table has been opened anew for who it shows, and has not said them yet: until it does, or the window is next in front, that is not tried again. */
+let dialled = false;
 /**
- * The server has said who is signed in. The line to this window's table says who it was as it opened: if that is someone
- * else, it is opened anew, and its seat, its hand and the round's record go on as whoever it is now, by their name. (Signed out, the
- * server has told it already, unless the signing in ran out.)
+ * The line to this window's table says who it was as it opened. If the server has since said someone else, it is opened
+ * anew, and its seat, its hand and the round's record go on as whoever it is now, by their name (or a guest's, if they
+ * are at that table already). (Signed out, the server tells it itself.)
  */
-function agree(): void {
+onWho(() => {
   const [line, now] = [signedOnLine(), shown()];
-  if (line === undefined || now === undefined) return;
-  if (line === now) dialled = undefined;
-  else if (dialled !== now && redial(signedIn(signed.get())?.name ?? null)) dialled = now;
-}
+  if (line === undefined || now === undefined || owing()) return;
+  if (line === now) dialled = false;
+  else if (!dialled) dialled = redial();
+});
 onSignedOnLine((line) => {
   if (line === undefined || shown() === undefined) return;
-  if (line === shown()) agree();
-  else if (reach().server) void ask();
+  if (line === shown()) dialled = false;
+  else look();
 });
 
 /** The first to want to know sets the asking off. */
@@ -204,7 +223,7 @@ export type Entered = 'in' | 'wrong' | 'spent' | 'busy' | 'failed';
 export async function enterCode(email: string, otp: string): Promise<Entered> {
   const res = await post('/sign-in/email-otp', { email, otp }).catch(() => null);
   if (res?.ok) {
-    signedOut(); // (whoever was signed in before is no more: there is no one left to sign out)
+    paid(); // (whoever was signed in before is no more: there is no one left to sign out)
     await ask();
     return 'in';
   }
@@ -223,29 +242,44 @@ function leaveYourPage(): void {
 export async function signOut(): Promise<void> {
   const you = shown();
   if (you && remembered() && remembered()!.id !== you) return ask(); // (someone else has signed in since in another window, and this one is yet to hear: nobody is signed out but who was shown)
-  leaveYourPage();
-  if (reach().server) signed.set('unknown');
-  forget();
+  nobody(forget);
   if (reach().server) await ask();
 }
 
-/** Something of yours changed, as `asking` says: you as you now are, taken in here and heard of by every window; or else the server's no (0 for none). */
-async function change(path: string, asking: Asking): Promise<Account | number> {
-  const was = signedIn(signed.get());
-  const before = shown();
-  const { status, body } = await askJson(path, asking);
+/** What of your account can be changed, and shown as the server's answer says it now is. */
+type Part = 'name' | 'handle' | 'private' | 'beacon' | 'picture';
+/** The last change begun of each part, while it is on its way. */
+const changing = new Map<Part, symbol>();
+
+/**
+ * `parts` of your account changed, as `asking` says: you as the server now has you, or else its no (0 for none). What
+ * this window shows of each part is the answer's, if it is still you it shows, and nothing has been begun since to
+ * change that part again: then the server is asked how it all came out. Every window hears of it.
+ */
+async function change(parts: Part[], path: string, asking: Asking): Promise<Account | number> {
+  const as = asking.as ?? shown();
+  if (!as) return 0;
+  const mine = Symbol();
+  for (const part of parts) changing.set(part, mine);
+  const { status, body } = await askJson(path, { ...asking, as });
   const next = signedIn(read(status, body));
+  const last = parts.filter((part) => changing.get(part) === mine);
+  for (const part of last) changing.delete(part);
   if (!next) return status === 200 ? 0 : status;
-  asks++; // (an answer still on its way to who is signed in may be from before this)
   changedHere();
-  if (shown() !== before && shown() !== next.id) return next; // (taken, but this window shows someone else by now, or nobody)
-  set(next);
-  if (was?.id === next.id && was.handle !== next.handle) moved(was.handle, next.handle); // (the address following your page)
+  const you = signedIn(signed.get());
+  if (shown() !== as || you?.id !== next.id) return next; // (taken, but this window shows someone else by now, or nobody)
+  const now: Account = { ...you, ...Object.fromEntries(last.map((part) => [part, next[part]])) };
+  signed.set(now);
+  revised(now);
+  if (you.handle !== now.handle) moved(you.handle, now.handle); // (the address following your page)
+  if (last.length < parts.length) void ask();
   return next;
 }
-/** Some of your profile changed: whether it was taken; else, the server's no. */
+/** Some of your profile changed: whether it was taken; else, the server's no. (Your page goes by your name, until you choose its handle.) */
 async function put(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
-  const now = await change(PROFILE_PATH, { method: 'PUT', body: fields });
+  const parts = Object.keys(fields) as Part[];
+  const now = await change(fields.name === undefined ? parts : [...parts, 'handle'], PROFILE_PATH, { method: 'PUT', body: fields });
   return typeof now === 'number' ? now : true;
 }
 
@@ -291,32 +325,33 @@ export const originalOf = (picture: string): string => `${PICTURE_PATH}?of=${pic
 
 /**
  * A picture of you put up: the square `crop` of a file, or (for its address) another square of the original of the one
- * you have, which the server cuts. Or yours taken down, for null. Whether it went, or `unread` for a file that could not be read as a picture.
+ * you have, which the server cuts. Or yours taken down, for null. Whether it went; or `unread` for a file that could not be read as a picture, or `busy` for a server with no room for another just now.
  */
-export async function repicture(picture: Blob | string, crop: Crop): Promise<boolean | 'unread'>;
+export async function repicture(picture: Blob | string, crop: Crop): Promise<boolean | 'unread' | 'busy'>;
 export async function repicture(picture: null): Promise<boolean>;
-export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread'> {
+export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread' | 'busy'> {
   const as = shown(); // (whose window it is now: not who may be signed in by the time the picture is shrunk)
   const body = picture instanceof Blob ? await shrunk(picture).catch(() => null) : undefined;
   if (body === null) return 'unread';
   const square = crop && `crop=${crop.x},${crop.y},${crop.side}`;
   const at = typeof picture === 'string' ? `${originalOf(picture)}&${square}` : square ? `${PICTURE_PATH}?${square}` : PICTURE_PATH;
-  const now = await change(at, { method: picture ? 'PUT' : 'DELETE', as, ...(body && { body }) });
+  const now = await change(['picture'], at, { method: picture ? 'PUT' : 'DELETE', as, ...(body && { body }) });
   if (now === 409) void ask(); // (changed in another window: here is the one you have)
-  return typeof now !== 'number';
+  return now === 429 ? 'busy' : typeof now !== 'number';
 }
 
-/** The account gone for good, and with it the signing in, and what this browser keeps of it: whether it went. */
+/** The account gone for good, and with it the signing in, and what this browser keeps of it, from when the server says so: whether it went. */
 export async function deleteAccount(): Promise<boolean> {
   const id = shown();
+  if (!id) return false;
   const { status } = await askJson(PROFILE_PATH, { method: 'DELETE' });
   const gone = status === 204;
-  if (gone && id) {
-    leaveYourPage();
+  if (gone) {
     forgetAll(id);
-    dropRounds(id);
+    void dropRounds(id);
+    if (shown() === id && (remembered()?.id ?? id) === id) nobody(() => heard(null));
   }
-  await ask();
+  void ask();
   return gone;
 }
 

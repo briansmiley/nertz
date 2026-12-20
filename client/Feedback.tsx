@@ -7,6 +7,7 @@ import { dataUrlBytes, FEEDBACK_MAX_IMAGE_BYTES, FEEDBACK_MAX_IMAGES, FEEDBACK_M
 import type { RoomView } from '../shared/types';
 import { Back } from './Menu';
 import { thisDevice, thisNetwork } from './device';
+import { displayed } from './account';
 import { rememberedName } from './name';
 import { holdReload, lineNow, pingNow, useReach } from './net';
 import { post, type Posted } from './outbox';
@@ -175,6 +176,8 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
     e.preventDefault();
     if (!text.trim() || state.k === 'sending') return;
     setState({ k: 'sending' });
+    const as = displayed(); // (who is writing: whoever may be signed in by the time it goes)
+    const name = rememberedName() || undefined;
     const me = room?.players.find((p) => p.id === room.me);
     const stage = room ? (room.phase === 'playing' ? `round ${room.round}, ${room.game?.status.at ?? 'playing'}` : room.phase === 'results' ? `score sheet, round ${room.round}` : 'lobby') : up.k === 'decks' ? 'decks page' : 'first page';
     try {
@@ -182,7 +185,7 @@ export function FeedbackSlip({ room, back, close }: { room?: RoomView | null; ba
       const [rate, network, voice] = [await fps.current, thisNetwork(), voiceHistory()];
       const setup: FeedbackSetup = { settings: { ...getPrefs() }, ...lineNow(), ...(network && { network }), ...(rate != null && { fps: rate }), ...(voice.length > 0 && { voice }) };
       // (An offline table's code is nobody's to look up.)
-      const [posted] = await Promise.all([post({ text, name: me?.name ?? (rememberedName() || undefined), room: offline ? undefined : room?.code, context, images, setup }), wait(SENDING_MS)]);
+      const [posted] = await Promise.all([post({ text, as, name: me?.name ?? name, room: offline ? undefined : room?.code, context, images, setup }), wait(SENDING_MS)]);
       if (posted.k !== 'error' && document.activeElement instanceof HTMLElement) document.activeElement.blur(); // (on a phone the keyboard goes, and the slip back to its own place, to say it)
       setState(posted);
     } catch {

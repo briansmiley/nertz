@@ -196,3 +196,15 @@ export function fakeDocument<T extends object>(overrides: T = {} as T) {
     ...overrides,
   };
 }
+
+/** A browser's locks (`navigator.locks`), shared by every window a test opens: under each name, one at a time. */
+export const fakeLocks = () => {
+  const held = new Map<string, Promise<unknown>>();
+  return {
+    request: <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+      const done = (held.get(name) ?? Promise.resolve()).then(fn, fn);
+      held.set(name, done);
+      return done;
+    },
+  };
+};

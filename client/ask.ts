@@ -28,10 +28,10 @@ export function each<T>(list: unknown, read: (v: unknown) => T | null): T[] | nu
 /** How long an answer to a question (GET) is waited for: one not all in by then is no answer (a stalled one would hang as long as the browser lets it). */
 const PATIENCE_MS = 5000;
 
-const refused = signal();
+const refused = signal<string>();
 /**
  * Calls `l` for each thing asked as someone signed in that was refused as nobody's, or someone else's (401): their
- * signing in is over (signed out in another window, or run out), and this window has not heard.
+ * signing in is over (signed out in another window, or run out), and this window has not heard. Said with who that was (an account's id).
  */
 export const onRefused = refused.on;
 
@@ -56,7 +56,7 @@ export async function askJson(url: string, { method = 'GET', body: says, as = sh
   try {
     const res = await fetch(url, { method, credentials: 'same-origin', cache: 'no-store', signal: waiting.signal, headers: { ...(sent && { 'content-type': sent.type }), ...(as && { [AS_HEADER]: as }) }, ...(sent && { body: sent.body }) });
     const body = await res.json().catch(() => null);
-    if (res.status === 401 && as) refused.tell();
+    if (res.status === 401 && as) refused.tell(as);
     return waiting.signal.aborted ? { status: 0, body: null } : { status: res.status, body }; // (cut off mid-body: still no answer)
   } catch {
     return { status: 0, body: null };

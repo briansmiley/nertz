@@ -14,12 +14,14 @@ describe('pings to this browser', () => {
   let server: boolean;
   let leave: NotificationPermission;
   let n: number;
+  /** Whether the browser gives up its subscription when asked. */
+  let lets: boolean;
   beforeEach(() => {
-    [sub, told, shown, server, leave, n] = [null, [], [], true, 'granted', 0];
+    [sub, told, shown, server, leave, n, lets] = [null, [], [], true, 'granted', 0, true];
     const kept = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
     const given = () =>
-      sub && { endpoint: sub.endpoint, options: { applicationServerKey: bytes(atob(sub.made)) }, toJSON: () => ({ endpoint: sub!.endpoint }), unsubscribe: async () => ((sub = null), true) };
+      sub && { endpoint: sub.endpoint, options: { applicationServerKey: bytes(atob(sub.made)) }, toJSON: () => ({ endpoint: sub!.endpoint }), unsubscribe: async () => (lets ? ((sub = null), true) : false) };
     const pushManager = { getSubscription: async () => given(), subscribe: async ({ applicationServerKey }: { applicationServerKey: string }) => ((sub = { made: applicationServerKey, endpoint: `e${++n}` }), given()) };
     vi.stubGlobal('navigator', { userAgent: 'Test', platform: 'Test', maxTouchPoints: 0, serviceWorker: { getRegistration: async () => ({ pushManager, showNotification: async (t: string) => void shown.push(t) }) } });
     vi.stubGlobal('window', { PushManager: class {}, Notification: {} });
@@ -49,16 +51,16 @@ describe('pings to this browser', () => {
     }
   });
 
-  it('are told of to the server again as the one who takes them is said to be signed in, once; and taken again if the browser has lost them', async () => {
+  it('are told of to the server again as the one who takes them is said to be signed in, by whichever signing in that is; and taken again if the browser has lost them', async () => {
     await turnOn('ada', KEY);
     told = [];
     await settlePush('ada');
     await settlePush('ada');
-    expect(told).toEqual(['PUT e1']);
+    expect(told).toEqual(['PUT e1', 'PUT e1']);
     sub = null; // (its push service gave them up)
     await settlePush('ada');
     expect(sub).toEqual({ made: KEY, endpoint: 'e2' });
-    expect(told).toEqual(['PUT e1', 'PUT e2']);
+    expect(told).toEqual(['PUT e1', 'PUT e1', 'PUT e2']);
   });
 
   it('that the server cannot be told of are said to have failed, not to be on', async () => {
@@ -71,6 +73,29 @@ describe('pings to this browser', () => {
     await turnOn('ada', KEY);
     await forgetPush();
     expect([sub, told.at(-1), await pushesFor('ada', KEY)]).toEqual([null, 'DELETE e1', 'off']);
+  });
+
+  // SMI-711: said to be off with neither end knowing it, and pinged still.
+  it('turned off with neither end hearing of it are said to be on still, and ended as soon as one does', async () => {
+    await turnOn('ada', KEY);
+    [lets, server] = [false, false];
+    expect(await forgetPush()).toBe(false);
+    expect(await pushesFor('ada', KEY)).toBe('stuck');
+    server = true;
+    told = [];
+    await settlePush('ada');
+    expect(told).toEqual(['DELETE e1']); // (and never told of as on again)
+    expect(await pushesFor('ada', KEY)).toBe('off');
+  });
+
+  // SMI-711: a window yet to hear that someone else had signed in took their notifications from them.
+  it('that the server will not take for the window that asks leave what the browser had', async () => {
+    await turnOn('bob', KEY);
+    server = false;
+    expect(await turnOn('ada', KEY)).toBe('failed');
+    expect(sub).toEqual({ made: KEY, endpoint: 'e1' });
+    server = true;
+    expect(await pushesFor('bob', KEY)).toBe('on');
   });
 
   it('taken with a key the server has no more are taken again with the one it has', async () => {

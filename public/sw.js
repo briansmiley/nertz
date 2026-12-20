@@ -130,18 +130,19 @@ self.addEventListener('push', (e) => {
   if (ping?.title) e.waitUntil(self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: ping.url, data: ping.url }));
 });
 
-// The push service has given this browser another address, or taken the one it had: the server is told of the new one,
-// made as the old one was, with no window open (client/push.ts tells it of whatever there is as the game is next opened).
-// Nobody signed in by then, or not told: the new one is no use, and goes.
+// The push service has given this browser another address, or taken the one it had: the server is told which it was and
+// which it is, with no window open, and it takes the pings it took, of whoever it did. Whose that is is the server's to
+// know: nobody is signed up for any here. If it took none, the new address is no use, and goes; not heard, or the old one
+// not said, it is left for the game to tell of as it is next opened (client/push.ts, under the same lock).
 self.addEventListener('pushsubscriptionchange', (e) =>
   e.waitUntil(
-    (async () => {
-      const options = e.oldSubscription?.options;
-      const now = e.newSubscription ?? (options && (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: options.applicationServerKey })));
-      const tell = (method, body) => fetch('/profile/push', { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-      if (e.oldSubscription && e.oldSubscription.endpoint !== now?.endpoint) await tell('DELETE', { endpoint: e.oldSubscription.endpoint });
-      if (now && !(await tell('PUT', now.toJSON()))?.ok) await now.unsubscribe();
-    })(),
+    self.navigator.locks.request('nertz.pushOf', async () => {
+      const was = e.oldSubscription;
+      const now = e.newSubscription ?? (was?.options && (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: was.options.applicationServerKey })));
+      if (!was || !now) return;
+      const told = await fetch('/profile/push?moved', { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...now.toJSON(), was: was.endpoint }) }).catch(() => null);
+      if (told?.status === 404) await now.unsubscribe();
+    }),
   ),
 );
 

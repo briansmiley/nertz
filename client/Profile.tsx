@@ -605,13 +605,16 @@ function YourPicture({ account }: { account: Account }) {
   }, [said]);
   const unread = (): void => say({ text: 'Couldn’t read that picture' });
   const shown = usePicture(account.picture);
-  const put = async (going: Promise<boolean | 'unread'>, failed: string): Promise<void> => {
-    setFitting(null);
+  /** Whether it is done with, one way or the other: not so if the server was too busy for it, and it is there to be sent again. */
+  const put = async (going: Promise<boolean | 'unread' | 'busy'>, failed: string): Promise<boolean> => {
     setBusy(true);
     const went = await going;
     setBusy(false);
+    if (went === 'busy') return false;
+    setFitting(null);
     if (went === 'unread') unread();
     else if (!went) say({ text: failed });
+    return true;
   };
   const shows = (
     <>
@@ -639,7 +642,7 @@ function YourPicture({ account }: { account: Account }) {
             picture={fitting === 'yours' ? originalOf(account.picture!) : fitting}
             onCancel={() => setFitting(null)}
             onFail={() => (setFitting(null), unread())}
-            onSave={(crop) => void put(repicture(fitting === 'yours' ? account.picture! : fitting, crop), 'Couldn’t put it up')}
+            onSave={(crop) => put(repicture(fitting === 'yours' ? account.picture! : fitting, crop), 'Couldn’t put it up')}
             onChoose={setFitting}
             onRemove={() => void put(repicture(null), 'Couldn’t take it down')}
           />

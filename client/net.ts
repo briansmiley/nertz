@@ -264,9 +264,9 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
 /** A Nertz call is on the table that this window has not yet said it heard (it has not sent `heard`, or not been answered). */
 export const hearsCall = (room: RoomView | null): boolean => !!room?.game && room.seat !== null && yetToHear(room.game).includes(room.seat);
 
-/** What a socket says first: sit down at the table we know, or ask the server to open one. */
-export function hello(room: string | null, name: string, token: string): ClientMsg {
-  return room ? { t: 'join', room, name, token } : { t: 'create', name, token };
+/** What a socket says first: sit down at the table we know (`back`: we were at it, and this is another line to it), or ask the server to open one. */
+export function hello(room: string | null, name: string, token: string, back = false): ClientMsg {
+  return room ? { t: 'join', room, name, token, ...(back && { back }) } : { t: 'create', name, token };
 }
 
 // ---------------------------------------------------------------- store
@@ -320,9 +320,11 @@ const SEAT_KEY = 'nertz.seat';
  * us the code of the table we asked it to open. It ends only in `end`: whichever way the window leaves (`stop`), or as another takes its place (`open`).
  * `local`: the table is this window's own, and so is its line: the settings said offline as the session began. As it
  * began, so it is until it ends.
+ * `name`: what it came to the table under: what it goes by there is the table's to say (an account's is its own).
+ * `back`: it has been at that table, and only comes back to it: whoever is signed in by now, it keeps its seat.
  * `company`: the bots a table it asks the server to open is opened with (`playOnline`).
  */
-let session: { room: string | null; name: string; local: boolean; company?: readonly Bot[] } | null = null;
+let session: { room: string | null; name: string; back: boolean; local: boolean; company?: readonly Bot[] } | null = null;
 /** A bot as it sits at one table, to be seated so at another. */
 type Bot = Pick<Extract<ClientMsg, { t: 'addBot' }>, 'level' | 'name' | 'backs'>;
 /** `NetState.offline` as it is now: the session's way, and with none the settings'. */
@@ -572,13 +574,11 @@ export const onSignedOnLine = told.on;
 
 /**
  * Opens the line anew, at once, at the same table and in the same seat: who it is signed in as is its cookie's to say as
- * it opens, and that says someone else by now (client/account.ts), who goes by `name` (null: the name already sat down by). As for any line that is lost, but that this one is
+ * it opens, and that says someone else by now (client/account.ts). As for any line that is lost, but that this one is
  * known to have its way back. Whether it was: not for a table still being opened, which the new line would open again.
  */
-export function redial(name: string | null): boolean {
+export function redial(): boolean {
   if (!session?.room || session.local || !socket) return false;
-  session.name = name ?? session.name;
-  keep({ room: session.room, name: session.name });
   dropped();
   clearTimeout(retry);
   attempts = 0;
@@ -593,7 +593,7 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     const first = !sync.synced; // (of this connection)
     if (session && !sync.server) {
       const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
-      session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
+      [session.room, session.back] = [msg.room.code, true]; // a reconnect rejoins this table instead of opening another
       if (!session.local) keep({ room: session.room, name: session.name });
       // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
       const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
@@ -631,7 +631,7 @@ function connect(): void {
   const line: Line = (session.local ? local : wire)({
     open: () => {
       if (socket !== line || !session) return;
-      post(hello(session.room, session.name, token()));
+      post(hello(session.room, session.name, token(), session.back));
       if (!session.room) for (const bot of session.company ?? []) post({ t: 'addBot', ...bot });
       toldDeck = null;
       tell(); // my cards' faces and backs, for everyone at the table
@@ -749,7 +749,7 @@ if (typeof window !== 'undefined') window.addEventListener('online', () => (reli
  */
 function open(room: string | null, name: string, status: 'connecting' | 'rejoining' = 'connecting', local = false, company?: readonly Bot[]): void {
   if (session) end();
-  session = { room, name, local, ...(company && { company }) };
+  session = { room, name, back: status === 'rejoining', local, ...(company && { company }) };
   attempts = 0;
   if (!state.get().room) set({ status, error: null });
   connect();
