@@ -18,7 +18,7 @@ import type { GameState, RoomView } from '../shared/types';
 export type Who = 'me' | 'other';
 
 export type Cue =
-  /** A new round's cards appeared. `work` is how many cards go to the work piles of the hand you watch (7 under the small-table rule, else 10): they leave the deck first, then the 13 of the nertz pile. `late`: the deal had been going this long (ms) when this window came to it. */
+  /** A new round's cards appeared. `rows` are the rows its work piles are dealt in, in the hand you watch (layout.ts `dealRows`): they leave the deck first, then the 13 of the nertz pile. `late`: the deal had been going this long (ms) when this window came to it. */
   | { k: 'deal'; rows: number[]; late?: number }
   /** A card (or run) was picked up. */
   | { k: 'pickup'; who: Who }
