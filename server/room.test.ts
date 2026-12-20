@@ -2208,6 +2208,18 @@ describe('Room', () => {
     expect(clock()).toEqual({ ms: 5000, running: false });
   });
 
+  it('a round scored says when it ended, by the real clock', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T16:46:00Z'));
+    const { room, conns } = roomWith(2, { deal: rigged([0]) });
+    const [a] = conns as [FakeConn, FakeConn];
+    room.handle(a, { t: 'start' });
+    opening(room, a);
+    vi.advanceTimersByTime(5000);
+    sendIntent(room, a, 0, { k: 'nertz' });
+    expect(room.lastRound).toMatchObject({ ms: 5000, at: Date.parse('2026-12-20T16:46:05Z') });
+  });
+
   it('ends the round where it stands when every connected person votes to end it, without a caller', () => {
     const { room, conns } = roomWith(2);
     const [a, b] = conns as [FakeConn, FakeConn];

@@ -1171,7 +1171,7 @@ export class Room {
     const snipes = [...pairs.values()].sort((a, b) => b.n - a.n || a.by - b.by || a.of - b.of);
     this.stopClock();
     const ms = this.played ?? 0;
-    this.rounds = withRounds(this.rounds, [{ round: this.round, ms, end: status.end, scores, ...(snipes.length ? { snipes } : {}) }]);
+    this.rounds = withRounds(this.rounds, [{ round: this.round, ms, at: Date.now(), end: status.end, scores, ...(snipes.length ? { snipes } : {}) }]);
     this.phase = 'results';
     this.pausedBy = null;
     this.stopBots();

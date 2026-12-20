@@ -662,8 +662,8 @@ function readRound(body: unknown): RoundResult | null {
           const { by, of, n } = (snipe ?? {}) as { by?: unknown; of?: unknown; n?: unknown };
           return whole(by) && whole(of) && whole(n) ? { by, of, n } : null;
         });
-  if (!whole(v.round) || !whole(v.ms) || !end || !scores || snipes === null) return null;
-  return { round: v.round, ms: v.ms, end, scores, ...(snipes && { snipes }) };
+  if (!whole(v.round) || !whole(v.ms) || (v.at !== undefined && !whole(v.at)) || !end || !scores || snipes === null) return null;
+  return { round: v.round, ms: v.ms, ...(v.at !== undefined && { at: v.at }), end, scores, ...(snipes && { snipes }) };
 }
 
 /** What an answer to "what was that sitting's score sheet?" comes to: its rounds; null for none to show (no such sitting, no good answer). */

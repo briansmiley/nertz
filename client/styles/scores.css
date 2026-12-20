@@ -605,6 +605,12 @@
   white-space: nowrap;
 }
 
+/* The time itself carries the tip of when the round ended: a finger's height to hold (padding on an inline box takes no room in the line). */
+.results h2 .took [data-tip] {
+  padding: 0.6em 0.4em;
+  margin: 0 -0.4em;
+}
+
 /* Back and forward through the sitting's rounds, either side of the heading (and, for an admin, through windows of days, usage.css): the bare glyphs, in its ink; at an end, faint and inert.
    Each is a finger's width to press (more than the glyph, taken back by its margins, so the heading's line stays as it was). */
 .results h2 .step,

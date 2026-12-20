@@ -212,6 +212,8 @@ export interface RoundResult {
   round: number;
   /** How long it took: the round's clock as it stopped (`RoomView.clock`). */
   ms: number;
+  /** When it ended, in real time (epoch ms). Absent on a round scored before this was kept. */
+  at?: number;
   /** How the round ended: what its `status` came to. */
   end: RoundEnd;
   scores: RoundLine[];

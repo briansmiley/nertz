@@ -315,7 +315,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const forgetReal = ['delete from real_game where logged_by = ? and finished_at is null', "update real_player set account = null, name = '' where account = ?", 'update real_game set logged_by = null where logged_by = ?'].map((sql) => db.prepare(sql));
   const offline = db.prepare('insert into offline_sitting (account, game, id) values (?, ?, lower(hex(randomblob(16)))) on conflict (account, game) do update set id = id returning id');
   const unsat = db.prepare('delete from offline_sitting where account = ?');
-  const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
+  const sitting = db.prepare('select id, number, ending, ms, voters, created_at as at from round where game = ? order by number, id');
   const hands = db.prepare('select seat, player, name, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const snipes = db.prepare('select by_seat as by, of_seat as of, count(*) as n from snipe where round = ? group by by_seat, of_seat order by n desc, by_seat, of_seat');
   const logsOfAll = db.prepare('select id from round order by created_at, id');
@@ -411,7 +411,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       if (!(picked.get({ $game: game, $among: among }) as { picked: number }).picked) return [];
       /** Each player's running total, rounds and Nertz calls so far in the sitting. */
       const so = new Map<number, { total: number; rounds: number; calls: number }>();
-      return (sitting.all(game) as { id: number; number: number; ending: RoundEnd['by']; ms: number; voters: number | null }[]).map((r): RoundResult => {
+      return (sitting.all(game) as { id: number; number: number; ending: RoundEnd['by']; ms: number; voters: number | null; at: number }[]).map((r): RoundResult => {
         const lines = hands.all(r.id) as unknown as (RoundScore & { player: number; name: string; nertz: number })[];
         const out = lines.filter((h) => h.nertz).map((h) => h.seat);
         const scores = lines.map((h): RoundLine => {
@@ -424,7 +424,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
         // (Which of those out called Nertz is not kept; nor, before `round.voters`, how many voted to end a round: one.)
         const end: RoundEnd = r.ending === 'nertz' ? { by: 'nertz', seat: out[0] ?? 0, out } : r.ending === 'jam' ? { by: 'jam' } : { by: 'vote', voters: r.voters ?? 1 };
         const sniped = snipes.all(r.id) as unknown as { by: number; of: number; n: number }[];
-        return { round: r.number, ms: r.ms, end, scores, ...(sniped.length ? { snipes: sniped } : {}) };
+        return { round: r.number, ms: r.ms, at: r.at, end, scores, ...(sniped.length ? { snipes: sniped } : {}) };
       });
     },
     saveReal: (by, draft, players, rounds, finished, at = Date.now()) =>

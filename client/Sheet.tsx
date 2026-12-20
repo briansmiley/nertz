@@ -15,6 +15,14 @@ import { inRound, scoredMost } from '../shared/engine';
 import type { Onward } from './stage';
 import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
 
+/** When a round ended, as the tip over its time says: `Ended 4:46 PM`, with the day if it was not today. None if it was not kept. */
+const endedText = (at: number | undefined): string | undefined => {
+  if (at === undefined) return undefined;
+  const d = new Date(at);
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `Ended ${time}` : `Ended ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+};
+
 /** On the score sheet, for someone seated with no line of the round: here and dealt into it, they sat it out (a hand nobody touched has no line); here and not, they sat down since, and come in at the next deal; not here to be dealt in, away. */
 export const comingIn = (p: PlayerView, dealt: boolean): string => (p.connected ? (dealt ? 'Sat it out' : 'In next round') : 'Away');
 
@@ -255,7 +263,12 @@ export function Sheet({ rounds, on, opens, me, line, more, under }: {
             ‹
           </button>
           Round {nth}
-          {round && <span className="took"> · {clockText(round.ms)}</span>}
+          {round && (
+            <span className="took">
+              {' · '}
+              <span data-tip={endedText(round.at)}>{clockText(round.ms)}</span>
+            </span>
+          )}
           <button type="button" className="step" aria-label="Round after" data-tip={earlier ? 'Round after' : undefined} disabled={!earlier} onClick={() => step(at + 1)}>
             ›
           </button>
