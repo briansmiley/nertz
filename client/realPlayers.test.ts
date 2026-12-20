@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import type { RealGame } from '../shared/types';
+import { comesTo, hasScore, latestFirst, OFFERED, toAdd, type Known } from './realPlayers';
+
+const person = (handle: string, name = handle): Known => ({ name, handle });
+const game = (...handles: (string | null)[]): RealGame => ({ id: handles.join(), at: 0, mine: true, finished: true, players: handles.map((handle) => ({ name: handle ?? 'Guest', you: false, handle })), rounds: [] });
+const names = (typed: string, free: Known[]): string[] => toAdd(free, typed).offers.map((o) => `${o.name}${o.note ? ` (${o.note})` : ''}`);
+
+describe('who is offered for a real game', () => {
+  it('a guest can be typed with nobody to offer: following nobody, or with everyone on the sheet already', () => {
+    expect(toAdd([], '')).toEqual({ offers: [], more: 0 });
+    expect(toAdd([], ' Grandma  Wilhelmina ')).toEqual({ offers: [{ name: 'Grandma Wilhelmina', note: 'guest' }], more: 0 });
+  });
+
+  it('those what is typed is in come first (Enter takes the first), then the guest by that name', () => {
+    const free = [person('rosie', 'Rosie'), person('sam', 'Sam'), person('ambrose', 'Ambrose')];
+    expect(names('ros', free)).toEqual(['Rosie', 'Ambrose', 'ros (guest)']);
+    // (Someone and a guest of one name: both, to choose between.)
+    expect(names('Sam', free)).toEqual(['Sam', 'Sam (guest)']);
+    expect(names('zed', free)).toEqual(['zed (guest)']);
+  });
+
+  it('of many, no more than are offered at once, and how many besides; the guest is offered all the same', () => {
+    const many = Array.from({ length: 130 }, (_, i) => person(`p${i}`, `Person ${i}`));
+    expect(toAdd(many, '').offers).toHaveLength(OFFERED);
+    expect(toAdd(many, '').more).toBe(130 - OFFERED);
+    const typed = toAdd(many, 'person 1');
+    expect(typed.offers.at(-1)).toEqual({ name: 'person 1', note: 'guest' });
+    expect(typed.offers).toHaveLength(OFFERED + 1);
+    expect(typed.more).toBe(41 - OFFERED);
+    // (One more than that is offered, sooner than said to be one more.)
+    expect(toAdd(many.slice(0, OFFERED + 1), '')).toMatchObject({ more: 0, offers: { length: OFFERED + 1 } });
+    expect(toAdd(many.slice(0, OFFERED + 2), '')).toMatchObject({ more: 2, offers: { length: OFFERED } });
+  });
+
+  it('those of your latest real games are before the rest, whoever was in the last of them first', () => {
+    const people = [person('ada'), person('bo'), person('cleo'), person('dev'), person('elif')];
+    expect(latestFirst(people, []).map((p) => p.handle)).toEqual(['ada', 'bo', 'cleo', 'dev', 'elif']);
+    // (A guest, and someone since no longer among them, are nobody here.)
+    expect(latestFirst(people, [game('elif', null, 'cleo'), game('dev', 'cleo', 'gone')]).map((p) => p.handle)).toEqual(['cleo', 'elif', 'dev', 'ada', 'bo']);
+  });
+});
+
+describe('taking a player out of a real game', () => {
+  it('is asked about only for one with a score, a nought among them', () => {
+    const rounds = [[12, null, null], [7, null, 0]];
+    expect(hasScore(rounds, 0)).toBe(true);
+    expect(hasScore(rounds, 1)).toBe(false);
+    expect(hasScore(rounds, 2)).toBe(true);
+    expect(hasScore([], 0)).toBe(false);
+  });
+});
+
+describe('what a player of a real game comes to', () => {
+  const rounds = [[10, 4, null], [3, null, null], [-1, 5, null]];
+  it('is their total, or their average over the rounds they played alone', () => {
+    expect([0, 1, 2].map((seat) => comesTo(rounds, seat, false))).toEqual([12, 9, 0]);
+    expect([0, 1, 2].map((seat) => comesTo(rounds, seat, true))).toEqual([4, 4.5, null]); // (the third sat them all out)
+  });
+  it('counts a round of nought as played', () => {
+    expect(comesTo([[6], [0]], 0, true)).toBe(3);
+  });
+});

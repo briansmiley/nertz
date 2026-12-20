@@ -129,7 +129,7 @@ describe('the page', () => {
 
   it('is the copy kept here at every page the address knows (client/address.ts), and not at what is the server\'s (shared/paths.ts)', async () => {
     const w = worker(down);
-    const pages = ['/u/0123456789abcdef', '/u/0123456789ABCDEF/', '/u/ada', '/u/0123456789abcdef/following', '/decks', '/DECKS/'];
+    const pages = ['/u/0123456789abcdef', '/u/0123456789ABCDEF/', '/u/ada', '/u/0123456789abcdef/following', '/u/ada/real', '/u/ada/real/0a1b2c', '/u/ada/games', '/decks', '/DECKS/'];
     for (const path of pages) {
       expect(addressIn(path) !== null || decksIn(path)).toBe(true);
       expect(await w.get(path, 'navigate')).toEqual(answer('kept /?v=page1'));
@@ -151,6 +151,7 @@ describe('the page', () => {
     try {
       showPage('ada');
       showPage('ada', 'following');
+      showPage('ada', 'real', '0a1b2c');
       moved('ada', 'ada-lovelace');
       showDecks();
       entry.state = null; // (as if opened by a link: back is an address written)
@@ -163,7 +164,7 @@ describe('the page', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(written).toEqual(['/u/ada', '/u/ada/following', '/u/ada-lovelace/following', '/decks', '/u/ada', '/', '/', '/u/ada', '/?room=ABCD', '/']);
+    expect(written).toEqual(['/u/ada', '/u/ada/following', '/u/ada/real/0a1b2c', '/u/ada-lovelace/real/0a1b2c', '/decks', '/u/ada', '/', '/', '/u/ada', '/?room=ABCD', '/']);
     for (const url of written) expect(await w.get(url, 'navigate')).toEqual(answer('kept /?v=page1'));
   });
 

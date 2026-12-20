@@ -1,5 +1,5 @@
 // The whole backend: one Node process, every room in memory. HTTP serves the
-// built client (when dist/ exists), /healthz, the home page's list of /tables (and whether one table is there, /tables/<code>), signing in (/api/auth: server/accounts.ts), one's own profile and who one follows (/profile: server/profile.ts), records (/stats: server/stats.ts), the rounds one played as they were played (/logs, the same), and for an admin how much the game is played (/usage, the same);
+// built client (when dist/ exists), /healthz, the home page's list of /tables (and whether one table is there, /tables/<code>), signing in (/api/auth: server/accounts.ts), one's own profile and who one follows (/profile: server/profile.ts), records (/stats: server/stats.ts), real games written down (/real: server/real.ts), the rounds one played as they were played (/logs, the same), and for an admin how much the game is played (/usage, the same);
 // websockets on /ws carry the game. What outlives the process is in one database (server/db.ts), if there is one: the game runs without.
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -7,11 +7,12 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
+import { realHandler } from './real';
 import { byPush, openBeacon, pushFromEnv, type Push, type PushOptions } from './beacon';
 import { openPictures } from './pictures';
 import { isSeeded, seed } from './seed';
@@ -198,6 +199,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const stats = accounts && rounds && statsHandler({ accounts, rounds, home });
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
   const logs = accounts && rounds && logsHandler({ accounts, rounds });
+  const real = accounts && rounds && realHandler({ accounts, rounds, home });
   /** Who each open socket is signed in as: what its cookie said as it opened, for as long as it is open and the account is there. */
   const signed = new Map<WebSocket, Account>();
   /** Does `change` to every table, and keeps at once each one it changed: what is kept of an account is never what it was before. */
@@ -328,6 +330,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
         route(res, 'usage', usage ? () => usage(req, res) : null);
       } else if (path === LOGS_PATH || path.startsWith(`${LOGS_PATH}/`)) {
         route(res, 'logs', logs ? () => logs(req, res) : null);
+      } else if (path === REAL_PATH || path.startsWith(`${REAL_PATH}/`)) {
+        route(res, 'real', real ? () => real(req, res) : null);
       } else if (path.startsWith(`${PICTURES_PATH}/`)) {
         if (!pictures) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         pictures.serve(path, req, res);

@@ -393,9 +393,59 @@ export const GAME_KINDS = ['humans', 'mixed', 'bots'] as const;
 /** Which rounds are counted, for someone's record and for how much the game is played: every one, or one kind. */
 export const AMONG = ['all', ...GAME_KINDS] as const;
 export type Among = (typeof AMONG)[number];
+/**
+ * Which rounds a record is over: those played here (`Among`), or ('real') those of games played with real cards and
+ * written down (`RealGame`). The two are kept apart: no real round is among any of the others, 'all' included.
+ */
+export const RECORD_AMONG = [...AMONG, 'real'] as const;
+export type RecordAmong = (typeof RECORD_AMONG)[number];
+
+/** The most a real game is written down with: players, rounds, and a score either way. */
+export const MAX_REAL_PLAYERS = 12;
+export const MAX_REAL_ROUNDS = 100;
+export const MAX_REAL_SCORE = 99;
+/** The most real games listed at once (`GET /real`): more are asked for past them. */
+export const REAL_LISTED = 50;
+
+/** A real game's sheet: each round's score for each player, in the players' order; null for one who sat it out. */
+export type RealRounds = (number | null)[][];
 
 /**
- * One person's record, over the rounds they played to the end signed in (server/rounds.ts): all of them, or some (`Among`).
+ * A real game as it is sent to be kept (`POST /real`), whole each time: as it is being written, and `finished`. Each
+ * player has the `name` their column is written under, and is someone you follow and who follows you, or you, or someone
+ * already in it (by `handle`), or a guest (with none: a name on this game alone). `draft` is drawn by the browser for
+ * the sheet it is written on: sent again, it is the same game, as it is now written. `by` is whose it is (`Account.id`):
+ * from anyone else, signed in since in another window, it is not taken.
+ */
+export interface RealGameSent {
+  by: string;
+  draft: string;
+  players: { name: string; handle?: string }[];
+  rounds: RealRounds;
+  finished: boolean;
+}
+
+/** A game played with real cards that you wrote down (finished or not), or are in and is finished (`GET /real`), as its sheet. */
+export interface RealGame {
+  id: string;
+  /** When it was begun. */
+  at: number;
+  /** You wrote it down: it is yours to edit (as `draft`) and delete. Anyone else in it can only take themselves off it. */
+  mine: boolean;
+  draft?: string;
+  /** Counted, on the record of everyone in it; until then, its writer's alone to see. */
+  finished: boolean;
+  /**
+   * Its players, in the order of the sheet's columns: the name each was written under (none left, for an account since
+   * gone), which is you, and the handle of one with an account (not of one whose page is private, unless you wrote it down).
+   */
+  players: { name: string; you: boolean; handle: string | null }[];
+  rounds: RealRounds;
+}
+
+/**
+ * One person's record, over the rounds they played to the end signed in (server/rounds.ts): all of them, or some
+ * (`RecordAmong`). Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
  */
 export interface Stats {
   rounds: number;
@@ -421,7 +471,7 @@ export interface Stats {
   sniped: number;
 }
 
-/** How one person has done against another, over the rounds they both played signed in (of those `Among` says). */
+/** How one person has done against another, over the rounds they both played signed in (of those `RecordAmong` says). */
 export interface Versus {
   rounds: number;
   /** Rounds they scored more than the other did, and rounds the other scored more (the rest were level). */

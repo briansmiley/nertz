@@ -1,6 +1,6 @@
 // Records, for someone signed in (server/rounds.ts): `GET /stats` is theirs, by their cookie; `GET /stats/<handle>`
 // the page of whoever `handle` is (`Page`): their record, and the asker's against them. Either over the rounds
-// `?among=` says (every one, unless it says). Only someone signed in sees anyone's: nobody else is told whose a handle is.
+// `?among=` says (every one played here, unless it says; `real`, those of real games written down: server/real.ts). Only someone signed in sees anyone's: nobody else is told whose a handle is.
 // A page made private is its own alone: to anyone else it is as if it were nobody's.
 // `POST /stats` adds to one's own record a round played offline (client/record.ts): sent by the browser it was played
 // in, once that browser is back, by the account it was played signed in as. It is taken only as a round of one person
@@ -22,7 +22,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { NERTZ_SIZE } from '../shared/engine';
 import { LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isObj, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
-import { AMONG, type Page, type RoundEnd } from '../shared/types';
+import { AMONG, RECORD_AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
 import { json, readBytes, TOO_BIG } from './http';
 import { windowed } from './limit';
@@ -147,7 +147,7 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
     if (req.method === 'POST' && new URL(req.url ?? '/', 'http://localhost').pathname === STATS_PATH) return offline(req, res);
     if (req.method !== 'GET') return json(res, 405, null);
     const url = new URL(req.url ?? '/', 'http://localhost');
-    const among = AMONG.find((a) => a === (url.searchParams.get('among') ?? 'all'));
+    const among = RECORD_AMONG.find((a) => a === (url.searchParams.get('among') ?? 'all'));
     if (!among) return json(res, 400, null);
     /** Whose page is asked for (in any case): none, for one's own record. */
     const handle = url.pathname === STATS_PATH ? null : handleOf(url.pathname.slice(STATS_PATH.length + 1));

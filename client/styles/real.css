@@ -1,0 +1,475 @@
+/* A real game written down (Real.tsx): the pad turned to it, its sheet (a column a player, a line a round, the round's
+   number out in a red margin, the totals under a double rule), and on your page the list of yours. */
+
+/* The head is not a slip's (its words are written as one's are), and the sheet is one laid on the pad's ruled paper,
+   as your record is (profile.css `.stats`). */
+.profile .slip-head h3 {
+  margin: 0;
+  font: 400 1.2rem/1.2 var(--display);
+  letter-spacing: 0.01em;
+}
+
+/* (No room left or right of the table inside it: names scrolled sideways would show there, past the margin they go under.) */
+.profile .real-sheet {
+  padding: 0 0 0.25rem;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.profile .real-table .n {
+  border-right-color: color-mix(in srgb, var(--red) 60%, var(--card));
+  background: var(--card);
+}
+
+/* Someone, by name (Combo.tsx): a line to write on (what writing on it does drawn at its start, in ink, so that it is
+   plainly that with no names under it), and under it who it could be, each a name to press; after them, in pencil, how
+   many more there are to find. */
+.combo {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.combo label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  font: 600 1.3rem/1 var(--ui);
+  color: var(--ink);
+  cursor: text;
+}
+
+.combo input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.2rem 0;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 1.05rem/1.4 var(--ui);
+}
+
+.combo label input::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.combo input:focus {
+  outline: none;
+  border-bottom-color: var(--marigold-edge);
+}
+
+.combo .offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
+  align-items: baseline;
+}
+
+.combo .offers:not(:has(button)) {
+  display: none;
+}
+
+.combo [role='listbox'] {
+  display: contents;
+}
+
+.combo .more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: italic 400 0.9rem/1.9rem var(--ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.real-table button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.combo [role='option'] {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 0.95rem/1.9rem var(--ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* (The one Enter takes.) */
+.combo [role='option'][aria-selected='true'] {
+  text-decoration: underline 1.5px var(--marigold-edge);
+  text-underline-offset: 0.3em;
+}
+
+.combo small {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+/* On a card that asks who someone is, the names are a list, one to a line, as high as all of them (so that narrowing
+   them moves nothing) up to five and a half; and the card no higher than the
+   window, or than a phone's keyboard leaves of it (`--seen`, Menu.tsx `Asked`): the list gives way. Its foot is shaded while
+   there are more under it: the paper at the end of the names, scrolled with them, covers the shade. */
+.asked .paper-card:has(.combo) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-height: calc(var(--seen, 100dvh) - 16px);
+}
+
+.asked .paper-card > :not(.combo) {
+  flex: none;
+}
+
+.asked .combo {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+
+.asked .combo label {
+  flex: none;
+}
+
+.asked .combo .offers {
+  flex-flow: column;
+  gap: 0;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.asked .combo [role='listbox'] {
+  display: block;
+  height: calc(min(var(--offers), 5.5) * 2.4rem);
+  background:
+    linear-gradient(transparent, var(--paper) 60%) bottom / 100% 1.6rem no-repeat local,
+    linear-gradient(transparent, rgba(27, 39, 51, 0.16) 70%, transparent) bottom / 100% 1.1rem no-repeat scroll;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.asked .combo [role='option'] {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  padding: 0 0.5rem;
+  border-radius: 3px;
+  line-height: 2.4rem;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+/* (As in a dropdown, controls.css: the one it is now a little darker than the one the arrows or the pointer are on.) */
+.asked .combo [role='option'][aria-selected='true'] {
+  background: rgba(27, 39, 51, 0.07);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .asked .combo [role='option']:hover {
+    background: rgba(27, 39, 51, 0.07);
+  }
+}
+
+.asked .combo [role='option'][aria-current='true'] {
+  background: rgba(27, 39, 51, 0.1);
+}
+
+.asked .paper-card.short:has(.combo) {
+  padding-block: 0.8rem;
+}
+
+.asked .paper-card.short:has(.combo) > :not(.combo) {
+  display: none;
+}
+
+/* The sheet: as wide as the pad, and past it, scrolling sideways, once its players need more. */
+.real-sheet {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.real-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: 600 1.1rem/1 var(--num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.real-table th,
+.real-table td {
+  height: 2.1rem;
+  padding: 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: center;
+}
+
+.real-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* The round's number, out in the margin: it stays where it is as the sheet is scrolled sideways under it. */
+.real-table .n {
+  position: sticky;
+  left: 0;
+  width: 1.7rem;
+  border-right: 1.5px solid color-mix(in srgb, var(--red) 60%, var(--paper));
+  background: var(--paper);
+  font-weight: 400;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+.real-table .n button {
+  width: 100%;
+  height: 2.1rem;
+}
+
+/* A name over its column: no wider than a few words' worth, cut short with a tip of the rest. */
+.real-table thead th {
+  padding: 0 0.2rem;
+  vertical-align: bottom;
+  font: 600 0.85rem/2.1rem var(--ui);
+}
+
+.real-table .nm {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  line-height: inherit;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.real-table .yours {
+  color: var(--yours);
+}
+
+.real-table input {
+  width: 100%;
+  height: 2.1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  appearance: textfield;
+}
+
+.real-table input::-webkit-outer-spin-button,
+.real-table input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.real-table input:focus {
+  outline: none;
+  background: color-mix(in srgb, var(--marigold) 28%, transparent);
+}
+
+/* The totals: under a double rule, as a sum is, and the best ringed in red as by hand. */
+.real-table tfoot th,
+.real-table tfoot td {
+  height: 2.7rem;
+  border-top: 3px double var(--ink);
+  border-bottom: 0;
+}
+
+.real-table tfoot b {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0.18em 0.3em 0.22em;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  font: 700 1.35rem/1 var(--num);
+}
+
+/* (A sign, two figures and a decimal: no wider than the narrowest column.) */
+.real-table tfoot.average b {
+  font-size: 1.15rem;
+}
+
+.real-table tfoot .best b {
+  border-color: var(--red);
+  rotate: -4deg;
+}
+
+/* What they come to, total or average: the word in the margin, small enough to fit it, underlined as what is pressed is. */
+.real-table tfoot .n button {
+  height: 100%;
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Under a name pressed, what can be done with that player: a slip of paper, a word to a line. */
+.name-menu {
+  position: fixed;
+  z-index: var(--z-asked);
+  display: grid;
+  min-width: 7rem;
+  padding: 0.25rem 0;
+  translate: -50% 0;
+  border-radius: 4px;
+  background: var(--paper);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.name-menu button {
+  padding: 0 1rem;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 0.95rem/2.5rem var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .name-menu button:hover {
+    background: rgba(27, 39, 51, 0.07);
+  }
+}
+
+.real-table .guest {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.real-table .off {
+  color: var(--red);
+}
+
+/* Where the game being written stands with the server: a word in pencil at the end of its head. */
+.real-saving {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font: 400 0.8rem/1 var(--ui);
+}
+
+.real-saving.failed {
+  color: var(--red);
+}
+
+.real-foot {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.real-foot .error {
+  margin-right: auto;
+}
+
+/* Your real games, on your page (the latest few, See all under them) and on a page of their own: a line each, as high
+   as the pad's rules are apart, when and who and what you came to; the unfinished one in pencil. Over them, Log a
+   real game, at the end of the line. */
+.real-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.real-games h3 {
+  margin: 0;
+  font: 600 0.95rem/1.6rem var(--ui);
+}
+
+.real-head .quiet {
+  line-height: 1.6rem;
+}
+
+.real-games ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.real-games .writing button {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.real-games .quiet.all {
+  display: block;
+  margin-left: auto;
+  line-height: 1.6rem;
+}
+
+.real-games li button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: baseline;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 0.95rem/2rem var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.real-games time {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.real-games .who {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.real-games b {
+  font: 700 1.1rem/1 var(--num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* With the width for it, the pad a real game is written on is as wide as a sheet of many players, and the name beside
+   it holds only the room it needs. (On a phone the pad is the screen's width already; on its side, your page's layout.) */
+@media (min-width: 761px) and (min-height: 500px) {
+  .home.realpage {
+    grid-template-columns: minmax(11rem, 1fr) minmax(0, 42rem);
+    gap: clamp(1.5rem, 3vw, 3rem);
+  }
+
+  .home.realpage .pad {
+    width: 100%;
+  }
+
+  .home.realpage .spread {
+    zoom: 0.6;
+  }
+
+  .home.realpage .hero h1 {
+    font-size: clamp(2.4rem, 5vw, 5rem);
+  }
+}
+
+/* (Narrower than that, the fan a size down again, clear of the pad.) */
+@media (min-width: 761px) and (max-width: 1050px) and (min-height: 500px) {
+  .home.realpage .spread {
+    zoom: 0.38;
+  }
+}

@@ -9,6 +9,10 @@ export const STATS_PATH = '/stats';
 export const USAGE_PATH = '/usage';
 /** The rounds one played, as they were played, and `/logs/<handle>` someone's or `/logs/everyone` everybody's (server/stats.ts). */
 export const LOGS_PATH = '/logs';
+/** The games played with real cards one wrote down or is in, and `/real/<id>` one of them (server/real.ts). */
+export const REAL_PATH = '/real';
+/** A guest's name in the finished ones one wrote down, and who it is to be in all of them (server/real.ts). */
+export const REAL_GUESTS_PATH = `${REAL_PATH}/guests`;
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
@@ -30,4 +34,4 @@ export const DEV_AS_PATH = '/dev/as';
 export const WS_PATH = '/ws';
 
 /** The paths the server answers over HTTP, each with everything under it. */
-export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, LOGS_PATH, PROFILE_PATH, PICTURES_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH, DEV_AS_PATH];
+export const SERVER_PATHS = [AUTH_PATH, STATS_PATH, USAGE_PATH, LOGS_PATH, REAL_PATH, PROFILE_PATH, PICTURES_PATH, FEEDBACK_PATH, TABLES_PATH, HEALTHZ_PATH, DEV_AS_PATH];

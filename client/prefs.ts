@@ -78,6 +78,8 @@ export interface Prefs {
   sheetSort: Sort;
   /** Whether win-and-loss figures (on records, You vs them, and the Following and Followers lists) show as a win percentage; false: the record, W–L. */
   winPercent: boolean;
+  /** A real game's sheet (client/Real.tsx) has at its foot each player's average over the rounds they played; false: their total. */
+  realAverage: boolean;
   /** The key that mutes and unmutes the sound (a KeyboardEvent `code`); null: none. */
   soundKey: string | null;
   /** The key that mutes and unmutes your microphone while you are in voice, likewise. */
@@ -141,7 +143,7 @@ export const seenLook = (p: Pick<Prefs, 'deck' | 'night' | 'middleFaces'>, look:
 
 const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
 
-export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, nertzLeft: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, winPercent: false, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
+export const DEFAULT_PREFS: Prefs = { muted: false, levels: { master: 1, mine: 0.8, others: 0.4, voice: 1 }, mic: { level: 1, gate: 0 }, deck: 'modern', back: 'plain', night: false, middleFaces: null, fourColour: false, bare: false, colour: null, random: null, botVoice: true, chatOver: true, tapToMove: false, nertzLeft: false, ping: false, fps: false, offline: false, saveStats: true, sheetSort: { by: 'round', reversed: false }, winPercent: false, realAverage: false, soundKey: 'KeyM', voiceKey: 'KeyV', pauseKey: 'KeyP' };
 const KEY = 'nertz.prefs';
 
 /** The keys you choose for yourself, in the order they are listed. */
@@ -224,6 +226,7 @@ export function cleanPrefs(raw: unknown): Prefs {
     random: isLot(v.random) ? v.random : null,
     sheetSort: cleanSort(v.sheetSort),
     winPercent: v.winPercent === true,
+    realAverage: v.realAverage === true,
     ...cleanKeys(v),
   };
 }

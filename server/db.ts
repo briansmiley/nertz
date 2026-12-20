@@ -248,6 +248,50 @@ const MIGRATIONS: string[] = [
    create index device_account on device (account);`,
   // `added`: a browser's place in the order they were last heard from (the oldest go first: `MAX_DEVICES`, server/accounts.ts).
   `alter table device add column added integer not null default 0;`,
+  // Games played with real cards, written down afterwards (server/rounds.ts `saveReal`): who wrote it down (`logged_by`,
+  // an account, as for `hand`: nobody once that account is gone), its players in the order of the sheet's columns
+  // (`seat`), each by the name they were written under and, for one with an account, whose, and what each scored in
+  // each round (no row for a round someone sat out). Kept apart from `hand`: of a score written down there is nothing
+  // but the points, and no round played here is among them. `real_hand` is each as a hand, for a record to be taken
+  // over them as it is over hands (`played`, `nertz_left` and `nertz` not known).
+  `create table real_game (
+     id text primary key,
+     created_at integer not null,
+     logged_by text
+   ) strict, without rowid;
+   create table real_player (
+     game text not null references real_game (id) on delete cascade,
+     seat integer not null,
+     name text not null,
+     account text,
+     primary key (game, seat)
+   ) strict, without rowid;
+   create unique index real_player_account on real_player (account, game) where account is not null;
+   create table real_score (
+     game text not null,
+     round integer not null,
+     seat integer not null,
+     delta integer not null,
+     primary key (game, round, seat),
+     foreign key (game, seat) references real_player (game, seat) on delete cascade
+   ) strict, without rowid;
+   create view real_hand as
+     select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
+       from real_score s join real_player p on p.game = s.game and p.seat = s.seat;`,
+  // A real game is kept once however often it is sent: `draft` is what its writer's browser drew for the sheet it was
+  // written on, and no writer has two games of one draft (none, for a game kept before there was one).
+  `alter table real_game add column draft text;
+   create unique index real_game_draft on real_game (logged_by, draft);`,
+  // A real game is kept as it is written, round by round, and counts for nobody until it is finished (`finished_at`):
+  // a writer has one unfinished at most. Every game has a draft, its writer's to send it again by (an edit).
+  `alter table real_game add column finished_at integer;
+   update real_game set finished_at = created_at, draft = coalesce(draft, id);
+   create unique index real_game_writing on real_game (logged_by) where finished_at is null;
+   drop view real_hand;
+   create view real_hand as
+     select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
+       from real_score s join real_player p on p.game = s.game and p.seat = s.seat join real_game g on g.id = s.game
+      where g.finished_at is not null;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
