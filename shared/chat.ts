@@ -4,13 +4,9 @@
 
 /** Longest chat message, after cleaning. */
 export const CHAT_MAX_LENGTH = 300;
-/** Messages a room remembers; older ones are forgotten. */
-export const CHAT_HISTORY = 200;
 /** A player may send CHAT_RATE_COUNT messages per CHAT_RATE_MS; the excess is dropped quietly. */
 export const CHAT_RATE_COUNT = 5;
 export const CHAT_RATE_MS = 5000;
-/** Those joining or leaving voice within this long of the first are said in one line each way, with one chime: a table rejoining at once after a deploy is not a burst of them. */
-export const VOICE_GATHER_MS = 500;
 /**
  * Longest `data` of one signalling message (an offer, an answer or an ICE
  * candidate, as JSON text), which the server forwards as it is. An audio offer
@@ -31,30 +27,15 @@ export interface Named {
 /** Someone and their points for a round, as the score sheet's Round column has them (`RoundScore.delta`). */
 export type Scored = Named & { points: number };
 
-/** What a line of the chat is: something someone said, or a notice from the table. */
-export type ChatEvent =
+/** A line of the chat: something someone said, or the table's one notice, of how a round went. */
+export type ChatLine =
   | { k: 'said'; by: Named; text: string }
-  /** `by` beat `of` to a pile in the middle. */
-  | { k: 'sniped'; by: Named; of: Named }
-  /** Round `round` has started: play is open (once a round: not again when it is dealt over and started anew). */
-  | { k: 'started'; round: number }
   /**
    * Round `round` is over: by a call, and `end` got Nertz (with their points; `RoundEnd.out`), or without a call
    * (`RoundResult.end`). `best` scored the most in it and so won it, all of them if it is a tie; those who got Nertz
    * are not always among them.
    */
-  | { k: 'over'; round: number; end: Scored[] | 'jam' | 'vote'; best: Scored[] }
-  /** `by` started the table over: every score back to nothing. */
-  | { k: 'reset'; by: Named }
-  /** `by` (one or more, never none) joined the table's voice chat (`on`), or left it, close together (VOICE_GATHER_MS). */
-  | { k: 'voice'; by: Named[]; on: boolean };
-
-export type ChatLine = ChatEvent & {
-  /** Rises by one per line in a room. */
-  id: number;
-  /** Server clock, ms since the epoch. */
-  at: number;
-};
+  | { k: 'over'; round: number; end: Scored[] | 'jam' | 'vote'; best: Scored[] };
 
 /** The host's four switches. All default to on. */
 export interface SocialSettings {
@@ -88,8 +69,8 @@ export type SocialClientMsg =
   | { t: 'signal'; to: number; data: string };
 
 export type SocialServerMsg =
-  /** New lines, or with `history` everything the room remembers since this player first came to the table (sent once to a connection when it sits down). */
-  | { t: 'chat'; lines: ChatLine[]; history: boolean }
+  /** A line, as it is said: to everyone with a connection then, and kept nowhere but in their windows. */
+  | { t: 'chat'; line: ChatLine }
   /** The switches and who is in voice. Sent when a connection sits down and whenever any of it changes. */
   | ({ t: 'social'; inVoice: VoiceMember[]; ice?: IceServer[] } & SocialSettings)
   /** To one connection: the host's switches keep it out of voice. Its `voice` on was refused, or it has just been put out (sent before the `social` without it). */

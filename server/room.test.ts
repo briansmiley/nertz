@@ -369,7 +369,7 @@ describe('Room', () => {
     room.handle(b, { t: 'tried', card: twoB, seen: [aceA] }); // said again: still one
     for (const conn of [a, b, c]) {
       expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
-      expect(conn.lines.filter((l) => l.k === 'sniped')).toMatchObject([{ k: 'sniped', by: { who: 0, name: 'P0' }, of: { who: 1, name: 'P1' } }]);
+      expect(conn.lines).toEqual([]); // (it flashes: there is no line of it where the chat is)
     }
   });
 
@@ -412,39 +412,18 @@ describe('Room', () => {
     expect(a.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
   });
 
-  it('with text chat switched off a snipe still flashes for everyone, and there is no line of it where the chat is', () => {
-    const { room, conns } = roomWith(2, { deal: rigged([0]) });
-    const [a, b] = conns as [FakeConn, FakeConn];
-    room.handle(a, { t: 'social', text: false });
-    startRound(room, a);
-    const [aceA, twoA, twoB] = [workTop(room.game!, 0, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1)];
-    sendIntent(room, a, 0, move(aceA, felt(0, 0)));
-    sendIntent(room, a, 1, move(twoA, slot(0)));
-    sendIntent(room, b, 0, hold(twoB));
-    sendIntent(room, b, 1, move(twoB, slot(0))); // too late
-    for (const conn of [a, b]) {
-      expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
-      expect(conn.lines.filter((l) => l.k === 'sniped')).toEqual([]);
-    }
-  });
-
-  it('tells the table where the chat is of a round started, of how it went with the score sheet\'s numbers, and of the table started over', () => {
+  it('tells the table where the chat is of how a round went, with the score sheet\'s numbers, and of nothing else; not with text chat switched off', () => {
     const { room, conns } = roomWith(2, { deal: rigged([0, 1]) });
     const [a, b] = conns as [FakeConn, FakeConn];
     const got: ServerMsg[] = [];
     const cy: Conn = { send: (m) => void got.push(wire(m)), close: () => {} };
     room.join(cy, 'Cy', 'tok-cccc');
     room.handle(cy, { t: 'sit', on: false }); // only watching
-    const told = (msgs: ServerMsg[], history = false) => msgs.flatMap((m) => (m.t === 'chat' && m.history === history ? m.lines.map(({ id: _, at: __, ...l }) => l) : []));
+    const told = (msgs: ServerMsg[]) => msgs.flatMap((m) => (m.t === 'chat' ? [m.line] : []));
     vi.useFakeTimers();
     room.handle(a, { t: 'start' });
-    expect(told(got)).toEqual([]); // dealt, not started: nothing is told yet
     opening(room, a); // "...NERTZ!": play opens
-    const first = room.game;
-    room.handle(a, { t: 'redeal' }); // dealt over and started anew: the same round, not told again
-    expect(room.game).not.toBe(first);
-    opening(room, a);
-    expect(told(got).filter((l) => l.k === 'started')).toEqual([{ k: 'started', round: 1 }]);
+    expect(told(got)).toEqual([]);
     sendIntent(room, a, 0, move(workTop(room.game!, 0, 0), felt(-0.6, 0)));
     sendIntent(room, a, 1, move(workTop(room.game!, 0, 1), slot(0)));
     sendIntent(room, b, 0, move(workTop(room.game!, 1, 0), felt(0.6, 0)));
@@ -455,23 +434,15 @@ describe('Room', () => {
     expect(room.lastRound!.scores.map((s) => s.delta)).toEqual([2, 3]);
     room.handle(a, { t: 'reset' });
     const lines = [
-      { k: 'started', round: 1 },
       { k: 'over', round: 1, end: [{ who: 0, name: 'P0', points: 2 }, { who: 1, name: 'P1', points: 3 }], best: [{ who: 1, name: 'P1', points: 3 }] },
-      { k: 'reset', by: { who: 0, name: 'P0' } },
     ];
     expect(told(got)).toEqual(lines);
-    // Kept with what was said, for whoever was there to read them when they are back.
-    const late: ServerMsg[] = [];
-    room.join({ send: (m) => void late.push(wire(m)), close: () => {} }, 'P1', 'tok-0001');
-    expect(told(late, true)).toEqual(lines);
-    // With text chat switched off there is nowhere to read them: neither told nor kept.
     room.handle(a, { t: 'social', text: false });
     room.handle(a, { t: 'start' });
     opening(room, a);
+    for (const c of [a, b]) sendIntent(room, c, 3, { k: 'end', on: true });
+    expect(room.phase).toBe('results');
     expect(told(got)).toEqual(lines);
-    const later: ServerMsg[] = [];
-    room.join({ send: (m) => void later.push(wire(m)), close: () => {} }, 'P1', 'tok-0001');
-    expect(told(later, true)).toEqual(lines);
     room.close();
   });
 
@@ -566,7 +537,7 @@ describe('Room', () => {
     const got: ServerMsg[] = [];
     const w: Conn = { send: (m) => void got.push(wire(m)), close: () => {} };
     room.join(w, 'Watcher', 'tok-watch');
-    const said = () => got.flatMap((m) => (m.t === 'chat' && !m.history ? m.lines.flatMap((l) => (l.k === 'said' ? [l.text] : [])) : []));
+    const said = () => got.flatMap((m) => (m.t === 'chat' && m.line.k === 'said' ? [m.line.text] : []));
     const inVoice = () => (got.filter((m) => m.t === 'social').at(-1) as Extract<ServerMsg, { t: 'social' }>).inVoice.map((v) => v.id);
     room.handle(w, { t: 'chat', text: 'hello' });
     room.handle(w, { t: 'voice', on: true, muted: false });
@@ -4064,6 +4035,19 @@ describe('a table kept over a restart of the server', () => {
     back.flush();
     expect(c.last.room.players.find((p) => p.name === 'Ann')).not.toHaveProperty('handle');
     expect(c.last.room.players.find((p) => p.name === 'Bo')).not.toHaveProperty('handle');
+    back.close();
+  });
+
+  it('kept by a server of version 15 (with where its chat was up to), comes back with the host\'s switches and none of that', () => {
+    const { room, conns } = roomWith(2);
+    room.handle(conns[0]!, { t: 'social', watchText: false });
+    const now = wire(room.kept());
+    room.close();
+    const old = { ...now, v: 15, startTold: 2, social: { ...now.social, lines: [], nextId: 9, told: [1] }, players: now.players.map((p) => ({ ...p, chatFrom: 3 })) };
+    const back = Room.restored(old as unknown as Kept, { schedule: () => {} })!;
+    expect(back.social.watchText).toBe(false);
+    const again = JSON.stringify(back.kept());
+    for (const gone of ['startTold', 'nextId', 'chatFrom', '"lines":[]']) expect(again).not.toContain(gone);
     back.close();
   });
 

@@ -1,7 +1,7 @@
 // Chat and voice, in the top-left corner of every screen of a table. Nothing here is a panel over the table: what is
 // said is written on the cloth under the buttons, and "Chat" only adds a line to type in above it. The headset opens a
 // small slip for voice: who is there, and Join; once in, mute yourself and Leave.
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode, useLayoutEffect, type RefObject } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, useLayoutEffect, type RefObject } from 'react';
 import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
 import { whereabouts } from '../shared/engine';
@@ -32,7 +32,7 @@ const SLOW_MS = 2000;
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
 
-/** One line: a name in its colour and what was said; or a notice from the table (a snipe, a round started or over, the table started over). */
+/** One line: a name in its colour and what was said; or how a round went. */
 function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
   const named = (n: Named) => <b style={{ color: colour(n.who) }}>{n.name}</b>;
   /** "A", "A and B", "A, B and C". */
@@ -50,35 +50,27 @@ function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
       </>
     );
   }
-  let notice: ReactNode;
-  if (line.k === 'sniped') notice = <>{named(line.by)} sniped {named(line.of)}</>;
-  else if (line.k === 'started') notice = <>Round {line.round} started</>;
-  else if (line.k === 'reset') notice = <>{named(line.by)} reset the table</>;
-  else if (line.k === 'voice') notice = <>{all(line.by)} {line.on ? 'joined' : 'left'} voice</>;
-  else {
-    // Everyone who got Nertz is named first; then whoever scored most in the round wins it (as the table says at its
-    // end), by name unless they are the very same people.
-    const { end, best } = line;
-    const out = typeof end === 'string' ? [] : end;
-    const same = out.length === best.length && out.every((o) => best.some((b) => b.who === o.who));
-    const wins = <>{best.length > 1 ? 'win' : 'wins'} ({signed(best[0]?.points ?? 0)})</>;
-    notice = (
-      <>
-        Round {line.round} over
-        {out.length > 0 ? (
-          <>
-            : {all(out)} got Nertz{best.length > 0 && (same ? <> and {wins}</> : <>, {all(best)} {wins}</>)}
-          </>
-        ) : (
-          <>
-            {best.length > 0 && <>: {all(best)} {wins}</>}
-            {end === 'jam' ? ', the table jammed' : ', ended by agreement'}
-          </>
-        )}
-      </>
-    );
-  }
-  return <em className="notice">{notice}</em>;
+  // Everyone who got Nertz is named first; then whoever scored most in the round wins it (as the table says at its
+  // end), by name unless they are the very same people.
+  const { end, best } = line;
+  const out = typeof end === 'string' ? [] : end;
+  const same = out.length === best.length && out.every((o) => best.some((b) => b.who === o.who));
+  const wins = <>{best.length > 1 ? 'win' : 'wins'} ({signed(best[0]?.points ?? 0)})</>;
+  return (
+    <em className="notice">
+      Round {line.round} over
+      {out.length > 0 ? (
+        <>
+          : {all(out)} got Nertz{best.length > 0 && (same ? <> and {wins}</> : <>, {all(best)} {wins}</>)}
+        </>
+      ) : (
+        <>
+          {best.length > 0 && <>: {all(best)} {wins}</>}
+          {end === 'jam' ? ', the table jammed' : ', ended by agreement'}
+        </>
+      )}
+    </em>
+  );
 }
 
 /**

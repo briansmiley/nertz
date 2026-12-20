@@ -13,20 +13,24 @@ import { dropped as voiceDropped, leaveVoice, onSignal, rejoin, setIce, sync } f
 /** What is open under the chat bar: the line to type in, the voice slip, the slip of those watching, or nothing. */
 export type Open = 'chat' | 'voice' | 'watchers' | null;
 
+/** A line as this window has it, numbered as it came. */
+export type Heard = ChatLine & { id: number };
+
 export interface SocialState extends SocialSettings {
-  lines: readonly ChatLine[];
+  /** The last `LINES_KEPT` lines said while this window was at the table. They are kept here alone: a page loaded again has none. */
+  lines: readonly Heard[];
   inVoice: readonly VoiceMember[];
   /**
-   * The lines from other people (their ids) that arrived while the chat was not open. Opening it keeps them, each with
+   * Those of `lines` from other people (their ids) that arrived while the chat was not open. Opening it keeps them, each with
    * a red mark among the lines, until it is closed again; lines that come while it is open are seen as they come. A
    * tap on a line passing over the table lets them go as well (`readPassing`).
    */
   unread: readonly number[];
   open: Open;
-  /** The lines just said (not the history a newcomer is sent), each with when it came by this window's clock: shown over the table for a while. */
-  passing: readonly { line: ChatLine; at: number }[];
+  /** The lines just said, each with when it came by this window's clock: shown over the table for a while. */
+  passing: readonly { line: Heard; at: number }[];
   /** The notice that a round is over, kept out of `lines` and `passing` while the table here has yet to show how it ended (see `setUnrevealed`). */
-  held: ChatLine | null;
+  held: Heard | null;
   /** The felt, where the table in this window shows one: the lines under the chat stop short of it (Chat.tsx, `useLinesAbove`). */
   board: Rect | null;
 }
@@ -34,42 +38,67 @@ export interface SocialState extends SocialSettings {
 /** How long a line just said stays over the table, and how many of them at most. */
 export const PASSING_MS = 9000;
 const PASSING_MOST = 5;
+/** How many lines are kept: more than are ever shown. */
+export const LINES_KEPT = 50;
+/** Those coming into voice or leaving it within this long of the first are heard as one boop each way (a table rejoining after a deploy). */
+export const VOICE_GATHER_MS = 500;
 
 const fresh: SocialState = { lines: [], text: true, voice: true, watchText: true, watchVoice: true, inVoice: [], unread: [], open: null, passing: [], held: null, board: null };
 const state = store(fresh);
 /** The round whose result the table in this window has yet to show; null with no table. */
 let unrevealed: number | null = null;
-/**
- * The last line (by id) this window has had of the table's chat, and whether its line has gone down since: the history
- * sent as it comes back has what was said meanwhile, news like a line said live. The history sent as you sit down is not.
- */
-let seen = 0;
-let dropped = false;
+/** The id of the last line heard. */
+let heard = 0;
 
 const set = (next: Partial<SocialState>): void => state.set({ ...state.get(), ...next });
 
+/** The chat's lines and which of them are unread, no more of either than is kept. */
+function kept(all: readonly Heard[], unread: readonly number[]): Pick<SocialState, 'lines' | 'unread'> {
+  const lines = all.slice(-LINES_KEPT);
+  return { lines, unread: unread.filter((id) => lines.some((l) => l.id === id)) };
+}
+
+/** Those passing over the table, with `line` among them from now. */
+function passed(line: Heard): SocialState['passing'] {
+  const now = Date.now();
+  return [...state.get().passing.filter((p) => now - p.at < PASSING_MS), { line, at: now }].slice(-PASSING_MOST);
+}
+
+/** The others in voice as last heard (`hearVoices`); null until the table has said who is, and again once the line is down: whoever is in it then is no news. */
+let voices: ReadonlySet<number> | null = null;
+let gathering: ReturnType<typeof setTimeout> | undefined;
+/** The others in voice have changed, or may have: a moment from now, a boop if anyone has come, and one if anyone has gone. */
+function hearVoices(): void {
+  const others = (): Set<number> => new Set(state.get().inVoice.map((m) => m.id).filter((id) => id !== current().room?.me));
+  voices ??= others();
+  gathering ??= setTimeout(() => {
+    gathering = undefined;
+    const [was, now] = [voices ?? others(), others()];
+    voices = now;
+    if ([...now].some((id) => !was.has(id))) voiceCame(true);
+    if ([...was].some((id) => !now.has(id))) voiceCame(false);
+  }, VOICE_GATHER_MS);
+}
+function unhearVoices(): void {
+  clearTimeout(gathering);
+  gathering = undefined;
+  voices = null;
+}
+
 onSocial((msg) => {
   if (msg.t === 'chat') {
-    // What is news: a line said live; or, in the history sent as the line comes back, those past the last one had before it went.
-    const back = msg.history && dropped;
-    const latest = !msg.history ? msg.lines : back ? msg.lines.filter((l) => l.id > seen) : [];
-    seen = Math.max(msg.history && !back ? 0 : seen, ...msg.lines.map((l) => l.id));
-    if (msg.history) dropped = false;
+    const line: Heard = { ...msg.line, id: ++heard };
     // A round is told over the moment it is, which is before the table here has played out its end: it waits for that.
-    const held = latest.find((l) => l.k === 'over' && l.round === unrevealed) ?? (msg.history ? (msg.lines.find((l) => l.id === state.get().held?.id) ?? null) : state.get().held);
-    const lines = msg.lines.filter((l) => l.id !== held?.id);
-    const come = latest.filter((l) => l.id !== held?.id);
-    const news = come.filter((l) => l.k === 'said' && l.by.who !== current().room?.me).map((l) => l.id);
-    const now = Date.now();
-    const passing = msg.history && !back ? [] : [...state.get().passing.filter((p) => now - p.at < PASSING_MS), ...come.map((line) => ({ line, at: now }))].slice(-PASSING_MOST);
-    set({ lines: msg.history ? lines : [...state.get().lines, ...lines], unread: state.get().open === 'chat' ? state.get().unread : [...state.get().unread, ...news], passing, held });
-    if (news.length) chatLine(); // (not for your own lines, the table's notices, or the history sent as you sit down)
-    // Someone else in or out of voice (as the line tells it: none while text chat is off, when there is no line).
-    if (!msg.history) for (const l of lines) if (l.k === 'voice' && l.by.some((n) => n.who !== current().room?.me)) voiceCame(l.on);
+    if (line.k === 'over' && line.round === unrevealed) return set({ held: line });
+    const { lines, unread, open } = state.get();
+    const news = line.k === 'said' && line.by.who !== current().room?.me;
+    set({ ...kept([...lines, line], news && open !== 'chat' ? [...unread, line.id] : unread), passing: passed(line) });
+    if (news) chatLine(); // (not for your own lines, nor for how a round went)
   } else if (msg.t === 'social') {
     setIce(msg.ice);
     set({ text: msg.text, voice: msg.voice, watchText: msg.watchText, watchVoice: msg.watchVoice, inVoice: msg.inVoice });
     sync(msg.inVoice);
+    hearVoices();
   } else if (msg.t === 'outOfVoice') {
     outOfVoice(); // the host's switches keep us out: the microphone is released at once
   } else {
@@ -84,12 +113,12 @@ onNet(() => {
   if (!net.room) {
     outOfVoice();
     state.set(fresh);
-    dropped = false;
+    unhearVoices();
   } else {
     if (wasOnline && net.status !== 'online') {
-      dropped = true;
       voiceDropped(); // the others are told we went; `sync` rejoins once the new socket is seated
       set({ inVoice: [] });
+      unhearVoices();
     }
     if (net.status === 'online') rejoin(net.room.code); // (the page loaded again, as for a new build: back in voice if it was)
     // (The last of those watching sat down: their slip has nothing to show, and must not keep the chat's lines hidden.)
@@ -110,14 +139,9 @@ export function outOfVoice(): void {
  */
 export function setUnrevealed(round: number | null): void {
   unrevealed = round;
-  const { held } = state.get();
+  const { held, lines, unread } = state.get();
   if (!held || (held.k === 'over' && held.round === round)) return;
-  const now = Date.now();
-  set({
-    held: null,
-    lines: [...state.get().lines, held].sort((a, b) => a.id - b.id),
-    passing: [...state.get().passing.filter((p) => now - p.at < PASSING_MS), { line: held, at: now }].slice(-PASSING_MOST),
-  });
+  set({ held: null, ...kept([...lines.filter((l) => l.id < held.id), held, ...lines.filter((l) => l.id > held.id)], unread), passing: passed(held) });
 }
 
 /** Your own lines in the last while, held to the server's limit (server/chat.ts, `say`): one more than it takes would be dropped there unread. */

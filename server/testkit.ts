@@ -49,11 +49,11 @@ export class FakeConn implements Conn {
   get rounds(): RoundResult[] {
     return this.states.reduce<RoundResult[]>((had, s) => withRounds(had, s.room.rounds), []);
   }
-  /** Every chat line received, in order, history included. */
+  /** Every chat line received, in order. */
   get lines(): ChatLine[] {
-    return this.of('chat').flatMap((m) => m.lines);
+    return this.of('chat').map((m) => m.line);
   }
-  /** What was said among those lines (no notices from the table). */
+  /** What was said among those lines (not how a round went). */
   get said(): string[] {
     return this.lines.flatMap((l) => (l.k === 'said' ? [l.text] : []));
   }
