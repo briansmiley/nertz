@@ -370,9 +370,10 @@ const CardView = memo(function CardView(p: CardProps) {
   // Its turn to be dealt: out of the deck, to its place in the layout.
   useEffect(() => {
     const show = setTimeout(() => o.set(1), seen - performance.now()); // (the card over it has gone)
-    if (doing.current.k !== 'deck') return () => clearTimeout(show);
+    const inDeck = doing.current;
+    if (inDeck.k !== 'deck') return () => clearTimeout(show);
     const turn = setTimeout(() => {
-      be({ k: 'travelling', by: whose.current });
+      be({ k: 'dealt', under: inDeck.under, by: whose.current });
       fly(DEAL);
     }, leaves - performance.now());
     return () => (clearTimeout(show), clearTimeout(turn));

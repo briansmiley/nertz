@@ -1550,7 +1550,9 @@ describe('the deal', () => {
         for (const p of dealt.players) {
           const deck = p.stock.slice(p.stock.length - (p.deck ?? 0));
           expect(deck.every((c) => L.cards.some((l) => l.card.id === c.id && l.pile === 'stock'))).toBe(true);
-          expect(p.stock.length + p.work.reduce((n, w) => n + w.cards.length, 0) + p.nertz.length).toBe(g.players[p.seat]!.stock.length + LEAVING);
+          const all = [...p.stock, ...p.work.flatMap((w) => w.cards), ...p.nertz];
+          expect(all).toHaveLength(g.players[p.seat]!.stock.length + LEAVING);
+          expect(new Set(all.map((c) => c.id)).size).toBe(all.length); // each once: in the deck or in its pile, however far the deal has got
         }
         const mine = dealt.players[0]!;
         tops.push(L.cards.find((c) => c.card.id === mine.stock.at(-1)!.id)!.y);
