@@ -397,6 +397,7 @@ describe('a line said', () => {
 });
 
 describe('voice', () => {
+  const KEY = 'nertz.voice';
   const told = () => FakeSocket.last!.sent.filter((m) => m.t === 'voice');
   /** You (0), and your place in voice as the server has it. */
   const you = (muted = false) => [{ id: 0, muted }];
@@ -550,6 +551,18 @@ describe('voice', () => {
     ]);
   });
 
+  it('is not joined by a page that was in it at another table, or in none', async () => {
+    withMic();
+    sessionStorage.setItem(KEY, JSON.stringify({ room: 'WXYZ', muted: false }));
+    await atTable(true);
+    await settled();
+    expect(told()).toEqual([]);
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    await atTable(true);
+    await settled();
+    expect(told()).toEqual([]);
+  });
+
   describe('and who may open the microphone', () => {
     interface Track {
       enabled: boolean;
@@ -629,11 +642,11 @@ describe('voice', () => {
     });
 
     it('and nothing a browser keeps, though it is a copy from a window in voice, or from the build before', async () => {
-      sessionStorage.setItem('nertz.voice', JSON.stringify({ room: 'ABCD', muted: false }));
+      sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: false }));
       await page(true);
       expect(given).toEqual([]);
       expect(told()).toEqual([]);
-      expect(sessionStorage.getItem('nertz.voice')).toBeNull();
+      expect(sessionStorage.getItem(KEY)).toBeNull();
       // In voice here, this window's storage copied to another tab, and left here: the server holds nothing for either.
       await inVoice();
       given = [];
@@ -726,7 +739,7 @@ describe('voice', () => {
         expect(told()).toMatchObject([{ t: 'voice', on: false }]);
         // Heard: what was said then is said no more, and Join is a new word.
         FakeSocket.last!.deliver(voices([]));
-        expect(sessionStorage.getItem('nertz.voice')).toBeNull();
+        expect(sessionStorage.getItem(KEY)).toBeNull();
       }
     });
 
