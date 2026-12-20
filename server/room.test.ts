@@ -2207,18 +2207,7 @@ describe('Room', () => {
     sendIntent(room, a, 0, { k: 'nertz' });
     expect(room.phase).toBe('results');
     expect(clock()).toEqual({ ms: 5000, running: false });
-  });
-
-  it('a round scored says when it ended, by the real clock', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-12-20T16:46:00Z'));
-    const { room, conns } = roomWith(2, { deal: rigged([0]) });
-    const [a] = conns as [FakeConn, FakeConn];
-    room.handle(a, { t: 'start' });
-    opening(room, a);
-    vi.advanceTimersByTime(5000);
-    sendIntent(room, a, 0, { k: 'nertz' });
-    expect(room.lastRound).toMatchObject({ ms: 5000, at: Date.parse('2026-12-20T16:46:05Z') });
+    expect(room.lastRound).toMatchObject({ ms: 5000, at: Date.now() }); // (and the round says when that was)
   });
 
   it('ends the round where it stands when every connected person votes to end it, without a caller', () => {
@@ -2332,6 +2321,7 @@ describe('Room', () => {
     expect(a.last.room.rounds.at(-1)).toEqual({
       round: 1,
       ms: expect.any(Number),
+      at: expect.any(Number),
       end: { by: 'nertz', seat: 1, out: [1] },
       scores: [
         { seat: 0, id: 0, name: 'P0', played: 1, nertzLeft: 13, rounds: 1, calls: 0, delta: -25, total: -25, look: PLAIN_LOOK },

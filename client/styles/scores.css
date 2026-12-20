@@ -603,16 +603,10 @@
   letter-spacing: 0.04em;
   opacity: 0.6;
   white-space: nowrap;
-}
-
-/* The time itself carries the tip of when the round ended: a finger's height to hold (padding on an inline box takes no room in the line), and the step after it
-   stands a little further off, so that a finger on the time is not taken for one on the button. */
-.results h2 .took [data-tip] {
+  /* Held for when the round ended: a finger's height (inline, so the line stays as it was), and over the reach of the step after it (pad.css). */
+  position: relative;
+  z-index: 1;
   padding: 0.6em 0;
-}
-
-.results h2 .took + .step {
-  margin-left: 0.35em;
 }
 
 /* Back and forward through the sitting's rounds, either side of the heading (and, for an admin, through windows of days, usage.css): the bare glyphs, in its ink; at an end, faint and inert.

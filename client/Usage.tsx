@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { AMONG, type Among, type Played, type Usage } from '../shared/types';
 import { useSitting, useUsage } from './account';
-import { Sheet } from './Sheet';
+import { Sheet, when } from './Sheet';
 import { Back } from './Menu';
 import { Which } from './Profile';
 
@@ -24,9 +24,6 @@ const dayWritten = (day: string): string => new Date(`${day}T12:00`).toLocaleDat
 
 /** A sitting the slip lists. */
 type Game = Usage['games'][number];
-
-/** When a sitting ended, as it is written: `6 Dec, 21:04`. */
-const when = (at: number): string => { const d = new Date(at); return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
 
 export function UsageSlip({ back }: { back: () => void }) {
   const [among, choose] = useState<Among>('all');
