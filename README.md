@@ -874,7 +874,7 @@ is a few kilobytes and a busy table is a few messages a second.
   connection-based concurrency.
 - `.github/workflows/deploy.yml` runs the checks on each push to `staging` or `main`, then deploys staging or production.
   If the live server says it has had trouble keeping games, or has no database, the deploy waits up to 90 minutes for
-  no game on. On `main` it waits the same way if this build cannot read the tables the live server keeps (its `kept`
+  no game on, or for that server to be keeping games again. On `main` it waits the same way if this build cannot read the tables the live server keeps (its `kept`
   on `/healthz`, against `scripts/kept.ts`). An upgrade alone never delays the deploy. A game counts while someone
   is connected to a table that has dealt, even between rounds. Three unanswered checks in a row let the deploy go ahead.
   Each app has just one machine (`--ha=false`), since two would split tables across processes.

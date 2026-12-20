@@ -318,7 +318,8 @@ export function transaction<T>(db: Db, does: () => T, writing = false): T {
 
 /** Which rows point at nothing, by table, foreign key and row. SQLite's check alone gives the very same
  * answer for every broken row of a WITHOUT ROWID table (rowid null). For a key that fails, look up the
- * rows by their own keys, so that mending one and breaking another cannot pass for no change. */
+ * rows by their own keys, so that mending one and breaking another cannot pass for no change.
+ * A table with no key of its own goes by rowid, so rebuilding one that has broken rows is refused: give it a key. */
 function brokenReferences(db: Db): Map<string, string> {
   const broken = new Map<string, string>();
   const keys = db.prepare('select distinct "table", parent, fkid from pragma_foreign_key_check').all() as { table: string; parent: string; fkid: number }[];

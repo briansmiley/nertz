@@ -63,29 +63,31 @@ jobs:
           }
           # This build writes KEPT $new, and brings back a table kept as any version from $from up (scripts/kept.ts).
           if ! [[ "$new" =~ ^[0-9]+$ && "$from" =~ ^[0-9]+$ ]]; then echo "::error::No kept version from the test job (scripts/kept.ts)."; exit 1; fi
-          if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying at once."; exit 0; fi
-          # Servers from before the check have no database field. A failed write says nothing about
-          # the next one, but we can no longer count on getting the tables back.
-          case $(jq -r '.database' <<<"$body") in
-            failed) echo "$APP could not open its database." ;;
-            off) echo "$APP has no database." ;;
-            lost) echo "$APP lost its database file or failed to keep a table or round." ;;
-            *)
-              if [ "$GITHUB_REF_NAME" != main ]; then exit 0; fi
-              live=$(jq -r '.kept // "none"' <<<"$body" || echo unknown)
-              if [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new): deploying at once."; exit 0; fi
-              if [[ "$live" =~ ^[0-9]+$ ]] && [ "$live" -ge "$from" ] && [ "$live" -lt "$new" ]; then
-                echo "Tables kept as $live are upgraded to $new as they come back: deploying at once."; exit 0
-              fi
-              echo "This build keeps tables as $new and reads back to $from. It cannot bring back tables kept as $live."
-              ;;
-          esac
-          echo "Waiting for no game on."
+          # Whether the tables would come back from the server that gave this answer, and why (not).
+          comes_back() {
+            # Servers from before the check have no database field. A failed write says nothing about
+            # the next one, but we can no longer count on getting the tables back.
+            case $(jq -r '.database' <<<"$1") in
+              failed) echo "$APP could not open its database."; return 1 ;;
+              off) echo "$APP has no database."; return 1 ;;
+              lost) echo "$APP lost its database file or failed to keep a table or round."; return 1 ;;
+            esac
+            if [ "$GITHUB_REF_NAME" != main ]; then echo "Staging keeps its tables."; return 0; fi
+            live=$(jq -r '.kept // "none"' <<<"$1" || echo unknown)
+            if [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new)."; return 0; fi
+            if [[ "$live" =~ ^[0-9]+$ ]] && [ "$live" -ge "$from" ] && [ "$live" -lt "$new" ]; then
+              echo "Tables kept as $live are upgraded to $new as they come back."; return 0
+            fi
+            echo "This build keeps tables as $new and reads back to $from. It cannot bring back tables kept as $live."
+            return 1
+          }
+          # Asked afresh each time: the live server may have been restarted and be keeping games again.
           for i in $(seq 1 180); do
             if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying."; exit 0; fi
+            if why=$(comes_back "$body"); then echo "$why Deploying."; exit 0; fi
             n=$(jq -r '.games // .connections' <<<"$body" || echo unknown)
-            if [ "$n" = "0" ]; then echo "No game on: deploying."; exit 0; fi
-            echo "$n game(s) on; waiting."
+            if [ "$n" = "0" ]; then echo "$why No game on: deploying."; exit 0; fi
+            echo "$why $n game(s) on; waiting."
             sleep 30
           done
           echo "Still playing after 90 minutes. Run Deploy on the latest $GITHUB_REF_NAME when no game is on."
