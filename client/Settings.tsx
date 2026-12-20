@@ -151,7 +151,7 @@ function YourBeacon({ you }: { you: Account }) {
             <div className="check">
               <input id="beacon-receive" type="checkbox" checked={pushes === 'on'} disabled={pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
               {pushes === 'blocked' && <small>Blocked in browser settings</small>}
-              {pushes === 'failed' && <small role="alert">Couldn't turn on. Try again.</small>}
+              {pushes === 'failed' && <small role="alert">Couldn't change it. Try again.</small>}
             </div>
           </>
         )
