@@ -8,7 +8,7 @@ import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
 import { heard, owesSignOut, remembered, signedOut } from './record';
-import { forgetPush } from './push';
+import { forgetPush, settlePush } from './push';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
@@ -106,6 +106,7 @@ async function ask(): Promise<void> {
     if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
     unanswered = 0;
     set(said);
+    if (you || waysIn(said)) void settlePush(you?.id ?? null).catch(() => {});
     return settleStyle(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);

@@ -236,7 +236,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     ? (room, account) => {
         const call = (): void => {
           const name = rooms.get(room.code) === room ? room.calls(account) : null;
-          if (name !== null) beacon.ping(account, name, room.code);
+          if (name !== null) beacon.ping(account, name, room.code, (id) => !!room.present(id));
         };
         setTimeout(() => guard('a beacon', call), Math.max(0, room.openedAt + listAfterMs - Date.now())).unref();
       }

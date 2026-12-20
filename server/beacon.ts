@@ -24,6 +24,9 @@ export interface Ping {
 /** What a ping says. */
 export const said = ({ name }: Pick<Ping, 'name'>): string => `${name} is at a table`;
 
+/** A push service's refusal of a ping, by its status alone: its own error names the browser's address, which is not for the log. */
+class Refused extends Error {}
+
 /** How a ping goes to a browser. Answers 'gone' for one that takes no more (its push service says so): it is forgotten. */
 export type Push = (device: Device, ping: Ping) => Promise<'gone' | void>;
 
@@ -50,32 +53,37 @@ export const byPush =
       // (Kept by the push service for as long as a ping is worth having: a table found an hour on has moved on.)
       await sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: said(ping), body: `Table ${ping.code}`, url: ping.url }), { vapidDetails: { subject, publicKey, privateKey }, TTL: PING_EVERY_MS / 1000, timeout: 10_000 });
     } catch (err) {
-      if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) return 'gone';
-      throw err;
+      if (!(err instanceof WebPushError)) throw new Refused((err as NodeJS.ErrnoException).code ?? 'not sent');
+      if (err.statusCode === 404 || err.statusCode === 410) return 'gone';
+      throw new Refused(`answered ${err.statusCode}`);
     }
   };
 
 export interface Beacon {
-  /** `account`, who goes by `name` there, is at table `code`, and their followers may be called to it: each is pinged, unless they were of this account within the hour. */
-  ping(account: string, name: string, code: string): void;
+  /** `account`, who goes by `name` there, is at table `code`, and their followers may be called to it: each is pinged, unless they are `there` already, or were pinged of this account within the hour. */
+  ping(account: string, name: string, code: string, there: (account: string) => boolean): void;
 }
 
 /** `url`: where the app is reached from outside. */
 export function openBeacon({ accounts, url, push, now = Date.now }: { accounts: Pick<Accounts, 'pinged' | 'unsubscribe'>; url: string; push: Push; now?: () => number }): Beacon {
   /** The one place a ping is counted: by who it is of and who it goes to. Kept in memory: a restart forgiving an hour's count costs little. */
   const allowance = windowed<string>(1, PING_EVERY_MS, now);
-  const failed = (err: unknown): void => console.error('beacon: a ping not sent', err);
   return {
-    ping(account, name, code) {
+    ping(account, name, code, there) {
       const ping: Ping = { name, code, url: `${url}/?room=${code}` };
       for (const to of accounts.pinged(account)) {
-        if (!allowance.take(`${account}\n${to.id}`)) continue;
-        for (const device of to.devices)
-          void push(device, ping).then((went) => {
-            // (Said in the log, by the push service alone: a ping taken there and not seen was hidden by the device.)
-            console.log(`beacon: a ping to table ${code} ${went === 'gone' ? 'found the browser gone' : 'sent'} (${new URL(device.endpoint).hostname})`);
-            if (went === 'gone') accounts.unsubscribe(device.endpoint);
-          }, failed);
+        if (there(to.id) || !allowance.take(`${account}\n${to.id}`)) continue;
+        for (const device of to.devices) {
+          // (Said in the log, by the push service alone: a ping taken there and not seen was hidden by the device.)
+          const log = (what: string): void => console.log(`beacon: a ping to table ${code} ${what} (${new URL(device.endpoint).hostname})`);
+          void push(device, ping).then(
+            (went) => {
+              log(went === 'gone' ? 'found the browser gone' : 'sent');
+              if (went === 'gone') accounts.unsubscribe(device.endpoint);
+            },
+            (err: unknown) => log(`not sent: ${err instanceof Refused ? err.message : 'failed'}`),
+          );
+        }
       }
     },
   };

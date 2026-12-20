@@ -477,6 +477,11 @@ label.check {
     0 0 6px 1px var(--marigold);
 }
 
+.beacon .faces button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .beacon label {
   align-self: center;
   cursor: pointer;

@@ -68,7 +68,7 @@ export interface Accounts {
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
   setBeacon(account: string, beacon: Beacon): void;
-  /** This browser takes `account`'s pings from now on (and nobody else's: it was whoever's it was before). */
+  /** This browser takes `account`'s pings from now on (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
   subscribe(account: string, device: Device): void;
   /** The browser reached at `endpoint` takes no more pings. */
   unsubscribe(endpoint: string): void;
@@ -88,6 +88,9 @@ export interface Accounts {
   /** Everything accounts keep of `account`: its profile, whoever it follows and whoever follows it, its sessions, its link to Google, and it. (Run it in a transaction, with whatever else of theirs goes too.) */
   forget(account: string): void;
 }
+
+/** The most browsers one account takes pings on. */
+export const MAX_DEVICES = 10;
 
 /** Someone a ping goes to (`Accounts.pinged`). */
 export interface Pinged {
@@ -391,7 +394,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
-  const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth) values (?, ?, ?, ?)');
+  const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth, added) values (?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
+  const trim = db.prepare('delete from device where account = :me and endpoint not in (select endpoint from device where account = :me order by added desc limit :most)');
   const unsubscribe = db.prepare('delete from device where endpoint = ?');
   const devices = db.prepare('select endpoint, p256dh, auth from device where account = ?');
   // Who follows them (`mutuals`: and is followed back).
@@ -457,7 +461,11 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
-    subscribe: (account, { endpoint, p256dh, auth }) => void subscribe.run(endpoint, account, p256dh, auth),
+    subscribe: (account, { endpoint, p256dh, auth }) =>
+      transaction(db, () => {
+        subscribe.run(endpoint, account, p256dh, auth);
+        trim.run({ me: account, most: MAX_DEVICES });
+      }),
     unsubscribe: (endpoint) => void unsubscribe.run(endpoint),
     pinged: (account) => {
       const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';

@@ -127,16 +127,17 @@ self.addEventListener('push', (e) => {
   if (ping?.title) e.waitUntil(self.registration.showNotification(ping.title, { body: ping.body, icon: '/icon-512.png', tag: ping.url, data: ping.url }));
 });
 
-// Tapped: the table it names, in a window of the game's that is open if there is one, else a new one.
+// Tapped: the table it names, in the window that is at it if there is one, else a new one. Never another window of the
+// game's: a round may be on in it (one played offline has no table in its address to tell by).
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = e.notification.data;
   if (typeof url !== 'string' || new URL(url, self.location.origin).origin !== self.location.origin) return;
+  const table = (at) => new URL(at, self.location.origin).searchParams.get('room');
   e.waitUntil(
     (async () => {
-      const open = (await self.clients.matchAll({ type: 'window' }))[0];
-      if (open) await open.navigate(url).then((at) => (at ?? open).focus());
-      else await self.clients.openWindow(url);
+      const there = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => table(url) && table(c.url) === table(url));
+      await (there ? there.focus() : self.clients.openWindow(url));
     })(),
   );
 });

@@ -497,11 +497,16 @@ export class Room {
 
   /**
    * The name `account` goes by here, if its followers may be called to this table (server/beacon.ts): it is here, the
-   * table is public, and a seat is free. Else null: never to a private table, nor a full one.
+   * table is public, a seat is free, and their page is not private (nobody is then told where they are). Else null.
    */
   calls(account: string): string | null {
-    if (this.unlisted || freeSeats(this.seats) === 0) return null;
-    return this.players.find((p) => p.account?.id === account && p.conn && !gone(p))?.name ?? null;
+    const who = this.present(account);
+    return who && !who.account!.private && !this.unlisted && freeSeats(this.seats) > 0 ? who.name : null;
+  }
+
+  /** Whoever is signed in as `account` here just now: seated or watching, with a window open. */
+  present(account: string): Player | undefined {
+    return this.players.find((p) => p.account?.id === account && p.conn && !gone(p));
   }
 
   /** Any message other than `join`/`create` from a connection that has joined. Unknown connections are ignored. */
@@ -776,7 +781,7 @@ export class Room {
   /** The room as the home page lists it, for anyone: see `TableSummary`. */
   /** Whether someone signed in as `account` is here just now (seated or watching, with a window open), their page not private. */
   hasHere(account: string): boolean {
-    return this.players.some((p) => p.account?.id === account && !p.account.private && p.conn && !gone(p) && !p.bot);
+    return this.present(account)?.account?.private === false;
   }
 
   summary(): TableSummary {

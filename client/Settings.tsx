@@ -106,7 +106,7 @@ const BEACON_SAID: Record<Beacon, string> = { off: 'Off', mutuals: 'Mutuals', fo
 
 /**
  * Your Beacon, for whoever is signed in: whose followers are pinged when you sit down at a public table (Send; the
- * heading is lit while it is on), and whether the pings of those you follow come to this browser (Receive: only where it
+ * heading is lit while it is on; none are while your page is private), and whether the pings of those you follow come to this browser (Receive: only where it
  * can take them, and where it cannot yet, what it takes). Nothing of it where the server sends no pings.
  */
 function YourBeacon({ you }: { you: Account }) {
@@ -115,7 +115,7 @@ function YourBeacon({ you }: { you: Account }) {
   if (!sends) return null;
   return (
     <div className="beacon">
-      <h3 className={you.beacon === 'off' ? undefined : 'lit'}>
+      <h3 className={you.beacon === 'off' || you.private ? undefined : 'lit'}>
         Beacon
         <Info>
           Send or receive a notification when you or people you follow open or join a public table.
@@ -127,11 +127,12 @@ function YourBeacon({ you }: { you: Account }) {
       <div className="faces">
         <span role="radiogroup" aria-labelledby="beacon-send">
           {BEACONS.map((b) => (
-            <button key={b} type="button" role="radio" aria-checked={you.beacon === b} className={you.beacon === b ? 'on' : ''} onClick={(e) => (void setBeacon(b), e.currentTarget.blur())}>
+            <button key={b} type="button" role="radio" aria-checked={you.beacon === b} disabled={you.private} className={you.beacon === b ? 'on' : ''} onClick={(e) => (void setBeacon(b), e.currentTarget.blur())}>
               {BEACON_SAID[b]}
             </button>
           ))}
         </span>
+        {you.private && <small>Your page is private</small>}
       </div>
       {pushes === 'home' ? (
         <>
@@ -150,6 +151,7 @@ function YourBeacon({ you }: { you: Account }) {
             <div className="check">
               <input id="beacon-receive" type="checkbox" checked={pushes === 'on'} disabled={pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
               {pushes === 'blocked' && <small>Blocked in browser settings</small>}
+              {pushes === 'failed' && <small role="alert">Couldn't turn on. Try again.</small>}
             </div>
           </>
         )

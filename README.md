@@ -1114,14 +1114,14 @@ When someone signed in sits down at a table, those who follow them can be pinged
 - **Send**, yours: **Off** (as it starts), **Mutuals** (only followers you follow back) or **Followers**. While it is on, a
   lit point stands beside the heading.
 - **Receive**, the pings of those you follow, in this browser (web push: one browser is one account's at a time, and
-  signing out there stops it). Turned on, it shows a notification at once ("Notifications are on"): a device that hides
+  that stops once someone else is signed in there, or nobody: `settlePush`; at most `MAX_DEVICES` to an account). Turned on, it shows a notification at once ("Notifications are on"): a device that hides
   them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and the row says how.
 
 A ping goes out when someone with their Beacon on comes to a **public** table with a seat free, by opening it or
 joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are
-waited out first, as for the home page's list), never for a full one, and never from or to a guest. Each follower is
+waited out first, as for the home page's list), never for a full one, never from or to a guest, never from someone whose page is private, and never to someone at that table already. Each follower is
 pinged of any one person at most once an hour, however often they leave and come back (`PING_EVERY_MS`; counted in
-memory). It says "Ada is at a table", and leads to `/?room=<code>`. Each one sent is a line in the server's log.
+memory). It says "Ada is at a table", and leads to `/?room=<code>`: in the window already at that table, else a new one, so that no other game is left. Each one sent is a line in the server's log.
 
 Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`
