@@ -1,9 +1,11 @@
 // The store (client/net.ts) over a fake socket: the connection, the retry, this window's session and how it ends, what
 // a reload makes of it afterwards, and the page put up anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS } from '../shared/protocol';
+import { applyIntent } from '../shared/engine';
+import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { hold, inPlay, lcg, move, roomOf, table, work } from '../shared/testkit';
-import type { Health } from '../shared/types';
+import type { Health, Intent, RoomView } from '../shared/types';
+import { MOTION } from './layout';
 import { fakeDocument } from './testkit';
 
 /** Just enough of a browser WebSocket: the test plays the server. */
@@ -437,6 +439,208 @@ describe('a Nertz call', () => {
     expect(intents()).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(intents()).toEqual([HEARD]);
+  });
+});
+
+describe('a press on the stock with a group in flight', () => {
+  const DRAW: Intent = { k: 'draw' };
+  const FLIGHT = 3 * STOCK_CARD_MS;
+  const glideMs = () => Math.max(MOTION.move, MOTION.flip) * 1000;
+  /** From here to the group's landing, a press is kept: the third card is off the stock. */
+  const LATE = 2 * STOCK_CARD_MS;
+  const draws = () => last().sent.filter((m) => m.t === 'intent' && (m.intent as Intent).k === 'draw').length;
+  /** A window at a table in play, its stock `stock` cards deep, and the server's side of it: `answer` takes what the window has sent since, and sends it the table. */
+  async function drawing(stock?: string, waste = '') {
+    vi.useFakeTimers();
+    const net = await reload();
+    net.create('Ada');
+    last().open();
+    let game = table([{ waste, work: ['H4', 'S5'], ...(stock && { stock, rest: 0 }) }, {}]);
+    const started = performance.now();
+    const now = () => Math.round(performance.now() - started);
+    let [rev, seq] = [0, -1];
+    const answer = (extra: Partial<RoomView> = {}) => {
+      for (const m of last().sent) {
+        if (m.t !== 'intent' || (m.seq as number) <= seq) continue;
+        seq = m.seq as number;
+        const r = applyIntent(game, 0, m.intent as Intent, now());
+        if (r.ok) game = r.state;
+      }
+      last().deliver({ t: 'state', rev: rev++, ack: seq, room: roomOf(game, 0, { clock: { ms: now(), running: !extra.paused }, ...extra }) });
+    };
+    answer();
+    /** As the table does (client/Table.tsx). */
+    const press = () => void (net.send(DRAW) || net.queueDraw());
+    /** Somebody else plays: the server takes down every group whose time has come, and sends the table. */
+    const others = () => {
+      const r = applyIntent(game, 1, { k: 'stuck', on: true }, now());
+      if (!r.ok) throw new Error(r.reason);
+      game = r.state;
+      answer();
+    };
+    return { net, press, answer, others, mine: () => game.players[0]! };
+  }
+
+  it('is one more draw, however many presses, sent once the group lies on the waste, its glide over, and not before; and the server takes it', async () => {
+    const { press, answer, mine } = await drawing();
+    press();
+    answer();
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(LATE);
+    press();
+    press();
+    press();
+    vi.advanceTimersByTime(STOCK_CARD_MS + glideMs() - 1);
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(2);
+    expect(draws()).toBe(2);
+    answer();
+    expect(mine()).toMatchObject({ draw: { n: 3 }, waste: { length: 6 } });
+    vi.advanceTimersByTime(10 * FLIGHT);
+    expect(draws()).toBe(2);
+  });
+
+  it('is not kept in the first two thirds of the draw: a double-click is one draw', async () => {
+    const { press, answer } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(100);
+    press();
+    vi.advanceTimersByTime(LATE - 101);
+    press(); // (just before the third card is off)
+    vi.advanceTimersByTime(10 * FLIGHT);
+    expect(draws()).toBe(1);
+  });
+
+  it('is kept while the group glides onto the waste, and goes once it lies there', async () => {
+    const { press, answer } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(FLIGHT + 10);
+    press();
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(glideMs() - 11);
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(2);
+    expect(draws()).toBe(2);
+  });
+
+  it('waits out the glide though somebody else plays in it, and the server has the group down', async () => {
+    const { net, press, answer, others, mine } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    vi.advanceTimersByTime(STOCK_CARD_MS + 20);
+    others();
+    expect(mine().draw).toBeNull();
+    expect(net.current().room!.game!.players[0]!.draw).toMatchObject({ down: true });
+    press();
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(glideMs() - 21);
+    expect(draws()).toBe(1);
+    vi.advanceTimersByTime(2);
+    expect(draws()).toBe(2);
+    answer();
+    expect(mine()).toMatchObject({ draw: { n: 3 }, waste: { length: 6 } });
+  });
+
+  it('is forgotten when you take up the card just turned up, before it has gone', async () => {
+    const { net, press, answer, mine } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    vi.advanceTimersByTime(STOCK_CARD_MS + 20);
+    const top = mine().waste.at(-1)!.id;
+    expect(net.send(hold(top))).toBe(true);
+    answer();
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(1);
+    expect(mine().holding).toBe(top);
+  });
+
+  it('is forgotten when the draw is called off, the round is paused, or the line drops', async () => {
+    const { net, press, answer } = await drawing(undefined, 'C3');
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    expect(net.send(hold('0:C3'))).toBe(true); // the card under the group: the draw is off
+    answer();
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(1);
+    net.send({ k: 'release' });
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    answer({ paused: { by: 'player', id: 1 } });
+    answer();
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(2);
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    last().closed();
+    vi.advanceTimersByTime(300);
+    expect(sockets()).toBe(2);
+    last().open();
+    answer(); // the same group, in flight yet
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(0);
+  });
+
+  it('with reduced motion, no glide to wait for, goes as the group comes down; and is forgotten when you draw again yourself just before', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {} }));
+    const { press, answer } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    vi.advanceTimersByTime(STOCK_CARD_MS); // (down here, and the queued draw due a moment later)
+    expect(draws()).toBe(1);
+    press();
+    expect(draws()).toBe(2);
+    answer();
+    vi.advanceTimersByTime(LATE);
+    expect(draws()).toBe(2);
+    press();
+    vi.advanceTimersByTime(STOCK_CARD_MS + 1);
+    expect(draws()).toBe(3);
+  });
+
+  it('is forgotten when you stand up, and not when you stand somebody else up', async () => {
+    const { net, press, answer } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    net.sit(false);
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(1);
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    net.sit(false, 1);
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(3);
+  });
+
+  it('is none when that group was the last of the stock: the waste is not turned over for it', async () => {
+    const { press, answer } = await drawing('D2 S3 D4');
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    vi.advanceTimersByTime(STOCK_CARD_MS);
+    press(); // (nor while it glides)
+    vi.advanceTimersByTime(2 * FLIGHT);
+    expect(draws()).toBe(1);
+    press();
+    expect(draws()).toBe(2);
   });
 });
 

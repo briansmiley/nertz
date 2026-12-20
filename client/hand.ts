@@ -405,8 +405,10 @@ export function decide(was: Grasp, g: Gesture, scene: Scene): Step {
       if ((scene.frozen && !late) || d || !g.main || !g.on) return stay;
       const placed = g.on === 'stock' ? undefined : scene.byId.get(g.on.card);
       if (scene.waiting >= 0 && (g.on === 'stock' || placed?.mine)) return { ...was, effects: [{ k: 'nag' }] };
-      // The stock: a click deals a group off it, or (empty) turns the waste back over.
-      if (g.on === 'stock' || (placed?.mine && placed.pile === 'stock')) return late ? stay : { ...was, effects: [{ k: 'deal' }] };
+      // The stock: a click deals a group off it, or (empty) turns the waste back over. So does one on its place that finds a
+      // card of the waste there: that is a group only now gliding off it.
+      const gliding = placed?.mine && placed.pile === 'waste' && !!scene.L.me && inside(scene.L.me.stock, g.x, g.y);
+      if (g.on === 'stock' || (placed?.mine && placed.pile === 'stock') || gliding) return late ? stay : { ...was, effects: [{ k: 'deal' }] };
       const grip = gripAt(g, g.on.card, scene);
       return grip ? { ...was, hand: { ...grip, phase: 'pressed', pointer: g.pointer }, effects: [] } : stay;
     }

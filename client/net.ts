@@ -18,7 +18,7 @@ import { wire, type Line } from './line';
 import { local } from './local';
 import { MOTION } from './layout';
 import { signal, store } from './store';
-import { applyIntent, covered, grab, isHidden, isLive, landsAt, refused, yetToHear } from '../shared/engine';
+import { applyIntent, covered, grab, isHidden, isLive, landsAt, mustClear, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
@@ -187,44 +187,77 @@ export interface Dealing {
   looking: boolean;
   /** What the round's clock read when the groups in flight were last dealt on: they stay there once the round is not live (a group in flight at a call stays as it lies, until the round is over and it is back on the stock). */
   at: number | null;
+  /**
+   * The draw you pressed for with a group of yours on its way, to go once that group lies on the waste, its glide over
+   * (`queueDraw`): the group, by its top card. Null: none. It is dropped when there is nothing left to wait for: that card
+   * is not the waste's top (the draw called off, the stocks turned over, another deal, the card played) or is in your
+   * hand, or the round is not being played (over, called, paused); and (`unqueue`) with the line, as you stand up
+   * (playing would sit you back down), and once you draw again yourself.
+   */
+  queued: string | null;
 }
 
-export const freshDealing: Dealing = { flights: new Map(), led: null, pace: 1, looking: false, at: null };
+export const freshDealing: Dealing = { flights: new Map(), led: null, pace: 1, looking: false, at: null, queued: null };
+
+/** How long after its group is down the queued draw goes at the least, ms (with reduced motion there is no glide to wait for): browsers read their clocks to the millisecond, so this window may have the group down one before a server as near as its own (client/local.ts), which would refuse the draw. */
+const QUEUE_MS = 1;
+
+/**
+ * The group of `p` this window is dealing out: the one in flight, or one the server has down already (it takes every
+ * group down whose time has come as anyone plays) that is `had` here, and so glides onto the waste yet, unless its top
+ * card has been taken up.
+ */
+function dealtHere(p: PlayerState, had: string | undefined): PlayerState['draw'] {
+  if (p.draw || !p.drew || p.holding === p.drew.top || p.waste.at(-1)?.id !== p.drew.top || p.waste.at(-p.drew.n)?.id !== had) return p.draw;
+  return { n: p.drew.n, at: p.drew.at };
+}
 
 /**
  * The room to put on screen `at` (this window's clock): the `predict`ed one, each group in flight dealt out as far as
  * the round's clock has it here (`dealtBy`). With it, the dealing as it now stands, and how long until it must be dealt
  * out again (its next card is due, or it lands), or null if nothing is due while the round's clock runs. That is by
- * this window's clock: longer at a slower pace, and never while the table is frozen.
+ * this window's clock: longer at a slower pace, and never while the table is frozen. `next`: the queued draw
+ * (`Dealing.queued`) is to be sent now, and is queued no more.
  */
-export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): { dealing: Dealing; room: RoomView | null; wait: number | null } {
+export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): { dealing: Dealing; room: RoomView | null; wait: number | null; next: boolean } {
   const pace = paceOf(sync.server);
   const gained = sync.lead !== null && dealing.led !== null && pace === dealing.pace ? sync.lead - dealing.led : 0;
   const led = sync.lead;
   const room = predict(sync);
   const game = room?.game;
-  if (!room || !game) return { dealing: { ...dealing, flights: new Map(), led, pace, at: null }, room, wait: null };
+  if (!room || !game) return { dealing: { ...dealing, flights: new Map(), led, pace, at: null, queued: null }, room, wait: null, next: false };
   const live = isLive(game);
   const now = live || dealing.at === null ? roundNow(sync, at) : dealing.at;
   const flights = new Map(dealing.flights);
   let due = Infinity;
-  const players = game.players.map((p) => {
-    if (!p.draw) return flights.delete(p.seat), p;
-    const card = p.waste[p.waste.length - p.draw.n]!.id;
-    const had = flights.get(p.seat);
-    const flight = had?.card !== card ? { card, at: dealing.looking ? now : p.draw.at } : live ? { card, at: had.at + gained } : had;
+  const players = game.players.map((was) => {
+    const had = flights.get(was.seat);
+    const draw = live ? dealtHere(was, had?.card) : was.draw;
+    if (!draw) return flights.delete(was.seat), was;
+    const p = { ...was, draw };
+    const card = p.waste[p.waste.length - draw.n]!.id;
+    const flight = had?.card !== card ? { card, at: dealing.looking ? now : draw.at } : live ? { card, at: had.at + gained } : had;
+    if (!was.draw) flight.at = Math.min(flight.at, now - draw.n * STOCK_CARD_MS); // (down at the server: here too, from now at the latest)
     flights.set(p.seat, flight);
     const seen = dealtBy(p, now, flight.at);
+    if (!was.draw && !seen.draw) return flights.delete(was.seat), was; // (its glide is over here too)
     const off = seen.draw?.off;
     if (off !== undefined) due = Math.min(due, off < p.draw.n ? flight.at + off * STOCK_CARD_MS : downAt(p.draw, flight.at));
     if (seen.draw?.down) due = Math.min(due, downAt(p.draw, flight.at) + glideMs());
     return seen;
   });
+  const i = game.players.findIndex((p) => p.seat === room.seat);
+  const [mine, shown] = [game.players[i], players[i]];
+  const waiting = live && !room.paused && dealing.queued !== null && mine?.waste.at(-1)?.id === dealing.queued && mine.holding !== dealing.queued;
+  const goes = mine?.draw ? downAt(mine.draw, flights.get(mine.seat)!.at) + QUEUE_MS : now;
+  const next = waiting && now >= goes && !shown!.draw; // (on the waste here, its faces and its glide and all: `dealtBy`)
+  if (waiting && now < goes) due = Math.min(due, goes);
   const wait = live && sync.lead !== null && pace > 0 && due > now && due < Infinity ? (due - now) / pace : null;
   return {
-    dealing: { flights, led, pace, looking: sync.synced, at: now },
+    dealing: { flights, led, pace, looking: sync.synced, at: now, queued: waiting && !next ? dealing.queued : null },
     room: players.every((p, i) => p === game.players[i]) ? room : { ...room, game: { ...game, players } },
     wait,
+    next,
   };
 }
 
@@ -298,6 +331,7 @@ const state = store<NetState>({ status: 'idle', down: null, room: null, error: n
 let socket: Line | null = null;
 let sync: Sync = freshSync;
 let dealing: Dealing = freshDealing;
+const unqueue = (): void => void (dealing = { ...dealing, queued: null });
 let step: ReturnType<typeof setTimeout> | undefined;
 let attempts = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -319,7 +353,8 @@ function set(next: Next = {}): void {
 
 /**
  * Puts the room on screen as it is now, each group in flight dealt out as far as this window has it (`dealOut`). And
- * again when its next card is due, or it lands: the pace is this window's own, whenever the snapshots come.
+ * again when its next card is due, or it lands: the pace is this window's own, whenever the snapshots come. A draw
+ * queued behind your group goes once that lies on the waste.
  */
 function show(next: Next = {}): void {
   clearTimeout(step);
@@ -327,6 +362,7 @@ function show(next: Next = {}): void {
   dealing = out.dealing;
   if (out.wait !== null) step = setTimeout(show, out.wait);
   set({ ...next, room: out.room });
+  if (out.next) send({ k: 'draw' });
 }
 
 /**
@@ -608,6 +644,7 @@ function dropped(update = false): void {
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
   sync = { ...sync, pending: [] };
+  unqueue();
   timed(null);
   call = void clearTimeout(call?.wait);
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
@@ -709,7 +746,10 @@ export const go = (): void => void post({ t: 'go' });
 export const ready = (on: boolean): void => void post({ t: 'ready', on });
 
 /** Ask for a seat (on), or give up your seat or your place in the queue and just watch (off): yourself, or as whoever deals the person `id`. */
-export const sit = (on: boolean, id?: number): void => void post({ t: 'sit', on, ...(id === undefined ? {} : { id }) });
+export function sit(on: boolean, id?: number): void {
+  if (!on && id === undefined) unqueue();
+  post({ t: 'sit', on, ...(id === undefined ? {} : { id }) });
+}
 
 export const pause = (on: boolean): void => void post({ t: 'pause', on });
 
@@ -752,10 +792,24 @@ export function playable(intent: Intent): boolean {
 export function send(taken: Intent): boolean {
   const intent = named(state.get().room, taken);
   if (!playable(intent)) return false;
+  if (intent.k === 'draw') unqueue();
   sync = onSend(sync, intent);
   post({ t: 'intent', seq: sync.seq, intent });
   show();
   return true;
+}
+
+/**
+ * A press on the stock that `send` refused: if that is for a group of yours in flight here with its last card off the
+ * stock (the last third of the draw: an earlier press, a double-click, is none) or gliding onto the waste, the draw goes
+ * as soon as it lies there (`Dealing.queued`): one, however often you press. None if that group was the last of the
+ * stock: there are no next cards to ask for, and the waste turned over would take the group away as it turns up.
+ */
+export function queueDraw(): void {
+  const room = state.get().room;
+  const me = room?.game?.players.find((p) => p.seat === room.seat);
+  if (!socket?.open || !sync.synced || !me?.draw || !(me.draw.down || me.draw.off === me.draw.n) || mustClear(room!.game!, me.seat)) return; // (a group of three, the only one with a draw behind it, has its last card off at `off === n`)
+  if (me.stock.length > 0) dealing = { ...dealing, queued: me.waste.at(-1)!.id };
 }
 
 export const subscribe = state.subscribe;
