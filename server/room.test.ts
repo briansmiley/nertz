@@ -7,7 +7,7 @@ import { calledBy, canProgress, deal, endVote, legalDrops, finishDeal, inFlight,
 import { setUpStuck } from '../shared/setups';
 import { BOT_LEVELS, levelsFor, PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
-import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, landed, MIXES, move, nertzOf, pile, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
+import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, landed, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Sent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
@@ -371,38 +371,6 @@ describe('Room', () => {
       expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
       expect(conn.lines).toEqual([]); // (it flashes: there is no line of it where the chat is)
     }
-  });
-
-  it('a King beaten to its pile is sniped though the pile has gone to the tray by the time it gets there; one for a pile finished before it was taken up is not', () => {
-    vi.useFakeTimers();
-    for (const late of [false, true])
-      for (const say of ['move', 'tried'] as const) {
-        // A pile to the Queen, and each of the three with the King for it.
-        const deal = (seats: readonly number[]) => {
-          const g = table([{ work: ['SK'] }, { work: ['SK'] }, { work: ['SA'] }], { slots: [pile('SQ')] });
-          return { ...g, status: { at: 'dealing' as const }, players: g.players.filter((p) => seats.includes(p.seat)) };
-        };
-        const { room, conns } = roomWith(3, { deal });
-        const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
-        startRound(room, a);
-        const { cards } = room.game!.slots[0]!;
-        const [kingA, kingB] = [workTop(room.game!, 0, 0), workTop(room.game!, 1, 0)];
-        const on: Sent = move(kingB, { k: 'pile', ace: cards[0].id });
-        const seen = [cards.at(-1)!.id];
-        vi.advanceTimersByTime(1000);
-        if (!late) sendIntent(room, b, 0, hold(kingB));
-        sendIntent(room, a, 0, move(kingA, slot(0)));
-        sendIntent(room, a, 1, { k: 'clear', ace: cards[0].id });
-        sendIntent(room, c, 0, move(workTop(room.game!, 2, 0), felt(0, 0))); // another pile, where that one lay
-        if (late) {
-          vi.advanceTimersByTime(10_000);
-          sendIntent(room, b, 0, hold(kingB));
-        }
-        if (say === 'tried') room.handle(b, { t: 'tried', card: kingB, seen });
-        sendIntent(room, b, 1, on);
-        expect(a.of('snipe'), `${say}, ${late ? 'late' : 'in time'}`).toEqual(late ? [] : [{ t: 'snipe', by: 0, of: 1 }]);
-        room.close();
-      }
   });
 
   it('a card let go where it never had a race to lose is no snipe', () => {

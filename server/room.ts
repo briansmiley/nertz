@@ -9,9 +9,9 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inFlight, inRound, isLive, landsAt, named, openPlay, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inFlight, inRound, isLive, landsAt, named, openPlay, scoreRound, slotOf, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
-import type { Account, BotLevel, Card, CentrePile, Draw, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
+import type { Account, BotLevel, CentrePile, Draw, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
@@ -940,40 +940,36 @@ export class Room {
   }
 
   /**
-   * Was `victim` sniped with `card` in hand? The one judge of it (`snipedBy`), asked of the pile on `ace` for a move
+   * Was `victim` sniped with `card` in hand? The one judge of it (`snipedBy`), asked of the pile at `slot` for a move
    * refused on arrival there, and of every pile for a card its window put back, wherever it was let go (`seen`: each
-   * pile's top a moment before the card was taken up, shared/tops.ts `PICKUP_GRACE`). A pile may have been finished and
-   * carried to the tray meanwhile: it is asked all the same, if it was in the middle when the card was taken up. Only while the card is in their
+   * pile's top a moment before the card was taken up, shared/tops.ts `PICKUP_GRACE`). Only while the card is in their
    * hand, and never of a card played before `took` says, whatever the window says. Counted once for each card that
    * did it, shown with the round's scores, and told to everyone in the room at once.
    * A window has one say of each card it takes up (`took`), and of no more piles than the round has: what it says is
    * written in the round's log, which is not a window's to fill.
    */
-  private sniped(victim: Player, card: string, seen: (string | null)[], ace?: string): void {
+  private sniped(victim: Player, card: string, seen: (string | null)[], at?: number): void {
     if (this.phase !== 'playing' || !this.state || !taking(victim)) return;
     const { state } = this;
     const hold = this.took.get(victim.seat);
     if (!hold || state.players.find((p) => p.seat === victim.seat)?.holding !== card) return;
     const took = hold.tops;
-    if (ace === undefined) {
+    if (at === undefined) {
       if (hold.tried) return;
       hold.tried = true;
       this.note(victim, { k: 'tried', held: card, seen: seen.slice(0, state.slots.length) });
     }
-    // The piles by the slot each lies in, and after them any that has gone to the tray since, by the slot it lay in.
-    const lying = state.slots.flatMap((pile, slot) => (pile ? [{ slot, cards: pile.cards as readonly Card[] }] : []));
-    const gone = took.flatMap((top, slot) => state.tray.filter((cards) => cards.some((c) => c.id === top)).map((cards) => ({ slot, cards })));
-    const asked = [...lying, ...gone].filter(({ cards }) => ace === undefined || cards[0]!.id === ace);
-    if (ace !== undefined && !asked.length) return;
-    const judged = asked.map(({ slot, cards }) => {
-      // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
-      const told = seen[slot] ?? null;
-      const known = took[slot] ?? null;
-      const since = cards.findIndex((c) => c.id === known) > cards.findIndex((c) => c.id === told) ? known : told;
-      return snipedBy(state, victim.seat, card, cards, since, this.playedMs());
-    });
-    const snipe = judged.find((s) => s) ?? null;
-    this.note(victim, { k: 'judged', held: card, took: took.map((c) => c ?? null), ...(ace === undefined ? {} : { at: asked[0]!.slot }), snipe: snipe && { by: snipe.by, sniperCard: snipe.card } });
+    // Of the two tops, the window's and the server's own, the later: whatever lies above it was played since.
+    const since = (i: number): string | null => {
+      const cards = state.slots[i]?.cards ?? [];
+      const told = seen[i] ?? null;
+      const known = took[i] ?? null;
+      return cards.findIndex((c) => c.id === known) > cards.findIndex((c) => c.id === told) ? known : told;
+    };
+    const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i), this.playedMs());
+    const slot = at ?? state.slots.findIndex((_, i) => judge(i));
+    const snipe = slot < 0 ? null : judge(slot);
+    this.note(victim, { k: 'judged', held: card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe: snipe && { by: snipe.by, sniperCard: snipe.card } });
     if (!snipe || this.snipes.some((s) => s.of === victim.seat && s.card === snipe.card)) return;
     this.snipes.push({ by: snipe.by, of: victim.seat, card: snipe.card });
     const msg: ServerMsg = { t: 'snipe', by: snipe.by, of: victim.seat };
@@ -1090,7 +1086,10 @@ export class Room {
     if (result.ok && intent.k === 'hold') this.took.set(at(player), { tops: this.pastOf(this.state).then(), tried: false });
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
-    if (!result.ok && intent.k === 'move' && intent.to.k === 'pile') this.sniped(player, intent.cardId, [], intent.to.ace); // (a race lost on the way here)
+    if (!result.ok && intent.k === 'move' && intent.to.k === 'pile') {
+      const slot = slotOf(this.state.slots, intent.to.ace);
+      if (slot >= 0) this.sniped(player, intent.cardId, [], slot); // (a race lost on the way here)
+    }
     // (A refused drop still empties the hand, which everyone sees and which can end the grace window.)
     const next = result.state;
     if (next === this.state) return this.changed(player), false; // rejected: only the sender needs to hear (its ack moved)
