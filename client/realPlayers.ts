@@ -48,10 +48,10 @@ export function toAdd(free: Offer[], typed: string): { offers: Offer[]; more: nu
   return { offers: [...those.slice(0, some), ...(guest ? [{ name: guest, note: 'guest' }] : [])], more: those.length - some };
 }
 
-/** The score that is typed: none (null) for nothing at all, and undefined for what is not one, or not one yet (a minus alone). */
+/** The score that is typed, or pasted (with either minus, and spaces around it): none (null) for nothing at all, and undefined for what is not one, or not one yet (a minus alone). */
 export function scoreOf(typed: string): number | null | undefined {
   if (typed === '') return null;
-  const n = /^-?\d+$/.test(typed) ? Number(typed) + 0 : NaN; // (+ 0: no minus nought)
+  const n = /^\s*[-\u2212]?\d+\s*$/.test(typed) ? Number(typed.replace('\u2212', '-')) + 0 : NaN; // (+ 0: no minus nought)
   return Math.abs(n) <= MAX_REAL_SCORE ? n : undefined;
 }
 

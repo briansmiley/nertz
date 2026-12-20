@@ -9,7 +9,7 @@
 // wrote it down can edit it, as a form to save or leave (`Editing`), or delete it, and anyone else in it take themselves
 // off. One changed here and elsewhere too is both its sheets, to keep one of (`Two`).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { written } from '../shared/numbers';
 import { MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_GAMES, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, type Account, type RealGame, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
@@ -69,42 +69,59 @@ const says = ({ players, rounds }: { players: { id: string; name: string; who?: 
 const score = (n: number | null, places = 0): string => (n === null ? '' : written(n, places));
 
 /**
- * A score to write (`label`: whose, and of which round). What is typed is `set` as it comes to read as a score, and shown
- * as typed until the field is left; what does not read as one changes nothing, and once left the field shows the score
- * there is. Only an empty field is no score. Enter goes on to the next score, as Tab does.
- * (A number field: a phone's keys for it have the minus a score may need. It says it is empty of anything it can't read,
- * `badInput`. Pressed, its score is selected, for the next one typed to take its place.)
+ * A score to write (`label`: whose, and of which round). What is in its field is either the score there is, whole and
+ * selected, so that anything typed takes its place, or what is being typed (`entry`), which any press ends, as do Enter
+ * and Tab, on their way to the next score. An entry is `set` as it is typed; while it does not read as a score, the one
+ * from before it (`was`) stands, and is shown again at its end. Only an empty field is no score.
+ * (A number field: a phone's keys for it have the minus a score may need. It says it is empty of anything it can't read, `badInput`.)
  */
 function Score({ label, n, set }: { label: string; n: number | null; set: (n: number | null) => void }) {
-  const [typed, setTyped] = useState<string | null>(null);
+  const [entry, setEntry] = useState<{ text: string; was: number | null } | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const type = (text: string, to: number | null | undefined): void => {
+    const was = entry ? entry.was : n;
+    setEntry({ text, was });
+    if (to === undefined) to = was;
+    if (to !== n) set(to);
+  };
+  const end = (): void => {
+    if (field.current!.validity.badInput) field.current!.value = '';
+    setEntry(null);
+  };
+  // What comes in one piece (pasted, dropped, off a keyboard's own clipboard) is read before the browser leaves out what
+  // is no figure to it, the sheet's own minus too: a score, in place of all there is, or nothing.
+  useEffect(() => {
+    const piece = (e: InputEvent): void => {
+      if (!e.data || e.data.length < 2 || e.isComposing) return;
+      e.preventDefault();
+      const to = scoreOf(e.data);
+      if (to !== undefined) type(String(to), to);
+    };
+    const on = field.current!;
+    on.addEventListener('beforeinput', piece);
+    return () => on.removeEventListener('beforeinput', piece);
+  });
   return (
     <input
+      ref={field}
       type="number"
       enterKeyHint="next"
       aria-label={label}
-      value={typed ?? String(n ?? '')}
+      value={entry?.text ?? String(n ?? '')}
       onFocus={(e) => e.currentTarget.select()}
-      onClick={(e) => typed === null && e.currentTarget.select()}
+      onClick={(e) => (flushSync(end), e.currentTarget.select())}
       // (Not `onChange`: from a minus alone to nothing, the field is empty both times, and React says nothing of it.)
-      onInput={({ currentTarget: { value, validity } }) => {
-        const to = validity.badInput ? undefined : scoreOf(value);
-        // (A figure too many is not taken.)
-        if (to === undefined && /\d{3}/.test(value)) return;
-        setTyped(value);
-        if (to !== undefined && to !== n) set(to);
-      }}
+      onInput={({ currentTarget: { value, validity } }) => type(value, validity.badInput ? undefined : scoreOf(value))}
       onKeyDown={(e) => {
         // (The arrows of a number field would change the score.)
         if (!['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
         e.preventDefault();
         if (e.key !== 'Enter') return;
         const all = [...e.currentTarget.closest('tbody')!.querySelectorAll('input')];
+        e.currentTarget.blur();
         all[all.indexOf(e.currentTarget) + 1]?.focus();
       }}
-      onBlur={(e) => {
-        if (e.currentTarget.validity.badInput) e.currentTarget.value = '';
-        setTyped(null);
-      }}
+      onBlur={end}
     />
   );
 }

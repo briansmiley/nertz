@@ -53,8 +53,11 @@ describe('what is typed for a score', () => {
     expect(['7', '-4', '12', '-99', '99', '0', '-0', '07'].map(scoreOf)).toEqual([7, -4, 12, -99, 99, 0, 0, 7]);
     expect(scoreOf('')).toBeNull();
   });
+  it('is read as the sheet itself writes it, and with spaces around it', () => {
+    expect(['\u221212', ' -17 ', '\n8\n', '\u22120'].map(scoreOf)).toEqual([-12, -17, 8, 0]);
+  });
   it('is no score, and never another one, when it does not read as one', () => {
-    for (const text of ['-', '7-4', '712', '-100', '1.5', '1.', '1e1', '+', ' ', 'x']) expect(scoreOf(text), text).toBeUndefined();
+    for (const text of ['-', '\u2212', '7\u22124', '1 2', '7-4', '712', '-100', '1.5', '1.', '1e1', '+', ' ', 'x']) expect(scoreOf(text), text).toBeUndefined();
   });
 });
 

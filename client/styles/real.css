@@ -588,6 +588,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A sheet grows down from where it is, a line a round: centred, the score being written would move up with each. */
+.home.realpage .pad {
+  align-self: start;
+}
+
 /* With the width for it, the pad a real game is written on is as wide as a sheet of many players, and the name beside
    it holds only the room it needs. (On a phone the pad is the screen's width already; on its side, your page's layout.) */
 @media (min-width: 761px) and (min-height: 500px) {
