@@ -1098,13 +1098,36 @@ and both times answered 200. Played with nobody but bots, they count as such: in
 Humans and bots. Whatever sitting one names, it is kept as one of the account's own, so nobody's rounds go into someone else's.
 
 `/profile` is one's own profile, by one's cookie (`server/profile.ts`): `GET` it (or, for nobody signed in, just the ways
-in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?}` a new name to go by, a handle of their own (in any case: kept in
-lower), whether their page is private, or any of them together (anything else, or none, is a 400; a handle someone else
+in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, private?, beacon?}` a new name to go by, a handle of their own (in any case: kept in
+lower), whether their page is private, their Beacon (below), or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
 reports kept as nobody's, with no name to them; any table they are sitting at plays on with them as a guest. Someone who
 asks with the bug button instead (`public/privacy.html` says they may) is deleted by hand: with the database open, run
 the statements of the three `forget`s (`server/accounts.ts`, `rounds.ts`, `reports.ts`) for their id in one transaction.
+
+### Beacon
+
+When someone signed in sits down at a table, those who follow them can be pinged, and the ping opens that table
+(`server/beacon.ts`). Both halves are off until turned on, in **Settings** in the menu, under **Beacon**:
+
+- **Send**, yours: **Off** (as it starts), **Mutuals** (only followers you follow back) or **Followers**. While it is on, a
+  lit point stands beside the heading.
+- **Receive**, the pings of those you follow, in this browser (web push: one browser is one account's at a time, and
+  that stops once someone else is signed in there, or nobody: `settlePush`; at most `MAX_DEVICES` to an account). Turned on, it shows a notification at once ("Notifications are on"): a device that hides
+  them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and the row says how.
+
+A ping goes out when someone with their Beacon on comes to a **public** table with a seat free, by opening it or
+joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are
+waited out first, as for the home page's list), never for a full one, never from or to a guest, never from someone whose page is private, and never to someone at that table already. Each follower is
+pinged of any one person at most once an hour, however often they leave and come back (`PING_EVERY_MS`; counted in
+memory). It says "Ada is at a table", and leads to `/?room=<code>`: in the window already at that table, else a new one, so that no other game is left. Each one sent is a line in the server's log.
+
+Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
+and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`
+address). Without the keys there is no Beacon: nothing of it is shown, and nothing is sent (`GET /profile/push` is
+404). `PUT /profile/push` takes a browser's `PushSubscription`, signed in, at one of the push services it knows (`PUSH_HOSTS`);
+`DELETE /profile/push {endpoint}` forgets one, as the server does itself when a push service says a browser is gone.
 
 ### Signing in
 

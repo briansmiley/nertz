@@ -8,10 +8,11 @@ import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
 import { heard, owesSignOut, remembered, signedOut } from './record';
+import { forgetPush, settlePush } from './push';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
-import type { Account, Among, Crop, Page, Person, Played, RoundEnd, RoundLine, RoundResult, Stats, Usage, Versus, Way } from '../shared/types';
+import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -59,10 +60,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off' };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -105,6 +106,7 @@ async function ask(): Promise<void> {
     if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
     unanswered = 0;
     set(said);
+    if (you || waysIn(said)) void settlePush(you?.id ?? null).catch(() => {});
     return settleStyle(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
@@ -200,17 +202,18 @@ function leaveYourPage(): void {
 }
 
 export async function signOut(): Promise<void> {
+  await forgetPush().catch(() => {});
   await post('/sign-out', {}).catch(() => null);
   leaveYourPage();
   await ask();
 }
 
 /** Asks the server to change what is said of your profile: with an `id`, only if that is who is signed in (else a 401). Null for no answer. */
-const put = (fields: { name?: string; handle?: string; private?: boolean; deckStyle?: DeckStyle; id?: string }): Promise<Response | null> =>
+const put = (fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon; deckStyle?: DeckStyle; id?: string }): Promise<Response | null> =>
   fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
 
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
-async function change(fields: { name?: string; handle?: string; private?: boolean }): Promise<true | number> {
+async function change(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
   const res = await put(fields);
   if (!res?.ok) return lapsed(res?.status ?? 0);
   const was = signedIn(signed.get())?.handle;
@@ -237,6 +240,9 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await change({ private: on })) === true;
+
+/** Who your Beacon pings when you sit down at a public table: whether it was taken. */
+export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await change({ beacon })) === true;
 
 // Your deck style (with which side your nertz pile is on) is kept with your account, so that it is yours wherever you sign in. The screen goes by this browser's
 // (client/prefs.ts); here it is taken from the account when the server says who is signed in, and saved to it as you

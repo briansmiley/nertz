@@ -281,6 +281,8 @@ export interface RoomOptions {
   hearMs?: number;
   /** Told each round as it is scored (server/rounds.ts keeps them). */
   record?: (round: RoundRecord) => void;
+  /** Told whenever someone signed in comes to the table as `account`, new to it (not coming back): server/beacon.ts pings their followers. */
+  came?: (room: Room, account: string) => void;
   /** Whether the aids for trying things out are on (server/aids.ts), asked each time: `testing` (the default), which goes by this process's environment. */
   testing?: () => boolean;
   /** What a player may change the table by (see `CHANGE_BURST`, `CHANGE_RATE`); a test that floods on purpose raises it. */
@@ -414,6 +416,7 @@ export class Room {
   private readonly schedule: (flush: () => void) => void;
   private readonly hearMs: number;
   private readonly record: RoomOptions['record'];
+  private readonly came: RoomOptions['came'];
   private readonly testing: () => boolean;
   private readonly changes: { burst: number; rate: number };
 
@@ -426,6 +429,7 @@ export class Room {
     this.schedule = options.schedule ?? setImmediate;
     this.hearMs = options.hearMs ?? 0;
     this.record = options.record;
+    this.came = options.came;
     this.testing = options.testing ?? testing;
     this.changes = options.changes ?? { burst: CHANGE_BURST, rate: CHANGE_RATE };
   }
@@ -478,6 +482,7 @@ export class Room {
     player.token = token; // this window is them now: its reconnects find them
     // (Come back signed in as someone already seated at the table, in another window, they are nobody here: one hand to an account.)
     const as = seated(player) && this.seatedAs(account, player) ? null : account;
+    const arrived = as !== null && player.account?.id !== as.id;
     Object.assign(player, { name, account: as, conn, ack: -1, told: 0 });
     this.conns.set(conn, player);
     this.note(player, { k: 'here' });
@@ -486,7 +491,22 @@ export class Room {
     this.fill(); // a seat for them if they are waiting for one; cards, if theirs were dealt while they were away
     this.settle();
     this.changed();
+    if (arrived) this.came?.(this, as.id);
     return null;
+  }
+
+  /**
+   * The name `account` goes by here, if its followers may be called to this table (server/beacon.ts): it is here, the
+   * table is public, a seat is free, and their page is not private (nobody is then told where they are). Else null.
+   */
+  calls(account: string): string | null {
+    const who = this.present(account);
+    return who && !who.account!.private && !this.unlisted && freeSeats(this.seats) > 0 ? who.name : null;
+  }
+
+  /** Whoever is signed in as `account` here just now: seated or watching, with a window open. */
+  present(account: string): Player | undefined {
+    return this.players.find((p) => p.account?.id === account && p.conn && !gone(p));
   }
 
   /** Any message other than `join`/`create` from a connection that has joined. Unknown connections are ignored. */
@@ -761,7 +781,7 @@ export class Room {
   /** The room as the home page lists it, for anyone: see `TableSummary`. */
   /** Whether someone signed in as `account` is here just now (seated or watching, with a window open), their page not private. */
   hasHere(account: string): boolean {
-    return this.players.some((p) => p.account?.id === account && !p.account.private && p.conn && !gone(p) && !p.bot);
+    return this.present(account)?.account?.private === false;
   }
 
   summary(): TableSummary {

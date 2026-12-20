@@ -1,0 +1,74 @@
+// Whether this browser takes pings (client/push.ts), and whose: over a push service, a server and a storage of the test's own.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetPush, pushesFor, settlePush, turnOn } from './push';
+
+const bytes = (key: string) => new TextEncoder().encode(key).buffer;
+const keyOf = (name: string) => btoa(name).replace(/=+$/, '');
+const [KEY, OTHER] = [keyOf('the key'), keyOf('another')];
+
+describe('pings to this browser', () => {
+  /** The subscription the browser has, by the name of the key it was made with; what the server was told; and what was shown. */
+  let sub: { made: string; endpoint: string } | null;
+  let told: string[];
+  let shown: string[];
+  let server: boolean;
+  let leave: NotificationPermission;
+  let n: number;
+  beforeEach(() => {
+    [sub, told, shown, server, leave, n] = [null, [], [], true, 'granted', 0];
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    const given = () =>
+      sub && { endpoint: sub.endpoint, options: { applicationServerKey: bytes(atob(sub.made)) }, toJSON: () => ({ endpoint: sub!.endpoint }), unsubscribe: async () => ((sub = null), true) };
+    const pushManager = { getSubscription: async () => given(), subscribe: async ({ applicationServerKey }: { applicationServerKey: string }) => ((sub = { made: applicationServerKey, endpoint: `e${++n}` }), given()) };
+    vi.stubGlobal('navigator', { userAgent: 'Test', platform: 'Test', maxTouchPoints: 0, serviceWorker: { getRegistration: async () => ({ pushManager, showNotification: async (t: string) => void shown.push(t) }) } });
+    vi.stubGlobal('window', { PushManager: class {}, Notification: {} });
+    vi.stubGlobal('Notification', { get permission() { return leave; }, requestPermission: async () => leave });
+    vi.stubGlobal('fetch', async (_: string, { method, body }: { method: string; body: string }) => (told.push(`${method} ${(JSON.parse(body) as { endpoint: string }).endpoint}`), { ok: server }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are off until turned on, which shows one at once; and on from then, for that account alone', async () => {
+    expect(await pushesFor('ada', KEY)).toBe('off');
+    expect(await turnOn('ada', KEY)).toBe('on');
+    expect([told, shown]).toEqual([['PUT e1'], ['Notifications are on']]);
+    expect(await pushesFor('ada', KEY)).toBe('on');
+    expect(await pushesFor('bob', KEY)).toBe('off');
+    await settlePush('ada');
+    expect(sub).not.toBeNull();
+  });
+
+  it('stop once someone else is signed in, or nobody', async () => {
+    for (const who of ['bob', null]) {
+      await turnOn('ada', KEY);
+      const { endpoint } = sub!;
+      await settlePush(who);
+      expect(sub).toBeNull();
+      expect(told.at(-1)).toBe(`DELETE ${endpoint}`);
+      expect(await pushesFor('ada', KEY)).toBe('off');
+    }
+  });
+
+  it('stop when turned off', async () => {
+    await turnOn('ada', KEY);
+    await forgetPush();
+    expect([sub, told.at(-1), await pushesFor('ada', KEY)]).toEqual([null, 'DELETE e1', 'off']);
+  });
+
+  it('taken with a key the server has no more are taken again with the one it has', async () => {
+    await turnOn('ada', OTHER);
+    expect(await pushesFor('ada', KEY)).toBe('on');
+    expect(sub).toEqual({ made: KEY, endpoint: 'e2' });
+    expect(told).toEqual(['PUT e1', 'DELETE e1', 'PUT e2']);
+  });
+
+  it('are said to have failed if the server does not take them, with nothing left behind; and to be blocked where they are', async () => {
+    server = false;
+    expect(await turnOn('ada', KEY)).toBe('failed');
+    expect([sub, shown]).toEqual([null, []]);
+    leave = 'denied';
+    expect([await turnOn('ada', KEY), await pushesFor('ada', KEY)]).toEqual(['blocked', 'blocked']);
+    leave = 'default';
+    expect(await turnOn('ada', KEY)).toBe('off');
+  });
+});

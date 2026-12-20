@@ -7,13 +7,15 @@
 //   while a round is on, to the score sheet.
 //   While the sound is off, a small badge in the chat bar (Chat.tsx)
 //   says so, and turns it back on. The score sheet's gear opens the same menu.
+//   Signed in, your Beacon too (server/beacon.ts): who is pinged when you sit down,
+//   and whether the pings of those you follow come to this browser.
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and whether the table is private, as art on the lobby sheet, for everyone to read.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { percent } from '../shared/numbers';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
-import type { RoomView } from '../shared/types';
+import { BEACONS, type Account, type Beacon, type RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt, pauseKeyAction, perform } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
@@ -23,7 +25,8 @@ import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
-import { signedIn, useAccount } from './account';
+import { setBeacon, signedIn, useAccount } from './account';
+import { usePush } from './push';
 import { useRemembered } from './record';
 import { fitting } from './fittings';
 import { useWindow } from './viewport';
@@ -96,6 +99,65 @@ function lift(info: HTMLElement) {
     tip.style.left = `${parseFloat(tip.style.left) + want.left - at.left}px`;
     tip.style.top = `${parseFloat(tip.style.top) + want.top - at.top}px`;
   }
+}
+
+/** Each choice of who your Beacon pings, as the settings list it. */
+const BEACON_SAID: Record<Beacon, string> = { off: 'Off', mutuals: 'Mutuals', followers: 'Followers' };
+
+/**
+ * Your Beacon, for whoever is signed in: whose followers are pinged when you sit down at a public table (Send; the
+ * heading is lit while it is on; none are while your page is private), and whether the pings of those you follow come to this browser (Receive: only where it
+ * can take them, and where it cannot yet, what it takes). Nothing of it where the server sends no pings.
+ */
+function YourBeacon({ you }: { you: Account }) {
+  const [pushes, setPush, sends] = usePush(you.id);
+  const [how, setHow] = useState(false);
+  if (!sends) return null;
+  return (
+    <div className="beacon">
+      <h3 className={you.beacon === 'off' || you.private ? undefined : 'lit'}>
+        Beacon
+        <Info>
+          Send or receive a notification when you or people you follow open or join a public table.
+          <span className="line">Mutuals: only followers you follow back.</span>
+          <span className="line">Receive is for this device only.</span>
+        </Info>
+      </h3>
+      <span id="beacon-send">Send</span>
+      <div className="faces">
+        <span role="radiogroup" aria-labelledby="beacon-send">
+          {BEACONS.map((b) => (
+            <button key={b} type="button" role="radio" aria-checked={you.beacon === b} disabled={you.private} className={you.beacon === b ? 'on' : ''} onClick={(e) => (void setBeacon(b), e.currentTarget.blur())}>
+              {BEACON_SAID[b]}
+            </button>
+          ))}
+        </span>
+        {you.private && <small>Your page is private</small>}
+      </div>
+      {pushes === 'home' ? (
+        <>
+          <span>Receive</span>
+          <div className="how">
+            <button type="button" aria-expanded={how} onClick={(e) => (setHow(!how), e.currentTarget.blur())}>
+              Add to Home Screen
+            </button>
+            {how && <small>Tap Share, then Add to Home Screen. Open Nertz from there.</small>}
+          </div>
+        </>
+      ) : (
+        pushes !== 'none' && (
+          <>
+            <label htmlFor="beacon-receive">Receive</label>
+            <div className="check">
+              <input id="beacon-receive" type="checkbox" checked={pushes === 'on'} disabled={pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
+              {pushes === 'blocked' && <small>Blocked in browser settings</small>}
+              {pushes === 'failed' && <small role="alert">Couldn't turn on. Try again.</small>}
+            </div>
+          </>
+        )
+      )}
+    </div>
+  );
 }
 
 /** A pair of glasses: those who are only watching. */
@@ -329,6 +391,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
   /** Whether anyone else can come to the table (client/net.ts `Reach`): if not, nothing here of chat, of voice, or of the line to the server. Without the server, and with someone signed in here last (client/record.ts), whether rounds played count once it is back. */
   const { others, server } = useReach();
   const remembered = useRemembered();
+  const you = signedIn(useAccount());
   const hosting = !!room?.players.find((p) => p.id === room.me)?.isHost;
   /** The hotkey being chosen: the next key pressed is it (Escape leaves it as it was, Backspace takes it away). Closing the menu drops it. */
   const [keying, setKeying] = useState<Hotkey | null>(null);
@@ -479,6 +542,7 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
           })}
         </div>
       )}
+      {server && you && <YourBeacon you={you} />}
       {/* Whoever hosts: whether this table has text chat and voice at all, whether it is listed, and between rounds its seats. */}
       {/* (Where nobody else can come, none of it.) */}
       {room && hosting && others && (
