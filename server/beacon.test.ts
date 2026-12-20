@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_PLAYERS } from '../shared/protocol';
 import type { Device } from '../shared/types';
-import { sendNotification, WebPushError } from 'web-push';
+import { generateVAPIDKeys, sendNotification, WebPushError } from 'web-push';
 import { MAX_DEVICES } from './accounts';
-import { byPush, openBeacon, PING_EVERY_MS, said, type Ping, type Push } from './beacon';
+import { byPush, openBeacon, PING_EVERY_MS, pushFromEnv, said, type Ping, type Push } from './beacon';
 import { startServer, type NertzServer } from './index';
 import { deviceIn } from './profile';
 import type { Room } from './room';
@@ -16,7 +16,7 @@ import { ACCOUNTS, ADA, BOB, Browser, Client, FakeConn, fakeGoogle, roomWith, ro
 
 vi.mock('web-push', async (real) => ({ ...(await real<typeof import('web-push')>()), sendNotification: vi.fn() }));
 
-const DEVICE: Device = { endpoint: 'https://fcm.googleapis.com/send/abc', p256dh: 'p256dh-key', auth: 'auth-key' };
+const DEVICE: Device = { endpoint: 'https://fcm.googleapis.com/send/abc', p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') };
 
 describe('a table, as a beacon sees it', () => {
   const table = (n = 1) => {
@@ -36,6 +36,14 @@ describe('a table, as a beacon sees it', () => {
     room.join(new FakeConn(), 'Ada', 'tok-ada', false, signedAs('ada'));
     expect(came).toHaveBeenCalledTimes(1);
     expect(room.calls('nobody')).toBeNull();
+  });
+
+  // SMI-711: a window that came back as someone was taken for someone who had just sat down, and their followers pinged.
+  it('is not told of someone here already who signs in, out, or in as someone else', () => {
+    const { room, came } = table();
+    for (const as of [signedAs('ada'), null, signedAs('bob')]) room.join(new FakeConn(), 'P0', 'tok-0000', false, as);
+    expect(room.present('bob')).toBeDefined();
+    expect(came).not.toHaveBeenCalled();
   });
 
   it('never calls anyone to a private table', () => {
@@ -65,20 +73,93 @@ describe('a table, as a beacon sees it', () => {
 });
 
 describe('pings, counted', () => {
+  /** Nobody's page has a name: whoever sat down goes by theirs at the table. */
+  const as = { current: () => null, takes: () => true };
+
+  // SMI-711: with the push service down as someone sat down, nobody could be told of them for an hour.
+  it('counts one that reached none of a follower\'s browsers as none, and one that reached any of them', async () => {
+    const OTHER: Device = { ...DEVICE, endpoint: 'https://fcm.googleapis.com/send/other' };
+    let down = [DEVICE, OTHER];
+    const push = vi.fn<Push>(async (device) => {
+      if (down.includes(device)) throw new Error('down');
+    });
+    const beacon = openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe: () => {} }, push });
+    const pings = async (): Promise<number> => {
+      push.mockClear();
+      beacon.ping('ada', 'Ada', 'ABCD', () => false);
+      await new Promise((turn) => setImmediate(turn));
+      return push.mock.calls.length;
+    };
+    expect(await pings()).toBe(2);
+    down = [OTHER];
+    expect(await pings()).toBe(2);
+    expect(await pings()).toBe(0);
+  });
+
+  it('sends a few at a time, however many follow them; by the name their page goes by', async () => {
+    const devices = Array.from({ length: 25 }, (_, i) => ({ ...DEVICE, endpoint: `${DEVICE.endpoint}${i}` }));
+    let [on, most] = [0, 0];
+    const names = new Set<string>();
+    const push: Push = async (_, ping) => {
+      names.add(ping.name);
+      most = Math.max(most, ++on);
+      await new Promise((turn) => setImmediate(turn));
+      on--;
+      done++;
+    };
+    let done = 0;
+    openBeacon({ accounts: { takes: () => true, current: () => ({ name: 'Ada' }) as never, pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push }).ping('ada', 'not Bob', 'ABCD', () => false);
+    await vi.waitFor(() => expect(done).toBe(25));
+    expect([most, [...names]]).toEqual([10, ['Ada']]);
+  });
+
+  // SMI-711: whoever signed out while a ping waited its turn was pinged all the same.
+  it('asks again as each goes out: a browser that takes them no more by then is passed over', async () => {
+    const devices = Array.from({ length: 11 }, (_, i) => ({ ...DEVICE, endpoint: `${DEVICE.endpoint}${i}` }));
+    let go = (): void => {};
+    const wait = new Promise<void>((ok) => (go = ok));
+    const push = vi.fn<Push>(() => wait);
+    let out = false;
+    const beacon = openBeacon({ accounts: { ...as, takes: (id) => !(out && id === 'f10'), pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push });
+    beacon.ping('ada', 'Ada', 'ABCD', () => false);
+    out = true;
+    go();
+    await new Promise((done) => setTimeout(done, 5));
+    expect(push).toHaveBeenCalledTimes(10);
+  });
+
+  it('is off, and says so as the server starts, for keys no ping could be signed with', () => {
+    const [a, b] = [generateVAPIDKeys(), generateVAPIDKeys()];
+    const env = (more: object) => pushFromEnv({ VAPID_PUBLIC_KEY: a.publicKey, VAPID_PRIVATE_KEY: a.privateKey, PUBLIC_URL: 'https://nertz.example', ...more });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(env({})).toEqual({ ...a, subject: 'https://nertz.example' });
+      expect(warn).not.toHaveBeenCalled();
+      const wrong = [{ VAPID_PUBLIC_KEY: 'nope' }, { VAPID_PRIVATE_KEY: 'nope' }, { VAPID_PUBLIC_KEY: b.publicKey }, { VAPID_SUBJECT: 'someone' }, { VAPID_PRIVATE_KEY: '' }];
+      for (const [i, w] of wrong.entries()) {
+        expect(env(w)).toBeNull();
+        expect(warn).toHaveBeenCalledTimes(i + 1);
+      }
+      expect(warn.mock.calls.flat().join('\n')).not.toContain(a.privateKey);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('pings each follower of someone once an hour, at every browser they take them on, and forgets a browser that is gone', async () => {
     let at = 0;
     const nobody = () => false;
     const OTHER: Device = { ...DEVICE, endpoint: 'https://fcm.googleapis.com/send/other' };
     const pushed: { device: Device; ping: Ping }[] = [];
-    const unsubscribe = vi.fn<(endpoint: string) => void>();
-    const accounts = { pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe };
-    const beacon = openBeacon({ accounts, url: 'https://nertz.example', push: async (device, ping) => (pushed.push({ device, ping }), device === OTHER ? 'gone' : undefined), now: () => at });
+    const unsubscribe = vi.fn<(account: string, endpoint: string, auth?: string) => void>();
+    const accounts = { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe };
+    const beacon = openBeacon({ accounts, push: async (device, ping) => (pushed.push({ device, ping }), device === OTHER ? 'gone' : undefined), now: () => at });
 
     beacon.ping('ada', 'Ada', 'ABCD', nobody);
     beacon.ping('ada', 'Ada', 'WXYZ', nobody); // (left, and sat down somewhere else)
-    expect(pushed).toEqual([DEVICE, OTHER].map((device) => ({ device, ping: { name: 'Ada', code: 'ABCD', url: 'https://nertz.example/?room=ABCD' } })));
+    expect(pushed).toEqual([DEVICE, OTHER].map((device) => ({ device, ping: { name: 'Ada', code: 'ABCD', url: '/?room=ABCD' } })));
     expect(said(pushed[0]!.ping)).toBe('Ada is at a table');
-    await vi.waitFor(() => expect(unsubscribe.mock.calls).toEqual([[OTHER.endpoint]]));
+    await vi.waitFor(() => expect(unsubscribe.mock.calls).toEqual([['bob', OTHER.endpoint, OTHER.auth]])); // (as it was tried, and no other)
 
     at = PING_EVERY_MS - 1;
     beacon.ping('ada', 'Ada', 'WXYZ', nobody);
@@ -92,7 +173,7 @@ describe('pings, counted', () => {
 
   it('does not ping someone at the table already, nor count it as one', () => {
     const push = vi.fn<Push>(async () => {});
-    const beacon = openBeacon({ accounts: { pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe: () => {} }, url: 'https://nertz.example', push });
+    const beacon = openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe: () => {} }, push });
     beacon.ping('ada', 'Ada', 'ABCD', (id) => id === 'bob');
     expect(push).not.toHaveBeenCalled();
     beacon.ping('ada', 'Ada', 'WXYZ', () => false);
@@ -106,7 +187,7 @@ describe('pings, counted', () => {
     const refusal = (status: number) => new WebPushError('refused', status, {}, 'body', DEVICE.endpoint);
     for (const [i, err] of [refusal(410), refusal(404), refusal(403), Object.assign(new Error(DEVICE.endpoint), { code: 'ECONNRESET' })].entries()) {
       vi.mocked(sendNotification).mockRejectedValueOnce(err);
-      openBeacon({ accounts: { pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe }, url: 'https://nertz.example', push }).ping('ada', 'Ada', 'ABCD', () => false);
+      openBeacon({ accounts: { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE] }], unsubscribe }, push }).ping('ada', 'Ada', 'ABCD', () => false);
       await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(i + 1));
     }
     expect(unsubscribe).toHaveBeenCalledTimes(2);
@@ -120,7 +201,7 @@ describe('pings, counted', () => {
   it('takes a browser only as a push subscription gives it, reached at a push service', () => {
     expect(deviceIn({ endpoint: DEVICE.endpoint, expirationTime: null, keys: { p256dh: DEVICE.p256dh, auth: DEVICE.auth } })).toEqual(DEVICE);
     for (const endpoint of ['https://web.push.apple.com/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-by3p.notify.windows.com/w/?token=x']) expect(deviceIn({ endpoint, keys: DEVICE })).toMatchObject({ endpoint });
-    for (const not of [null, {}, { endpoint: DEVICE.endpoint }, { endpoint: 'http://push.example/x', keys: DEVICE }, { endpoint: 'nowhere', keys: DEVICE }, ...['https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com:8443/x', 'https://evilpush.apple.com/x'].map((endpoint) => ({ endpoint, keys: DEVICE })), { endpoint: DEVICE.endpoint, keys: { p256dh: '', auth: 'a' } }]) expect(deviceIn(not)).toBeNull();
+    for (const not of [null, {}, { endpoint: DEVICE.endpoint }, { endpoint: 'http://push.example/x', keys: DEVICE }, { endpoint: 'nowhere', keys: DEVICE }, ...['https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com:8443/x', 'https://evilpush.apple.com/x'].map((endpoint) => ({ endpoint, keys: DEVICE })), ...[{ p256dh: '' }, { auth: '' }, { p256dh: 'p256dh-key' }, { auth: 'auth-key' }].map((keys) => ({ endpoint: DEVICE.endpoint, keys: { ...DEVICE, ...keys } }))]) expect(deviceIn(not)).toBeNull();
   });
 });
 
@@ -186,7 +267,7 @@ describe('beacon, end to end', () => {
     const table = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     // Only that table, and only to Bob: Cyd follows her too, and takes no pings.
-    expect(pushed).toEqual([{ device: deviceOf('bob'), ping: { name: 'Ada', code: table.code, url: `${ACCOUNTS.url}/?room=${table.code}` } }]);
+    expect(pushed).toEqual([{ device: deviceOf('bob'), ping: { name: 'Ada', code: table.code, url: `/?room=${table.code}` } }]);
   });
 
   it('set to mutuals pings only the followers they follow back; and nobody twice within the hour', async () => {
@@ -207,6 +288,36 @@ describe('beacon, end to end', () => {
     const second = await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed).toHaveLength(2));
     expect(pushed[1]).toMatchObject({ device: deviceOf('cyd'), ping: { code: second.code } });
+  });
+
+  // SMI-711: signed out offline, or with the word that it takes no more lost on the way, a browser went on being pinged.
+  it('pings a browser only for as long as the signing in it was told of by stands', async () => {
+    await start();
+    const [ada, bob, phone] = [await signedIn(ADA), await signedIn(BOB), await signedIn(BOB)];
+    expect(await put(bob, '/profile/people/ada')).toBe(200);
+    expect(await put(ada, '/profile', { beacon: 'followers' })).toBe(200);
+    await takes(bob, 'bob');
+    await takes(phone, 'phone');
+    expect((await bob.ask('/api/auth/sign-out', {})).status).toBe(200);
+    await opens(ada, 'Ada');
+    await vi.waitFor(() => expect(pushed.map((p) => p.device)).toEqual([deviceOf('phone')]));
+    expect(rows(join(dir, 'nertz.db'), 'device').map((d) => d.endpoint)).toEqual([deviceOf('phone').endpoint]); // (and where it was reached is kept no longer)
+  });
+
+  // SMI-711: its service worker told the server of its new address as whoever was signed in by then.
+  it('a browser its push service has moved goes on taking the pings it took, of whoever it did; and one that took none takes none', async () => {
+    await start();
+    const [bob, cyd] = [await signedIn(BOB), await signedIn(CYD)];
+    await takes(bob, 'old');
+    const device = () => rows(join(dir, 'nertz.db'), 'device').map((d) => [d.account, d.endpoint]);
+    const [[whose]] = device() as [[string, string]];
+    const moves = (was: string, now: string) => put(cyd, '/profile/push?moved', { ...subscription(deviceOf(now)), was: deviceOf(was).endpoint });
+    expect(await moves('old', 'new')).toBe(204); // (Cyd signed in there by now: Bob's all the same)
+    expect(device()).toEqual([[whose, deviceOf('new').endpoint]]);
+    expect(await moves('old', 'newer')).toBe(404);
+    expect((await bob.ask('/profile/session', undefined, { method: 'DELETE' })).status).toBe(204);
+    expect(await moves('new', 'newer')).toBe(404);
+    expect(device()).toEqual([]);
   });
 
   it('never pings for a table made private in its first moments', async () => {
@@ -239,7 +350,10 @@ describe('beacon, end to end', () => {
     expect((await bob.ask('/profile/push', subscription(DEVICE), { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
     expect(await put(bob, '/profile/push', subscription(DEVICE))).toBe(204);
     expect(rows(join(dir, 'nertz.db'), 'device')).toMatchObject([DEVICE]);
-    expect((await bob.ask('/profile/push', { endpoint: DEVICE.endpoint }, { method: 'DELETE' })).status).toBe(204);
+    expect((await bob.ask('/profile/push', { endpoint: DEVICE.endpoint, of: 'someone' }, { method: 'DELETE' })).status).toBe(204);
+    expect(rows(join(dir, 'nertz.db'), 'device')).toHaveLength(1); // (it takes none of theirs: Bob's are Bob's)
+    const { id } = (await (await bob.ask('/profile')).json()) as { id: string };
+    expect((await bob.ask('/profile/push', { endpoint: DEVICE.endpoint, of: id }, { method: 'DELETE' })).status).toBe(204);
     expect(rows(join(dir, 'nertz.db'), 'device')).toEqual([]);
   });
 

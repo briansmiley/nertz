@@ -9,7 +9,7 @@ import { startServer, type NertzServer } from './index';
 import { openRounds, type RoundRecord } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows, type Googler } from './testkit';
 
-const NOUGHTS: Stats = { rounds: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
+const NOUGHTS: Stats = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
 /** Ada, Bob and a guest: Ada first, then Bob with the guest sitting out, then all level. */
 const PLAYERS = [{ name: 'Ada', account: 'ada' }, { name: 'Bob', account: 'bob' }, { name: 'Cy', account: null }];
 const ROUNDS: RealRounds = [[10, 4, -2], [3, 8, null], [5, 5, 5]];
@@ -25,14 +25,14 @@ describe('real games kept', () => {
   it('are a record of their own: points and places, with no cards, Nertz or snipes, and no part of any other', () => {
     const rounds = openRounds(db);
     rounds.saveReal('ada', 'd1', PLAYERS, ROUNDS, true);
-    const adas = { ...NOUGHTS, rounds: 3, won: 2, points: 18, bestPoints: 10, ahead: 0.5 };
+    const adas = { ...NOUGHTS, rounds: 3, contested: 3, won: 2, points: 18, bestPoints: 10, ahead: 0.5 };
     expect(rounds.stats('ada', 'real')).toEqual(adas);
-    expect(rounds.stats('bob', 'real')).toEqual({ ...NOUGHTS, rounds: 3, won: 2, points: 17, bestPoints: 8, ahead: (0.5 + 1 + 0.5) / 3 });
+    expect(rounds.stats('bob', 'real')).toEqual({ ...NOUGHTS, rounds: 3, contested: 3, won: 2, points: 17, bestPoints: 8, ahead: (0.5 + 1 + 0.5) / 3 });
     for (const among of ['all', 'humans', 'mixed', 'bots'] as const) expect(rounds.stats('ada', among)).toEqual(NOUGHTS);
-    const versus = rounds.versus('ada', 'bob', 'real');
-    expect(versus).toMatchObject({ rounds: 3, ahead: 1, behind: 1, points: 18, theirs: 17, snipes: 0, sniped: 0 });
-    expect(versus.edge).toBeCloseTo(-1 / 6);
-    expect(rounds.versus('ada', 'bob')).toMatchObject({ rounds: 0 });
+    const versus = rounds.record('bob', 'ada', 'real').versus;
+    expect(versus).toMatchObject({ contested: 3, won: 1, tied: 1, points: 18, theirs: 17, snipes: 0, sniped: 0 });
+    expect(versus!.edge).toBeCloseTo(-1 / 6);
+    expect(rounds.record('bob', 'ada').versus).toMatchObject({ contested: 0 });
     // A round played here is no part of it, nor it of that round's.
     const hand = (seat: number, account: string, delta: number): RoundRecord['hands'][number] => ({ seat, player: seat + 1, name: account, account, bot: null, out: null, played: delta, nertzLeft: 0, delta });
     rounds.keep({ game: 'g1', code: 'TEST', number: 1, end: { by: 'jam' }, ms: 1000, hands: [hand(0, 'ada', 12), hand(1, 'bob', 5)], snipes: [], reshuffles: 0 });
@@ -40,6 +40,14 @@ describe('real games kept', () => {
     expect(rounds.stats('ada')).toMatchObject({ rounds: 1, points: 12, cards: 12 });
     expect(rounds.total()).toMatchObject({ games: 1, rounds: 1 });
     expect(rounds.logs(null)).toHaveLength(1);
+  });
+
+  it('a score alone adds to points alone, and a tie below first is level only between those two', () => {
+    const rounds = openRounds(db);
+    rounds.saveReal('ada', 'd1', PLAYERS, [[8, null, null], [3, 3, 4]], true);
+    rounds.saveReal('bob', 'd2', PLAYERS, [[2, 2, null]], true);
+    expect(rounds.stats('ada', 'real')).toMatchObject({ rounds: 3, contested: 2, won: 1, points: 13, bestPoints: 8 });
+    expect(rounds.record('ada', 'bob', 'real').versus).toMatchObject({ contested: 2, won: 0, tied: 2, edge: 0, points: 5, theirs: 5 });
   });
 
   it('one sent again is that game as it is sent now: an edit, counted as it now is; a draft is one game of its writer\'s', () => {
@@ -52,7 +60,7 @@ describe('real games kept', () => {
     expect(rounds.saveReal('ada', 'd1', PLAYERS, edited, true, 3)).toBe(id);
     expect(rounds.real('ada')).toMatchObject([{ id, at: 1, finished: true, rounds: edited }]);
     expect(rounds.stats('bob', 'real')).toMatchObject({ points: 27, bestPoints: 18 });
-    expect(rounds.versus('ada', 'bob', 'real')).toMatchObject({ points: 18, theirs: 27 });
+    expect(rounds.record('bob', 'ada', 'real').versus).toMatchObject({ points: 18, theirs: 27 });
     // (A round taken out, and a player: the record follows. Sent unfinished, a finished game stays finished.)
     expect(rounds.saveReal('ada', 'd1', [PLAYERS[0]!, PLAYERS[2]!], [[10, -2], [null, null]], false)).toBe(id);
     expect(rounds.real('ada')).toMatchObject([{ id, finished: true, players: [{ name: 'Ada' }, { name: 'Cy' }], rounds: [[10, -2]] }]);
@@ -196,6 +204,15 @@ describe('real games, over the wire', () => {
     vi.unstubAllGlobals();
     await server.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('says a shared first is a win for each on their record, and a tie between the two', async () => {
+    expect((await ada.ask('/real', { ...SENT, rounds: [[9, 9, null, null], [null, 11, null, null]] })).status).toBe(200);
+    expect(await (await bob.ask('/stats?among=real')).json()).toMatchObject({ rounds: 2, won: 1 });
+    expect(await (await ada.ask('/stats/bob?among=real')).json()).toMatchObject({ stats: { rounds: 2, won: 1 }, versus: { rounds: 1, ahead: 0, behind: 0 } });
+    const stats = { rounds: 2, contested: 1, won: 1 };
+    expect(await (await bob.ask('/stats?among=real')).json()).toMatchObject(stats);
+    expect(await (await ada.ask('/stats/bob?among=real&results')).json()).toMatchObject({ stats, versus: { contested: 1, won: 0, tied: 1 } });
   });
 
   it('one written down is on the record of everyone with an account in it, at once and unasked, as real rounds and no others', async () => {

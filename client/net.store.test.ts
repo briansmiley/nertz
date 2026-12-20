@@ -1,7 +1,7 @@
 // The store (client/net.ts) over a fake socket: the connection, the retry, this window's session and how it ends, what
 // a reload makes of it afterwards, and the page put up anew.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyIntent } from '../shared/engine';
+import { applyIntent, isHidden } from '../shared/engine';
 import { CLOSE_OVER, CLOSE_UPDATE, GRAB_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { hold, inPlay, lcg, move, roomOf, table, work } from '../shared/testkit';
 import type { Health, Intent, RoomView } from '../shared/types';
@@ -102,7 +102,7 @@ describe('the connection', () => {
     net.create('Ada');
     expect(sockets()).toBe(1);
     expect(last().url).toBe('wss://nertz.example/ws?packed');
-    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     expect(last().sent).toEqual([]); // nothing goes before it is open
 
     last().open();
@@ -148,7 +148,7 @@ describe('the connection', () => {
     vi.advanceTimersByTime(300);
     expect(sockets()).toBe(2);
     last().open();
-    expect(last().sent[0]).toEqual({ t: 'join', room: 'ABCD', name: 'Ada', token });
+    expect(last().sent[0]).toEqual({ t: 'join', room: 'ABCD', name: 'Ada', token, back: true });
     expect(last().sent.filter((m) => m.t === 'join')).toHaveLength(1);
     last().deliver({ t: 'error', message: 'Malformed message' }); // before this connection's first snapshot
     expect(net.current()).toMatchObject({ status: 'reconnecting', room: { code: 'ABCD' }, error: 'Malformed message' });
@@ -222,7 +222,7 @@ describe('the connection', () => {
     const net = await reload();
     net.join('ABCD', 'Ada');
     last().closed(); // never opened
-    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, now: 0, glides: new Map(), error: null, offline: false });
     const waits: number[] = [];
     for (let i = 0; i < 7; i++) {
       const n = sockets();
@@ -277,7 +277,8 @@ describe('the connection', () => {
     expect(net.current().status).toBe('online');
     expect(net.send({ k: 'draw' })).toBe(true);
     expect(second.sent.at(-1)).toEqual({ t: 'intent', seq: 1, intent: { k: 'draw' } }); // seq starts over with the connection
-    expect(net.current().room!.game!.players[0]!.waste).toHaveLength(1);
+    expect(net.current().room!.game!.players[0]!.waste).toHaveLength(3); // (the draw, its first card off the stock here)
+    expect([...net.current().glides.values()].map((g) => g.at)).toEqual([1]);
   });
 
   it('a socket the window is done with is not listened to: its late snapshot, complaint or close changes nothing', async () => {
@@ -348,7 +349,7 @@ describe('the connection', () => {
 
 describe('a Nertz call', () => {
   /** A snapshot in which seat 1 has called, and this window (seat 0) has yet to say it heard. */
-  const called = (rev: number, code = 'ABCD') => ({ t: 'state', rev, ack: -1, room: roomOf(table([{ nertz: 'C3', work: ['S5', 'H4'] }, {}], { status: { at: 'grace', calledBy: 1, unheard: [0] } }), 0, { code }) });
+  const called = (rev: number, code = 'ABCD') => ({ t: 'state', rev, ack: -1, room: roomOf(table([{ nertz: 'C3', work: ['S5', 'H4'] }, {}], { status: { at: 'grace', calledBy: 1, unheard: [0], clock: 0 } }), 0, { code }) });
   /** The intents sent on the last line. */
   const intents = () => last().sent.flatMap((m) => (m.t === 'intent' ? [m.intent] : []));
   const HEARD = { k: 'heard' };
@@ -443,7 +444,6 @@ describe('a Nertz call', () => {
 });
 
 describe('a press on the stock with a group in flight', () => {
-  const DRAW: Intent = { k: 'draw' };
   const FLIGHT = 3 * STOCK_CARD_MS;
   const glideMs = () => Math.max(MOTION.move, MOTION.flip) * 1000;
   /** From here to the group's landing, a press is kept: the third card is off the stock. */
@@ -464,14 +464,14 @@ describe('a press on the stock with a group in flight', () => {
         if (m.t !== 'intent' || (m.seq as number) <= seq) continue;
         seq = m.seq as number;
         const r = applyIntent(game, 0, m.intent as Intent, now());
-        if (r.ok) game = r.state;
+        game = r.state;
       }
       last().deliver({ t: 'state', rev: rev++, ack: seq, room: roomOf(game, 0, { clock: { ms: now(), running: !extra.paused }, ...extra }) });
     };
     answer();
     /** As the table does (client/Table.tsx). */
-    const press = () => void (net.send(DRAW) || net.queueDraw());
-    /** Somebody else plays: the server takes down every group whose time has come, and sends the table. */
+    const press = () => net.pressStock();
+    /** Somebody else plays, and the server sends the table. */
     const others = () => {
       const r = applyIntent(game, 1, { k: 'stuck', on: true }, now());
       if (!r.ok) throw new Error(r.reason);
@@ -533,8 +533,8 @@ describe('a press on the stock with a group in flight', () => {
     press();
     vi.advanceTimersByTime(STOCK_CARD_MS + 20);
     others();
-    expect(mine().draw).toBeNull();
-    expect(net.current().room!.game!.players[0]!.draw).toMatchObject({ down: true });
+    expect(mine().draw).toMatchObject({ n: 3 });
+    expect(net.current().room!.game!.players[0]!.waste.some(isHidden)).toBe(false); // (down here too, and gliding)
     press();
     expect(draws()).toBe(1);
     vi.advanceTimersByTime(glideMs() - 21);
@@ -543,6 +543,37 @@ describe('a press on the stock with a group in flight', () => {
     expect(draws()).toBe(2);
     answer();
     expect(mine()).toMatchObject({ draw: { n: 3 }, waste: { length: 6 } });
+  });
+
+  it('on the empty stock turns the waste over at once when the card just turned up was taken up and put back as it glided: it lies there', async () => {
+    const { net, press, answer, mine } = await drawing('D2 S3 D4');
+    press();
+    answer();
+    vi.advanceTimersByTime(FLIGHT + 100); // (gliding)
+    expect(net.send(hold(mine().waste.at(-1)!.id))).toBe(true);
+    answer();
+    vi.advanceTimersByTime(10);
+    expect(net.send({ k: 'release' })).toBe(true);
+    answer();
+    press();
+    expect(draws()).toBe(2);
+    answer();
+    expect(mine()).toMatchObject({ stock: { length: 3 }, waste: [] });
+  });
+
+  it('stays asked for though a card of a work pile is taken up meanwhile: the next group is dealt with that card in hand', async () => {
+    const { net, press, answer, mine } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    vi.advanceTimersByTime(50);
+    expect(net.send(hold('0:S5'))).toBe(true);
+    answer();
+    vi.advanceTimersByTime(STOCK_CARD_MS + glideMs());
+    expect(draws()).toBe(2);
+    answer();
+    expect(mine()).toMatchObject({ holding: '0:S5', waste: { length: 6 } });
   });
 
   it('is forgotten when you take up the card just turned up, before it has gone', async () => {
@@ -592,7 +623,7 @@ describe('a press on the stock with a group in flight', () => {
     expect(draws()).toBe(0);
   });
 
-  it('with reduced motion, no glide to wait for, goes as the group comes down; and is forgotten when you draw again yourself just before', async () => {
+  it('with reduced motion, no glide to wait for, goes as the group comes down, and is one draw though you press again just before', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {} }));
     const { press, answer } = await drawing();
     press();
@@ -602,6 +633,7 @@ describe('a press on the stock with a group in flight', () => {
     vi.advanceTimersByTime(STOCK_CARD_MS); // (down here, and the queued draw due a moment later)
     expect(draws()).toBe(1);
     press();
+    vi.advanceTimersByTime(1);
     expect(draws()).toBe(2);
     answer();
     vi.advanceTimersByTime(LATE);
@@ -814,7 +846,7 @@ describe("this window's session", () => {
     vi.useFakeTimers();
     const net = await seated();
     last().closed(CLOSE_OVER, reason);
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: reason, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: reason, offline: false });
     expect(address()).toBe('');
     const before = sockets();
     vi.advanceTimersByTime(10_000);
@@ -827,7 +859,7 @@ describe("this window's session", () => {
     const net = await seated();
     last().closed(CLOSE_OVER, 'You were removed from the table by the host.');
     net.join('ABCD', 'Ada');
-    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     last().open();
     expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'Ada' });
     last().deliver(at('ABCD'));
@@ -857,7 +889,7 @@ describe("this window's session", () => {
     net.leave();
     expect(last().sent.at(-1)).toEqual({ t: 'leave' });
     expect(last().shut).toBe(true);
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     expect(address()).toBe('');
     const before = sockets();
     await reload();
@@ -870,7 +902,7 @@ describe("this window's session", () => {
     last().closed();
     expect(net.current().status).toBe('reconnecting');
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     net.join('WXYZ', 'Ada');
     vi.advanceTimersByTime(10_000);
     expect(sockets()).toBe(2);
@@ -958,7 +990,7 @@ describe('a window that plays offline', () => {
     prefs.setPrefs({ offline: false });
     expect(net.current()).toMatchObject({ status: 'online', offline: true });
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     expect(sockets()).toBe(0);
 
     net.create('Ada');
@@ -980,7 +1012,7 @@ describe('a window that plays offline', () => {
     expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'lost' }, room: null, error: null, offline: false });
     const tried = sockets();
     prefs.setPrefs({ offline: true });
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets()).toBe(tried); // (and it has stopped trying)
     net.create('Ada');
@@ -1057,7 +1089,7 @@ describe('a window that plays offline', () => {
     expect(net.current()).toMatchObject({ status: 'reconnecting', room: null, offline: false });
     const tried = sockets();
     prefs.setPrefs({ offline: true }); // (what the settings said already: the window did not have it so)
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
     expect(address()).toBe('');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets()).toBe(tried);
@@ -1260,7 +1292,7 @@ describe('Play offline and Play online, in the menu', () => {
     last().closed();
     expect(net.current()).toMatchObject({ room: null, down: { why: 'lost' } });
     net.playOffline();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
   });
 
   it('Play online in the lobby of an offline table: that table is left, and the server asked for one with the same bots; once it has dealt there is neither', async () => {
@@ -1332,9 +1364,9 @@ describe('Play offline and Play online, in the menu', () => {
     net.playOnline();
     expect(net.current()).toBe(was);
     last().closed();
-    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, now: 0, glides: new Map(), error: null, offline: false });
     net.playOffline();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
   });
 });
 
@@ -1580,5 +1612,79 @@ describe("a page that is not the server's build", () => {
     last().deliver(at('ABCD'));
     expect(net.current()).toMatchObject({ status: 'online', down: null, room: { code: 'ABCD' } });
     expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('who the line to the table is signed in as', () => {
+  let cookie: string | null;
+  const welcome = (as: string | null) => last().deliver({ t: 'welcome', build: null, as });
+  /** A window at a table, signed in as Ada, who is whom its line is signed in as. */
+  async function atTable() {
+    const heard: Record<string, (() => void)[]> = {};
+    vi.stubGlobal('window', { addEventListener: (type: string, l: () => void) => void (heard[type] ??= []).push(l) });
+    vi.stubGlobal('document', fakeDocument({ querySelector: () => null, addEventListener: () => {} }));
+    cookie = 'ada';
+    vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(url !== '/profile' ? {} : cookie ? { id: cookie, handle: cookie, name: cookie, private: false } : { ways: ['email'] })));
+    const net = await seated();
+    const account = await import('./account');
+    await account.enterCode('ada', '1');
+    welcome('ada');
+    expect(sockets()).toBe(1);
+    /** Someone else signs in, or nobody is any more, as the server says it when this window asks. */
+    const becomes = async (who: string | null) => {
+      cookie = who;
+      await account.enterCode('who', '1');
+      await settled();
+    };
+    return { net, becomes };
+  }
+
+  it('someone else signed in: the line is opened anew, once, at the same table and the same seat, and goes on as them', async () => {
+    const { net, becomes } = await atTable();
+    await becomes('bob');
+    expect(sockets()).toBe(2);
+    expect(FakeSocket.all[0]!.shut).toBe(true);
+    expect((await import('./LineCard')).saysOf(net.current().down)).toBeNull(); // (no line was lost: nothing is said of it, then or once it is open)
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', back: true }); // (by what name is the table's to say)
+    welcome('bob');
+    last().deliver(at('ABCD', 1));
+    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
+    await becomes('bob');
+    expect(sockets()).toBe(2);
+  });
+
+  it('a line opened anew that does not get there is lost, like any other', async () => {
+    const { net, becomes } = await atTable();
+    await becomes('bob');
+    last().closed();
+    expect(net.current().down?.why).toBe('lost');
+    expect((await import('./LineCard')).saysOf(net.current().down)).toBe('lost');
+  });
+
+  it('a line that says someone else still, opened anew, is left at that: it is not opened over and over', async () => {
+    const { becomes } = await atTable();
+    await becomes('bob');
+    last().open();
+    welcome('ada');
+    await new Promise((done) => setTimeout(done, 30));
+    expect(sockets()).toBe(2);
+  });
+
+  it('told by the line that nobody is signed in there any more, the window asks, and learns it', async () => {
+    const { net } = await atTable();
+    cookie = null;
+    welcome(null);
+    await new Promise((done) => setTimeout(done, 30));
+    expect((await import('./who')).shown()).toBeNull();
+    expect(sockets()).toBe(1);
+    expect(net.current().status).toBe('online');
+  });
+
+  it('a server from before, which does not say, is left alone', async () => {
+    const { becomes } = await atTable();
+    last().deliver({ t: 'welcome', build: null });
+    await becomes('bob');
+    expect(sockets()).toBe(1);
   });
 });

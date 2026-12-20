@@ -288,7 +288,7 @@ describe('voice', () => {
     vi.advanceTimersByTime(HOLD_MS);
     expect(a.social).toMatchObject({ inVoice: [at(0), at(2)], held: [] });
 
-    send(room, c2, { t: 'leave' });
+    room.disconnect(c2, 'left');
     expect(a.social).toMatchObject({ inVoice: [at(0)], held: [] });
     room.close();
   });
@@ -357,6 +357,53 @@ describe('voice', () => {
     }
   });
 
+  it('ends for whoever was signed in at a seat, as someone else or nobody is there in their place, here or away; signing in, or in again, does not end it', () => {
+    vi.useFakeTimers();
+    const ann = { ...signedAs('ann'), session: 's' };
+    let stands = true;
+    const ways: [string, (room: Room, conn: FakeConn) => void, boolean][] = [
+      ['a guest signs in', () => {}, true],
+      ['signed in again', (room, conn) => room.resigned(conn, { ...ann, session: 't' }), true],
+      ['signed out', (room, conn) => room.resigned(conn, null), false],
+      ['another account', (room, conn) => room.resigned(conn, signedAs('bob')), false],
+      ['the signing in is over', (room) => ((stands = false), room.lapse(), (stands = true)), false],
+      ['the account is gone', (room) => room.forgetAccount(ann.id), false],
+    ];
+    for (const [how, then, stays] of ways) {
+      for (const away of [null, 0, HOLD_MS + 1]) {
+        if (away !== null && (how === 'signed out' || how === 'another account' || stays)) continue; // (said on the line)
+        const { room, conns } = roomWith(2, { stands: () => stands });
+        const [a, b] = conns as [FakeConn, FakeConn];
+        join(room, b);
+        room.resigned(b, ann);
+        if (away !== null) (room.disconnect(b), vi.advanceTimersByTime(away));
+        then(room, b);
+        expect(a.social.inVoice, how).toEqual(stays ? [at(1)] : []);
+        expect(a.social.held, how).toEqual([]);
+        if (away === null) expect(b.of('outOfVoice').length > 0, how).toBe(!stays);
+        else {
+          const back = new FakeConn();
+          room.join(back, 'P1', 'tok-0001', true, null, true);
+          expect(back.msgs[0], `${how}, ${away}`).toEqual({ t: 'outOfVoice' });
+        }
+        room.close();
+      }
+    }
+    // Their line opened anew as someone else, at the same seat (client/net.ts): told before it says it is in voice still.
+    for (const away of [0, HOLD_MS + 1]) {
+      const { room, conns } = roomWith(2);
+      join(room, conns[1]!);
+      room.resigned(conns[1]!, ann);
+      room.disconnect(conns[1]!);
+      vi.advanceTimersByTime(away);
+      const back = new FakeConn();
+      room.join(back, 'P1', 'tok-0001', true, signedAs('bob'), true);
+      expect(back.msgs[0]).toEqual({ t: 'outOfVoice' });
+      expect(back.social).toMatchObject({ inVoice: [], held: [] });
+      room.close();
+    }
+  });
+
   it('is the player\'s and not the window\'s: signed in as someone else at the table, it has theirs', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);
@@ -369,7 +416,7 @@ describe('voice', () => {
     room.join(now, 'P1', 'tok-0001', true, signedAs('ada'));
     room.flush();
     expect(now.room.me).toBe(2);
-    expect(now.social).toMatchObject({ inVoice: [], held: [at(2, true), at(1)] });
+    expect(now.social).toMatchObject({ inVoice: [], held: [at(2, true)] }); // (the place they had there as P1 is given up, and voice with it)
     vi.advanceTimersByTime(HOLD_MS);
     expect(now.social.held).toEqual([]);
     room.close();

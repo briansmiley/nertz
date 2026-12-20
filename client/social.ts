@@ -153,7 +153,7 @@ onSocial((msg) => {
     // (Sent before the first snapshot of a connection, it waits for that: only then does this window know who it is.)
     if (current().status === 'online') (barred(), sync(msg.inVoice), look());
   } else if (msg.t === 'outOfVoice') {
-    outOfVoice(); // the host's switches keep us out: the microphone is released at once
+    outOfVoice(); // the host's switches keep us out, or somebody else is signed in here: the microphone is released at once
   } else {
     void onSignal(msg.from, msg.data);
   }

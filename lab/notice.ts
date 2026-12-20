@@ -3,8 +3,8 @@
 // of a round played back from its log (`noticed`; server/roundlog.ts), and kept nowhere: one part of how a hand plays
 // (lab/playing.ts, which takes the rest and makes a `Profile` of it), for tuning the bots against people
 // (lab/noticesim.ts), and shown nowhere.
-import { isLive, landed, landsAt, mustClear } from '../shared/engine';
-import type { GameState, PlayerState } from '../shared/types';
+import { isLive, landsAt, mustClear } from '../shared/engine';
+import type { Draw, GameState, PlayerState } from '../shared/types';
 import { candidates, MOVE_KINDS, type MoveKind } from '../server/bot';
 import { replay, type RoundLog } from '../server/roundlog';
 
@@ -138,7 +138,7 @@ export function summary(n: Notice): Summary {
  * that is `landsAt`; on a window's (server/playing.ts `clock`) it is when that window saw the group down, which is
  * what every measure of what a person saw goes by. The one place that says so.
  */
-export const downAt = (draw: NonNullable<PlayerState['draw']>, drew: number): number => landsAt(draw) + (drew - draw.at);
+export const downAt = (draw: Draw, drew: number): number => landsAt(draw) + (drew - draw.at);
 
 /** What is being watched of one hand. */
 interface Watch {
@@ -150,6 +150,8 @@ interface Watch {
   acted: number | null;
   /** Since when it has had a finished pile to carry to the tray, while it has: it may make no other move till then (the engine's `mustClear`). */
   clearing: number | null;
+  /** Whether a group of its own was in flight at the last look. */
+  flying: boolean;
   /** Up to when its cards' waiting has been added up (`Notice.waiting`); null while it has a finished pile to carry. */
   at: number | null;
   notice: Notice;
@@ -189,11 +191,9 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
   /** The last state of play seen, and when play was seen to be over. */
   let last: GameState | null = null;
   let over: number | null = null;
-  /** Of each seat's latest group seen in flight (the draw that was `at` on the round's clock): when its draw was seen, on the clock `saw` is told. */
-  const flights = new Map<number, { at: number; seen: number }>();
-  /** The groups in flight in `state` that are down by `now`, in the order they come down: when on the clock `saw` is told, and on the `round`'s. */
-  const down = (state: GameState | null, now: number): { at: number; round: number }[] =>
-    (state?.players ?? []).flatMap((p) => (p.draw && downAt(p.draw, flights.get(p.seat)!.seen) <= now ? [{ at: downAt(p.draw, flights.get(p.seat)!.seen), round: landsAt(p.draw) }] : [])).sort((a, b) => a.at - b.at);
+  /** Each seat's latest draw seen (the one that was `at` on the round's clock): when its group comes down (`due`), on the clock `saw` is told, and whether that has been seen. */
+  const flights = new Map<number, { at: number; due: number; down: boolean }>();
+  const flies = (p: PlayerState): boolean => p.draw !== null && !flights.get(p.seat)!.down;
 
   const look = (state: GameState, now: number): void => {
     const was = last;
@@ -201,9 +201,11 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
     for (const seat of new Set([...hands.keys(), ...state.players.map((p) => p.seat).filter(watched)])) {
       const p = state.players.find((q) => q.seat === seat);
       const before = was?.players.find((q) => q.seat === seat);
-      // (Nothing of its own has changed, nor the middle: nor then what it could do.)
-      if (was && p === before && state.slots === was.slots) continue;
-      const hand: Watch = hands.get(seat) ?? { open: new Map(), held: null, acted: null, clearing: null, at: now, notice: fresh() };
+      const flying = !!p && flies(p);
+      const hand: Watch = hands.get(seat) ?? { open: new Map(), held: null, acted: null, clearing: null, flying, at: now, notice: fresh() };
+      // (Nothing of its own has changed, nor the middle, nor has its group come down: nor then what it could do.)
+      if (was && p === before && state.slots === was.slots && flying === hand.flying) continue;
+      hand.flying = flying;
       hands.set(seat, hand);
       wait(hand, now);
       if (hand.at !== null) hand.at = now;
@@ -233,7 +235,7 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
         hand.clearing = null;
         hand.at = now;
       }
-      const moves = new Map((p ? candidates(state, seat) : []).map((m) => [`${m.kind}:${m.card.id}`, m]));
+      const moves = new Map((p ? candidates(state, seat, flying ? p.draw!.at : Infinity) : []).map((m) => [`${m.kind}:${m.card.id}`, m]));
       for (const [id, o] of hand.open) {
         if (moves.has(id)) continue;
         hand.open.delete(id);
@@ -264,11 +266,14 @@ export function noticing(watched: (seat: number) => boolean = () => true): { saw
         if (last) over = now;
         return;
       }
-      for (const { at, round } of down(last, now)) look(landed(last!, round), at);
+      const due = (by: GameState | null) => (by?.players ?? []).flatMap((p) => (flies(p) && flights.get(p.seat)!.due <= now ? [flights.get(p.seat)!] : [])).sort((a, b) => a.due - b.due);
+      for (const flight of due(last)) {
+        flight.down = true;
+        look(last!, flight.due);
+      }
       // (A draw first seen under way, the watch starting late, is taken to have been seen when it was made.)
-      for (const p of state.players) if (p.draw && flights.get(p.seat)?.at !== p.draw.at) flights.set(p.seat, { at: p.draw.at, seen: last ? now : p.draw.at });
-      // (On a window's clock a group of its own is down before the round's clock has it so: it stays down, once seen down.)
-      for (const { round } of down(state, now)) state = landed(state, round);
+      for (const p of state.players) if (p.draw && flights.get(p.seat)?.at !== p.draw.at) flights.set(p.seat, { at: p.draw.at, due: downAt(p.draw, last ? now : p.draw.at), down: false });
+      for (const flight of due(state)) flight.down = true;
       look(state, now);
     },
     of(seat, now) {

@@ -15,7 +15,7 @@ function corners(W: number, H: number): Fittings {
     clock: { x: -999, y: 0, w: 58, h: 22 },
   };
 }
-const laid = (W: number, H: number, fit = corners(W, H), left = false): Layout => computeLayout(W, H, inPlay(seats(2), lcg(2)), 0, 'live', null, undefined, [], fit, undefined, undefined, left ? [0] : []);
+const laid = (W: number, H: number, fit = corners(W, H), left = false): Layout => computeLayout(W, H, inPlay(seats(2), lcg(2)), 0, { fit, onLeft: left ? [0] : [] });
 /** Your hand with the nertz pile on the left (the setting; everyone else starts with it on the right). */
 const onLeft = (W: number, H: number, fit = corners(W, H)): Layout => laid(W, H, fit, true);
 
@@ -81,6 +81,33 @@ describe('with your nertz pile on the right', () => {
     }
   });
 
+  it('your line as it is written keeps clear of the clock, wherever that stands; and where it does, the clock moves nothing', () => {
+    const size = { w: 52, h: 22 }; // "10:00"
+    const under: string[] = [];
+    for (const [W, H] of [[900, 510], [1024, 600], [1100, 700], [1280, 800], [852, 393]] as const) {
+      for (const n of [2, 10]) {
+        for (const left of [false, true]) {
+          for (const w of [60, 170]) {
+            const at = (fit: Fittings) => computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, { fit, onLeft: left ? [0] : [] });
+            const fit = { ...corners(W, H), name: { x: 0, y: 0, w, h: 20 }, clock: { x: -999, y: 0, ...size } };
+            const placed = clockAt(at(fit));
+            const clock = { ...(placed ?? fit.clock), ...size };
+            const L = at({ ...fit, clock });
+            const line = nameAt(L)!;
+            const where = `${W}x${H}, ${n} players, ${left ? 'left' : 'right'}, a name ${w} wide`;
+            const written = (l: typeof line) => ({ x: l.from === 'end' ? l.x + Math.max(0, l.w - w) : l.x, y: l.y, w: Math.min(w, l.w), h: 20 });
+            expect(meets(written(line), clock), where).toBe(false);
+            const without = nameAt(at({ ...fit, clock: { ...clock, x: -999 } }))!;
+            // (In line after the menu's button it only shortens the line.)
+            if (clock.y > fit.knobs!.y || !meets(written(without), clock)) expect([line.from, line.y], where).toEqual([without.from, without.y]);
+            else if (line.from === 'end' && line.y > without.y) under.push(`${W}x${H}`);
+          }
+        }
+      }
+    }
+    expect(under).toEqual(expect.arrayContaining(['1024x600', '1100x700']));
+  });
+
   it('"I\'m stuck" and the vote may reach left only short of the count on it', () => {
     const L = laid(1280, 800);
     const room = pillsAt(L)!;
@@ -119,7 +146,7 @@ describe('the room of "I\'m stuck" and the vote', () => {
 
 describe('the chat\'s lines', () => {
   const sizes = [[393, 852], [360, 640], [320, 568], [852, 393], [667, 375], [932, 430], [1280, 800], [1024, 768], [820, 1180], [1920, 1080], [700, 500], [900, 600]] as const; // prettier-ignore
-  const table = (W: number, H: number, n: number): Layout => computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, undefined, [], corners(W, H));
+  const table = (W: number, H: number, n: number): Layout => computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, { fit: corners(W, H) });
 
   it('keep off the felt and everything of yours, at every size and with any number of players, with room for one at least', () => {
     for (const [W, H] of sizes) {

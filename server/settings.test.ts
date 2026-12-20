@@ -112,7 +112,7 @@ describe('the seats at a table', () => {
     expect(host.room.seats).toEqual({ of: 5, taken: 5 });
     expect(sitting(host)).toHaveLength(5);
     // One leaves: lowered now, the seats stop at four.
-    room.handle(conns[4]!, { t: 'leave' });
+    room.disconnect(conns[4]!, 'left');
     tap(room, host, -1, MAX_PLAYERS);
     room.flush();
     expect(host.room.seats).toEqual({ of: 4, taken: 4 });
@@ -146,7 +146,7 @@ describe('the seats at a table', () => {
     room.flush();
     expect(late.room.seat).toBeNull();
 
-    room.handle(conns[3]!, { t: 'leave' }); // before Start
+    room.disconnect(conns[3]!, 'left'); // before Start
     room.flush();
     expect(late.room.seat).not.toBeNull();
     expect(sitting(host)).toEqual(['P0', 'P1', 'P2', 'Late']);
@@ -163,7 +163,7 @@ describe('the seats at a table', () => {
     room.join(late, 'Late', 'tok-late', true);
     room.handle(host, { t: 'start' });
     room.disconnect(host); // away, not gone: too few here to deal again once the seat is taken
-    room.handle(second, { t: 'leave' }); // before Start
+    room.disconnect(second, 'left'); // before Start
     room.flush();
     expect(late.room.seat).not.toBeNull();
 
@@ -180,7 +180,7 @@ describe('the seats at a table', () => {
     const [host, , third] = conns as [FakeConn, FakeConn, FakeConn];
     startRound(room, host);
     room.flush();
-    room.handle(third, { t: 'leave' });
+    room.disconnect(third, 'left');
     room.flush();
     expect(host.room.seats).toEqual({ of: MAX_PLAYERS, taken: 2 });
 

@@ -13,7 +13,7 @@ import { REAL_GUESTS_PATH, REAL_PATH } from '../shared/paths';
 import { cleanName, handleOf, isObj } from '../shared/protocol';
 import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type Account, type RealRounds } from '../shared/types';
 import type { Accounts } from './accounts';
-import { json, readJson, TOO_BIG } from './http';
+import { json, preamble } from './http';
 import type { Rounds } from './rounds';
 
 /** The fullest sheet there can be, and room to spare. */
@@ -54,16 +54,15 @@ export function realGame(v: unknown, me: Account, known: { id: string; handle: s
 }
 
 export function realHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
+  const { who, body, nobody } = preamble({ accounts, home });
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const method = req.method ?? 'GET';
     const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
     const guests = pathname === REAL_GUESTS_PATH;
     const id = pathname === REAL_PATH || guests ? null : pathname.slice(REAL_PATH.length + 1);
-    if (id === null ? method !== 'GET' && method !== 'POST' : method !== 'GET' && method !== 'DELETE') return void res.writeHead(405, { allow: id === null ? 'GET, POST' : 'GET, DELETE' }).end();
-    if (method !== 'GET' && (!home || req.headers.origin !== home)) return json(res, 403, null);
     // (Who it is first: nothing is read for nobody.)
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, null);
+    const me = await who(req, res, id === null ? ['GET', 'POST'] : ['GET', 'DELETE']);
+    if (!me) return;
     if (method === 'GET' && id !== null) {
       const [game] = rounds.real(me.id, 0, id);
       return game ? json(res, 200, game) : json(res, 404, null);
@@ -78,10 +77,11 @@ export function realHandler({ accounts, rounds, home }: { accounts: Accounts; ro
     if (method === 'GET' && guests) return guest(searchParams.get('name'), searchParams.get('handle'), rounds.realGuests);
     if (method === 'GET') return json(res, 200, rounds.real(me.id, Math.max(0, Math.trunc(Number(searchParams.get('skip'))) || 0)));
     if (id !== null) return json(res, rounds.unreal(me.id, id) ? 200 : 404, null);
-    const said = await readJson(req, MAX_BODY_BYTES);
-    if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
+    const sent = await body(req, res, me, MAX_BODY_BYTES);
+    if (!sent) return;
+    const { said } = sent;
     if (guests) return isObj(said) ? guest(said.name, said.handle, rounds.linkReal) : json(res, 400, null);
-    if (isObj(said) && said.by !== undefined && said.by !== me.id) return json(res, 401, null); // (from a window that has not heard someone else signed in since)
+    if (isObj(said) && said.by !== undefined && said.by !== me.id) return void nobody(res); // (a sheet says whose it is besides: server/http.ts `preamble`)
     const kept = isObj(said) && typeof said.draft === 'string' ? rounds.realDraft(me.id, said.draft) : null;
     const game = realGame(said, me, [...mutuals(), ...(kept?.accounts ?? [])], kept?.finished ?? false);
     if (!game || 'player' in game) return json(res, 400, game);

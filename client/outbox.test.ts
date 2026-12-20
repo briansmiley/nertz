@@ -1,4 +1,5 @@
 // Feedback on its way (client/outbox.ts): sent, kept where it cannot be just now, and what was kept sent once it can be.
+import { fakeLocks } from './testkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Report } from './outbox';
 
@@ -17,7 +18,7 @@ async function load(): Promise<typeof import('./outbox')> {
   vi.resetModules();
   return import('./outbox');
 }
-const report = (text: string, ...images: string[]): Report => ({ text, context: 'offline · lobby', images });
+const report = (text: string, ...images: string[]): Report => ({ as: null, text, context: 'offline · lobby', images });
 /** Reports as they are kept: each with an id of its own. */
 const keep = (...reports: Report[]): void => void storage.set('nertz.outbox', JSON.stringify(reports.map((r, i) => ({ ...r, id: `r${i}` }))));
 /** What is kept, as it was reported (each has an id of its own besides). */
@@ -53,12 +54,11 @@ beforeEach(() => {
     return { ok: answer === 200, status: answer, json: async () => (answer === 200 ? { ok: true } : { ok: false, message: `No (${answer}).` }) };
   });
   // The lock the windows of one browser share: one holder at a time, the rest in turn.
-  let held: Promise<unknown> = Promise.resolve();
   vi.stubGlobal('navigator', {
     get onLine() {
       return onLine;
     },
-    locks: { request: (_name: string, fn: () => Promise<void>) => (held = held.then(fn, fn)) },
+    locks: fakeLocks(),
   });
 });
 afterEach(() => {
@@ -109,10 +109,9 @@ describe('feedback on its way', () => {
 
   it('says who was signed in as it was written, and still says so sent later with someone else signed in', async () => {
     vi.useFakeTimers();
-    storage.set('nertz.account', JSON.stringify({ id: 'ada-id', name: 'Ada' }));
     const outbox = await load();
     answers = ['down'];
-    const posted = outbox.post(report('one'));
+    const posted = outbox.post({ ...report('one'), as: 'ada-id' });
     await vi.advanceTimersByTimeAsync(10);
     expect(await posted).toEqual({ k: 'kept' });
     storage.set('nertz.account', JSON.stringify({ id: 'bob-id', name: 'Bob' }));

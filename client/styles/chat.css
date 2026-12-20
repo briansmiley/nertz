@@ -18,7 +18,8 @@
   opacity: 0.35;
 }
 
-.chat button {
+/* (A dropdown in a slip keeps its own look.) */
+.chat button:not(:where(.dropdown *)) {
   padding: 4px 10px 5px;
   border: 1.5px solid var(--ink);
   border-radius: 99px;
@@ -594,6 +595,41 @@
   align-items: center;
   gap: 7px;
   font-weight: 500;
+}
+
+/* All twenty may be here, even on a phone on its side. Let the names give way to the buttons. */
+.watchers ul {
+  max-height: calc(100dvh - 10rem - var(--keep-t, 0px) - var(--keep-b, 0px));
+  overflow-y: auto;
+  grid-auto-rows: minmax(28px, auto);
+}
+
+/* (At the slip's right edge, its names open inwards.) */
+.watchers .dropdown [role='listbox'] {
+  left: auto;
+  right: 0;
+  translate: none;
+}
+
+.watchers li {
+  min-width: 0;
+}
+
+.watchers li > span:first-child {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.watchers li > button {
+  flex: none;
+}
+
+.watchers button.mic-at {
+  width: 24px;
+  height: 28px;
+  font-size: 1.2rem;
 }
 
 .voice-slip li.you {

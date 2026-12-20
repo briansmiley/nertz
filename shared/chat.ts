@@ -86,7 +86,7 @@ export type SocialServerMsg =
    * it is seated, and was in voice as it went, takes the place up by saying so (`voice`).
    */
   | ({ t: 'social'; inVoice: VoiceMember[]; held: VoiceMember[]; ice?: IceServer[] } & SocialSettings)
-  /** To one connection: the host's switches keep it out of voice. Its `voice` on was refused, or it has just been put out (sent before the `social` without it). */
+  /** To one connection: it is out of voice, for the host's switches keep it out (its `voice` on was refused, or it has just been put out) or somebody else is signed in there now (sent before the `social` without it). */
   | { t: 'outOfVoice' }
   /** `from` (an id) is stamped by the server. */
   | { t: 'signal'; from: number; data: string };

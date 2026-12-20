@@ -15,7 +15,7 @@
 // Better Auth does the work: the OAuth exchange, the session cookie, and its own tables (user, session, account,
 // verification) in the database, which it brings up to date on boot. This file is the only one that knows it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHmac, randomInt } from 'node:crypto';
+import { createHmac, hkdfSync, randomInt } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -26,8 +26,15 @@ import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
+import { forget } from './forget';
 import { windowed, type Windowed } from './limit';
 import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
+
+/** One signing in: who, and the id of the session it began. */
+export interface SignIn {
+  account: Account;
+  session: string;
+}
 
 export interface Accounts {
   /** The ways in there are, in the order they are offered. */
@@ -35,12 +42,26 @@ export interface Accounts {
   /** Answers a request under `AUTH_PATH`. */
   handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
   /**
-   * Who a request's cookie says is signed in: null for nobody (and for an account gone, whose cookie may still be good
-   * for a few minutes). Never rejects: asking gone wrong is said in the log, and is nobody.
+   * Who a request's cookie says is signed in: null for nobody (and for an account gone, or signed out elsewhere). Never
+   * rejects: asking gone wrong is said in the log, and is nobody.
    */
   who(headers: IncomingHttpHeaders): Promise<Account | null>;
-  /** Where `account`'s page is now, the picture it put up, and whether the page is theirs alone: null for an account gone. */
-  current(account: string): Pick<Account, 'handle' | 'picture' | 'private'> | null;
+  /** As `who`, with which signing in of theirs it is: the id of its session, which stands until it is signed out or runs out. */
+  session(headers: IncomingHttpHeaders): Promise<SignIn | null>;
+  /**
+   * As `session`, asked by a window to know who it shows (server/profile.ts): the one place a signing in is made to last
+   * SIGNED_IN_FOR from now again, once a day at most, its row and its cookie together. `cookies`: the Set-Cookie lines
+   * that tell the browser so, none if it was not.
+   */
+  comeBack(headers: IncomingHttpHeaders): Promise<{ as: SignIn | null; cookies: string[] }>;
+  /** Whether session `id` still stands: begun, not ended since, and not run out. (None said: no.) */
+  stands(id: string | undefined): boolean;
+  /** Ends session `id` of `account`, if it has not ended: signed out. */
+  end(account: string, id: string): void;
+  /** Calls `l` each time a session has been ended, by whatever way. (One that runs out does so by itself: `stands`.) */
+  onEnded(l: () => void): void;
+  /** What `account`'s profile says now: null for an account gone. */
+  current(account: string): Omit<Account, 'id' | 'admin'> | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
   whose(handle: string): { id: string; name: string | null; picture: string | null; private: boolean } | null;
   /**
@@ -61,21 +82,28 @@ export interface Accounts {
   repicture(account: string, id: string | null): string | null;
   /**
    * Who `account` follows and who follows it, by name: who each one is, which way the following goes, and where their
-   * page is and their picture, but for a page that is theirs alone (and one of those with no name to list it by is not listed).
+   * page is and their picture, but for a page that is theirs alone (then a way for their follower alone to unfollow them).
+   * With that key (`undo`), take the follow off as the list is read.
    */
-  people(account: string): { id: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
+  people(account: string, undo?: string): { id: string; unfollow?: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
   setBeacon(account: string, beacon: Beacon): void;
-  /** This browser takes `account`'s pings from now on (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
-  subscribe(account: string, device: Device): void;
-  /** The browser reached at `endpoint` takes no more pings. */
-  unsubscribe(endpoint: string): void;
+  /** This browser takes the pings of whoever `as` is, for as long as that signing in stands (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
+  subscribe(as: SignIn, device: Device): void;
+  /** The browser reached at `was` is reached as `device` says from now on, for whoever it takes pings of already: false, and nothing done, if it takes none. */
+  resubscribe(was: string, device: Device): boolean;
+  /** The browser reached at `endpoint` takes no more pings of `account`'s (if it was told of with the secret `auth`, when that is said). */
+  unsubscribe(account: string, endpoint: string, auth?: string): void;
+  /** Whether `device` takes `account`'s pings now: told of, and the signing in it was told of by still standing. */
+  takes(account: string, device: Device): boolean;
+  /** Browsers whose signing in is over are forgotten. (Those of one ended are at once; this is for those that ran out.) */
+  tidy(): void;
   /**
    * Who is pinged when `account` sits down, by its Beacon: nobody for one that is off, else those who follow it (for
-   * `mutuals`, only those it follows back), each with the browsers they take pings on. Whoever takes them on none is
-   * left out.
+   * `mutuals`, only those it follows back), each with the browsers they take pings on and are still signed in in.
+   * Whoever takes them on none is left out.
    */
   pinged(account: string): Pinged[];
   /**
@@ -83,8 +111,6 @@ export interface Accounts {
    * lines that sign a browser in as them (and forget whoever it was before). Null for nobody's.
    */
   signInAs(handle: string): Promise<string[] | null>;
-  /** Signs out whoever the cookie in `headers` is: the Set-Cookie lines that forget them in their browser. */
-  signOut(headers: IncomingHttpHeaders): Promise<string[]>;
   /** Everything accounts keep of `account`: its profile, whoever it follows and whoever follows it, its sessions, its link to Google, and it. (Run it in a transaction, with whatever else of theirs goes too.) */
   forget(account: string): void;
 }
@@ -255,6 +281,20 @@ export async function fetchPicture(url: string): Promise<Buffer | null> {
   }
 }
 
+/** What each account's profile says now: null for one gone. A table comes back with each account as it is now, even on a boot without sign-in. */
+export function currentProfiles(db: Db): Accounts['current'] {
+  const profile = db.prepare('select name, picture, handle, private, deck_style, beacon from profile where account = ?');
+  return (account) => {
+    const p = profile.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined;
+    const deckStyle = p?.deck_style ? styleIn(p.deck_style) : null; // (one that does not read is none chosen: it is never in the way of signing in)
+    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon } : null;
+  };
+}
+
+/** How long someone stays signed in, from when they were last here (`comeBack`), and how often that is counted afresh, in seconds. */
+const SIGNED_IN_FOR = 90 * 24 * 60 * 60;
+const COUNTED_EVERY = 24 * 60 * 60;
+
 /** Google's keys to someone's account, which signing in hands over and nothing here needs. */
 const NO_KEYS = { accessToken: null, refreshToken: null, idToken: null };
 
@@ -270,6 +310,9 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     giveHandle((handle) => made.run(account, name, handle), handlesFor(name));
   };
   const allowance = codeAllowance();
+  const ended: (() => void)[] = [];
+  /** A session has been ended: so has what it was told of. */
+  const over = (): void => (tidy(), ended.forEach((l) => l()));
   const config = {
     appName: 'Nertz',
     baseURL: options.url,
@@ -324,14 +367,13 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
           after: async (user) => make(user.id, user.name),
         },
       },
-      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) } },
+      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) }, delete: { after: async () => over() } },
       account: {
         create: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
         update: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
       },
     },
-    // A cookie that is good for five minutes without asking the database: a socket reconnecting does not cost a query.
-    session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
+    session: { expiresIn: SIGNED_IN_FOR, updateAge: COUNTED_EVERY },
   } satisfies Parameters<typeof betterAuth>[0];
   await (await getMigrations(config)).runMigrations();
   // Anyone signed up before there were profiles has one made now, as if just signed up. (Here, not in db.ts: `user` is
@@ -357,7 +399,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     const had = googled.get(account) as { image: string | null; taken: number } | undefined;
     if (!had?.image || had.taken) return;
     taking.add(account);
+    let place: (() => void) | null = null;
     try {
+      place = pictures.place();
+      if (!place) return; // (too many at once: the next time they sign in)
       const url = googlePictureUrl(had.image);
       const sent = url && (await fetchGoogle(url));
       const id = sent ? await pictures.put(sent) : null;
@@ -367,6 +412,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       console.error('accounts: the picture Google has for an account could not be taken up', err);
     } finally {
       taking.delete(account);
+      place?.();
     }
   };
   // Anyone with a picture from Google not yet taken up has it taken up now, one at a time, out of the boot's way.
@@ -388,39 +434,60 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
        exists (select 1 from follow where account = profile.account and followed = :me) as follower
      from profile
      where profile.account in (select followed from follow where account = :me union select account from follow where followed = :me)
-       and not (private and name is null)
-     order by lower(coalesce(name, handle)), handle`,
+     order by lower(coalesce(name, case when not private then handle end)), case when not private then handle end`,
   );
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
+  const unfollowKey = hkdfSync('sha256', options.secret, '', 'nertz/private-unfollow', 32);
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
-  const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth, added) values (?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
+  const subscribe = db.prepare('insert or replace into device (endpoint, account, session, p256dh, auth, added) values (?, ?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
   const trim = db.prepare('delete from device where account = :me and endpoint not in (select endpoint from device where account = :me order by added desc limit :most)');
-  const unsubscribe = db.prepare('delete from device where endpoint = ?');
-  const devices = db.prepare('select endpoint, p256dh, auth from device where account = ?');
-  // Who follows them (`mutuals`: and is followed back).
+  const unsubscribe = db.prepare('delete from device where account = :account and endpoint = :endpoint and auth = coalesce(:auth, auth)');
+  /** Whether a device's signing in still stands, as the database asks it. */
+  const STANDS = 'exists (select 1 from session where session.id = device.session and session.userId = device.account and session.expiresAt > :now)';
+  const resubscribe = db.prepare(`update or replace device set endpoint = :endpoint, p256dh = :p256dh, auth = :auth where endpoint = :was and ${STANDS}`);
+  const takes = db.prepare(`select 1 from device where account = :account and endpoint = :endpoint and auth = :auth and ${STANDS}`);
+  const unstood = db.prepare(`delete from device where not ${STANDS}`);
+  const tidy = (): void => void (db.newer || unstood.run({ now: new Date().toISOString() })); // (a newer server may know these browsers another way; none is pinged here meanwhile, `STANDS`)
+  // The browsers of whoever follows them (`mutuals`: and is followed back), signed in there still.
   const followers = db.prepare(
-    `select follow.account as id from follow
-     where follow.followed = ? and (? = 'followers' or exists (select 1 from follow back where back.account = ? and back.followed = follow.account))`,
+    `select follow.account as id, endpoint, p256dh, auth
+       from follow join device on device.account = follow.account
+      where follow.followed = :me and ${STANDS}
+        and (:beacon = 'followers' or exists (select 1 from follow back where back.account = :me and back.followed = follow.account))
+      order by follow.account, device.added`,
   );
-  const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
+  const forgets = ['delete from profile where account = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
+  const current = currentProfiles(db);
   const handler = toNodeHandler(auth);
+  const until = db.prepare('select expiresAt from session where id = ?');
+  const ending = db.prepare('delete from session where userId = ? and id = ?');
+  const stands = (id: string | undefined): boolean => {
+    const row = id === undefined ? undefined : (until.get(id) as { expiresAt: string } | undefined);
+    return !!row && Date.parse(row.expiresAt) > Date.now();
+  };
+  const { sessionToken } = (await auth.$context).authCookies;
+  const asked = async (headers: IncomingHttpHeaders, renew: boolean): Promise<{ as: SignIn | null; cookies: string[] }> => {
+    // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
+    const answer = await auth.api.getSession({ headers: fromNodeHeaders(headers), query: { disableRefresh: !renew }, returnHeaders: true }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
+    const signed = answer?.response;
+    const profile = signed && stands(signed.session.id) ? current(signed.user.id) : null;
+    if (!signed || !profile) return { as: null, cookies: [] }; // (no cookie is taken back either: by the time that was heard it could be someone else's)
+    const admin = !!options.admins?.includes(signed.user.email.toLowerCase());
+    return { as: { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }) }, session: signed.session.id }, cookies: answer.headers.getSetCookie().filter((line) => line.startsWith(`${sessionToken.name}=`)) };
+  };
+  const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => (await asked(headers, false)).as;
   return {
     ways: [...(options.google ? (['google'] as const) : []), ...(options.email ? (['email'] as const) : [])],
     handle: (req, res) => sending.run({ failed: false }, () => handler(req, res)),
-    who: async (headers) => {
-      // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
-      const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined);
-      const deckStyle = profile && profile.deck_style !== null ? parseDeckStyle(JSON.parse(profile.deck_style)) : null;
-      const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(deckStyle && { deckStyle }), ...(admin && { admin: true as const }), beacon: profile.beacon } : null;
-    },
-    current: (account) => {
-      const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
-      return profile ? { handle: profile.handle, picture: profile.picture && pictureUrl(profile.picture), private: profile.private === 1 } : null;
-    },
+    who: async (headers) => (await session(headers))?.account ?? null,
+    session,
+    comeBack: (headers) => asked(headers, true),
+    stands,
+    end: (account, id) => (ending.run(account, id), over()),
+    onEnded: (l) => void ended.push(l),
+    current,
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;
       return them ? { ...them, picture: them.picture && pictureUrl(them.picture), private: them.private === 1 } : null;
@@ -452,25 +519,39 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       setPicture.run(id, account);
       return had;
     },
-    people: (account) =>
-      (people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[]).map((p) => ({
-        ...p,
-        picture: p.picture && pictureUrl(p.picture),
-        following: p.following === 1,
-        follower: p.follower === 1,
-      })),
+    people: (account, undo) => {
+      const rows = people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[];
+      return rows.flatMap(({ id, name, handle, picture, following, follower }) => {
+        // A private follow has a name of its own, different for each follower. Neither account id leaves the server.
+        const key = following && !handle ? createHmac('sha256', unfollowKey).update(JSON.stringify([account, id])).digest('hex') : null;
+        if (key && key === undo) {
+          unfollow.run(account, id);
+          following = 0;
+        }
+        if (!following && (!follower || (!handle && !name))) return [];
+        return [{ id, name, handle, picture: picture && pictureUrl(picture), following: !!following, follower: !!follower, ...(following && key && { unfollow: key }) }];
+      });
+    },
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
-    subscribe: (account, { endpoint, p256dh, auth }) =>
+    subscribe: ({ account, session }, { endpoint, p256dh, auth }) =>
       transaction(db, () => {
-        subscribe.run(endpoint, account, p256dh, auth);
-        trim.run({ me: account, most: MAX_DEVICES });
+        subscribe.run(endpoint, account.id, session, p256dh, auth);
+        trim.run({ me: account.id, most: MAX_DEVICES });
       }),
-    unsubscribe: (endpoint) => void unsubscribe.run(endpoint),
+    resubscribe: (was, { endpoint, p256dh, auth }) => resubscribe.run({ was, endpoint, p256dh, auth, now: new Date().toISOString() }).changes > 0,
+    unsubscribe: (account, endpoint, auth) => void unsubscribe.run({ account, endpoint, auth: auth ?? null }),
+    takes: (account, { endpoint, auth }) => !!takes.get({ account, endpoint, auth, now: new Date().toISOString() }),
+    tidy,
     pinged: (account) => {
       const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';
       if (beacon === 'off') return [];
-      return (followers.all(account, beacon, account) as { id: string }[]).map((to) => ({ id: to.id, devices: devices.all(to.id) as unknown as Device[] })).filter((to) => to.devices.length > 0);
+      const pinged: Pinged[] = [];
+      for (const { id, ...device } of followers.all({ me: account, beacon, now: new Date().toISOString() }) as unknown as (Device & { id: string })[]) {
+        if (pinged.at(-1)?.id !== id) pinged.push({ id, devices: [] });
+        pinged.at(-1)!.devices.push(device);
+      }
+      return pinged;
     },
     signInAs: async (handle) => {
       const them = whose.get(handle) as { id: string } | undefined;
@@ -484,9 +565,20 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const secure = sessionToken.attributes.secure ? '; Secure' : '';
       return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}${secure}`, `${sessionData.name}=; Path=/; Max-Age=0${secure}`];
     },
-    signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
-    forget: (account) => forgets.forEach((f) => f.run(account)),
+    forget(account) {
+      forget(db, 'people', account);
+      for (const f of forgets) f.run(account);
+    },
   };
+}
+
+/** The deck style kept as `kept`: null for what is none. */
+function styleIn(kept: string): DeckStyle | null {
+  try {
+    return parseDeckStyle(JSON.parse(kept));
+  } catch {
+    return null;
+  }
 }
 
 /** The address a request for a code names, as Better Auth keys it. */

@@ -1,8 +1,8 @@
 // One connection's way to the tables: which it is at, and where what it says goes. Opening a table or coming to one
-// seats it there (`Room.join`); everything else is the table's to handle (`Room.handle`). The same for every
-// connection there is: a websocket of the server's (server/index.ts), or the line of a window that plays offline
-// (client/local.ts). What differs is only which tables there are (`Tables`), and what a connection must get past before
-// it is heard here at all (the server's rate limit, and its stopping for an update).
+// seats it there (`Room.join`), leaving or losing the line takes it off (`Room.disconnect`), and the table handles
+// everything else (`Room.handle`). The same for a websocket of the server's (server/index.ts) or the line of a window
+// that plays offline (client/local.ts). What differs is which tables there are (`Tables`), and what a connection must
+// get past before it is heard here at all (the server's rate limit, and its stopping for an update).
 import { parseClientMsg } from '../shared/protocol';
 import type { Conn, Room, SignedAs } from './room';
 
@@ -25,19 +25,22 @@ export interface Seat {
    * what cannot be read is said to be so, and at no table (it was the hello) ends the line.
    */
   hear(text: string | null): void;
+  /** It is signed in as someone else, or as nobody (`Conn.signed` says who, from now on): so is whoever it is at the table. */
+  resigned(): void;
   /** Its line closed: its place at the table is kept for it to come back to. */
   detach(): void;
 }
 
-/** `conn`'s way to `tables`; `signed`: who it is signed in as, asked whenever it sits down. */
-export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null = () => null): Seat {
+/** `conn`'s way to `tables`. */
+export function seatAt(conn: Conn, tables: Tables): Seat {
+  const signed = (): SignedAs | null => conn.signed?.() ?? null;
   let room: Room | null = null;
-  const detach = (): void => {
+  const detach = (how: 'left' | 'away' = 'away'): void => {
     if (!room) return;
     const left = room;
     room = null;
     try {
-      left.disconnect(conn);
+      left.disconnect(conn, how);
     } finally {
       tables.released(left); // even if the disconnect threw, or the room would never be forgotten
     }
@@ -49,14 +52,14 @@ export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null
    * with anyone else at it is kept, as for a dropped connection.
    */
   const moveOn = (): void => {
-    if (room && (room.phase === 'lobby' || room.alone(conn))) room.handle(conn, { t: 'leave' });
-    detach();
+    detach(room && (room.phase === 'lobby' || room.alone(conn)) ? 'left' : 'away');
   };
   return {
     get room() {
       return room;
     },
     detach,
+    resigned: () => room?.resigned(conn, signed()),
     hear(text) {
       const msg = text === null ? null : parseClientMsg(text);
       if (msg?.t === 'ping') return conn.send(msg.at === undefined ? { t: 'pong' } : { t: 'pong', at: msg.at });
@@ -65,18 +68,13 @@ export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null
         // (The table it goes to is found first: one that is not there, or cannot be opened, takes nothing from the one it is at.)
         const target = msg.t === 'join' ? (tables.find(msg.room) ?? `Table ${msg.room} not found.`) : tables.open();
         if (typeof target === 'string') return conn.close(target);
-        if (target !== room) moveOn(); // a repeated join to the same table just re-seats
-        const refusal = target.join(conn, msg.name, msg.token, msg.t === 'create', signed()); // (whoever opens a table sits down at it; whoever comes to one does if there is a seat and no round on, and else watches until they ask)
+        if (target !== room) moveOn(); // at the same table, join knows whether this is still the same player
+        const refusal = target.join(conn, msg.name, msg.token, msg.t === 'create', signed(), msg.t === 'join' && msg.back); // (whoever opens a table sits down at it; whoever comes to one does if there is a seat and no round on, and else watches until they ask)
         if (refusal) return conn.close(refusal);
         tables.taken(target);
         room = target;
-      } else if (room) {
-        room.handle(conn, msg);
-        if (msg.t === 'leave') {
-          tables.released(room);
-          room = null;
-        }
-      }
+      } else if (msg.t === 'leave') detach('left');
+      else room?.handle(conn, msg);
     },
   };
 }

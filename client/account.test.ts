@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { AUTH_PATH, PICTURE_PATH, PROFILE_PATH } from '../shared/paths';
+import { AS_HEADER, PICTURE_PATH, PROFILE_PATH, SESSION_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
 import { claimedBy, read, readPeople, readPage, readReal, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
+import { heard } from './who';
 
 describe('who the server says is signed in', () => {
   it('is no signing in at all where the server keeps no accounts, or answers with no profile', () => {
@@ -63,7 +64,7 @@ describe('asking who is signed in, of a server that does not answer', () => {
   /** When each `/profile` was asked, in ms of the fake clock. */
   let asked: number[];
 
-  /** A page with nobody remembered, signed in with a code that is taken: who it ends up taking to be signed in (client/record.ts). */
+  /** A page with nobody remembered, signed in with a code that is taken: who it ends up taking to be signed in (client/who.ts). */
   async function signIn(): Promise<{ who: () => string | null }> {
     vi.useFakeTimers();
     vi.resetModules();
@@ -77,9 +78,9 @@ describe('asking who is signed in, of a server that does not answer', () => {
       return new Response(JSON.stringify(answer === 200 ? ada : null), { status: answer });
     });
     const account = await import('./account');
-    const record = await import('./record');
+    const browser = await import('./who');
     expect(await account.enterCode('ada@example.com', '123456')).toBe('in');
-    return { who: () => record.remembered()?.id ?? null };
+    return { who: () => browser.remembered()?.id ?? null };
   }
 
   afterEach(() => {
@@ -119,7 +120,7 @@ describe('signed out here while offline, and back online', () => {
   let profile: [number, object];
   let posted: number;
 
-  /** Ada signed out offline (client/record.ts), then who is signed in is asked. */
+  /** Ada signed out offline (client/who.ts), then who is signed in is asked. */
   async function backOnline() {
     vi.useFakeTimers();
     vi.resetModules();
@@ -128,22 +129,22 @@ describe('signed out here while offline, and back online', () => {
     vi.stubGlobal('location', { pathname: '/', search: '' });
     let taken = false;
     vi.stubGlobal('fetch', async (url: string) => {
-      if (url === `${AUTH_PATH}/sign-out`) {
+      if (url === SESSION_PATH) {
         posted++;
         const answer = signOuts.length > 1 ? signOuts.shift()! : signOuts[0]!;
         if (answer === 'down') throw new TypeError('Failed to fetch');
-        taken ||= answer === 200;
+        taken ||= answer === 204;
         return new Response(null, { status: answer });
       }
       if (url === PROFILE_PATH) return taken ? new Response(JSON.stringify({ ways: ['email'] })) : new Response(JSON.stringify(profile[1]), { status: profile[0] });
       return new Response(null, { status: 503 });
     });
     const account = await import('./account');
-    const record = await import('./record');
-    record.heard(ada);
-    record.forget();
+    const browser = await import('./who');
+    browser.heard(ada);
+    browser.forget();
     await account.signIn(); // (with no way to Google, who is signed in is asked)
-    return { owes: () => record.owesSignOut('u1'), who: () => record.remembered()?.id ?? null };
+    return { owes: () => browser.owing()?.id === 'u1', who: () => browser.remembered()?.id ?? null };
   }
 
   beforeEach(() => {
@@ -156,7 +157,7 @@ describe('signed out here while offline, and back online', () => {
   });
 
   it('stays signed out while the server does not take the sign-out (an error, or no answer), and tries it again until it does', async () => {
-    signOuts = [503, 'down', 200];
+    signOuts = [503, 'down', 204];
     const { owes, who } = await backOnline();
     expect(posted).toBe(1);
     expect(owes()).toBe(true);
@@ -174,43 +175,48 @@ describe('signed out here while offline, and back online', () => {
   });
 
   it('is signed out at once where the server takes it', async () => {
-    signOuts = [200];
+    signOuts = [204];
     const { owes, who } = await backOnline();
     expect(posted).toBe(1);
     expect(owes()).toBe(false);
     expect(who()).toBeNull();
   });
 
-  it('owes nothing once the server says someone else is signed in, or nobody: the sign-out is not posted', async () => {
-    signOuts = [200];
+  it('owes nothing once the server will not take it as theirs: someone else is signed in, or nobody', async () => {
+    signOuts = [401];
     profile = [200, { ...ada, id: 'u2' }];
     let { owes, who } = await backOnline();
-    expect(posted).toBe(0);
+    expect(posted).toBe(1);
     expect(owes()).toBe(false);
     expect(who()).toBe('u2');
     profile = [401, { ways: ['email'] }];
     ({ owes, who } = await backOnline());
-    expect(posted).toBe(0);
+    expect(posted).toBe(2);
     expect(owes()).toBe(false);
     expect(who()).toBeNull();
   });
 
   it('still owes it while the server keeps no accounts (a 404): they may be back, with Ada signed in', async () => {
-    signOuts = [200];
+    signOuts = [404];
     profile = [404, {}];
     const { owes } = await backOnline();
-    expect(posted).toBe(0);
+    expect(posted).toBe(1);
     expect(owes()).toBe(true);
   });
 });
 
 describe('the record the server says is theirs', () => {
-  const record = { rounds: 42, won: 17, nertz: 9, points: 261, bestPoints: 23, cards: 1010, bestCards: 38, nertzLeft: 210, ahead: 0.62, snipes: 31, sniped: 12 };
-  const none = { rounds: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
+  const record = { rounds: 42, contested: 41, won: 17, nertz: 9, points: 261, bestPoints: 23, cards: 1010, bestCards: 38, nertzLeft: 210, ahead: 0.62, snipes: 31, sniped: 12 };
+  const none = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
 
   it('is what it says, and nothing else it may have sent along', () => {
     expect(readStats(200, { ...record, extra: 'x' })).toEqual(record);
     expect(readStats(200, none)).toEqual(none);
+    const { contested, ...old } = record;
+    expect(readStats(200, old)).toEqual({ ...old, contested: old.rounds });
+    expect(readStats(200, { ...record, won: contested + 1 })).toBeNull();
+    expect(readStats(200, { ...record, contested: 43 })).toBeNull();
+    expect(readStats(200, { ...record, won: -1 })).toBeNull();
   });
 
   it('is none for nobody signed in, nothing kept, or an answer that is not a record', () => {
@@ -226,11 +232,13 @@ describe('the record the server says is theirs', () => {
 });
 
 describe("someone's page, as the server says it", () => {
-  const stats = { rounds: 3, won: 1, nertz: 0, points: 12, bestPoints: 9, cards: 30, bestCards: 14, nertzLeft: 6, ahead: 0.5, snipes: 1, sniped: 2 };
-  const versus = { rounds: 2, ahead: 1, behind: 0, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
+  const stats = { rounds: 3, contested: 3, won: 2, nertz: 0, points: 12, bestPoints: 9, cards: 30, bestCards: 14, nertzLeft: 6, ahead: 0.5, snipes: 1, sniped: 2 };
+  const versus = { contested: 2, won: 1, tied: 1, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
 
   it('is their name, their record and yours against them; on your own, nobody to be against', () => {
     const picture = '/pictures/0123456789abcdef.webp';
+    const old = { rounds: 2, ahead: 1, behind: 0, edge: 0.5, points: 10, theirs: 4, snipes: 0, sniped: 0 };
+    expect(readPage(200, { name: 'Bob', picture, stats, versus: old })).toEqual({ name: 'Bob', picture, stats, versus });
     expect(readPage(200, { name: 'Bob', picture, stats, versus, extra: 'x' })).toEqual({ name: 'Bob', picture, stats, versus });
     expect(readPage(200, { name: 'Ada', picture: null, stats, versus: null })).toEqual({ name: 'Ada', picture: null, stats, versus: null });
     expect(readPage(200, { name: null, stats, versus })).toEqual({ name: null, picture: null, stats, versus });
@@ -242,7 +250,7 @@ describe("someone's page, as the server says it", () => {
     expect(readPage(404, null)).toBe('none');
     expect(readPage(200, null)).toBe('none');
     expect(readPage(200, { name: 'Bob', stats: { ...stats, won: '1' }, versus })).toBe('none');
-    expect(readPage(200, { name: 'Bob', stats, versus: { ...versus, ahead: 0.5 } })).toBe('none');
+    expect(readPage(200, { name: 'Bob', stats, versus: { ...versus, won: 0.5 } })).toBe('none');
     expect(readPage(200, { name: 'Bob', stats })).toBe('none');
     expect(readPage(200, { name: 7, stats, versus })).toBe('none');
   });
@@ -274,24 +282,74 @@ describe('a signing in that has ended (signed out in another window, or the cook
   /** Until what was answered last has been read, and what it says taken in. */
   const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 20));
 
-  /** This window, signed in as Ada (by a new name taken), and then signed out of elsewhere, with nothing asked since. */
+  /** This window, signed in as Ada (by a code taken), and then signed out of elsewhere, with nothing asked since. */
   async function signedInHere(): Promise<typeof import('./account')> {
     vi.resetModules();
     const account = await import('./account');
     good = true;
-    expect(await account.rename('Ada')).toBe(true);
+    expect(await account.enterCode('ada', '123456')).toBe('in');
+    await settled();
     good = false;
     asked.length = 0;
     return account;
   }
 
+  it('waits for one follow to be taken before asking for the next, even for someone else', async () => {
+    const account = await signedInHere();
+    let done!: () => void;
+    const first = new Promise<void>((resolve) => (done = resolve));
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (asked.length === 1) await first;
+      return new Response('[]');
+    });
+    const both = Promise.all([account.follow('bob', true), account.follow('jen', true)]);
+    await vi.waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    expect(asked).toEqual(['/profile/people/bob?list']);
+    done();
+    expect(await both).toEqual([true, true]);
+    expect(asked).toEqual(['/profile/people/bob?list', '/profile/people/jen?list']);
+  });
+
+  it('asks what came of a change whose answer was cut short', async () => {
+    const account = await signedInHere();
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      sent.push(`${init.method} ${url}`);
+      return new Response(init.method === 'DELETE' ? '[{"name":"Bo' : '[]');
+    });
+    expect(await account.follow('bob', false)).toBe(false);
+    await vi.waitFor(() => expect(sent).toEqual(['DELETE /profile/people/bob?list', 'GET /profile/people?list']));
+  });
+
+  it('gives up on an unanswered change so the next follow can go, and asks what came of it', async () => {
+    const account = await signedInHere();
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        sent.push(`${init.method} ${url}`);
+        if (init.method === 'DELETE') await new Promise((_, fail) => init.signal!.addEventListener('abort', () => fail(new Error('aborted'))));
+        return new Response('[]');
+      });
+      const answered = vi.fn();
+      void Promise.all([account.follow('bob', false), account.follow('jen', true)]).then(answered);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(answered).toHaveBeenCalledWith([false, true]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(['DELETE /profile/people/bob?list', 'PUT /profile/people/jen?list', 'GET /profile/people?list']); // (and then what came of it)
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('asks who is signed in again when a follow comes back 401, and learns it is nobody', async () => {
     const account = await signedInHere();
     expect(await account.follow('jen', true)).toBe(false);
-    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']));
+    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile/people/jen?list', 'GET /profile']));
     await settled();
     expect(await account.follow('jen', true)).toBe(false); // (nobody signed in now: not even asked)
-    expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']);
+    expect(asked).toEqual(['PUT /profile/people/jen?list', 'GET /profile']);
   });
 
   it('asks again when a change to the profile comes back 401, but not when nobody is signed in to begin with', async () => {
@@ -302,7 +360,7 @@ describe('a signing in that has ended (signed out in another window, or the cook
     asked.length = 0;
     expect(await account.setPrivate(true)).toBe(false);
     await settled();
-    expect(asked).toEqual(['PUT /profile']); // (a 401 is no news for nobody: /profile is not asked over and over)
+    expect(asked).toEqual([]); // (there is nobody to change it for)
   });
 });
 
@@ -320,9 +378,9 @@ describe('your deck style, kept with your account', () => {
   beforeEach(() => {
     [who, kept, sent, up, held, storage] = ['u1', undefined, [], true, null, new Map()];
     vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
-    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
       if (url !== PROFILE_PATH) return new Response('{}');
-      const said = init?.method === 'PUT' ? (JSON.parse(init.body!) as { deckStyle: DeckStyle; id: string }) : null;
+      const said = init?.method === 'PUT' ? { ...(JSON.parse(init.body!) as { deckStyle: DeckStyle }), id: init.headers?.[AS_HEADER] } : null;
       if (said) sent.push(said.deckStyle);
       const answer = ((): Response => {
         if (!up) return new Response(null, { status: 503 });
@@ -574,7 +632,7 @@ describe('your deck style, kept with your account', () => {
 
 describe('who you follow and who follows you, as the server says it', () => {
   const versus = { rounds: 3, ahead: 2, behind: 1, edge: -0.25, points: 40, theirs: 31, snipes: 0, sniped: 0 };
-  it('are each a name, and where their page is, their picture and you against them, but for a private page: its name alone', () => {
+  it('are each a name, and where their page is and their picture, but for a private page', () => {
     expect(
       readPeople(200, [
         { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true, extra: 'x' },
@@ -582,22 +640,25 @@ describe('who you follow and who follows you, as the server says it', () => {
         { name: null, handle: 'k3f9x2', picture: 'https://elsewhere.example/x.png', versus: null, table: '../x', following: true, follower: false },
       ]),
     ).toEqual([
-      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', versus, table: 'HQLC', following: true, follower: true },
-      { name: 'Cy', handle: null, picture: null, versus: null, table: null, following: false, follower: true },
-      { name: null, handle: 'k3f9x2', picture: null, versus: null, table: null, following: true, follower: false }, // (a picture not ours, or a table that is no code, is none)
+      { name: 'Bob', handle: 'bob', picture: '/pictures/0123456789abcdef.webp', table: 'HQLC', following: true, follower: true },
+      { name: 'Cy', handle: null, picture: null, table: null, following: false, follower: true },
+      { name: null, handle: 'k3f9x2', picture: null, table: null, following: true, follower: false }, // (a picture not ours, or a table that is no code, is none)
     ]);
     expect(readPeople(200, [])).toEqual([]);
+    const hidden = { name: 'Bob', handle: null, picture: null, table: null, following: true, follower: false };
+    const unfollow = 'a'.repeat(64);
+    expect(readPeople(200, [{ ...hidden, unfollow }])).toEqual([{ ...hidden, unfollow }]);
+    expect(readPeople(200, [{ ...hidden, unfollow: '../bob' }])).toEqual([hidden]);
   });
 
   it('are none to show for nobody signed in, or an answer that is not a list of them', () => {
     expect(readPeople(401, { ways: ['google'] })).toBeNull();
     expect(readPeople(200, null)).toBeNull();
     const way = { following: true, follower: false };
-    expect(readPeople(200, [{ name: 'Bob', handle: '../stats', picture: null, versus: null, ...way }])).toBeNull(); // (only ever a handle)
-    expect(readPeople(200, [{ name: 7, handle: 'bob', picture: null, versus: null, ...way }])).toBeNull();
+    expect(readPeople(200, [{ name: 'Bob', handle: '../stats', picture: null, ...way }])).toBeNull(); // (only ever a handle)
+    expect(readPeople(200, [{ name: 7, handle: 'bob', picture: null, ...way }])).toBeNull();
     expect(readPeople(200, [{ name: 'Bob', ...way }])).toBeNull();
-    expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: { rounds: 'many' }, ...way }])).toBeNull();
-    expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null, versus: null }])).toBeNull(); // (which way, always said)
+    expect(readPeople(200, [{ name: 'Bob', handle: 'bob', picture: null }])).toBeNull(); // (which way, always said)
   });
 });
 
@@ -736,7 +797,7 @@ describe('what came of claiming a handle', () => {
 describe('a picture put up', () => {
   /** What was asked of the server. */
   const sent = vi.fn();
-  beforeEach(() => (sent.mockReset(), vi.stubGlobal('fetch', sent)));
+  beforeEach(() => (sent.mockReset(), vi.stubGlobal('fetch', sent), heard({ id: 'u1', name: 'Ada', picture: null })));
   afterEach(() => vi.unstubAllGlobals());
 
   it('is unread, and nothing sent, for a file that cannot be read as a picture', async () => {
@@ -756,17 +817,19 @@ describe('a picture put up', () => {
     expect(await repicture(new Blob(['a photo']), { x: 0.25, y: 0, side: 0.5 })).toBe(true);
     expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 1024, 768);
     expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?crop=0.25,0,0.5`, expect.objectContaining({ method: 'PUT', body: small })]]);
+    sent.mockResolvedValueOnce(new Response('null', { status: 429 }));
+    expect(await repicture(new Blob(['a photo']), { x: 0, y: 0, side: 1 })).toBe('busy'); // (to be sent again, as it is cut)
   });
 
   it('is only the square asked for, and no picture, when it is the one you have cut again', async () => {
     sent.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
     expect(await repicture('/pictures/0123456789abcdef.webp', { x: 0, y: 0.1, side: 0.6 })).toBe(true);
-    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?of=/pictures/0123456789abcdef.webp&crop=0,0.1,0.6`, { method: 'PUT', credentials: 'same-origin' }]]);
+    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?of=/pictures/0123456789abcdef.webp&crop=0,0.1,0.6`, expect.objectContaining({ method: 'PUT', headers: { [AS_HEADER]: 'u1' } })]]);
   });
 
   it('did not go when there is no answer', async () => {
     sent.mockRejectedValue(new TypeError('offline'));
     expect(await repicture(null)).toBe(false);
-    expect(sent).toHaveBeenCalledOnce();
+    expect(sent.mock.calls.map(([url]) => url)).toEqual([PICTURE_PATH, PROFILE_PATH]); // (it may have been taken: how it came out is asked)
   });
 });

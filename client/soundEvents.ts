@@ -10,6 +10,7 @@
 //   that is the 'home' cue;
 // - nothing is compared across a reconnect, a reload or a change of table, so
 //   whatever happened meanwhile is not replayed.
+import { dealt, type Glides } from './glide';
 import { calledBy, hasOpened, inGrace, reburiedSince, reshuffledSince } from '../shared/engine';
 import { DEAL_MS, START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
 import type { GameState, RoomView } from '../shared/types';
@@ -68,9 +69,10 @@ export function startBeats(startMs: number): number[] {
     .map((ms) => Math.max(0, ms) / 1000);
 }
 
-/** One rendered state: the (predicted) room, and whether it is live on the current connection. */
+/** One rendered state: the (predicted) room, how far the draws in it have got here (left out: none is on its way), and whether it is live on the current connection. */
 export interface Frame {
   room: RoomView | null;
+  glides?: Glides;
   online: boolean;
 }
 
@@ -83,12 +85,13 @@ interface Place {
   i: number;
 }
 
-function places(game: GameState): Map<string, Place> {
+/** Where each card is. (One of a draw is off the stock once it has been dealt off it here.) */
+function places(game: GameState, glides: Glides = new Map()): Map<string, Place> {
   const at = new Map<string, Place>();
-  for (const p of game.players) {
+  for (const p of game.players.map((p) => dealt(p, glides))) {
     for (const c of p.nertz) at.set(c.id, { pile: 'nertz', seat: p.seat, i: 0 });
     for (const c of p.stock) at.set(c.id, { pile: 'stock', seat: p.seat, i: 0 });
-    for (const c of p.waste) at.set(c.id, { pile: 'waste', seat: p.seat, i: 0 });
+    for (const c of [...p.waste, ...(p.held ?? [])]) at.set(c.id, { pile: 'waste', seat: p.seat, i: 0 });
     p.work.forEach((w, i) => w.cards.forEach((c) => at.set(c.id, { pile: 'work', seat: p.seat, i })));
   }
   game.slots.forEach((s, i) => s?.cards.forEach((c) => at.set(c.id, { pile: 'slot', seat: -1, i })));
@@ -120,7 +123,7 @@ function dealCue(b: RoomView): Cue[] {
 function redealt(a: RoomView, b: RoomView): boolean {
   if (a.phase !== 'playing' || b.game?.status.at !== 'dealing' || !a.game) return false;
   if (a.game.status.at !== 'dealing') return true;
-  const before = places(a.game);
+  const before = places(a.game); // (nobody draws in the deal)
   return ![...places(b.game).keys()].some((id) => before.has(id));
 }
 
@@ -150,8 +153,8 @@ export function soundCues(prev: Frame | null, next: Frame): Cue[] {
   const reshuffled = reshuffledSince(a.game, b.game);
   if (reshuffled) add({ k: 'reshuffle' });
 
-  const before = places(a.game);
-  const after = places(b.game);
+  const before = places(a.game, prev.glides);
+  const after = places(b.game, next.glides);
   const moved = new Set<string>();
   // Face-downs reburied for a changed table (before play opens): only your own hand's are heard, one whisper each.
   const reburied = reburiedSince(a.game, b.game);

@@ -5,7 +5,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export type Db = DatabaseSync;
+/** `newer`: the file is from a newer version of the game (`openDb`), which may keep what we clear away somewhere we do not know of. */
+export type Db = DatabaseSync & { newer?: boolean };
 
 /**
  * Each entry is run once, in order, on a database that has not had it: the file's `user_version` is how many it has
@@ -106,8 +107,7 @@ const MIGRATIONS: string[] = [
   `alter table profile add column handle_chosen integer not null default 0 check (handle_chosen in (0, 1));`,
   // Who someone follows (server/profile.ts): one way, theirs alone to follow and unfollow, and nothing the one followed
   // is asked; they see who follows them, as names, in their Followers. Both are rows of Better Auth's `user`, as for `hand`, and go with either account
-  // (server/accounts.ts). (Not declared as rows of `profile`: an account deleted by hand, with foreign keys off, would
-  // leave rows that a later migration's check refuses.)
+  // (server/forget.ts).
   `create table follow (
      account text not null,
      followed text not null,
@@ -115,7 +115,7 @@ const MIGRATIONS: string[] = [
      check (account <> followed)
    ) strict, without rowid;`,
   // The open tables, to come back after the server is started anew (server/index.ts): each as its room says it is
-  // (server/room.ts, `Kept`), as JSON, under its code. There while a round of it is on, and from the server's going down.
+  // (server/room.ts, `Kept`), as JSON, under its code. There until the table is forgotten, between rounds too.
   `create table room (
      code text primary key,
      kept text not null
@@ -169,7 +169,7 @@ const MIGRATIONS: string[] = [
   // these afterwards (lab/noticesim.ts), so none is kept (`notice`, which kept one, was only ever in
   // a preview of this, and goes where it is). A round played offline has one only if it plays back here
   // (server/stats.ts); none has one the server was started anew in the middle of. An account deleted is taken out of
-  // its headers (server/rounds.ts `forget`).
+  // its headers (server/forget.ts).
   `drop table if exists notice;
    create table round_log (
      round integer primary key references round (id) on delete cascade,
@@ -207,8 +207,8 @@ const MIGRATIONS: string[] = [
   // so that one they take down stays down. Not yet, for an account with no picture from Google (one made by email).
   `alter table profile add column google_picture integer not null default 0 check (google_picture in (0, 1));`,
   // A sitting played offline (server/stats.ts `offlineRound`) is kept under an id drawn for it, not one made from its
-  // account's: here, which account's and which of its browser's sittings each is, until the account goes (server/rounds.ts
-  // `forget`). Those kept before (`<account>/<the browser's id>`) are given theirs now. And what an account deleted
+  // account's: here, which account's and which of its browser's sittings each is, until the account goes (server/forget.ts).
+  // Those kept before (`<account>/<the browser's id>`) are given theirs now. And what an account deleted
   // before this left behind (its id in a round log's header, or a hand's or a report's, or the name of a sitting of its)
   // is let go of: an account kept anywhere that has no profile is one deleted. (Not where there are no profiles at all:
   // a database kept without accounts.)
@@ -237,7 +237,7 @@ const MIGRATIONS: string[] = [
   // Beacon (server/beacon.ts). `beacon`: who of their followers is pinged when they sit down at a public table, nobody
   // unless they say. `device`: a browser that takes the pings of those its account follows (web push), as it gave itself
   // to be reached, and whose it is. A browser is one account's
-  // at a time, and its row goes with the account (server/accounts.ts), or when its push service says it is gone.
+  // at a time, and its row goes with the account (server/forget.ts), or when its push service says it is gone.
   `alter table profile add column beacon text not null default 'off' check (beacon in ('off', 'mutuals', 'followers'));
    create table device (
      endpoint text primary key,
@@ -292,6 +292,18 @@ const MIGRATIONS: string[] = [
      select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
        from real_score s join real_player p on p.game = s.game and p.seat = s.seat join real_game g on g.id = s.game
       where g.finished_at is not null;`,
+  // A browser takes pings for as long as the signing in it was told of by stands (`session`, Better Auth's): signed out,
+  // none go to it, whatever became of its own word that it takes no more. One told of before has none said, and takes
+  // none until it is told of again, as the game is next opened in it (client/push.ts). Who follows someone is looked up
+  // each time they sit down, and the last heard from each time a browser is told of. What a Beacon may be is written
+  // once, in shared/types.ts `BEACONS`, and no longer here too.
+  `alter table device add column session text;
+   create index device_added on device (added);
+   create index follow_followed on follow (followed);
+   alter table profile rename column beacon to was;
+   alter table profile add column beacon text not null default 'off';
+   update profile set beacon = was;
+   alter table profile drop column was;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
@@ -317,28 +329,58 @@ export function transaction<T>(db: Db, does: () => T, writing = false): T {
   }
 }
 
+/** Which rows point at nothing, by table, foreign key and row. SQLite's check alone gives the very same
+ * answer for every broken row of a WITHOUT ROWID table (rowid null). For a key that fails, look up the
+ * rows by their own keys, so that mending one and breaking another cannot pass for no change.
+ * A table with no key of its own goes by rowid, so rebuilding one that has broken rows is refused: give it a key. */
+function brokenReferences(db: Db): Map<string, string> {
+  const broken = new Map<string, string>();
+  const keys = db.prepare('select distinct "table", parent, fkid from pragma_foreign_key_check').all() as { table: string; parent: string; fkid: number }[];
+  const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+  const primary = (table: string) => db.prepare('select name from pragma_table_info(?) where pk > 0 order by pk').all(table).map((c) => quote(String(c.name)));
+  for (const { table, parent, fkid } of keys) {
+    const parts = db.prepare('select "from", "to" from pragma_foreign_key_list(?) where id = ? order by seq').all(table, fkid);
+    const child = parts.map((p) => `c.${quote(String(p.from))}`);
+    const target = parts[0]!.to === null ? primary(parent) : parts.map((p) => quote(String(p.to)));
+    const present = child.map((col) => `${col} is not null`).join(' and ');
+    // SQLite compares with the parent's affinity. Unary + leaves the child value as it is, without its column's affinity.
+    const match = child.map((col, i) => `p.${target[i]} = +${col}`).join(' and ');
+    const id = primary(table);
+    const fields = [...(id.length ? id : ['rowid']), ...child].join(', ');
+    const rows = db.prepare(`select ${fields} from ${quote(table)} c
+                              where ${present} and not exists (select 1 from ${quote(parent)} p where ${match})`);
+    // Compare the keys, but keep account and session ids out of the log.
+    for (const row of rows.iterate()) broken.set(JSON.stringify({ table, parent, child, target, row }), `${table} to ${parent}`);
+  }
+  return broken;
+}
+
 /** Opens the file (or ':memory:'), making its directory if need be, and brings its tables up to date. */
-export function openDb(file: string): Db {
+export function openDb(file: string): Db & { newer: boolean } {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   try {
     // (A short wait for the file: the game's own loop writes to it, and a round not kept is better than every table held up.)
     db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 250;');
     const had = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-    if (had > MIGRATIONS.length) console.warn(`the database is from a newer version of the game (${had} migrations, this one knows ${MIGRATIONS.length})`);
+    const newer = had > MIGRATIONS.length;
+    if (newer) console.warn(`the database is from a newer version of the game (${had} migrations, this one knows ${MIGRATIONS.length})`);
     // Migrations run with foreign keys off (they cannot be turned off inside a transaction): a table rebuilt by one,
     // dropped and made again, must not take every row that points at it with it. What they leave is checked instead.
     db.exec('PRAGMA foreign_keys = OFF');
     for (let i = had; i < MIGRATIONS.length; i++) {
       transaction(db, () => {
+        // A sign-in left by an account deleted by hand, for one, can only be cleared after we open.
+        const before = brokenReferences(db);
         db.exec(MIGRATIONS[i]!);
-        const broken = db.prepare('PRAGMA foreign_key_check').all();
-        if (broken.length) throw new Error(`migration ${i + 1} leaves rows pointing at nothing: ${JSON.stringify(broken.slice(0, 5))}`);
+        for (const [row, key] of brokenReferences(db)) {
+          if (!before.has(row)) throw new Error(`migration ${i + 1} leaves rows pointing at nothing: ${key}`);
+        }
         db.exec(`PRAGMA user_version = ${i + 1}`);
       });
     }
     db.exec('PRAGMA foreign_keys = ON');
-    return db;
+    return Object.assign(db, { newer });
   } catch (err) {
     db.close();
     throw err;

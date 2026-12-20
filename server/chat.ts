@@ -86,7 +86,7 @@ export class Social {
    * comes back as someone else has none. Changed in `place`, `hold` and `leave` alone.
    */
   private places = new Map<Member, Place>();
-  /** Whoever the switches put out, until they join again: told so at each new connection, for the line may have been down, or dying, as it was said. */
+  /** Whoever the switches put out, or is somebody else now (`replaced`), until they join again: told so at each new connection, for the line may have been down, or dying, as it was said. */
   private out = new WeakSet<Member>();
   /** The number of the last line passed on, which only a page on an older build reads (shared/chat.ts, `lines`). From the clock, so that it rises over a restart too: such a page still has the lines from before it, and takes a number it knows for one of those. */
   private passed = Date.now();
@@ -155,19 +155,25 @@ export class Social {
     if (this.putOut(member)) this.announce(members);
   }
 
-  handle(member: Member, members: readonly Member[], isHost: boolean, msg: SocialClientMsg): void {
+  /** Returns true only when one of the switches kept with the table moved. */
+  handle(member: Member, members: readonly Member[], isHost: boolean, msg: SocialClientMsg): true | void {
     switch (msg.t) {
       case 'chat':
         return this.say(member, members, msg.text);
       case 'social': {
         if (!isHost) return;
-        this.text = msg.text ?? this.text;
-        this.voice = msg.voice ?? this.voice;
-        this.watchText = msg.watchText ?? this.watchText;
-        this.watchVoice = msg.watchVoice ?? this.watchVoice;
+        let changed = false;
+        for (const key of ['text', 'voice', 'watchText', 'watchVoice'] as const) {
+          const to = msg[key];
+          if (to === undefined || this[key] === to) continue;
+          this[key] = to;
+          changed = true;
+        }
+        if (!changed) return;
         // Voice switched off puts everyone out at once, and off for those watching puts them out; nobody is put back in when it returns.
         for (const m of members) this.putOut(m);
-        return this.announce(members);
+        this.announce(members);
+        return true;
       }
       case 'voice': {
         if (msg.on && !this.mayVoice(member)) return this.refuse(member);
@@ -218,6 +224,13 @@ export class Social {
     return this.voice && (this.watchVoice || taking(member));
   }
 
+  /** Somebody else is there as `member` now, maybe in a window that takes itself to be in voice still, its place run out: it is told, whether they had one or not. */
+  replaced(member: Member, members: readonly Member[]): void {
+    const had = this.leave(member);
+    this.refuse(member);
+    if (had) this.announce(members);
+  }
+
   /** `member` is out of voice if the host's switches keep them out: whether they had a place. One without a connection may be in voice still for all their window knows, though their place has run out. */
   private putOut(member: Member): boolean {
     if (this.mayVoice(member)) return false;
@@ -226,7 +239,7 @@ export class Social {
     return had;
   }
 
-  /** Tells `member` that the switches keep them out: a page that only saw the list without it would carry on. */
+  /** Tells `member` that they are out of voice, not by their own word: a page that only saw the list without it would carry on. */
   private refuse(member: Member): void {
     this.out.add(member);
     member.conn?.send({ t: 'outOfVoice' });
