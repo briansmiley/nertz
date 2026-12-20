@@ -392,17 +392,17 @@ describe('sound cues from rendered state', () => {
     const game = rigged();
     const lobby = roomOf(game, 0, { phase: 'lobby', round: 0, game: null });
     const first = roomOf(game, 0);
-    expect(soundCues({ room: lobby, online: true }, { room: first, online: true })).toEqual([{ k: 'deal', rows: [4] }]); // (the rigged hand: four single cards, a row)
+    expect(soundCues({ room: lobby, online: true }, { room: first, online: true })).toEqual([{ k: 'deal', work: 4 }]); // (the rigged hand: four single cards)
     const sheet: RoomView = { ...first, phase: 'results' };
     const second = roomOf(inPlay([0, 1], lcg(8)), 0, { round: 2 });
-    expect(soundCues({ room: sheet, online: true }, { room: second, online: true })).toEqual([{ k: 'deal', rows: [4] }]); // two players: no face-down cards
-    // The flicks follow the cards that really leave the deck: 4 to the work piles at two players (one row), 7 at three (rows of 4, 2, 1), 10 from four up (4, 3, 2, 1)
+    expect(soundCues({ room: sheet, online: true }, { room: second, online: true })).toEqual([{ k: 'deal', work: 4 }]); // two players: no face-down cards
+    // The flicks follow the cards that really leave the deck: 4 to the work piles at two players, 7 at three, 10 from four up
     // (then the 13 of the nertz pile). Someone sitting the round out hears the first hand's.
     const small = roomOf(dealRound([0, 1, 2], lcg(9)), 0, { round: 3 });
-    expect(soundCues({ room: sheet, online: true }, { room: small, online: true })).toEqual([{ k: 'deal', rows: [4, 2, 1] }]);
+    expect(soundCues({ room: sheet, online: true }, { room: small, online: true })).toEqual([{ k: 'deal', work: 7 }]);
     const four = roomOf(dealRound([0, 1, 2, 3], lcg(9)), 2, { round: 3 });
-    expect(soundCues({ room: sheet, online: true }, { room: four, online: true })).toEqual([{ k: 'deal', rows: [4, 3, 2, 1] }]);
-    expect(soundCues({ room: sheet, online: true }, { room: { ...small, me: 5, seat: 5 }, online: true })).toEqual([{ k: 'deal', rows: [4, 2, 1] }]);
+    expect(soundCues({ room: sheet, online: true }, { room: four, online: true })).toEqual([{ k: 'deal', work: 10 }]);
+    expect(soundCues({ room: sheet, online: true }, { room: { ...small, me: 5, seat: 5 }, online: true })).toEqual([{ k: 'deal', work: 7 }]);
     // The round being scored is not a deal, and the scored table makes no card sounds.
     expect(soundCues({ room: first, online: true }, { room: sheet, online: true })).toEqual([]);
     expect(soundCues({ room: sheet, online: true }, { room: { ...sheet, players: [] }, online: true })).toEqual([]);
@@ -412,8 +412,8 @@ describe('sound cues from rendered state', () => {
     const sheet = { room: roomOf(rigged(), 0, { phase: 'results' }), online: true };
     const dealing = dealRound([0, 1, 2], lcg(9));
     const to = (game: GameState, timerMs: number | null) => soundCues(sheet, { room: roomOf(game, 0, { round: 2, timerMs }), online: true });
-    expect(to(dealing, DEAL_MS)).toEqual([{ k: 'deal', rows: [4, 2, 1] }]);
-    expect(to(dealing, DEAL_MS - 1000)).toEqual([{ k: 'deal', rows: [4, 2, 1], late: 1000 }]);
+    expect(to(dealing, DEAL_MS)).toEqual([{ k: 'deal', work: 7 }]);
+    expect(to(dealing, DEAL_MS - 1000)).toEqual([{ k: 'deal', work: 7, late: 1000 }]);
     const ready = finishDeal(dealing);
     expect(to(ready, null)).toEqual([]);
     expect(to(startCountdown(ready), START_MS)).toEqual([{ k: 'count', at: startBeats(START_MS) }]);
@@ -423,10 +423,10 @@ describe('sound cues from rendered state', () => {
     const play = roomOf(rigged(), 0);
     const again = roomOf(dealRound([0, 1], lcg(8)), 0);
     expect(again.game!.status.at).toBe('dealing');
-    expect(soundCues({ room: play, online: true }, { room: again, online: true })).toEqual([{ k: 'deal', rows: [4] }]);
+    expect(soundCues({ room: play, online: true }, { room: again, online: true })).toEqual([{ k: 'deal', work: 4 }]);
     // Pressed during the deal itself: other cards, so again.
     const third = roomOf(dealRound([0, 1], lcg(9)), 0);
-    expect(soundCues({ room: again, online: true }, { room: third, online: true })).toEqual([{ k: 'deal', rows: [4] }]);
+    expect(soundCues({ room: again, online: true }, { room: third, online: true })).toEqual([{ k: 'deal', work: 4 }]);
     // The same snapshot twice, a reconnect, another table: nothing.
     expect(soundCues({ room: again, online: true }, { room: roomOf(dealRound([0, 1], lcg(8)), 0), online: true })).toEqual([]);
     expect(soundCues({ room: play, online: false }, { room: again, online: true })).toEqual([]);

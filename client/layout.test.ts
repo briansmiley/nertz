@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applyIntent, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
+import { applyIntent, DEAL, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { flightFrames } from '../shared/flight';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState, PlayerState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, DEAL, dealOrder, dealRows, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -1498,35 +1498,18 @@ describe('the deal', () => {
   it('has every card down, with a beat to spare, before the server turns the faces over', () => {
     const waits = Array.from({ length: LEAVING }, (_, i) => dealWait(i, DEAL_MS)!);
     expect(waits.every((w, i) => w !== null && (i === 0 || w > waits[i - 1]!))).toBe(true); // one after another
-    expect(DEAL.work / (10 + 3 * DEAL.beat)).toBeLessThan(DEAL.duration * 1000); // overlapping: the next has left before this one lands
+    expect(DEAL.work / 10).toBeLessThan(DEAL.duration * 1000); // overlapping: the next has left before this one lands
     const landed = waits[LEAVING - 1]! + DEAL.duration * 1000;
-    expect(landed).toBeLessThanOrEqual(DEAL_MS - 200);
-    expect(landed).toBeGreaterThan(DEAL_MS / 2); // and it fills the time: this is a deal, not a flash
+    expect(landed).toBeCloseTo(DEAL_MS - DEAL.rest); // the last is down, then the rest before the tops turn
   });
 
   it('takes as long over a short deal as a full one: the work piles are spread over the same time, the nertz pile follows as before', () => {
-    const at = (i: number, rows: number[]) => dealWait(i, DEAL_MS, rows)!;
-    const full = [4, 3, 2, 1];
-    expect(at(10, full)).toBe(100 + DEAL.work + 180); // a full table: the first nertz card
-    expect(at(4, [4])).toBe(at(10, full)); // four work cards, one row: the nertz pile starts at the same moment
-    expect(at(3, [4]) - at(0, [4])).toBeCloseTo(DEAL.work * (3 / 4)); // a single row has no breaks: evenly spread
-    expect(at(13, [4]) - at(4, [4])).toBe(at(19, full) - at(10, full)); // the nertz ribbon is the same
-  });
-
-  it('leaves a longer beat between one row and the next than between cards of a row, and the nertz pile a longer one still', () => {
-    const rows = dealRows({ work: [1, 2, 3, 4].map((n) => ({ cards: Array.from({ length: n }) })) } as unknown as PlayerState);
-    expect(rows).toEqual([4, 3, 2, 1]);
-    const t = (i: number) => dealWait(i, DEAL_MS, rows)!;
-    const gaps = Array.from({ length: 10 }, (_, i) => t(i + 1) - t(i)); // the 10th is the nertz pile's first
-    const ends = [3, 6, 8]; // the last card of each row but the last: the gap after it is the break
-    const within = gaps.filter((_, i) => i < 9 && !ends.includes(i));
-    expect(new Set(within.map((g) => Math.round(g))).size).toBe(1);
-    for (const i of ends) expect(gaps[i]).toBeCloseTo(within[0]! * (1 + DEAL.beat));
-    expect(gaps[9]).toBeGreaterThanOrEqual(Math.max(...gaps.slice(0, 9)));
-    // An uneven hand breaks where its rows do.
-    const uneven = [3, 1];
-    const u = (i: number) => dealWait(i, DEAL_MS, uneven)!;
-    expect(u(3) - u(2)).toBeCloseTo((u(1) - u(0)) * (1 + DEAL.beat));
+    const at = (i: number, work: number) => dealWait(i, DEAL_MS, work)!;
+    expect(at(10, 10)).toBe(DEAL.lead + DEAL.work + DEAL.pause); // a full table: the first nertz card
+    expect(at(4, 4)).toBe(at(10, 10)); // four work cards: the nertz pile starts at the same moment
+    expect(at(3, 4) - at(0, 4)).toBeCloseTo(DEAL.work * (3 / 4)); // evenly spread
+    expect(at(13, 4) - at(4, 4)).toBe(at(19, 10) - at(10, 10)); // the nertz ribbon is the same
+    expect(at(9, 10)).toBeCloseTo(DEAL.lead + DEAL.work * (9 / 10)); // one beat throughout, from one row to the next too
   });
 
   it('in a window that arrives late, leaves the cards already dealt in place and deals the rest on the same schedule', () => {

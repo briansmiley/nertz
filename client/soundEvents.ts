@@ -12,14 +12,13 @@
 //   whatever happened meanwhile is not replayed.
 import { calledBy, hasOpened, inGrace, reburiedSince, reshuffledSince } from '../shared/engine';
 import { DEAL_MS, START_BEAT_MS, START_BEATS, START_MS } from '../shared/protocol';
-import { dealRows } from './layout';
 import type { GameState, RoomView } from '../shared/types';
 
 export type Who = 'me' | 'other';
 
 export type Cue =
-  /** A new round's cards appeared. `rows` are the rows its work piles are dealt in, in the hand you watch (layout.ts `dealRows`): they leave the deck first, then the 13 of the nertz pile. `late`: the deal had been going this long (ms) when this window came to it. */
-  | { k: 'deal'; rows: number[]; late?: number }
+  /** A new round's cards appeared. `work` is how many cards go to the work piles of the hand you watch (7 under the small-table rule, else 10): they leave the deck first, then the 13 of the nertz pile. `late`: the deal had been going this long (ms) when this window came to it. */
+  | { k: 'deal'; work: number; late?: number }
   /** A card (or run) was picked up. */
   | { k: 'pickup'; who: Who }
   /** Before play opens, a hand was reburied: `n` face-down cards moved between its stock and its work piles. */
@@ -111,7 +110,7 @@ function dealCue(b: RoomView): Cue[] {
   if (b.game.status.at === 'ready') return [];
   const late = b.game.status.at === 'dealing' && b.timerMs !== null ? DEAL_MS - b.timerMs : 0;
   const hand = b.game.players.find((p) => p.seat === b.seat) ?? b.game.players[0];
-  return [{ k: 'deal', rows: hand ? dealRows(hand) : [], ...(late > BEAT_SLACK_MS && { late }) }];
+  return [{ k: 'deal', work: hand?.work.flatMap((w) => w.cards).length ?? 10, ...(late > BEAT_SLACK_MS && { late }) }];
 }
 
 /**

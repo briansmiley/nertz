@@ -98,7 +98,9 @@ export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openC
     if (aids && new URLSearchParams(location.search).has('nertzleft')) setPrefs({ nertzLeft: true });
   }, []);
   const replay = replays.use();
-  const [replaying, setReplaying] = useState(false);
+  /** The last replay to have run its time: one asked for since is being shown, from the same drawing that puts its cards back in the deck. */
+  const [shown, setShown] = useState(replay);
+  const replaying = replay !== shown;
   const now = useRef(room);
   now.current = room;
   useEffect(() => {
@@ -112,9 +114,8 @@ export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openC
     return () => window.removeEventListener('keydown', onKey);
   }, [aids]);
   useEffect(() => {
-    if (replay === 0) return;
-    setReplaying(true);
-    const t = setTimeout(() => setReplaying(false), DEAL_MS);
+    if (!replaying) return;
+    const t = setTimeout(() => setShown(replay), DEAL_MS);
     return () => clearTimeout(t);
   }, [replay]);
   return { seats: screen === 'seats', replay, replaying };

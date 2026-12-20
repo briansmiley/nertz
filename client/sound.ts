@@ -299,8 +299,8 @@ export function deal(delay = 0): void {
 }
 
 /** The deal at the start of a round: a flick as each card of your layout lands, on the animation's own schedule; `late` ms into it, of those still to land. */
-function dealBurst(rows: number[], late = 0): void {
-  for (const t of dealTimes(rows)) if (t * 1000 >= late) deal(t - late / 1000);
+function dealBurst(work: number, late = 0): void {
+  for (const t of dealTimes(work)) if (t * 1000 >= late) deal(t - late / 1000);
 }
 
 export function pickup(who: Who = 'me'): void {
@@ -524,7 +524,7 @@ export function stage(from: Stage, to: Stage, sorts: readonly Sorting[]): void {
 function play(cue: Cue): void {
   switch (cue.k) {
     case 'deal':
-      return dealBurst(cue.rows, cue.late);
+      return dealBurst(cue.work, cue.late);
     case 'pickup':
       return pickup(cue.who);
     case 'rebury':

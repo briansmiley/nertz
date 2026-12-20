@@ -9,14 +9,14 @@
 // reports until the snapshot that ends the hold lets it land or go home.
 import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
-import { beforeStart, calledBy, completedBy, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
+import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
 import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, DEAL, dealOrder, dealRows, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { clockAt, fitting, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -975,8 +975,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const on = new Map(laid.cards.map((c) => [c.card.id, c]));
     for (const p of hands) {
       const out = dealOrder(p);
-      const rows = dealRows(p);
-      const leaves = (i: number) => dealWait(i, dealMs, rows);
+      const work = out.length - p.nertz.length;
+      const leaves = (i: number) => dealWait(i, dealMs, work);
       out.forEach((c, i) => {
         const wait = leaves(i);
         const at = on.get(c.id);

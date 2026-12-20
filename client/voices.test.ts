@@ -7,9 +7,9 @@ const FLICK = 0.261 / 0.9;
 
 describe('Voices', () => {
   it('admits every flick of a full deal, though all are scheduled at once', () => {
-    for (const rows of [[4, 3, 2, 1], [4, 2, 1], [4]]) {
+    for (const work of [10, 7]) {
       const cap = new Voices(18);
-      const starts = dealTimes(rows);
+      const starts = dealTimes(work);
       expect(starts.every((s) => cap.take(0, s, s + FLICK))).toBe(true);
       expect(Math.max(...starts.map((s) => cap.sounding(s)))).toBeLessThanOrEqual(6);
     }

@@ -3,14 +3,13 @@
 // same reducer on its redacted view to predict its own moves.
 //
 // Pile convention: the TOP of every pile is the LAST array element.
-import { CALL_OFF_MS, MAX_PLAYERS, parseIntent, SLOTS_PER_PLAYER, STOCK_CARD_MS, WORK_PILES } from './protocol';
+import { CALL_OFF_MS, MAX_PLAYERS, NERTZ_SIZE, parseIntent, SLOTS_PER_PLAYER, STOCK_CARD_MS, WORK_PILES } from './protocol';
 import { faceDown } from './settings';
 import { placeNear, type Pt } from './table';
 import type { AnyCard, Card, CentrePile, GameState, HiddenCard, Intent, PileRef, PlayerState, PlayerView, RoundEnd, RoundScore, Suit, WorkPile } from './types';
 
-export { DEAL_MS, GRACE_MS, WORK_PILES } from './protocol';
+export { DEAL, DEAL_MS, GRACE_MS, NERTZ_SIZE, WORK_PILES } from './protocol';
 export const SUITS: readonly Suit[] = ['S', 'H', 'D', 'C'];
-export const NERTZ_SIZE = 13;
 /** Cards in a group dealt off the stock by one `draw`. */
 export const DRAW_COUNT = 3;
 export const KING = 13;
