@@ -9,7 +9,7 @@ import { PEOPLE_PATH, PICTURE_PATH, PUSH_PATH } from '../shared/paths';
 import { cleanName, handleOf, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, type Account, type Beacon, type Crop, type Device, type Person } from '../shared/types';
 import type { Accounts } from './accounts';
-import { json, readJson, readUpTo, TOO_BIG } from './http';
+import { json, preamble, readUpTo, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, pictureAt, type Pictures } from './pictures';
 import { transaction, type Db } from './db';
 import type { Reports } from './reports';
@@ -62,26 +62,25 @@ export function deviceIn(said: unknown): Device | null {
 }
 
 export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }: ProfileKeeping) {
+  const { ours, who, body, nobody } = preamble({ accounts, home });
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
-    const method = req.method ?? 'GET';
     if (path === PICTURE_PATH) return picture(req, res);
     if (path === PUSH_PATH) return push(req, res);
     if (path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) return people(req, res, path);
-    if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'GET, PUT, DELETE' }).end();
-    if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
-    const said = method === 'PUT' ? await readJson(req, MAX_BODY_BYTES) : null;
-    if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
-    const me = await accounts.who(req.headers);
-    // (Nobody: and the ways in there are. Asked who is signed in, that is an answer, not a refusal, so a guest's every
-    // page load does not log an error; anything else asked of nobody is refused.)
-    if (!me) return json(res, method === 'GET' ? 200 : 401, { ways: accounts.ways });
-    if (method === 'GET') return json(res, 200, me);
-    if (method === 'PUT') {
+    // (Who is signed in, asked by a window to know whose it is: anyone may. Nobody is an answer, not a refusal, so a
+    // guest's every page load does not log an error: the ways in there are.)
+    if ((req.method ?? 'GET') === 'GET') return json(res, 200, (await accounts.who(req.headers)) ?? { ways: accounts.ways });
+    const asker = await who(req, res, ['GET', 'PUT', 'DELETE']);
+    if (!asker) return;
+    if (req.method === 'PUT') {
+      const sent = await body(req, res, asker, MAX_BODY_BYTES);
+      if (!sent) return;
+      const { said, me } = sent;
       // What is said is changed, and nothing else: a name, cleaned and not empty; a handle, in any case (kept in lower);
       // whether the page is private, yes or no; who one's Beacon pings; one's deck style. A handle that is someone else's, or the site's, is 409, and then
       // nothing is changed. The one it had is free from then on, and its old links lead nowhere.
       const { name: raw, handle: asked, private: hidden, beacon, deckStyle: chosen, id } = (said ?? {}) as { name?: unknown; handle?: unknown; private?: unknown; beacon?: unknown; deckStyle?: unknown; id?: unknown };
-      if (id !== undefined && id !== me.id) return json(res, 401, { ways: accounts.ways }); // (from a window that has not heard someone else signed in since)
+      if (id !== undefined && id !== me.id) return void nobody(res); // (a window from before AS_HEADER says whose deck style it is so)
       const name = raw === undefined ? undefined : typeof raw === 'string' ? cleanName(raw) : '';
       const handle = asked === undefined ? undefined : typeof asked === 'string' ? handleOf(asked) : null;
       const deckStyle = chosen === undefined ? undefined : parseDeckStyle(chosen);
@@ -100,15 +99,16 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     }
     // All of it at once, or none; then the tables, and the cookies that forget them in this browser. (With the profile
     // gone their cookie is nobody's already: signing out only tidies it away.)
+    const { id } = asker;
     const had = transaction(db, () => {
-      rounds?.forget(me.id);
-      reports?.forget(me.id);
-      const had = accounts.repicture(me.id, null);
-      accounts.forget(me.id);
+      rounds?.forget(id);
+      reports?.forget(id);
+      const had = accounts.repicture(id, null);
+      accounts.forget(id);
       return had;
     });
     pictures?.remove(had); // (after: a file gone with its row kept would be worse than one kept with its row gone)
-    gone(me.id);
+    gone(id);
     const forgotten = await accounts.signOut(req.headers).catch((err: unknown) => (console.error('profile: signing out a deleted account', err), []));
     res.writeHead(204, { 'cache-control': 'no-store', 'set-cookie': forgotten }).end();
   };
@@ -121,10 +121,8 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
   async function people(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const method = req.method ?? 'GET';
     const at = path === PEOPLE_PATH ? null : path.slice(PEOPLE_PATH.length + 1);
-    if (at === null ? method !== 'GET' : method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: at === null ? 'GET' : 'PUT, DELETE' }).end();
-    if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, { ways: accounts.ways });
+    const me = await who(req, res, at === null ? ['GET'] : ['PUT', 'DELETE']);
+    if (!me) return;
     const handle = at === null ? null : handleOf(at);
     const them = handle === null ? null : accounts.whose(handle);
     if (method === 'PUT') {
@@ -144,23 +142,24 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
    */
   async function push(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
-    if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'GET, PUT, DELETE' }).end();
+    const ways = ['GET', 'PUT', 'DELETE'];
     if (pushKey === null) return json(res, 404, null);
-    if (method === 'GET') return json(res, 200, { key: pushKey });
-    if (req.headers.origin !== home) return json(res, 403, null);
-    const said = await readJson(req, MAX_DEVICE_BYTES);
-    if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
-    if (method === 'DELETE') {
-      const endpoint = (said as { endpoint?: unknown } | null)?.endpoint;
+    if (method !== 'PUT') {
+      if (!ours(req, res, ways)) return;
+      if (method === 'GET') return json(res, 200, { key: pushKey });
+      const sent = await body(req, res, null, MAX_DEVICE_BYTES);
+      if (!sent) return;
+      const endpoint = (sent.said as { endpoint?: unknown } | null)?.endpoint;
       if (typeof endpoint !== 'string') return json(res, 400, null);
       accounts.unsubscribe(endpoint);
       return void res.writeHead(204).end();
     }
-    const device = deviceIn(said);
+    const me = await who(req, res, ways);
+    const sent = me && (await body(req, res, me, MAX_DEVICE_BYTES));
+    if (!sent) return;
+    const device = deviceIn(sent.said);
     if (!device) return json(res, 400, null);
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, { ways: accounts.ways });
-    accounts.subscribe(me.id, device);
+    accounts.subscribe(sent.me.id, device);
     res.writeHead(204).end();
   }
 
@@ -172,17 +171,19 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
    */
   async function picture(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
-    if (method !== 'GET' && method !== 'PUT' && method !== 'DELETE') return void res.writeHead(405, { allow: 'GET, PUT, DELETE' }).end();
-    if (method !== 'GET' && req.headers.origin !== home) return json(res, 403, null);
     if (!pictures) return json(res, 404, null);
     // (Whose it is, before any of it is read: from nobody, none is. Too big by its own say, it is not read either.)
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, { ways: accounts.ways });
+    const asker = await who(req, res, ['GET', 'PUT', 'DELETE']);
+    if (!asker) return;
+    if (method === 'GET') {
+      const had = asker.picture && pictureAt(asker.picture);
+      return had ? pictures.serveOriginal(had, req, res) : json(res, 404, null);
+    }
+    const read = async (): Promise<Buffer | null | typeof TOO_BIG> => (method !== 'PUT' ? null : Number(req.headers['content-length']) > MAX_SENT_BYTES ? TOO_BIG : readUpTo(req, MAX_SENT_BYTES));
+    const came = await body(req, res, asker, MAX_SENT_BYTES, read);
+    if (!came) return;
+    const { said: sent, me } = came;
     const had = me.picture && pictureAt(me.picture);
-    if (method === 'GET') return had ? pictures.serveOriginal(had, req, res) : json(res, 404, null);
-    const said = Number(req.headers['content-length']) > MAX_SENT_BYTES;
-    const sent = method !== 'PUT' ? null : said ? TOO_BIG : await readUpTo(req, MAX_SENT_BYTES);
-    if (sent === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
     const asked = new URL(req.url ?? '/', 'http://localhost').searchParams;
     const crop = cropOf(asked.get('crop'));
     const recut = sent?.length === 0;
@@ -192,14 +193,15 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     let unused = id; // the new one, until the account has it; then the one it had
     try {
       // (Asked again: the account may have gone while the picture was drawn, or have another picture than the one cut.)
-      if (!(await accounts.who(req.headers))) return json(res, 401, { ways: accounts.ways });
-      if (recut && accounts.current(me.id)?.picture !== me.picture) return json(res, 409, null);
+      const still = accounts.current(me.id);
+      if (!still) return void nobody(res);
+      if (recut && still.picture !== me.picture) return json(res, 409, null);
       unused = accounts.repicture(me.id, id);
     } finally {
       pictures.remove(unused);
     }
-    const now = await accounts.who(req.headers);
-    if (now) changed(now);
+    const now: Account = { ...me, ...accounts.current(me.id) };
+    changed(now);
     json(res, 200, now);
   }
 }

@@ -74,7 +74,7 @@ describe('logs', () => {
   it("one's own rounds, a round a line, to whoever is signed in: by no handle, or by their own", async () => {
     expect(await logs('/logs', { id: 'ada' })).toEqual({ status: 200, sent: '{"round":1,"shown":"ada"}\n', type: 'application/x-ndjson', ended: 'ended', listening: 0 });
     expect(await logs('/logs/Bob', { id: 'bob' })).toMatchObject({ status: 200, sent: '{"round":1,"shown":"bob"}\n{"round":2,"shown":"bob"}\n' });
-    expect(await logs('/logs', null)).toMatchObject({ status: 401, sent: 'null' });
+    expect(await logs('/logs', null)).toMatchObject({ status: 401, sent: '{}' });
   });
 
   it('what is in them is told to anyone, signed in or not, and names every kind of thing a log holds', async () => {

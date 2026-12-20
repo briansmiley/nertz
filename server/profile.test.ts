@@ -133,6 +133,35 @@ describe('profile', () => {
     expect(await profile(await signedIn(ADA))).not.toHaveProperty('deckStyle');
   });
 
+  it('a deck style kept that does not read is none chosen, and no bar to signing in', async () => {
+    const ada = await signedIn(ADA);
+    write("update profile set deck_style = '{nope'");
+    expect(await profile(ada)).toMatchObject({ name: 'Ada' });
+    expect(await profile(ada)).not.toHaveProperty('deckStyle');
+  });
+
+  // SMI-711: a round or a real game still arriving as its account was deleted was kept, with its name and its id, for good.
+  it('what is still arriving as the account goes is not kept', async () => {
+    const hand = (seat: number, name: string, bot: string | null) => ({ seat, player: seat, name, bot, out: null, played: 6, nertzLeft: 2, delta: 2 });
+    const late: [string, (id: string) => object][] = [
+      ['/real', () => ({ draft: 'ab'.repeat(12), players: [{ name: 'Ada', handle: 'ada' }, { name: 'Guest' }], rounds: [[1, 2]], finished: false })],
+      ['/stats', (id) => ({ account: id, id: 'ab'.repeat(12), at: Date.now(), round: { code: 'TEST', game: 'g', number: 1, ms: 60_000, hands: [hand(0, 'Ada', null), hand(1, 'Bo', 'slow')], snipes: [], end: { by: 'vote', voters: 1 } } })],
+    ];
+    for (const [path, what] of late) {
+      const ada = await signedIn(ADA);
+      const body = JSON.stringify(what(((await profile(ada)) as { id: string }).id));
+      const asked = request({ host: 'localhost', port: server.port, path, method: 'POST', headers: { origin: ACCOUNTS.url, cookie: ada.cookie, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } });
+      const status = new Promise<number | undefined>((resolve, reject) => asked.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', reject));
+      // (Who it is from has been asked by the time another request is answered, sent after it.)
+      await new Promise<void>((sent) => void asked.write(body.slice(0, 10), () => sent()));
+      for (let i = 0; i < 3; i++) await profile(ada);
+      expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+      asked.end(body.slice(10));
+      expect([path, await status]).toEqual([path, 401]);
+    }
+    for (const table of ['real_game', 'real_player', 'hand', 'offline_sitting']) expect([table, rows(table)]).toEqual([table, []]);
+  });
+
   it('takes a back there is no longer for none', async () => {
     const ada = await signedIn(ADA);
     write("update profile set deck_style = ?", JSON.stringify({ look: { ...PLAIN_LOOK, backs: { k: 'own', back: 'long gone' } }, fourColour: false }));
@@ -536,6 +565,32 @@ describe('profile', () => {
       expect(kept('originals')).toEqual(kept());
       expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
       expect([...kept(), ...kept('originals')]).toEqual([]);
+    });
+
+    // SMI-711: a window still showing Ada, in a browser where Bob has signed in since, deleted Bob's account.
+    it('is asked for by a window that says whose it is: one that shows someone else is refused, and nothing is done to who is signed in', async () => {
+      const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
+      const [adas, bobs] = [await profile(ada), await profile(bob)] as { id: string }[];
+      const as = adas!.id;
+      expect((await bob.ask(PICTURE, await photo(), { method: 'PUT' })).status).toBe(200);
+      const before = await profile(bob);
+      const asks: [string, string, object?][] = [
+        ['/profile', 'DELETE'],
+        ['/profile', 'PUT', { name: 'Ada' }],
+        [PICTURE, 'GET'],
+        [PICTURE, 'PUT', await photo()],
+        [PICTURE, 'DELETE'],
+        ['/profile/people', 'GET'],
+        ['/profile/people/ada', 'PUT'],
+        ['/stats', 'GET'],
+        ['/real', 'POST', { draft: 'ab'.repeat(12), players: [], rounds: [], finished: false }],
+        ['/real/abc', 'DELETE'],
+      ];
+      for (const [path, method, body] of asks) expect([path, method, (await bob.ask(path, body, { method, as })).status]).toEqual([path, method, 401]);
+      expect(await profile(bob)).toEqual(before);
+      // (From a window that shows who is signed in, or one from before they said, it is done.)
+      expect((await bob.ask('/profile', { name: 'Robert' }, { method: 'PUT', as: bobs!.id })).status).toBe(200);
+      expect((await bob.ask('/profile', undefined, { method: 'DELETE', as: bobs!.id })).status).toBe(204);
     });
   });
 

@@ -39,8 +39,8 @@ export interface Accounts {
    * for a few minutes). Never rejects: asking gone wrong is said in the log, and is nobody.
    */
   who(headers: IncomingHttpHeaders): Promise<Account | null>;
-  /** Where `account`'s page is now, the picture it put up, and whether the page is theirs alone: null for an account gone. */
-  current(account: string): Pick<Account, 'handle' | 'picture' | 'private'> | null;
+  /** What `account`'s profile says now: null for an account gone. */
+  current(account: string): Omit<Account, 'id' | 'admin'> | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
   whose(handle: string): { id: string; name: string | null; picture: string | null; private: boolean } | null;
   /**
@@ -405,6 +405,12 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   );
   const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
+  /** What `account`'s profile says now. (A deck style that does not read is none chosen: it is never in the way of signing in.) */
+  const current = (account: string): Omit<Account, 'id' | 'admin'> | null => {
+    const p = named.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined;
+    const deckStyle = p?.deck_style ? styleIn(p.deck_style) : null;
+    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon } : null;
+  };
   const handler = toNodeHandler(auth);
   return {
     ways: [...(options.google ? (['google'] as const) : []), ...(options.email ? (['email'] as const) : [])],
@@ -412,15 +418,11 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     who: async (headers) => {
       // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined);
-      const deckStyle = profile && profile.deck_style !== null ? parseDeckStyle(JSON.parse(profile.deck_style)) : null;
+      const profile = session && current(session.user.id);
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(deckStyle && { deckStyle }), ...(admin && { admin: true as const }), beacon: profile.beacon } : null;
+      return profile ? { id: session.user.id, ...profile, ...(admin && { admin: true as const }) } : null;
     },
-    current: (account) => {
-      const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
-      return profile ? { handle: profile.handle, picture: profile.picture && pictureUrl(profile.picture), private: profile.private === 1 } : null;
-    },
+    current,
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;
       return them ? { ...them, picture: them.picture && pictureUrl(them.picture), private: them.private === 1 } : null;
@@ -487,6 +489,15 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
     forget: (account) => forgets.forEach((f) => f.run(account)),
   };
+}
+
+/** The deck style kept as `kept`: null for what is none. */
+function styleIn(kept: string): DeckStyle | null {
+  try {
+    return parseDeckStyle(JSON.parse(kept));
+  } catch {
+    return null;
+  }
 }
 
 /** The address a request for a code names, as Better Auth keys it. */

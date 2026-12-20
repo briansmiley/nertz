@@ -1,6 +1,10 @@
 // What every answer over HTTP has in common, written once: JSON out, a body in (no more of it than is wanted), whose
-// request it is, and a handler that may not be set up on this server, or may throw.
+// request it is, what anything asked of one's own account must get past first (`preamble`), and a handler that may not
+// be set up on this server, or may throw.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import { AS_HEADER } from '../shared/paths';
+import type { Account } from '../shared/types';
+import type { Accounts } from './accounts';
 
 /** Answers `status` with `body` as JSON, which no browser is to keep (and whatever else `headers` says). */
 export const json = (res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}): void =>
@@ -27,7 +31,11 @@ export async function readBytes(req: IncomingMessage, max: number): Promise<Buff
 /** The JSON a request carries (`readBytes`): null for none that reads, `TOO_BIG` for more than `max` bytes. */
 export async function readJson(req: IncomingMessage, max: number): Promise<unknown> {
   const bytes = await readBytes(req, max);
-  if (bytes === TOO_BIG) return TOO_BIG;
+  return bytes === TOO_BIG ? TOO_BIG : jsonIn(bytes);
+}
+
+/** The JSON `bytes` are: null for none that reads. */
+export function jsonIn(bytes: Buffer): unknown {
   try {
     return JSON.parse(bytes.toString('utf8')) as unknown;
   } catch {
@@ -60,6 +68,45 @@ export const readUpTo = (req: IncomingMessage, max: number, ms = READ_MS): Promi
 
 /** Whose request it is, as far as a rate goes: Fly's word for it, which a client cannot forge; with none (not behind Fly), where the socket comes from. */
 export const clientIp = (req: IncomingMessage): string => String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress ?? '');
+
+/**
+ * What anything asked of one's own account gets past before its handler does a thing, in this order: it is asked in a way
+ * there is (405); a change comes from a page of ours (403: `home`, as Better Auth asks of its own); someone is signed in
+ * (401, with the ways in); and that is whoever the window it comes from shows, as it says by `AS_HEADER` (401 too: that
+ * window has not heard yet that someone else has signed in since, and asks who). A window from before they said it is
+ * not asked. Then what it carries, no more than its handler wants (413), by when the account may have gone (401).
+ */
+export function preamble({ accounts, home }: { accounts: Pick<Accounts, 'who' | 'current' | 'ways'>; home: string | undefined }) {
+  const nobody = (res: ServerResponse): null => (json(res, 401, { ways: accounts.ways }), null);
+  /** Whether it is asked in one of the ways `allow` names, and if it is a change, from a page of ours: else it is answered. */
+  function ours(req: IncomingMessage, res: ServerResponse, allow: readonly string[]): boolean {
+    const method = req.method ?? 'GET';
+    if (!allow.includes(method)) return (res.writeHead(405, { allow: allow.join(', ') }).end(), false);
+    if (method !== 'GET' && (!home || req.headers.origin !== home)) return (json(res, 403, null), false);
+    return true;
+  }
+  return {
+    ours,
+    /** Who asks, as their window has it too: null for a request that does not get this far, which is then answered. */
+    async who(req: IncomingMessage, res: ServerResponse, allow: readonly string[]): Promise<Account | null> {
+      if (!ours(req, res, allow)) return null;
+      const me = await accounts.who(req.headers);
+      const as = req.headers[AS_HEADER];
+      return me && (as === undefined || as === me.id) ? me : nobody(res);
+    },
+    /**
+     * What a request carries, as `read` reads it (JSON, unless said), and `me` as they are once it has all come: null
+     * for too much, or if they are gone by then, which is then answered. What is done with it at once is done to an account there is.
+     */
+    async body<M extends Account | null, T = unknown>(req: IncomingMessage, res: ServerResponse, me: M, max: number, read?: (req: IncomingMessage, max: number) => Promise<T | typeof TOO_BIG>): Promise<{ said: T; me: M } | null> {
+      const said = await (read ?? readJson)(req, max);
+      if (said === TOO_BIG) return (json(res, 413, null), null); // (the rest of it let go as it comes: cut off, its sender would not hear this)
+      const now = me && accounts.current(me.id);
+      return me && !now ? nobody(res) : { said: said as T, me: { ...me, ...now } as M };
+    },
+    nobody,
+  };
+}
 
 /** A handler threw: an answer (500, `body` as JSON), not a crash. One it had already begun is ended with that. */
 export function failed(res: ServerResponse, body: unknown = null): void {

@@ -30,6 +30,11 @@ export const TABLES_PATH = '/tables';
 export const HEALTHZ_PATH = '/healthz';
 /** `${DEV_AS_PATH}/<handle>` signs the browser in as whoever's page that is: in local development, and on staging and previews as a made-up account (server/index.ts says when it answers). */
 export const DEV_AS_PATH = '/dev/as';
+/**
+ * What a window says with anything it asks of one's own account: whose window it is (the id of the account it shows). The
+ * server does it only if that is who its cookie says is signed in (server/http.ts `preamble`).
+ */
+export const AS_HEADER = 'x-nertz-as';
 /** The game's websocket. */
 export const WS_PATH = '/ws';
 
