@@ -31,9 +31,9 @@ const METER_MS = 120;
 
 interface VoiceState {
   /**
-   * The player is in voice, and their microphone may be on: from their press of Join, or from the server's word, as
-   * this window is seated, that it holds their place (`seated`); until they leave, or the server has no place of theirs.
-   * The microphone follows it (`take`, `letGo`). Nothing a browser keeps makes it true.
+   * The player is in voice, and their microphone may be on: from their press of Join until they leave, are put out, or
+   * are at this table as this player no more. It is this page's to know, the line up or down, and the microphone
+   * follows it (`take`, `letGo`). Only a page loaded again starts with it, from the page before (`handed`).
    */
   inVoice: boolean;
   muted: boolean;
@@ -94,38 +94,44 @@ const set = (next: Partial<VoiceState>): void => state.set({ ...state.get(), ...
 const status = (): VoiceState['status'] => state.get().status;
 const myId = (): number | undefined => current().room?.me;
 
-/** Join was pressed, and the server has yet to say we are in voice. */
-let joining = false;
-
 /**
- * What the player has said of their place (left it, muted or unmuted themself) that the server has not yet shown it
- * knows (`sync`): with the line down it cannot be told, and it may still hold the place as it was. It is told as this
- * window is seated again. Kept over a reload too, but only what makes less of the place: a copy of it in another tab
- * can close a microphone and never open one.
+ * What a page in voice leaves the one it is loaded again as (as every page is for a new build), written as it goes and
+ * taken out by the next: so no copy of this tab has it, nor any other window of the player's.
  */
-type Word = 'left' | 'muted' | 'unmuted';
-let untold: Word | null = null;
-const WORD_KEY = 'nertz.voice';
-function say(word: Word | null): void {
-  if (word === untold) return;
-  untold = word;
-  try {
-    if (word === 'left' || word === 'muted') sessionStorage.setItem(WORD_KEY, word);
-    else sessionStorage.removeItem(WORD_KEY);
-  } catch {
-    // storage unavailable: after a reload, the place is as the server has it
-  }
+interface Handed {
+  room: string;
+  me: number;
+  muted: boolean;
 }
-// As the page before this one left it. (A build from before this one kept a table and a microphone here: not a word, and gone with the next.)
+const HANDED_KEY = 'nertz.voice';
+/** What the page before this one left, until this one is seated. */
+let handed: Partial<Handed> | null = null;
 try {
-  const was = sessionStorage.getItem(WORD_KEY);
-  if (was === 'left' || was === 'muted') untold = was;
-  else if (was !== null) sessionStorage.removeItem(WORD_KEY);
+  handed = JSON.parse(sessionStorage.getItem(HANDED_KEY) ?? 'null') as typeof handed;
+  sessionStorage.removeItem(HANDED_KEY);
 } catch {
-  // storage unavailable
+  // storage unavailable (or not ours): after a reload, Join is pressed again
 }
-/** Whose place it was as this window was last seated. */
-let as: number | undefined;
+if (typeof addEventListener !== 'undefined') {
+  addEventListener('pagehide', () => {
+    const { room } = current();
+    const { inVoice, muted } = state.get();
+    const next = inVoice && room ? { room: room.code, me: room.me, muted } : handed;
+    try {
+      if (next) sessionStorage.setItem(HANDED_KEY, JSON.stringify(next));
+    } catch {
+      // storage unavailable
+    }
+  });
+  // (Gone and come back as it was, the page has its own memory.)
+  addEventListener('pageshow', () => {
+    try {
+      sessionStorage.removeItem(HANDED_KEY);
+    } catch {
+      // storage unavailable
+    }
+  });
+}
 
 /** Tells the server, if this window is seated: in voice as we are now, or out of it. */
 function tell(on: boolean): void {
@@ -142,8 +148,6 @@ function hush(): void {
 /** Join: in voice at this table from now. Call from a click. (Not with the line down: there is no one to say whether we may.) */
 export function joinVoice(): Promise<void> {
   if (current().status !== 'online') return Promise.resolve();
-  say(null);
-  joining = true;
   set({ error: null, inVoice: true });
   return take();
 }
@@ -168,7 +172,7 @@ async function take(): Promise<void> {
   } catch {
     void made?.close();
     if (ask !== asks) return;
-    leaveVoice(); // (a page loaded again has a place held)
+    leaveVoice();
     set({ error: 'No microphone: check the browser permission.' });
     return;
   }
@@ -191,14 +195,12 @@ async function take(): Promise<void> {
   tell(true);
 }
 
-/** Leave: out of voice from now, and until Join is pressed again. `theirs`: the player's own word, for the server to hear; not when it is the server that has no place for them. */
-export function leaveVoice(theirs = true): void {
+/** Leave: out of voice from now, and until Join is pressed again. `say`: to the server too (if the line is down, as it is back: `seated`); not when it is the server that put us out. */
+export function leaveVoice(say = true): void {
   if (!state.get().inVoice) return;
-  joining = false;
   set({ inVoice: false });
   letGo();
-  say(theirs ? 'left' : null);
-  if (theirs) tell(false);
+  if (say) tell(false);
 }
 
 /** The microphone released, or no longer asked for, and every connection closed. */
@@ -225,8 +227,6 @@ function letGo(): void {
 export function setMuted(muted: boolean): void {
   set({ muted });
   hush();
-  if (!state.get().inVoice) return;
-  say(muted ? 'muted' : 'unmuted');
   if (status() === 'on') tell(true);
 }
 
@@ -383,46 +383,37 @@ let hold: ReturnType<typeof setTimeout> | undefined;
 /**
  * The websocket dropped: the connections are closed, and `sync` makes them again once we are back. The microphone is
  * held (or still asked for) for `HOLD_MS`, so a blip neither flickers the browser's light nor asks again; still down
- * then, it is let go. Whether we are in voice still is the server's to say (`seated`), but for a Join it had not
- * answered: that one is over.
+ * then, it is let go until we are.
  */
 export function dropped(): void {
-  if (joining) return leaveVoice(false);
   hangUp();
   clearTimeout(hold);
   hold = setTimeout(letGo, HOLD_MS);
 }
 
 /**
- * This window has been seated at its table (a page loaded, a line that was down), and the server says whose place in
- * voice it holds. Ours among them: we are in voice still, muted or not as it says, unless we have said otherwise
- * since. Otherwise we are not, and the microphone is let go. The one way into voice but for a press of Join.
+ * This window has been seated at its table, and says where it stands. A page that has been running goes by itself: in
+ * voice it carries on, muted as it is now, and otherwise it gives up any place the server still holds. Only a page
+ * loaded again has the server's word to go by, `held`: in voice if the page before it was and the place is held still,
+ * muted if either says so.
  */
-export function seated(members: readonly VoiceMember[], held: readonly VoiceMember[]): void {
+export function seated(held: readonly VoiceMember[]): void {
   clearTimeout(hold);
-  const me = myId();
-  const place = held.find((m) => m.id === me);
-  // (Seated as someone else, what this window had unmuted is not theirs.)
-  if (me !== as && untold === 'unmuted') say(null);
-  as = me;
-  if (place && untold === 'left') return tell(false);
-  if (place) {
-    set({ inVoice: true, muted: untold ? untold === 'muted' : place.muted });
-    hush();
-    void take();
-  }
-  sync(members, held);
+  const { room } = current();
+  const place = held.find((m) => m.id === room?.me);
+  if (handed && place && handed.room === room?.code && handed.me === place.id) set({ inVoice: true, muted: place.muted || handed.muted !== false });
+  else if (ran && place && !state.get().inVoice) tell(false);
+  handed = null;
+  ran = true;
+  if (state.get().inVoice) void take();
 }
+/** This page has been seated before: what it knows of its place is its own. (Newly loaded, it leaves a place it was not handed to the window that has it, or to run out.) */
+let ran = false;
 
-/** The server said who is in voice, and whose place it holds: connect to whoever is new, drop whoever has gone. */
-export function sync(members: readonly VoiceMember[], held: readonly VoiceMember[]): void {
+/** The server said who is in voice: connect to whoever is new, drop whoever has gone. */
+export function sync(members: readonly VoiceMember[]): void {
   const me = myId();
   const mine = members.find((m) => m.id === me);
-  const place = mine ?? held.find((m) => m.id === me);
-  // What we said is known now.
-  if (untold === 'left' ? !place : !place || (mine && mine.muted === (untold === 'muted'))) say(null);
-  if (mine) joining = false;
-  else if (!place && !joining) leaveVoice(false); // (held for us no longer, before our microphone was there)
   if (mine && !state.get().inVoice) return tell(false); // (the server has us in voice, and we are not: a word of ours crossed with one of its)
   if (status() !== 'on' || !mine) return;
   for (const id of [...peers.keys()]) if (!members.some((m) => m.id === id)) closePeer(id);

@@ -133,6 +133,9 @@ describe('the chat\'s lines', () => {
           expect(room.h, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(LINE.one);
           expect(room.w, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(90);
         }
+        // As wide as is worth typing in, wherever the room above the felt is high enough for the field and a line.
+        const above = grow(L.middle, L.rim).y - 4 - (L.fit.chat!.y + L.fit.chat!.h + UNDER);
+        if (above >= FIELD + LINE.one) expect(at.still.w, `${W}x${H}, ${n}: the field`).toBeGreaterThanOrEqual(LINE.least);
         // The field to type in leaves a line its room under it, or is in the row of the buttons: clear of them, and of the felt.
         const chat = L.fit.chat!;
         if (!at.field) expect(at.still.h, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(FIELD + LINE.one);

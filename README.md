@@ -797,17 +797,21 @@ its room, and with a card in hand none of it takes any.
   **Leave** (in Join's place; the slip stays open), a microphone beside your name and in the row of buttons that mutes
   you, who else is there and who is muted, a ring around whoever is making sound (your own goes by what is sent), and your
   microphone's level and gate.
-- **Who is in voice** is the server's to say (`places`, server/chat.ts), by player. The place of someone whose connection
-  drops is held for them for ten seconds (`HOLD_MS`), and they are listed as away until their window says it is in voice
-  again. Over a restart of the server the places of everyone then in voice are held for thirty seconds from when it is up
-  (`RESTART_HOLD_MS`): a deploy puts nobody out. Leaving, being kicked and the host's switches end a place, held or not,
-  and whoever comes back as another player has none.
-- **When the microphone is on.** After a press of Join; or, without one, when a window is seated at the table and the
-  server says it holds that very player's place (`seated`, client/voice.ts), as after a short drop, a page loaded again
-  or a deploy: muted if they were, and the browser may ask for the microphone again. With no place held, it takes a press
-  of Join. A dropped connection keeps the microphone for ten seconds at most. Leaving or muting yourself with the line
-  down counts: the server hears of it as the window is back (`Word`), and until then the browser keeps that one word over
-  a reload, which can only close a microphone.
+- **When the microphone is on.** In voice or not, muted or not, is what the page itself knows (`VoiceState`,
+  client/voice.ts): from a press of Join until Leave, leaving the table, the host's switches, or being another player
+  there (kicked, signed in or out). A page that keeps running goes by that alone: with the line down its microphone is let
+  go after ten seconds (`HOLD_MS`), and as it is back, however long that took and whatever the server has kept, it is in
+  voice again if it was, muted as it is now. Leaving or muting with the line down counts.
+- **A page loaded again** has no such memory, and goes by what the page before left it as it went (`Handed`) and by the
+  server, which must still hold the place: then it is in voice again, muted if either says so, and the browser may ask for
+  the microphone again. Any other window (another tab, another device, a copy of this tab) presses Join, which takes the
+  place over.
+- **Who is in voice** for the others is the server's to say (`places`, server/chat.ts), by player. The place of someone
+  whose connection drops is held for ten seconds, and they are listed as away until their window says it is in voice
+  again. As the server stops, the places are kept for the next one, which holds them for thirty seconds from when it is up
+  (`RESTART_HOLD_MS`): a deploy puts nobody out. After a crash there are none: the copy kept for one is up to half a
+  minute old, and somebody may have muted themself since. The host's switches end a place, held or not, and a window
+  that missed it is told as it is back.
 - **How voices travel.** A WebRTC mesh, audio only: every pair of players in voice has one direct peer connection (15 for
   six of them), so each can see the others' network addresses. Offers, answers and ICE candidates go through the game's
   websocket (`{ t: 'signal', to }`, `to` a player's id); the server forwards them only between two players of the same

@@ -58,7 +58,7 @@ const SIGNAL_REFILL_S = 5;
 
 /** What of it is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, and the places in voice. Not what is said, which is passed on and kept nowhere (public/privacy.html). */
 export interface KeptSocial extends SocialSettings {
-  /** Only if there are any, with when each runs out if it was held already (`Place`). The server before this one leaves them out and reads the rest, so `KEPT` stands: it takes every name here for a field of its `Social`, so none may be one of those. */
+  /** Only as the server stops, if there are any, with when each runs out if it was held already (`Place`). The server before this one leaves them out and reads the rest, so `KEPT` stands: it takes every name here for a field of its `Social`, so none may be one of those. */
   places?: (VoiceMember & { until?: number })[];
 }
 
@@ -86,13 +86,14 @@ export class Social {
    * comes back as someone else has none. Changed in `place`, `hold` and `leave` alone.
    */
   private places = new Map<Member, Place>();
-  /** How often anything that is kept (`kept`) has changed. */
-  changes = 0;
+  /** Whoever the switches put out, until they join again: told so at each new connection, for the line may have been down, or dying, as it was said. */
+  private out = new WeakSet<Member>();
   /** The number of the last line passed on, which only a page on an older build reads (shared/chat.ts, `lines`). From the clock, so that it rises over a restart too: such a page still has the lines from before it, and takes a number it knows for one of those. */
   private passed = Date.now();
 
-  kept(): KeptSocial {
-    const places = [...this.places].map(([m, { muted, held }]) => ({ id: m.id, muted, ...(held && { until: held.until }) }));
+  /** `stopping`: with the places in voice, for the next server to hold. Kept in case of a crash they would be as much as half a minute old, and open a microphone since muted. */
+  kept(stopping = false): KeptSocial {
+    const places = !stopping ? [] : [...this.places].map(([m, { muted, held }]) => ({ id: m.id, muted, ...(held && { until: held.until }) }));
     return { ...this.switches(), ...(places.length ? { places } : {}) };
   }
 
@@ -112,8 +113,9 @@ export class Social {
     for (const m of [...this.places.keys()]) this.leave(m);
   }
 
-  /** `member` has a new connection (first time or a reconnect): it is told the switches and who is in voice, before its first snapshot. A place of theirs is held for it until it says it is in it. */
+  /** `member` has a new connection (first time or a reconnect): it is told the switches and who is in voice, before its first snapshot. A place of theirs is held until it says it is in it. */
   joined(member: Member, members: () => readonly Member[]): void {
+    if (this.out.has(member)) member.conn?.send({ t: 'outOfVoice' });
     if (this.talks(member)) this.dropped(member, members); // (a second socket as them: the first was in voice)
     else member.conn?.send(this.state());
   }
@@ -134,28 +136,23 @@ export class Social {
   private place(member: Member, muted: boolean): void {
     clearTimeout(this.places.get(member)?.held?.timer);
     this.places.set(member, { muted, held: null });
-    this.changes++;
+    this.out.delete(member);
   }
 
   /** The place `member` is in is held for them until `until`; then they are out, and `members` are told. */
   private hold(member: Member, until: number, members: () => readonly Member[]): void {
     this.places.get(member)!.held = { until, timer: setTimeout(() => this.away(member, members()), until - Date.now()) };
-    this.changes++;
   }
 
   /** `member`'s place in voice is gone: whether there was one. */
   private leave(member: Member): boolean {
     clearTimeout(this.places.get(member)?.held?.timer);
-    if (!this.places.delete(member)) return false;
-    this.changes++;
-    return true;
+    return this.places.delete(member);
   }
 
   /** `member` has given up their seat to watch: out of voice, if those watching are kept out of it. */
   unseated(member: Member, members: readonly Member[]): void {
-    if (!this.places.has(member) || this.mayVoice(member)) return;
-    this.putOut(member);
-    this.announce(members);
+    if (this.putOut(member)) this.announce(members);
   }
 
   handle(member: Member, members: readonly Member[], isHost: boolean, msg: SocialClientMsg): void {
@@ -168,13 +165,12 @@ export class Social {
         this.voice = msg.voice ?? this.voice;
         this.watchText = msg.watchText ?? this.watchText;
         this.watchVoice = msg.watchVoice ?? this.watchVoice;
-        this.changes++;
         // Voice switched off puts everyone out at once, and off for those watching puts them out; nobody is put back in when it returns.
-        for (const m of [...this.places.keys()]) if (!this.mayVoice(m)) this.putOut(m);
+        for (const m of members) this.putOut(m);
         return this.announce(members);
       }
       case 'voice': {
-        if (msg.on && !this.mayVoice(member)) return this.putOut(member);
+        if (msg.on && !this.mayVoice(member)) return this.refuse(member);
         if (msg.on) this.place(member, msg.muted);
         else if (!this.leave(member)) return;
         return this.announce(members);
@@ -222,9 +218,17 @@ export class Social {
     return this.voice && (this.watchVoice || taking(member));
   }
 
-  /** Put out of voice (or kept out of it) by the host's switches, and told so: a client that only saw the list without it would take that for a reconnect and ask again. */
-  private putOut(member: Member): void {
-    this.leave(member);
+  /** `member` is out of voice if the host's switches keep them out: whether they had a place. One without a connection may be in voice still for all their window knows, though their place has run out. */
+  private putOut(member: Member): boolean {
+    if (this.mayVoice(member)) return false;
+    const had = this.leave(member);
+    if (had || !member.conn) this.refuse(member);
+    return had;
+  }
+
+  /** Tells `member` that the switches keep them out: a page that only saw the list without it would carry on. */
+  private refuse(member: Member): void {
+    this.out.add(member);
     member.conn?.send({ t: 'outOfVoice' });
   }
 

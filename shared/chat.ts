@@ -16,8 +16,8 @@ export const CHAT_RATE_MS = 5000;
 export const SIGNAL_MAX_LENGTH = 8000;
 /**
  * How long a dropped connection keeps its place in voice (server/chat.ts, `dropped`), counted from when it dropped, and
- * its window the microphone (client/voice.ts, `dropped`). Back sooner, they are in voice still and nobody is told
- * anything; back later, they are out of it, and press Join.
+ * its window the microphone (client/voice.ts, `dropped`). Back sooner, nobody is told anything; back later, the others
+ * have been told that they left, and a page loaded again presses Join (one that was running joins by itself).
  */
 export const HOLD_MS = 10_000;
 /** The same for whoever was in voice as the server stopped, counted from when the next one is up: long enough for a window's next try (5 seconds at most) and for loading the new build's page. */
@@ -82,8 +82,8 @@ export type SocialServerMsg =
   /**
    * The switches, who is in voice (`inVoice`), and whose place in it is held for them (`held`: their connection dropped,
    * or is another one now, and there is nothing to connect to until they are back). Sent when a connection sits down,
-   * before its first snapshot, and whenever any of it changes. A window that finds itself in `held` as it is seated
-   * takes the place up by saying so (`voice`): that, and a press of Join, is all that lets it open a microphone.
+   * before its first snapshot, and whenever any of it changes. A page loaded again that finds itself in `held` as
+   * it is seated, and was in voice as it went, takes the place up by saying so (`voice`).
    */
   | ({ t: 'social'; inVoice: VoiceMember[]; held: VoiceMember[]; ice?: IceServer[] } & SocialSettings)
   /** To one connection: the host's switches keep it out of voice. Its `voice` on was refused, or it has just been put out (sent before the `social` without it). */

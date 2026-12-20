@@ -226,11 +226,11 @@ export function linesAt(L: Layout): LinesAt | null {
   const down = (w: number, things: (Rect | null)[]): Room => ({ w, h: Math.max(0, Math.min(L.window.h - 8, ...things.flatMap((r) => (r && r.x < x + w + 4 && right(r) > x && r.y + r.h > y ? [r.y - 4] : []))) - y) });
   const largest = (rooms: Room[]): Room | undefined => rooms.reduce<Room | undefined>((a, b) => (a && a.w * a.h >= b.w * b.h ? a : b), undefined);
   const yours = [felt, L.me?.box ?? null, name, clock, knobs, stuck, vote, skip];
-  // Above the felt, as wide as they like; or beside it, as far down as your cards.
+  // Above the felt, as wide as they like; or beside it, as far down as your cards: if that is wide enough to type in, or above is too low for the field and a line.
   const above = down(Math.min(LINE.most, 0.78 * L.window.w), yours);
   const beside = down(Math.min(above.w, felt.x - 4 - x), yours);
   const capped = (r: Room): Room => ({ ...r, h: Math.min(r.h, LINE.still) });
-  const still = largest([above, ...(beside.w >= 90 ? [beside] : [])].map(capped))!;
+  const still = largest([above, ...(beside.w >= (above.h < FIELD + LINE.one ? 90 : LINE.least) ? [beside] : [])].map(capped))!;
   const after = right(chat) + 8;
   const inRow = yours.flatMap((r) => (r && right(r) > after && r.y < y && r.y + r.h > chat.y ? [r.x - 4] : []));
   const field = still.h < FIELD + LINE.one ? { left: after - x, width: Math.min(LINE.most, Math.min(L.window.w - 8, ...inRow) - after) } : null;

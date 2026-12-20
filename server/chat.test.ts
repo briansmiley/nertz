@@ -336,6 +336,27 @@ describe('voice', () => {
     }
   });
 
+  it('tells a window that missed it, as it comes back, that the switches put it out, until it joins again', () => {
+    vi.useFakeTimers();
+    for (const away of [0, HOLD_MS + 1]) {
+      const { room, conns } = roomWith(2);
+      join(room, conns[1]!);
+      room.disconnect(conns[1]!);
+      vi.advanceTimersByTime(away);
+      for (const voice of [false, true]) send(room, conns[0]!, { t: 'social', voice });
+      const again = () => {
+        const back = new FakeConn();
+        room.join(back, 'P1', 'tok-0001', true);
+        return back;
+      };
+      const back = again();
+      expect(back.msgs[0]).toEqual({ t: 'outOfVoice' });
+      join(room, back);
+      expect(again().of('outOfVoice')).toEqual([]);
+      room.close();
+    }
+  });
+
   it('is the player\'s and not the window\'s: signed in as someone else at the table, it has theirs', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(2);
@@ -361,7 +382,9 @@ describe('voice', () => {
     send(room, conns[2]!, { t: 'voice', on: true, muted: true });
     room.disconnect(conns[3]!);
     vi.advanceTimersByTime(HOLD_MS / 2);
-    const kept = JSON.stringify(room.kept());
+    const kept = JSON.stringify(room.kept(true));
+    // Kept as a round goes on, for a crash, it has none: who was in voice half a minute ago may have muted themself since, or left.
+    expect(room.kept().social).not.toHaveProperty('places');
     room.close();
     const soon = Room.restored(JSON.parse(kept))!;
     const d = new FakeConn();
@@ -386,40 +409,17 @@ describe('voice', () => {
 
   it('is kept under a name the server before this one has no field of: it takes each for its own, and reads the rest', () => {
     const { room, conns } = roomWith(2);
-    expect(Object.keys(room.kept().social)).toEqual(['text', 'voice', 'watchText', 'watchVoice']);
+    expect(Object.keys(room.kept(true).social)).toEqual(['text', 'voice', 'watchText', 'watchVoice']);
     join(room, conns[1]!);
-    const { places, ...switches } = room.kept().social;
+    const { places, ...switches } = room.kept(true).social;
     expect(places).toEqual([at(1)]);
     expect(Object.keys(switches)).toEqual(['text', 'voice', 'watchText', 'watchVoice']);
     // (The fields of that server's `Social`, which its `restore` assigned onto.)
-    for (const own of ['recent', 'signalBudget', 'inVoice', 'kept', 'restore', 'joined', 'away', 'handle', 'state', 'announce', 'passed', 'tell', 'pass']) expect(Object.keys(room.kept().social)).not.toContain(own);
+    for (const own of ['recent', 'signalBudget', 'inVoice', 'kept', 'restore', 'joined', 'away', 'handle', 'state', 'announce', 'passed', 'tell', 'pass']) expect(Object.keys(room.kept(true).social)).not.toContain(own);
     // And a table it kept has no places: nobody is in voice.
     const back = new Social();
     back.restore(switches, () => []);
     expect(back.kept()).toEqual(switches);
-    room.close();
-  });
-
-  it('is a change to what is kept, as are the switches, so that a table nobody plays a card at is kept again', () => {
-    vi.useFakeTimers();
-    const { room, conns } = roomWith(2);
-    const [a, b] = conns as [FakeConn, FakeConn];
-    let was = room.edition;
-    const changed = () => was !== (was = room.edition);
-    const rev = room.rev;
-    join(room, b);
-    expect(changed()).toBe(true);
-    send(room, b, { t: 'voice', on: true, muted: true });
-    expect(changed()).toBe(true);
-    send(room, a, { t: 'social', text: false });
-    expect(changed()).toBe(true);
-    send(room, a, { t: 'chat', text: 'not kept' });
-    expect(changed()).toBe(false);
-    expect(room.rev).toBe(rev);
-    room.disconnect(b);
-    was = room.edition;
-    vi.advanceTimersByTime(HOLD_MS);
-    expect(changed()).toBe(true);
     room.close();
   });
 });

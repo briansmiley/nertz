@@ -151,7 +151,7 @@ onSocial((msg) => {
     if (msg.text !== state.get().text) tell(); // (who came and went before the switch is told, or not, as it was then)
     set({ text: msg.text, voice: msg.voice, watchText: msg.watchText, watchVoice: msg.watchVoice, inVoice: msg.inVoice, voiceHeld: msg.held ?? [] /* (none from the server before this one, if a deploy is taken back) */ });
     // (Sent before the first snapshot of a connection, it waits for that: only then does this window know who it is.)
-    if (current().status === 'online') (barred(), sync(msg.inVoice, state.get().voiceHeld), look());
+    if (current().status === 'online') (barred(), sync(msg.inVoice), look());
   } else if (msg.t === 'outOfVoice') {
     outOfVoice(); // the host's switches keep us out: the microphone is released at once
   } else {
@@ -175,7 +175,10 @@ onNet(() => {
       set({ inVoice: [], voiceHeld: [] });
     }
     if (net.status === 'online') {
-      if (!wasOnline) seated(state.get().inVoice, state.get().voiceHeld);
+      // (Another table, or another player at this one: sent away, or signed in or out. Voice was not theirs.)
+      const other = here && (here.code !== net.room.code || here.me !== net.room.me);
+      if (other) outOfVoice();
+      if (other || !wasOnline) seated(state.get().voiceHeld);
       barred();
     }
     // (The last of those watching sat down: their slip has nothing to show, and must not keep the chat's lines hidden.)

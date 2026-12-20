@@ -248,19 +248,19 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   // changes (`keepChanged`), and whatever it is doing as the server goes down (`update`). Kept no longer once that round
   // is scored (what is kept is never a round already in the record) or the table is forgotten.
   const kept = db && { put: db.prepare('insert or replace into room (code, kept) values (?, ?)'), drop: db.prepare('delete from room where code = ?') };
-  /** How much had changed at each table (`Room.edition`) as it was last kept. */
+  /** The `rev` each table was last kept at. */
   const keptAt = new WeakMap<Room, number>();
   const unkeep = (code: string): void => guard('forgetting a kept table', () => void kept?.drop.run(code));
   /** Keeps tables as they are now, in one write: `these`, or else those with a round on that have changed since they were last kept. */
-  const keep = (these?: Iterable<Room>): void => {
+  const keep = (these?: Iterable<Room>, stopping = false): void => {
     if (!db || !kept) return;
     guard('keeping the tables', () =>
       transaction(db, () => {
-        const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.edition);
+        const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.rev);
         for (const room of due) {
           guard(`table ${room.code}`, () => {
-            kept.put.run(room.code, JSON.stringify(room.kept()));
-            keptAt.set(room, room.edition);
+            kept.put.run(room.code, JSON.stringify(room.kept(stopping)));
+            keptAt.set(room, room.rev);
           });
         }
       }),
@@ -484,7 +484,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const update = (): void => {
     updating = true;
     for (const room of rooms.values()) guard(`table ${room.code}`, () => (room.halt(), room.flush()));
-    keep(rooms.values());
+    keep(rooms.values(), true);
     for (const ws of wss.clients) ws.close(CLOSE_UPDATE);
   };
 
