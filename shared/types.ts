@@ -406,41 +406,58 @@ export const MAX_REAL_ROUNDS = 100;
 export const MAX_REAL_SCORE = 99;
 /** The most real games listed at once (`GET /real`): more are asked for past them. */
 export const REAL_LISTED = 50;
+/** The most real games one writer has kept: some ten years of two a week. (They are in the one file everything kept is in, and anyone signed in can write them.) */
+export const MAX_REAL_GAMES = 1000;
 
 /** A real game's sheet: each round's score for each player, in the players' order; null for one who sat it out. */
 export type RealRounds = (number | null)[][];
 
 /**
- * A real game as it is sent to be kept (`POST /real`), whole each time: as it is being written, and `finished`. Each
- * player has the `name` their column is written under, and is someone you follow and who follows you, or you, or someone
- * already in it (by `handle`), or a guest (with none: a name on this game alone). `draft` is drawn by the browser for
- * the sheet it is written on: sent again, it is the same game, as it is now written. `by` is whose it is (`Account.id`):
- * from anyone else, signed in since in another window, it is not taken.
+ * A real game as it is sent to be kept (`POST /real`), whole each time: as it is being written, and `finished`. `draft`
+ * is drawn by the browser for the sheet it is written on: a writer has one game of it. `was` is the revision of the game
+ * this was made from (`RealGame.yours`), null for none: of the game of that draft, or for an unfinished one of a draft not
+ * kept yet, of the writer's unfinished one, whose place it takes. A game kept at any other is not touched. `rev` is drawn
+ * for what is sent, and is the game's revision once it is kept: sent again (its answer never came), it is kept already.
+ * Each player has the `name` their column is written under, and is whoever's column was at `seat` in the game it was
+ * made from; or someone you follow and who follows you, or you (by `handle`); or a guest (with neither: a name on this
+ * game alone). `by` is whose it is (`Account.id`): from anyone else, signed in since in another window, it is not taken.
  */
 export interface RealGameSent {
   by: string;
   draft: string;
-  players: { name: string; handle?: string }[];
+  was: string | null;
+  rev: string;
+  players: { name: string; seat?: number; handle?: string }[];
   rounds: RealRounds;
   finished: boolean;
 }
 
-/** A game played with real cards that you wrote down (finished or not), or are in and is finished (`GET /real`), as its sheet. */
+/** A game played with real cards that you wrote down (finished or not), or are in and is finished (`GET /real/<id>`), as its sheet. */
 export interface RealGame {
   id: string;
   /** When it was begun. */
   at: number;
-  /** You wrote it down: it is yours to edit (as `draft`) and delete. Anyone else in it can only take themselves off it. */
-  mine: boolean;
-  draft?: string;
+  /** You wrote it down: it is yours to edit (as `draft`, from this revision of it) and delete. Null for anyone else in it, who can only take themselves off it. */
+  yours: { draft: string; rev: string } | null;
   /** Counted, on the record of everyone in it; until then, its writer's alone to see. */
   finished: boolean;
   /**
    * Its players, in the order of the sheet's columns: the name each was written under (none left, for an account since
    * gone), which is you, and the handle of one with an account (not of one whose page is private, unless you wrote it down).
    */
-  players: { name: string; you: boolean; handle: string | null }[];
+  players: RealPlayer[];
   rounds: RealRounds;
+}
+
+export interface RealPlayer {
+  name: string;
+  you: boolean;
+  handle: string | null;
+}
+
+/** A real game as a line of the list of yours (`GET /real`): what you came to in it, null for one you are not in. */
+export interface RealLine extends Omit<RealGame, 'yours' | 'rounds'> {
+  total: number | null;
 }
 
 /**

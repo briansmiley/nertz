@@ -665,7 +665,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
   /** Deleting the account: asked once more (`Asked`), then going, the button waiting on it; one that did not go puts the question away. */
   const [deleting, setDeleting] = useState<'asked' | 'going' | null>(null);
   const [among, choose] = useAmong();
-  const games = useReal();
+  const real = useReal();
   return (
     <div className="profile">
       <div className="you">
@@ -679,7 +679,7 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
         <ListCounts handle={account.handle} />
       </div>
       <Record among={among} choose={choose} />
-      <RealGames account={account} games={games ?? []} />
+      <RealGames account={account} games={real?.games ?? []} />
       <div className="outs">
         <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account

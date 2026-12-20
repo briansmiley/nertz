@@ -292,6 +292,16 @@ const MIGRATIONS: string[] = [
      select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
        from real_score s join real_player p on p.game = s.game and p.seat = s.seat join real_game g on g.id = s.game
       where g.finished_at is not null;`,
+  // `rev`: which revision of a real game is kept, another at every change to its sheet, so that nothing made from an older
+  // one is written over it (server/rounds.ts `saveReal`). `real_left`: who took themselves off a game, for its writer not
+  // to put them back on it.
+  `alter table real_game add column rev text not null default '';
+   update real_game set rev = lower(hex(randomblob(16)));
+   create table real_left (
+     game text not null references real_game (id) on delete cascade,
+     account text not null,
+     primary key (game, account)
+   ) strict, without rowid;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

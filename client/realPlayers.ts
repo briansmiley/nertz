@@ -1,7 +1,7 @@
 // The players of a real game (client/Real.tsx): who is offered for one being written and in what order, whether taking
 // one out is asked about first, and what each comes to.
 import { cleanName } from '../shared/protocol';
-import type { RealGame, RealRounds } from '../shared/types';
+import type { RealLine, RealRounds } from '../shared/types';
 import type { Offer } from './Combo';
 
 /** Someone with an account, who can be put in a game. */
@@ -10,17 +10,28 @@ export interface Known {
   handle: string;
 }
 
-/** Whether what is typed is in that name. */
-export const named = (name: string, typed: string): boolean => name.toLowerCase().includes(typed.trim().toLowerCase());
+/** Those of these what is typed is in: in their name, and after them in their handle (of two of one name, it is what tells them apart). */
+export function found<T extends { name: string; handle?: string }>(people: T[], typed: string): T[] {
+  const it = typed.trim().toLowerCase();
+  const named = people.filter((p) => p.name.toLowerCase().includes(it));
+  return [...named, ...people.filter((p) => p.handle?.includes(it) && !named.includes(p))];
+}
 
 /** Those of these of this name, in any case. */
 export const called = <T extends { name: string }>(name: string, players: T[]): T[] => players.filter((p) => p.name.toLowerCase() === name.toLowerCase());
+
+/** These as offered: you (`you`, your handle) said to be you, and one of a name another has too told apart by their handle. */
+export function offered(people: Known[], you: string): Offer[] {
+  const names = new Map<string, number>();
+  for (const { name } of people) names.set(name.toLowerCase(), (names.get(name.toLowerCase()) ?? 0) + 1);
+  return people.map((k) => (k.handle === you ? { ...k, note: 'you' } : names.get(k.name.toLowerCase())! > 1 ? { ...k, note: k.handle } : k));
+}
 
 /**
  * These with those of your real games (`games`, the latest first) before the rest, whoever was in the last of them
  * first: of many, they are the likeliest to be at the table again. Otherwise in the order they came in.
  */
-export function latestFirst(people: Known[], games: RealGame[]): Known[] {
+export function latestFirst(people: Known[], games: Pick<RealLine, 'players'>[]): Known[] {
   /** The latest game each was in, by its place among them. */
   const last = new Map<string, number>();
   games.forEach((g, i) => g.players.forEach((p) => p.handle && !last.has(p.handle) && last.set(p.handle, i)));
@@ -37,10 +48,10 @@ export const OFFERED = 8;
  * So a guest can be added whoever is on the sheet already, and whether or not there is anyone to offer.
  */
 export function toAdd(free: Offer[], typed: string): { offers: Offer[]; more: number } {
-  const found = free.filter((k) => named(k.name, typed));
-  const some = found.length > OFFERED + 1 ? OFFERED : found.length;
+  const those = found(free, typed);
+  const some = those.length > OFFERED + 1 ? OFFERED : those.length;
   const guest = cleanName(typed);
-  return { offers: [...found.slice(0, some), ...(guest ? [{ name: guest, note: 'guest' }] : [])], more: found.length - some };
+  return { offers: [...those.slice(0, some), ...(guest ? [{ name: guest, note: 'guest' }] : [])], more: those.length - some };
 }
 
 /** Whether the player at `seat` has a score in any round: taken out, there is something to lose. */
@@ -51,4 +62,10 @@ export function comesTo(rounds: RealRounds, seat: number, average: boolean): num
   const scores = rounds.flatMap((r) => r[seat] ?? []);
   const total = scores.reduce((sum, n) => sum + n, 0);
   return average ? (scores.length ? total / scores.length : null) : total;
+}
+
+/** The best of what they come to (`comesTo`), once those with a score differ: null before, and whoever has none is no part of it. */
+export function bestOf(rounds: RealRounds, players: number, average: boolean): number | null {
+  const reached = Array.from({ length: players }, (_, seat) => (hasScore(rounds, seat) ? comesTo(rounds, seat, average)! : null)).filter((n) => n !== null);
+  return new Set(reached).size > 1 ? Math.max(...reached) : null;
 }

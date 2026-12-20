@@ -2,7 +2,7 @@
 // asked of them after: one person's record, how they have done against someone else, and how much the game is played. A hand someone played signed
 // in is theirs; every hand, theirs or not, is kept with the name it was played under. And the games played with real
 // cards and written down after (`saveReal`): kept apart from the rounds played here, with a record of their own.
-import { REAL_LISTED, type Among, type BotLevel, type Played, type RealGame, type RealRounds, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type RoundScore, type Stats, type Usage, type Versus } from '../shared/types';
+import { MAX_REAL_GAMES, REAL_LISTED, type Among, type BotLevel, type Played, type RealGame, type RealLine, type RealPlayer, type RealRounds, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type RoundScore, type Stats, type Usage, type Versus } from '../shared/types';
 import { transaction, type Db } from './db';
 import type { RoundLog } from './roundlog';
 
@@ -33,6 +33,23 @@ export interface RoundRecord {
   /** The round to play back (server/roundlog.ts), where the room has all of it: of one played offline, only if it plays back here (server/stats.ts). Which build played it is said where it is kept. */
   log?: Omit<RoundLog, 'engine'>;
 }
+
+/** A real game as its writer sent it (shared/types.ts `RealGameSent`), each player found: whoever is at `seat` in the game it was made from, or an account, or (null) a guest. */
+export interface RealSheet {
+  draft: string;
+  was: string | null;
+  rev: string;
+  players: { name: string; who: { seat: number } | { account: string } | null }[];
+  rounds: RealRounds;
+  finished: boolean;
+}
+
+/**
+ * What came of sending one: the game as it is kept now, or null for none (an unfinished one emptied); `stale`, it was made
+ * from another revision than the one kept, which is as it was (null: none is); it cannot be kept for the player at that place
+ * on it, who is on it twice, or (`left`) took themselves off it; or its writer has as many as are kept.
+ */
+export type RealSaved = { game: RealGame | null } | { stale: RealGame | null } | { player: number; left?: true } | { full: true };
 
 /** How many days `usage` counts day by day: a window of them, the latest ending today. */
 export const USAGE_DAYS = 14;
@@ -93,33 +110,34 @@ export interface Rounds {
   /** How `account` has done against `other`, over the rounds both played (of those `among` says), snipes between the two of them too: all noughts for none. */
   versus(account: string, other: string, among?: RecordAmong): Versus;
   /**
-   * Keeps `by`'s real game of `draft` (the browser's, for the sheet) as it is written now, at `at`: its players in the
-   * sheet's order, each under a name and, for one with an account, theirs (no account twice), and its rounds (one with
-   * no score in it is none). Its id. Unfinished, it counts for nobody and is seen by `by` alone, and `by` has one at
-   * most: a new draft takes the place of the last. Sent `finished`, it is finished from then on, and sent again it is
-   * edited. An unfinished one with no players is none: null.
+   * Keeps `by`'s real game as it is written now, at `at`: the one way a sheet is kept, as it is being written, finished
+   * and edited. It takes the place of the game kept of its draft, or (unfinished, and there is none) of `by`'s unfinished
+   * one, there being one at most: only if it was made from that game's revision (`was`; null, from none), and never an
+   * unfinished one a finished game's. Anything else is `stale`, and nothing is touched. One kept already (its `rev`) is
+   * answered as it was. Its players are in the sheet's order, each under a name and, for one with an account, theirs (no
+   * account twice, nor one that took itself off the game); a round with no score in it is none. Unfinished, it counts for
+   * nobody and is seen by `by` alone, and with no players it is none.
    */
-  saveReal(by: string, draft: string, players: { name: string; account: string | null }[], rounds: RealRounds, finished: boolean, at?: number): string | null;
-  /** `by`'s game of `draft`, as it is kept: whether it is finished, and its players with an account (each as they are now). Null for none. */
-  realDraft(by: string, draft: string): { finished: boolean; accounts: { id: string; handle: string | null }[] } | null;
+  saveReal(by: string, sheet: RealSheet, at?: number): RealSaved;
   /**
-   * How many of the finished real games `by` wrote down have a guest of this name (in any case) in them, and not
-   * `account`. One with two such guests is not counted: nothing says which of them it is.
+   * The finished real games `by` wrote down that have a guest of this name (in any case) in them, and not `account`, nor
+   * were left by them: their ids. One with two such guests is not among them: nothing says which of them it is.
    */
-  realGuests(by: string, name: string, account: string): number;
-  /** Makes the guest in every one of those (`realGuests`) `account`, all or none of them, under the name they have: how many. */
-  linkReal(by: string, name: string, account: string): number;
+  realGuests(by: string, name: string, account: string): string[];
+  /** Makes the guest in those of `games` that are still among those (`realGuests`) `account`, all or none of them, under the name they have: how many. */
+  linkReal(by: string, name: string, account: string, games: string[]): number;
   /**
-   * The real games `account` wrote down, or is in and are finished: its unfinished one first, then the latest; REAL_LISTED
-   * at most, past the first `skip`. Or (`id`) that one alone, if it is one of them.
+   * The real games `account` wrote down, or is in and are finished: its unfinished one first, then the latest;
+   * REAL_LISTED at most. Or those after the finished one begun `at` and of that `id`, whether or not it is there still.
    */
-  real(account: string, skip?: number, id?: string): RealGame[];
-  /**
-   * Takes the real game `id` off `account`'s record: the game itself goes, for whoever wrote it down; anyone else in
-   * it is taken off it, their scores left under the name they were written with, as a guest's. False for a game that
-   * is neither.
-   */
-  unreal(account: string, id: string): boolean;
+  real(account: string, after?: { at: number; id: string }): RealLine[];
+  /** The real game `id`, if it is one of them; and the one `account` is writing. */
+  realGame(account: string, id: string): RealGame | null;
+  realWriting(account: string): RealGame | null;
+  /** Deletes the real game `id`, for whoever wrote it down: false for anyone else. */
+  dropReal(account: string, id: string): boolean;
+  /** Takes `account` off the real game `id`, for good: their scores are left under the name they were written with, as a guest's. False for its writer, or a game they are not in. */
+  leaveReal(account: string, id: string): boolean;
   /**
    * How much the game is played: each of USAGE_DAYS days, the window `back` windows before the one ending the day of
    * `now`, and the latest USAGE_LISTED sittings ended in it. A day is a date in the asker's `zone` (an IANA name, as
@@ -278,41 +296,64 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const logsOf = db.prepare('select round, header from round_log where instr(header, ?) > 0');
   const relog = db.prepare('update round_log set header = ? where round = ?');
   const forget = db.prepare("update hand set account = null, name = '' where account = ?");
-  const unwrite = db.prepare('delete from real_game where logged_by = ? and finished_at is null and draft <> ?');
-  const realGame = db.prepare(
-    `insert into real_game (id, created_at, logged_by, draft, finished_at) values (lower(hex(randomblob(16))), $at, $by, $draft, $finished)
-       on conflict (logged_by, draft) do update set finished_at = coalesce(finished_at, excluded.finished_at) returning id, finished_at is not null as finished`,
-  );
-  const realOfDraft = db.prepare('select id, finished_at is not null as finished from real_game where logged_by = ? and draft = ?');
-  const realAccounts = db.prepare('select p.account as id, f.handle from real_player p join profile f on f.account = p.account where p.game = ?');
+  // Another revision of a real game: any change to its sheet but a save (which draws its own).
+  const REV = 'lower(hex(randomblob(16)))';
+  const realOfDraft = db.prepare('select id, rev, finished_at is not null as finished from real_game where logged_by = ? and draft = ?');
+  const realUnfinished = db.prepare('select id, rev, 0 as finished from real_game where logged_by = ? and finished_at is null');
+  const realCount = db.prepare('select count(*) as n from real_game where logged_by = ?');
+  const realMade = db.prepare(`insert into real_game (id, created_at, logged_by, draft, finished_at, rev) values (${REV}, ?, ?, ?, ?, ?) returning id`);
+  const realRevised = db.prepare('update real_game set rev = ?, finished_at = coalesce(finished_at, ?) where id = ?');
+  const realSeats = db.prepare('select account from real_player where game = ? order by seat');
+  const realLeft = db.prepare('select 1 from real_left where game = ? and account = ?');
   const realClear = ['delete from real_score where game = ?', 'delete from real_player where game = ?'].map((sql) => db.prepare(sql));
   const realNone = db.prepare('delete from real_game where id = ?');
   const realPlayer = db.prepare('insert into real_player (game, seat, name, account) values (?, ?, ?, ?)');
   const realScore = db.prepare('insert into real_score (game, round, seat, delta) values (?, ?, ?, ?)');
+  /** Those `$account` wrote down, or is in and are finished. */
+  const ITS = `(g.logged_by = $account or g.finished_at is not null) and g.id in (select id from real_game where logged_by = $account union select game from real_player where account = $account)`;
   const realOf = db.prepare(
-    `select g.id, g.created_at as at, g.logged_by is $account as mine, g.finished_at is not null as finished, g.draft from real_game g
-      where (g.logged_by = $account or (g.finished_at is not null and exists (select 1 from real_player p where p.game = g.id and p.account = $account)))
-        and ($id is null or g.id = $id)
-      order by g.finished_at is null desc, g.created_at desc, g.id limit ${REAL_LISTED} offset $skip`,
+    `select g.id, g.created_at as at, g.finished_at is not null as finished, case when g.logged_by = $account then g.draft end as draft, g.rev from real_game g where g.id = $id and ${ITS}`,
   );
-  const realPlayers = db.prepare('select p.seat, p.name, p.account, f.handle, f.private from real_player p left join profile f on f.account = p.account where p.game = ? order by p.seat');
+  const realLines = db.prepare(
+    `select g.id, g.created_at as at, g.finished_at is not null as finished, g.logged_by is $account as mine,
+            (select coalesce(sum(s.delta), 0) from real_player p left join real_score s on s.game = p.game and s.seat = p.seat where p.game = g.id and p.account = $account group by p.seat) as total
+       from real_game g
+      where ${ITS} and ($at is null or (g.finished_at is not null and (g.created_at < $at or (g.created_at = $at and g.id > $past))))
+      order by g.finished_at is null desc, g.created_at desc, g.id limit ${REAL_LISTED}`,
+  );
+  const realPlayers = db.prepare('select p.name, p.account, f.handle, f.private from real_player p left join profile f on f.account = p.account where p.game = ? order by p.seat');
   const realScores = db.prepare('select round, seat, delta from real_score where game = ? order by round, seat');
   const dropReal = db.prepare('delete from real_game where id = ? and logged_by = ?');
   const realGuests = db.prepare(
     `select p.game, p.seat, p.name from real_player p join real_game g on g.id = p.game
       where g.logged_by = $by and g.finished_at is not null and p.account is null
         and not exists (select 1 from real_player o where o.game = p.game and o.account = $account)
+        and not exists (select 1 from real_left o where o.game = p.game and o.account = $account)
       order by p.game`,
   );
   const linkReal = db.prepare('update real_player set account = ? where game = ? and seat = ?');
+  const reviseReal = db.prepare(`update real_game set rev = ${REV} where id = ?`);
   // (Names compared here: SQLite's lower() knows only ASCII's letters.)
   const guestsOf = (by: string, name: string, account: string): { game: string; seat: number }[] =>
     (realGuests.all({ $by: by, $account: account }) as { game: string; seat: number; name: string }[])
       .filter((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())
       .filter((p, i, all) => all[i - 1]?.game !== p.game && all[i + 1]?.game !== p.game);
-  const leaveReal = db.prepare('update real_player set account = null where game = ? and account = ?');
+  const realIn = db.prepare('select 1 from real_player p join real_game g on g.id = p.game where p.game = $id and p.account = $account and g.finished_at is not null and g.logged_by is not $account');
+  const leaveReal = [`update real_game set rev = ${REV} where id = $id`, 'update real_player set account = null where game = $id and account = $account', 'insert into real_left (game, account) values ($id, $account)'].map((sql) => db.prepare(sql));
   // (Its unfinished game is nobody's to finish: it goes.)
-  const forgetReal = ['delete from real_game where logged_by = ? and finished_at is null', "update real_player set account = null, name = '' where account = ?", 'update real_game set logged_by = null where logged_by = ?'].map((sql) => db.prepare(sql));
+  const forgetReal = ['delete from real_game where logged_by = ? and finished_at is null', `update real_game set rev = ${REV} where id in (select game from real_player where account = ?)`, 'delete from real_left where account = ?', "update real_player set account = null, name = '' where account = ?", 'update real_game set logged_by = null where logged_by = ?'].map((sql) => db.prepare(sql));
+  /** A real game's players, as `account` is told of them: a private page's handle to nobody else but whoever wrote the game down (`mine`), as it is who they said it is. (An account gone leaves its scores with no name.) */
+  const playersOf = (game: string, account: string, mine: boolean): RealPlayer[] =>
+    (realPlayers.all(game) as { name: string; account: string | null; handle: string | null; private: number | null }[]).map((p) => ({ name: p.name || '—', you: p.account === account, handle: p.private && !mine && p.account !== account ? null : p.handle }));
+  const realGame = (account: string, id: string): RealGame | null => {
+    const g = realOf.get({ $account: account, $id: id }) as { id: string; at: number; finished: number; draft: string | null; rev: string } | undefined;
+    if (!g) return null;
+    const players = playersOf(g.id, account, g.draft !== null);
+    const rounds: RealRounds = [];
+    for (const { round, seat, delta } of realScores.all(g.id) as { round: number; seat: number; delta: number }[]) (rounds[round - 1] ??= players.map(() => null))[seat] = delta;
+    // (A round's number is its place: none is kept without a score.)
+    return { id: g.id, at: g.at, yours: g.draft === null ? null : { draft: g.draft, rev: g.rev }, finished: g.finished === 1, players, rounds };
+  };
   const offline = db.prepare('insert into offline_sitting (account, game, id) values (?, ?, lower(hex(randomblob(16)))) on conflict (account, game) do update set id = id returning id');
   const unsat = db.prepare('delete from offline_sitting where account = ?');
   const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
@@ -427,57 +468,73 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
         return { round: r.number, ms: r.ms, end, scores, ...(sniped.length ? { snipes: sniped } : {}) };
       });
     },
-    saveReal: (by, draft, players, rounds, finished, at = Date.now()) =>
+    saveReal: (by, sheet, at = Date.now()) =>
       transaction(
         db,
-        () => {
-          // (Sent late by a browser that has not heard this one was finished, it takes the place of none begun since.)
-          if (!finished && !(realOfDraft.get(by, draft) as { finished: number } | undefined)?.finished) unwrite.run(by, draft);
-          const kept = realGame.get({ $at: at, $by: by, $draft: draft, $finished: finished ? at : null }) as { id: string; finished: number };
-          for (const c of realClear) c.run(kept.id);
-          if (!kept.finished && !players.length) {
-            realNone.run(kept.id);
-            return null;
+        (): RealSaved => {
+          type Kept = { id: string; rev: string; finished: number } | undefined;
+          const own = realOfDraft.get(by, sheet.draft) as Kept;
+          const there = own ?? (sheet.finished ? undefined : (realUnfinished.get(by) as Kept));
+          const now = (): RealGame | null => (there ? realGame(by, there.id) : null);
+          if (there?.rev === sheet.rev) return { game: now() };
+          if ((there?.rev ?? null) !== sheet.was || (there?.finished && !sheet.finished)) return { stale: now() };
+          const seats = there ? (realSeats.all(there.id) as { account: string | null }[]) : [];
+          const players: { name: string; account: string | null }[] = [];
+          for (const { name, who } of sheet.players) {
+            const account = who === null ? null : 'account' in who ? who.account : (seats[who.seat]?.account ?? null);
+            if (account !== null && players.some((p) => p.account === account)) return { player: players.length };
+            if (account !== null && own && realLeft.get(own.id, account)) return { player: players.length, left: true };
+            players.push({ name, account });
           }
-          players.forEach((p, seat) => realPlayer.run(kept.id, seat, p.name, p.account));
-          rounds.filter((r) => r.some((n) => n !== null)).forEach((scores, i) => scores.forEach((delta, seat) => delta !== null && realScore.run(kept.id, i + 1, seat, delta)));
-          return kept.id;
+          if (!there && players.length && (realCount.get(by) as { n: number }).n >= MAX_REAL_GAMES) return { full: true };
+          if (there && (!own || !players.length)) realNone.run(there.id);
+          if (!players.length) return { game: null };
+          const finished = sheet.finished ? at : null;
+          const id = own ? own.id : (realMade.get(at, by, sheet.draft, finished, sheet.rev) as { id: string }).id;
+          if (own) realRevised.run(sheet.rev, finished, id);
+          for (const c of realClear) c.run(id);
+          players.forEach((p, seat) => realPlayer.run(id, seat, p.name, p.account));
+          sheet.rounds.filter((r) => r.some((n) => n !== null)).forEach((scores, i) => scores.forEach((delta, seat) => delta !== null && realScore.run(id, i + 1, seat, delta)));
+          return { game: realGame(by, id) };
         },
         true,
       ),
-    realDraft: (by, draft) => {
-      const kept = realOfDraft.get(by, draft) as { id: string; finished: number } | undefined;
-      return kept ? { finished: kept.finished === 1, accounts: realAccounts.all(kept.id) as { id: string; handle: string | null }[] } : null;
-    },
-    realGuests: (by, name, account) => guestsOf(by, name, account).length,
-    linkReal: (by, name, account) =>
+    realGuests: (by, name, account) => guestsOf(by, name, account).map((g) => g.game),
+    linkReal: (by, name, account, games) =>
       transaction(
         db,
         () => {
-          const guests = guestsOf(by, name, account);
-          for (const { game, seat } of guests) linkReal.run(account, game, seat);
+          const guests = guestsOf(by, name, account).filter((g) => games.includes(g.game));
+          for (const { game, seat } of guests) (linkReal.run(account, game, seat), reviseReal.run(game));
           return guests.length;
         },
         true,
       ),
-    real: (account, skip = 0, id) =>
-      (realOf.all({ $account: account, $skip: skip, $id: id ?? null }) as { id: string; at: number; mine: number; finished: number; draft: string }[]).map((g): RealGame => {
-        const players = realPlayers.all(g.id) as { seat: number; name: string; account: string | null; handle: string | null; private: number | null }[];
-        const rounds: RealRounds = [];
-        for (const { round, seat, delta } of realScores.all(g.id) as { round: number; seat: number; delta: number }[]) (rounds[round - 1] ??= players.map(() => null))[seat] = delta;
-        // (A round's number is its place: none is kept without a score. An account gone leaves its scores with no name.)
-        // A private page's handle is told to nobody else but whoever wrote the game down: it is what keeps them in it as it is edited.
-        return {
-          id: g.id,
-          at: g.at,
-          mine: g.mine === 1,
-          finished: g.finished === 1,
-          ...(g.mine === 1 && { draft: g.draft }),
-          players: players.map((p) => ({ name: p.name || '—', you: p.account === account, handle: p.private && g.mine !== 1 && p.account !== account ? null : p.handle })),
-          rounds,
-        };
-      }),
-    unreal: (account, id) => dropReal.run(id, account).changes > 0 || leaveReal.run(id, account).changes > 0,
+    real: (account, after) =>
+      (realLines.all({ $account: account, $at: after?.at ?? null, $past: after?.id ?? null }) as { id: string; at: number; finished: number; mine: number; total: number | null }[]).map((g) => ({
+        id: g.id,
+        at: g.at,
+        finished: g.finished === 1,
+        players: playersOf(g.id, account, g.mine === 1),
+        total: g.total,
+      })),
+    realGame,
+    realWriting: (account) => {
+      const g = realUnfinished.get(account) as { id: string } | undefined;
+      return g ? realGame(account, g.id) : null;
+    },
+    dropReal: (account, id) => dropReal.run(id, account).changes > 0,
+    leaveReal: (account, id) =>
+      transaction(
+        db,
+        () => {
+          if (!realIn.get({ $id: id, $account: account })) return false;
+          leaveReal[0]!.run({ $id: id });
+          for (const l of leaveReal.slice(1)) l.run({ $id: id, $account: account });
+          return true;
+        },
+        true,
+      ),
     forget(account) {
       for (const { round, header } of logsOf.all(`"account":${JSON.stringify(account)}`) as { round: number; header: string }[]) {
         const h = JSON.parse(header) as Omit<RoundLog, 'events'>;

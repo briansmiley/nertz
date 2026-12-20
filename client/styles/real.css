@@ -369,8 +369,14 @@
   color: var(--red);
 }
 
+/* A score that is not the same on the game's other sheet: struck with a highlighter. */
+.real-table .marked {
+  background: color-mix(in srgb, var(--marigold) 45%, transparent);
+}
+
 .real-foot {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.7rem;
   align-items: center;
   justify-content: flex-end;
@@ -378,6 +384,27 @@
 
 .real-foot .error {
   margin-right: auto;
+}
+
+/* The two sheets of a game changed in two places, a word each: the one looked at is underlined. */
+.which {
+  display: flex;
+  gap: 1rem;
+}
+
+.which button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: 600 0.95rem/2.4rem var(--ui);
+  cursor: pointer;
+}
+
+.which button[aria-checked='true'] {
+  color: var(--ink);
+  text-decoration: underline 2px var(--marigold-edge);
+  text-underline-offset: 0.3em;
 }
 
 /* Your real games, on your page (the latest few, See all under them) and on a page of their own: a line each, as high

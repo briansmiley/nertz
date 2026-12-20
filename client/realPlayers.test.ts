@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { RealGame } from '../shared/types';
-import { comesTo, hasScore, latestFirst, OFFERED, toAdd, type Known } from './realPlayers';
+import type { RealLine } from '../shared/types';
+import { bestOf, comesTo, hasScore, latestFirst, offered, OFFERED, toAdd, type Known } from './realPlayers';
 
 const person = (handle: string, name = handle): Known => ({ name, handle });
-const game = (...handles: (string | null)[]): RealGame => ({ id: handles.join(), at: 0, mine: true, finished: true, players: handles.map((handle) => ({ name: handle ?? 'Guest', you: false, handle })), rounds: [] });
+const game = (...handles: (string | null)[]): Pick<RealLine, 'players'> => ({ players: handles.map((handle) => ({ name: handle ?? 'Guest', you: false, handle })) });
 const names = (typed: string, free: Known[]): string[] => toAdd(free, typed).offers.map((o) => `${o.name}${o.note ? ` (${o.note})` : ''}`);
 
 describe('who is offered for a real game', () => {
@@ -18,6 +18,13 @@ describe('who is offered for a real game', () => {
     // (Someone and a guest of one name: both, to choose between.)
     expect(names('Sam', free)).toEqual(['Sam', 'Sam (guest)']);
     expect(names('zed', free)).toEqual(['zed (guest)']);
+  });
+
+  it('of a name many have, each is found by their handle, after those whose name it is', () => {
+    const sams = Array.from({ length: 10 }, (_, i) => person(`sam-${i}`, 'Sam'));
+    expect(toAdd(sams, 'sam-9').offers[0]).toEqual(sams[9]);
+    expect(names('ro', [person('rose', 'Anna'), person('anna', 'Ro')])).toEqual(['Ro', 'Anna', 'ro (guest)']);
+    expect(offered([person('ada', 'Ada'), person('sam-1', 'Sam'), person('sam-2', 'SAM'), person('bo', 'Bo')], 'ada').map((o) => o.note)).toEqual(['you', 'sam-1', 'sam-2', undefined]);
   });
 
   it('of many, no more than are offered at once, and how many besides; the guest is offered all the same', () => {
@@ -56,6 +63,12 @@ describe('what a player of a real game comes to', () => {
   it('is their total, or their average over the rounds they played alone', () => {
     expect([0, 1, 2].map((seat) => comesTo(rounds, seat, false))).toEqual([12, 9, 0]);
     expect([0, 1, 2].map((seat) => comesTo(rounds, seat, true))).toEqual([4, 4.5, null]); // (the third sat them all out)
+  });
+  it('is the best of those who played alone: sitting every round out beats nobody', () => {
+    expect(bestOf([[-3, -2, null]], 3, false)).toBe(-2);
+    expect(bestOf([[-3, null, null]], 3, false)).toBeNull();
+    expect(bestOf([[-3, 0, null]], 3, true)).toBe(0);
+    expect(bestOf([[4, 4]], 2, false)).toBeNull();
   });
   it('counts a round of nought as played', () => {
     expect(comesTo([[6], [0]], 0, true)).toBe(3);
