@@ -693,9 +693,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const p = info(seat);
     return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
-  /** The seats whose hands have their nertz pile on the left (`Look.nertzLeft`). */
-  const onLeft = game.players.filter((p) => dress(p.seat).nertzLeft).map((p) => p.seat).join();
-  const nertzLeft = useMemo(() => (onLeft ? onLeft.split(',').map(Number) : []), [onLeft]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is drawn
   // by the stylesheet and measured off the page (fittings.ts): the cards are laid out round it as it was measured.
   const fit = useFittings();
@@ -704,7 +701,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
    * sorting: where the wash lies and each pile is gathered, and whether the table is cleared for them (`Plan.clears`).
    * (The game cannot change once the round is scored: the round is the dependency, not each snapshot of it.)
    */
-  const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, 'sort', null, pad, [], fit), game) : null), [results, room.round, W, H, you, pad, fit]);
+  const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, { stage: 'sort', keep: pad, fit }), game) : null), [results, room.round, W, H, you, pad, fit]);
   const clears = !!plan?.clears;
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
@@ -748,6 +745,9 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   // (Everyone at the table has a place round it: whoever is not in the round, an empty one while it is played.)
   const seated = room.players.filter((p) => p.seat !== null).map((p) => p.seat).join(); // (those watching have no place at it)
   const sitting = useMemo(() => (seated ? seated.split(',').map(Number) : []), [seated]);
+  /** The seats whose hands, and empty places, have the nertz pile on the left (`Look.nertzLeft`). */
+  const lefts = [...new Set([...game.players.map((p) => p.seat), ...sitting])].filter((seat) => dress(seat).nertzLeft).join();
+  const onLeft = useMemo(() => (lefts ? lefts.split(',').map(Number) : []), [lefts]);
   // The round's hands at the table: once the score sheet is up, only of those still sitting where they played them.
   const kept = handsAt(stage, room).join();
   const hands = useMemo(() => game.players.filter((g) => kept.split(',').includes(`${g.seat}`)), [game, kept]);
@@ -765,9 +765,12 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const t = setTimeout(() => setOpened(null), TURN_OVER().duration * 1000);
     return () => clearTimeout(t);
   }, [opened]);
+  const dealing = game.status.at === 'dealing' || replaying;
+  /** Dealt one card after another, as it is but with reduced motion. */
+  const dealt = dealing && !calm();
   /** Where the tray is (`trayOf`). */
   const tray = trayOf(stage, carrying || opened !== null);
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft]);
+  const L = useMemo(() => computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands, tray, onLeft, dealt }), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, onLeft, dealt]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
@@ -933,7 +936,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const ended = end && end.by !== 'nertz' && !(end.by === 'vote' && end.voters <= 1) ? end.by : null;
   /** Those who got Nertz: the caller, and anyone else whose nertz pile is empty. */
   const out = wentOut(game);
-  const dealing = game.status.at === 'dealing' || replaying;
   /** The round is paused (the card over the table says by whom), and the table is not on its score sheet. */
   const paused = !!room.paused && !results;
   /** The line to the table is up: until it is, the card over a paused table offers nothing (an update: the table is on its way back). */
@@ -970,8 +972,8 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const dealMs = replaying ? DEAL_MS : room.timerMs;
   const deck = useMemo(() => {
     const plan = new Map<string, Dealt>();
-    if (!dealing || dealMs === null || calm()) return plan;
-    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)), undefined, nertzLeft);
+    if (!dealt || dealMs === null) return plan;
+    const laid = computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands: hands.map((p) => undealt(p, dealMs)), onLeft });
     const on = new Map(laid.cards.map((c) => [c.card.id, c]));
     for (const p of hands) {
       const out = dealOrder(p);
@@ -989,7 +991,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       if (top && last !== null && !on.get(top.card.id)) plan.set(top.card.id, { x: top.x, y: top.y, under: 0, wait: null, seen: last });
     }
     return plan;
-  }, [dealing, dealMs, W, H, game, you, stage, peek, pad, sitting, fit, hands, byId]);
+  }, [dealt, dealMs, W, H, game, you, stage, peek, pad, sitting, fit, hands, onLeft, byId]);
   const grace = inGrace(game);
   /** Who paused the round, if it is paused (`Pause`). */
   const pausedBy = room.paused;

@@ -138,22 +138,22 @@ describe('who is at the table between rounds', () => {
   it('lays out a place for each hand of the round still at the table then, and none for anyone gone or anyone who sat down since: they have one at the next deal', () => {
     const view = room.game!;
     const hands = view.players.filter((g) => handsAt('sheet', room).includes(g.seat));
-    const L = computeLayout(1440, 900, view, 0, 'sheet', null, undefined, sitting, undefined, hands);
+    const L = computeLayout(1440, 900, view, 0, { stage: 'sheet', sitting, hands });
     expect(L.opponents.map((o) => o.seat)).toEqual([]); // (seat 2 someone else's now, seat 4 new: neither is of the round)
     expect(L.cards.filter((c) => c.pile !== 'slot' && c.pile !== 'tray').every((c) => c.card.owner === 0)).toBe(true);
     // The one who sat down since, looking on: no place of their own, they watch the table as anyone without one does.
-    const theirs = computeLayout(1440, 900, view, 4, 'sheet', null, undefined, sitting, undefined, hands);
+    const theirs = computeLayout(1440, 900, view, 4, { stage: 'sheet', sitting, hands });
     expect([theirs.me, theirs.opponents.map((o) => o.seat)]).toEqual([null, [0]]);
     // While the round's end plays out, it is the table as the round left it: every hand of it, and nobody who sat down as it ended.
-    expect(computeLayout(1440, 900, view, 0, 'wash', null, undefined, sitting).opponents.map((o) => o.seat)).toEqual([1, 2, 3]);
+    expect(computeLayout(1440, 900, view, 0, { stage: 'wash', sitting }).opponents.map((o) => o.seat)).toEqual([1, 2, 3]);
     // Only while a round is played does whoever sits at the table without a hand of it have a place: an empty one.
-    expect(computeLayout(1440, 900, view, 0, 'live', null, undefined, sitting).opponents.map((o) => o.seat)).toEqual([1, 2, 3, 4]);
+    expect(computeLayout(1440, 900, view, 0, { sitting }).opponents.map((o) => o.seat)).toEqual([1, 2, 3, 4]);
   });
 
   it('lays the table out for one alone at it (everyone else gone since: the one bot taken off), whatever the shape of the window', () => {
     const view = room.game!;
     for (const [W, H] of [[1440, 900], [390, 844], [844, 390]] as const) {
-      const L = computeLayout(W, H, view, 0, 'sheet', null, undefined, [0], undefined, view.players.filter((g) => g.seat === 0));
+      const L = computeLayout(W, H, view, 0, { stage: 'sheet', sitting: [0], hands: view.players.filter((g) => g.seat === 0) });
       expect(L.opponents).toEqual([]);
       const box = L.me!.box;
       expect([L.felt.cx, L.felt.cy, L.fs, box.x, box.y, box.w, box.h, ...L.cards.flatMap((c) => [c.x, c.y, c.s])].every(Number.isFinite)).toBe(true);

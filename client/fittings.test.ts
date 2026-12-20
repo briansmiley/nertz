@@ -15,7 +15,7 @@ function corners(W: number, H: number): Fittings {
     clock: { x: -999, y: 0, w: 58, h: 22 },
   };
 }
-const laid = (W: number, H: number, fit = corners(W, H), left = false): Layout => computeLayout(W, H, inPlay(seats(2), lcg(2)), 0, 'live', null, undefined, [], fit, undefined, undefined, left ? [0] : []);
+const laid = (W: number, H: number, fit = corners(W, H), left = false): Layout => computeLayout(W, H, inPlay(seats(2), lcg(2)), 0, { fit, onLeft: left ? [0] : [] });
 /** Your hand with the nertz pile on the left (the setting; everyone else starts with it on the right). */
 const onLeft = (W: number, H: number, fit = corners(W, H)): Layout => laid(W, H, fit, true);
 
