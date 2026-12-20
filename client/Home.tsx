@@ -188,11 +188,11 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
         {(side === 'following' || side === 'followers') && signedIn ? (
           <PeopleList list={side} head={<Back onClick={() => goBack(signedIn.handle)} />} onTable={pick} />
         ) : at.side === 'real' && signedIn ? (
-          <RealSide account={signedIn} game={at.game} back={() => goBack(signedIn.handle)} />
+          <RealSide key={signedIn.id} account={signedIn} game={at.game} back={() => goBack(signedIn.handle)} />
         ) : side === 'games' && signedIn ? (
-          <RealHistory account={signedIn} back={() => goBack(signedIn.handle)} />
+          <RealHistory key={signedIn.id} account={signedIn} back={() => goBack(signedIn.handle)} />
         ) : side === 'page' && signedIn ? (
-          <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
+          <Profile key={signedIn.id} account={signedIn} head={<Back onClick={() => goBack()} />} />
         ) : at.side === 'theirs' ? (
           <Theirs handle={at.handle} head={<Back onClick={() => goBack()} />} />
         ) : side === 'in' && ways ? (

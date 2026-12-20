@@ -625,14 +625,14 @@ describe('your real games, as the server says them', () => {
 
   it('what came of one sent: kept, or another is; who it is not kept with, or no room; a no; and no answer, for the server gone wrong or an answer that does not read', () => {
     expect(readSaid(200, { game })).toEqual({ game });
-    expect(readSaid(200, { game: null })).toEqual({ game: null });
+    expect(readSaid(200, { game: null })).toBeNull();
     expect(readSaid(409, { game })).toEqual({ stale: game });
     expect(readSaid(409, { game: null })).toEqual({ stale: null });
     expect(readSaid(400, { off: { c1: 'Bob', c2: '—' } })).toEqual({ off: { c1: 'Bob', c2: '—' } });
     expect(readSaid(400, { off: { c1: 7 } })).toBe('no');
     expect(readSaid(400, { full: true })).toBe('full');
-    for (const status of [400, 401, 403, 413]) expect(readSaid(status, null)).toBe('no');
-    for (const status of [0, 429, 502]) expect(readSaid(status, null)).toBeNull();
+    for (const status of [400, 403, 413]) expect(readSaid(status, null)).toBe('no');
+    for (const status of [0, 401, 429, 502]) expect(readSaid(status, null)).toBeNull();
     expect(readSaid(200, null)).toBeNull();
   });
 });

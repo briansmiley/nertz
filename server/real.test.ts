@@ -142,13 +142,44 @@ describe('real games kept', () => {
     expect(save(rounds, 'ada', 'd1', PLAYERS, ROUNDS, true)).toBe(id);
     expect(rounds.real('bob').map((g) => g.id)).toEqual([id, done]);
     expect(rounds.stats('bob', 'real')).toMatchObject({ rounds: 6 });
-    // One emptied of players before it was finished is none; and so is the one of an account gone.
-    const empty = save(rounds, 'ada', 'd3', PLAYERS, [], false);
-    expect(send(rounds, 'ada', 'd3', [], [], false)).toEqual({ game: null });
-    expect(rounds.realGame('ada', empty)).toBeNull();
+    // The one of an account gone is none.
     save(rounds, 'ada', 'd4', PLAYERS, ROUNDS, false);
     rounds.forget('ada');
     expect(count('real_game')).toBe(2);
+  });
+
+  it('one emptied of players is the one being written still, and not listed: sent again, its answer lost, it is as any other, and it is begun as it next has some', () => {
+    const rounds = openRounds(db);
+    const id = save(rounds, 'ada', 'd1', PLAYERS, ROUNDS, false, { was: null, rev: 'a', at: 1 });
+    const empty = send(rounds, 'ada', 'd1', [], [], false, { was: 'a', rev: 'b', at: 2 });
+    expect(empty).toMatchObject({ game: { id, at: 1, players: [], rounds: [] } });
+    expect(send(rounds, 'ada', 'd1', [], [], false, { was: 'a', rev: 'b' })).toEqual(empty);
+    expect([rounds.real('ada'), rounds.realWriting('ada')?.id, count('real_gone')]).toEqual([[], id, 0]);
+    // (Its first save, come late, does not make it again.)
+    expect(send(rounds, 'ada', 'd1', PLAYERS, ROUNDS, false, { was: null, rev: 'a' })).toMatchObject({ stale: { id, players: [] } });
+    expect(save(rounds, 'ada', 'd1', PLAYERS, ROUNDS, false, { was: 'b', rev: 'c', at: 3 })).toBe(id);
+    expect(rounds.real('ada')).toMatchObject([{ id, at: 3, finished: false }]);
+  });
+
+  it('one never kept, made from one finished or deleted since, is kept, and that one is as it was', () => {
+    for (const gone of [true, false]) {
+      const rounds = openRounds(db);
+      const other = save(rounds, 'ada', `there${gone}`, PLAYERS, ROUNDS, false, { was: null, rev: 'a' });
+      if (gone) drop(rounds, 'ada', other);
+      else save(rounds, 'ada', `there${gone}`, PLAYERS, ROUNDS, true, { was: 'a' });
+      const id = save(rounds, 'ada', `here${gone}`, PLAYERS, [[7, 7, 7]], false, { was: 'a' });
+      expect(rounds.realWriting('ada')).toMatchObject({ id, rounds: [[7, 7, 7]] });
+      expect(rounds.realGame('ada', other)?.rounds).toEqual(gone ? undefined : ROUNDS);
+      drop(rounds, 'ada', id);
+    }
+  });
+
+  it('of those deleted, the latest are remembered, as many as one can have, each writer\'s by themselves', () => {
+    const rounds = openRounds(db);
+    drop(rounds, 'bob', save(rounds, 'bob', 'bobs', PLAYERS, ROUNDS, true));
+    for (let i = 0; i < MAX_REAL_GAMES + 2; i++) drop(rounds, 'ada', save(rounds, 'ada', `d${i}`, PLAYERS.slice(0, 1), [], false, { was: null }));
+    expect(count('real_gone')).toBe(MAX_REAL_GAMES + 1);
+    for (const [by, draft] of [['bob', 'bobs'], ['ada', 'd2'], ['ada', `d${MAX_REAL_GAMES + 1}`]] as const) expect(send(rounds, by, draft, PLAYERS, ROUNDS, false, { was: null })).toEqual({ stale: null });
   });
 
   it('a writer has one being written at a time: another takes its place only if made from it, and a finished one takes nobody\'s', () => {
@@ -160,7 +191,9 @@ describe('real games kept', () => {
     const done = save(rounds, 'ada', 'other', PLAYERS, ROUNDS, true, { was: null });
     expect(rounds.real('ada').map((g) => g.id)).toEqual([phone, done]);
     const laptop = save(rounds, 'ada', 'laptop', PLAYERS.slice(0, 1), [], false, { was: 'p' });
-    expect(send(rounds, 'ada', 'phone', PLAYERS, ROUNDS, false, { was: 'p' })).toEqual({ stale: null });
+    // (What is written on the one that went, in a window that has it up, asks in its turn: that one was not deleted.)
+    expect(send(rounds, 'ada', 'phone', PLAYERS, ROUNDS, false, { was: 'p' })).toEqual({ stale: rounds.realGame('ada', laptop) });
+    expect(count('real_gone')).toBe(0);
     expect(rounds.real('ada').map((g) => g.id)).toEqual([laptop, done]);
   });
 

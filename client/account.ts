@@ -5,8 +5,8 @@
 // much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole, type Answer } from './ask';
-import { forgetSheets } from './realKeep';
-import type { Said } from './realSheet';
+import { forgetSheets, leftBy, writingSaver } from './realKeep';
+import type { Said, Saver } from './realSheet';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
@@ -34,6 +34,7 @@ const set = (next: Signed): void => {
   heard(you ?? (waysIn(next) ? null : undefined)); // (rounds played offline go to whoever this is: client/record.ts)
   if (you) cameIn(you.handle); // (signed in from the way in: it is your page)
   signed.set(next);
+  if (you && leftBy(you.id)) void writer(you.id).refresh(); // (a real game written here that the server has not heard)
 };
 
 /**
@@ -102,7 +103,6 @@ async function ask(): Promise<void> {
     if (n !== asks || !reach().server) return;
     if (res?.ok) {
       signedOut();
-      forgetSheets(you.id);
       return ask();
     }
     set('unknown');
@@ -207,9 +207,7 @@ function leaveYourPage(): void {
 
 export async function signOut(): Promise<void> {
   await forgetPush().catch(() => {});
-  const you = signedIn(signed.get());
-  const res = await post('/sign-out', {}).catch(() => null);
-  if (you && res?.ok) forgetSheets(you.id);
+  await post('/sign-out', {}).catch(() => null);
   leaveYourPage();
   await ask();
 }
@@ -598,10 +596,10 @@ async function changeReal(path: string, method: 'POST' | 'DELETE', by: string, b
 export function readSaid(status: number, body: unknown): Said {
   const said = body as { game?: unknown; off?: unknown; full?: unknown } | null;
   if (status === 200 || status === 409) {
-    const game = said?.game === null ? null : readGame(said?.game);
-    return game === null && said?.game !== null ? null : status === 200 ? { game } : { stale: game };
+    const game = readGame(said?.game);
+    return game ? (status === 200 ? { game } : { stale: game }) : status === 409 && said?.game === null ? { stale: null } : null;
   }
-  if (status === 0 || status === 429 || status >= 500) return null;
+  if (status === 0 || status === 401 || status === 429 || status >= 500) return null; // (401: it waits for its writer)
   const off = status === 400 && said?.off && typeof said.off === 'object' ? Object.entries(said.off).filter((o): o is [string, string] => text(o[1])) : [];
   if (off.length) return { off: Object.fromEntries(off) };
   return status === 400 && said?.full === true ? 'full' : 'no';
@@ -614,6 +612,9 @@ export async function saveReal(game: RealGameSent): Promise<Said> {
   if (said && typeof said === 'object' && 'off' in said) knownAsks.set(knownAsks.get() + 1);
   return said;
 }
+
+/** The saver of the real game `of` is writing. */
+export const writer = (of: string): Saver => writingSaver(of, { post: (sheet) => saveReal({ by: of, ...sheet }), read: () => realWriting(of) });
 
 /** Who can be put in a real game, as last heard, and whose window heard. */
 const known = store<{ of: string; list: RealPerson[] } | null>(null);
@@ -639,6 +640,14 @@ export function useKnown(): RealPerson[] {
 }
 const NOBODY: RealPerson[] = [];
 
+/** The same as they are now: null until the server has said since this came up, and said again every so often, for as long as it is. */
+export function useKnownNow(by: string): RealPerson[] | null {
+  const [now, setNow] = useState<RealPerson[] | null>(null);
+  useAnswer(realAt(REAL_PEOPLE_PATH, by), (status, body) => readKnown(lapsed(status), body), (list) => list && setNow(list), { every: KNOWN_MS });
+  return now;
+}
+const KNOWN_MS = 5000;
+
 /** The finished real games `by` wrote down that have a guest of this name in them, and not `who`, each at its revision: none, for no answer. */
 export async function guestGames(by: string, name: string, who: string): Promise<Record<string, string>> {
   const { status, body } = await askJson(realAt(REAL_GUESTS_PATH, by, { name, who }));
@@ -649,15 +658,15 @@ export async function guestGames(by: string, name: string, who: string): Promise
 /** Makes the guest of this name `who` in those `games` (`guestGames`), where they are as they were: whether it was heard. (`guestGames` again says which were not.) */
 export const linkGuests = async (by: string, name: string, who: string, games: Record<string, string>): Promise<boolean> => (await changeReal(REAL_GUESTS_PATH, 'POST', by, { name, who, games })).status === 200;
 
-/** Deletes a real game `by` wrote down, as it was at this revision: whether it is gone, or is another by now (`changed`, as `useRealGame` then has it); null for no answer. */
-export async function deleteReal(by: string, id: string, rev: string): Promise<'gone' | 'changed' | null> {
+/** Deletes a real game `by` wrote down, as it was at this revision: whether it is gone. (Another by now, it is not, and `useRealGame` has it.) */
+export async function deleteReal(by: string, id: string, rev: string): Promise<boolean> {
   const { status } = await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE', by, { rev });
-  return status === 200 || status === 404 ? 'gone' : status === 409 ? 'changed' : null;
+  return status === 200 || status === 404;
 }
 /** Takes `by` off a real game someone else wrote down: whether they are off it. */
-export async function leaveReal(by: string, id: string): Promise<'gone' | null> {
+export async function leaveReal(by: string, id: string): Promise<boolean> {
   const { status } = await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}/me`, 'DELETE', by);
-  return status === 200 || status === 404 ? 'gone' : null;
+  return status === 200 || status === 404;
 }
 
 /** Who you follow and who follows you as last heard, and who you are. */

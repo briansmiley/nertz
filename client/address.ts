@@ -167,13 +167,23 @@ export function setRoom(code: string | null): void {
   changed();
 }
 
+/** How many things there are in this window that would be lost with it. */
+let holds = 0;
+const askFirst = (e: BeforeUnloadEvent): void => e.preventDefault();
+/** Has the browser ask before this window goes, until it is let go of (what this returns) by everyone who holds it. */
+export function holdWindow(): () => void {
+  if (!holds++) addEventListener('beforeunload', askFirst);
+  return () => void (--holds || removeEventListener('beforeunload', askFirst));
+}
+
 /** The page held (`holdPage`), and what is told of the browser leaving it. */
 let holding: { path: string; left: () => void } | null = null;
 
-/** Holds the window at the page it is on, for something there that would be lost: the browser's back (or forward) comes to nothing but `left`, until it is let go of (what this returns). */
+/** Holds the window, and it at the page it is on, for something there that would be lost: the browser's back (or forward) comes to nothing but `left`, until it is let go of (what this returns). */
 export function holdPage(left: () => void): () => void {
   const mine = (holding = { path: here(), left });
-  return () => void (holding === mine && (holding = null));
+  const free = holdWindow();
+  return () => (free(), void (holding === mine && (holding = null)));
 }
 
 /**

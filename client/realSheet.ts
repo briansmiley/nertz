@@ -2,7 +2,7 @@
 // finished game is edited. A sheet has the game it was made from, as the server last said it is kept, and every save says
 // which revision that was (shared/types.ts `RealGameSent`). Kept at another by then, and not for an answer to this window
 // that was lost, the server's is not touched, and its writer is asked which of the two is kept, whole (`pick`): nothing
-// of one is ever put in the other. Deleted by then, it stays so. A save with no answer may have been taken: it is sent
+// of one is ever put in the other. Deleted by then (by its writer: nothing else deletes one), it stays so. A save with no answer may have been taken: it is sent
 // again just as it was before anything later is, which the server knows for the same.
 //
 // Its columns are told apart by their ids, and who is in them by the word the server gave for them, never by a name. What
@@ -42,7 +42,7 @@ export interface RealSheet extends Written {
 export type Standing = 'opening' | 'unread' | 'still' | 'saving' | 'failed' | 'full' | 'refused' | 'deleted' | { game: RealGame };
 
 /** What the server made of a sheet sent (client/account.ts `saveReal`): the game as it is kept; made from another revision than this one, which is kept (null: deleted); not with those people, by their columns, each a guest's by that name; no room; a plain no; or null for no answer. */
-export type Said = { game: RealGame | null } | { stale: RealGame | null } | { off: Record<string, string> } | 'full' | 'no' | null;
+export type Said = { game: RealGame } | { stale: RealGame | null } | { off: Record<string, string> } | 'full' | 'no' | null;
 
 /** The rounds with a score in them: those that are kept. */
 export const scored = (rounds: RealRounds): RealRounds => rounds.filter((r) => r.some((n) => n !== null));
@@ -107,14 +107,12 @@ export interface Saver {
   write(next: Written): void;
   /** Sends what there is to send now, finished if so asked. */
   save(finish?: boolean): Promise<void>;
-  /** Kept otherwise than it is here: this one takes that one's place (`mine`), or that one this one's. */
-  pick(mine: boolean): void;
+  /** Kept otherwise than it is here: this one takes that one's place, as it was `shown`; or, for null, that one this one's. */
+  pick(shown: Written | null): void;
   /** Back in front: what the server has is taken up, over a sheet with nothing it has not heard; else that is sent. */
   refresh(): Promise<void>;
   /** With no answer which game is being written: a new one is. */
   fresh(): void;
-  /** Its writer is gone from this browser: nothing of it is kept or sent any more. */
-  retire(): void;
   /** The sheet is up, until what this returns is called: then what is left of one being written is sent once, and nothing is tried again. */
   open(): () => void;
 }
@@ -132,7 +130,6 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
   let busy = false;
   /** Finish was asked for, and is still to be sent. */
   let finish = false;
-  let over = false;
 
   const set = (next: Partial<Saving>): void => {
     const now = { ...state.get(), ...next };
@@ -158,7 +155,7 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
     try {
       for (;;) {
         const { sheet, standing, kept } = state.get();
-        if (over || kept !== null || typeof standing === 'object' || standing === 'opening' || standing === 'unread' || standing === 'deleted') return;
+        if (kept !== null || typeof standing === 'object' || standing === 'opening' || standing === 'unread' || standing === 'deleted') return;
         const done = !!sheet.game?.finished;
         if (!sheet.sent) {
           if (!finish && (done || !writing)) return;
@@ -171,14 +168,13 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
         if (sent.finished) finish = false;
         put({ ...sheet, sent }, 'saving');
         const said = await post({ draft: sheet.draft, was: sheet.game?.yours?.rev ?? null, rev: sent.rev, players: sent.players.map(({ id, name, who }) => ({ id, name, who })), rounds: sent.rounds, finished: sent.finished });
-        if (over) return;
         if (said === null) {
           set({ standing: 'failed' });
           return later(RETRY_MS);
         }
         const now = { ...state.get().sheet, sent: null }; // (it may have been written on meanwhile)
         /** What is kept is what was sent: anything written since is written on that. */
-        const taken = (game: RealGame | null): void => (same(now, sent) ? takeUp(game) : put({ ...now, game }, 'still'));
+        const taken = (game: RealGame): void => (same(now, sent) ? takeUp(game) : put({ ...now, game }, 'still'));
         if (typeof said === 'object' && 'game' in said) taken(said.game);
         else if (typeof said === 'object' && 'stale' in said) {
           const there = said.stale;
@@ -191,6 +187,10 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
           } else if (!there.finished && same(sent, writtenOf(there))) {
             finish = asked;
             taken(there);
+          } else if (!there.finished && !there.players.length) {
+            // (Emptied elsewhere: nothing to choose between, and this is written on it.)
+            finish = asked;
+            put({ ...now, game: there }, 'still');
           } else return put({ ...now, sent }, { game: there });
         } else {
           const asked = finish || sent.finished;
@@ -222,7 +222,7 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
     if (standing === 'opening' || standing === 'unread') return begin();
     if (sheet.sent || (writing && changed(sheet))) return save();
     const game = await writing?.read();
-    if (over || game === undefined || !up || state.get() !== asked || game?.yours?.rev === sheet.game?.yours?.rev) return;
+    if (game === undefined || !up || state.get() !== asked || game?.yours?.rev === sheet.game?.yours?.rev) return;
     takeUp(game);
   };
   let beginning: Promise<void> | null = null;
@@ -233,7 +233,6 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
       const left = await writing?.keeps.take();
       const game = left ? null : await writing?.read();
       beginning = null;
-      if (over) return set({ standing: 'unread' });
       if (left) {
         put(left, 'still');
         return refresh();
@@ -254,21 +253,14 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
       put({ ...sheet, players: next.players, rounds }, 'still');
       if (writing) later(SAVE_MS);
     },
-    pick: (mine) => {
+    pick: (shown) => {
       const { sheet, standing } = state.get();
       if (typeof standing !== 'object') return;
-      if (!mine) return takeUp(standing.game);
-      put({ ...sheet, game: standing.game, sent: null }, 'still');
+      if (!shown) return takeUp(standing.game);
+      put({ ...sheet, ...shown, game: standing.game, sent: null }, 'still');
       void save(!writing || standing.game.finished);
     },
-    fresh: () => !over && state.get().standing === 'unread' && takeUp(null),
-    retire: () => {
-      clearTimeout(timer);
-      over = true;
-      finish = false;
-      writing?.keeps.keep(null);
-      set({ sheet: blank(), standing: 'unread' });
-    },
+    fresh: () => state.get().standing === 'unread' && takeUp(null),
     open: () => {
       up = true;
       const { sheet, standing, kept } = state.get();

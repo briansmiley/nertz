@@ -14,15 +14,14 @@ import { written } from '../shared/numbers';
 import { MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_GAMES, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type Account, type RealGame, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
 import { uuid } from '../shared/ids';
-import { deleteReal, guestGames, leaveReal, linkGuests, realWriting, saveReal, useKnown, useReal, useRealGame } from './account';
+import { deleteReal, guestGames, leaveReal, linkGuests, saveReal, useKnown, useKnownNow, useReal, useRealGame, writer } from './account';
 import { holdPage, showPage } from './address';
 import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
 import { setPrefs, usePrefs } from './prefs';
 import { useDismiss, useModalFocus } from './dismiss';
-import { askFirst, writingSaver } from './realKeep';
 import { bestOf, called, comesTo, found, hasScore, latestFirst, offered, toAdd } from './realPlayers';
-import { changed, owed, saver, scored, sheetOf, writtenOf, type Player, type RealSheet, type Saver, type Saving, type Standing, type Written } from './realSheet';
+import { owed, saver, scored, sheetOf, writtenOf, type Player, type RealSheet, type Saver, type Saving, type Standing, type Written } from './realSheet';
 
 /** The sheet is up: one being written is sent as the page is left or hidden, and looked at afresh as it is back in front. */
 function useOpen(saver: Saver): void {
@@ -36,6 +35,32 @@ function useOpen(saver: Saver): void {
     };
   }, [saver]);
 }
+
+/**
+ * What is asked over something, or chosen of it, or looked up to ask: all of it is of that thing just as it was (`about`).
+ * With that changed, or the page closed, the question is gone (`passed`, till the next), and nothing comes of what was
+ * still on its way (`then`).
+ */
+function useQuestion<Q>(about: string): { asked: Q | null; passed: boolean; ask: (q: Q | null) => void; then: <T>(answer: Promise<T>, does: (said: T) => void) => void } {
+  const [put, setPut] = useState<{ about: string; q: Q } | null>(null);
+  const now = useRef<object | null>(null);
+  useEffect(() => {
+    now.current = {};
+    return () => void (now.current = null);
+  }, [about]);
+  const up = put?.about === about;
+  return {
+    asked: up ? put.q : null,
+    passed: !!put && !up,
+    ask: (q) => setPut(q === null ? null : { about, q }),
+    then: (answer, does) => {
+      const was = now.current;
+      void answer.then((said) => was && now.current === was && does(said));
+    },
+  };
+}
+/** What a sheet says, for a question about it. */
+const says = ({ players, rounds }: { players: { id: string; name: string; who?: string | null }[]; rounds: RealRounds }): string => JSON.stringify([players.map((p) => [p.id, p.name, p.who]), rounds]);
 
 /** A score as it is written: nothing, for none. */
 const score = (n: number | null, places = 0): string => (n === null ? '' : written(n, places));
@@ -60,11 +85,11 @@ type Dropping = { player: number } | { round: number };
  * columns that are not, or not the same people's (`unlike`).
  */
 function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: { players: { id: string; name: string; handle?: string | null; you?: boolean; who?: string | null }[]; rounds: RealRounds; guests?: boolean; leaves?: boolean; beside?: { other: Written | null; unlike: Set<string> }; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
-  const [dropping, setDropping] = useState<Dropping | null>(null);
-  /** The column asked after. */
-  const [asking, setAsking] = useState<number | null>(null);
-  /** The column whose name was pressed, and the name on the page, for what can be done with them to be under it. */
-  const [pressed, setPressed] = useState<{ seat: number; at: DOMRect } | null>(null);
+  /** What is up over it: whether to take something out; who a column is; or what can be done with the one whose name was pressed, under that name on the page. */
+  const { asked, ask } = useQuestion<{ drop: Dropping } | { who: number } | { pressed: number; at: DOMRect }>(says({ players, rounds }));
+  const dropping = asked && 'drop' in asked ? asked.drop : null;
+  const asking = asked && 'who' in asked ? asked.who : null;
+  const pressed = asked && 'pressed' in asked ? { seat: asked.pressed, at: asked.at } : null;
   const { realAverage: average } = usePrefs();
   const feet = players.map((_, seat) => comesTo(rounds, seat, average));
   const best = bestOf(rounds, players.length, average);
@@ -74,7 +99,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
     return there < 0 || (beside.other.rounds[round]?.[there] ?? null) !== (rounds[round]?.[seat] ?? null);
   };
   const lines: RealRounds = edit && rounds.length < MAX_REAL_ROUNDS ? [...rounds, players.map(() => null)] : rounds;
-  const asked = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
+  const what = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
   /** Who the column at `seat` can be said to be: nobody, if that is only who it is already. */
   const whoAt = (seat: number): Offer[] => {
     const who = edit?.who(seat) ?? [];
@@ -82,7 +107,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
   };
   const who = asking !== null && players[asking] ? whoAt(asking) : [];
   /** Out at once, but for one with a score, or a round: asked first. */
-  const drop = (what: Dropping): void => ('player' in what && !hasScore(rounds, what.player) ? edit!.drop(what) : setDropping(what));
+  const drop = (what: Dropping): void => ('player' in what && !hasScore(rounds, what.player) ? edit!.drop(what) : ask({ drop: what }));
   return (
     <div className={`real-sheet${beside ? ' beside' : ''}`}>
       {/* (Every column as wide as the next, and none narrower than a score: past the pad's width, the sheet scrolls sideways.) */}
@@ -93,13 +118,13 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
             {players.map((p, seat) => (
               <th key={p.id} scope="col" className={`${p.you ? 'yours' : ''}${guests && p.who === null ? ' guest' : ''}${beside?.unlike.has(p.id) ? ' marked' : ''}`}>
                 {edit || (p.handle && leaves) ? (
-                  <button type="button" className="nm" data-tip={p.name} onClick={(e) => (edit ? setPressed({ seat, at: e.currentTarget.getBoundingClientRect() }) : showPage(p.handle!))}>
+                  <button type="button" className="nm" data-tip={p.name} onClick={(e) => (edit ? ask({ pressed: seat, at: e.currentTarget.getBoundingClientRect() }) : showPage(p.handle!))}>
                     {p.name}
                   </button>
                 ) : (
                   <span className="nm">{p.name}</span>
                 )}
-                {guests && p.who === null ? <small>guest</small> : beside && <small>{p.handle}</small>}
+                {guests && p.who === null ? <small>guest</small> : beside && <small>{p.handle ?? '?'}</small>}
               </th>
             ))}
           </tr>
@@ -149,21 +174,21 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
           name={players[pressed.seat]!.name}
           at={pressed.at}
           page={leaves && players[pressed.seat]!.handle ? () => showPage(players[pressed.seat]!.handle!) : undefined}
-          change={whoAt(pressed.seat).length ? () => setAsking(pressed.seat) : undefined}
+          change={whoAt(pressed.seat).length ? () => ask({ who: pressed.seat }) : undefined}
           remove={() => drop({ player: pressed.seat })}
-          close={() => setPressed(null)}
+          close={() => ask(null)}
         />
       )}
-      {dropping && edit && asked && <Asked question={`Remove ${asked}?`} label="Remove" danger yes={() => (edit.drop(dropping), setDropping(null))} no={() => setDropping(null)} />}
+      {dropping && edit && what && <Asked question={`Remove ${what}?`} label="Remove" danger yes={() => (ask(null), edit.drop(dropping))} no={() => ask(null)} />}
       {asking !== null && edit && who.length > 0 && (
-        <Asked question={`Who is ${players[asking]!.name}?`} label="Who" no={() => setAsking(null)}>
+        <Asked question={`Who is ${players[asking]!.name}?`} label="Who" no={() => ask(null)}>
           <Combo
             label={`Who is ${players[asking]!.name}?`}
             placeholder="Find someone"
             focus
             // (Who it can be is a person: typed for, a guest is none of them.)
             offers={(typed) => ({ offers: typed.trim() ? found(who.filter((o) => o.who), typed) : who })}
-            choose={(o) => (edit.as(asking, o), setAsking(null))}
+            choose={(o) => (ask(null), edit.as(asking, o))}
           />
         </Asked>
       )}
@@ -257,20 +282,22 @@ const Why = ({ standing }: { standing: Standing }) =>
 /**
  * A sheet changed here and elsewhere too, since the game it was made from: both of them to look at, a press from one to
  * the other, with what is not the same marked, and the one looked at to keep, whole. Who is in each is as the server says
- * it now: whoever here can be put in it no more is a guest. The game kept may have been finished since, or (being
- * written) be another, which goes if it is not the one kept.
+ * it now, and is kept so: whoever here can be put in it no more is a guest, and one with somebody it has not told of yet
+ * (`?`) cannot be kept. The game kept may have been finished since, or (being written) be another, which goes if it is
+ * not the one kept.
  */
-function Two({ sheet, game, pick, back }: { sheet: RealSheet; game: RealGame; pick: (mine: boolean) => void; back: () => void }) {
-  const [mine, setMine] = useState(true);
-  const known = useKnown();
+function Two({ account, sheet, game, pick, back }: { account: Account; sheet: RealSheet; game: RealGame; pick: Saver['pick']; back: () => void }) {
+  const { asked, ask } = useQuestion<'Elsewhere'>(says(sheet) + says(game));
+  const mine = !asked;
+  const known = useKnownNow(account.id);
   const another = game.yours?.draft !== sheet.draft;
   const there = writtenOf(game);
   const here: Written = {
     rounds: scored(sheet.rounds),
     players: sheet.players.map((p) => {
-      const now = [...known, ...there.players].find((k) => k.who === p.who);
-      // (Not known: nobody is yet. And a column kept has the name it is kept with.)
-      return { ...p, name: there.players.find((q) => q.id === p.id)?.name ?? p.name, who: known.length && !now ? null : p.who, handle: now?.handle };
+      const now = p.who === null ? undefined : [...(known ?? []), ...there.players].find((k) => k.who === p.who);
+      // (A column kept has the name it is kept with.)
+      return { id: p.id, name: there.players.find((q) => q.id === p.id)?.name ?? p.name, who: known && !now ? null : p.who, ...(now && { handle: now.handle, you: now.you }) };
     }),
   };
   const up = mine ? here : there;
@@ -283,13 +310,13 @@ function Two({ sheet, game, pick, back }: { sheet: RealSheet; game: RealGame; pi
       <div className="which">
         <span role="radiogroup" aria-label="Which one">
           {[true, false].map((here) => (
-            <button key={String(here)} type="button" role="radio" aria-checked={mine === here} onClick={() => setMine(here)}>
+            <button key={String(here)} type="button" role="radio" aria-checked={mine === here} onClick={() => ask(here ? null : 'Elsewhere')}>
               {here ? 'Here' : 'Elsewhere'}
             </button>
           ))}
         </span>
         {/* (What is here cannot be a finished game's sheet before it could be one's own.) */}
-        <button type="button" className="go" disabled={mine && game.finished && !finishable(here)} onClick={() => pick(mine)}>
+        <button type="button" className="go" disabled={mine && ((game.finished && !finishable(here)) || here.players.some((p) => p.who !== null && !p.handle))} onClick={() => pick(mine ? here : null)}>
           {another ? `Keep ${one}, delete ${other}` : `Keep ${one}`}
         </button>
       </div>
@@ -303,26 +330,20 @@ const finishable = ({ players, rounds }: Written): boolean => players.length >= 
 
 /** A real game kept, as its sheet, and under it the way to take it off your record: the game itself if you wrote it down, else yourself from it (asked first). Yours, it is edited (`edit`). */
 function RealKept({ account, game, edit, back }: { account: Account; game: RealGame; edit: () => void; back: () => void }) {
-  /** Asked about, at the revision it was then on the page, which is all that goes; `going`, it is being done. */
-  const [asked, setAsked] = useState<{ rev: string; going?: boolean } | null>(null);
-  /** It was not as it was seen, and so was not deleted. */
-  const [other, setOther] = useState(false);
+  const { asked, passed, ask, then } = useQuestion<'asked' | 'going'>(JSON.stringify(game));
   const { id, yours } = game;
   const label = yours ? 'Delete game' : 'Take me off';
-  const off = async (rev: string): Promise<void> => {
-    setAsked({ rev, going: true });
-    const said = await (yours ? deleteReal(account.id, id, rev) : leaveReal(account.id, id));
-    if (said === 'gone') return back();
-    setAsked(null);
-    setOther(said === 'changed');
+  const off = (): void => {
+    ask('going');
+    then(yours ? deleteReal(account.id, id, yours.rev) : leaveReal(account.id, id), (gone) => (gone ? back() : ask(null)));
   };
   return (
     <>
       <Head back={back} is={<When at={game.at} />} />
       <Sheet players={game.players} rounds={game.rounds} guests={!!yours} />
       <div className="real-foot">
-        {other && <p className="error">Changed elsewhere.</p>}
-        <button type="button" className="quiet" onClick={() => setAsked({ rev: yours?.rev ?? '' })}>
+        {passed && <p className="error">Changed elsewhere.</p>}
+        <button type="button" className="quiet" onClick={() => ask('asked')}>
           {label}
         </button>
         {yours && (
@@ -331,7 +352,7 @@ function RealKept({ account, game, edit, back }: { account: Account; game: RealG
           </button>
         )}
       </div>
-      {asked && <Asked label={label} danger busy={!!asked.going} yes={() => void off(asked.rev)} no={() => setAsked(null)} />}
+      {asked && <Asked label={label} danger busy={asked === 'going'} yes={off} no={() => ask(null)} />}
     </>
   );
 }
@@ -349,29 +370,20 @@ function Editing({ account, game, done }: { account: Account; game: RealGame; do
   const unsaved = kept === null && standing !== 'deleted' && owed(sheet);
   const [leaving, setLeaving] = useState(false);
   const leave = (): void => (unsaved ? setLeaving(true) : done());
-  useEffect(() => {
-    if (!unsaved) return;
-    addEventListener('beforeunload', askFirst);
-    const free = holdPage(() => setLeaving(true));
-    return () => (removeEventListener('beforeunload', askFirst), free());
-  }, [unsaved]);
+  useEffect(() => (unsaved ? holdPage(() => setLeaving(true)) : undefined), [unsaved]);
   /** Who may be in other games as a guest still, the first asked about, in `games`; `going`, they are being made theirs. */
-  const [also, setAlso] = useState<{ those: Player[]; games: Record<string, string>; going?: boolean } | null>(null);
+  const { asked: also, ask: setAlso, then } = useQuestion<{ those: Player[]; games: Record<string, string>; going?: boolean }>(String(kept));
   const asking = also?.those[0];
   /** Asks about the first of them there are such games of, as they are now: of those said to be theirs, only what was changed meanwhile is left to ask about again. */
-  const ask = async (those: Player[]): Promise<void> => {
-    if (!those.length) return done();
-    const games = await guestGames(account.id, those[0]!.name, those[0]!.who!);
-    return Object.keys(games).length ? setAlso({ those, games }) : ask(those.slice(1));
-  };
+  const ask = (those: Player[]): void =>
+    those.length ? then(guestGames(account.id, those[0]!.name, those[0]!.who!), (games) => (Object.keys(games).length ? setAlso({ those, games }) : ask(those.slice(1)))) : done();
   useEffect(() => {
     // (Those in it as someone, in a column that was a guest's, and the only one of its name: of two, nothing says which is the guest in the other games.)
-    if (kept !== null) void ask(sheet.players.filter(({ id, name, who }) => who !== null && game.players.some((p) => p.id === id && p.who === null) && called(name, game.players).length === 1 && called(name, sheet.players).length === 1));
+    if (kept !== null) ask(sheet.players.filter(({ id, name, who }) => who !== null && game.players.some((p) => p.id === id && p.who === null) && called(name, game.players).length === 1 && called(name, sheet.players).length === 1));
   }, [kept]);
-  const link = async ({ those, games }: NonNullable<typeof also>): Promise<void> => {
+  const link = ({ those, games }: NonNullable<typeof also>): void => {
     setAlso({ those, games, going: true });
-    if (await linkGuests(account.id, those[0]!.name, those[0]!.who!, games)) await ask(those);
-    else setAlso({ those, games });
+    then(linkGuests(account.id, those[0]!.name, those[0]!.who!, games), (done) => (done ? ask(those) : setAlso({ those, games })));
   };
   const busy = finishing || kept !== null;
   const many = also ? Object.keys(also.games).length : 0;
@@ -389,10 +401,10 @@ function Editing({ account, game, done }: { account: Account; game: RealGame; do
   );
   return (
     <>
-      {standing === 'deleted' ? <Head back={done} is="Deleted elsewhere" /> : typeof standing === 'object' ? <Two sheet={sheet} game={standing.game} pick={its.pick} back={leave} /> : form}
+      {standing === 'deleted' ? <Head back={done} is="Deleted elsewhere" /> : typeof standing === 'object' ? <Two account={account} sheet={sheet} game={standing.game} pick={its.pick} back={leave} /> : form}
       {leaving && unsaved && <Asked question="Leave without saving?" label="Leave" danger yes={done} no={() => setLeaving(false)} />}
       {also && asking && (
-        <Asked question={`Also ${asking.name} (${asking.handle}) in ${many} other ${many === 1 ? 'game' : 'games'}?`} label="Yes" not="No" busy={!!also.going} yes={() => void link(also)} no={() => void ask(also.those.slice(1))} />
+        <Asked question={`Also ${asking.name} (${asking.handle}) in ${many} other ${many === 1 ? 'game' : 'games'}?`} label="Yes" not="No" busy={!!also.going} yes={() => link(also)} no={() => ask(also.those.slice(1))} />
       )}
     </>
   );
@@ -483,7 +495,7 @@ export function RealHistory({ account, back }: { account: Account; back: () => v
 
 /** The pad turned to a real game: kept, the one `game` names (nothing but the way back, for one not, or not yet, known); else the one being written. */
 export function RealSide({ account, game, back }: { account: Account; game: string | null; back: () => void }) {
-  return <div className="profile real">{game === null ? <Writing key={account.id} account={account} back={back} /> : <Kept key={`${account.id} ${game}`} account={account} id={game} back={back} />}</div>;
+  return <div className="profile real">{game === null ? <Writing account={account} back={back} /> : <Kept key={game} account={account} id={game} back={back} />}</div>;
 }
 
 /** The real game of that id, or, yours, an edit of it (which stays up whatever becomes of the game). */
@@ -500,17 +512,17 @@ function Kept({ account, id, back }: { account: Account; id: string; back: () =>
 
 /** Where the game being written stands with the server, said quietly by its name: nothing, for one kept elsewhere as finished, which waits for Finish. */
 const saidOf = ({ sheet, standing, finishing }: Saving): string =>
-  standing === 'failed' || standing === 'full' || standing === 'refused' ? 'Not saved' : finishing ? 'Finishing…' : sheet.game?.finished ? '' : standing === 'saving' || changed(sheet) ? 'Saving…' : 'Saved';
+  standing === 'failed' || standing === 'full' || standing === 'refused' ? 'Not saved' : finishing ? 'Finishing…' : sheet.game?.finished ? '' : standing === 'saving' || owed(sheet) ? 'Saving…' : 'Saved';
 
 /** The game being written; once finished, as it was kept. */
 function Writing({ account, back }: { account: Account; back: () => void }) {
-  const [its] = useState(() => writingSaver(account.id, { post: (sheet) => saveReal({ by: account.id, ...sheet }), read: () => realWriting(account.id) }));
+  const [its] = useState(() => writer(account.id));
   useOpen(its);
   const saving = its.state.use();
   const { sheet, standing, finishing, kept } = saving;
   if (kept !== null) return <Kept account={account} id={kept} back={back} />;
   if (standing === 'deleted') return <Head back={back} is="Deleted elsewhere" />;
-  if (typeof standing === 'object') return <Two sheet={sheet} game={standing.game} pick={its.pick} back={back} />;
+  if (typeof standing === 'object') return <Two account={account} sheet={sheet} game={standing.game} pick={its.pick} back={back} />;
   const said = saidOf(saving);
   const known = standing !== 'opening' && standing !== 'unread';
   return (

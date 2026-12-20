@@ -44,12 +44,11 @@ export type Named = (who: string, there: string[]) => { account: string } | 'los
 const NOBODY = '—';
 
 /**
- * What came of sending one: the game as it is kept now, or null for none (an unfinished one emptied); `stale`, it was made
- * from another revision than the one kept, which is as it was (null: none is, or not any more); it cannot be kept with the
- * people in the columns of those ids (`off`: the name each is left as a guest's under); or its writer has as many as are
- * kept. (Here as everywhere in this file, who someone in a game is (`RealPlayer.who`) is their account.)
+ * What came of sending one: the game as it is kept now; `stale`, it was made from another revision than the one kept,
+ * which is as it was (null: its writer deleted it, the one way a game goes); it cannot be kept with the people in the
+ * columns of those ids (`off`: the name each is left as a guest's under); or its writer has as many as are kept. (Here as everywhere in this file, who someone in a game is (`RealPlayer.who`) is their account.)
  */
-export type RealSaved = { game: RealGame | null } | { stale: RealGame | null } | { off: Record<string, string> } | { full: true };
+export type RealSaved = { game: RealGame } | { stale: RealGame | null } | { off: Record<string, string> } | { full: true };
 
 /** How many days `usage` counts day by day: a window of them, the latest ending today. */
 export const USAGE_DAYS = 14;
@@ -112,12 +111,13 @@ export interface Rounds {
   /**
    * Keeps `by`'s real game as it is written now, at `at`: the one way a sheet is kept, as it is being written, finished
    * and edited. It takes the place of the game kept of its draft, or (unfinished, and there is none) of `by`'s unfinished
-   * one, there being one at most: only if it was made from that game's revision (`was`; null, from none), and never an
-   * unfinished one a finished game's. Anything else is `stale`, and nothing is touched. One kept already (its `rev`) is
-   * answered as it was, whoever its players are by now: they are looked up (`named`) only after that. They are in the
+   * one, there being one at most: only if it was made from that game's
+   * revision (`was`), and never an unfinished one a finished game's. Else it is `stale`, and nothing is touched. With
+   * none there, it is kept, whatever it was made from. One kept already (its `rev`) is answered as it was, whoever its players are by now: they are looked up (`named`) only after that. They are in the
    * sheet's order, each column under the name it was first kept with and, for one with an account, theirs (no account
    * twice, nor one that took itself off the game); a round with no score in it is none. Unfinished, it counts for nobody
-   * and is seen by `by` alone, and with no players it is none. One deleted (`dropReal`), or whose place another took, is not made again.
+   * and is seen by `by` alone, and with no players it is kept still, but not listed, and begun as it next has some. One
+   * deleted (`dropReal`) is not made again.
    */
   saveReal(by: string, sheet: RealSheet, named: Named, at?: number): RealSaved;
   /**
@@ -304,12 +304,14 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const realUnfinished = db.prepare('select id, rev, 0 as finished from real_game where logged_by = ? and finished_at is null');
   const realCount = db.prepare('select count(*) as n from real_game where logged_by = ?');
   const realMade = db.prepare(`insert into real_game (id, created_at, logged_by, draft, finished_at, rev) values (${REV}, ?, ?, ?, ?, ?) returning id`);
-  const realRevised = db.prepare('update real_game set rev = ?, finished_at = coalesce(finished_at, ?) where id = ?');
+  const realRevised = db.prepare('update real_game set rev = ?, finished_at = coalesce(finished_at, ?), created_at = coalesce(?, created_at) where id = ?');
   const realColumns = db.prepare('select id, name, account from real_player where game = ?');
   const realLeft = db.prepare('select account from real_left where game = ?');
   const realGone = db.prepare('select 1 from real_gone where logged_by = ? and draft = ?');
-  const dropReal = db.prepare('insert into real_gone select logged_by, draft from real_game where id = ?');
   const realClear = ['delete from real_score where game = ?', 'delete from real_player where game = ?'].map((sql) => db.prepare(sql));
+  // Those deleted, remembered: of each writer's, the latest, as many as they can have games.
+  const realDeleted = db.prepare('insert into real_gone select logged_by, draft from real_game where id = ?');
+  const realForgot = db.prepare('delete from real_gone where logged_by = $by and rowid <= (select rowid from real_gone where logged_by = $by order by rowid desc limit 1 offset $most)');
   const realNone = db.prepare('delete from real_game where id = ?');
   const realPlayer = db.prepare('insert into real_player (game, seat, id, name, account) values (?, ?, ?, ?, ?)');
   const realScore = db.prepare('insert into real_score (game, round, seat, delta) values (?, ?, ?, ?)');
@@ -322,7 +324,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
     `select g.id, g.created_at as at, g.finished_at is not null as finished, g.logged_by is $account as mine,
             (select coalesce(sum(s.delta), 0) from real_player p left join real_score s on s.game = p.game and s.seat = p.seat where p.game = g.id and p.account = $account group by p.seat) as total
        from real_game g
-      where ${ITS} and ($at is null or (g.finished_at is not null and (g.created_at < $at or (g.created_at = $at and g.id > $past))))
+      where ${ITS} and (g.finished_at is not null or exists (select 1 from real_player p where p.game = g.id)) and ($at is null or (g.finished_at is not null and (g.created_at < $at or (g.created_at = $at and g.id > $past))))
       order by g.finished_at is null desc, g.created_at desc, g.id limit ${REAL_LISTED}`,
   );
   const realPlayers = db.prepare('select p.id, p.name, p.account, f.handle, f.private from real_player p left join profile f on f.account = p.account where p.game = ? order by p.seat');
@@ -486,9 +488,8 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
           type Kept = { id: string; rev: string; finished: number } | undefined;
           const own = realOfDraft.get(by, sheet.draft) as Kept;
           const there = own ?? (sheet.finished ? undefined : (realUnfinished.get(by) as Kept));
-          const now = (): RealGame | null => (there ? realGame(by, there.id) : null);
-          if (there?.rev === sheet.rev) return { game: now() };
-          if ((there?.rev ?? null) !== sheet.was || (there?.finished && !sheet.finished)) return { stale: now() };
+          if (there?.rev === sheet.rev) return { game: realGame(by, there.id)! };
+          if (there && (there.rev !== sheet.was || (there.finished && !sheet.finished))) return { stale: realGame(by, there.id) };
           const had = there ? (realColumns.all(there.id) as { id: string; name: string; account: string | null }[]) : [];
           const left = there ? (realLeft.all(there.id) as { account: string }[]).map((l) => l.account) : [];
           const off: Record<string, string> = {};
@@ -499,17 +500,15 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
           });
           players.forEach((p, i) => p.account !== null && players.findIndex((q) => q.account === p.account) < i && (off[p.id] ??= p.name || NOBODY));
           if (Object.keys(off).length) return { off };
-          if (!there && players.length && (realCount.get(by) as { n: number }).n >= MAX_REAL_GAMES) return { full: true };
-          if (there && !own) dropReal.run(there.id);
-          if (there && (!own || !players.length)) realNone.run(there.id);
-          if (!players.length) return { game: null };
+          if (!there && (realCount.get(by) as { n: number }).n >= MAX_REAL_GAMES) return { full: true };
+          if (there && !own) realNone.run(there.id);
           const finished = sheet.finished ? at : null;
           const id = own ? own.id : (realMade.get(at, by, sheet.draft, finished, sheet.rev) as { id: string }).id;
-          if (own) realRevised.run(sheet.rev, finished, id);
+          if (own) realRevised.run(sheet.rev, finished, had.length || !players.length ? null : at, id);
           for (const c of realClear) c.run(id);
           players.forEach((p, seat) => realPlayer.run(id, seat, p.id, p.name, p.account));
           sheet.rounds.filter((r) => r.some((n) => n !== null)).forEach((scores, i) => scores.forEach((delta, seat) => delta !== null && realScore.run(id, i + 1, seat, delta)));
-          return { game: realGame(by, id) };
+          return { game: realGame(by, id)! };
         },
         true,
       ),
@@ -544,7 +543,8 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
           const g = realYours.get(id, account) as { rev: string } | undefined;
           if (!g) return null;
           if (g.rev !== rev) return { stale: realGame(account, id)! };
-          dropReal.run(id);
+          realDeleted.run(id);
+          realForgot.run({ $by: account, $most: MAX_REAL_GAMES });
           realNone.run(id);
           return { gone: true };
         },

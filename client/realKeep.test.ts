@@ -13,11 +13,8 @@ let waiting: ((() => void) | undefined)[];
 let windows: number;
 let asks: Set<unknown>;
 
-/** Every window's ear for what another says. */
-let ears: { heard: (data: unknown) => void; of: unknown }[];
-
 /** Another window, at the sheet being written; `gone`, it is closed. */
-async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realKeep'), 'forgetSheets' | 'writingSaver'> & { gone: () => void }> {
+async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realKeep'), 'forgetSheets' | 'leftBy' | 'writingSaver'> & { gone: () => void }> {
   const me = ++windows;
   const request = async (name: string, a: unknown, b?: unknown): Promise<unknown> => {
     const [{ signal }, does] = typeof a === 'function' ? [{} as { signal?: AbortSignal }, a as () => unknown] : [a as { signal?: AbortSignal }, b as () => unknown];
@@ -49,20 +46,12 @@ async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realK
   vi.stubGlobal('navigator', { locks: { request } });
   vi.stubGlobal('addEventListener', (_: string, f: unknown) => asks.add(f));
   vi.stubGlobal('removeEventListener', (_: string, f: unknown) => asks.delete(f));
-  vi.stubGlobal(
-    'BroadcastChannel',
-    class {
-      set onmessage(f: (e: { data: unknown }) => void) {
-        ears.push({ heard: (data) => f({ data }), of: this });
-      }
-      postMessage = (data: unknown): void => ears.filter((e) => e.of !== this).forEach((e) => e.heard(data));
-    },
-  );
   vi.resetModules();
-  const { keepsOf, forgetSheets, writingSaver } = await import('./realKeep');
+  const { keepsOf, forgetSheets, leftBy, writingSaver } = await import('./realKeep');
   return {
     ...keepsOf(account),
     forgetSheets,
+    leftBy,
     writingSaver,
     gone: () => {
       for (const [name, whose] of locks) if (whose === me) locks.delete(name);
@@ -71,7 +60,7 @@ async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realK
   };
 }
 
-beforeEach(() => void ([kept, full, locks, waiting, windows, asks, ears] = [new Map(), false, new Map(), [], 0, new Set(), []]));
+beforeEach(() => void ([kept, full, locks, waiting, windows, asks] = [new Map(), false, new Map(), [], 0, new Set()]));
 afterEach(() => void vi.unstubAllGlobals());
 
 describe('what a window has written on a real game that is not kept yet', () => {
@@ -99,23 +88,33 @@ describe('what a window has written on a real game that is not kept yet', () => 
     expect(await (await open()).take()).toEqual(sheet(1));
   });
 
-  it('is its writer\'s: nobody else signed in here has it; and their account deleted, or signed out of, none of it is left, in any window, though one was still to hear from the server', async () => {
+  it('is its writer\'s: nobody else signed in here has it, and it waits for them, sent as they are back', async () => {
+    const a = await open();
+    let back = false;
+    const posted: unknown[] = [];
+    const how = { read: async () => null, post: async (s: { rounds: unknown }) => (back && posted.push(s.rounds), null) };
+    const its = a.writingSaver('u1', how);
+    const close = its.open();
+    await vi.waitFor(() => expect(its.state.get().standing).toBe('still'));
+    its.write({ players: sheet(79).players, rounds: [[79]] });
+    close(); // (signed out of: its page is gone)
+    const other = await open('u2');
+    expect([await other.take(), other.leftBy('u2'), other.leftBy('u1')]).toEqual([null, false, true]);
+    a.gone();
+    const b = await open();
+    back = true;
+    await b.writingSaver('u1', how).refresh();
+    expect(posted).toEqual([[[79]]]);
+  });
+
+  it('goes with their account, from every window, and is not put back by one still writing', async () => {
     const [a, b, others] = [await open(), await open(), await open('u2')];
     others.keep(sheet(3));
     kept.set('nertz.real.u1', '{}');
-    let answer = (): void => {};
-    const its = a.writingSaver('u1', { read: async () => null, post: () => new Promise((r) => (answer = () => r(null))) });
-    its.open();
-    await vi.waitFor(() => expect(its.state.get().standing).toBe('still'));
-    its.write({ players: sheet(8).players, rounds: [[8]] });
-    void its.save();
-    expect(kept.size).toBe(2);
+    a.keep(sheet(8));
     b.forgetSheets('u1');
-    answer();
-    await Promise.resolve();
-    its.write({ players: sheet(8).players, rounds: [[9]] });
-    expect([...kept.keys()]).toEqual([expect.stringMatching(/^nertz\.real\.u2\//)]);
-    expect(its.state.get().sheet.rounds).toEqual([]);
+    a.keep(sheet(9));
+    expect([...kept.keys()]).toEqual([expect.stringMatching(/^nertz\.real\..+\.u2$/)]);
   });
 
   it('has one saver in a window, gone back to, until the game is finished', async () => {
@@ -143,7 +142,7 @@ describe('what a window has written on a real game that is not kept yet', () => 
     kept.set('nertz.real.u1', JSON.stringify({ id: 'old', players: [{ name: 'Bob', handle: 'bob' }], rounds: [[3]], saved: false }));
     const a = await open();
     expect(await a.take()).toMatchObject({ draft: 'old', players: [{ name: 'Bob', who: null }], rounds: [[3]] });
-    expect([...kept.keys()]).toEqual([expect.stringMatching(/^nertz\.real\.u1\//)]);
+    expect([...kept.keys()]).toEqual([expect.stringMatching(/^nertz\.real\..+\.u1$/)]);
     a.keep(null);
     kept.set('nertz.real.u1', JSON.stringify({ id: 'old', players: [], rounds: [], saved: true }));
     expect(await a.take()).toBeNull();

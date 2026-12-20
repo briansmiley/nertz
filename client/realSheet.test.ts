@@ -23,11 +23,10 @@ async function post(sheet: Omit<RealGameSent, 'by'>): Promise<Said> {
     if (gone.includes(sheet.draft)) return { stale: null };
     const there = games.find((g) => g.yours!.draft === sheet.draft) ?? (sheet.finished ? null : writing());
     if (there?.yours!.rev === sheet.rev) return { game: there };
-    if ((there?.yours!.rev ?? null) !== sheet.was || (there?.finished && !sheet.finished)) return { stale: there };
+    if (there && (there.yours!.rev !== sheet.was || (there.finished && !sheet.finished))) return { stale: there };
     const off = sheet.players.filter((p) => p.who && refuse[p.who] && !there?.players.some((q) => q.who === p.who));
     if (off.length) return { off: Object.fromEntries(off.map((p) => [p.id, refuse[p.who!]!])) };
     games = games.filter((g) => g !== there);
-    if (!sheet.players.length) return { game: null };
     const players = sheet.players.map((p) => ({ id: p.id, name: there?.players.find((q) => q.id === p.id)?.name ?? p.name, you: p.who === 'ada', handle: p.who, who: p.who }));
     const game = { id: there?.yours!.draft === sheet.draft ? there.id : `id-${sheet.rev}`, at: 1, yours: { draft: sheet.draft, rev: sheet.rev }, finished: sheet.finished, players, rounds: sheet.rounds };
     games.push(game);
@@ -93,7 +92,7 @@ describe('a real game being written', () => {
     expect(says(b)).toEqual([['Ada', 'Cy', 'Bob'], [[1, 2, 4]]]);
   });
 
-  it('finished, is that game, and the next sheet a blank one; emptied, is none', async () => {
+  it('finished, is that game, and the next sheet a blank one; emptied, is that one still', async () => {
     const a = await open();
     write(a, [ADA, BOB], [[1, 2]]);
     await a.it.save(true);
@@ -105,7 +104,70 @@ describe('a real game being written', () => {
     await settle();
     write(b, [], []);
     await settle();
-    expect(kept()).toHaveLength(1);
+    expect(kept()[1]).toEqual([[], [], false]);
+    expect((await open()).it.state.get().sheet.draft).toBe(games[1]!.yours!.draft);
+  });
+
+  it('emptied, its answer lost, and written on again, it is the same one: nothing deleted it', async () => {
+    const a = await open();
+    write(a, [ADA], [[1]]);
+    await settle();
+    lost = true;
+    write(a, [], []);
+    await settle();
+    write(a, [BOB], [[78]]);
+    await settle(RETRY_MS);
+    await settle();
+    expect([a.it.state.get().standing, kept(), games[0]!.yours!.draft]).toEqual(['still', [[['bob'], [[78]], false]], sent[0]!.draft]);
+  });
+
+  it('emptied elsewhere, there is nothing to choose between: it is written on that, the same one or another', async () => {
+    for (const same of [true, false]) {
+      [games, sent] = [[], []];
+      const [a, b] = [await open(), await open()];
+      write(a, [ADA], [[1]]);
+      await settle();
+      if (same) await b.it.refresh();
+      write(a, [], []);
+      await settle();
+      write(b, [BOB], [[2]]);
+      await settle();
+      await settle();
+      expect([b.it.state.get().standing, kept(), gone]).toEqual(['still', [[['bob'], [[2]], false]], []]);
+    }
+  });
+
+  it('never kept, and chosen over one that is finished or deleted by then, it is kept: it was not what went', async () => {
+    for (const finished of [true, false]) {
+      games = [];
+      const [a, b] = [await open(), await open()];
+      write(a, [ADA, BOB], [[1, 2]]);
+      await settle();
+      write(b, [ADA], [[77]]);
+      await settle();
+      expect(b.it.state.get().standing).toEqual({ game: games[0] });
+      if (finished) await a.it.save(true);
+      else gone.push(games.pop()!.yours!.draft);
+      b.it.pick(b.it.state.get().sheet);
+      expect(b.left.sheet?.rounds).toEqual([[77]]);
+      await settle(0);
+      expect(b.it.state.get().standing).toBe('still');
+      expect(kept()).toEqual([...(finished ? [[['ada', 'bob'], [[1, 2]], true]] : []), [['ada'], [[77]], false]]);
+    }
+  });
+
+  it('kept over the one elsewhere, it is kept as it was shown: with whoever was shown as a guest, a guest', async () => {
+    const a = await open();
+    write(a, [ADA, BOB], [[1, 2]]);
+    await settle();
+    const b = await open();
+    scores(a, [[1, 3]]);
+    await settle();
+    scores(b, [[1, 4]]);
+    await settle();
+    b.it.pick({ players: [ADA, { ...BOB, who: null }], rounds: [[1, 4]] });
+    await settle(0);
+    expect(kept()).toEqual([[['ada', 'Bob'], [[1, 4]], false]]);
   });
 
   it('left open with nothing of its own, takes up what was written elsewhere as it is back in front', async () => {
@@ -138,7 +200,7 @@ describe('a real game being written', () => {
       const before = sent.length;
       await b.it.save();
       expect(sent).toHaveLength(before);
-      b.it.pick(mine);
+      b.it.pick(mine ? b.it.state.get().sheet : null);
       await settle(0);
       expect(b.it.state.get()).toMatchObject({ standing: 'still', kept: games[0]!.id });
       expect(kept()).toEqual([[['ada', 'bob'], mine ? [[8, 2]] : [[1, 2], [10, 20]], true]]);
@@ -165,13 +227,13 @@ describe('a real game being written', () => {
     expect(kept()).toEqual([[['ada', 'bob'], [[1, 2], [3, 4]], false]]);
     expect(later.it.state.get().standing).toEqual({ game: games[0] });
     expect(says(later)).toEqual([['Cy'], []]);
-    later.it.pick(true);
+    later.it.pick(later.it.state.get().sheet);
     await settle(0);
     expect(kept()).toEqual([[['Cy'], [], false]]);
     // (And the other way about: that one is taken up.)
     scores(a, [[1, 2], [3, 5]]);
     await settle();
-    a.it.pick(false);
+    a.it.pick(null);
     expect(says(a)).toEqual([['Cy'], []]);
     down = true;
     const c = await open();
@@ -207,7 +269,7 @@ describe('a real game being written', () => {
     // (And through a reload.)
     const b = await open(a.left);
     expect(b.it.state.get()).toMatchObject({ standing: { game: { rounds: [[8, 9]] } }, sheet: { rounds: [[1, 2]] } });
-    b.it.pick(true);
+    b.it.pick(b.it.state.get().sheet);
     await settle(0);
     expect([kept(), b.it.state.get().standing, b.left.sheet]).toEqual([[[['ada', 'bob'], [[1, 2]], false]], 'still', null]);
   });
@@ -221,7 +283,7 @@ describe('a real game being written', () => {
     elsewhere(games[0]!, (g) => Object.assign(g, { finished: true, players: [g.players[0], { ...g.players[1], who: 'drew', handle: 'drew' }] }));
     await settle(RETRY_MS);
     expect(a.it.state.get()).toMatchObject({ standing: { game: games[0] }, sheet: { players: [ADA, { id: 'c', who: 'bob' }] } });
-    a.it.pick(true);
+    a.it.pick(a.it.state.get().sheet);
     await settle(0);
     expect(kept()).toEqual([[['ada', 'bob'], [[1, 19]], true]]);
   });
@@ -351,7 +413,7 @@ describe('a finished real game edited', () => {
       elsewhere(games[0]!, (g) => (g.players = [player(ADA), player({ ...BOB, who: null }), player({ ...CY, who: 'cyrus' })]));
       await a.it.save(true);
       expect(a.it.state.get()).toMatchObject({ standing: { game: games[0] }, sheet: { players: [ADA, BOB, CY], rounds: [[1, 2, 8]] } });
-      a.it.pick(mine);
+      a.it.pick(mine ? a.it.state.get().sheet : null);
       await settle(0);
       expect(kept()).toEqual([mine ? [['ada', 'bob', 'Cy'], [[1, 2, 8]], true] : [['ada', 'Bob', 'cyrus'], [[1, 2, 3]], true]]);
       expect(a.it.state.get().kept).toBe('g');
@@ -361,7 +423,7 @@ describe('a finished real game edited', () => {
   it('deleted elsewhere since, is deleted', async () => {
     const a = edit();
     scores(a, [[1, 2, 4]]);
-    games = [];
+    gone = [games.pop()!.yours!.draft];
     await a.it.save(true);
     await a.it.save(true);
     expect([games, sent.length, a.it.state.get().standing]).toEqual([[], 1, 'deleted']);

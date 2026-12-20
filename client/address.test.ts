@@ -225,6 +225,21 @@ describe('the way in', () => {
   });
 });
 
+describe('a window with something in it that would be lost', () => {
+  it('asks before it goes until everyone who holds it has let go', async () => {
+    const asks = new Set<unknown>();
+    vi.stubGlobal('addEventListener', (_: string, f: unknown) => asks.add(f));
+    vi.stubGlobal('removeEventListener', (_: string, f: unknown) => asks.delete(f));
+    const a = await open('/u/ada/real');
+    const unsent = a.holdWindow();
+    const edited = a.holdPage(() => {});
+    edited();
+    expect(asks.size).toBe(1);
+    unsent();
+    expect(asks.size).toBe(0);
+  });
+});
+
 describe('at a table', () => {
   it('the address names it at home, and nothing else of the query is touched; left, it names none', async () => {
     const a = await open('/?deal=aces');
