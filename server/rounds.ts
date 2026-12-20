@@ -83,7 +83,7 @@ export function isZone(zone: string): boolean {
 
 export interface Rounds {
   /**
-   * Keeps `round`, played at `at`; one played offline with the id its browser gave it (`offline`), unless one of that id is kept already.
+   * Keeps `round`, played at `at`, once: by sitting and round number here, by the id its browser gave it (`offline`) otherwise.
    * Its log is kept with it, and where the logs would then come to more than they may (LOGS_BYTES), the oldest kept go
    * first until they would not: a log only, its round and hands stay as they are.
    */
@@ -232,6 +232,8 @@ const comparison = (v: Comparison): Versus => ({
 
 /** The rounds kept in `db`; `logsBytes`, the most their logs may come to (LOGS_BYTES, but to a test). */
 export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
+  // A crash after recording a round but before keeping its table can bring the same round back into play.
+  const recorded = db.prepare('select 1 from round where game = ? and number = ? and offline is null');
   const round = db.prepare('insert into round (created_at, game, code, number, ending, ms, offline, voters, reshuffles) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (offline) do nothing');
   const hand = db.prepare('insert into hand (round, seat, player, name, account, bot, out, played, nertz_left, delta, nertz) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const snipe = db.prepare('insert into snipe (round, by_seat, of_seat, card) values (?, ?, ?, ?)');
@@ -354,6 +356,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       if (!r.hands.length) return; // (nobody played it)
       let logs = logsKept;
       transaction(db, () => {
+        if (offline === undefined && recorded.get(r.game, r.number)) return;
         const made = round.run(at, r.game, r.code, r.number, r.end.by, Math.round(r.ms), offline ?? null, r.end.by === 'vote' ? r.end.voters : null, r.reshuffles);
         if (!made.changes) return;
         const id = made.lastInsertRowid;
@@ -373,7 +376,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
           logs = bytes;
         }
         for (const s of r.snipes) snipe.run(id, s.by, s.of, s.card);
-      });
+      }, true); // hold the write from the check for a round already recorded through to its last hand and snipe
       logsKept = logs; // (once it is kept: a round that was not has left the logs as they were)
     },
     offline: (account, game) => (offline.get(account, game) as { id: string }).id,

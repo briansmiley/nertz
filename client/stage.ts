@@ -21,8 +21,8 @@ export function lingering(room: RoomView | null, was: RoomView | null): RoomView
 
 /** The room with the finished table of `end` still on it: who is here, and all else of the room, is as it is now. */
 export const withTableOf = (end: RoomView, room: RoomView): RoomView => {
-  const { phase, round, rounds, game, seat, clock, timerMs, paused } = end;
-  return { ...room, phase, round, rounds, game, seat, clock, timerMs, paused };
+  const { phase, round, game, seat, clock, timerMs, paused } = end;
+  return { ...room, phase, round, game, seat, clock, timerMs, paused };
 };
 
 /** The way from a finished round to the deal that is waiting: `ready`, it also says you are ready for it (you were dealt in). */

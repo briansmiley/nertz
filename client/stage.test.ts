@@ -105,7 +105,12 @@ describe('the round this window is at', () => {
 
   it('shows the finished table with who is here as it is now', () => {
     const players = dealt.players.filter((p) => p.id !== 2);
-    const shown = withTableOf(scored, { ...dealt, players });
+    const line = { seat: 2, id: 2, name: 'Bo', played: 1, nertzLeft: 0, delta: 1, total: 1, rounds: 1, calls: 0 };
+    const round = { round: 3, ms: 1000, end: { by: 'vote' as const, voters: 3 } };
+    const end = { ...scored, rounds: [{ ...round, scores: [{ ...line, handle: 'bo' }] }] };
+    const rounds = [{ ...round, scores: [line] }]; // Bo left and made the page private while we lingered.
+    const shown = withTableOf(end, { ...dealt, players, rounds });
+    expect(shown.rounds).toBe(rounds);
     expect([shown.phase, shown.round, shown.timerMs]).toEqual(['results', 3, null]);
     expect(shown.game).toBe(scored.game);
     expect(shown.players).toBe(players);

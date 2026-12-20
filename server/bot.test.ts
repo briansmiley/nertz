@@ -372,10 +372,10 @@ describe('Room with bots', () => {
     expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Ann');
     const back = new FakeConn();
     room.join(back, 'Ann', 'tok-host', true);
-    room.handle(back, { t: 'leave' });
+    room.disconnect(back, 'left');
     room.flush();
     expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
-    room.handle(guest, { t: 'leave' });
+    room.disconnect(guest, 'left');
     expect(room.empty).toBe(true); // only bots are left: nobody is
     expect(room.connected).toBe(0);
   });

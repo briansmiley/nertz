@@ -328,16 +328,18 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   waiting for Start, so it is before Start for them too: up at once, and the dealer presses Start again.
 - **Table management**: the person who opened the table deals: the host. While they are not connected they are still
   the host, and nobody stands in for them: the round goes on, and whatever only the host does (the deal, Start, seats,
-  bots, settings) waits for them. Away for a minute (`HOST_AWAY_MS`), they have lost the table for good: it falls to the
-  first player at it who is connected, as when a host leaves, and back later they are a player like any other. A round is
-  dealt only to players who are connected at that moment. Someone
+  bots, settings) waits for them. After a minute away (`HOST_AWAY_MS`), the first other person here
+  at a seat takes over for good. If everyone seated is away, the table waits. A host who leaves gives it up at
+  once to a seated person, one who is here if possible. Only when no person holds a seat can the table pass to
+  the first person here in the queue, then to someone watching.
+  A round is dealt only to players who are connected at that moment. Someone
   still away when play opens (the dealer's Start and its count) is stood up then: they keep their score, watch once they
   are back, and take a seat again by asking. Dealt in and away only from the count on, their cards lie as they are,
-  untouched and so not scored, and they are watching once the round is over. (Not the first round played after a server restart,
-  when everyone comes back away; nor when nobody of the round is there at all, which waits for them.) Whoever comes to a table
-  sits down at it if a seat is free and no round is being played, as whoever opens it does; otherwise they come in to
-  watch, and have a seat by asking for one ("Take a seat"): the line that says so stands along the foot of their window, and
-  the table is laid out above it, so it lies on nobody's cards. A
+  untouched and so not scored, and they are watching once the round is over. Nobody is stood up for being away in
+  the first round played after a restart (a round already in play counts as that one). With everyone away the round
+  waits for them. Whoever comes to a table sits down if a seat is free and no round is being played,
+  as whoever opens it does. Otherwise they come in to watch. They can press **Take a seat**, or **Join the queue**
+  if every seat is spoken for, beside their name on the sheet or at the foot of the felt. A
   seat asked for is given at once if one is free and no round is being played, and otherwise by the queue, first asked
   first, when the round is over or a seat comes free; whoever asked can think again and just watch, and anyone at the
   table can stand up between rounds. Once play is open, **Stand up** in the menu stands you up for now: you are
@@ -371,6 +373,8 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   sheet). What is about cards goes by seat. Where someone is, is exactly one of three things: at the table (a seat), in
   the queue for one, or just watching; apart from that they are here or away. A window comes back as who it was by its
   token, kept for as long as the window lives; a name proves nothing, and nobody takes a seat by typing one.
+  Ten seats and twenty more places to watch make thirty in all, bots included. Anyone can get up to watch, even
+  with twenty watching already. At thirty, even someone coming to a free seat needs a place in the room.
 
 ## The table
 
@@ -536,9 +540,8 @@ a place for its nertz card. With nothing to gain it builds the waste's top down 
 still goes only by what a person in its seat is shown. In simulation (`lab/botsim.ts`) four of them play a round
 out in about 40 seconds, and two up, one beats **faster** more than nine rounds in ten.
 
-A bot does not drag: its card is placed in the instant it decides. So it never sends `hold`, and can never be in the
-held-card grace window after a call. On screen its card is not teleported: every client glides it from its pile to
-where it went (see [Seeing cards move](#seeing-cards-move)).
+A bot picks its card up (`hold`) and carries it over. Like anyone else with a card in hand when Nertz is called,
+it can finish the move in the grace window if the card still has somewhere to go.
 
 **It is a basic bot.** It does not plan, and it jams. In simulation, bots playing only each other finish nearly every deal
 at four to a table, but three get stuck for good in about one deal in three and two in about two deals in three: each sits
@@ -743,7 +746,8 @@ flight.
 **Tables.** `{ t: 'create', name, token }` opens a table and the server picks the code, which comes back in the first
 snapshot. `{ t: 'join', room, name, token }` sits down at an existing table; a code that does not exist is answered with an
 error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, and so does the
-only person at a table, whatever it is doing: one connection never holds more than one table that is its alone.
+only person at a table, whatever it is doing. Joining the same table as someone else on the same connection gives up
+the old place too. Leave always goes through, even when the player has used up their allowance of changes.
 
 **Reconnects.** Identity is a random token in `sessionStorage`, sent only to the server. A new socket with a known token gets
 its seat back and a fresh snapshot; sequence numbers and pending intents belong to a connection and start over, while the
@@ -889,9 +893,11 @@ is a few kilobytes and a busy table is a few messages a second.
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
   window whose page is not the build the server serves (the build's id is in its page, `shared/build.ts`; the server
   says its own to every socket, and on `/healthz`) loads the page again, once for that build: at no table as soon as it
-  is told, at a table as it sits back down. A
-  table with a round on is also written every 30 seconds if it has changed, so a crash costs at most that much of the
-  round. A table nobody comes back to is forgotten as ever. A change
+  is told, at a table as it sits back down. Every 30 seconds the server also writes each table that changed, even
+  in the lobby or between rounds. Changes to accounts and switches between public and private are written at once.
+  As a round ends the server records it first, then saves the table with its new sheet. If only the record made
+  it to disk, the round may come back in play, but the same round of the same sitting counts only once.
+  A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
   that cannot be is not brought back. A table from a newer build stays on the volume untouched, its code still taken.

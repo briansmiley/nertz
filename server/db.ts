@@ -114,7 +114,7 @@ const MIGRATIONS: string[] = [
      check (account <> followed)
    ) strict, without rowid;`,
   // The open tables, to come back after the server is started anew (server/index.ts): each as its room says it is
-  // (server/room.ts, `Kept`), as JSON, under its code. There while a round of it is on, and from the server's going down.
+  // (server/room.ts, `Kept`), as JSON, under its code. There until the table is forgotten, between rounds too.
   `create table room (
      code text primary key,
      kept text not null

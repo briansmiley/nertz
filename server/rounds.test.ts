@@ -611,7 +611,7 @@ describe('a room hands its rounds over', () => {
     startRound(room, a);
     room.handle(b, { t: 'intent', seq: 0, intent: { k: 'draw' } });
     room.handle(c, { t: 'intent', seq: 0, intent: { k: 'draw' } });
-    room.handle(b, { t: 'leave' }); // (having played: their hand is theirs, and says they left)
+    room.disconnect(b, 'left'); // (having played: their hand is theirs, and says they left)
     room.handle(a, { t: 'intent', seq: 0, intent: { k: 'nertz' } });
     expect(kept[0]!.hands.map((h) => [h.name, h.account, h.out])).toEqual([
       ['Ada', 'ada', null],
