@@ -235,20 +235,13 @@
   }
 }
 
-/* The testing row's sliders (Menu.tsx `Aids`), under it across its whole width, each under its name: every stop written
-   under it, and the one the table is at in ink. */
+/* The snail's slider (Menu.tsx `Aids`), under the row across its whole width: a stop for every speed, with every speed
+   written under its stop and the one the table runs at in ink. */
 .aids .speed {
   display: grid;
   grid-column: 1 / -1;
   gap: 0.2rem;
   padding: 0.35rem 0.5rem 0.15rem;
-}
-
-.aids .speed small {
-  color: var(--ink-soft);
-  font-size: 0.74rem;
-  font-weight: 600;
-  line-height: 1.1;
 }
 
 .aids .speed input {

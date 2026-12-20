@@ -10,7 +10,7 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, STOCK_CARD_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, CentrePile, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
@@ -405,8 +405,6 @@ export class Room {
    * it with the clock (`RoomView.clock`), and reckons the round's time at it.
    */
   private pace: Pace = 1;
-  /** For trying things out (testing only): how far apart the cards of a draw come off the stock, ms, if not STOCK_CARD_MS. Each draw made is stamped with it (`intent`), so one already under way keeps its own; every window is told it (`RoomView.drawStep`). */
-  private drawStep: number | undefined;
   /** The table's own time (ms), which runs at `pace`: what it had run up at the last change of pace, and since when (ms epoch). */
   private paced = { ms: 0, since: Date.now() };
   /** Every timer set and not yet run or called off, to be set again at a change of pace. */
@@ -589,10 +587,6 @@ export class Room {
       case 'pace':
         if (!this.testing()) return;
         return this.setPace(msg.speed);
-      case 'drawStep':
-        if (!this.testing()) return;
-        this.drawStep = msg.ms === STOCK_CARD_MS ? undefined : msg.ms;
-        return this.changed();
       case 'screen':
         return screen(this.aided(player), msg);
       case 'setup':
@@ -1057,9 +1051,8 @@ export class Room {
     if (seq <= player.ack) return false; // duplicate or out of order: already answered
     player.ack = seq;
     if (this.phase !== 'playing' || !this.state || (this.pausedBy && sent.k !== 'end')) return this.changed(player), false; // while paused, only the vote to end the round
-    // Who a call has yet to reach, and how quick a draw is, are the room's to say, whoever sent it.
-    const intent: Intent =
-      sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent.k === 'draw' ? { k: 'draw', ...(this.drawStep !== undefined && { step: this.drawStep }) } : sent;
+    // Who a call has yet to reach is the room's to say, whoever sent it.
+    const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
     if (taking(player)) this.logged(intentEntry(this.state, now, at(player), intent, result)); // (someone with no hand: nothing of theirs is the round's)
@@ -1962,7 +1955,6 @@ export class Room {
       game,
       timerMs: this.roundTimer ? Math.max(0, this.roundTimer.endsAt - this.tableMs()) : null,
       clock: this.played === null ? null : { ms: this.playedMs(), running: this.playingSince !== null, ...(this.pace !== 1 && { pace: this.pace }) },
-      ...(this.drawStep !== undefined && { drawStep: this.drawStep }),
       paused: this.pausedBy?.by === 'player' ? { by: 'player', id: this.pausedBy.player.id } : this.pausedBy,
       rounds: this.rounds.slice(Math.min(you.told, Math.max(0, this.rounds.length - 1))).map(told(you)), // (what this connection has not had, and always the latest)
       testing: this.testing(),

@@ -2,7 +2,7 @@
 // whole table built by hand, the intents, and a room as one window sees it. For tests only: imported by *.test.ts files
 // and server/testkit.ts.
 import { expect } from 'vitest';
-import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied, finishDeal, finishedOn, grab, hasOpened, inGrace, isComplete, isHidden, isOver, KING, landed, legalDrops, mustClear, NERTZ_SIZE, openPlay, piled, stacksOn, startCountdown, stepOf, SUITS, viewFor, wentOut, type Rng } from './engine';
+import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied, finishDeal, finishedOn, grab, hasOpened, inGrace, isComplete, isHidden, isOver, KING, landed, legalDrops, mustClear, NERTZ_SIZE, openPlay, piled, stacksOn, startCountdown, SUITS, viewFor, wentOut, type Rng } from './engine';
 import { PLAIN_LOOK, SLOTS_PER_PLAYER, WORK_PILES } from './protocol';
 import { MAX_PLAYERS } from './protocol';
 import { mulberry32 } from './numbers';
@@ -392,7 +392,7 @@ export function checkInvariants(state: GameState): string | null {
         if (!stacksOn(above, below)) return `${at} work ${i}: not a descending alternating run`;
       }
     }
-    if (p.draw && (!Number.isInteger(p.draw.n) || p.draw.n < 1 || p.draw.n > DRAW_COUNT || p.draw.n > p.waste.length || !Number.isFinite(p.draw.at) || !(stepOf(p.draw) > 0))) return `${at}: bad group in flight`;
+    if (p.draw && (!Number.isInteger(p.draw.n) || p.draw.n < 1 || p.draw.n > DRAW_COUNT || p.draw.n > p.waste.length || !Number.isFinite(p.draw.at))) return `${at}: bad group in flight`;
     const held = p.holding === null ? null : grab(state, p.seat, p.holding);
     if (p.holding !== null && !held) return `${at}: holding a card they cannot pick up`;
     if (p.draw && held?.from.k === 'waste') return `${at}: holding the card a draw is covering`;

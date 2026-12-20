@@ -288,16 +288,6 @@ describe('prediction', () => {
     expect(dealOut(queued, called, AT + 10).dealing.queued).toBeNull();
   });
 
-  it('deals a group out at the step it was made with (testing), and is down at it', () => {
-    const r = applyIntent(inPlay([0, 1], lcg(2)), 0, { k: 'draw', step: 80 }, 1000);
-    if (!r.ok) throw new Error(r.reason);
-    const p = r.state.players[0]!;
-    expect(landsAt(p.draw!)).toBe(1240);
-    expect([dealtBy(p, 1079, 1000).draw!.off, dealtBy(p, 1080, 1000).draw!.off, dealtBy(p, 1239, 1000).draw!.off]).toEqual([1, 2, 3]);
-    expect(dealtBy(p, 1240, 1000).draw).toEqual({ n: 3, at: 1000, step: 80, down: true });
-    expect(checkInvariants(r.state)).toBeNull();
-  });
-
   it('reckons the round\'s clock from the snapshot that came quickest: steadily, never backwards, and afresh when it has been stopped or the round is another', () => {
     const s = server(inPlay([0, 1], lcg(6)), 0);
     const snap = (ms: number, running = true, round = 1) => ({ ...s.snapshot(), room: { ...s.snapshot().room, round, clock: { ms, running } } });

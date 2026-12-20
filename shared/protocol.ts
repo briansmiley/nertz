@@ -125,8 +125,6 @@ export type ClientMsg =
   | { t: 'watchBots'; on: boolean }
   /** For trying things out (testing only): the table's time runs at `speed` (`Pace`: 0, frozen). The keys (Shift+F, Shift+S) and the menu's buttons and slider all send it (client/aids.ts). */
   | { t: 'pace'; speed: Pace }
-  /** For trying things out (testing only): the cards of every draw made from now on come off the stock `ms` apart (`DRAW_STEPS`). The menu's slider sends it. */
-  | { t: 'drawStep'; ms: number }
   /** Whoever deals, during a round: deal it over. Nothing of it is scored, and everyone who is at the table now is dealt in. */
   | { t: 'redeal' }
   /** Pause the round for everyone (on), or unpause it (off). */
@@ -336,8 +334,6 @@ export const DEAL_MS = 3000;
  * holds everyone to that time by the round's clock (`PlayerState.draw`); each window deals the cards out on its own.
  */
 export const STOCK_CARD_MS = 170;
-/** What STOCK_CARD_MS may be made at a table, for trying things out (server/room.ts `drawStep`). */
-export const DRAW_STEPS: readonly number[] = [60, 80, 100, 120, 140, STOCK_CARD_MS, 200, 250, 300, 400, 500];
 /**
  * How long after its group is down by the server's clock a draw can still be called off by a take its owner's window
  * made with the group in flight on screen (`Intent` `callsOff`): that window has it down a round trip later. Past it,
@@ -430,10 +426,8 @@ export function parseIntent(raw: unknown): Intent | null {
       if (!isId(raw.cardId) || !Number.isInteger(count) || !to || !isIndex((count as number) - 1, MAX_RUN)) return null;
       return { k: 'move', cardId: raw.cardId, count: count as number, to, ...callsOff(raw) };
     }
-    case 'draw': {
-      const step = DRAW_STEPS.find((ms) => ms === raw.step);
-      return raw.step === undefined ? { k: 'draw' } : step === undefined ? null : { k: 'draw', step };
-    }
+    case 'draw':
+      return { k: 'draw' };
     case 'stuck':
       return typeof raw.on === 'boolean' ? { k: 'stuck', on: raw.on } : null;
     case 'end':
@@ -535,10 +529,6 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
     case 'pace': {
       const speed = v.speed === 0 ? 0 : SPEEDS.find((s) => s === v.speed);
       return speed === undefined ? null : { t: 'pace', speed };
-    }
-    case 'drawStep': {
-      const ms = DRAW_STEPS.find((s) => s === v.ms);
-      return ms === undefined ? null : { t: 'drawStep', ms };
     }
     case 'redeal':
       return { t: 'redeal' };

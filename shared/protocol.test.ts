@@ -65,7 +65,6 @@ describe('parseClientMsg', () => {
       { t: 'intent', seq: 1, intent: { k: 'clear' } }, { t: 'intent', seq: 1, intent: { k: 'clear', slot: 40 } }, { t: 'intent', seq: 1, intent: { k: 'clear', slot: -1 } },
       { t: 'tried', seen: [] }, { t: 'tried', card: 'c' }, { t: 'tried', card: 'c', seen: [7] }, { t: 'tried', card: 'c', seen: Array(41).fill(null) },
       { t: 'watchBots' }, { t: 'watchBots', on: 'yes' },
-      { t: 'drawStep' }, { t: 'drawStep', ms: 1 }, { t: 'drawStep', ms: '80' },
       { t: 'create' }, { t: 'create', name: 'A' }, { t: 'create', name: '  ', token: TOKEN }, { t: 'create', name: 'A', token: 'short' }, { t: 'create', name: 7, token: TOKEN },
       `{"t":"start","pad":"${'x'.repeat(MAX_MESSAGE_BYTES)}"}`,
     ];
@@ -140,8 +139,6 @@ describe('card-position reports (drag)', () => {
 describe('small helpers', () => {
   it('parseIntent returns clean copies', () => {
     expect(parseIntent({ k: 'draw', x: 1 })).toEqual({ k: 'draw' });
-    expect(parseIntent({ k: 'draw', step: 80 })).toEqual({ k: 'draw', step: 80 });
-    for (const step of [0, 1, 85, '80', null]) expect(parseIntent({ k: 'draw', step })).toBeNull();
     expect(parseIntent({ k: 'move', cardId: 'a', count: 13, to: { k: 'slot', i: 7, id: 'f' } })).toEqual({ k: 'move', cardId: 'a', count: 13, to: { k: 'slot', i: 7 } });
     expect(parseIntent({ k: 'hold', cardId: 'a', to: 1 })).toEqual({ k: 'hold', cardId: 'a' });
     expect(parseIntent({ k: 'release', cardId: 'a' })).toEqual({ k: 'release' });

@@ -18,13 +18,13 @@ import { wire, type Line } from './line';
 import { local } from './local';
 import { MOTION } from './layout';
 import { signal, store } from './store';
-import { applyIntent, covered, grab, isHidden, isLive, landsAt, mustClear, refused, stepOf, yetToHear } from '../shared/engine';
+import { applyIntent, covered, grab, isHidden, isLive, landsAt, mustClear, refused, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
 import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, fromWire, GRAB_MS, hasSeat, PING_MS, SILENT_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, fromWire, GRAB_MS, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 
 // ---------------------------------------------------------------- pure reconciliation
@@ -90,11 +90,9 @@ export const roundNow = (sync: Sync, at = performance.now()): number => (sync.le
 /**
  * `intent` as it is sent from what is on screen, `room`: a take of the card under your own group in flight here (or
  * still gliding onto it) names that draw (`callsOff`), so the server calls it off though the group is down by its
- * clock by the time it gets there (this window has it down a round trip later, and the glide after). And a draw says
- * the step the server will give it (`RoomView.drawStep`), to be predicted at it.
+ * clock by the time it gets there (this window has it down a round trip later, and the glide after).
  */
 export function named(room: RoomView | null, intent: Intent): Intent {
-  if (intent.k === 'draw' && room?.drawStep !== undefined) return { ...intent, step: room.drawStep };
   const me = room?.game?.players.find((p) => p.seat === room.seat);
   if ((intent.k !== 'hold' && intent.k !== 'move') || !me?.draw || covered(me)?.id !== intent.cardId) return intent;
   return { ...intent, callsOff: me.draw.at };
@@ -146,7 +144,7 @@ const unknown = (c: AnyCard): AnyCard => ({ id: c.id, owner: c.owner, hidden: tr
 
 /**
  * A hand as it is drawn while its group is in flight (`PlayerState.draw`), `now` by the round's clock. The group came
- * in one step, and is dealt out here: its cards counted off the stock one at a time, a step apart (`stepOf`) from `from`
+ * in one step, and is dealt out here: its cards counted off the stock one at a time, STOCK_CARD_MS apart from `from`
  * (when the first left, here: `dealOut`), face-down. `draw.off` is how many are off so far, and the rest lie on the
  * stock yet. Its time come and its cards all off here a step (`downAt`), the group is down: the hand as it is, its
  * cards gliding onto the waste and turning up (`draw.down`, for as long as that takes: `glideMs`), while the card
@@ -157,8 +155,8 @@ export function dealtBy(p: PlayerState, now: number, from: number): PlayerState 
   if (!p.draw) return p;
   const group = p.waste.slice(-p.draw.n);
   const down = downAt(p.draw, from);
-  if (now >= down && !group.some(isHidden)) return now >= down + glideMs() ? { ...p, draw: null } : { ...p, draw: { ...p.draw, down: true } };
-  const off = Math.min(p.draw.n, Math.max(1, Math.floor((now - from) / stepOf(p.draw)) + 1));
+  if (now >= down && !group.some(isHidden)) return now >= down + glideMs() ? { ...p, draw: null } : { ...p, draw: { n: p.draw.n, at: p.draw.at, down: true } };
+  const off = Math.min(p.draw.n, Math.max(1, Math.floor((now - from) / STOCK_CARD_MS) + 1));
   return { ...p, stock: [...p.stock, ...group.slice(off).reverse().map(unknown)], waste: [...p.waste.slice(0, -p.draw.n), ...group.slice(0, off).map(unknown)], draw: { ...p.draw, off } };
 }
 
@@ -166,7 +164,7 @@ export function dealtBy(p: PlayerState, now: number, from: number): PlayerState 
 export const glideMs = (): number => (calm() ? 0 : Math.max(MOTION.move, MOTION.flip) * 1000);
 
 /** When a group whose cards began to leave the stock here at `from` is down here: at its own time (`landsAt`), and not before its last card has been off a step. */
-const downAt = (draw: NonNullable<PlayerState['draw']>, from: number): number => Math.max(landsAt(draw), from + draw.n * stepOf(draw));
+const downAt = (draw: NonNullable<PlayerState['draw']>, from: number): number => Math.max(landsAt(draw), from + draw.n * STOCK_CARD_MS);
 
 /**
  * How far this window has dealt out the groups in flight: what it needs to go on dealing them at its own pace,
@@ -211,8 +209,7 @@ const QUEUE_MS = 1;
  */
 function dealtHere(p: PlayerState, had: string | undefined): PlayerState['draw'] {
   if (p.draw || !p.drew || p.holding === p.drew.top || p.waste.at(-1)?.id !== p.drew.top || p.waste.at(-p.drew.n)?.id !== had) return p.draw;
-  const { top: _, ...draw } = p.drew;
-  return draw;
+  return { n: p.drew.n, at: p.drew.at };
 }
 
 /**
@@ -240,12 +237,12 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
     const p = { ...was, draw };
     const card = p.waste[p.waste.length - draw.n]!.id;
     const flight = had?.card !== card ? { card, at: dealing.looking ? now : draw.at } : live ? { card, at: had.at + gained } : had;
-    if (!was.draw) flight.at = Math.min(flight.at, now - draw.n * stepOf(draw)); // (down at the server: here too, from now at the latest)
+    if (!was.draw) flight.at = Math.min(flight.at, now - draw.n * STOCK_CARD_MS); // (down at the server: here too, from now at the latest)
     flights.set(p.seat, flight);
     const seen = dealtBy(p, now, flight.at);
     if (!was.draw && !seen.draw) return flights.delete(was.seat), was; // (its glide is over here too)
     const off = seen.draw?.off;
-    if (off !== undefined) due = Math.min(due, off < p.draw.n ? flight.at + off * stepOf(p.draw) : downAt(p.draw, flight.at));
+    if (off !== undefined) due = Math.min(due, off < p.draw.n ? flight.at + off * STOCK_CARD_MS : downAt(p.draw, flight.at));
     if (seen.draw?.down) due = Math.min(due, downAt(p.draw, flight.at) + glideMs());
     return seen;
   });

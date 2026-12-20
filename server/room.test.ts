@@ -3780,42 +3780,6 @@ describe('a draw is one intent and one step, and the server holds it to its time
     expect(checkInvariants(room.game!)).toBeNull();
   });
 
-  it('where testing is on, the step of a draw can be set: for the draws made from then on, told to every window; off, it does nothing, nor does a step a window says itself', () => {
-    vi.useFakeTimers();
-    const { room, conns } = roomWith(2, { testing: () => true });
-    const [a, b] = conns as [FakeConn, FakeConn];
-    startRound(room, a);
-    const me = () => room.game!.players[1]!;
-    sendIntent(room, b, 0, { k: 'draw' });
-    room.handle(a, { t: 'drawStep', ms: 60 });
-    room.flush();
-    expect([a, b].map((c) => c.last.room.drawStep)).toEqual([60, 60]);
-    vi.advanceTimersByTime(3 * STOCK_CARD_MS - 1);
-    sendIntent(room, b, 1, { k: 'draw' });
-    expect(me().waste).toHaveLength(3); // the group already in flight keeps its time
-    vi.advanceTimersByTime(1);
-    sendIntent(room, b, 2, { k: 'draw' });
-    expect(me().draw).toMatchObject({ n: 3, step: 60 });
-    vi.advanceTimersByTime(179);
-    sendIntent(room, b, 3, { k: 'draw' });
-    expect(me().waste).toHaveLength(6);
-    vi.advanceTimersByTime(1);
-    sendIntent(room, b, 4, { k: 'draw' });
-    expect(me().waste).toHaveLength(9);
-    expect(checkInvariants(room.game!)).toBeNull();
-    room.handle(a, { t: 'drawStep', ms: STOCK_CARD_MS });
-    room.flush();
-    expect(a.last.room.drawStep).toBeUndefined();
-
-    const plain = roomWith(2, { testing: () => false });
-    startRound(plain.room, plain.conns[0]!);
-    plain.room.handle(plain.conns[0]!, { t: 'drawStep', ms: 60 });
-    sendIntent(plain.room, plain.conns[1]!, 0, { k: 'draw', step: 60 });
-    plain.room.flush();
-    expect(plain.conns[0]!.last.room.drawStep).toBeUndefined();
-    expect(plain.room.game!.players[1]!.draw!.step).toBeUndefined();
-  });
-
   it('an intent refused after the group\'s time still finds it down, and every window is told so', () => {
     const { room, a, b, me } = drawing();
     sendIntent(room, b, 0, { k: 'draw' });
