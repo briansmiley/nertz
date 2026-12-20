@@ -603,10 +603,16 @@
   letter-spacing: 0.04em;
   opacity: 0.6;
   white-space: nowrap;
-  /* Held for when the round ended: a finger's height (inline, so the line stays as it was), and over the reach of the step after it (pad.css). */
+  /* Held for when the round ended: over the reach of the step after it (pad.css). */
   position: relative;
   z-index: 1;
-  padding: 0.6em 0;
+}
+
+/* A finger's height to hold, no part of its own box: its tip stands by the time itself. */
+.results h2 .took::after {
+  content: '';
+  position: absolute;
+  inset: -0.6em 0;
 }
 
 /* Back and forward through the sitting's rounds, either side of the heading (and, for an admin, through windows of days, usage.css): the bare glyphs, in its ink; at an end, faint and inert.
