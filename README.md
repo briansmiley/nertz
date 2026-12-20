@@ -769,12 +769,17 @@ the newest that fit above the felt. During a round the open panel is only as wid
 hold a card it fades and lets the pointer through. Keys typed in the panel are never game hotkeys.
 
 - **Text chat.** Enter sends. Plain text, at most 300 characters, shown with the sender's name in their colour. The
-  server stamps the sender and an id, keeps the last 200 lines per table in memory and allows each player 5 messages per
-  5 seconds (the excess is dropped; the client keeps the same count and does not send it: the line stays in the field,
-  which says "Slow down" for a moment). Chat is not part of the game snapshot: lines arrive as their own message
-  (`{ t: 'chat' }`), and the kept history is sent once to every connection that sits down, reconnects included: only the
-  lines from when that player first came to the table, so whoever joins sees nothing said before them. On a reconnect,
-  the lines in it past the last one the window had are new, as if said live: unread, the boop, and over the table.
+  server stamps the sender and allows each player 5 messages per 5 seconds (the excess is dropped; the client keeps the
+  same count and does not send it: the line stays in the field, which says "Slow down" for a moment). Chat is not part of
+  the game snapshot: a line is its own message (`{ t: 'chat' }`), passed on to everyone connected and kept nowhere on the
+  server. Each window keeps the last 50 it has had (`LINES_KEPT`): a page loaded again starts with none, and what is said
+  while a window's line is down, it never hears of.
+- **How a round went** is the one line the server writes there itself ("Round 3 over: Ada got Nertz, Bo wins (+12)"), as
+  the table in each window has shown it. Not while text chat is off.
+- **Who comes and goes** is written by each window itself, from who is at the table and in voice (`look`, client/social.ts):
+  "Ada joined the table", "Ada left the table", "Ada joined voice", "Ada left voice". Those within half a second of the
+  first share a line (`GATHER_MS`). Nothing is said of yourself, of bots, or of someone whose connection drops and comes
+  back, at the table or in voice. Not while text chat is off.
 - **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and the microphone is asked for only when you
   press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
   who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
@@ -790,19 +795,15 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   seconds; back sooner, the client rejoins by itself; down longer, the microphone is released and taken again once back
   if it was unmuted. A page loaded again at its table (as every page is after a deploy) rejoins too, muted if it was:
   the browser may ask for the microphone again.
-  Someone joining or leaving voice is a line in the chat ("Ada joined voice", "Ada left voice", as notices, so not
-  while text chat is off) with a soft boop for everyone else, rising or falling (your own channel). Those joining or
-  leaving within half a second of the first are said together, a line and a boop each way ("Ada, Bea and Cy joined
-  voice"), so a whole table rejoining after a deploy is one line, not six. A dropped connection
-  and its rejoin say nothing, nor does muting; nor does being put out by the host's switches. Leaving the table while in
-  voice (or after dropping out of it) is a "left voice".
+  Someone joining or leaving voice is a soft boop for everyone else, rising or falling (your own channel), with its line
+  in the chat.
 - **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which
   costs bandwidth and is not set up. The place for it is the one `ICE_SERVERS` constant in `client/voice.ts`.
 - **Host switches.** "Text chat" and "Voice chat", both on by default, are in the chat panel on every screen. Only the
-  host (whoever may deal) can flip them, at any time; everyone else sees them greyed out. Text off: the server refuses new
-  messages and the input is disabled, but the history stays readable and is still there when it is switched back on.
+  host (whoever may deal) can flip them, at any time; everyone else sees them greyed out. Text off: the server refuses
+  messages and the chat is put away; the lines a window has are still there when it is switched back on.
   Voice off: everyone is disconnected from voice at once and the Join button is hidden; switching it back on lets people
   join again, nobody is put back automatically.
 
@@ -828,7 +829,7 @@ shared/   used by both halves: pure TypeScript, no IO, RNG injected
 server/   Node http + ws
   room.ts       one table: seats, host, rounds, intent handling, the deal, start and grace timers, bot timers, the relay of card positions, snapshots. No IO.
   bot.ts        the bot's whole brain: chooseIntent, a pure function from its redacted view to one intent
-  chat.ts       one table's chat history, rate limit, host switches, voice presence and signalling relay. No IO.
+  chat.ts       one table's chat as it is passed on, rate limit, host switches, voice presence and signalling relay. No IO.
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
@@ -879,7 +880,7 @@ is a few kilobytes and a busy table is a few messages a second.
   it up.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
-  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat; no card in
+  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat switches; no card in
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
   then that the connection is lost) and keep trying; the next server brings the tables back with everyone away,
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A

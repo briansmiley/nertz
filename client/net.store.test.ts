@@ -125,7 +125,7 @@ describe('the connection', () => {
     const msgs = [
       { t: 'snipe', by: 1, of: 0 },
       { t: 'drag', seat: 1, id: 'S1', w: 0.5, h: [1, 1], p: [0.1, 0.2] },
-      { t: 'chat', lines: [], history: true },
+      { t: 'chat', line: { k: 'said', by: { who: 1, name: 'Bo' }, text: 'hi' } },
       { t: 'social', inVoice: [], text: true, voice: true },
       { t: 'signal', from: 1, data: '{}' },
       { t: 'later' },

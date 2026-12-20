@@ -17,7 +17,6 @@ import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, typ
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
 import { uuid } from '../shared/ids';
 import { placeNear, type Spot } from '../shared/table';
-import type { Named } from '../shared/chat';
 import { PICKUP_GRACE, pastTops, type Tops } from '../shared/tops';
 import { roundOver, Social, type KeptSocial } from './chat';
 import { guard } from './guard';
@@ -105,8 +104,6 @@ interface Player {
   calls?: number;
   /** The faces and backs this player chose; everyone sees their cards drawn so. */
   look: Look;
-  /** Where the chat begins for them: see `Member.chatFrom` (server/chat.ts). Set as they first join, and kept with them. */
-  chatFrom?: number;
   /** This player's allowance of card-position reports (`drag`). */
   drags?: Bucket;
   /** This player's allowance of messages that change the table: it bounds what one connection can make the server send everyone. */
@@ -145,8 +142,6 @@ const playing = (p: Player): p is Seated => taking(p) && !p.standing;
 const gone = (p: Player): boolean => p.out === 'left' || p.out === 'kicked';
 /** The seat to ask the engine about for `p`: the one whose cards they play, or one that no hand has (they have none, or are up from theirs). */
 const at = (p: Player): number => (taking(p) ? p.seat : -1);
-/** `p` as a line of the chat names them. */
-const named = (p: Player): Named => ({ who: p.id, name: p.name });
 /**
  * A round as `you` are told it: its lines' handles as players' are (`Room.view`), only to someone signed in and never
  * their own: by who they are, or by their page, for a line of theirs from before they left and came back.
@@ -198,13 +193,13 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 15;
+export const KEPT = 16;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41', 16: '68c85b667a48' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -223,6 +218,13 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
       return { ...pile, at };
     });
     return { ...kept, state: { ...state, slots } };
+  },
+  // Nothing of the chat is kept but the host's switches (SMI-653): where it was up to goes.
+  15: (was) => {
+    const { startTold: _, ...kept } = was as Kept & { startTold?: number };
+    const { text, voice, watchText, watchVoice } = kept.social;
+    const players = kept.players.map(({ chatFrom: _, ...p }: KeptPlayer & { chatFrom?: number }) => p);
+    return { ...kept, social: { text, voice, watchText, watchVoice }, players };
   },
 };
 
@@ -263,7 +265,6 @@ export interface Kept {
   players: KeptPlayer[];
   /** Who opened the room: their `Player.id`. */
   host: number | null;
-  startTold: number;
   /** What the round's clock had run up. */
   played: number | null;
 }
@@ -390,8 +391,6 @@ export class Room {
   private hearTimer: Later | null = null;
   /** While the round is played and not paused, the end of its quiet since the last move taken (`QUIET_MS`, `quiet`): called off with the round timer, and by a pause. */
   private quietTimer: Later | null = null;
-  /** The last round whose start the chat was told of. */
-  private startTold = 0;
   /** A fact of the table: back from a restart (`restored`), with everyone away, and play not opened since (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
   private back = false;
   /** Who paused the round in play, if it is paused (`Pause`, with the player themself): someone in the room, or the server stopping for an update (`halt`). */
@@ -653,7 +652,6 @@ export class Room {
     this.stopBots();
     this.cancel(this.hostAway?.timer);
     this.hostAway = null;
-    this.social.close();
   }
 
   /**
@@ -706,7 +704,6 @@ export class Room {
       ids: this.ids,
       state: this.state,
       aside: this.aside,
-      startTold: this.startTold,
       social: this.social.kept(),
       players: this.players.map(({ conn, ack, dirty, told, drags, changes, bot, ...p }) => ({ ...p, ...(bot ? { bot: bot.level } : {}) })),
       host: this.host?.id ?? null,
@@ -749,7 +746,6 @@ export class Room {
     room.aside = kept.aside;
     room.players = kept.players.map(({ bot, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: { level: bot, memory: freshMemory(), timer: null, pending: null } } : {}) }));
     room.host = room.players.find((p) => p.id === kept.host) ?? null;
-    room.startTold = kept.startTold;
     room.played = kept.played;
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
     room.back = true;
@@ -914,8 +910,6 @@ export class Room {
     if (this.phase !== 'playing' || !this.state) return;
     this.state = openPlay(this.state);
     this.log = { dealt: this.state, events: [], bytes: 0 };
-    // Told once a round, where the chat is: not again if the round is dealt over and started anew.
-    if (this.startTold !== this.round) this.social.tell(this.players, { k: 'started', round: (this.startTold = this.round) });
     this.played = 0;
     this.playingSince = Date.now();
     // Rule 2 (see `who is where`): whoever is still away as play opens is stood up; they watch, their score kept, and
@@ -935,7 +929,7 @@ export class Room {
    * refused on arrival there, and of every pile for a card its window put back, wherever it was let go (`seen`: each
    * pile's top a moment before the card was taken up, shared/tops.ts `PICKUP_GRACE`). Only while the card is in their
    * hand, and never of a card played before `took` says, whatever the window says. Counted once for each card that
-   * did it, shown with the round's scores, and told to everyone in the room at once, and where the chat is.
+   * did it, shown with the round's scores, and told to everyone in the room at once.
    * A window has one say of each card it takes up (`took`), and of no more piles than the round has: what it says is
    * written in the round's log, which is not a window's to fill.
    */
@@ -965,8 +959,6 @@ export class Room {
     this.snipes.push({ by: snipe.by, of: victim.seat, card: snipe.card });
     const msg: ServerMsg = { t: 'snipe', by: snipe.by, of: victim.seat };
     for (const p of this.players) p.conn?.send(msg);
-    const by = this.players.find((p) => p.seat === snipe.by);
-    if (by) this.social.tell(this.players, { k: 'sniped', by: named(by), of: named(victim) });
   }
 
   private pastOf(game: GameState): ReturnType<typeof pastTops> {
@@ -1538,7 +1530,7 @@ export class Room {
     if (cards) this.letGo(p);
     p.out = how;
     delete p.standing; // (for good, now)
-    if (gone(p)) this.social.left(p, this.players);
+    if (gone(p)) this.social.away(p, this.players);
     else this.social.unseated(p, this.players); // (watching, as far as the chat goes, from now: their seat is held only for their cards)
     this.dealIn();
     if (!this.holds(p)) delete p.ready; // (ready for the hand they had, not whichever they sit down to)
@@ -1610,7 +1602,7 @@ export class Room {
     this.cancel(p.bot?.timer);
     this.players = this.players.filter((q) => q !== p);
     if (this.host === p) this.host = this.heir();
-    this.social.left(p, this.players);
+    this.social.away(p, this.players);
   }
 
   /** Who the table falls to when its host is gone: a person at it, and one who is here if there is one. */
@@ -1671,12 +1663,10 @@ export class Room {
     }
     this.round = 0;
     this.sitting = uuid();
-    this.startTold = 0;
     this.rounds = [];
     this.state = null;
     this.phase = 'lobby';
     this.fill();
-    this.social.tell(this.players, { k: 'reset', by: named(by) });
     this.changed();
   }
 
