@@ -10,13 +10,14 @@ import { buildIn } from '../shared/build';
 import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
-import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
+import { accountsFromEnv, currentProfiles, openAccounts, type AccountsOptions } from './accounts';
 import { profileHandler } from './profile';
 import { realHandler } from './real';
 import { byPush, openBeacon, pushFromEnv, type Push, type PushOptions } from './beacon';
 import { openPictures } from './pictures';
 import { isSeeded, seed } from './seed';
 import { dataFromEnv, openDb, transaction } from './db';
+import { sweepAccounts } from './forget';
 import { openReports } from './reports';
 import { openRounds } from './rounds';
 import { logsHandler, statsHandler, usageHandler } from './stats';
@@ -138,6 +139,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   /** The build of the client this server serves (shared/build.ts), as its page says: none with no client built. */
   const build = pageBuild(dist);
   const rooms = new Map<string, Room>();
+  const newer = new Set<string>(); // codes held by tables from a newer server, left on the volume for it
   const idleSince = new Map<Room, number>();
   const forget = (room: Room): void => {
     if (rooms.get(room.code) === room) rooms.delete(room.code);
@@ -160,7 +162,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const freshCode = (): string => {
     for (;;) {
       const code = randomRoomCode();
-      if (!rooms.has(code)) return code;
+      if (!rooms.has(code) && !newer.has(code)) return code;
     }
   };
 
@@ -173,20 +175,31 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
 
   // ---------------------------------------------------------------- http
 
+  /** Screenshots and pictures are files beside the database (nowhere, for a database in memory). */
+  const file = options.data;
+  const dir = file && file !== ':memory:' ? dirname(file) : null;
   // The game needs none of what is kept: whatever goes wrong opening it (a volume that cannot be written, a file that
   // is no database) is said in the log, and the game runs without.
-  const db = await attempt('nothing is kept: the database could not be opened', () => (options.data ? openDb(options.data) : null));
+  const db = await attempt('nothing is kept: the database could not be opened', () => (file ? openDb(file) : null));
+  const pictures = dir ? openPictures(join(dir, 'pictures')) : null;
+  // Before anyone can sign in or put up a picture. A newer build may keep accounts or pictures elsewhere.
+  if (db && !db.newer) {
+    guard('forgetting deleted accounts', () => sweepAccounts(db));
+    if (pictures) {
+      guard('tidying pictures', () => {
+        const kept = db.prepare('select picture from profile where picture is not null').all() as { picture: string }[];
+        pictures.tidy(new Set(kept.map((p) => p.picture)));
+      });
+    }
+  }
   const rounds = db && openRounds(db);
   /** Where a page of ours is served from: only a socket opened from there is signed in as anyone (a page of some other site's, in a browser of someone signed in here, opens one as a guest). */
   const home = options.accounts?.url;
-  /** Screenshots sent with reports are files here, beside the database (nowhere, for a database in memory). */
-  const reportDir = options.data && options.data !== ':memory:' ? join(dirname(options.data), 'reports') : null;
-  const reports = db && openReports(db, { dir: reportDir });
+  const reports = db && openReports(db, { dir: dir ? join(dir, 'reports') : null });
   // (Pictures of reports passed on before they were let go, or given up on: let go at boot, out of the game's way.)
   void reports?.tidy();
-  /** Pictures people put up of themselves, likewise (server/pictures.ts). */
-  const pictures = reportDir ? openPictures(join(dirname(reportDir), 'pictures')) : null;
   const accounts = await attempt('accounts are off: they could not be opened', () => (db && options.accounts ? openAccounts(db, options.accounts, pictures) : null));
+  const signIn = accounts ? 'open' : options.accounts && file ? 'failed' : 'off';
   // Staging's made-up accounts (server/seed.ts), beside everyone real: made afresh at each boot (`SEED=1`, which only
   // staging is deployed with: .github/workflows/deploy.yml). Every preview starts from a copy of them. The game runs without them.
   if (process.env.SEED === '1' && db && accounts && pictures) {
@@ -250,15 +263,21 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const kept = db && { put: db.prepare('insert or replace into room (code, kept) values (?, ?)'), drop: db.prepare('delete from room where code = ?') };
   /** The `rev` each table was last kept at. */
   const keptAt = new WeakMap<Room, number>();
-  const unkeep = (code: string): void => guard('forgetting a kept table', () => void kept?.drop.run(code));
+  // A failed write can cost a round even if the next one works. Say so until the next boot. Nothing about
+  // keeping a game, including finding out that we can't, should take the game down with it.
+  let database: Health['database'] = db ? 'open' : file ? 'failed' : 'off';
+  const writing = (what: string, write: () => void): void => {
+    if (!guard(what, write)) database = 'lost';
+  };
+  const unkeep = (code: string): void => writing('forgetting a kept table', () => void kept?.drop.run(code));
   /** Keeps tables as they are now, in one write: `these`, or else those with a round on that have changed since they were last kept. */
   const keep = (these?: Iterable<Room>): void => {
     if (!db || !kept) return;
-    guard('keeping the tables', () =>
+    writing('keeping the tables', () =>
       transaction(db, () => {
         const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.rev);
         for (const room of due) {
-          guard(`table ${room.code}`, () => {
+          writing(`table ${room.code}`, () => {
             kept.put.run(room.code, JSON.stringify(room.kept()));
             keptAt.set(room, room.rev);
           });
@@ -269,30 +288,43 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   /** What every table is told to do with a round that has ended. */
   const record: RoomOptions['record'] = (round) => {
     if (!rounds) return;
-    guard('keeping a round', () => rounds.keep(round));
+    writing('keeping a round', () => rounds.keep(round));
     unkeep(round.code);
   };
   const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, came, ...(options.changes && { changes: options.changes }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
-  // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
-  // from it) is kept no longer. Each account at one is as it is now, and they are kept again so, at once: an account
+  // nobody comes back to. An older one with no upgrade goes. A newer one stays untouched, its code taken too.
+  // Each account at one is as it is now, and they are kept again so, at once: an account
   // gone or made private after its table was last kept (by a server that then died) is not kept as it was.
+  const current = accounts?.current ?? (db ? currentProfiles(db) : undefined);
   for (const { code, kept: was } of (db?.prepare('select code, kept from room').all() ?? []) as { code: string; kept: string }[]) {
-    const room = await attempt(`table ${code} could not be brought back`, () => Room.restored(JSON.parse(was) as Kept, tableOptions, accounts ? (id) => accounts.current(id) : undefined));
+    const room = await attempt(`table ${code} could not be brought back`, () => {
+      const table = JSON.parse(was) as Kept;
+      if (Number.isInteger(table.v) && table.v > KEPT) {
+        newer.add(code);
+        return null;
+      }
+      return Room.restored(table, tableOptions, current);
+    });
     if (!room) {
-      unkeep(code);
+      if (!newer.has(code)) unkeep(code);
       continue;
     }
     rooms.set(code, room);
     idleSince.set(room, Date.now());
   }
+  if (newer.size) console.warn(`${newer.size} table${newer.size === 1 ? '' : 's'} from a newer server left alone`);
   keep(rooms.values());
   const http = createServer((req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (path === HEALTHZ_PATH) {
         const games = [...rooms.values()].filter((room) => room.connected > 0 && room.phase !== 'lobby').length;
-        const health: Health = { ok: true, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT, testing: testing(), build };
+        // Fly routes by the status: a non-200 cuts off the only machine, including anyone sitting back down.
+        // The deploy reads the body instead. An open SQLite connection can still write to a file that is gone.
+        if (database === 'open' && (db?.isOpen === false || (file && dir && !existsSync(file)))) database = 'lost';
+        const ok = (database === 'open' || database === 'off') && signIn !== 'failed';
+        const health: Health = { ok, database, accounts: signIn, rooms: rooms.size, connections: wss.clients.size, games, kept: KEPT, testing: testing(), build };
         json(res, 200, health);
       } else if (path === TABLES_PATH) {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
