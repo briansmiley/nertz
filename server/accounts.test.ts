@@ -3,6 +3,7 @@
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_PATH } from '../shared/paths';
 import sharp from 'sharp';
@@ -129,16 +130,24 @@ describe('with no accounts set up', () => {
     expect(dataFromEnv({})).toBe('data/nertz.db');
   });
 
-  it('the game runs without them when they cannot be opened', async () => {
+  it.each(['a bad file', 'a failed migration'])('the game runs without them and says so after %s', async (why) => {
     const dir = mkdtempSync(join(tmpdir(), 'nertz-accounts-'));
-    writeFileSync(join(dir, 'nertz.db'), 'not a database, whatever it is called');
+    const data = join(dir, 'nertz.db');
+    if (why === 'a bad file') writeFileSync(data, 'not a database, whatever it is called');
+    else {
+      const db = new DatabaseSync(data);
+      db.exec('create table device (id integer)'); // the migration that makes it will fail
+      db.close();
+    }
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), accounts: ACCOUNTS });
+    const server = await startServer({ port: 0, dist: '/nonexistent', data, accounts: ACCOUNTS });
     try {
       expect(server.kept).toBe(false);
       expect(server.accounts).toBe(false);
       expect(said).toHaveBeenCalledWith('nothing is kept: the database could not be opened', expect.anything());
-      expect((await fetch(`http://localhost:${server.port}/healthz`)).status).toBe(200);
+      const health = await fetch(`http://localhost:${server.port}/healthz`);
+      expect(health.status).toBe(200);
+      expect(await health.json()).toMatchObject({ ok: false, database: 'failed', accounts: 'failed' });
       expect((await fetch(`http://localhost:${server.port}${AUTH_PATH}/get-session`)).status).toBe(404);
     } finally {
       said.mockRestore();

@@ -26,6 +26,7 @@ import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
+import { forget } from './forget';
 import { windowed, type Windowed } from './limit';
 import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
 
@@ -256,6 +257,15 @@ export async function fetchPicture(url: string): Promise<Buffer | null> {
   }
 }
 
+// A table comes back with each account as it is now, even on a boot without sign-in.
+export function currentProfiles(db: Db): Accounts['current'] {
+  const named = db.prepare('select picture, handle, private from profile where account = ?');
+  return (account) => {
+    const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
+    return profile ? { handle: profile.handle, picture: profile.picture && pictureUrl(profile.picture), private: profile.private === 1 } : null;
+  };
+}
+
 /** Google's keys to someone's account, which signing in hands over and nothing here needs. */
 const NO_KEYS = { accessToken: null, refreshToken: null, idToken: null };
 
@@ -404,7 +414,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     `select follow.account as id from follow
      where follow.followed = ? and (? = 'followers' or exists (select 1 from follow back where back.account = ? and back.followed = follow.account))`,
   );
-  const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
+  const forgets = ['delete from profile where account = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
   const handler = toNodeHandler(auth);
   return {
@@ -418,10 +428,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
       return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(deckStyle && { deckStyle }), ...(admin && { admin: true as const }), beacon: profile.beacon } : null;
     },
-    current: (account) => {
-      const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
-      return profile ? { handle: profile.handle, picture: profile.picture && pictureUrl(profile.picture), private: profile.private === 1 } : null;
-    },
+    current: currentProfiles(db),
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;
       return them ? { ...them, picture: them.picture && pictureUrl(them.picture), private: them.private === 1 } : null;
@@ -492,7 +499,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}${secure}`, `${sessionData.name}=; Path=/; Max-Age=0${secure}`];
     },
     signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
-    forget: (account) => forgets.forEach((f) => f.run(account)),
+    forget(account) {
+      forget(db, 'people', account);
+      for (const f of forgets) f.run(account);
+    },
   };
 }
 
