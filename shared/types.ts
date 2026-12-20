@@ -255,8 +255,9 @@ export interface PlayerView {
    */
   handle?: string;
   /**
-   * Set for a person who is not signed in. (Someone signed in whose page is theirs alone has no `handle` either, but is no
-   * guest.) Never one's own: playing offline, signed in, one is nobody's at one's own table (client/local.ts).
+   * Set for a person who is not signed in here, yourself too: what is played is on nobody's record. (Someone signed in
+   * whose page is theirs alone has no `handle` either, but is no guest.) At a table of a window's own (client/local.ts),
+   * where nobody is signed in, everyone is one: not shown there.
    */
   guest?: true;
   connected: boolean;

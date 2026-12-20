@@ -10,7 +10,7 @@ import { buildIn } from '../shared/build';
 import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
-import { accountsFromEnv, openAccounts, type AccountsOptions } from './accounts';
+import { accountsFromEnv, openAccounts, type AccountsOptions, type SignIn } from './accounts';
 import { profileHandler } from './profile';
 import { realHandler } from './real';
 import { byPush, openBeacon, pushFromEnv, type Push, type PushOptions } from './beacon';
@@ -200,8 +200,11 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
   const logs = accounts && rounds && logsHandler({ accounts, rounds });
   const real = accounts && rounds && realHandler({ accounts, rounds, home });
-  /** Who each open socket is signed in as: what its cookie said as it opened, for as long as it is open and the account is there. */
-  const signed = new Map<WebSocket, Account>();
+  /**
+   * Who each open socket is signed in as: what its cookie said as it opened, until that signing in is over (signed out, or
+   * the account gone), and then nobody. `over` tells the socket, and its table, that it is.
+   */
+  const signed = new Map<WebSocket, SignIn & { over: () => void }>();
   /** Does `change` to every table, and keeps at once each one it changed: what is kept of an account is never what it was before. */
   const keepChanged = (change: (room: Room) => void): void =>
     keep(
@@ -213,12 +216,17 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     );
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
   const gone = (account: string): void => {
-    for (const [ws, as] of signed) if (as.id === account) signed.delete(ws);
+    signOut((as) => as.account.id === account);
     keepChanged((room) => room.forgetAccount(account));
   };
+  /** The sockets signed in as `whose` picks are nobody's from now on, and their tables hear it. */
+  const signOut = (whose: (as: SignIn) => boolean): void => {
+    for (const [ws, as] of signed) if (whose(as)) (signed.delete(ws), guard('a signing out', as.over));
+  };
+  accounts?.onEnded((session) => signOut((as) => as.session === session));
   /** An account has changed (its page made private, its picture): its sockets are it as it now is, and so is whoever sits at a table as it. */
   const changed = (account: Account): void => {
-    for (const [ws, as] of signed) if (as.id === account.id) signed.set(ws, account);
+    for (const as of signed.values()) if (as.account.id === account.id) as.account = account;
     keepChanged((room) => room.reaccount(account));
   };
   /** A table anyone may see listed (`/tables`): someone at it just now, not private, and not just opened (its host may be about to make it private). */
@@ -386,14 +394,14 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     if (updating || req.url?.split('?')[0] !== WS_PATH) return socket.destroy();
     const packed = new URLSearchParams(req.url.split('?')[1]).has(PACKED);
     const from = addressKey(clientIp(req));
-    const open = (account: Account | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, account, packed, from));
-    // Who a socket is signed in as is what its cookie says as it opens, and stays so for as long as it is open (`signed`).
+    const open = (as: SignIn | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, as, packed, from));
+    // Who a socket is signed in as is what its cookie says as it opens, until that signing in is over (`signed`).
     if (!accounts || !req.headers.cookie || req.headers.origin !== home) return open(null);
     const gone = (): void => void socket.destroy(); // (a socket that fails while we ask must not be an error nobody listens for)
     socket.on('error', gone);
-    void accounts.who(req.headers).then((account) => {
+    void accounts.session(req.headers).then((as) => {
       socket.off('error', gone);
-      open(account);
+      open(as);
     });
   });
 
@@ -422,9 +430,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     },
   });
 
-  wss.on('connection', (ws: WebSocket, account: Account | null, packed: boolean, from: string) => {
+  wss.on('connection', (ws: WebSocket, as: SignIn | null, packed: boolean, from: string) => {
     alive.add(ws);
-    if (account) signed.set(ws, account);
     // A few seconds of burst, then `rate` messages per second. One that floods is closed, and nothing more it says is heard.
     const allowance = bucket(rate * RATE_BURST_SECONDS, rate);
     let flooded = false;
@@ -441,9 +448,12 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       ws.close(CLOSE_OVER, fit);
     };
     const conn: Conn = { send, close: over };
-    send({ t: 'welcome', build });
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
-    const seat = seatAt(conn, tablesFor(from), () => signed.get(ws) ?? null);
+    const seat = seatAt(conn, tablesFor(from), () => signed.get(ws)?.account ?? null);
+    /** Which build the server serves, and who this socket is signed in as: said as it opens, and again if it is signed out. */
+    const welcome = (): void => send({ t: 'welcome', build, as: signed.get(ws)?.account.id ?? null });
+    if (as) signed.set(ws, { ...as, over: () => (welcome(), seat.signedOut()) });
+    welcome();
 
     ws.on('pong', () => {
       alive.add(ws);

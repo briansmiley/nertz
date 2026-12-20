@@ -161,8 +161,8 @@ export type ClientMsg =
   | SocialClientMsg;
 
 export type ServerMsg =
-  /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built. A page of another build is loaded again (client/net.ts `renew`). */
-  | { t: 'welcome'; build: string | null }
+  /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built (a page of another build is loaded again: client/net.ts `renew`); and who the socket is signed in as (`Account.id`), or null for nobody. Said again if it is signed out while it is open, in whichever window. */
+  | { t: 'welcome'; build: string | null; as?: string | null }
   /** Full snapshot. `rev` rises on every room change; `ack` is the highest intent seq processed from this client. */
   | { t: 'state'; rev: number; ack: number; room: RoomView }
   /** A complaint about something this connection sent. It changes nothing: the connection goes on. */

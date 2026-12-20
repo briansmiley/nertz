@@ -661,6 +661,24 @@ describe('a room hands its rounds over', () => {
     expect(kept[0]!.hands.map((h) => h.account)).toEqual([null, 'bob']);
   });
 
+  // SMI-711: signed out in another window, a table went on counting the rounds on the account, saying Guest by the name.
+  it('signed out elsewhere, a hand under way is nobody\'s, and its own window is told so too', () => {
+    const kept: RoundRecord[] = [];
+    let flush = (): void => {};
+    const { room } = roomWith(0, { record: (r) => kept.push(r), schedule: (f) => void (flush = f) });
+    const [a, b] = [new FakeConn(), new FakeConn()];
+    room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
+    room.join(b, 'Bob', 'tok-000b', true, signedAs('bob'));
+    startRound(room, a);
+    for (const conn of [a, b]) room.handle(conn, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    const guests = () => (flush(), [a, b].map((c) => c.room.players.map((p) => !!p.guest)));
+    expect(guests()).toEqual([[false, false], [false, false]]);
+    room.signedOut(a);
+    expect(guests()).toEqual([[true, false], [true, false]]);
+    for (const conn of [a, b]) room.handle(conn, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    expect(kept[0]!.hands.map((h) => h.account)).toEqual([null, 'bob']);
+  });
+
   it('shows everyone the picture an account put up, and none once it is nobody there', () => {
     let flush = (): void => {};
     const { room } = roomWith(0, { schedule: (f) => void (flush = f) });
@@ -751,6 +769,28 @@ describe('over the wire', () => {
     expect((await guest.ask('/logs')).status).toBe(401);
     a.ws.terminate();
     g.ws.terminate();
+  });
+
+  it('a table hears of it when whoever is at it signs out, in that window or another: that signing in, and no other', async () => {
+    const [ada, phone] = [new Browser(server.port), new Browser(server.port)];
+    await ada.signIn(ADA);
+    await phone.signIn(ADA);
+    const me = ((await (await ada.ask('/profile')).json()) as Account).id;
+    const a = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
+    const other = await Client.open(server.port, null, 'Ada', undefined, true, phone.cookie);
+    const stale = ada.cookie;
+    const welcomes = (c: Client) => c.raw.map((m) => JSON.parse(m) as { t: string; as?: string | null }).flatMap((m) => (m.t === 'welcome' ? [m.as] : []));
+    const guest = (c: Client) => !!c.last.room.players[0]!.guest;
+    expect([welcomes(a), guest(a)]).toEqual([[me], false]);
+    expect((await ada.ask('/api/auth/sign-out', {})).status).toBe(200);
+    await vi.waitFor(() => expect(guest(a)).toBe(true));
+    expect(welcomes(a)).toEqual([me, null]);
+    await other.synced();
+    expect([welcomes(other), guest(other)]).toEqual([[me], false]);
+    // (Nor does a copy of its cookie, good by itself a few minutes more, sign anyone in again.)
+    const late = await Client.open(server.port, null, 'Ada', undefined, true, stale);
+    expect([welcomes(late), guest(late)]).toEqual([[null], true]);
+    for (const c of [a, other, late]) await c.close();
   });
 
   it('a round played offline is added to your record once, as yours against bots, whoever the browser says played it', async () => {
@@ -1054,12 +1094,13 @@ describe('over the wire', () => {
     expect(handles(a)).toEqual([['Ada', undefined], ['Bob', bobs], ['Guest', undefined]]);
     expect(handles(b)).toEqual([['Ada', adas], ['Bob', undefined], ['Guest', undefined]]);
     expect(handles(g)).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', undefined]]);
-    // Who they are signed in as goes to nobody.
+    // Who they are signed in as goes to nobody but themselves, as their socket opens.
     const ids = rows(join(dir, 'nertz.db'), 'user').map((u) => u.id as string);
-    for (const c of [a, b, g]) expect(ids.filter((id) => c.raw.some((m) => m.includes(id)))).toEqual([]);
-    // Whoever is not signed in is a guest, to everyone else; nobody signed in is.
-    for (const c of [a, b]) expect(c.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', true]]);
-    expect(g.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', undefined]]);
+    expect([a, b, g].map((c) => ids.filter((id) => c.raw[0]!.includes(id)).length)).toEqual([1, 1, 0]);
+    expect((JSON.parse(a.raw[0]!) as { as: string }).as).toBe(((await (await ada.ask('/profile')).json()) as Account).id);
+    for (const c of [a, b, g]) expect(ids.filter((id) => c.raw.slice(1).some((m) => m.includes(id)))).toEqual([]);
+    // Whoever is not signed in is a guest, to everyone, themselves too; nobody signed in is.
+    for (const c of [a, b, g]) expect(c.last.room.players.map((p) => [p.name, p.guest])).toEqual([['Ada', undefined], ['Bob', undefined], ['Guest', true]]);
 
     const line = (c: Client) => room.lastRound!.scores.find((s) => s.id === c.last.room.me)!.delta;
     const page = (await (await ada.ask(`/stats/${bobs}`)).json()) as Page;

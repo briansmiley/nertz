@@ -282,7 +282,10 @@ export interface RoomOptions {
   hearMs?: number;
   /** Told each round as it is scored (server/rounds.ts keeps them). */
   record?: (round: RoundRecord) => void;
-  /** Told whenever someone signed in comes to the table as `account`, new to it (not coming back): server/beacon.ts pings their followers. */
+  /**
+   * Told whenever someone new comes to the table signed in as `account`: server/beacon.ts pings their followers. Not for
+   * someone coming back, nor for someone here already who has signed in since.
+   */
   came?: (room: Room, account: string) => void;
   /** Whether the aids for trying things out are on (server/aids.ts), asked each time: `testing` (the default), which goes by this process's environment. */
   testing?: () => boolean;
@@ -481,7 +484,6 @@ export class Room {
     player.token = token; // this window is them now: its reconnects find them
     // (Come back signed in as someone already seated at the table, in another window, they are nobody here: one hand to an account.)
     const as = seated(player) && this.seatedAs(account, player) ? null : account;
-    const arrived = as !== null && player.account?.id !== as.id;
     Object.assign(player, { name, account: as, conn, ack: -1, told: 0 });
     this.conns.set(conn, player);
     this.note(player, { k: 'here' });
@@ -490,7 +492,7 @@ export class Room {
     this.fill(); // a seat for them if they are waiting for one; cards, if theirs were dealt while they were away
     this.settle();
     this.changed();
-    if (arrived) this.came?.(this, as.id);
+    if (fresh && as) this.came?.(this, as.id);
     return null;
   }
 
@@ -1414,6 +1416,14 @@ export class Room {
    * The seat for `p` to take: the one they had in the last round if nobody has it (their colour, and their place), or
    * else the lowest free one; null when the table is full (no seat of `seats` free). A bot, new, has no last round.
    */
+  /** Whoever `conn` is, here, is signed in as nobody any more (signed out, in whichever window): they play on as that, and their hand with them. */
+  signedOut(conn: Conn): void {
+    const player = this.conns.get(conn);
+    if (!player?.account) return;
+    player.account = null;
+    this.changed();
+  }
+
   /** `account` is gone (server/profile.ts): whoever here was signed in as it plays on as nobody's, no hand of theirs is kept as its, and nobody is told where its page was. */
   forgetAccount(account: string): void {
     const theirs = this.players.filter((p) => p.account?.id === account);
@@ -1947,7 +1957,7 @@ export class Room {
         name: p.name,
         ...(p.account?.picture ? { picture: p.account.picture } : {}),
         ...(you.account && p.account && !p.account.private && p !== you ? { handle: p.account.handle } : {}),
-        ...(!p.account && !p.bot && p !== you ? { guest: true as const } : {}),
+        ...(!p.account && !p.bot ? { guest: true as const } : {}),
         connected: p.conn !== null,
         ...(p.out ? { up: p.out } : p.standing ? { up: 'now' as const } : {}),
         score: p.score,

@@ -38,6 +38,14 @@ describe('a table, as a beacon sees it', () => {
     expect(room.calls('nobody')).toBeNull();
   });
 
+  // SMI-711: a window that came back as someone was taken for someone who had just sat down, and their followers pinged.
+  it('is not told of someone here already who signs in, out, or in as someone else', () => {
+    const { room, came } = table();
+    for (const as of [signedAs('ada'), null, signedAs('bob')]) room.join(new FakeConn(), 'P0', 'tok-0000', false, as);
+    expect(room.present('bob')).toBeDefined();
+    expect(came).not.toHaveBeenCalled();
+  });
+
   it('never calls anyone to a private table', () => {
     const { room, conns } = table();
     room.join(new FakeConn(), 'Ada', 'tok-ada', false, signedAs('ada'));

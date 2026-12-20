@@ -29,16 +29,26 @@ import { transaction, type Db } from './db';
 import { windowed, type Windowed } from './limit';
 import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
 
+/** One signing in: who, and the id of the session it began. */
+export interface SignIn {
+  account: Account;
+  session: string;
+}
+
 export interface Accounts {
   /** The ways in there are, in the order they are offered. */
   ways: Way[];
   /** Answers a request under `AUTH_PATH`. */
   handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
   /**
-   * Who a request's cookie says is signed in: null for nobody (and for an account gone, whose cookie may still be good
-   * for a few minutes). Never rejects: asking gone wrong is said in the log, and is nobody.
+   * Who a request's cookie says is signed in: null for nobody (and for an account gone, or signed out elsewhere, whose
+   * cookie may still be good for a few minutes). Never rejects: asking gone wrong is said in the log, and is nobody.
    */
   who(headers: IncomingHttpHeaders): Promise<Account | null>;
+  /** As `who`, with which signing in of theirs it is: the id of its session, which stands until it is signed out or runs out. */
+  session(headers: IncomingHttpHeaders): Promise<SignIn | null>;
+  /** Calls `l` with each session as it is ended (signed out, in whichever window), once it is. (Not for those that go with their account: `forget`.) */
+  onEnded(l: (session: string) => void): void;
   /** What `account`'s profile says now: null for an account gone. */
   current(account: string): Omit<Account, 'id' | 'admin'> | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
@@ -270,6 +280,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     giveHandle((handle) => made.run(account, name, handle), handlesFor(name));
   };
   const allowance = codeAllowance();
+  const ended: ((session: string) => void)[] = [];
   const config = {
     appName: 'Nertz',
     baseURL: options.url,
@@ -324,7 +335,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
           after: async (user) => make(user.id, user.name),
         },
       },
-      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) } },
+      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) }, delete: { after: async (session) => ended.forEach((l) => l(session.id)) } },
       account: {
         create: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
         update: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
@@ -412,16 +423,22 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon } : null;
   };
   const handler = toNodeHandler(auth);
+  const until = db.prepare('select expiresAt from session where id = ?');
+  const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => {
+    // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
+    const signed = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
+    // (The cookie is good by itself for a few minutes: whether what it says still stands is the database's to say.)
+    const stands = signed && (until.get(signed.session.id) as { expiresAt: string } | undefined);
+    const profile = stands && Date.parse(stands.expiresAt) > Date.now() ? current(signed.user.id) : null;
+    const admin = !!signed && !!options.admins?.includes(signed.user.email.toLowerCase());
+    return signed && profile ? { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }) }, session: signed.session.id } : null;
+  };
   return {
     ways: [...(options.google ? (['google'] as const) : []), ...(options.email ? (['email'] as const) : [])],
     handle: (req, res) => sending.run({ failed: false }, () => handler(req, res)),
-    who: async (headers) => {
-      // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
-      const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && current(session.user.id);
-      const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, ...profile, ...(admin && { admin: true as const }) } : null;
-    },
+    who: async (headers) => (await session(headers))?.account ?? null,
+    session,
+    onEnded: (l) => void ended.push(l),
     current,
     whose: (handle) => {
       const them = whose.get(handle) as { id: string; name: string | null; picture: string | null; private: number } | undefined;
