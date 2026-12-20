@@ -102,7 +102,7 @@ describe('the connection', () => {
     net.create('Ada');
     expect(sockets()).toBe(1);
     expect(last().url).toBe('wss://nertz.example/ws?packed');
-    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, now: 0, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     expect(last().sent).toEqual([]); // nothing goes before it is open
 
     last().open();
@@ -222,7 +222,7 @@ describe('the connection', () => {
     const net = await reload();
     net.join('ABCD', 'Ada');
     last().closed(); // never opened
-    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, now: 0, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, now: 0, glides: new Map(), error: null, offline: false });
     const waits: number[] = [];
     for (let i = 0; i < 7; i++) {
       const n = sockets();
@@ -277,7 +277,8 @@ describe('the connection', () => {
     expect(net.current().status).toBe('online');
     expect(net.send({ k: 'draw' })).toBe(true);
     expect(second.sent.at(-1)).toEqual({ t: 'intent', seq: 1, intent: { k: 'draw' } }); // seq starts over with the connection
-    expect(net.current().room!.game!.players[0]!.waste).toHaveLength(1);
+    expect(net.current().room!.game!.players[0]!.waste).toHaveLength(3); // (the draw, its first card off the stock here)
+    expect(net.current().glides.get(0)!.at).toBe(1);
   });
 
   it('a socket the window is done with is not listened to: its late snapshot, complaint or close changes nothing', async () => {
@@ -545,6 +546,37 @@ describe('a press on the stock with a group in flight', () => {
     expect(mine()).toMatchObject({ draw: { n: 3 }, waste: { length: 6 } });
   });
 
+  it('on the empty stock turns the waste over at once when the card just turned up was taken up and put back as it glided: it lies there', async () => {
+    const { net, press, answer, mine } = await drawing('D2 S3 D4');
+    press();
+    answer();
+    vi.advanceTimersByTime(FLIGHT + 100); // (gliding)
+    expect(net.send(hold(mine().waste.at(-1)!.id))).toBe(true);
+    answer();
+    vi.advanceTimersByTime(10);
+    expect(net.send({ k: 'release' })).toBe(true);
+    answer();
+    press();
+    expect(draws()).toBe(2);
+    answer();
+    expect(mine()).toMatchObject({ stock: { length: 3 }, waste: [] });
+  });
+
+  it('stays asked for though a card of a work pile is taken up meanwhile: the next group is dealt with that card in hand', async () => {
+    const { net, press, answer, mine } = await drawing();
+    press();
+    answer();
+    vi.advanceTimersByTime(LATE);
+    press();
+    vi.advanceTimersByTime(50);
+    expect(net.send(hold('0:S5'))).toBe(true);
+    answer();
+    vi.advanceTimersByTime(STOCK_CARD_MS + glideMs());
+    expect(draws()).toBe(2);
+    answer();
+    expect(mine()).toMatchObject({ holding: '0:S5', waste: { length: 6 } });
+  });
+
   it('is forgotten when you take up the card just turned up, before it has gone', async () => {
     const { net, press, answer, mine } = await drawing();
     press();
@@ -592,7 +624,7 @@ describe('a press on the stock with a group in flight', () => {
     expect(draws()).toBe(0);
   });
 
-  it('with reduced motion, no glide to wait for, goes as the group comes down; and is forgotten when you draw again yourself just before', async () => {
+  it('with reduced motion, no glide to wait for, goes as the group comes down, and is one draw though you press again just before', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {} }));
     const { press, answer } = await drawing();
     press();
@@ -602,6 +634,7 @@ describe('a press on the stock with a group in flight', () => {
     vi.advanceTimersByTime(STOCK_CARD_MS); // (down here, and the queued draw due a moment later)
     expect(draws()).toBe(1);
     press();
+    vi.advanceTimersByTime(1);
     expect(draws()).toBe(2);
     answer();
     vi.advanceTimersByTime(LATE);
@@ -814,7 +847,7 @@ describe("this window's session", () => {
     vi.useFakeTimers();
     const net = await seated();
     last().closed(CLOSE_OVER, reason);
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: reason, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: reason, offline: false });
     expect(address()).toBe('');
     const before = sockets();
     vi.advanceTimersByTime(10_000);
@@ -827,7 +860,7 @@ describe("this window's session", () => {
     const net = await seated();
     last().closed(CLOSE_OVER, 'You were removed from the table by the host.');
     net.join('ABCD', 'Ada');
-    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, now: 0, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'connecting', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     last().open();
     expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'Ada' });
     last().deliver(at('ABCD'));
@@ -857,7 +890,7 @@ describe("this window's session", () => {
     net.leave();
     expect(last().sent.at(-1)).toEqual({ t: 'leave' });
     expect(last().shut).toBe(true);
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     expect(address()).toBe('');
     const before = sockets();
     await reload();
@@ -870,7 +903,7 @@ describe("this window's session", () => {
     last().closed();
     expect(net.current().status).toBe('reconnecting');
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     net.join('WXYZ', 'Ada');
     vi.advanceTimersByTime(10_000);
     expect(sockets()).toBe(2);
@@ -958,7 +991,7 @@ describe('a window that plays offline', () => {
     prefs.setPrefs({ offline: false });
     expect(net.current()).toMatchObject({ status: 'online', offline: true });
     net.leave();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: false });
     expect(sockets()).toBe(0);
 
     net.create('Ada');
@@ -980,7 +1013,7 @@ describe('a window that plays offline', () => {
     expect(net.current()).toMatchObject({ status: 'reconnecting', down: { why: 'lost' }, room: null, error: null, offline: false });
     const tried = sockets();
     prefs.setPrefs({ offline: true });
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets()).toBe(tried); // (and it has stopped trying)
     net.create('Ada');
@@ -1057,7 +1090,7 @@ describe('a window that plays offline', () => {
     expect(net.current()).toMatchObject({ status: 'reconnecting', room: null, offline: false });
     const tried = sockets();
     prefs.setPrefs({ offline: true }); // (what the settings said already: the window did not have it so)
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
     expect(address()).toBe('');
     await vi.advanceTimersByTimeAsync(60_000);
     expect(sockets()).toBe(tried);
@@ -1260,7 +1293,7 @@ describe('Play offline and Play online, in the menu', () => {
     last().closed();
     expect(net.current()).toMatchObject({ room: null, down: { why: 'lost' } });
     net.playOffline();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
   });
 
   it('Play online in the lobby of an offline table: that table is left, and the server asked for one with the same bots; once it has dealt there is neither', async () => {
@@ -1332,9 +1365,9 @@ describe('Play offline and Play online, in the menu', () => {
     net.playOnline();
     expect(net.current()).toBe(was);
     last().closed();
-    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, now: 0, error: null, offline: false });
+    expect(net.current()).toEqual({ status: 'reconnecting', down: { since: expect.any(Number), why: 'lost' }, room: null, now: 0, glides: new Map(), error: null, offline: false });
     net.playOffline();
-    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, error: null, offline: true });
+    expect(net.current()).toEqual({ status: 'idle', down: null, room: null, now: 0, glides: new Map(), error: null, offline: true });
   });
 });
 

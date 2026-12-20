@@ -467,8 +467,11 @@ interface Open {
   nertz: boolean;
 }
 
-/** A hand as it is drawn. While the round is dealt, the top `deck` cards of its stock are the deck still to be dealt (`undealt`). */
-export type DrawnHand = PlayerState & { deck?: number };
+/**
+ * A hand as it is drawn. While the round is dealt, the top `deck` cards of its stock are the deck still to be dealt
+ * (`undealt`). While a draw is counted off, `held` are the cards of it off the stock so far, in the order dealt (glide.ts `dealt`).
+ */
+export type DrawnHand = PlayerState & { deck?: number; held?: readonly AnyCard[] };
 
 function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   const s = h.w / CARD_W;
@@ -520,11 +523,11 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   // the top never moves the ones that stay: the stack just gets lower. The top is always drawn, so each card of a
   // draw is on the table, on top, before it lifts off.
   //
-  // A group in flight (this window deals its cards one at a time, face-down: net.ts `dealtBy`) is counted off the stock into the
+  // A group in flight (this window deals its cards one at a time, face-down: `held`) is counted off the stock into the
   // hand, as with real cards: each card, as it is dealt, lifts off by itself onto a small face-down stack held just
   // above the stock, not quite square, so three separate cards are seen to be pulled. The complete group is held
   // there a beat (the last step), then lands on the waste, every card turning over as it goes, the last on top.
-  const lifted = p.waste.length - 1 - p.waste.findLastIndex((c) => !isHidden(c)); // (nothing else of a waste lies face-down)
+  const { held = [] } = p;
   //
   // While the round is dealt, the deck still to be dealt lies on the stock as more of it (`undealt`), and its cards are
   // dealt off it one by one. Those that show no edge lie in it unseen (`hid`), each seen once it is the top.
@@ -539,13 +542,13 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
     if (!edge && j >= deck) out.at(-1)!.hid = true;
   });
 
-  const n = p.waste.length - lifted;
+  const n = p.waste.length;
   // In the order dealt, each UNDER the one before, as cards counted off into a hand are: the first stays on top, and
   // turning the stack over is what leaves the last one showing. (Still cards of the stock, they come up at the level
   // they are held at: each under the ones already held. See level.ts.)
-  p.waste.slice(n).forEach((c, k) => {
+  held.forEach((c, k) => {
     const o = HELD_OFF[k % HELD_OFF.length]!;
-    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + IN_HAND.counting + (lifted - 1 - k), 'stock', false); // well above the stock and the waste
+    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + IN_HAND.counting + (held.length - 1 - k), 'stock', false); // well above the stock and the waste
     out.at(-1)!.rot = (h.flip ? -1 : 1) * o.rot;
   });
   // The waste is one squared-up pile: only its top card shows. (The few cards under the top are drawn too, exactly

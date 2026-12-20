@@ -23,6 +23,7 @@ import { nag, send, useClearFirst } from './clearFirst';
 import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening } from './Opening';
+import { dealt } from './glide';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed, type Onward } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
@@ -654,7 +655,7 @@ function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; chil
 export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: ReactNode; onward: Onward | null; seats: (close: () => void) => ReactNode }) {
   const backColour = useBackColour();
   const game = room.game!;
-  const { status, now: clock } = useNet();
+  const { status, now: clock, glides } = useNet();
   // The aids for trying things out: a table opened into a screen has its seats sheet open as it comes; Shift+D replays the deal.
   const { seats: screened, replay, replaying } = useAids(room, post, openCorner);
   const [seating, setSeating] = useState(screened);
@@ -751,7 +752,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const sitting = useMemo(() => (seated ? seated.split(',').map(Number) : []), [seated]);
   // The round's hands at the table: once the score sheet is up, only of those still sitting where they played them.
   const kept = handsAt(stage, room).join();
-  const hands = useMemo(() => game.players.filter((g) => kept.split(',').includes(`${g.seat}`)), [game, kept]);
+  const hands = useMemo(() => game.players.filter((g) => kept.split(',').includes(`${g.seat}`)).map((g) => dealt(g, glides)), [game, glides, kept]);
   const [held, setHeld] = useState<Held | null>(null);
   /** A finished pile in hand: the tray slides out to meet it. */
   const carrying = held?.k === 'pile';
@@ -1311,7 +1312,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
           {me.workAt.map((w, i) => (
             <div key={i} className="slot" style={box(w)} />
           ))}
-          <div className={`slot stock${mine.stock.length === 0 && mine.waste.length > 0 ? ' turn' : ''}`} data-stock="" style={box(me.stockPad)}>
+          <div className={`slot stock${mine.stock.length === 0 && (mine.waste.length > 0 || mine.held) ? ' turn' : ''}`} data-stock="" style={box(me.stockPad)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 12a7 7 0 0 1 12-5l2-2v6h-6l2.3-2.3A4.6 4.6 0 0 0 7.4 12ZM19 12a7 7 0 0 1-12 5l-2 2v-6h6l-2.3 2.3A4.6 4.6 0 0 0 16.6 12Z" />
             </svg>
