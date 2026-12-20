@@ -1050,7 +1050,7 @@ address stays as it is (so Google comes back to it), and the browser's back turn
 address is the table's (`/?room=<code>`): wherever the browser's back or forward lands, it is put back, so a reload sits
 back down. Only `client/address.ts` writes the address, and `client/view.ts` alone says what is up from it.
 
-Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and their picture (the one they put up, or else Google's; their initial without one), their record, and under it the
+Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and their picture (their initial without one; Google's is put up for them the first time, below), their record, and under it the
 record of whoever is looking against them. Only someone signed in can see it (anyone else is shown the way in, on the pad, which
 comes back to it). At a table, someone signed in sees the names of the others signed in there as links to their pages,
 in the lobby and on the score sheet; each opens in a tab of its own, so the table stays where it is. A page made
@@ -1070,9 +1070,9 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   carries the account's id. A hand nobody played (no move, draw or card taken up in the round: idle, or gone unnoticed) is
   left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone for good) is not kept; one under way as the server stops comes back with its table, and is kept once it is played out. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
 - **Tables** (`room`): every open table, as a restart brings it back (see [Hosting](#hosting)); gone with the table.
-- **Round logs** (`round_log`): how each round was played, move by move.
+- **Round logs** (`round_log`): how a round was played, move by move; the oldest go as room is needed.
 - **Offline sittings** (`offline_sitting`): which account a sitting played offline belongs to.
-- **Real games** (`real_game`, `real_player`, `real_score`): games with real cards, written down by someone signed in.
+- **Real games** (`real_game`, `real_player`, `real_score`): games with real cards, written down by someone signed in, and who took themselves off one.
 - **Follows** (`follow`): who follows whom.
 - **Browsers** (`device`): where Beacon's pings go, for whoever has Receive on there.
 - **Reports** (`server/reports.ts`): what players send with the bug button (see [Feedback](#feedback)).
@@ -1109,7 +1109,7 @@ the others in a round who scored less, a tie counting half, averaged over the ro
 first, 0 for last and ½ for the middle of a table of any size (an average place would mean something else at two than at
 six). Your page shows it as a percentage, and the sums as so much a round.
 
-`GET /stats/<handle>?among=...` is someone's page (`Page`): the name they go by, the picture they put up, their record, and the asker's against
+`GET /stats/<handle>?among=...` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
 them (`Versus`: the rounds both played signed in, how many each finished ahead in, the edge (how far ahead of the other the asker finished on average: the places between them over the table less one, a tie counting half, shown as a signed percentage), and each one's points over them; null
 on one's own page). The handle may come in any case. 401 for nobody signed in, before anything is looked up, so nobody else can tell whether a handle is
 anyone's; 404 for a handle that is nobody's (an account deleted takes its page with it), and for a private page asked
@@ -1133,7 +1133,7 @@ in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, pri
 lower), whether their page is private, their Beacon (below), or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
-reports kept as nobody's, with no name to them; any table they are sitting at plays on with them as a guest. Someone who
+reports kept as nobody's, with no name to them (`server/forget.ts` says, for each thing above, whether it goes or stays as nobody's); any table they are sitting at plays on with them as a guest. Someone who
 asks with the bug button instead (`public/privacy.html` says they may) is deleted by hand: with the database open, run
 the statements of `server/forget.ts` and the two deletes in `server/accounts.ts` for their id in one transaction.
 At boot the server uses the same rules to clear what an older server left of anyone gone, and removes pictures
@@ -1179,7 +1179,7 @@ takes that to mean there is no signing in and shows nothing about it. The same w
 be opened: the game runs without them, and the log says why (`accounts are off: ...`).
 
 Of someone signed in with Google, the name, email address and picture Google has are kept, taken afresh each time they
-sign in; of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
+sign in (the picture is put up as theirs the first time only, unless they have put up one of their own, and is theirs to change or take down); of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
 (`public/privacy.html` says so, to them).
 
 To turn them on (names as in `.env.example`; on Fly, `fly secrets set NAME=value -a <app>`, once per app):

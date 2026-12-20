@@ -56,7 +56,7 @@ jobs:
           # No answer of the game's three times running (none at all, or some other page): as before, no game to protect.
           health() {
             for t in 1 2 3; do
-              if b=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz") && jq -e 'type == "object"' <<<"$b" > /dev/null 2>&1; then printf '%s' "$b"; return 0; fi
+              if b=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz") && jq -e '(.games // .connections) | type == "number"' <<<"$b" > /dev/null 2>&1; then printf '%s' "$b"; return 0; fi
               sleep 5
             done
             return 1
