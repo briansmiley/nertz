@@ -4109,6 +4109,23 @@ describe('a table kept over a restart of the server', () => {
       await back.close();
     });
 
+    it('whoever is in voice as it stops has their place in what is kept, also if that is kept once more before it is gone; one that just dies has none', async () => {
+      const a = await Client.open(server.port, null, 'Ann');
+      const b = await Client.open(server.port, a.code, 'Bob');
+      const room = server.rooms.get(a.code)!;
+      await startOver(room, a, [a, b]);
+      b.send({ t: 'voice', on: true, muted: true });
+      await vi.waitFor(() => expect(room.kept(true).social.places).toHaveLength(1));
+      const places = () => (JSON.parse(rows(join(dir, 'nertz.db'), 'room')[0]!.kept as string) as Kept).social.places?.map(({ id, muted }) => ({ id, muted }));
+      server.keep();
+      expect(places()).toBeUndefined();
+      server.update();
+      expect(places()).toEqual([{ id: b.last.room.me, muted: true }]);
+      await vi.waitFor(() => expect(room.connected).toBe(0));
+      server.keep();
+      expect(places()).toEqual([{ id: b.last.room.me, muted: true }]);
+    });
+
     it('a table with a round on is kept as it goes, so that a server that just dies has it back; it is kept no longer once that round is scored, or the table is forgotten', async () => {
       const a = await Client.open(server.port, null, 'Ann');
       const b = await Client.open(server.port, a.code, 'Bob');
