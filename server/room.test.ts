@@ -7,7 +7,7 @@ import { calledBy, canProgress, deal, endVote, legalDrops, finishDeal, inFlight,
 import { setUpStuck } from '../shared/setups';
 import { BOT_LEVELS, levelsFor, PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
-import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, landed, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
+import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, landed, MIXES, move, nertzOf, pile, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Sent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
@@ -371,6 +371,38 @@ describe('Room', () => {
       expect(conn.of('snipe')).toEqual([{ t: 'snipe', by: 0, of: 1 }]);
       expect(conn.lines).toEqual([]); // (it flashes: there is no line of it where the chat is)
     }
+  });
+
+  it('a King beaten to its pile is sniped though the pile has gone to the tray by the time it gets there; one for a pile finished before it was taken up is not', () => {
+    vi.useFakeTimers();
+    for (const late of [false, true])
+      for (const say of ['move', 'tried'] as const) {
+        // A pile to the Queen, and each of the three with the King for it.
+        const deal = (seats: readonly number[]) => {
+          const g = table([{ work: ['SK'] }, { work: ['SK'] }, { work: ['SA'] }], { slots: [pile('SQ')] });
+          return { ...g, status: { at: 'dealing' as const }, players: g.players.filter((p) => seats.includes(p.seat)) };
+        };
+        const { room, conns } = roomWith(3, { deal });
+        const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+        startRound(room, a);
+        const { cards } = room.game!.slots[0]!;
+        const [kingA, kingB] = [workTop(room.game!, 0, 0), workTop(room.game!, 1, 0)];
+        const on: Sent = move(kingB, { k: 'pile', ace: cards[0].id });
+        const seen = [cards.at(-1)!.id];
+        vi.advanceTimersByTime(1000);
+        if (!late) sendIntent(room, b, 0, hold(kingB));
+        sendIntent(room, a, 0, move(kingA, slot(0)));
+        sendIntent(room, a, 1, { k: 'clear', ace: cards[0].id });
+        sendIntent(room, c, 0, move(workTop(room.game!, 2, 0), felt(0, 0))); // another pile, where that one lay
+        if (late) {
+          vi.advanceTimersByTime(10_000);
+          sendIntent(room, b, 0, hold(kingB));
+        }
+        if (say === 'tried') room.handle(b, { t: 'tried', card: kingB, seen });
+        sendIntent(room, b, 1, on);
+        expect(a.of('snipe'), `${say}, ${late ? 'late' : 'in time'}`).toEqual(late ? [] : [{ t: 'snipe', by: 0, of: 1 }]);
+        room.close();
+      }
   });
 
   it('a card let go where it never had a race to lose is no snipe', () => {
@@ -3218,6 +3250,52 @@ describe('Room', () => {
       expect(room.lastRound!.scores.map((s) => [s.name, s.seat])).toEqual([['P0', 0], ['P1', 1], ['P2', 2]]); // prettier-ignore
     });
 
+    it('a bot with a draw in flight at the call decides nothing more, and has nothing on a timer while somebody puts their card down', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(2, { deal: rigged([1]) });
+      const [a, b] = conns as [FakeConn, FakeConn];
+      room.handle(a, { t: 'addBot', level: 'slow' });
+      startRound(room, a);
+      const bot = () => room.game!.players[2]!;
+      for (let i = 0; i < 2000 && !inFlight(room.game!, bot(), room.kept().played!); i++) vi.advanceTimersByTime(50);
+      expect(bot().draw).not.toBeNull();
+      const ace = workTop(room.game!, 0, 0);
+      sendIntent(room, a, 0, hold(ace));
+      sendIntent(room, b, 0, { k: 'nertz' });
+      const called = bot();
+      const timed = vi.spyOn(globalThis, 'setTimeout');
+      vi.advanceTimersByTime(1250);
+      expect(timed.mock.calls).toEqual([]);
+      timed.mockRestore();
+      expect(vi.getTimerCount()).toBe(1); // (the end of grace)
+      expect(bot()).toEqual(called);
+      sendIntent(room, a, 1, move(ace, felt(0, 0)));
+      expect(room.phase).toBe('results');
+      expect(room.lastRound!.scores.find((x) => x.seat === 0)).toMatchObject({ played: 1 });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('a bot with its card on the way at the call still puts it down, and does nothing after', () => {
+      vi.useFakeTimers();
+      const { room, conns } = roomWith(2, { deal: rigged([1]) });
+      const [a, b] = conns as [FakeConn, FakeConn];
+      room.handle(a, { t: 'addBot', level: 'slow' });
+      startRound(room, a);
+      const bot = () => room.game!.players[2]!;
+      for (let i = 0; i < 2000 && bot().holding === null; i++) vi.advanceTimersByTime(20);
+      const card = bot().holding!;
+      const ace = workTop(room.game!, 0, 0);
+      sendIntent(room, a, 0, hold(ace)); // (so the round waits for somebody else too)
+      sendIntent(room, b, 0, { k: 'nertz' });
+      expect(inGrace(room.game!)).toEqual([0, 2]);
+      vi.advanceTimersByTime(GRACE_MS - 1);
+      expect(inGrace(room.game!)).toEqual([0]);
+      expect(filled(room.game!).flat().concat(bot().work.flatMap((w) => w.cards.map((x) => x.id)))).toContain(card);
+      expect(vi.getTimerCount()).toBe(1);
+      sendIntent(room, a, 1, { k: 'release' });
+      expect(room.phase).toBe('results');
+    });
+
     describe('a call reaches each window a moment after it is made', () => {
       /** The same table, waiting for a call to reach the others' windows as the server does. */
       const listening = () => table(undefined, HEAR_MS);
@@ -3283,6 +3361,20 @@ describe('Room', () => {
         vi.advanceTimersByTime(GRACE_MS - HEAR_MS);
         expect(held.room.phase).toBe('results');
         expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('a card taken up before its window had the call, and held up on the way, has its one move all the same', () => {
+        const { room, a, b, c, A } = listening();
+        sendIntent(room, b, 0, { k: 'nertz' });
+        sendIntent(room, c, 0, HEARD);
+        vi.advanceTimersByTime(560); // (the line, or the window itself, stood still for half a second)
+        expect(room.phase).toBe('playing');
+        sendIntent(room, a, 0, hold(A.aceS));
+        sendIntent(room, a, 1, HEARD);
+        expect(inGrace(room.game!)).toEqual([0]);
+        sendIntent(room, a, 2, move(A.aceS, felt(0, 0)));
+        expect(filled(room.game!)).toEqual([[A.aceS]]);
+        expect(room.phase).toBe('results');
       });
 
       it('a window that goes away is not waited for', () => {
@@ -4087,6 +4179,32 @@ describe('a table kept over a restart of the server', () => {
     expect(back.game!.players[1]).toMatchObject({ holding: under, draw: null, waste: { length: 3 } });
     expect(checkInvariants(back.game!)).toBeNull();
     back.close();
+  });
+
+  it('kept in the grace after a call by a server of version 14, 15 or 16: a group in flight at the call goes back on the stock, and one that was down by then stays', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3, { deal: (seats, rng) => rigged([1])(seats, rng) });
+    const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
+    startRound(room, a);
+    sendIntent(room, c, 0, { k: 'draw' });
+    vi.advanceTimersByTime(1000);
+    sendIntent(room, a, 0, { k: 'draw' });
+    sendIntent(room, c, 1, hold(workTop(room.game!, 2, 0)));
+    vi.advanceTimersByTime(100);
+    sendIntent(room, b, 0, { k: 'nertz' });
+    vi.advanceTimersByTime(600); // (a's group would be down by now, had nobody called)
+    const now = wire(room.kept());
+    const { clock: _, ...status } = room.game!.status as Extract<GameState['status'], { at: 'grace' }>;
+    const [mine, caller, down] = room.game!.players;
+    const stock = mine!.stock.length;
+    room.close();
+    for (const v of [14, 15, 16]) {
+      const state = { ...now.state!, status, players: [mine, caller, { ...down!, draw: null, drew: { ...down!.draw!, top: down!.waste.at(-1)!.id } }] };
+      const back = Room.restored(wire({ ...now, v, state }) as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+      expect(back.phase).toBe('results');
+      expect([0, 2].map((i) => back.game!.players[i]!).map((p) => [p.stock.length - stock, p.waste.length]), `version ${v}`).toEqual([[3, 0], [0, 3]]);
+      back.close();
+    }
   });
 
   it('upgradesFrom says of each version what the next server does with a table kept as it: brings it back, or not', () => {

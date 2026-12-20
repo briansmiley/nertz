@@ -565,17 +565,16 @@ export function refused(state: GameState, seat: number, intent: Sent, now: numbe
 }
 
 /**
- * Was `seat` sniped, putting its one card `cardId` on the pile in `slot` (which does not take it)? Only if someone
+ * Was `seat` sniped, putting its one card `cardId` on `pile` (its cards, the Ace first; it does not take it)? Only if someone
  * else put the very same card (suit and rank) there since `seat` took its card up: that card lies above `seen`, the
  * top `seat` saw there then, though others may have gone on it since. `seen` is null if there was no pile there yet,
  * and for a move that was sent: on its sender's screen the pile was still waiting for the card. The same card lying
  * there already, or a card that never went there, is no snipe, only a card with nowhere to go. Returns who did it and
  * with which card. (The server's question: the full state, and the pile is the record of who played what on it.)
  */
-export function snipedBy(state: GameState, seat: number, cardId: string, slot: number, seen: string | null, now: number): { by: number; card: string } | null {
+export function snipedBy(state: GameState, seat: number, cardId: string, pile: readonly Card[], seen: string | null, now: number): { by: number; card: string } | null {
   const lifted = grab(state, seat, cardId, now)?.cards;
-  const pile = state.slots[slot]?.cards;
-  if (lifted?.length !== 1 || !pile) return null;
+  if (lifted?.length !== 1) return null;
   const card = lifted[0]!;
   if (card.rank === 1) return null; // an Ace beaten to a place has others to go to
   const since = seen === null ? 0 : pile.findIndex((c) => c.id === seen) + 1;

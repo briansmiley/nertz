@@ -1430,37 +1430,37 @@ describe('a snipe', () => {
   const s = table([{ nertz: 'S3', waste: 'HA', work: ['S2', 'D2 CA', 'C2', []] }, { work: ['D9', [], [], []] }], {
     slots: [[c('SA'), c('S2', 1), c('S3', 1)], [c('CA', 1), c('C2', 1)], cs('HA', 1), [c('DA', 1), c('D2', 1)]],
   });
+  const on = (slot: number) => s.slots[slot]!.cards;
 
   it('is the very card one was about to put down, put there first by someone else since one took it up', () => {
-    expect(snipedBy(s, 0, '0:S3', 0, null, 0)).toEqual({ by: 1, card: '1:S3' }); // a move refused on arrival: it was sent, so the pile was waiting for it
-    expect(snipedBy(s, 0, '0:S3', 0, '1:S2', 0)).toEqual({ by: 1, card: '1:S3' }); // a drop the window refused: it saw the 2 on top
-    expect(snipedBy(s, 0, '0:S3', 0, '0:SA', 0)).toEqual({ by: 1, card: '1:S3' }); // taken up before the 2 came, even
-    expect(snipedBy(s, 0, '0:C2', 1, '1:CA', 0)).toEqual({ by: 1, card: '1:C2' });
+    expect(snipedBy(s, 0, '0:S3', on(0), null, 0)).toEqual({ by: 1, card: '1:S3' }); // a move refused on arrival: it was sent, so the pile was waiting for it
+    expect(snipedBy(s, 0, '0:S3', on(0), '1:S2', 0)).toEqual({ by: 1, card: '1:S3' }); // a drop the window refused: it saw the 2 on top
+    expect(snipedBy(s, 0, '0:S3', on(0), '0:SA', 0)).toEqual({ by: 1, card: '1:S3' }); // taken up before the 2 came, even
+    expect(snipedBy(s, 0, '0:C2', on(1), '1:CA', 0)).toEqual({ by: 1, card: '1:C2' });
   });
 
   it('is that card even when more have gone on it since', () => {
-    expect(snipedBy(s, 0, '0:S2', 0, '0:SA', 0)).toEqual({ by: 1, card: '1:S2' }); // it saw the Ace; the 2 and then the 3 came
-    expect(snipedBy(s, 0, '0:S2', 0, null, 0)).toEqual({ by: 1, card: '1:S2' });
+    expect(snipedBy(s, 0, '0:S2', on(0), '0:SA', 0)).toEqual({ by: 1, card: '1:S2' }); // it saw the Ace; the 2 and then the 3 came
+    expect(snipedBy(s, 0, '0:S2', on(0), null, 0)).toEqual({ by: 1, card: '1:S2' });
   });
 
   it('is not a pile whose top was that card already, nor a card that never went there', () => {
-    expect(snipedBy(s, 0, '0:S3', 0, '1:S3', 0)).toBeNull(); // there all along: a card with nowhere to go
-    expect(snipedBy(s, 0, '0:S2', 0, '1:S2', 0)).toBeNull(); // the 2 was there already
-    expect(snipedBy(s, 0, '0:C2', 0, '0:SA', 0)).toBeNull(); // never went there
-    expect(snipedBy(s, 0, '0:S3', 1, '1:CA', 0)).toBeNull();
-    expect(snipedBy(s, 0, '0:S3', 4, null, 0)).toBeNull(); // no pile there
+    expect(snipedBy(s, 0, '0:S3', on(0), '1:S3', 0)).toBeNull(); // there all along: a card with nowhere to go
+    expect(snipedBy(s, 0, '0:S2', on(0), '1:S2', 0)).toBeNull(); // the 2 was there already
+    expect(snipedBy(s, 0, '0:C2', on(0), '0:SA', 0)).toBeNull(); // never went there
+    expect(snipedBy(s, 0, '0:S3', on(1), '1:CA', 0)).toBeNull();
   });
 
   it('believes no top that was not on that very pile, and judges only a card of its own that could be taken up alone', () => {
-    expect(snipedBy(s, 0, '0:S3', 0, '1:CA', 0)).toBeNull(); // on another pile
-    expect(snipedBy(s, 0, '0:S3', 0, 'nonsense', 0)).toBeNull();
-    expect(snipedBy(s, 0, '0:D2', 3, null, 0)).toBeNull(); // under a run
-    expect(snipedBy(s, 0, '1:S3', 0, null, 0)).toBeNull(); // not theirs
-    expect(snipedBy(s, 1, '1:D9', 0, null, 0)).toBeNull();
+    expect(snipedBy(s, 0, '0:S3', on(0), '1:CA', 0)).toBeNull(); // on another pile
+    expect(snipedBy(s, 0, '0:S3', on(0), 'nonsense', 0)).toBeNull();
+    expect(snipedBy(s, 0, '0:D2', on(3), null, 0)).toBeNull(); // under a run
+    expect(snipedBy(s, 0, '1:S3', on(0), null, 0)).toBeNull(); // not theirs
+    expect(snipedBy(s, 1, '1:D9', on(0), null, 0)).toBeNull();
   });
 
   it('is never an Ace: one beaten to a place has others to go to', () => {
-    expect(snipedBy(s, 0, '0:HA', 2, null, 0)).toBeNull();
+    expect(snipedBy(s, 0, '0:HA', on(2), null, 0)).toBeNull();
   });
 });
 

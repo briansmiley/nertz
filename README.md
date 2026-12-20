@@ -314,7 +314,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   is not such a card: its time stops there, and once the round is over it goes back on the stock as it came off.
   "The moment of the call" is 0.1 s (`GRAB_MS`) after it reaches your screen: a card you take up before then counts as
   in your hand at the call. So the round waits for each player's window to say it has heard the call, at most 1 second
-  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have.
+  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have. The 0.1 s is the
+  window's own to keep: the server cannot see when a screen showed the call, nor tell a slow line from a window that
+  keeps quiet, and waits the second for either, so that nobody loses their last card to a line that stood still.
 - **Scoring**, strictly: +1 for each of your cards in the middle (piles and tray), −2 for each card left in your nertz pile.
   No bonus for going out. Scores add up over rounds. A hand nobody touched (no move, draw or card taken up: away since
   the deal, or idle) is not scored: it has no line on the score sheet, costs its player nothing and is not among their
@@ -536,9 +538,8 @@ a place for its nertz card. With nothing to gain it builds the waste's top down 
 still goes only by what a person in its seat is shown. In simulation (`lab/botsim.ts`) four of them play a round
 out in about 40 seconds, and two up, one beats **faster** more than nine rounds in ten.
 
-A bot does not drag: its card is placed in the instant it decides. So it never sends `hold`, and can never be in the
-held-card grace window after a call. On screen its card is not teleported: every client glides it from its pile to
-where it went (see [Seeing cards move](#seeing-cards-move)).
+A bot picks its card up (`hold`) and carries it over. Like anyone else with a card in hand when Nertz is called,
+it can finish the move in the grace window if the card still has somewhere to go.
 
 **It is a basic bot.** It does not plan, and it jams. In simulation, bots playing only each other finish nearly every deal
 at four to a table, but three get stuck for good in about one deal in three and two in about two deals in three: each sits
@@ -652,7 +653,8 @@ the client's replay applies the same rule. All the rules of grace live in the pu
 
 - `nertz` takes the round's status to `grace` (with who called, and `unheard`: below), and the hold of everyone whose
   card has no legal destination is dropped. Who is in grace is not kept anywhere: it is exactly the seats still holding
-  a card (`inGrace`). All of everyone else's intents are rejected from then on.
+  a card (`inGrace`). All of everyone else's intents are rejected from then on. (A bot decides nothing more: a card it
+  was carrying over at the call still lands, and that is all.)
 - A seat in grace may send exactly one more intent: a `move` of its held card, or a `release`. Either empties its hand
   and so takes it out of grace, the move even when it is refused; any other seat whose held card now has nowhere to go
   is taken out with it.
@@ -735,11 +737,13 @@ after, while the round is live. `callable` is the one place that says whether a 
 window's prediction asks too. No window offers that card once the group lies on the waste, and the card names the draw:
 there is nothing else to send.
 The faces of the group go out in that one snapshot. Each
-window deals it out itself (`client/net.ts`: `dealOut`, `dealtBy`): it reckons the round's clock from the snapshot that
+window deals it out itself (`client/net.ts`: `dealOut`), and leaves the draw itself as the engine has it: beside it is one record
+of how far this window has got with showing it (`Glide`, `client/glide.ts`: cards off the stock, gliding onto the waste, or over),
+and what is drawn and heard goes by that. It reckons the round's clock from the snapshot that
 reached it quickest on this connection (the clock may have been stopped while a line was down), shows the cards leaving the stock one step apart from when it first had the draw, however late
 that snapshot came (only a window that was not there when the draw was made, back from a reload or a reconnect, goes by
 the draw's own time and finds the cards already due off the stock), face-down, and turns the group up at its time and
-not before all its cards are off; for your own draw that time is the server's: it lands when the server would take a
+not before all its cards are off. A group whose top card is taken up lies there for good. For your own draw that time is the server's: it lands when the server would take a
 play from it. A bot waits for its group to be down
 before it looks again. On an empty stock the same intent turns the waste over, which can only happen with no group in
 flight.
