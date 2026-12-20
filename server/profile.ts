@@ -187,7 +187,9 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const asker = await who(req, res, ['GET', 'PUT', 'DELETE']);
     if (!asker) return;
     if (method === 'GET') {
-      const had = asker.picture && pictureAt(asker.picture);
+      // (The one it is asked of by its address, if that is said: not whatever picture the one signed in by now has.)
+      const of = new URL(req.url ?? '/', 'http://localhost').searchParams.get('of');
+      const had = asker.picture && (of === null || of === asker.picture) && pictureAt(asker.picture);
       return had ? pictures.serveOriginal(had, req, res) : json(res, 404, null);
     }
     if (method !== 'PUT') return repicture(req, res, asker);

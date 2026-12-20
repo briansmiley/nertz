@@ -1,10 +1,12 @@
 // Pings to this browser (server/beacon.ts): whether it takes them is the browser's own to say (its subscription at its
 // push service, made with the server's key and shown by the service worker, public/sw.js), and the server is told
-// which account each is for. All that is kept here is whose pings they are (`OF_KEY`): once someone else is signed in, or
-// nobody, the browser takes none (`settlePush`), however the signing in ended.
+// which account each is for. All that is kept here is whose pings they are (`OF_KEY`): each time it is known who is
+// signed in (client/who.ts), the server is told again of a browser that takes theirs, and one that takes anyone else's
+// takes none from then on (`settlePush`), however the signing in ended, and with no server to tell.
 import { useEffect, useState } from 'react';
 import { PUSH_PATH } from '../shared/paths';
 import { askJson } from './ask';
+import { onWho, readKey, writeKey } from './who';
 
 /**
  * What this browser can do about pings. `none`: nothing, and no switch is shown (the server sends none, or this one
@@ -14,11 +16,14 @@ import { askJson } from './ask';
  */
 export type Pushes = 'none' | 'home' | 'blocked' | 'off' | 'on' | 'failed';
 
-const tell = (method: 'PUT' | 'DELETE', body: object): Promise<boolean> =>
-  fetch(PUSH_PATH, { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(
-    (res) => res.ok,
-    () => false,
-  );
+/** The server told that this browser takes the pings of `who`: whether it was. */
+const tell = async (who: string, sub: PushSubscription): Promise<boolean> => (await askJson(PUSH_PATH, { method: 'PUT', body: sub.toJSON(), as: who })).status === 204;
+/** The key the server signs pings with: null for none. */
+async function serverKey(): Promise<string | null> {
+  const { status, body } = await askJson(PUSH_PATH);
+  const key = (body as { key?: unknown } | null)?.key;
+  return status === 200 && typeof key === 'string' ? key : null;
+}
 
 /** The service worker, if this browser has one that can take pings and show them. */
 const worker = async (): Promise<ServiceWorkerRegistration | null> => ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? ((await navigator.serviceWorker.getRegistration()) ?? null) : null);
@@ -30,21 +35,8 @@ const onHomeScreen = (): boolean => (navigator as { standalone?: boolean }).stan
 
 const OF_KEY = 'nertz.pushOf';
 /** Whose pings this browser takes (an account's id), if it takes any. */
-function takenFor(): string | null {
-  try {
-    return localStorage.getItem(OF_KEY);
-  } catch {
-    return null;
-  }
-}
-function setTakenFor(who: string | null): void {
-  try {
-    if (who) localStorage.setItem(OF_KEY, who);
-    else localStorage.removeItem(OF_KEY);
-  } catch {
-    // no storage: it takes pings until the page is next opened
-  }
-}
+const takenFor = (): string | null => readKey(OF_KEY);
+const setTakenFor = (who: string | null): void => writeKey(OF_KEY, who);
 
 /** What is done to the subscription, one thing at a time: each sees what the one before it left. */
 let last: Promise<unknown> = Promise.resolve();
@@ -56,18 +48,36 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 
 async function drop(push: PushManager | null): Promise<void> {
   const had = await push?.getSubscription();
-  if (had) await Promise.all([had.unsubscribe(), tell('DELETE', { endpoint: had.endpoint })]);
+  if (had) await Promise.all([had.unsubscribe(), askJson(PUSH_PATH, { method: 'DELETE', body: { endpoint: had.endpoint }, as: null, patience: 10_000 })]);
   setTakenFor(null);
 }
 
 /** This browser takes no more pings, whoever's they were. */
 export const forgetPush = (): Promise<void> => inTurn(async () => drop(await manager()));
 
-/** The server has said who is signed in (an account's id, or null for nobody): pings taken here for anyone else are taken no more. */
+/** The browser, as the server was last told of it from this page, and for whom: told again as either changes, and once each time the page is loaded (it may have forgotten: the browser gone from it, or signed in anew since). */
+let toldOf: string | null = null;
+
+/**
+ * Who is signed in is known (an account's id, or null for nobody): pings taken here for anyone else are taken no more;
+ * and the server is told again of a browser that takes theirs, as it is now (its push service may have given it
+ * another address, or forgotten it: then it asks for one again).
+ */
 export const settlePush = (who: string | null): Promise<void> =>
   inTurn(async () => {
-    if (who === null || takenFor() !== who) await drop(await manager());
+    const of = takenFor();
+    if (who === null || of !== who) return ((toldOf = null), drop(await manager()));
+    const push = await manager();
+    if (!push || Notification.permission !== 'granted') return;
+    let sub = await push.getSubscription();
+    if (!sub) {
+      const key = await serverKey();
+      if (key) sub = await push.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    }
+    const now = sub && `${who} ${sub.endpoint}`;
+    if (sub && now !== toldOf && (await tell(who, sub))) toldOf = now;
   });
+onWho(({ now }) => void settlePush(now).catch(() => {}));
 
 /** Whether `had` was made with the server's `key`: one made with another takes none of its pings. */
 function madeWith(had: PushSubscription, key: string): boolean {
@@ -80,7 +90,7 @@ async function take(push: PushManager, who: string, key: string): Promise<boolea
   let had = await push.getSubscription();
   if (had && !madeWith(had, key)) had = (await drop(push), null);
   const now = had ?? (await push.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-  const taken = await tell('PUT', now.toJSON());
+  const taken = await tell(who, now);
   if (taken) setTakenFor(who);
   else await drop(push);
   return taken;
@@ -95,9 +105,11 @@ export const pushesFor = (who: string, key: string): Promise<Pushes> =>
     const had = await push.getSubscription();
     if (!had || takenFor() !== who) return 'off';
     if (!madeWith(had, key)) return (await take(push, who, key).catch(() => false)) ? 'on' : 'failed';
-    await tell('PUT', had.toJSON());
-    return 'on';
+    return (await tell(who, had)) ? 'on' : 'failed';
   });
+
+/** The game's icon as this site wears it: the page's own (index.html). */
+const ICON = (): string => (typeof document !== 'undefined' && document.querySelector<HTMLLinkElement>('#touch-icon')?.href) || '/icon-180.png';
 
 /** Turns the pings of `who` on in this browser, asking for its leave: how it then stands. */
 export async function turnOn(who: string, key: string): Promise<Pushes> {
@@ -109,7 +121,7 @@ export async function turnOn(who: string, key: string): Promise<Pushes> {
   }).catch(() => false);
   if (!taken) return 'failed';
   // (Shown at once: a computer that hides the browser's notifications says nothing of it, and the one not seen does.)
-  await (await worker())?.showNotification('Notifications are on', { icon: '/icon-512.png', tag: 'on' }).catch(() => {});
+  await (await worker())?.showNotification('Notifications are on', { icon: ICON(), tag: 'on' }).catch(() => {});
   return 'on';
 }
 
@@ -120,9 +132,8 @@ export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>, b
   useEffect(() => {
     let stale = false;
     void (async () => {
-      const { status, body } = await askJson(PUSH_PATH);
-      const said = (body as { key?: unknown } | null)?.key;
-      if (status !== 200 || typeof said !== 'string') return;
+      const said = await serverKey();
+      if (!said) return;
       const now = await pushesFor(who, said).catch((): Pushes => 'none');
       if (stale) return;
       setKey(said);
@@ -136,7 +147,7 @@ export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>, b
     if (!key) return;
     if (on) return setPushes(await turnOn(who, key).catch((): Pushes => 'failed'));
     await forgetPush().catch(() => {});
-    setPushes('off');
+    setPushes(await pushesFor(who, key).catch((): Pushes => 'failed')); // (as it now stands: the browser may not have let go of them)
   };
   return [pushes, set, key !== null];
 }

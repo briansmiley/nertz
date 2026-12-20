@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signOut, useAccount, usePage, usePeople, useReal, useStats, waysIn } from './account';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signedIn, signOut, useAccount, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Pencil } from './icons';
@@ -350,10 +350,15 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
 }
 
 /**
- * By your own name at a table, where the server keeps accounts and you are signed out: what is played is not going on
- * one. Nothing while that is not known, or offline (what is played there is kept for whoever was last signed in).
+ * By your own name (`who`, as the table has you) where the server keeps accounts and has nobody signed in there: what is
+ * played is not going on one. The table's to say, not whether this window is signed in: the two differ while one has
+ * yet to hear of the other, and the record goes by the table. Nothing while it is not known whether there are accounts, or
+ * at a table of this window's own (what is played there is kept for whoever was last signed in).
  */
-export const YouGuest = () => (waysIn(useAccount()) ? <span className="youguest">Guest</span> : null);
+export function YouGuest({ who }: { who: PlayerView | undefined }) {
+  const account = useAccount();
+  return who?.guest && (signedIn(account) || waysIn(account)) ? <span className="youguest">Guest</span> : null;
+}
 
 /**
  * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
@@ -362,7 +367,7 @@ export const YouGuest = () => (waysIn(useAccount()) ? <span className="youguest"
  */
 export function FollowOrGuest({ who, you }: { who: PlayerView; you: boolean }) {
   const people = usePeople();
-  if (you) return <YouGuest />;
+  if (you) return <YouGuest who={who} />;
   if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
   if (!people || !who.guest) return null;
   return (

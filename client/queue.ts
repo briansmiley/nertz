@@ -23,6 +23,9 @@ export async function send<A>(path: string, body: unknown, patience: number, rea
   }
 }
 
+/** Runs `fn` while no other window of this browser is running one under `key`: under a lock they share, where the browser has such a thing. */
+export const alone = (key: string, fn: () => Promise<void>): Promise<void> => (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(key, fn) : fn());
+
 /**
  * What is kept under `key`. `flush` sends it, under the lock, the one `next` picks of it each time (read anew: another
  * window may have sent some while this one waited its turn), as `go` does, until there is none or `go` says to stop
@@ -60,15 +63,12 @@ export function queue<T extends { id: string }>(key: string, againMs: number, ne
     retry = setTimeout(() => (flushing ? again() : void flush()), againMs);
   }
 
-  /** Runs `fn` while no other window of this browser is running one: under the lock they share, where the browser has such a thing. */
-  const alone = (fn: () => Promise<void>): Promise<void> => (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(key, fn) : fn());
-
   let flushing = false;
   async function flush(): Promise<void> {
     if (flushing) return;
     flushing = true;
     try {
-      await alone(async () => {
+      await alone(key, async () => {
         const passed = new Set<string>();
         const left = (): T | undefined => next(kept().filter((r) => !passed.has(r.id)));
         for (let item = left(); item; item = left()) {

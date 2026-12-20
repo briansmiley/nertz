@@ -9,7 +9,7 @@
 import { FEEDBACK_PATH } from '../shared/paths';
 import { FEEDBACK_UPLOAD_BYTES_PER_MS, type FeedbackReport } from '../shared/feedback';
 import { newId, queue, send as sent } from './queue';
-import { remembered } from './record';
+import { remembered } from './who';
 
 export type Report = Omit<FeedbackReport, 'id'>;
 /**

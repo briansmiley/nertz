@@ -1196,7 +1196,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       <span className="who" ref={fitting('name')}>
         <PictureBy picture={info(you)?.picture} seat={you} />
         <span className="name">{name(you)}</span>
-        <YouGuest />
+        <YouGuest who={info(you)} />
         <b>{points(total(you))}</b>
       </span>
     </div>

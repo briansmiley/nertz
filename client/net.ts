@@ -560,6 +560,30 @@ function hear(): void {
   else if (hearsCall(state.get().room)) send({ k: 'heard' });
 }
 
+/**
+ * Who the server has this window's line signed in as (an account's id, null for nobody), as it said: what its cookie said
+ * as it opened, until that is signed out. Undefined until it has said, and for a table of this window's own.
+ */
+let lineAs: string | null | undefined;
+export const signedOnLine = (): string | null | undefined => lineAs;
+const told = signal<string | null | undefined>();
+/** Calls `l` as the server says who the line is signed in as. Returns the way to stop. */
+export const onSignedOnLine = told.on;
+
+/**
+ * Opens the line anew, at once, at the same table and in the same seat: who it is signed in as is its cookie's to say as
+ * it opens, and that says someone else by now (client/account.ts). As for any line that is lost, but that this one is
+ * known to have its way back. Whether it was: not for a table still being opened, which the new line would open again.
+ */
+export function redial(): boolean {
+  if (!session?.room || session.local || !socket) return false;
+  dropped();
+  clearTimeout(retry);
+  attempts = 0;
+  connect();
+  return true;
+}
+
 /** What each message from the server does, by its type: one that is in `ServerMsg` and not here does not compile. */
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
   state: (msg) => {
@@ -582,7 +606,11 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     rest();
     if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
   },
-  welcome: (msg) => void (serving = msg.build),
+  welcome: (msg) => {
+    serving = msg.build;
+    lineAs = msg.as;
+    told.tell(msg.as);
+  },
   error: (msg) => set({ error: msg.message }),
   snipe: snipes.tell,
   drag: drags.tell,
@@ -625,6 +653,7 @@ function connect(): void {
     },
   });
   socket = line;
+  lineAs = undefined;
   heard = Date.now();
   sync = { ...sync, ...freshLink }; // (the table and its clock are the session's: they stay)
   dealing = { ...dealing, looking: false };

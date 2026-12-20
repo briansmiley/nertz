@@ -37,7 +37,7 @@ describe('asking the server', () => {
   });
 
   it('asks another way when told to', async () => {
-    void askJson('/profile/people/ada', 'PUT');
+    void askJson('/profile/people/ada', { method: 'PUT' });
     expect(asked[0]!.init.method).toBe('PUT');
   });
 
@@ -69,7 +69,7 @@ describe('asking the server', () => {
 
   it('waits out a change: a follow answered after 5s is still its answer', async () => {
     vi.useFakeTimers();
-    const answer = askJson('/profile/people/bob', 'PUT');
+    const answer = askJson('/profile/people/bob', { method: 'PUT' });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(asked[0]!.init.signal?.aborted).toBe(false);
     await asked[0]!.answer(200, '[]');

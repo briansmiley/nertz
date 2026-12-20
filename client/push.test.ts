@@ -24,7 +24,7 @@ describe('pings to this browser', () => {
     vi.stubGlobal('navigator', { userAgent: 'Test', platform: 'Test', maxTouchPoints: 0, serviceWorker: { getRegistration: async () => ({ pushManager, showNotification: async (t: string) => void shown.push(t) }) } });
     vi.stubGlobal('window', { PushManager: class {}, Notification: {} });
     vi.stubGlobal('Notification', { get permission() { return leave; }, requestPermission: async () => leave });
-    vi.stubGlobal('fetch', async (_: string, { method, body }: { method: string; body: string }) => (told.push(`${method} ${(JSON.parse(body) as { endpoint: string }).endpoint}`), { ok: server }));
+    vi.stubGlobal('fetch', async (_: string, { method, body }: { method: string; body?: string }) => (method === 'GET' ? new Response(JSON.stringify({ key: KEY })) : (told.push(`${method} ${(JSON.parse(body!) as { endpoint: string }).endpoint}`), new Response(null, { status: server ? 204 : 503 }))));
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -47,6 +47,24 @@ describe('pings to this browser', () => {
       expect(told.at(-1)).toBe(`DELETE ${endpoint}`);
       expect(await pushesFor('ada', KEY)).toBe('off');
     }
+  });
+
+  it('are told of to the server again as the one who takes them is said to be signed in, once; and taken again if the browser has lost them', async () => {
+    await turnOn('ada', KEY);
+    told = [];
+    await settlePush('ada');
+    await settlePush('ada');
+    expect(told).toEqual(['PUT e1']);
+    sub = null; // (its push service gave them up)
+    await settlePush('ada');
+    expect(sub).toEqual({ made: KEY, endpoint: 'e2' });
+    expect(told).toEqual(['PUT e1', 'PUT e2']);
+  });
+
+  it('that the server cannot be told of are said to have failed, not to be on', async () => {
+    await turnOn('ada', KEY);
+    server = false;
+    expect(await pushesFor('ada', KEY)).toBe('failed');
   });
 
   it('stop when turned off', async () => {

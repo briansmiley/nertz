@@ -1582,3 +1582,68 @@ describe("a page that is not the server's build", () => {
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('who the line to the table is signed in as', () => {
+  let cookie: string | null;
+  const welcome = (as: string | null) => last().deliver({ t: 'welcome', build: null, as });
+  /** A window at a table, signed in as Ada, who is whom its line is signed in as. */
+  async function atTable() {
+    const heard: Record<string, (() => void)[]> = {};
+    vi.stubGlobal('window', { addEventListener: (type: string, l: () => void) => void (heard[type] ??= []).push(l) });
+    vi.stubGlobal('document', fakeDocument({ querySelector: () => null, addEventListener: () => {} }));
+    cookie = 'ada';
+    vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(url !== '/profile' ? {} : cookie ? { id: cookie, handle: cookie, name: cookie, private: false } : { ways: ['email'] })));
+    const net = await seated();
+    const account = await import('./account');
+    await account.enterCode('ada', '1');
+    welcome('ada');
+    expect(sockets()).toBe(1);
+    /** Someone else signs in, or nobody is any more, as the server says it when this window asks. */
+    const becomes = async (who: string | null) => {
+      cookie = who;
+      await account.enterCode('who', '1');
+      await settled();
+    };
+    return { net, becomes };
+  }
+
+  it('someone else signed in: the line is opened anew, once, at the same table and the same seat, and goes on as them', async () => {
+    const { net, becomes } = await atTable();
+    await becomes('bob');
+    expect(sockets()).toBe(2);
+    expect(FakeSocket.all[0]!.shut).toBe(true);
+    last().open();
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD' });
+    welcome('bob');
+    last().deliver(at('ABCD', 1));
+    expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
+    await becomes('bob');
+    expect(sockets()).toBe(2);
+  });
+
+  it('a line that says someone else still, opened anew, is left at that: it is not opened over and over', async () => {
+    const { becomes } = await atTable();
+    await becomes('bob');
+    last().open();
+    welcome('ada');
+    await new Promise((done) => setTimeout(done, 30));
+    expect(sockets()).toBe(2);
+  });
+
+  it('told by the line that nobody is signed in there any more, the window asks, and learns it', async () => {
+    const { net } = await atTable();
+    cookie = null;
+    welcome(null);
+    await new Promise((done) => setTimeout(done, 30));
+    expect((await import('./who')).shown()).toBeNull();
+    expect(sockets()).toBe(1);
+    expect(net.current().status).toBe('online');
+  });
+
+  it('a server from before, which does not say, is left alone', async () => {
+    const { becomes } = await atTable();
+    last().deliver({ t: 'welcome', build: null });
+    await becomes('bob');
+    expect(sockets()).toBe(1);
+  });
+});

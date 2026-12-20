@@ -202,7 +202,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
         </span>
         <span className="note">
           you
-          <YouGuest />
+          <YouGuest who={me} />
           {hasSeat(me) && <StandUp room={room} who={me} />}
           {/* Spectating (you stood up, or came in to a full table): a seat is yours for the asking, the chair tucked in where
               standing up's was; at a full table, words, since a chair cannot say you will wait for one. */}

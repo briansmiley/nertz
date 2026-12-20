@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb } from '../server/db';
 import { openRounds, type RoundRecord } from '../server/rounds';
-import { AUTH_PATH, PICTURE_PATH, PROFILE_PATH } from '../shared/paths';
+import { AS_HEADER, AUTH_PATH, PICTURE_PATH, PROFILE_PATH } from '../shared/paths';
 import { PLAIN_LOOK, type DeckStyle } from '../shared/protocol';
 import { claimedBy, read, readPeople, readPage, readReal, readSitting, readStats, readUsage, repicture, signedIn, sitter, waysIn } from './account';
 
@@ -63,7 +63,7 @@ describe('asking who is signed in, of a server that does not answer', () => {
   /** When each `/profile` was asked, in ms of the fake clock. */
   let asked: number[];
 
-  /** A page with nobody remembered, signed in with a code that is taken: who it ends up taking to be signed in (client/record.ts). */
+  /** A page with nobody remembered, signed in with a code that is taken: who it ends up taking to be signed in (client/who.ts). */
   async function signIn(): Promise<{ who: () => string | null }> {
     vi.useFakeTimers();
     vi.resetModules();
@@ -77,9 +77,9 @@ describe('asking who is signed in, of a server that does not answer', () => {
       return new Response(JSON.stringify(answer === 200 ? ada : null), { status: answer });
     });
     const account = await import('./account');
-    const record = await import('./record');
+    const browser = await import('./who');
     expect(await account.enterCode('ada@example.com', '123456')).toBe('in');
-    return { who: () => record.remembered()?.id ?? null };
+    return { who: () => browser.remembered()?.id ?? null };
   }
 
   afterEach(() => {
@@ -119,7 +119,7 @@ describe('signed out here while offline, and back online', () => {
   let profile: [number, object];
   let posted: number;
 
-  /** Ada signed out offline (client/record.ts), then who is signed in is asked. */
+  /** Ada signed out offline (client/who.ts), then who is signed in is asked. */
   async function backOnline() {
     vi.useFakeTimers();
     vi.resetModules();
@@ -139,11 +139,11 @@ describe('signed out here while offline, and back online', () => {
       return new Response(null, { status: 503 });
     });
     const account = await import('./account');
-    const record = await import('./record');
-    record.heard(ada);
-    record.forget();
+    const browser = await import('./who');
+    browser.heard(ada);
+    browser.forget();
     await account.signIn(); // (with no way to Google, who is signed in is asked)
-    return { owes: () => record.owesSignOut('u1'), who: () => record.remembered()?.id ?? null };
+    return { owes: () => browser.owesSignOut('u1'), who: () => browser.remembered()?.id ?? null };
   }
 
   beforeEach(() => {
@@ -320,9 +320,9 @@ describe('your deck style, kept with your account', () => {
   beforeEach(() => {
     [who, kept, sent, up, held, storage] = ['u1', undefined, [], true, null, new Map()];
     vi.stubGlobal('localStorage', { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) });
-    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
       if (url !== PROFILE_PATH) return new Response('{}');
-      const said = init?.method === 'PUT' ? (JSON.parse(init.body!) as { deckStyle: DeckStyle; id: string }) : null;
+      const said = init?.method === 'PUT' ? { ...(JSON.parse(init.body!) as { deckStyle: DeckStyle }), id: init.headers?.[AS_HEADER] } : null;
       if (said) sent.push(said.deckStyle);
       const answer = ((): Response => {
         if (!up) return new Response(null, { status: 503 });
@@ -761,7 +761,7 @@ describe('a picture put up', () => {
   it('is only the square asked for, and no picture, when it is the one you have cut again', async () => {
     sent.mockResolvedValueOnce(new Response(JSON.stringify({ id: 'u1', name: 'Ada', handle: 'ada' })));
     expect(await repicture('/pictures/0123456789abcdef.webp', { x: 0, y: 0.1, side: 0.6 })).toBe(true);
-    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?of=/pictures/0123456789abcdef.webp&crop=0,0.1,0.6`, { method: 'PUT', credentials: 'same-origin' }]]);
+    expect(sent.mock.calls).toEqual([[`${PICTURE_PATH}?of=/pictures/0123456789abcdef.webp&crop=0,0.1,0.6`, expect.objectContaining({ method: 'PUT', headers: { [AS_HEADER]: 'u1' } })]]);
   });
 
   it('did not go when there is no answer', async () => {

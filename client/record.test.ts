@@ -12,9 +12,9 @@ let answers: (number | 'down')[];
 let online: (() => void) | undefined;
 
 /** A window of the browser: the page's script of its own. */
-async function load(): Promise<typeof import('./record')> {
+async function load(): Promise<typeof import('./record') & typeof import('./who')> {
   vi.resetModules();
-  return import('./record');
+  return { ...(await import('./record')), ...(await import('./who')) };
 }
 /** A round, told apart by its number. */
 const round = (number: number): RoundRecord => ({ game: 'g', code: 'ABCD', number, end: { by: 'jam' }, ms: 1000, hands: [], snipes: [], reshuffles: 0 });
