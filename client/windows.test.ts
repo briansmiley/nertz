@@ -186,6 +186,26 @@ describe('several windows of one browser', () => {
     expect([cookie, remembered()]).toEqual(['bob', 'bob']);
   });
 
+  // What main's client (d004e57) and staging's (f43f4fb) leave as Sign out is pressed offline: the account's id as it is.
+  it.each(['Xk2vQ9mPzR4tLw7cBn1sYd6fGh3jKa5e', 'seed-drake', '48213377'])('a sign-out kept by the build before, as the bare id %s, is told the server, and is nobody else\'s', async (id) => {
+    profiles[id] = { name: 'Drake' };
+    const sends = (): string[] => asked.filter((a) => a.startsWith('DELETE'));
+    storage.set('nertz.signOut', id);
+    cookie = id;
+    const page = await open();
+    await page.account.signIn();
+    await settled();
+    expect(sends()).toEqual([`DELETE /profile/session ${id}`]);
+    expect([cookie, remembered(), storage.has('nertz.signOut')]).toEqual([null, null, false]);
+
+    storage.set('nertz.signOut', id);
+    cookie = 'bob'; // (signed in there since)
+    const other = await open();
+    await other.account.signIn();
+    await settled();
+    expect([cookie, remembered(), storage.has('nertz.signOut')]).toEqual(['bob', 'bob', false]);
+  });
+
   it('a change answered after Sign out was pressed does not undo it', async () => {
     const one = await signedIn('ada');
     telling = false;

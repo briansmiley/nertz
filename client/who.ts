@@ -118,7 +118,9 @@ export function forget(): void {
 /** A sign-out the server is owed (`forget`): of whom (an account's id), and which signing in of theirs (none said: whichever is, for one remembered from before that was). */
 export type Owed = { id: string; session?: string };
 /** The sign-out the server is owed: null for none. (A debt kept before they named anyone, `'1'`, is none: it could only end whoever is signed in by now.) */
-export const owing = (): Owed | null => rememberedFrom(readKey(OWED_KEY));
+export const owing = (): Owed | null => rememberedFrom(readKey(OWED_KEY)) ?? bareOwed(readKey(OWED_KEY));
+/** FOR THIS RELEASE ONLY: the builds before this (main's d004e57) kept the account's id as it is, and not which signing in of theirs: whichever is here. */
+const bareOwed = (kept: string | null): Owed | null => (kept && kept !== '1' && !kept.startsWith('{') ? { id: kept } : null);
 /** Whether `you` are signed in by the very signing in the server is owed the end of. */
 export function owedOf(you: Remembered): boolean {
   const owed = owing();
