@@ -9,12 +9,16 @@
   letter-spacing: 0.01em;
 }
 
-/* (No room left or right of the table inside it: names scrolled sideways would show there, past the margin they go under.) */
+/* (No room left or right of the table inside it: names scrolled sideways would show there, past the margin they go under.
+   Its right edge is shaded while there are more columns past it: the paper at the end of them, scrolled with them, covers the shade.) */
 .profile .real-sheet {
   padding: 0 0 0.25rem;
   border: 1px solid var(--ink);
   border-radius: 6px;
-  background: var(--card);
+  background:
+    linear-gradient(to right, transparent, var(--card) 60%) right / 2.4rem 100% no-repeat local,
+    linear-gradient(to right, transparent, rgba(27, 39, 51, 0.2)) right / 1.2rem 100% no-repeat scroll,
+    var(--card);
 }
 
 .profile .real-table .n {
@@ -195,15 +199,20 @@
   display: none;
 }
 
-/* The sheet: as wide as the pad, and past it, scrolling sideways, once its players need more. */
+/* The sheet: as wide as the pad, and as high as lets all of it and the line under it be in sight; past either, it
+   scrolls under its names and the rounds' numbers. Sideways it comes to rest at a column, each as wide as lets a whole
+   number of them in (`--fit`, Real.tsx): a score cut short could be read as another. (What is written in is scrolled to clear of both.) */
 .real-sheet {
   min-width: 0;
+  max-height: max(11rem, calc(100dvh - 7rem));
   isolation: isolate;
-  overflow-x: auto;
+  overflow: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 2.6rem 0 0 1.7rem;
 }
 
 .real-table {
-  width: 100%;
+  width: max(100%, 1.7rem + var(--players) * (100% - 1.7rem) / var(--fit, 1));
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -220,8 +229,18 @@
   text-align: center;
 }
 
+/* (Where the sheet comes to rest sideways: by these, as the names are stuck where they are.) */
+.real-table td {
+  scroll-snap-align: none start;
+}
+
 .real-table tbody tr:last-child > * {
   border-bottom: 0;
+}
+
+/* (The corner: over the names and the numbers both.) */
+.real-table thead .n {
+  z-index: 2;
 }
 
 /* The round's number, out in the margin: it stays where it is as the sheet is scrolled sideways under it. */
@@ -244,7 +263,11 @@
 
 /* A name over its column: no wider than a few words' worth, cut short with a tip of the rest. */
 .real-table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
   padding: 0 0.2rem;
+  background: var(--card);
   vertical-align: bottom;
   font: 600 0.85rem/2.1rem var(--ui);
 }
@@ -391,17 +414,12 @@
 .profile .real-sheet.beside {
   padding: 0;
   max-height: max(11rem, calc(100dvh - 17rem));
-  overflow: auto;
   overscroll-behavior: contain;
 }
 
 .beside .real-table thead th {
-  position: sticky;
-  z-index: 1;
-  top: 0;
   padding-block: 0.35rem;
   border-bottom: 1.5px solid var(--ink);
-  background-color: var(--card);
   line-height: 1.1;
 }
 
@@ -423,7 +441,7 @@
   background: var(--card);
 }
 
-.beside .real-table :is(thead, tfoot) .n {
+.beside .real-table tfoot .n {
   z-index: 2;
 }
 

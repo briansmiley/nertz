@@ -21,7 +21,7 @@ export interface Player {
   you?: boolean;
 }
 
-/** What is written on a sheet: its players, and a round once it has a score (it always has one more line, to write the next on). */
+/** What is written on a sheet: its players, and its rounds as they are on the screen, one with no score in it (emptied, or not written yet) too: it stays where it is, and is only left out of what is sent (`scored`). */
 export interface Written {
   players: Player[];
   rounds: RealRounds;
@@ -99,6 +99,8 @@ export interface Saving {
   standing: Standing;
   /** The finished game it is now kept as, by its id: there is nothing more to write. */
   kept: string | null;
+  /** Another each time another's sheet has taken the place of what was written here: no field of the one is a field of the other, whatever its place. */
+  copy: number;
 }
 
 export interface Saver {
@@ -122,7 +124,7 @@ export interface Saver {
  */
 export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>) => Promise<Said> } & ({ read: () => Promise<RealGame | null | undefined>; keeps: Keeps } | { start: RealSheet })): Saver {
   const writing = 'read' in its ? its : null;
-  const state = store<Saving>({ sheet: 'start' in its ? its.start : blank(), standing: writing ? 'opening' : 'still', kept: null });
+  const state = store<Saving>({ sheet: 'start' in its ? its.start : blank(), standing: writing ? 'opening' : 'still', kept: null, copy: 0 });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: Promise<void> = Promise.resolve();
   let up = false;
@@ -139,9 +141,16 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
     clearTimeout(timer);
     if (up) timer = setTimeout(() => void save(), ms);
   };
-  /** The server's game in the place of what is here: its sheet to write on (or to `finish` still), or finished, the game itself. */
-  const takeUp = (game: RealGame | null, finish = false): void => {
-    put({ ...(game ? sheetOf(game) : blank()), finish }, 'still');
+  /** What is here is what is kept, as `game`: nothing written on it moves. It is there to write on (or to `finish` still), or finished, is that game. */
+  const keptAs = (game: RealGame, finish = false): void => {
+    put({ ...sheetOf(game), rounds: state.get().sheet.rounds, finish }, 'still');
+    if (game.finished) set({ kept: game.id });
+  };
+  /** The server's game in the place of what is here, if that says anything else. */
+  const takeUp = (game: RealGame | null): void => {
+    if (game && same(state.get().sheet, writtenOf(game))) return keptAs(game);
+    set({ copy: state.get().copy + 1 });
+    put(game ? sheetOf(game) : blank(), 'still');
     if (game?.finished) set({ kept: game.id });
   };
 
@@ -155,7 +164,7 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
         const done = !!sheet.game?.finished;
         if (!sheet.sent) {
           if (!sheet.finish && (done || !writing)) return;
-          if (!changed(sheet) && (done || !sheet.finish)) return done ? takeUp(sheet.game) : put(sheet, 'still');
+          if (!changed(sheet) && (done || !sheet.finish)) return sheet.game && done ? keptAs(sheet.game) : put(sheet, 'still');
         }
         const sent = sheet.sent ?? { rev: uuid(), players: sheet.players, rounds: scored(sheet.rounds), finished: sheet.finish };
         put({ ...sheet, sent }, 'saving');
@@ -166,12 +175,12 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
         }
         const now = { ...state.get().sheet, sent: null }; // (it may have been written on meanwhile)
         /** What is kept is what was sent: anything written since is written on that. */
-        const taken = (game: RealGame): void => (same(now, sent) ? takeUp(game, now.finish && !game.finished) : put({ ...now, game }, 'still'));
+        const taken = (game: RealGame): void => (same(now, sent) ? keptAs(game, now.finish && !game.finished) : put({ ...now, game }, 'still'));
         if (typeof said === 'object' && 'game' in said) taken(said.game);
         else if (typeof said === 'object' && 'stale' in said) {
           const there = said.stale;
           if (!there) return put(now, 'deleted');
-          if (same(now, writtenOf(there))) takeUp(there, now.finish && !there.finished);
+          if (same(now, writtenOf(there))) keptAs(there, now.finish && !there.finished);
           else if (!there.finished && same(sent, writtenOf(there))) taken(there);
           else if (!there.finished && !there.players.length) {
             // (Emptied elsewhere: nothing to choose between, and this is written on it.)
@@ -231,10 +240,7 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
     write: (next) => {
       const { sheet, standing, kept } = state.get();
       if (sheet.finish || kept !== null || standing === 'opening' || standing === 'unread' || standing === 'deleted' || typeof standing === 'object') return;
-      // (A round with no score left in it, at the end, is the line still to write.)
-      const rounds = [...next.rounds];
-      while (rounds.length && rounds.at(-1)!.every((n) => n === null)) rounds.pop();
-      put({ ...sheet, players: next.players, rounds }, 'still');
+      put({ ...sheet, players: next.players, rounds: next.rounds }, 'still');
       if (writing) later(SAVE_MS);
     },
     pick: (shown) => {

@@ -67,6 +67,8 @@ function rememberedFrom(kept: string | null): Remembered | null {
 const reheard = signal();
 /** Who is remembered here, as it changes. */
 export const useRemembered = (): Remembered | null => useSyncExternalStore(reheard.on, remembered);
+/** Calls `l` as who is remembered here may have changed. Returns the way to stop. */
+export const onRemembered = reheard.on;
 
 /** Signed out offline: nobody is remembered, and the server is owed a sign-out of who was. */
 export function forget(): void {

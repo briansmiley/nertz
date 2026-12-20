@@ -8,7 +8,7 @@
 // then on the record of everyone with an account in it. One kept (`RealKept`) is its sheet: whoever
 // wrote it down can edit it, as a form to save or leave (`Editing`), or delete it, and anyone else in it take themselves
 // off. One changed here and elsewhere too is both its sheets, to keep one of (`Two`).
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { written } from '../shared/numbers';
 import { MAX_NAME_LENGTH } from '../shared/protocol';
@@ -74,6 +74,22 @@ const typed = (s: string): number | null => {
   return s.trim() === '' || !Number.isFinite(n) ? null : Math.max(-MAX_REAL_SCORE, Math.min(MAX_REAL_SCORE, n));
 };
 
+/** How many columns there is room for, for none to be shown in part (styles/real.css `--fit`): as many of the narrowest as go in the width of the `paper`. */
+function useWhole(paper: RefObject<HTMLDivElement | null>): void {
+  useLayoutEffect(() => {
+    const fit = (): void => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      paper.current?.style.setProperty('--fit', String(Math.max(1, Math.floor((paper.current.clientWidth / rem - MARGIN_REM) / COLUMN_REM))));
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    seen.observe(paper.current!);
+    return () => seen.disconnect();
+  }, []);
+}
+/** The margin a round's number is in, and the narrowest a column of scores is. */
+const [MARGIN_REM, COLUMN_REM] = [1.7, 3.5];
+
 /** What is being taken out of the sheet: a player, or a round. */
 type Dropping = { player: number } | { round: number };
 
@@ -85,9 +101,10 @@ type Dropping = { player: number } | { round: number };
  * first, as a round is, taken out by its number). `guests`: it is its writer's, who is told which of them are guests.
  * `leaves`: a page can be gone to from it, with nothing written lost. `beside`: another sheet of the game, to look at this
  * one by: who each player is is said under their name, and the scores that are not the same on it are marked, as are the
- * columns that are not, or not the same people's (`unlike`).
+ * columns that are not, or not the same people's (`unlike`). `copy` (`Saving.copy`): the fields of another sheet are
+ * others, so that the one being written in is never found to be another's score.
  */
-function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: { players: { id: string; name: string; handle?: string | null; you?: boolean; who?: string | null }[]; rounds: RealRounds; guests?: boolean; leaves?: boolean; beside?: { other: Written | null; unlike: Set<string> }; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
+function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, edit }: { players: { id: string; name: string; handle?: string | null; you?: boolean; who?: string | null }[]; rounds: RealRounds; guests?: boolean; leaves?: boolean; beside?: { other: Written | null; unlike: Set<string> }; copy?: number; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
   /** What is up over it: whether to take something out; who a column is; or what can be done with the one whose name was pressed, under that name on the page. */
   const { asked, ask } = useQuestion<{ drop: Dropping } | { who: number } | { pressed: number; at: DOMRect }>(says({ players, rounds }));
   const dropping = asked && 'drop' in asked ? asked.drop : null;
@@ -101,7 +118,11 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
     const there = beside.other.players.findIndex((p) => p.id === players[seat]!.id);
     return there < 0 || (beside.other.rounds[round]?.[there] ?? null) !== (rounds[round]?.[seat] ?? null);
   };
-  const lines: RealRounds = edit && rounds.length < MAX_REAL_ROUNDS ? [...rounds, players.map(() => null)] : rounds;
+  const paper = useRef<HTMLDivElement>(null);
+  useWhole(paper);
+  const written = (r: RealRounds[number] | undefined): boolean => !!r?.some((n) => n !== null);
+  // (Its last line is the one still to write the next round on: one with no score in it already, or one more.)
+  const lines: RealRounds = edit && (!rounds.length || written(rounds.at(-1))) && rounds.length < MAX_REAL_ROUNDS ? [...rounds, players.map(() => null)] : rounds;
   const what = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
   /** Who the column at `seat` can be said to be: nobody, if that is only who it is already. */
   const whoAt = (seat: number): Offer[] => {
@@ -112,9 +133,8 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
   /** Out at once, but for one with a score, or a round: asked first. */
   const drop = (what: Dropping): void => ('player' in what && !hasScore(rounds, what.player) ? edit!.drop(what) : ask({ drop: what }));
   return (
-    <div className={`real-sheet${beside ? ' beside' : ''}`}>
-      {/* (Every column as wide as the next, and none narrower than a score: past the pad's width, the sheet scrolls sideways.) */}
-      <table className="real-table" style={{ minWidth: `${1.7 + players.length * 3.5}rem` }}>
+    <div ref={paper} className={`real-sheet${beside ? ' beside' : ''}`} style={{ '--players': players.length } as CSSProperties}>
+      <table className="real-table">
         <thead>
           <tr>
             <th className="n" />
@@ -132,11 +152,11 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody key={copy}>
           {lines.map((r, i) => (
             <tr key={i}>
               <th scope="row" className="n">
-                {edit && i < rounds.length ? (
+                {edit && (i < lines.length - 1 || written(r)) ? (
                   <button type="button" aria-label={`Remove round ${i + 1}`} data-tip="Remove round" onClick={() => drop({ round: i })}>
                     {i + 1}
                   </button>
@@ -145,7 +165,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
                 )}
               </th>
               {players.map((p, seat) => (
-                <td key={seat} className={`${p.you ? 'yours' : ''}${marked(i, seat) ? ' marked' : ''}`}>
+                <td key={p.id} className={`${p.you ? 'yours' : ''}${marked(i, seat) ? ' marked' : ''}`}>
                   {edit ? (
                     // (A number field: a phone's keys for it have the minus a score may need.)
                     <input type="number" step={1} min={-MAX_REAL_SCORE} max={MAX_REAL_SCORE} aria-label={`${p.name}, round ${i + 1}`} value={r[seat] ?? ''} onChange={(e) => edit.score(i, seat, typed(e.target.value))} />
@@ -166,7 +186,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, edit }: 
             </th>
             {feet.map((n, seat) => (
               <td key={seat} className={`${players[seat]!.you ? 'yours' : ''}${n !== null && n === best && hasScore(rounds, seat) ? ' best' : ''}`}>
-                <b>{rounds.length ? score(n, average ? 1 : 0) : ''}</b>
+                <b>{rounds.some(written) ? score(n, average ? 1 : 0) : ''}</b>
               </td>
             ))}
           </tr>
@@ -242,7 +262,7 @@ const Head = ({ back, is, children }: { back: () => void; is?: ReactNode; childr
  * column who it is: a guest, or anyone who could be added (those of your latest games first), or who was in the game it
  * was made from. The column keeps its scores and the name it is written under. `finished`: it is a kept game edited.
  */
-function Writable({ sheet, write, finished }: { sheet: RealSheet; write: (next: Written) => void; finished?: boolean }) {
+function Writable({ sheet, copy, write, finished }: { sheet: RealSheet; copy: number; write: (next: Written) => void; finished?: boolean }) {
   const { players, rounds, game } = sheet;
   const mutuals = latestFirst(useKnown(), useReal()?.games ?? []);
   const kept = (game?.players ?? []).flatMap(({ who, name, handle, you }): RealPerson[] => (who !== null && handle !== null && !mutuals.some((k) => k.who === who) ? [{ who, name, handle, you }] : []));
@@ -263,6 +283,7 @@ function Writable({ sheet, write, finished }: { sheet: RealSheet; write: (next: 
         <Sheet
           players={players}
           rounds={rounds}
+          copy={copy}
           // (Off a kept game being edited, what is not saved yet would be left behind; one being written is kept as it is.)
           leaves={!finished}
           edit={{
@@ -379,7 +400,7 @@ function RealKept({ account, game, edit, back }: { account: Writer; game: RealGa
 function Editing({ account, game, done }: { account: Writer; game: RealGame; done: () => void }) {
   const [its] = useState(() => saver({ post: (sheet) => saveReal({ by: account.id, ...sheet }), start: sheetOf(game) }));
   useOpen(its);
-  const { sheet, standing, kept } = its.state.use();
+  const { sheet, standing, kept, copy } = its.state.use();
   const unsaved = kept === null && standing !== 'deleted' && owed(sheet);
   const [leaving, setLeaving] = useState(false);
   const leave = (): void => (unsaved ? setLeaving(true) : done());
@@ -403,7 +424,7 @@ function Editing({ account, game, done }: { account: Writer; game: RealGame; don
   const form = (
     <>
       <Head back={leave} is={<When at={game.at} />} />
-      {busy ? <Sheet players={sheet.players} rounds={sheet.rounds} leaves={false} /> : <Writable sheet={sheet} write={its.write} finished />}
+      {busy ? <Sheet players={sheet.players} rounds={sheet.rounds} leaves={false} /> : <Writable sheet={sheet} copy={copy} write={its.write} finished />}
       <div className="real-foot">
         <Why standing={standing} />
         <button type="button" className="go" disabled={!finishable(sheet) || (busy && standing !== 'failed')} onClick={() => void its.save(true)}>
@@ -532,7 +553,7 @@ function Writing({ account, back }: { account: Writer; back: () => void }) {
   const [its] = useState(() => writer(account.id));
   useOpen(its);
   const saving = its.state.use();
-  const { sheet, standing, kept } = saving;
+  const { sheet, standing, kept, copy } = saving;
   useEffect(() => void (kept !== null && keptAs(kept)), [kept]);
   if (kept !== null) return <Kept account={account} id={kept} back={back} />;
   if (standing === 'deleted') return <Head back={back} is="Deleted elsewhere" />;
@@ -555,7 +576,7 @@ function Writing({ account, back }: { account: Writer; back: () => void }) {
           </button>
         </div>
       )}
-      {known && (sheet.finish ? <Sheet players={sheet.players} rounds={sheet.rounds} leaves={false} /> : <Writable sheet={sheet} write={its.write} />)}
+      {known && (sheet.finish ? <Sheet players={sheet.players} rounds={sheet.rounds} leaves={false} /> : <Writable sheet={sheet} copy={copy} write={its.write} />)}
       {known && sheet.players.length > 0 && (
         <div className="real-foot">
           <Why standing={standing} />

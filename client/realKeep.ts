@@ -1,7 +1,8 @@
 // The real game being written, kept in this browser (client/realSheet.ts `Keeps`) under its writer's account: it is there
 // whether or not the server answers, waits for its writer whoever is signed in meanwhile, and goes with the account
 // (`forgetSheets`), or as the game is finished, deleted or let go. It is two things. One for all the windows, the game as
-// the server last had it. And what each window has written on it that the server has not taken yet, under a name that says
+// the server last had it: there only while its writer is who is signed in here, or was last (`onRemembered`), since the
+// server has it. And what each window has written on it that the server has not taken yet, under a name that says
 // which window's: two windows at one game never write over or clear each other's. A window holds a lock for as long as it
 // is there, so that what one since closed (or reloaded) has left is known for that, and taken over by the next to open
 // the sheet. Each account has one saver here at a time, gone back to as its page is: no older one is left to clear what a
@@ -9,6 +10,7 @@
 import { holdWindow } from './address';
 import { uuid } from '../shared/ids';
 import type { RealGame } from '../shared/types';
+import { onRemembered, remembered } from './record';
 import { owed, readSheet, saver, sheetOf, type Keeps, type RealSheet, type Saver } from './realSheet';
 
 const WINDOW = uuid();
@@ -40,7 +42,8 @@ async function ifGone(window: string, does: () => RealSheet | null): Promise<Rea
 
 const PRE = 'nertz.real.';
 /** Where the game `account` is writing is kept, as the server last had it. */
-const gameKey = (account: string): string => `nertz.realGame.${account}`;
+const GAME = 'nertz.realGame.';
+const gameKey = (account: string): string => GAME + account;
 /** Where each window has kept what `account` wrote there; and staging, before this, one for all its windows (with no window's id in it). */
 const keysOf = (account: string): string[] => {
   try {
@@ -70,7 +73,7 @@ export function keepsOf(account: string): Keeps {
     heard = game;
     try {
       localStorage.removeItem(gameKey(account));
-      if (game) localStorage.setItem(gameKey(account), JSON.stringify(sheetOf(game)));
+      if (game && remembered()?.id === account) localStorage.setItem(gameKey(account), JSON.stringify(sheetOf(game)));
     } catch {
       // no room for it: it is the server's
     }
@@ -127,6 +130,21 @@ export function writingSaver(account: string, its: Pick<Parameters<typeof saver>
   savers.set(account, made);
   return made;
 }
+
+let last = remembered()?.id;
+// Signed out, or someone else signed in: the server has what is kept as it had it, and it is asked for it again. (What it
+// has not taken is left, and the saver that has it.)
+onRemembered(() => {
+  const now = remembered()?.id;
+  if (now === last) return;
+  last = now;
+  for (const [account, its] of savers) if (!owed(its.state.get().sheet)) savers.delete(account);
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(GAME) && key !== gameKey(now ?? '')) localStorage.removeItem(key);
+  } catch {
+    // no storage: nothing is kept
+  }
+});
 
 /** Whether there is anything `account` wrote in this browser that the server has not taken, in this window or another. */
 export const leftBy = (account: string): boolean => keysOf(account).length > 0;

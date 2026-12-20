@@ -95,6 +95,49 @@ describe('a real game being written', () => {
     expect(says(b)).toEqual([['Ada', 'Cy', 'Bob'], [[1, 2, 4]]]);
   });
 
+  it('saved, stays as it is on the screen: a round emptied, wherever it is, is there still to be written on, and only what is sent is without it', async () => {
+    for (const how of ['answered', 'answer lost', 'kept the same elsewhere'] as const) {
+      for (const [emptied, left] of [[[[null, null], [12, -4]], [[12, -4]]], [[[7, null], [null, null], [12, -4]], [[7, null], [12, -4]]], [[[7, null], [null, null], [null, null]], [[7, null]]]] as [RealRounds, RealRounds][]) {
+        [games, sent] = [[], []];
+        const a = await open();
+        write(a, [ADA, BOB], emptied.map((r, i) => (r.every((n) => n === null) ? [7 + i, null] : r)));
+        await settle();
+        const { copy } = a.it.state.get();
+        lost = how === 'answer lost';
+        if (how === 'kept the same elsewhere') elsewhere(games[0]!, (g) => (g.rounds = left));
+        scores(a, emptied);
+        await settle();
+        if (how === 'answer lost') await settle(RETRY_MS);
+        expect([how, says(a)[1], a.it.state.get().standing, a.it.state.get().copy]).toEqual([how, emptied, 'still', copy]);
+        expect(kept()[0]![1]).toEqual(left);
+        const again = emptied.map((r, i) => (i === 0 ? [9, r[1]!] : r));
+        scores(a, again);
+        await settle();
+        expect(says(a)[1]).toEqual(again);
+        expect(kept()[0]![1]).toEqual([[9, null], ...left.filter((r) => r[0] !== 7)]);
+      }
+    }
+  });
+
+  it('is another copy, none of its fields the same, only as another\'s sheet takes its place: not as it is saved, nor for a revision that says the same', async () => {
+    const [a, b] = [await open(), await open()];
+    write(a, [ADA, BOB], [[1, 2], [3, 4]]);
+    await settle();
+    await b.it.refresh();
+    const { copy } = b.it.state.get();
+    scores(b, [[1, 2], [null, null], [5, 6]]);
+    await settle();
+    games = structuredClone(games);
+    elsewhere(games[0]!, () => {});
+    await b.it.refresh();
+    expect([b.it.state.get().copy, says(b)[1], b.it.state.get().sheet.game]).toEqual([copy, [[1, 2], [null, null], [5, 6]], games[0]]);
+    games = structuredClone(games);
+    elsewhere(games[0]!, (g) => (g.rounds = [[5, 6]]));
+    await b.it.refresh();
+    expect(says(b)[1]).toEqual([[5, 6]]);
+    expect(b.it.state.get().copy).not.toBe(copy);
+  });
+
   it('finished, is that game, and the next sheet a blank one; emptied, is that one still', async () => {
     const a = await open();
     write(a, [ADA, BOB], [[1, 2]]);
@@ -479,6 +522,21 @@ describe('a finished real game edited', () => {
     a.it.open();
     await settle(0);
     expect([a.it.state.get().kept, kept()]).toEqual(['g', [[['ada', 'bob', 'Cy', 'Drew'], [[1, 2, 4, 5]], true]]]);
+  });
+
+  it('keeps a round emptied where it is, through a save refused or not heard', async () => {
+    const a = edit();
+    const rounds = [[null, null, null, null], [1, 2, 4, 5], [null, null, null, null], [null, null, null, null]];
+    refuse = { drew: 'Drew' };
+    write(a, [ADA, BOB, CY, { id: 'd', name: 'Drew', who: 'drew' }], rounds);
+    await a.it.save(true);
+    expect([a.it.state.get().standing, says(a)[1]]).toEqual(['refused', rounds]);
+    down = true;
+    await a.it.save(true);
+    expect([a.it.state.get().standing, says(a)[1]]).toEqual(['failed', rounds]);
+    down = false;
+    await a.it.save();
+    expect([a.it.state.get().kept, games[0]!.rounds]).toEqual(['g', [[1, 2, 4, 5]]]);
   });
 
   it('changed elsewhere since, asks which: this one is kept as it is here, or that one as it is there', async () => {
