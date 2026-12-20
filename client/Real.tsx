@@ -161,7 +161,7 @@ type Dropping = { player: number } | { round: number };
 
 /**
  * The sheet: a column a player, a line a round, and under a double rule what each comes to, the best of them ringed:
- * their total, or their average (the letter in the margin says which, and pressed is the other). A name pressed is that
+ * their total, or their average (the word in the margin says which, and pressed is the other). A name pressed is that
  * player's page; written on (`edit`), it says what can be done with them (`NameMenu`). Written on, each score is a field
  * and there is a line more than there are rounds; a player taken out goes at once unless they have a score (then asked
  * first, as a round is, taken out by its number). Guests' names are in pencil. A player the game was not taken for
@@ -236,8 +236,8 @@ function Sheet({ players, rounds, leaves = true, edit }: { players: { name: stri
         <tfoot className={average ? 'average' : undefined}>
           <tr>
             <th scope="row" className="n">
-              <button type="button" aria-label={average ? 'Average' : 'Total'} data-tip={average ? 'Average' : 'Total'} onClick={() => setPrefs({ realAverage: !average })}>
-                {average ? 'A' : 'T'}
+              <button type="button" onClick={() => setPrefs({ realAverage: !average })}>
+                {average ? 'avg' : 'sum'}
               </button>
             </th>
             {feet.map((n, seat) => (

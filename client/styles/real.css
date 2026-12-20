@@ -311,10 +311,11 @@
   rotate: -4deg;
 }
 
-/* What they come to, total or average: its letter in the margin, underlined as what is pressed is. */
+/* What they come to, total or average: the word in the margin, small enough to fit it, underlined as what is pressed is. */
 .real-table tfoot .n button {
   height: 100%;
   font-weight: 600;
+  font-size: 0.75rem;
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
