@@ -278,7 +278,7 @@ describe('the connection', () => {
     expect(net.send({ k: 'draw' })).toBe(true);
     expect(second.sent.at(-1)).toEqual({ t: 'intent', seq: 1, intent: { k: 'draw' } }); // seq starts over with the connection
     expect(net.current().room!.game!.players[0]!.waste).toHaveLength(3); // (the draw, its first card off the stock here)
-    expect(net.current().glides.get(0)!.at).toBe(1);
+    expect([...net.current().glides.values()].map((g) => g.at)).toEqual([1]);
   });
 
   it('a socket the window is done with is not listened to: its late snapshot, complaint or close changes nothing', async () => {
@@ -444,7 +444,6 @@ describe('a Nertz call', () => {
 });
 
 describe('a press on the stock with a group in flight', () => {
-  const DRAW: Intent = { k: 'draw' };
   const FLIGHT = 3 * STOCK_CARD_MS;
   const glideMs = () => Math.max(MOTION.move, MOTION.flip) * 1000;
   /** From here to the group's landing, a press is kept: the third card is off the stock. */
@@ -471,7 +470,7 @@ describe('a press on the stock with a group in flight', () => {
     };
     answer();
     /** As the table does (client/Table.tsx). */
-    const press = () => void (net.send(DRAW) || net.queueDraw());
+    const press = () => net.pressStock();
     /** Somebody else plays, and the server sends the table. */
     const others = () => {
       const r = applyIntent(game, 1, { k: 'stuck', on: true }, now());

@@ -16,15 +16,15 @@ import { askSetup, screenInUrl, setupInUrl, testing } from './aids';
 import { getPrefs, lookOf, setPrefs, watchPrefs } from './prefs';
 import { wire, type Line } from './line';
 import { local } from './local';
-import { onItsWay, reached, type Glide, type Glides } from './glide';
+import { changesIn, onItsWay, onward, type Glide, type Glides } from './glide';
 import { signal, store } from './store';
-import { applyIntent, grab, inFlight, isLive, mustClear, seatedPeople, yetToHear } from '../shared/engine';
+import { applyIntent, grab, inFlight, isLive, landsAt, mustClear, seatedPeople, yetToHear } from '../shared/engine';
 import type { SocialServerMsg } from '../shared/chat';
 import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
 import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, fromWire, GRAB_MS, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, fromWire, GRAB_MS, hasSeat, PING_MS, SILENT_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 
 // ---------------------------------------------------------------- pure reconciliation
@@ -32,7 +32,7 @@ import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomVie
 export interface Pending {
   seq: number;
   intent: Intent;
-  /** What the round's clock read here when it was sent (`roundNow`): a draw is timed by it. */
+  /** What the round's clock read here when it was sent (`roundNow`), put on by how late what went before it proved to get there (`lateness`): it is replayed by it, and a draw timed by it. */
   at: number;
 }
 
@@ -81,7 +81,20 @@ export function onSnapshot(sync: Sync, msg: { rev: number; ack: number; room: Ro
   const lead = msg.room.clock?.running ? msg.room.clock.ms - heardAt * paceOf(msg.room) : null;
   const had = sync.synced && sync.server?.round === msg.room.round && paceOf(sync.server) === paceOf(msg.room) ? sync.lead : null;
   const room = { ...msg.room, rounds: withRounds(sync.server?.rounds ?? [], msg.room.rounds) };
-  return { ...sync, rev: msg.rev, synced: true, server: room, pending: sync.pending.filter((p) => p.seq > msg.ack), lead: lead !== null && had !== null ? Math.max(lead, had) : lead };
+  const late = lateness(sync.pending.filter((p) => p.seq <= msg.ack), msg.room);
+  const pending = sync.pending.filter((p) => p.seq > msg.ack).map((p) => (late > 0 ? { ...p, at: p.at + late } : p));
+  return { ...sync, rev: msg.rev, synced: true, server: room, pending, lead: lead !== null && had !== null ? Math.max(lead, had) : lead };
+}
+
+/**
+ * How much later than they were sent the intents in `answered` got to the table, as `room` shows by the time it has your
+ * draw made at: 0 if it has none to tell by. What was sent after them gets there as much later, and is replayed so
+ * (`predict`): the next draw, sent when this group was down here, is not taken for one made while it is in flight there.
+ */
+function lateness(answered: Sync['pending'], room: RoomView): number {
+  const drew = answered.filter((p) => p.intent.k === 'draw').at(-1);
+  const draw = room.game?.players.find((p) => p.seat === room.seat)?.draw;
+  return drew && draw ? Math.max(0, draw.at - drew.at) : 0;
 }
 
 /** What the round's clock reads (`RoomView.clock`) as this window reckons it, `at` by its own clock. */
@@ -145,18 +158,16 @@ const unknown = (c: AnyCard): AnyCard => ({ id: c.id, owner: c.owner, hidden: tr
  * whenever the snapshots come (`dealOut`). Leaving the table starts afresh.
  */
 export interface Dealing {
-  /** The one record of each draw here (client/glide.ts), put forward with the clock whenever a quicker snapshot puts that forward (`led`). */
+  /** The record of each draw here (client/glide.ts). */
   glides: Glides;
-  /** `Sync.lead` when the room was last dealt out, and the pace it was reckoned at. */
-  led: number | null;
-  pace: number;
+  /** When the room was last dealt out, by this window's clock, and how fast the records have run since: at the round's pace, and not while it is paused. */
+  seen: number;
+  speed: number;
   /** This connection has had the table on screen: a draw first seen from now on is seen as it is made. */
   looking: boolean;
-  /** What the round's clock read when the groups in flight were last dealt on (`NetState.now`): they stay there once the round is not live (a group in flight at a call stays as it lies, until the round is over and it is back on the stock). */
-  at: number | null;
   /**
    * The draw you pressed for with a group of yours on its way, to go once that group lies on the waste, its glide over
-   * (`queueDraw`): the group, by its top card. Null: none. It is dropped when there is nothing left to wait for: that card
+   * and the rules having it down (`pressStock`): the group, by its top card. Null: none. It is dropped when there is nothing left to wait for: that card
    * is not the waste's top (the draw called off, the stocks turned over, another deal, the card played) or is in your
    * hand, or the round is not being played (over, called, paused); and (`unqueue`) with the line, and as you stand up
    * (playing would sit you back down).
@@ -164,56 +175,54 @@ export interface Dealing {
   queued: string | null;
 }
 
-export const freshDealing: Dealing = { glides: new Map(), led: null, pace: 1, looking: false, at: null, queued: null };
+export const freshDealing: Dealing = { glides: new Map(), seen: 0, speed: 0, looking: false, queued: null };
 
 /**
- * The room to put on screen `at` (this window's clock), the `predict`ed one, and the dealing as it now stands: the one
- * place a draw's `Glide` is begun, moved on and over. With them, how long until it must be dealt out again (a group's
- * next card is due, or it lands), or null if nothing is due while the round's clock runs. That is by this window's
- * clock: longer at a slower pace, and never while the table is frozen. `next`: the queued draw (`Dealing.queued`) is to
- * be sent now, and is queued no more.
+ * The room to put on screen `at` (this window's clock), the `predict`ed one; what the round's clock reads, which whatever
+ * is asked of its game is asked by; and the dealing as it now stands: the one place a draw's `Glide` is begun and put
+ * forward. With them, how long until it must be dealt out again, or null if nothing is due: the first moment at which
+ * anything changes, a group landing by the rules or a record going on. That is by this window's clock: longer at a
+ * slower pace, and never while the table is frozen. `next`: the queued draw (`Dealing.queued`) is to be sent now, and
+ * is queued no more.
  *
- * A glide begins as this window first has the draw. It is over once its group lies on the waste; as its top card is
- * taken up, which nobody can who does not have it lying there, and stays so if the card is put back; and from the first
- * for a group that was down at the table before this window had it. A new connection has seen none of it: it begins each
- * anew from the draw's own time, finding the cards due by then already off.
+ * A glide begins as this window first has the draw, and runs on by itself, whatever the snapshots say. It is over once
+ * its group lies on the waste; as its top card is taken up, which nobody can who does not have it lying there; and from
+ * the first for a group that was down at the table before this window had it. It is kept while the draw is there, and
+ * your own until all you have sent is answered (a play that takes its top card away may yet be refused) or the group is back on the stock. A group in flight at a Nertz call stays as it lies. A new connection has seen none of it: it begins each anew from the draw's
+ * own time, finding the cards due by then already off.
  */
-export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): { dealing: Dealing; room: RoomView | null; wait: number | null; next: boolean } {
-  const pace = paceOf(sync.server);
-  const led = sync.lead;
+export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): { dealing: Dealing; room: RoomView | null; now: number; wait: number | null; next: boolean } {
   const room = predict(sync);
   const game = room?.game;
-  if (!room || !game) return { dealing: { ...dealing, glides: new Map(), led, pace, at: null, queued: null }, room, wait: null, next: false };
+  const now = roundNow(sync, at);
+  if (!room || !game) return { dealing: { ...freshDealing, looking: dealing.looking || sync.synced }, room, now, wait: null, next: false };
   const anew = sync.synced && !dealing.looking;
-  const { glides: had, at: stood } = anew ? freshDealing : dealing;
-  const gained = led !== null && dealing.led !== null && pace === dealing.pace ? led - dealing.led : 0;
+  const had = anew ? freshDealing.glides : dealing.glides;
+  const ms = (at - dealing.seen) * dealing.speed;
+  const speed = room.paused ? 0 : paceOf(room);
   const live = isLive(game);
-  // (Once the round is not live the clock stands for a group in flight: as it was last dealt on here, or as a window new to it is told it stood at the call.)
-  const now = live ? roundNow(sync, at) : (stood ?? (game.status.at === 'grace' ? game.status.clock : roundNow(sync, at)));
+  const stood = game.status.at === 'grace' ? game.status.clock : now; // (at a call the clock stands for a group in flight)
   const told = sync.server?.clock?.ms ?? 0; // (what the clock read at the table as this came)
-  const glides = new Map<number, Glide>();
+  const glides = new Map<string, Glide>();
   let due = Infinity;
   for (const p of game.players) {
-    const { draw } = p;
+    const { draw, seat } = p;
     if (!draw) continue;
     const card = p.waste.at(-1)!.id;
-    const was = had.get(p.seat)?.card === card ? had.get(p.seat) : undefined;
-    let from = was ? was.from + (live ? gained : 0) : anew ? draw.at : now;
-    const down = !inFlight(game, p, told);
-    if (was?.at === 'over' || p.holding === card || (down && (!live || !was))) {
-      glides.set(p.seat, { card, from, at: 'over' });
-      continue;
-    }
-    if (down) from = Math.min(from, now - draw.n * STOCK_CARD_MS); // (here too, then, from now at the latest)
-    const { at, next } = reached(p, draw, now, from);
-    glides.set(p.seat, { card, from, at });
-    due = Math.min(due, next);
+    const was = had.get(card);
+    const flying = inFlight(game, p, now) !== null;
+    let glide: Glide = was ?? { seat, at: 1, ran: anew ? stood - draw.at : 0 };
+    if (p.holding === card || (!was && !inFlight(game, p, told))) glide = { ...glide, at: 'over' };
+    else if (live || !flying || !was) glide = onward(glide, p, was ? ms : 0, flying ? -1 : Math.max(0, now - landsAt(draw)));
+    glides.set(card, glide);
+    if (live || !flying) due = Math.min(due, changesIn(glide, draw.n));
+    if (live && flying && sync.lead !== null) due = Math.min(due, landsAt(draw) - now);
   }
   const mine = game.players.find((p) => p.seat === room.seat);
+  if (sync.pending.length > 0) for (const [card, glide] of had) if (glide.seat === room.seat && !glides.has(card) && !mine?.stock.some((c) => c.id === card)) glides.set(card, glide);
   const waiting = live && !room.paused && dealing.queued !== null && mine?.waste.at(-1)?.id === dealing.queued && mine.holding !== dealing.queued;
-  const next = waiting && !onItsWay(glides, mine);
-  const wait = live && led !== null && pace > 0 && due > now && due < Infinity ? (due - now) / pace : null;
-  return { dealing: { glides, led, pace, looking: sync.synced, at: now, queued: waiting && !next ? dealing.queued : null }, room, wait, next };
+  const next = waiting && !onItsWay(glides, mine) && !inFlight(game, mine, now);
+  return { dealing: { glides, seen: at, speed, looking: sync.synced, queued: waiting && !next ? dealing.queued : null }, room, now, wait: speed > 0 && due < Infinity ? due / speed : null, next };
 }
 
 /** A Nertz call is on the table that this window has not yet said it heard (it has not sent `heard`, or not been answered). */
@@ -320,7 +329,7 @@ function show(next: Next = {}): void {
   const out = dealOut(dealing, sync);
   dealing = out.dealing;
   if (out.wait !== null) step = setTimeout(show, out.wait);
-  set({ ...next, room: out.room, now: dealing.at ?? 0, glides: dealing.glides });
+  set({ ...next, room: out.room, now: out.now, glides: dealing.glides });
   if (out.next) send({ k: 'draw' });
 }
 
@@ -734,17 +743,10 @@ export const setUnlisted = (on: boolean): void => void post({ t: 'unlisted', on 
 /** Your hand as it is on screen. */
 const mine = (room: RoomView | null): PlayerState | undefined => room?.game?.players.find((p) => p.seat === room.seat);
 
-/**
- * Is `intent` yours to play in what is on screen (`NetState`)? If the rules have it so; and by how far your latest draw
- * has got here: you do not draw again while its group is on its way, nor take the card under it once that lies on it.
- */
-export function allowed({ room, now, glides }: Pick<NetState, 'room' | 'now' | 'glides'>, intent: Intent): boolean {
+/** Is `intent` yours to play in `room`, the round's clock reading `now`? The rules say, and nothing else: not how far this window has got with showing it. */
+export function allowed(room: RoomView | null, now: number, intent: Intent): boolean {
   const me = mine(room);
-  if (!room?.game || !me || room.phase !== 'playing') return false;
-  const coming = onItsWay(glides, me);
-  if (intent.k === 'draw' && coming) return false;
-  if (intent.k === 'hold' && !coming && me.waste.slice(0, -1).some((c) => c.id === intent.cardId)) return false;
-  return applyIntent(room.game, me.seat, intent, now).ok;
+  return !!room?.game && !!me && room.phase === 'playing' && applyIntent(room.game, me.seat, intent, now).ok;
 }
 
 /**
@@ -753,7 +755,7 @@ export function allowed({ room, now, glides }: Pick<NetState, 'room' | 'now' | '
  * its first snapshot yet (just reconnected: what is on screen is the table as
  * it was before the drop, and there is nothing to predict over).
  */
-export const playable = (intent: Intent): boolean => !!socket?.open && sync.synced && allowed(state.get(), intent);
+export const playable = (intent: Intent): boolean => !!socket?.open && sync.synced && allowed(state.get().room, roundNow(sync), intent);
 
 /**
  * Plays an intent: applied locally at once, sent to the server, reconciled
@@ -770,17 +772,21 @@ export function send(taken: Intent): boolean {
 }
 
 /**
- * A press on the stock that `send` refused: if that is for a group of yours in flight here with its last card off the
- * stock (the last third of the draw: an earlier press, a double-click, is none) or gliding onto the waste, the draw goes
- * as soon as it lies there (`Dealing.queued`): one, however often you press. None if that group was the last of the
- * stock: there are no next cards to ask for, and the waste turned over would take the group away as it turns up.
+ * A press on the stock: the next draw, or the waste turned over. It goes at once if the rules have it so and your last
+ * group lies on the waste here. With that on its way here, or down here and not yet by the rules (the server had the
+ * draw later than this window did), the press is kept, and goes once both are so (`Dealing.queued`): one, however often you press.
+ * None is kept that the rules refuse before the group's last card is off the stock (a double-click is one draw); nor
+ * while the last group of the stock is on its way: there are no next cards to ask for, and the waste turned over would
+ * take the group away as it turns up.
  */
-export function queueDraw(): void {
+export function pressStock(): void {
   const { room, glides } = state.get();
   const me = mine(room);
   const glide = onItsWay(glides, me);
-  if (!socket?.open || !sync.synced || !me || !glide || mustClear(room!.game!, me.seat)) return;
-  if ((glide.at === 'gliding' || glide.at === me.draw!.n) && me.stock.length > 0) dealing = { ...dealing, queued: glide.card };
+  if (!glide && send({ k: 'draw' })) return;
+  if (!socket?.open || !sync.synced || !me?.draw || mustClear(room!.game!, me.seat)) return;
+  const late = !glide ? inFlight(room!.game!, me, roundNow(sync)) : me.stock.length > 0 && (glide.at === 'gliding' || glide.at === me.draw.n || playable({ k: 'draw' }));
+  if (late) dealing = { ...dealing, queued: me.waste.at(-1)!.id };
 }
 
 export const subscribe = state.subscribe;

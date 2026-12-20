@@ -734,17 +734,23 @@ A `hold` or `move` of the card under the group calls the draw off (the group goe
 own group down a round trip later than the server, so a take it makes while the group is in flight there, or gliding
 onto the waste after, may come once the group is down: it calls the draw off all the same up to `CALL_OFF_MS` (1 s)
 after, while the round is live. `callable` is the one place that says whether a draw can still be called off, which the
-window's prediction asks too. No window offers that card once the group lies on the waste, and the card names the draw:
-there is nothing else to send.
-The faces of the group go out in that one snapshot. Each
-window deals it out itself (`client/net.ts`: `dealOut`), and leaves the draw itself as the engine has it: beside it is one record
-of how far this window has got with showing it (`Glide`, `client/glide.ts`: cards off the stock, gliding onto the waste, or over),
-and what is drawn and heard goes by that. It reckons the round's clock from the snapshot that
-reached it quickest on this connection (the clock may have been stopped while a line was down), shows the cards leaving the stock one step apart from when it first had the draw, however late
-that snapshot came (only a window that was not there when the draw was made, back from a reload or a reconnect, goes by
-the draw's own time and finds the cards already due off the stock), face-down, and turns the group up at its time and
-not before all its cards are off. A group whose top card is taken up lies there for good. For your own draw that time is the server's: it lands when the server would take a
-play from it. A bot waits for its group to be down
+window's prediction asks too. Once the group lies on the waste that card is under it, with nothing of it to press; and the
+card names the draw: there is nothing else to send.
+What may be done is asked of that and the clock alone, in the window as at the server: the stock pressed, a card taken
+up, what a call caught in flight (`client/net.ts`: `allowed`). The window reckons the round's clock from the snapshot that
+reached it quickest on this connection (the clock may have been stopped while a line was down). Once the server's answer
+shows how much later your draw was there, what you have sent since is replayed as much later (`lateness`).
+The faces of the group go out in that one snapshot, and each window shows the draw by itself (`dealOut`): beside the draw it
+keeps one record of how far it has got with that (`Glide`, `client/glide.ts`: cards off the stock, gliding onto the waste,
+or over), and what is drawn and heard goes by the record. It runs by the window's own time, from when it first had the
+draw, however late that snapshot came (only a window that was not there when the draw was made, back from a reload or a
+reconnect, goes by the draw's own time and finds the cards already due off the stock), and to its end once, whatever
+snapshots and refusals come meanwhile. The cards leave the stock one step apart, face-down; the group turns up when it is
+down by the rules, its cards are all off and its faces are here. A group whose top card is taken up lies there for good. For
+your own draw the server's time holds: it lands when the server would take a play from it. A press on the stock while your
+group is on its way here is kept until it lies there, and is yours by the rules then (`pressStock`). The window looks again
+at the first moment that anything changes, of any hand: a group down by the rules, or a record going on.
+A bot waits for its group to be down
 before it looks again. On an empty stock the same intent turns the waste over, which can only happen with no group in
 flight.
 

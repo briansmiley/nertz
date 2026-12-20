@@ -29,7 +29,7 @@ import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
 import { BotWait } from './BotSight';
-import { onDrag, onSnipe, pause, playable, post, queueDraw, useNet, useReach } from './net';
+import { onDrag, onSnipe, pause, playable, post, pressStock, useNet, useReach } from './net';
 import { openCorner, sheetUp, useCorner } from './Menu';
 import { Clock, usePlayedPast } from './Clock';
 import { Chair, FastForward } from './icons';
@@ -1051,7 +1051,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
         if (send(fx.intent) && fx.intent.k === 'clear' && carrying && !calm()) setOpened('landing');
       }
       else if (fx.k === 'tried') post({ t: 'tried', card: fx.card, seen: fx.seen });
-      else if (fx.k === 'deal') send({ k: 'draw' }) || queueDraw();
+      else if (fx.k === 'deal') pressStock();
       else if (fx.k === 'nag') nag();
       else if (fx.k === 'look') setOpened(fx.out ? 'looking' : null);
       else {

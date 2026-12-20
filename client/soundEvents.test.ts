@@ -54,7 +54,7 @@ function session(start: GameState) {
     /** I do something: it is predicted and rendered at once, and is on its way to the server. */
     me(taken: Sent): Cue[] {
       const intent = asSent(frame.room, named(frame.room!.game!, taken));
-      if (!allowed({ room: frame.room, glides: dealing.glides, now }, intent)) return []; // (as net.ts `send` does)
+      if (!allowed(frame.room, now, intent)) return []; // (as net.ts `send` does)
       sync = onSend(sync, intent, now);
       queue.push({ seq: sync.seq, intent });
       return render();
@@ -187,7 +187,7 @@ describe('sound cues from rendered state', () => {
     // Then the window draws nothing for a while (its timer held back): the cards due meanwhile, a flick each, at once.
     s.away(2 * STOCK_CARD_MS);
     expect(s.tick(0)).toEqual(Array<Cue>(2).fill({ k: 'stock', who: 'other' }));
-    expect(s.frame.glides!.get(1)).toMatchObject({ at: 3 });
+    expect(s.frame.glides!.get(s.game.players[1]!.waste.at(-1)!.id)).toMatchObject({ at: 3 });
     // A run of two cards moved together is one drop, not two.
     const run = s.game.players[0]!.work[3]!.cards[0]!.id;
     s.me({ k: 'hold', cardId: run });
@@ -204,16 +204,12 @@ describe('sound cues from rendered state', () => {
   it('a draw is called off from what is on screen: the card under the group is taken up, and the cards dealt so far slide back onto the stock', () => {
     const s = session(rigged());
     const mine = () => s.frame.room!.game!.players[0]!;
-    const four = mine().waste.at(-1)!.id;
-    // Not once the group has turned up here and glided onto the waste: the card under it is out of reach, and nothing is in hand.
+    // (The first group lies on the waste: the card under it is under it, client/layout.ts, and there is nothing of it to press on.)
     s.me({ k: 'draw' });
     s.confirm();
     for (let i = 0; i < 3; i++) s.tick();
     s.tick(glideMs());
     expect(s.coming).toBeNull();
-    expect(s.me({ k: 'hold', cardId: four })).toEqual([]);
-    expect(mine()).toMatchObject({ holding: null, waste: { length: 4 } });
-    s.confirm();
     // The next draw, two of its three off the stock: the card they are dealt onto is taken.
     const [top, stock] = [mine().waste.at(-1)!.id, mine().stock.map((c) => c.id)];
     s.me({ k: 'draw' });
@@ -273,24 +269,6 @@ describe('sound cues from rendered state', () => {
     // In the glide, a press on the group's top takes it as it would once the group is down: no call-off.
     const top = later.game!.players[0]!.waste.at(-1)!.id;
     expect(applyIntent(later.game!, 0, { k: 'hold', cardId: top }, 660)).toMatchObject({ ok: true, state: { players: [{ holding: top, waste: { length: 4 } }, {}] } });
-  });
-
-  it('once the glide is over the card under the group is out of reach: a take of it is refused, and the group\'s top is taken as ever', () => {
-    const s = session(rigged());
-    const mine = () => s.frame.room!.game!.players[0]!;
-    const four = mine().waste.at(-1)!.id;
-    s.me({ k: 'draw' });
-    s.tick(150);
-    s.confirm();
-    s.tick(660 - 150 + glideMs());
-    expect(s.coming).toBeNull();
-    expect(s.me({ k: 'hold', cardId: four })).toEqual([]);
-    s.confirm();
-    expect(s.game.players[0]).toMatchObject({ holding: null, waste: { length: 4 } });
-    const top = mine().waste.at(-1)!.id;
-    expect(s.me({ k: 'hold', cardId: top })).toEqual([{ k: 'pickup', who: 'me' }]);
-    expect(s.confirm()).toEqual([]);
-    expect(s.game.players[0]).toMatchObject({ holding: top, waste: { length: 4 } });
   });
 
   it('a table that is stuck has its stocks turned over to one sound, the table\'s own: not a slide for each waste that goes back', () => {

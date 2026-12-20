@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { applyIntent, DEAL, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { flightFrames } from '../shared/flight';
-import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState, PlayerState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
-import { dealt, reached } from './glide';
+import { dealt } from './glide';
 
 /** `game` with a full middle: every Ace in it started as a pile, each at the free place nearest the middle. */
 function aced(game: GameState): GameState {
@@ -1572,8 +1571,7 @@ describe('a group dealt off the stock', () => {
     const r = applyIntent(g, 0, { k: 'draw' });
     if (!r.ok) throw new Error(r.reason);
     const me = r.state.players[0]!;
-    const { at } = reached(me, me.draw!, (k - 1) * STOCK_CARD_MS, 0);
-    const glides = new Map([[0, { card: me.waste.at(-1)!.id, from: 0, at }]]);
+    const glides = new Map([[me.waste.at(-1)!.id, { seat: 0, at: k > me.draw!.n ? ('gliding' as const) : k, ran: 0 }]]);
     return computeLayout(W, H, r.state, 0, 'live', null, undefined, [], undefined, r.state.players.map((p) => dealt(p, glides)));
   };
   const at = (L: Layout, id: string) => L.cards.find((c) => c.card.id === id);
