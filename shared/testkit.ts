@@ -2,12 +2,12 @@
 // whole table built by hand, the intents, and a room as one window sees it. For tests only: imported by *.test.ts files
 // and server/testkit.ts.
 import { expect } from 'vitest';
-import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied, finishDeal, finishedOn, grab, hasOpened, inGrace, isComplete, isHidden, isOver, KING, landed, legalDrops, mustClear, NERTZ_SIZE, openPlay, piled, stacksOn, startCountdown, SUITS, viewFor, wentOut, type Rng } from './engine';
+import { applyIntent, calledBy, canDrop, completedBy, deal, DRAW_COUNT, emptied, finishDeal, finishedOn, grab, hasOpened, inGrace, isComplete, isHidden, isLive, isOver, KING, landsAt, legalDrops, mustClear, NERTZ_SIZE, openPlay, piled, stacksOn, startCountdown, SUITS, viewFor, wentOut, type Rng } from './engine';
 import { PLAIN_LOOK, SLOTS_PER_PLAYER, WORK_PILES } from './protocol';
 import { MAX_PLAYERS } from './protocol';
 import { mulberry32 } from './numbers';
 import { placeNear, places, type Spot } from './table';
-import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState, RoomView, Suit, WorkPile } from './types';
+import type { AnyCard, Card, CentrePile, GameState, Intent, PileRef, PlayerState, RoomView, Sent, Suit, WorkPile } from './types';
 
 // ---------------------------------------------------------------- seeded generators
 // `seeded` is the one to use. `lcg` is left only for the tests that still call it: none hangs on the numbers it draws.
@@ -185,9 +185,11 @@ export const workTop = (g: GameState, seat: number, i: number) => g.players.find
 
 // ---------------------------------------------------------------- intents
 
-/** `count` is the number of cards lifted: 1 unless a run is being moved. */
-/** The round's clock in random play: the groups in flight are down (`landed`), or not yet, by chance. */
-export const stepDraws = (state: GameState, rng: Rng): GameState => (state.players.some((p) => p.draw) && rng() < 0.5 ? landed(state, Infinity) : state);
+/** `state` once every group whose time has come by `now` (the round's clock) has lain a while: no draw of those is left to call off. For tests that give the engine no clock, by which a group drawn is in flight for good. */
+export const landed = (state: GameState, now = Infinity): GameState =>
+  isLive(state) && state.players.some((p) => p.draw && now >= landsAt(p.draw)) ? { ...state, players: state.players.map((p) => (p.draw && now >= landsAt(p.draw) ? { ...p, draw: null } : p)) } : state;
+/** Random play with no clock: the groups in flight are down (`landed`), or not yet, by chance. */
+export const stepDraws = (state: GameState, rng: Rng): GameState => (state.players.some((p) => p.draw) && rng() < 0.5 ? landed(state) : state);
 /**
  * `n` cards off `seat`'s stock, by whole draws: each puts its group on the waste in one step, and the group is down
  * (`landed`) before the next. On an empty stock a draw turns the waste over, which counts as one. Throws if a draw is
@@ -200,12 +202,20 @@ export function deals(state: GameState, seat: number, n = DRAW_COUNT): GameState
     if (!r.ok) throw new Error(`draw refused: ${r.reason}`);
     left -= r.state.players.find((p) => p.seat === seat)!.draw?.n ?? 1;
     if (left < 0) throw new Error(`${n} cards end in the middle of a group`);
-    s = landed(r.state, Infinity);
+    s = landed(r.state);
   }
   return s;
 }
-export const move = (cardId: string, to: PileRef, count = 1): Intent => ({ k: 'move', cardId, count, to });
-export const slot = (i: number): PileRef => ({ k: 'slot', i });
+type To = PileRef | { k: 'slot'; i: number };
+/** `count` is the number of cards lifted: 1 unless a run is being moved. */
+export function move(cardId: string, to: PileRef, count?: number): Extract<Intent, { k: 'move' }>;
+export function move(cardId: string, to: To, count?: number): Extract<Sent, { k: 'move' }>;
+export function move(cardId: string, to: To, count = 1): Sent {
+  return { k: 'move', cardId, count, to } as Sent;
+}
+/** A pile of the middle by its slot, as windows of before SMI-715 name it (`Sent`): handy where a test knows no Ace. `onto` names it as today's do. */
+export const slot = (i: number) => ({ k: 'slot' as const, i });
+export const onto = (ace: string) => ({ k: 'pile' as const, ace });
 export const work = (i: number): PileRef => ({ k: 'work', i });
 export const felt = (x: number, y: number): Extract<PileRef, { k: 'felt' }> => ({ k: 'felt', x, y });
 export const hold = (cardId: string): Intent => ({ k: 'hold', cardId });
@@ -223,10 +233,10 @@ export const allCards = (s: GameState): AnyCard[] => [
 export function legalMoves(s: GameState, seat: number): Intent[] {
   const p = s.players.find((q) => q.seat === seat)!;
   const lifts = [p.nertz.at(-1), p.waste.at(-1), ...p.work.flatMap((w) => w.cards)].flatMap((card) => {
-    const lift = card && grab(s, seat, card.id);
+    const lift = card && grab(s, seat, card.id, 0);
     return lift ? [{ id: card.id, count: lift.cards.length }] : [];
   });
-  return lifts.flatMap(({ id, count }) => legalDrops(s, seat, id).filter((to) => canDrop(s, seat, id, to)).map((to) => move(id, to, count)));
+  return lifts.flatMap(({ id, count }) => legalDrops(s, seat, id, 0).filter((to) => canDrop(s, seat, id, to, 0)).map((to) => move(id, to, count)));
 }
 
 /**
@@ -248,18 +258,18 @@ export const MIXES = {
  * state): an intent of a kind drawn from `mix`. Whatever the mix, someone with a finished pile waiting mostly clears it
  * (or play would lock up on clear-first), and someone mid-drag often finishes it first. Only looks at what is visible.
  */
-export function randomIntent(view: GameState, seat: number, rng: Rng, mix: Mix): Intent {
+export function randomIntent(view: GameState, seat: number, rng: Rng, mix: Mix): Sent {
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rng() * xs.length)]!;
   const point = () => Math.round((rng() * 2 - 1) * 1000) / 1000;
   const me = view.players.find((q) => q.seat === seat)!;
   if (mustClear(view, seat) && rng() < 0.7) return { k: 'clear', slot: view.slots.findIndex((pile) => completedBy(pile) === seat) };
   if (me.holding !== null && rng() < 0.4) {
     // On a legal spot (an Ace's one listed place mostly swapped for any point of the felt), back where it was, or on a pile at random.
-    const drops = legalDrops(view, seat, me.holding);
+    const drops = legalDrops(view, seat, me.holding, 0);
     const roll = rng();
     if (drops.length && roll < 0.6) {
       const to = pick(drops);
-      return move(me.holding, to.k === 'felt' && rng() < 0.8 ? felt(point(), point()) : to, grab(view, seat, me.holding)!.cards.length);
+      return move(me.holding, to.k === 'felt' && rng() < 0.8 ? felt(point(), point()) : to, grab(view, seat, me.holding, 0)!.cards.length);
     }
     return roll < 0.85 ? { k: 'release' } : move(me.holding, slot(Math.floor(rng() * view.slots.length)));
   }
@@ -275,7 +285,7 @@ export function randomIntent(view: GameState, seat: number, rng: Rng, mix: Mix):
     case 'felt':
       return mine.length ? move(pick(mine).id, felt(point(), point())) : { k: 'draw' };
     case 'hold': {
-      const playable = mine.filter((x) => grab(view, seat, x.id) && legalDrops(view, seat, x.id).length > 0);
+      const playable = mine.filter((x) => grab(view, seat, x.id, 0) && legalDrops(view, seat, x.id, 0).length > 0);
       return mine.length ? hold(pick(playable.length && rng() < 0.8 ? playable : mine).id) : { k: 'release' };
     }
     case 'clear': {
@@ -294,7 +304,7 @@ export function randomIntent(view: GameState, seat: number, rng: Rng, mix: Mix):
       const own = everything.filter((x) => x.owner === seat);
       const card = rng() < 0.1 ? 'no-such-card' : pick(rng() < 0.8 && own.length ? own : everything).id;
       if (rng() < 0.15) return hold(card);
-      const targets: PileRef[] = [slot(23), felt(point(), point()), ...view.slots.map((_, i) => slot(i)), ...[0, 1, 2, 3].map(work)];
+      const targets: To[] = [slot(23), felt(point(), point()), ...view.slots.map((_, i) => slot(i)), ...[0, 1, 2, 3].map(work)];
       return move(card, pick(targets), 1 + Math.floor(rng() * 3));
     }
   }
@@ -393,9 +403,8 @@ export function checkInvariants(state: GameState): string | null {
       }
     }
     if (p.draw && (!Number.isInteger(p.draw.n) || p.draw.n < 1 || p.draw.n > DRAW_COUNT || p.draw.n > p.waste.length || !Number.isFinite(p.draw.at))) return `${at}: bad group in flight`;
-    const held = p.holding === null ? null : grab(state, p.seat, p.holding);
+    const held = p.holding === null ? null : grab(state, p.seat, p.holding, Infinity); // (taken once it was down: so it is)
     if (p.holding !== null && !held) return `${at}: holding a card they cannot pick up`;
-    if (p.draw && held?.from.k === 'waste') return `${at}: holding the card a draw is covering`;
   }
   if (state.slots.length !== SLOTS_PER_PLAYER * state.players.length) return 'wrong number of centre slots';
   for (const [i, pile] of state.slots.entries()) {
@@ -425,11 +434,12 @@ export function checkInvariants(state: GameState): string | null {
   }
   if (state.players.some((p) => p.holding !== null && finishedOn(state, p.seat))) return 'holding a card with a finished pile still to clear';
   if (state.status.at === 'grace') {
-    const { calledBy: by, unheard } = state.status;
+    const { calledBy: by, unheard, clock } = state.status;
+    if (!Number.isFinite(clock)) return 'a call at no time';
     if (new Set(unheard).size !== unheard.length || unheard.some((s) => s === by || !seats.has(s))) return 'the call waits to be heard where it cannot be';
     if (inGrace(state).length === 0 && unheard.length === 0) return 'grace with nobody holding a card or yet to hear the call';
     for (const p of state.players) {
-      if (p.holding !== null && legalDrops(state, p.seat, p.holding).length === 0) return `seat ${p.seat}: in grace without a playable held card`;
+      if (p.holding !== null && legalDrops(state, p.seat, p.holding, Infinity).length === 0) return `seat ${p.seat}: in grace without a playable held card`;
     }
   }
   if (isOver(state) && state.players.some((p) => p.holding !== null)) return 'a frozen player is holding a card';

@@ -654,6 +654,7 @@ function Deeds({ who, hosts, children }: { who: PlayerView; hosts: boolean; chil
 export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: ReactNode; onward: Onward | null; seats: (close: () => void) => ReactNode }) {
   const backColour = useBackColour();
   const game = room.game!;
+  const { status, now: clock } = useNet();
   // The aids for trying things out: a table opened into a screen has its seats sheet open as it comes; Shift+D replays the deal.
   const { seats: screened, replay, replaying } = useAids(room, post, openCorner);
   const [seating, setSeating] = useState(screened);
@@ -837,11 +838,11 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   /** The cards other players are holding, runs included: see-through, and never in the pointer's way. */
   const aloft = useMemo(() => {
     const ids = new Set<string>();
-    for (const p of game.players) if (p.seat !== you && p.holding !== null) for (const c of grab(game, p.seat, p.holding)?.cards ?? []) ids.add(c.id);
+    for (const p of game.players) if (p.seat !== you && p.holding !== null) for (const c of grab(game, p.seat, p.holding, clock)?.cards ?? []) ids.add(c.id);
     return ids;
-  }, [game, you]);
-  const now = useRef({ game, L, byId, you, stage });
-  now.current = { game, L, byId, you, stage };
+  }, [game, clock, you]);
+  const now = useRef({ game, clock, L, byId, you, stage });
+  now.current = { game, clock, L, byId, you, stage };
   /** The last report from each seat, and when it came. */
   const reports = useRef(new Map<number, DragAt & { at: number }>()).current;
   const flights = useRef(new Map<number, Flight>()).current;
@@ -858,7 +859,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
    * it has got to and the ordinary animation takes it to its pile or home.
    */
   const tick = useRef((time: number) => {
-    const { game, L, byId, you, stage } = now.current;
+    const { game, clock, L, byId, you, stage } = now.current;
     const dt = Math.min(100, time - loop.last);
     const k = calm() ? 1 : 1 - Math.exp(-dt / GLIDE_MS);
     loop.last = time;
@@ -878,7 +879,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       let f = flights.get(p.seat);
       if (!f) {
         if (time - at.at > STALE_MS) continue;
-        const got = grab(game, p.seat, p.holding)?.cards;
+        const got = grab(game, p.seat, p.holding, clock)?.cards;
         f = { id: p.holding, ids: got?.map((c) => c.id) ?? [p.holding], x: home.x, y: home.y, s: home.s, over: 0, ace: got?.length === 1 && got[0]!.rank === 1 };
         flights.set(p.seat, f);
       }
@@ -889,7 +890,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
       f.over = onFelt ? Math.min(f.over + dt, after + REAL_AFTER.fade) : Math.max(0, f.over - 3 * dt);
       const t = clamp((f.over - after) / REAL_AFTER.fade, 0, 1);
       const linger = calm() ? 1 : smoothstep(t);
-      const a = aloftAt(L, game, { seat: p.seat, ids: f.ids, home, at, linger });
+      const a = aloftAt(L, game, clock, { seat: p.seat, ids: f.ids, home, at, linger });
       f.x += (a.x - (a.s * CARD_W) / 2 - f.x) * k;
       f.y += (a.y - (a.s * CARD_H) / 2 - f.y) * k;
       f.s += (a.s - f.s) * k;
@@ -937,7 +938,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   /** The round is paused (the card over the table says by whom), and the table is not on its score sheet. */
   const paused = !!room.paused && !results;
   /** The line to the table is up: until it is, the card over a paused table offers nothing (an update: the table is on its way back). */
-  const { status } = useNet();
   const online = status === 'online';
   const { others } = useReach();
   /** Nothing can be started: the round is not live (the cards are still being dealt, play has not opened, Nertz has been called, or it is over), or it is paused. (A card already in hand may still land during grace, and one be taken up until the call is heard here: hand.ts, 'down'.) */
@@ -1009,7 +1009,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
 
   /** Your setting for moving a card without dragging it: tap (or click) it, then where it goes. */
   const tapToMove = prefs.tapToMove;
-  const scene: Scene = { game, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking: opened === 'looking', plays: playable, topsThen: past.then };
+  const scene: Scene = { game, now: clock, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking: opened === 'looking', plays: playable, topsThen: past.then };
 
   /** At most DRAG_HZ a second, and never once the hand is open or the table gone. */
   const telling = useMemo(() => reporter((at) => post({ t: 'drag', ...at })), []);

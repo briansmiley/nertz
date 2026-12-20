@@ -1463,22 +1463,22 @@ describe("the rules for another player's card in the air", () => {
   const report = (w: number, p: readonly [number, number] = [0, 0], h: readonly [number, number] = [0, 0]) => ({ w, p, h });
 
   it('heads for the nearest pile in the middle that would take it, once it is past the felt\'s edge; a card none would take, or a run, heads for none', () => {
-    expect(pileFor(L, game, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
-    expect(pileFor(L, game, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
+    expect(pileFor(L, game, 0, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
     // On its path to that pile: a run goes by none, and straight to where it is.
     const at = report(1.5, [0.9, 0]);
     const hw = home.s * CARD_W;
     const path = { home: { x: home.x + hw / 2, y: home.y + (home.s * CARD_H) / 2 }, hw, hand: L.opponents.find((o) => o.seat === 1), at, linger: 0 };
-    expect(aloftAt(L, game, { seat: 1, ids: ['1:S2'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: middle(1) }));
-    expect(aloftAt(L, game, { seat: 1, ids: ['1:S2', '1:H5'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: undefined }));
+    expect(aloftAt(L, game, 0, { seat: 1, ids: ['1:S2'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: middle(1) }));
+    expect(aloftAt(L, game, 0, { seat: 1, ids: ['1:S2', '1:H5'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: undefined }));
   });
 
   it("grows from its size in its owner's hand to the middle's, half way by the felt's edge or as it lingers; and turns upright as it leaves the hand", () => {
     const turned = { ...home, rot: 90 };
-    const at = (r: ReturnType<typeof report>, linger = 0) => aloftAt(L, game, { seat: 1, ids: ['1:S2'], home: turned, at: r, linger });
+    const at = (r: ReturnType<typeof report>, linger = 0) => aloftAt(L, game, 0, { seat: 1, ids: ['1:S2'], home: turned, at: r, linger });
     expect(at(report(0))).toMatchObject({ s: home.s, rot: 90 });
     expect(at(report(1)).s).toBeCloseTo((home.s + L.fs) / 2, 9);
     expect(at(report(2)).s).toBeCloseTo(L.fs, 9);

@@ -1,7 +1,7 @@
 // Wire protocol (JSON over one websocket) and inbound validation.
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
 import { TABLE } from './table';
-import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
+import type { AnyCard, BotLevel, GameState, PileRef, PlayerView, RoomView, RoundResult, Seats, Sent } from './types';
 import { round3 } from './numbers';
 import { BACK_KINDS, BACKS, type Back } from './backs';
 
@@ -115,7 +115,7 @@ export type ClientMsg =
   | { t: 'seats'; step: 1 | -1 }
   /** Whoever deals, at any time: keep the table off the home page's list of tables (on), or put it back there (off). Its code still lets anyone in. */
   | { t: 'unlisted'; on: boolean }
-  | { t: 'intent'; seq: number; intent: Intent }
+  | { t: 'intent'; seq: number; intent: Sent }
   | { t: 'leave' }
   /** Whoever deals, between rounds: start over. Everyone's score goes back to nothing and the table to its lobby, as before the first deal. */
   | { t: 'reset' }
@@ -340,13 +340,13 @@ export const DEAL_MS = DEAL.lead + DEAL.work + DEAL.pause + (NERTZ_SIZE - 1) * D
  * Dealing from the stock takes time, as it does with real cards: one draw deals a group of three, and its cards
  * come off the stock one at a time, this far apart, the group turning up this long after the third. So a draw takes
  * half a second, and the next can start once its group is up. The server puts the group on the waste in one step and
- * holds everyone to that time by the round's clock (`PlayerState.draw`); each window deals the cards out on its own.
+ * holds everyone to that time by the round's clock (`Draw`); each window deals the cards out on its own.
  */
 export const STOCK_CARD_MS = 170;
 /**
- * How long after its group is down by the server's clock a draw can still be called off by a take its owner's window
- * made with the group in flight on screen (`Intent` `callsOff`): that window has it down a round trip later. Past it,
- * the take is too stale to rewind a draw long looked at.
+ * How long after its group is down by the round's clock a draw can still be called off by a take of the card under it:
+ * the window that took it had the group in flight yet, a round trip behind. Past it, the take is too stale to rewind a
+ * draw long looked at.
  */
 export const CALL_OFF_MS = 1000;
 /** The dealer's "1, 2, 3, NERTZ!": one beat per number, and play opens on the word. */
@@ -404,9 +404,10 @@ export const MAX_SLOTS = SLOTS_PER_PLAYER * MAX_PLAYERS;
 /** The longest run there is: King down to Ace. */
 const MAX_RUN = 13;
 
-function parsePileRef(raw: unknown): PileRef | null {
+function parsePileRef(raw: unknown): PileRef | { k: 'slot'; i: number } | null {
   if (!isObj(raw)) return null;
   if (raw.k === 'work') return isIndex(raw.i, WORK_PILES) ? { k: 'work', i: raw.i } : null;
+  if (raw.k === 'pile') return isId(raw.ace) ? { k: 'pile', ace: raw.ace } : null;
   if (raw.k === 'slot') return isIndex(raw.i, MAX_SLOTS) ? { k: 'slot', i: raw.i } : null;
   if (raw.k === 'felt') return isCoord(raw.x, TABLE.hw) && isCoord(raw.y, 1) ? { k: 'felt', x: round3(raw.x), y: round3(raw.y) } : null;
   return null;
@@ -421,19 +422,16 @@ function parseDrag(v: Record<string, unknown>): DragAt | null {
   return isId(v.id) && isCoord(v.w, 2) && v.w >= 0 && h && p ? { id: v.id, w: round3(v.w), h, p } : null;
 }
 
-/** A take's `callsOff`, if it is a time on the round's clock; dropped otherwise. */
-const callsOff = (raw: Record<string, unknown>): { callsOff?: number } =>
-  typeof raw.callsOff === 'number' && Number.isFinite(raw.callsOff) ? { callsOff: raw.callsOff } : {};
-
-/** Returns a clean copy of a well-formed intent, or null. Never throws. */
-export function parseIntent(raw: unknown): Intent | null {
+/** Returns a clean copy of a well-formed intent, or null. Never throws. (One from before SMI-715 may say which draw a take calls off, `callsOff`: the card taken says that, and it is dropped.) */
+export function parseIntent(raw: unknown): Sent | null {
   if (!isObj(raw)) return null;
   switch (raw.k) {
     case 'move': {
       const to = parsePileRef(raw.to);
       const count = raw.count;
       if (!isId(raw.cardId) || !Number.isInteger(count) || !to || !isIndex((count as number) - 1, MAX_RUN)) return null;
-      return { k: 'move', cardId: raw.cardId, count: count as number, to, ...callsOff(raw) };
+      const move = { k: 'move' as const, cardId: raw.cardId, count: count as number };
+      return to.k === 'slot' ? { ...move, to } : { ...move, to };
     }
     case 'draw':
       return { k: 'draw' };
@@ -449,9 +447,9 @@ export function parseIntent(raw: unknown): Intent | null {
     case 'heard':
       return { k: 'heard' };
     case 'clear':
-      return isIndex(raw.slot, MAX_SLOTS) ? { k: 'clear', slot: raw.slot } : null;
+      return isId(raw.ace) ? { k: 'clear', ace: raw.ace } : isIndex(raw.slot, MAX_SLOTS) ? { k: 'clear', slot: raw.slot } : null;
     case 'hold':
-      return isId(raw.cardId) ? { k: 'hold', cardId: raw.cardId, ...callsOff(raw) } : null;
+      return isId(raw.cardId) ? { k: 'hold', cardId: raw.cardId } : null;
     case 'release':
       return { k: 'release' };
     default:

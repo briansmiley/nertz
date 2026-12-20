@@ -71,7 +71,7 @@ describe("the table's actions", () => {
 
   it('between rounds: leaving for anyone, and on the score sheet starting over for whoever deals (SMI-117)', () => {
     expect(ids(roomOf(live, 0, { phase: 'lobby', game: null }))).toEqual(['leave']);
-    const over = resolveEndVote([0, 1, 2].reduce(voting, live), [0, 1, 2]);
+    const over = resolveEndVote([0, 1, 2].reduce(voting, live), 0, [0, 1, 2]);
     const room = roomOf(over, 0, { phase: 'results' });
     expect(ids(room)).toEqual(['reset', 'leave']);
     expect(ids(roomOf(over, 1, { phase: 'results' }))).toEqual(['leave']);
@@ -151,7 +151,7 @@ describe('the vote to end the round, as the menu and the table show it', () => {
       const { voters, voted } = ballot(room)!;
       expect([voted, voters]).toEqual([1, 2]);
       // Seat 0 voting too is then everyone: the server ends the round on that very count.
-      expect(resolveEndVote(voting(one, 0), seatedPeople(room.players)).status.at).toBe('over');
+      expect(resolveEndVote(voting(one, 0), 0, seatedPeople(room.players)).status.at).toBe('over');
     }
   });
 

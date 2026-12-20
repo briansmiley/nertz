@@ -520,11 +520,11 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   // the top never moves the ones that stay: the stack just gets lower. The top is always drawn, so each card of a
   // draw is on the table, on top, before it lifts off.
   //
-  // A group in flight (this window deals its cards one at a time: net.ts `dealtBy`) is counted off the stock into the
+  // A group in flight (this window deals its cards one at a time, face-down: net.ts `dealtBy`) is counted off the stock into the
   // hand, as with real cards: each card, as it is dealt, lifts off by itself onto a small face-down stack held just
   // above the stock, not quite square, so three separate cards are seen to be pulled. The complete group is held
   // there a beat (the last step), then lands on the waste, every card turning over as it goes, the last on top.
-  const lifted = p.draw && !p.draw.down ? (p.draw.off ?? p.draw.n) : 0;
+  const lifted = p.waste.length - 1 - p.waste.findLastIndex((c) => !isHidden(c)); // (nothing else of a waste lies face-down)
   //
   // While the round is dealt, the deck still to be dealt lies on the stock as more of it (`undealt`), and its cards are
   // dealt off it one by one. Those that show no edge lie in it unseen (`hid`), each seen once it is the top.
@@ -1197,14 +1197,14 @@ export interface Aloft {
  * come over to where it really is while it lingers over the felt. It goes along its path (`aloftPath`) to the pile it
  * is heading for (`pileFor`). It grows from its size in their hand to the middle's (`fs`) as it goes out, half way by
  * the felt's edge, or as it lingers, whichever is further: this window cannot know its owner's screen, so not by how
- * your own grows (hand.ts `feltScale`). And it turns upright for whoever is watching as it leaves the hand (a
+ * your own grows (hand.ts `feltScale`). (`now`: `NetState.now`.) And it turns upright for whoever is watching as it leaves the hand (a
  * neighbour's hand is turned to face the felt).
  */
-export function aloftAt(L: Pick<Layout, 'felt' | 'fs' | 'slots' | 'opponents'>, game: GameState, carried: { seat: number; ids: readonly string[]; home: Placed; at: Report; linger: number }): Aloft {
+export function aloftAt(L: Pick<Layout, 'felt' | 'fs' | 'slots' | 'opponents'>, game: GameState, now: number, carried: { seat: number; ids: readonly string[]; home: Placed; at: Report; linger: number }): Aloft {
   const { seat, ids, home, at, linger } = carried;
   const hw = home.s * CARD_W;
   const middle = { x: home.x + hw / 2, y: home.y + (home.s * CARD_H) / 2 };
-  const pile = ids.length === 1 ? pileFor(L, game, seat, ids[0]!, at) : undefined;
+  const pile = ids.length === 1 ? pileFor(L, game, now, seat, ids[0]!, at) : undefined;
   const c = aloftPath(L.felt, game.players.length, { home: middle, hw, hand: L.opponents.find((o) => o.seat === seat), at, pile, linger });
   return { ...c, s: home.s + (L.fs - home.s) * Math.max(at.w / 2, linger), rot: home.rot * (1 - clamp(Math.max(at.h[1] / 0.6, at.w * 4, linger), 0, 1)) };
 }
@@ -1213,13 +1213,14 @@ export function aloftAt(L: Pick<Layout, 'felt' | 'fs' | 'slots' | 'opponents'>, 
  * The pile in the middle another player's card `id` is heading for, on this screen (its middle): of those that would
  * take it, the nearest to where it is. None until it is past the felt's edge (`at.w` over 1), nor if none would.
  */
-export function pileFor(L: Pick<Layout, 'felt' | 'slots'>, game: GameState, seat: number, id: string, at: Report): Pt | undefined {
+export function pileFor(L: Pick<Layout, 'felt' | 'slots'>, game: GameState, now: number, seat: number, id: string, at: Report): Pt | undefined {
   if (at.w <= 1) return undefined;
   const there = toScreen(L.felt, { x: at.p[0], y: at.p[1] });
   const off = (q: Pt) => Math.hypot(q.x - there.x, q.y - there.y);
   let pile: Pt | undefined;
   L.slots.forEach((r, i) => {
-    if (!r || !canDrop(game, seat, id, { k: 'slot', i })) return;
+    const lies = game.slots[i];
+    if (!r || !lies || !canDrop(game, seat, id, { k: 'pile', ace: lies.cards[0].id }, now)) return;
     const q = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
     if (!pile || off(q) < off(pile)) pile = q;
   });

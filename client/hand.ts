@@ -83,6 +83,8 @@ export const EMPTY: Grasp = { hand: null, spent: false };
 /** The table as the player has it before them at the moment of a gesture. */
 export interface Scene {
   game: GameState;
+  /** What the round's clock read as the game was put on screen (client/net.ts `NetState.now`): what can be taken goes by it. */
+  now: number;
   you: number;
   L: Layout;
   /** Every card of the layout, by id. */
@@ -181,13 +183,15 @@ interface Target {
   hit: Rect;
 }
 /** Exactly the piles that would take the card in hand right now. */
-function pilesFor(id: string, { game, you, L }: Scene): Target[] {
+function pilesFor(id: string, { game, now, you, L }: Scene): Target[] {
   const out: Target[] = [];
   L.me?.work.forEach((rect, i) => {
-    if (canDrop(game, you, id, { k: 'work', i })) out.push({ to: { k: 'work', i }, rect, hit: L.me!.workHit[i]! });
+    if (canDrop(game, you, id, { k: 'work', i }, now)) out.push({ to: { k: 'work', i }, rect, hit: L.me!.workHit[i]! });
   });
   L.slots.forEach((rect, i) => {
-    if (rect && canDrop(game, you, id, { k: 'slot', i })) out.push({ to: { k: 'slot', i }, rect, hit: L.slotHit[i]! });
+    const pile = game.slots[i];
+    const to = pile && ({ k: 'pile', ace: pile.cards[0].id } as const);
+    if (rect && to && canDrop(game, you, id, to, now)) out.push({ to, rect, hit: L.slotHit[i]! });
   });
   return out;
 }
@@ -247,14 +251,14 @@ const gap = (r: Rect, p: Pt): number => Math.hypot(Math.max(r.x - p.x, 0, p.x - 
  * nearest there, however far, where its pile will lie (`rect`). None if it may not start one. What is sent (`to`) is the
  * point itself: beaten to that place, the pile still goes to the next nearest where it was let go.
  */
-function feltUnder(d: Grip, centre: Pt, { game, you, L }: Scene): { to: PileRef; rect: CardRect } | undefined {
+function feltUnder(d: Grip, centre: Pt, { game, now, you, L }: Scene): { to: PileRef; rect: CardRect } | undefined {
   if (d.held.k !== 'card' || !d.held.ace) return undefined;
   const n = game.players.length;
   const at = toTable(L.felt, centre.x, centre.y);
   if (offFelt(at, n) > cardSize(n).h / 2) return undefined;
   const to = { k: 'felt', x: round3(clamp(at.x, -TABLE.hw, TABLE.hw)), y: round3(clamp(at.y, -1, 1)) } as const; // (no further out than a message may name)
   const place = placeNear(to, piled(game.slots), n);
-  return place && canDrop(game, you, d.held.id, to) ? { to, rect: { ...landingAt(L, toScreen(L.felt, place)), rot: place.r } } : undefined;
+  return place && canDrop(game, you, d.held.id, to, now) ? { to, rect: { ...landingAt(L, toScreen(L.felt, place)), rot: place.r } } : undefined;
 }
 
 /**
@@ -325,7 +329,7 @@ export function sight(d: InHand, scene: Scene): Sight {
   const room = at ? feltUnder(d, centre, scene) : undefined;
   const pile = at ? pileUnder(d, at, piles, room ? 0 : reachOf(d, scene.L), homeOf(d, scene, !!room)) : undefined;
   const felt = pile ? undefined : room?.rect;
-  return { over, tray: false, felt, pile: pile?.rect, report: whereabouts(d, piles.filter((t) => t.to.k === 'slot'), scene) };
+  return { over, tray: false, felt, pile: pile?.rect, report: whereabouts(d, piles.filter((t) => t.to.k === 'pile'), scene) };
 }
 
 // ---------------------------------------------------------------- taking up and putting down
@@ -355,7 +359,10 @@ function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { h
  */
 function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
   const { L } = scene;
-  if (d.held.k === 'pile') return at && pileUnder(d, at, [{ hit: L.trayHit }], 0) ? [send({ k: 'clear', slot: d.held.slot })] : [];
+  if (d.held.k === 'pile') {
+    const ace = scene.game.slots[d.held.slot]?.cards[0].id;
+    return ace && at && pileUnder(d, at, [{ hit: L.trayHit }], 0) ? [send({ k: 'clear', ace })] : [];
+  }
   // One card put back, wherever: perhaps someone else's same card reached a pile in the middle while it was in hand.
   const back: Effect[] = [...(d.ids.length === 1 ? [{ k: 'tried' as const, card: d.held.id, seen: d.tops.map((top) => top ?? null) }] : []), send({ k: 'release' })];
   if (!at) return back;
@@ -367,14 +374,14 @@ function put(d: InHand, at: Aim | null, scene: Scene): Effect[] {
 }
 
 /** What a press on `on` takes hold of: a finished pile of yours that is waiting, or a card of yours with whatever lies on it. */
-function gripAt(g: Extract<Gesture, { k: 'down' }>, id: string, { game, you, L, byId, waiting, topsThen }: Scene): Grip | null {
+function gripAt(g: Extract<Gesture, { k: 'down' }>, id: string, { game, now, you, L, byId, waiting, topsThen }: Scene): Grip | null {
   const placed = byId.get(id);
   let pick: Pick<Grip, 'held' | 'ids' | 'lead'> | null = null;
   if (placed?.pile === 'slot' && placed.at === waiting) {
     const ids = L.cards.filter((c) => c.pile === 'slot' && c.at === placed.at).map((c) => c.card.id);
     pick = { held: { k: 'pile', slot: placed.at }, ids, lead: ids[ids.length - 1]! };
   } else if (placed?.mine) {
-    const got = grab(game, you, id);
+    const got = grab(game, you, id, now);
     if (got) pick = { held: { k: 'card', id, ace: got.cards.length === 1 && got.cards[0]!.rank === 1 }, ids: got.cards.map((c) => c.id), lead: id };
   }
   return pick && { ...pick, sx: g.x, sy: g.y, base: pick.ids.map((i) => ({ x: byId.get(i)!.x, y: byId.get(i)!.y })), home: byId.get(pick.lead)!.s, touch: g.touch, tops: topsThen().map((top, i) => (game.slots[i]?.cards.some((c) => c.id === top) ? top : undefined)) };

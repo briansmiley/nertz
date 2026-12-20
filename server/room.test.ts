@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
+import { calledBy, canProgress, deal, endVote, legalDrops, finishDeal, inFlight, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
 import { setUpStuck } from '../shared/setups';
 import { BOT_LEVELS, levelsFor, PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
-import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
-import type { Card, GameState, Intent, RoundResult } from '../shared/types';
+import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, landed, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
+import type { Card, GameState, Sent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
 import { placeNear } from '../shared/table';
@@ -19,7 +19,7 @@ import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, s
 
 // ---------------------------------------------------------------- helpers
 
-const sendIntent = (room: Room, conn: Conn, seq: number, intent: Intent) => room.handle(conn, { t: 'intent', seq, intent });
+const sendIntent = (room: Room, conn: Conn, seq: number, intent: Sent) => room.handle(conn, { t: 'intent', seq, intent });
 
 /**
  * A deal (the room's `deal`) where every player's work piles are single face-up cards: A-spades, 2-spades, A-hearts
@@ -305,10 +305,10 @@ describe('Room', () => {
     const drops = () => {
       vi.advanceTimersByTime(10 * STOCK_CARD_MS);
       const top = hand().waste.at(-1);
-      return top ? legalDrops(landed(room.game!, Infinity), 0, top.id) : [];
+      return top ? legalDrops(landed(room.game!), 0, top.id, 0) : [];
     };
     const nertz = hand().nertz.at(-1)!;
-    expect([nertz, ...hand().work.map((w) => w.cards.at(-1)!)].flatMap((c) => legalDrops(room.game!, 0, c.id))).toEqual([]);
+    expect([nertz, ...hand().work.map((w) => w.cards.at(-1)!)].flatMap((c) => legalDrops(room.game!, 0, c.id, 0))).toEqual([]);
     let seq = 0;
     const passes = Math.ceil(hand().stock.length / 3);
     for (let i = 0; i < passes; i++) {
@@ -2531,7 +2531,7 @@ describe('Room', () => {
     expect(room.game!.tray).toHaveLength(0);
     // Clear-first: until the pile is in the tray everything else from seat 0 is refused (and acked), the Nertz call included; seat 1 plays on.
     const waiting = room.game!;
-    const tries: Intent[] = [{ k: 'draw' }, { k: 'stuck', on: true }, hold(waiting.players[0]!.nertz[0]!.id), move(waiting.players[0]!.nertz[0]!.id, felt(0.8, 0)), { k: 'nertz' }];
+    const tries: Sent[] = [{ k: 'draw' }, { k: 'stuck', on: true }, hold(waiting.players[0]!.nertz[0]!.id), move(waiting.players[0]!.nertz[0]!.id, felt(0.8, 0)), { k: 'nertz' }];
     tries.forEach((intent, i) => sendIntent(room, a, 1 + i, intent));
     expect(room.game).toBe(waiting);
     expect(room.phase).toBe('playing');
@@ -2584,7 +2584,7 @@ describe('Room', () => {
       for (const [seat, conn] of conns.entries()) {
         const p = dealt.players[seat]!;
         const top = p.nertz.at(-1)!.id;
-        const tries: Intent[] = [{ k: 'stuck', on: true }, { k: 'draw' }, hold(top), move(top, { k: 'work', i: 0 }), move(p.work[0]!.cards[0]!.id, felt(0, 0)), { k: 'release' }, { k: 'nertz' }, { k: 'clear', slot: 0 }];
+        const tries: Sent[] = [{ k: 'stuck', on: true }, { k: 'draw' }, hold(top), move(top, { k: 'work', i: 0 }), move(p.work[0]!.cards[0]!.id, felt(0, 0)), { k: 'release' }, { k: 'nertz' }, { k: 'clear', slot: 0 }];
         const others = conns.filter((x) => x !== conn).map((x) => x.states.length);
         tries.forEach((intent, seq) => sendIntent(room, conn, seq, intent));
         room.flush();
@@ -2702,7 +2702,7 @@ describe('Room', () => {
   describe('the start: the table waits for the dealer, then "1, 2, 3, NERTZ!"', () => {
     const nertzFaces = (msg: StateMsg) => msg.room.game!.players.flatMap((p) => p.nertz).filter((c) => !isHidden(c)).length;
     const workFaces = (msg: StateMsg) => msg.room.game!.players.flatMap((p) => p.work.flatMap((w) => w.cards)).filter((c) => !isHidden(c)).length;
-    const everything = (g: GameState, seat: number): Intent[] => {
+    const everything = (g: GameState, seat: number): Sent[] => {
       const p = g.players[seat]!;
       const top = p.nertz.at(-1)!.id;
       return [{ k: 'stuck', on: true }, { k: 'draw' }, hold(top), hold(p.work[0]!.cards[0]!.id), move(top, { k: 'work', i: 0 }), move(p.work[0]!.cards[0]!.id, felt(0, 0)), { k: 'release' }, { k: 'nertz' }, { k: 'clear', slot: 0 }];
@@ -2976,7 +2976,7 @@ describe('Room', () => {
       expect(room.phase).toBe('playing');
       for (const conn of [a, b, c]) {
         expect(conn.last.room).toMatchObject({ phase: 'playing', timerMs: GRACE_MS, rounds: [] });
-        expect(conn.last.room.game!.status).toEqual({ at: 'grace', calledBy: 1, unheard: [] });
+        expect(conn.last.room.game!.status).toEqual({ at: 'grace', calledBy: 1, unheard: [], clock: 0 });
         expect(conn.last.room.game!.players.map((p) => p.holding)).toEqual([A.aceS, null, null]);
       }
       expect(GRACE_MS).toBe(4000);
@@ -3221,7 +3221,7 @@ describe('Room', () => {
     describe('a call reaches each window a moment after it is made', () => {
       /** The same table, waiting for a call to reach the others' windows as the server does. */
       const listening = () => table(undefined, HEAR_MS);
-      const HEARD: Intent = { k: 'heard' };
+      const HEARD: Sent = { k: 'heard' };
 
       it('a card taken up as the call went out, its hold reaching the server after the call, has its one move', () => {
         const { room, a, b, c, A, C } = listening();
@@ -3742,7 +3742,7 @@ describe('a draw is one intent and one step, and the server holds it to its time
     expect(me()).toMatchObject({ draw: { n: 3 }, holding: null, stock: { length: stock - 3 } });
     vi.advanceTimersByTime(1);
     sendIntent(room, b, 3, hold(top));
-    expect(me()).toMatchObject({ draw: null, holding: top });
+    expect(me().holding).toBe(top);
     sendIntent(room, b, 4, { k: 'release' });
     vi.advanceTimersByTime(10 * STOCK_CARD_MS);
     expect(me().waste).toHaveLength(3); // nothing more without another draw, which now deals
@@ -3751,14 +3751,20 @@ describe('a draw is one intent and one step, and the server holds it to its time
     expect(checkInvariants(room.game!)).toBeNull();
   });
 
-  it('an intent refused after the group\'s time still finds it down, and every window is told so', () => {
+  it('a group is down once its time has come, whatever is sent or refused since: every window works that out from the draw and the clock it is sent', () => {
     const { room, a, b, me } = drawing();
     sendIntent(room, b, 0, { k: 'draw' });
     vi.advanceTimersByTime(3 * STOCK_CARD_MS);
     sendIntent(room, b, 1, hold('not a card'));
-    expect(me()).toMatchObject({ draw: null, holding: null });
+    const { game } = room;
+    expect(inFlight(game!, me(), 3 * STOCK_CARD_MS)).toBeNull();
+    room.handle(a, { t: 'chat', text: 'hello' });
     room.flush();
-    for (const conn of [a, b]) expect(conn.last.room.game!.players[1]!.draw).toBeNull(); // b's window had the group down when it sent that: it is not sent it in flight again
+    for (const { last } of [a, b]) {
+      expect(last.room.game!.players[1]!.draw).toEqual(me().draw);
+      expect(inFlight(last.room.game!, last.room.game!.players[1]!, last.room.clock!.ms)).toBeNull();
+    }
+    expect(room.game).toBe(game);
   });
 
   it('a pause holds a group in flight: the time paused does not count', () => {
@@ -3903,7 +3909,8 @@ describe('a table kept over a restart of the server', () => {
     expect(b2.room.paused).toBeNull();
     expect(b2.room.clock).toMatchObject({ running: true });
     vi.advanceTimersByTime(30_000);
-    expect(hand(back.game!, 0).draw).toBeNull(); // a's group is down: its time came once the clock ran again
+    back.flush();
+    expect(inFlight(back.game!, hand(back.game!, 0), b2.room.clock!.ms)).toBeNull(); // a's group is down: its time came once the clock ran again
     expect(hand(back.game!, 2)).not.toEqual(hand(was, 2)); // and the bot plays on
     back.close();
   });
@@ -4048,6 +4055,37 @@ describe('a table kept over a restart of the server', () => {
     expect(back.social.watchText).toBe(false);
     const again = JSON.stringify(back.kept());
     for (const gone of ['startTold', 'nextId', 'chatFrom', '"lines":[]']) expect(again).not.toContain(gone);
+    back.close();
+  });
+
+  it('kept by a server of version 16 (a group off the stock noted apart once it was down), comes back with each draw as the one thing it is, its group to be called off as it was', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    startRound(room, a);
+    const under = room.game!.players[1]!.stock.at(-3)!.id;
+    sendIntent(room, a, 0, { k: 'draw' });
+    sendIntent(room, b, 0, { k: 'draw' });
+    vi.advanceTimersByTime(600);
+    sendIntent(room, b, 1, { k: 'draw' });
+    const now = wire(room.kept());
+    const game = room.game!;
+    room.close();
+    const [mine, theirs] = game.players;
+    // a's is down, and known by its top card; b's is in flight, over the one before it.
+    const players = [
+      { ...mine!, draw: null, drew: { ...mine!.draw!, top: mine!.waste.at(-1)!.id } },
+      { ...theirs!, drew: { n: 3, at: 0, top: under } },
+    ];
+    const back = Room.restored(wire({ ...now, v: 16, state: { ...now.state!, players } }) as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    expect(back.game!.players.map((p) => p.draw)).toEqual([mine!.draw, theirs!.draw]);
+    expect(JSON.stringify(back.kept())).not.toContain('"drew"');
+    const b2 = new FakeConn();
+    back.join(b2, 'P1', 'tok-0001');
+    back.handle(b2, { t: 'pause', on: false });
+    sendIntent(back, b2, 0, hold(under));
+    expect(back.game!.players[1]).toMatchObject({ holding: under, draw: null, waste: { length: 3 } });
+    expect(checkInvariants(back.game!)).toBeNull();
     back.close();
   });
 

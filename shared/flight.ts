@@ -5,7 +5,7 @@
 // person's window would use. Pure: room.ts sends the frames on a timer.
 import type { DragAt } from './protocol';
 import type { GameState, Intent, PileRef } from './types';
-import { pileOf } from './engine';
+import { pileOf, slotOf } from './engine';
 import { round3, smoothstep } from './numbers';
 
 /**
@@ -41,7 +41,7 @@ function source(state: GameState, seat: number, cardId: string, left: boolean): 
 /** The point of the felt a move to the middle is going to, in table space; null for a move along the row. */
 function target(state: GameState, to: PileRef): { x: number; y: number } | null {
   if (to.k === 'felt') return { x: to.x, y: to.y };
-  if (to.k === 'slot') return state.slots[to.i]?.at ?? null;
+  if (to.k === 'pile') return state.slots[slotOf(state.slots, to.ace)]?.at ?? null;
   return null;
 }
 

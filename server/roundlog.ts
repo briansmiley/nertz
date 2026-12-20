@@ -6,10 +6,10 @@
 // again (a move made, a draw down, the stocks turned over, the round's end). What the room decided from anything else
 // (who was here, what a window said it saw, the time of day) is never judged again: its verdict is read off the log
 // (an intent refused, with why; who a call had yet to reach; `settled`, with who had a say; `judged`, a snipe or none).
-import { applyIntent, expireGrace, isHidden, landed, NERTZ_SIZE, pileOf, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, SUITS, type Result, type Source } from '../shared/engine';
+import { applyIntent, expireGrace, isHidden, NERTZ_SIZE, pileOf, refused, resolveEndVote, resolveJam, resolveStuck, scoreRound, SUITS, type Result, type Source } from '../shared/engine';
 import { isId, isIndex, isObj, MAX_PLAYERS, MAX_SLOTS, MIN_PLAYERS, parseIntent, SLOTS_PER_PLAYER, WORK_PILES } from '../shared/protocol';
 import { faceDown } from '../shared/settings';
-import type { BotLevel, Card, GameState, Intent, PlayerState, RoundEnd, RoundScore, WorkPile } from '../shared/types';
+import type { BotLevel, Card, GameState, Intent, PlayerState, RoundEnd, RoundScore, Sent, WorkPile } from '../shared/types';
 
 /**
  * What the room does to a round after anything that can end it or turn its stocks over (server/room.ts `settle`), told
@@ -50,10 +50,11 @@ export type Step =
  * One thing that happened: when, on the round's clock (ms played: it stands still through a pause); the seat whose it
  * is (none: the table's); what (an intent exactly as the engine was given it, or a `Step`); for an intent that was
  * refused, why (none, or null, it was taken); and for a move, taken or refused, where its card was as it was made
- * (`from`, in the shape `to` has: the seat's nertz pile, its waste, or work pile `i`; null for a card not in any of
- * them). The engine is never given `from`, and playing back never reads it: a log from before it has none.
+ * (`from`: the seat's nertz pile, its waste, or work pile `i`; null for a card not in any of
+ * them). The engine is never given `from`, and playing back never reads it: a log from before it has none. (A log from
+ * before SMI-715 names a pile of the middle by its slot: `Sent`.)
  */
-export type Entry = [t: number, seat: number | null, did: Intent | Step, refused?: string | null, from?: Source | null];
+export type Entry = [t: number, seat: number | null, did: Sent | Step, refused?: string | null, from?: Source | null];
 
 /** The entry of `seat` giving `intent` to the round as it lay (`state`) at `t`, which the engine answered `result`. */
 export function intentEntry(state: GameState, t: number, seat: number, intent: Intent, result: Result): Entry {
@@ -75,12 +76,12 @@ export interface RoundLog {
   events: Entry[];
 }
 
-/** `state`, a draw whose time had come down, after the room has settled it as `how` says. */
-export function settled(state: GameState, how: Settled): GameState {
-  return resolveEndVote(resolveStuck(how.jam ? resolveJam(state, how.played) : state, how.here, how.played), how.people);
+/** `state` after the room has settled it as `how` says, `now` by the round's clock. */
+export function settled(state: GameState, how: Settled, now: number): GameState {
+  return resolveEndVote(resolveStuck(how.jam ? resolveJam(state, now, how.played) : state, now, how.here, how.played), now, how.people);
 }
 
-const isIntent = (did: Intent | Step): did is Intent => ['move', 'draw', 'stuck', 'end', 'nertz', 'heard', 'clear', 'hold', 'release'].includes(did.k);
+const isIntent = (did: Sent | Step): did is Sent => ['move', 'draw', 'stuck', 'end', 'nertz', 'heard', 'clear', 'hold', 'release'].includes(did.k);
 
 /**
  * The round played back, a step at a time: the cards as play opened, then as they lay after each entry of the log, one
@@ -93,11 +94,11 @@ export function* playing(log: Pick<RoundLog, 'dealt' | 'events'>): Generator<{ t
   let state = log.dealt;
   yield { t: 0, state };
   for (const [i, [t, seat, did, why]] of log.events.entries()) {
-    if (did.k === 'settled') state = settled(landed(state, t), did);
+    if (did.k === 'settled') state = settled(state, did, t);
     else if (did.k === 'expired') state = expireGrace(state);
     else if (isIntent(did) && seat !== null) {
-      // (A refused drop still empties the hand, and a group whose time has come is down either way: as the room has it.)
-      if (typeof why === 'string') state = refused(landed(state, t), seat, did);
+      // (Refused then, it is not judged again: a refused drop emptied the hand all the same.)
+      if (typeof why === 'string') state = refused(state, seat, did, t);
       else {
         const result = applyIntent(state, seat, did, t);
         if (!result.ok) throw new Error(`entry ${i} (${did.k}, seat ${seat}, ${t} ms) was taken when played and is refused played back: ${result.reason}`);

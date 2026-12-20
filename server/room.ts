@@ -9,9 +9,9 @@
 // order in which messages arrive IS the order of play. An intent is applied to
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
-import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inRound, isLive, landed, landsAt, openPlay, refused, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
+import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inFlight, inRound, isLive, landsAt, named, openPlay, scoreRound, slotOf, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
-import type { Account, BotLevel, CentrePile, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
+import type { Account, BotLevel, CentrePile, Draw, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
@@ -193,13 +193,13 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 16;
+export const KEPT = 17;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41', 16: '68c85b667a48' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41', 16: '68c85b667a48', 17: '68c85b667a48' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -225,6 +225,15 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
     const { text, voice, watchText, watchVoice } = kept.social;
     const players = kept.players.map(({ chatFrom: _, ...p }: KeptPlayer & { chatFrom?: number }) => p);
     return { ...kept, social: { text, voice, watchText, watchVoice }, players };
+  },
+  // A draw is one thing, in flight or down, for as long as its group is the top of the waste (SMI-715). (Never kept in grace: `halt`.)
+  16: (kept) => {
+    if (!kept.state) return kept;
+    const players = kept.state.players.map(({ drew, ...p }: PlayerState & { drew?: Draw & { top: string } }): PlayerState => ({
+      ...p,
+      draw: p.draw ?? (drew && p.waste.at(-1)?.id === drew.top ? { n: drew.n, at: drew.at } : null),
+    }));
+    return { ...kept, state: { ...kept.state, players } };
   },
 };
 
@@ -951,7 +960,7 @@ export class Room {
       const known = took[i] ?? null;
       return cards.findIndex((c) => c.id === known) > cards.findIndex((c) => c.id === told) ? known : told;
     };
-    const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i));
+    const judge = (i: number) => snipedBy(state, victim.seat, card, i, since(i), this.playedMs());
     const slot = at ?? state.slots.findIndex((_, i) => judge(i));
     const snipe = slot < 0 ? null : judge(slot);
     this.note(victim, { k: 'judged', held: card, took: took.map((c) => c ?? null), ...(at === undefined ? {} : { at }), snipe: snipe && { by: snipe.by, sniperCard: snipe.card } });
@@ -1064,17 +1073,19 @@ export class Room {
     player.ack = seq;
     if (this.phase !== 'playing' || !this.state || (this.pausedBy && sent.k !== 'end')) return this.changed(player), false; // while paused, only the vote to end the round
     // Who a call has yet to reach is the room's to say, whoever sent it.
-    const intent: Intent = sent.k === 'nertz' ? { k: 'nertz', unheard: this.listening(player) } : sent;
+    const intent = sent.k === 'nertz' ? { k: 'nertz' as const, unheard: this.listening(player) } : named(this.state, sent);
     const now = this.playedMs();
     const result = applyIntent(this.state, at(player), intent, now);
     if (taking(player)) this.logged(intentEntry(this.state, now, at(player), intent, result)); // (someone with no hand: nothing of theirs is the round's)
     if (result.ok && intent.k === 'hold') this.took.set(at(player), { tops: this.pastOf(this.state).then(), tried: false });
     if (result.ok && intent.k !== 'heard') this.sitBack(player); // playing is sitting back down (hearing a call is not)
     if (result.ok && intent.k !== 'heard' && intent.k !== 'stuck' && intent.k !== 'end') player.acted = true; // (a vote is not playing one's cards)
-    if (!result.ok && intent.k === 'move' && intent.to.k === 'slot') this.sniped(player, intent.cardId, [], intent.to.i); // (a race lost on the way here)
-    // A refused drop still empties the hand (see `refused`), which everyone sees and which can end the grace window.
-    // And a group whose time has come is down whether or not the intent is taken: its sender's window has it down already.
-    const next = result.ok ? result.state : refused(landed(this.state, now), at(player), intent);
+    if (!result.ok && intent.k === 'move' && intent.to.k === 'pile') {
+      const slot = slotOf(this.state.slots, intent.to.ace);
+      if (slot >= 0) this.sniped(player, intent.cardId, [], slot); // (a race lost on the way here)
+    }
+    // (A refused drop still empties the hand, which everyone sees and which can end the grace window.)
+    const next = result.state;
     if (next === this.state) return this.changed(player), false; // rejected: only the sender needs to hear (its ack moved)
     const called = next.status.at === 'grace' && this.state.status.at !== 'grace';
     this.state = next;
@@ -1131,16 +1142,14 @@ export class Room {
     const people = this.table.filter((p) => !p.bot && this.holds(p));
     const played = people.length > 0 && !people.some(taking) ? [] : this.table.filter(playing);
     const here = waitsFor ? [] : played.filter((p) => p.conn);
-    // A group whose time has come is down first, as before an intent: nothing may have been played since, and the end
-    // of the round puts back on the stock only what is still in flight.
     const now = this.playedMs();
-    const landing = landed(this.state, now);
+    const was = this.state;
     // Asked unbidden, it leaves be a table where a hand played has its nertz pile empty: that player has Nertz to call,
     // and a jam must not cut the call off. (Said stuck, they have had their say.)
-    const calling = emptied(landing);
+    const calling = emptied(was);
     const how = { k: 'settled' as const, jam: quiet && !played.some((p) => calling.includes(p.seat)), played: played.map((p) => p.seat), here: here.map((p) => p.seat), people: here.filter((p) => !p.bot).map((p) => p.seat) };
-    this.state = settled(landing, how);
-    if (this.state !== landing) this.logged([now, null, how]);
+    this.state = settled(was, how, now);
+    if (this.state !== was) this.logged([now, null, how]);
     const { status } = this.state;
     // (A round ended without a call, by a jam or a vote, is over at once: nobody was in grace.)
     if (status.at !== 'over') return;
@@ -1228,7 +1237,7 @@ export class Room {
     if (player) this.note(player, { k: 'lag', ms });
   }
 
-  /** What the round's clock reads: how long the round has been played, not counting time paused. A draw is timed by it (`PlayerState.draw`). */
+  /** What the round's clock reads: how long the round has been played, not counting time paused. A draw is timed by it (`Draw`). */
   private playedMs(): number {
     return (this.played ?? 0) + (this.playingSince === null ? 0 : (Date.now() - this.playingSince) * this.pace);
   }
@@ -1269,7 +1278,7 @@ export class Room {
 
   /** The call has reached `seat`'s window, or it never will now: no card it takes up from now on is in hand at the call. */
   private heard(seat: number): void {
-    const result = applyIntent(this.state!, seat, { k: 'heard' });
+    const result = applyIntent(this.state!, seat, { k: 'heard' }, this.playedMs());
     if (!result.ok) return;
     this.state = result.state;
     this.logged([this.playedMs(), seat, { k: 'heard' }]);
@@ -1281,7 +1290,7 @@ export class Room {
    */
   private letGo(player: Player): void {
     if (this.phase !== 'playing' || !this.state || !taking(player)) return;
-    const result = applyIntent(this.state, at(player), { k: 'release' });
+    const result = applyIntent(this.state, at(player), { k: 'release' }, this.playedMs());
     if (result.ok) this.state = result.state;
     if (result.ok) this.note(player, { k: 'release' });
     this.heard(at(player));
@@ -1749,7 +1758,7 @@ export class Room {
       const { intent, memory } = bot.pending;
       // The table moved on while it was making up its mind and the move it meant to make is gone (someone took the
       // pile): it does not go through the motions of a move it can see is lost. It thinks again, briefly.
-      if (intent.k === 'move' && !applyIntent(before, at(player), intent).ok) return this.rethink(player);
+      if (intent.k === 'move' && !applyIntent(before, at(player), intent, this.playedMs()).ok) return this.rethink(player);
       if (intent.k === 'move' && flightFrames(before, at(player), intent, this.botNow(bot).hand).length > 0) return this.fly(player);
       bot.pending = null;
       if (this.intent(player, player.ack + 1, intent)) bot.memory = memory;
@@ -1762,14 +1771,14 @@ export class Room {
     const bot = player.bot!;
     if (this.phase !== 'playing' || !this.state) return;
     // A bot waits to see what its draw turns up (bot.ts): it looks its hand over when the group is down.
-    const draw = this.state.players.find((p) => p.seat === at(player))?.draw;
-    const wait = draw ? landsAt(draw) - this.playedMs() : 0;
-    if (wait > 0) {
+    const now = this.playedMs();
+    const mine = this.state.players.find((p) => p.seat === at(player));
+    const draw = mine && inFlight(this.state, mine, now);
+    if (draw) {
       this.cancel(bot.timer);
-      bot.timer = this.later(wait, () => this.decide(player));
+      bot.timer = this.later(landsAt(draw) - now, () => this.decide(player));
       return;
     }
-    this.state = landed(this.state, this.playedMs());
     bot.pending = this.choose(player);
     this.wake(player, false, spent);
   }
@@ -1880,7 +1889,7 @@ export class Room {
   private choose(player: Player): { intent: Intent; memory: BotMemory } | null {
     const bot = player.bot!;
     const { observance, release, focus, plans } = this.botNow(bot);
-    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), bot.memory, this.rng, observance, release, focus, plans);
+    const choice = chooseIntent(viewFor(this.state!, at(player)), at(player), this.playedMs(), bot.memory, this.rng, observance, release, focus, plans);
     if (choice) bot.memory = { ...bot.memory, blind: choice.memory.blind };
     return choice;
   }

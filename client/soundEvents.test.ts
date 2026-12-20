@@ -3,11 +3,11 @@
 // player's unacknowledged intents replayed over them, and each group in flight
 // dealt out as far as this window has it (net.ts `dealOut`).
 import { describe, expect, it } from 'vitest';
-import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isLive, refused, resolveJam, resolveStuck, startCountdown, withHands } from '../shared/engine';
+import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isHidden, isLive, named, resolveJam, resolveStuck, startCountdown, withHands } from '../shared/engine';
 import { CALL_OFF_MS, DEAL_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { felt, inPlay, lcg, move, rig, roomOf, slot, toPlay, upWork, withPile, work, workTop } from '../shared/testkit';
-import type { Card, GameState, Intent, RoomView } from '../shared/types';
-import { dealOut, freshDealing, freshSync, glideMs, named, onSend, onSnapshot, type Dealing, type Sync } from './net';
+import type { Card, GameState, Sent, RoomView } from '../shared/types';
+import { asSent, dealOut, freshDealing, freshSync, glideMs, onSend, onSnapshot, type Dealing, type Sync } from './net';
 import { graceTicking, soundCues, startBeats, trayCue, type Cue, type Frame } from './soundEvents';
 
 /** Two players whose work piles are single face-up cards: A-spades, 2-spades, A-hearts and a black 5 on which nothing fits yet; on the waste, a red 4 that fits on the 5. */
@@ -31,16 +31,16 @@ function session(start: GameState) {
     return out.room;
   };
   let frame: Frame = { room: shown(), online: true };
-  const queue: { seq: number; intent: Intent }[] = [];
+  const queue: { seq: number; intent: Sent }[] = [];
   const render = (online = true): Cue[] => {
     const next: Frame = { room: shown(), online };
     const cues = soundCues(frame, next);
     frame = next;
     return cues;
   };
-  const apply = (seat: number, intent: Intent) => {
+  const apply = (seat: number, intent: Sent) => {
     const r = applyIntent(game, seat, intent, now);
-    game = r.ok ? r.state : refused(game, seat, intent);
+    game = r.state;
   };
   const snapshot = () => (rev++, (sync = onSnapshot(sync, snap(), now)));
   return {
@@ -51,8 +51,9 @@ function session(start: GameState) {
       return frame;
     },
     /** I do something: it is predicted and rendered at once, and is on its way to the server. */
-    me(taken: Intent): Cue[] {
-      const intent = named(frame.room, taken); // (as net.ts `send` does)
+    me(taken: Sent): Cue[] {
+      if (!applyIntent(frame.room!.game!, 0, taken, now).ok) return []; // (as net.ts `playable` and `send` do)
+      const intent = asSent(frame.room, named(frame.room!.game!, taken));
       sync = onSend(sync, intent, now);
       queue.push({ seq: sync.seq, intent });
       return render();
@@ -67,7 +68,7 @@ function session(start: GameState) {
       return render();
     },
     /** The other player does something and the snapshot arrives (my sent intents still in flight). */
-    them(intent: Intent): Cue[] {
+    them(intent: Sent): Cue[] {
       apply(1, intent);
       snapshot();
       return render();
@@ -163,7 +164,7 @@ describe('sound cues from rendered state', () => {
     expect(s.tick()).toEqual([{ k: 'stock', who: 'me' }]);
     expect(s.tick()).toEqual([{ k: 'stock', who: 'me' }]);
     expect(s.tick()).toEqual([]);
-    expect(s.frame.room!.game!.players[0]).toMatchObject({ draw: { down: true }, waste: { length: 3 } });
+    expect(s.frame.room!.game!.players[0]).toMatchObject({ draw: { n: 3 }, waste: { length: 3 } });
     expect(s.tick(glideMs())).toEqual([]);
     expect(s.frame.room!.game!.players[0]).toMatchObject({ draw: null, waste: { length: 3 } });
 
@@ -181,7 +182,7 @@ describe('sound cues from rendered state', () => {
     // Then the window draws nothing for a while (its timer held back): the cards due meanwhile, a flick each, at once.
     s.away(2 * STOCK_CARD_MS);
     expect(s.tick(0)).toEqual(Array<Cue>(2).fill({ k: 'stock', who: 'other' }));
-    expect(s.frame.room!.game!.players[1]!.draw).toMatchObject({ n: 3, off: 3 });
+    expect(s.frame.room!.game!.players[1]!.draw).toMatchObject({ n: 3 });
     // A run of two cards moved together is one drop, not two.
     const run = s.game.players[0]!.work[3]!.cards[0]!.id;
     s.me({ k: 'hold', cardId: run });
@@ -213,7 +214,7 @@ describe('sound cues from rendered state', () => {
     s.me({ k: 'draw' });
     s.confirm();
     s.tick();
-    expect(mine().draw).toMatchObject({ n: 3, off: 2 });
+    expect(mine().draw).toMatchObject({ n: 2 });
     expect(applyIntent(s.frame.room!.game!, 0, { k: 'hold', cardId: top }).ok).toBe(true); // (what the window asks before it sends: net.ts `playable`)
     expect(s.me({ k: 'hold', cardId: top })).toEqual([{ k: 'recycle', who: 'me' }, { k: 'pickup', who: 'me' }]);
     expect(mine()).toMatchObject({ draw: null, holding: top, waste: { length: 4 } });
@@ -232,7 +233,7 @@ describe('sound cues from rendered state', () => {
     s.tick(150);
     s.confirm();
     s.tick(600 - 150);
-    expect(mine().draw).toMatchObject({ n: 3, at: 150 });
+    expect(mine().draw).toMatchObject({ n: 3 });
     // At 600 the card under the group is taken; the take reaches the server at 750, after its group is down there.
     expect(s.me({ k: 'hold', cardId: four })).toEqual([{ k: 'recycle', who: 'me' }, { k: 'pickup', who: 'me' }]);
     expect(s.tick(150)).toEqual([]);
@@ -251,12 +252,13 @@ describe('sound cues from rendered state', () => {
     s.tick(150);
     s.confirm();
     s.tick(660 - 150);
-    expect(mine().draw).toEqual({ n: 3, at: 150, down: true });
+    expect(mine().draw).toEqual({ n: 3, at: 150 });
+    expect(mine().waste.some(isHidden)).toBe(false); // (turned up)
     const later = s.frame.room!; // (a moment on in the glide, for the group's top below)
     // Just before the glide is over the card under it is taken: predicted as the draw called off, which the server
     // agrees to when the take gets there 150 ms later, well inside CALL_OFF_MS.
     s.tick(glideMs() - 1);
-    expect(mine().draw).toMatchObject({ down: true });
+    expect(mine().draw).not.toBeNull();
     expect(s.me({ k: 'hold', cardId: four })).toEqual([{ k: 'recycle', who: 'me' }, { k: 'pickup', who: 'me' }]);
     s.tick(150);
     expect(glideMs() + 150).toBeLessThan(CALL_OFF_MS / 2); // (how long the group has been down at the server when the take gets there)
@@ -266,8 +268,7 @@ describe('sound cues from rendered state', () => {
     expect(s.game.players[0]!.stock.map((c) => c.id)).toEqual(stock);
     // In the glide, a press on the group's top takes it as it would once the group is down: no call-off.
     const top = later.game!.players[0]!.waste.at(-1)!.id;
-    expect(named(later, { k: 'hold', cardId: top })).toEqual({ k: 'hold', cardId: top });
-    expect(applyIntent(later.game!, 0, { k: 'hold', cardId: top }).ok).toBe(true);
+    expect(applyIntent(later.game!, 0, { k: 'hold', cardId: top }, 660)).toMatchObject({ ok: true, state: { players: [{ holding: top, waste: { length: 4 } }, {}] } });
   });
 
   it('once the glide is over the card under the group is out of reach: a take of it is refused, and the group\'s top is taken as ever', () => {
@@ -290,7 +291,7 @@ describe('sound cues from rendered state', () => {
 
   it('a table that is stuck has its stocks turned over to one sound, the table\'s own: not a slide for each waste that goes back', () => {
     const s = session(rigged());
-    const everyone = (g: GameState) => resolveStuck(g, [0, 1]);
+    const everyone = (g: GameState) => resolveStuck(g, 0, [0, 1]);
     // Saying so is silent, and so is the server while it still waits for someone.
     expect(s.me({ k: 'stuck', on: true })).toEqual([]);
     expect(s.confirm()).toEqual([]);
@@ -311,19 +312,19 @@ describe('sound cues from rendered state', () => {
     s.me({ k: 'stuck', on: true });
     s.confirm();
     s.act(1, { k: 'stuck', on: true });
-    expect(s.server((g) => resolveStuck(g, [0, 1]))).toEqual([{ k: 'reshuffle' }]);
+    expect(s.server((g) => resolveStuck(g, 0, [0, 1]))).toEqual([{ k: 'reshuffle' }]);
     expect(s.game.reshuffles).toBe(1);
   });
 
   it('a table that jammed sounds once, for the table, whether anyone said they were stuck or not', () => {
     const s = session(rigged());
-    expect(s.server((g) => resolveJam(g, []))).toEqual([{ k: 'jam' }]); // (no hand played: jammed)
+    expect(s.server((g) => resolveJam(g, 0, []))).toEqual([{ k: 'jam' }]); // (no hand played: jammed)
     expect(s.server((g) => g)).toEqual([]);
     const voted = session(rigged());
     voted.me({ k: 'stuck', on: true });
     voted.confirm();
     voted.act(1, { k: 'stuck', on: true });
-    expect(voted.server((g) => resolveStuck(g, [0, 1], []))).toEqual([{ k: 'jam' }]);
+    expect(voted.server((g) => resolveStuck(g, 0, [0, 1], []))).toEqual([{ k: 'jam' }]);
   });
 
   it('a King gets the chime instead of a ding, and clearing the pile the slide', () => {
