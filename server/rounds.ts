@@ -4,6 +4,7 @@
 // cards and written down after (`saveReal`): kept apart from the rounds played here, with a record of their own.
 import { REAL_LISTED, type Among, type BotLevel, type Played, type RealGame, type RealRounds, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type RoundScore, type Stats, type Usage, type Versus } from '../shared/types';
 import { transaction, type Db } from './db';
+import { forget } from './forget';
 import type { RoundLog } from './roundlog';
 
 /** A round as it ended, as a room tells it (server/room.ts, `settle`). */
@@ -274,10 +275,6 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   /** Whether the sitting `game` is among those `$among` picks. */
   const picked = db.prepare(`select $among = 'all' or exists (select 1 from round k where k.game = $game and ${counted('k.id')}) as picked`);
   const count = (p: Played): Played => ({ games: p.games, rounds: p.rounds, players: p.players, guests: p.guests, bots: p.bots });
-  // (By the header itself: a seat dealt in that never played has no hand.)
-  const logsOf = db.prepare('select round, header from round_log where instr(header, ?) > 0');
-  const relog = db.prepare('update round_log set header = ? where round = ?');
-  const forget = db.prepare("update hand set account = null, name = '' where account = ?");
   const unwrite = db.prepare('delete from real_game where logged_by = ? and finished_at is null and draft <> ?');
   const realGame = db.prepare(
     `insert into real_game (id, created_at, logged_by, draft, finished_at) values (lower(hex(randomblob(16))), $at, $by, $draft, $finished)
@@ -311,10 +308,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       .filter((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())
       .filter((p, i, all) => all[i - 1]?.game !== p.game && all[i + 1]?.game !== p.game);
   const leaveReal = db.prepare('update real_player set account = null where game = ? and account = ?');
-  // (Its unfinished game is nobody's to finish: it goes.)
-  const forgetReal = ['delete from real_game where logged_by = ? and finished_at is null', "update real_player set account = null, name = '' where account = ?", 'update real_game set logged_by = null where logged_by = ?'].map((sql) => db.prepare(sql));
   const offline = db.prepare('insert into offline_sitting (account, game, id) values (?, ?, lower(hex(randomblob(16)))) on conflict (account, game) do update set id = id returning id');
-  const unsat = db.prepare('delete from offline_sitting where account = ?');
   const sitting = db.prepare('select id, number, ending, ms, voters from round where game = ? order by number, id');
   const hands = db.prepare('select seat, player, name, played, nertz_left as nertzLeft, delta, nertz from hand where round = ? order by seat');
   const snipes = db.prepare('select by_seat as by, of_seat as of, count(*) as n from snipe where round = ? group by by_seat, of_seat order by n desc, by_seat, of_seat');
@@ -479,13 +473,7 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       }),
     unreal: (account, id) => dropReal.run(id, account).changes > 0 || leaveReal.run(id, account).changes > 0,
     forget(account) {
-      for (const { round, header } of logsOf.all(`"account":${JSON.stringify(account)}`) as { round: number; header: string }[]) {
-        const h = JSON.parse(header) as Omit<RoundLog, 'events'>;
-        relog.run(JSON.stringify({ ...h, seats: h.seats.map((s) => (s.account === account ? { ...s, account: null } : s)) }), round);
-      }
-      forget.run(account);
-      for (const f of forgetReal) f.run(account);
-      unsat.run(account);
+      forget(db, 'rounds', account);
       logsKept = null;
     },
   };

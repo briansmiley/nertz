@@ -833,6 +833,7 @@ server/   Node http + ws
   chat.ts       one table's chat as it is passed on, rate limit, host switches, voice presence and signalling relay. No IO.
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
+  forget.ts     what goes with an account, both as it goes and at the next boot
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted
   stats.ts      /stats: one's own record; /stats/<handle>: someone's page, their record and yours against them
@@ -871,11 +872,12 @@ is a few kilobytes and a busy table is a few messages a second.
 - Two apps, each one `shared-cpu-1x` machine serving the built client and the websocket from the same origin: `nertz` and
   `nertz-staging`. The `Dockerfile` and `fly.toml` are their whole configuration: port 8080, health check on `/healthz`,
   connection-based concurrency.
-- `.github/workflows/deploy.yml` deploys them: a push to `staging` runs the checks and deploys staging; a push to `main`
-  runs the checks and deploys prod, games or not (they come back paused, below), unless what a table keeps has changed
-  (`KEPT`, against the `kept` the live server gives on `/healthz`): then it waits up to 90 minutes for no game on (even
-  where those tables can be upgraded, below). Exactly one machine each (`--ha=false`): two would split tables across
-  processes.
+- `.github/workflows/deploy.yml` runs the checks on each push to `staging` or `main`, then deploys staging or production.
+  If the live server says it has had trouble keeping games, or has no database, the deploy waits up to 90 minutes for
+  no game on. On `main` it waits the same way if this build cannot read the tables the live server keeps (its `kept`
+  on `/healthz`, against `scripts/kept.ts`). An upgrade alone never delays the deploy. A game counts while someone
+  is connected to a table that has dealt, even between rounds. Three unanswered checks in a row let the deploy go ahead.
+  Each app has just one machine (`--ha=false`), since two would split tables across processes.
 - An idle machine is suspended, memory kept (`auto_stop_machines = "suspend"`), and resumed on the next request. Fly only
   suspends a machine with no open connections, and every player at a table holds a websocket, so a game in progress keeps
   it up.
@@ -892,10 +894,32 @@ is a few kilobytes and a busy table is a few messages a second.
   round. A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
-  that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the
+  that cannot be is not brought back. A table from a newer build stays on the volume untouched, its code still taken.
+  The same change deletes every upgrade from a version older than production's (the
   `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
 - Outgrowing one machine (unlikely) means routing by table code, for example with Fly's `fly-replay` header, so that a table
   always lands on the machine that owns it.
+
+### If a release goes wrong
+
+The way to put a bad release right is another change through staging. Never put the old image on the upgraded
+volume or run an old Deploy job again. That job builds the old commit. The old code can lose open tables, leave a deleted
+player's name on a score sheet or show the wrong part of a picture. Take a volume snapshot just before a release
+in case the file is ruined. Restoring it loses everything written since and can bring back deleted accounts. The game
+keeps no list of deletions, so there is no way to tell from the snapshot which accounts those were.
+
+Fly goes by the HTTP status of `/healthz`, which stays 200 so that players can get back to the one machine.
+After the switch Deploy reads the answer too. On either app it fails if `ok` is false or `database` is anything
+but `open`, and leaves the new server running.
+
+- With `failed` the log says `nothing is kept: the database could not be opened`, followed by the reason. Guests
+  can play, but their rounds are lost. With `off` no database was asked for. Both apps should have `DATA_DIR` set.
+- With `lost` the file went away or the server failed to keep a table or a round. The log says which write failed.
+  Later writes may work, but only a restart clears the warning.
+- If the database opened but sign-in failed, the log says `accounts are off` and why.
+
+If the wait before the switch runs out, the old server is still up. Once no game is on, start a new run of
+Deploy in Actions on the latest commit of the branch.
 
 ### Previews
 
@@ -910,8 +934,8 @@ is a few kilobytes and a busy table is a few messages a second.
   the workflow starts the preview over: it destroys the machine and volume, makes a new volume seeded from staging as
   for a new preview, deploys once more, and says so on the PR comment. Anything made on the preview before is gone.
 - A new preview starts from a copy of **staging's database**, taken once, after its volume is made: read-only
-  from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
-  put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
+  from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code, account token and Beacon
+  subscription, then put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
   pictures (`pictures/`) with them; the originals those were cut from (`originals/`) and report screenshots do not, so those are missing there. Until the copy is in place the app has
   an `UNSEEDED` secret, so a run cancelled by the next push leaves the copy to that run. If staging cannot be reached,
   the preview starts empty, with a warning on the run, and the next push tries again (over anything made on it since).
@@ -1048,7 +1072,7 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone, or the server restarted) is not kept. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
 - **Reports** (`server/reports.ts`): what players send with the bug button (see [Feedback](#feedback)).
 - **Accounts**: Better Auth's own tables (user, session, account, verification), which it brings up to date on boot:
-  who signed in, as Google or their email says. Nothing of ours writes to them.
+  who signed in, as Google or their email says. Deleting an account takes its sign-ins with it.
 - **Profiles** (`profile`): who someone is at the table, theirs to change: for now the name they go by (null until a
   new email account chooses one). Made with the account (from Google's first name), and gone with it. With it its
   `handle`, naming their page (`/u/<handle>`): made from the name they go by (`Zoë Q` is `zoe-q`; `ada-2`, `ada-3`, …
@@ -1106,7 +1130,10 @@ has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` 
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
 reports kept as nobody's, with no name to them; any table they are sitting at plays on with them as a guest. Someone who
 asks with the bug button instead (`public/privacy.html` says they may) is deleted by hand: with the database open, run
-the statements of the three `forget`s (`server/accounts.ts`, `rounds.ts`, `reports.ts`) for their id in one transaction.
+the statements of `server/forget.ts` and the two deletes in `server/accounts.ts` for their id in one transaction.
+At boot the server uses the same rules to clear what an older server left of anyone gone, and removes pictures
+and originals no profile names. If either fails the server logs it and carries on. It skips both on a database
+from a newer build.
 
 ### Beacon
 

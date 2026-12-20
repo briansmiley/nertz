@@ -1,5 +1,5 @@
 // One's own profile, end to end against a real server, signed in with Google played by a fake `fetch`.
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import sharp from 'sharp';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAIN_LOOK } from '../shared/protocol';
 import { DRAWN_HANDLE_LENGTH, firstName, giveHandle, HANDLE_ALPHABET, handleFrom, handlesFor, NAMED_TRIES, RESERVED_HANDLES } from './accounts';
 import { openDb } from './db';
+import { sweepAccounts } from './forget';
 import { startServer, type NertzServer } from './index';
+import { openRounds } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, rows as allRows, type Googler } from './testkit';
 
 /** A handle as one is drawn: `k3f9x2`. */
@@ -327,6 +329,173 @@ describe('profile', () => {
     expect(rows('user')).toHaveLength(2);
   });
 
+  it('covers every table and column that can name an account when one goes', () => {
+    // Give the text that isn't an account a value of its own. Try a deleted account everywhere else,
+    // one column at a time (either end of a follow, for one). A new column gets tried too, whatever its name.
+    const sample: Record<string, Record<string, string | number | null>> = {
+      user: { id: 'u', name: 'Ada', email: 'a@example.org', image: null },
+      profile: { account: 'u', name: 'Ada', picture: null, handle: 'ada', deck_style: null, beacon: 'off' },
+      session: { id: 's', token: 't', ipAddress: null, userAgent: null },
+      account: { id: 'a', accountId: '1', providerId: 'google', accessToken: null, refreshToken: null, idToken: null, scope: null, password: null },
+      verification: { id: 'v', identifier: 'a@example.org', value: '123456' },
+      follow: {},
+      device: { endpoint: 'here', p256dh: 'key', auth: 'auth' },
+      offline_sitting: { game: 'g', id: 's' },
+      round: { game: 'g', code: 'ABCD', ending: 'jam', offline: null },
+      hand: { name: 'Ada', bot: null, out: null },
+      snipe: { card: 'AS', of_seat: 1 },
+      round_log: { header: '{"seats":[{"account":"gone"}]}', events: '[]' },
+      room: { code: 'ABCD', kept: '{}' }, // Room.restored checks the players as the table comes back.
+      real_game: { id: 'g', draft: 'd', finished_at: 1 },
+      real_player: { game: 'g', name: 'Ada' },
+      real_score: { game: 'g' },
+      report: { id: 'r', status: 'kept', sent: null, kind: null, text: 'hi', name: 'Ada', room: null, context: null, title: null, issue: null, issue_id: null, post: null, setup: null },
+    };
+    const db = new DatabaseSync(file());
+    try {
+      db.exec('pragma foreign_keys = off');
+      const tables = db.prepare("select name from sqlite_schema where type = 'table' and name not like 'sqlite_%'").all();
+      for (const { name } of tables) {
+        const table = String(name);
+        const row = sample[table] ?? {};
+        const columns = db.prepare('select name, type from pragma_table_info(?)').all(table) as { name: string; type: string }[];
+        const probes = columns.filter((c) => c.type.toLowerCase() === 'text' && !Object.hasOwn(row, c.name));
+        // A table with no place for an account still needs an example, and the log has one inside its JSON.
+        if (!probes.length) expect(sample, table).toHaveProperty(table);
+        for (const probe of probes.length ? probes : [null]) {
+          db.exec("insert or ignore into profile (account) values ('here')");
+          const values = columns.map((c) => {
+            if (c === probe) return 'gone';
+            if (Object.hasOwn(row, c.name)) return row[c.name]!;
+            return c.type.toLowerCase() === 'text' ? 'here' : 0;
+          });
+          db.prepare(`insert into "${table}" values (${values.map(() => '?').join(',')})`).run(...values);
+          sweepAccounts(db);
+          const left = db.prepare(`select * from "${table}"`).all();
+          expect.soft(JSON.stringify(left), probe ? `${table}.${probe.name}` : table).not.toContain('gone');
+          db.exec(`delete from "${table}"`);
+        }
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it('can still migrate and clear the sign-ins of an account deleted by hand', async () => {
+    await signedIn(ADA);
+    await server.close();
+    const db = new DatabaseSync(file());
+    db.exec(`
+      pragma foreign_keys = off;
+      delete from profile;
+      delete from "user";
+      drop view real_hand;
+      drop table real_score;
+      drop table real_player;
+      drop table real_game;
+      drop table device;
+      alter table profile drop column beacon;
+      alter table profile drop column deck_style;
+      pragma user_version = 21;
+    `);
+    expect(db.prepare('pragma foreign_key_check').all()).toHaveLength(2);
+    db.close();
+    expect(rows('session')).toHaveLength(1);
+    expect(rows('account')).toHaveLength(1);
+    await start();
+    expect(server.accounts).toBe(true);
+    expect(rows('session')).toEqual([]);
+    expect(rows('account')).toEqual([]);
+  });
+
+  it('rolls back a migration that breaks a reference even if another was broken already', async () => {
+    const path = join(dir, 'old.db');
+    const db = openDb(path);
+    // Before migration 28. It writes to real_game. Make that write mend one score and orphan another.
+    db.exec(`
+      pragma foreign_keys = off;
+      drop view real_hand;
+      create view real_hand as select * from real_score;
+      drop index real_game_writing;
+      alter table real_game drop column finished_at;
+      pragma user_version = 27;
+      insert into real_game values ('g', 1, null, 'd');
+      insert into real_player values ('g', 0, 'Ann', null);
+      insert into real_score values ('g', 1, 0, 3), ('g', 1, 1, 5);
+      create trigger moved after update on real_game begin update real_player set seat = 1; end;
+    `);
+    db.close();
+    expect(() => openDb(path).close()).toThrow(/migration 28.*real_score/);
+    expect(allRows(path, 'real_player')).toMatchObject([{ seat: 0 }]);
+  });
+
+  it('logs each failure tidying up and keeps both the database and sign-in', async () => {
+    await server.close();
+    write("insert into round (id, created_at, game, code, number, ending, ms) values (1, 0, 'g', 'ABCD', 1, 'jam', 1000)");
+    write("insert into round_log values (1, 'broken', '[]')");
+    writeFileSync(join(dir, 'originals'), 'no directory');
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await start();
+      expect(server.kept).toBe(true);
+      expect(server.accounts).toBe(true);
+      expect(said).toHaveBeenCalledWith('error in forgetting deleted accounts', expect.anything());
+      expect(said).toHaveBeenCalledWith('error in tidying pictures', expect.anything());
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('leaves accounts and pictures alone on a database newer than this server', async () => {
+    await server.close();
+    write("insert into device values ('old', 'ada', 'key', 'auth', 1)");
+    write('pragma user_version = 9999');
+    mkdirSync(join(dir, 'originals'));
+    const picture = join(dir, 'originals', '0123456789abcdef.webp');
+    writeFileSync(picture, 'original');
+    await start();
+    expect(server.kept).toBe(true);
+    expect(rows('device')).toHaveLength(1);
+    expect(existsSync(picture)).toBe(true);
+  });
+
+  it('at every start finishes forgetting accounts deleted by a server that knew less of them', async () => {
+    await server.close();
+    const db = openDb(file());
+    db.exec(`
+      insert into profile (account, name) values ('bob', 'Bob');
+      insert into follow values ('ada', 'bob'), ('bob', 'cy');
+      insert into device values ('old', 'dee', 'key', 'auth', 1), ('here', 'bob', 'key', 'auth', 2);
+      insert into offline_sitting values ('eve', 'old', 'abc');
+      insert into report (id, created_at, status, name, account, admin, text) values ('r', 1, 'passed on', 'Flo', 'flo', 1, 'hi');
+      insert into round (id, created_at, game, code, number, ending, ms) values (1, 0, 'g', 'ABCD', 1, 'jam', 1000);
+      insert into hand (round, seat, player, name, account, played, nertz_left, delta, nertz) values (1, 0, 1, 'Gil', 'gil', 0, 0, 5, 0);
+      insert into round_log values (1, '{"seats":[{"account":"hal"},{"account":"bob"}]}', '[]');
+    `);
+    const rounds = openRounds(db);
+    const players = [{ name: 'Ada', account: 'ada' }, { name: 'Bob', account: 'bob' }, { name: 'Guest', account: null }];
+    rounds.saveReal('ada', 'done', players, [[5, 9, 0]], true);
+    rounds.saveReal('ada', 'writing', players, [[1, 2, 3]], false);
+    db.close();
+    await start();
+    expect(rows('real_game')).toMatchObject([{ logged_by: null, draft: 'done' }]);
+    expect(rows('real_player')).toMatchObject([{ name: '', account: null }, { name: 'Bob', account: 'bob' }, { name: 'Guest', account: null }]);
+    expect(rows('real_score')).toHaveLength(3);
+    expect(rows('device')).toMatchObject([{ endpoint: 'here' }]);
+    expect(rows('follow')).toEqual([]);
+    expect(rows('offline_sitting')).toEqual([]);
+    expect(rows('report')).toMatchObject([{ name: null, account: null, admin: 0 }]);
+    expect(rows('hand')).toMatchObject([{ name: '', account: null }]);
+    expect(JSON.parse(rows('round_log')[0]!.header as string).seats).toEqual([{ account: null }, { account: 'bob' }]);
+
+    // The last profile gone, too.
+    await server.close();
+    write('delete from profile');
+    await start();
+    expect(rows('device')).toEqual([]);
+    expect(rows('real_player')[1]).toMatchObject({ name: '', account: null });
+  });
+
   it('goes from a table it is at in what is kept of it, at once, and a table kept from before then comes back without it', async () => {
     const ada = await signedIn(ADA);
     const bob = await signedIn(BOB);
@@ -362,6 +531,20 @@ describe('profile', () => {
         .jpeg()
         .withExif({ IFD0: { Make: 'Phonemaker', Model: 'Pocket 9' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '40/1 44/1 0/1' } })
         .toBuffer();
+
+    it('lets go of an original left by a server that only knew to remove the square', async () => {
+      const ada = await signedIn(ADA);
+      const bob = await signedIn(BOB);
+      await ada.ask(PICTURE, await photo(), { method: 'PUT' });
+      const [old] = kept();
+      await bob.ask(PICTURE, await photo(), { method: 'PUT' });
+      await server.close();
+      write("update profile set picture = null where handle = 'ada'");
+      rmSync(join(dir, 'pictures', old!));
+      await start();
+      expect(kept()).toHaveLength(1);
+      expect(kept('originals')).toEqual(kept());
+    });
 
     it('is drawn afresh, small and square and with nothing of where it was taken, and served from here as only a picture', async () => {
       const ada = await signedIn(ADA);
