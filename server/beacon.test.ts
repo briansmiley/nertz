@@ -74,7 +74,7 @@ describe('a table, as a beacon sees it', () => {
 
 describe('pings, counted', () => {
   /** Nobody's page has a name: whoever sat down goes by theirs at the table. */
-  const as = { current: () => null };
+  const as = { current: () => null, takes: () => true };
 
   // SMI-711: with the push service down as someone sat down, nobody could be told of them for an hour.
   it('counts one that reached none of a follower\'s browsers as none, and one that reached any of them', async () => {
@@ -108,9 +108,24 @@ describe('pings, counted', () => {
       done++;
     };
     let done = 0;
-    openBeacon({ accounts: { current: () => ({ name: 'Ada' }) as never, pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push }).ping('ada', 'not Bob', 'ABCD', () => false);
+    openBeacon({ accounts: { takes: () => true, current: () => ({ name: 'Ada' }) as never, pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push }).ping('ada', 'not Bob', 'ABCD', () => false);
     await vi.waitFor(() => expect(done).toBe(25));
     expect([most, [...names]]).toEqual([10, ['Ada']]);
+  });
+
+  // SMI-711: whoever signed out while a ping waited its turn was pinged all the same.
+  it('asks again as each goes out: a browser that takes them no more by then is passed over', async () => {
+    const devices = Array.from({ length: 11 }, (_, i) => ({ ...DEVICE, endpoint: `${DEVICE.endpoint}${i}` }));
+    let go = (): void => {};
+    const wait = new Promise<void>((ok) => (go = ok));
+    const push = vi.fn<Push>(() => wait);
+    let out = false;
+    const beacon = openBeacon({ accounts: { ...as, takes: (id) => !(out && id === 'f10'), pinged: () => devices.map((d, i) => ({ id: `f${i}`, devices: [d] })), unsubscribe: () => {} }, push });
+    beacon.ping('ada', 'Ada', 'ABCD', () => false);
+    out = true;
+    go();
+    await new Promise((done) => setTimeout(done, 5));
+    expect(push).toHaveBeenCalledTimes(10);
   });
 
   it('is off, and says so as the server starts, for keys no ping could be signed with', () => {
@@ -136,7 +151,7 @@ describe('pings, counted', () => {
     const nobody = () => false;
     const OTHER: Device = { ...DEVICE, endpoint: 'https://fcm.googleapis.com/send/other' };
     const pushed: { device: Device; ping: Ping }[] = [];
-    const unsubscribe = vi.fn<(endpoint: string) => void>();
+    const unsubscribe = vi.fn<(account: string, endpoint: string, auth?: string) => void>();
     const accounts = { ...as, pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe };
     const beacon = openBeacon({ accounts, push: async (device, ping) => (pushed.push({ device, ping }), device === OTHER ? 'gone' : undefined), now: () => at });
 
@@ -144,7 +159,7 @@ describe('pings, counted', () => {
     beacon.ping('ada', 'Ada', 'WXYZ', nobody); // (left, and sat down somewhere else)
     expect(pushed).toEqual([DEVICE, OTHER].map((device) => ({ device, ping: { name: 'Ada', code: 'ABCD', url: '/?room=ABCD' } })));
     expect(said(pushed[0]!.ping)).toBe('Ada is at a table');
-    await vi.waitFor(() => expect(unsubscribe.mock.calls).toEqual([[OTHER.endpoint]]));
+    await vi.waitFor(() => expect(unsubscribe.mock.calls).toEqual([['bob', OTHER.endpoint, OTHER.auth]])); // (as it was tried, and no other)
 
     at = PING_EVERY_MS - 1;
     beacon.ping('ada', 'Ada', 'WXYZ', nobody);
@@ -286,6 +301,23 @@ describe('beacon, end to end', () => {
     expect((await bob.ask('/api/auth/sign-out', {})).status).toBe(200);
     await opens(ada, 'Ada');
     await vi.waitFor(() => expect(pushed.map((p) => p.device)).toEqual([deviceOf('phone')]));
+    expect(rows(join(dir, 'nertz.db'), 'device').map((d) => d.endpoint)).toEqual([deviceOf('phone').endpoint]); // (and where it was reached is kept no longer)
+  });
+
+  // SMI-711: its service worker told the server of its new address as whoever was signed in by then.
+  it('a browser its push service has moved goes on taking the pings it took, of whoever it did; and one that took none takes none', async () => {
+    await start();
+    const [bob, cyd] = [await signedIn(BOB), await signedIn(CYD)];
+    await takes(bob, 'old');
+    const device = () => rows(join(dir, 'nertz.db'), 'device').map((d) => [d.account, d.endpoint]);
+    const [[whose]] = device() as [[string, string]];
+    const moves = (was: string, now: string) => put(cyd, '/profile/push?moved', { ...subscription(deviceOf(now)), was: deviceOf(was).endpoint });
+    expect(await moves('old', 'new')).toBe(204); // (Cyd signed in there by now: Bob's all the same)
+    expect(device()).toEqual([[whose, deviceOf('new').endpoint]]);
+    expect(await moves('old', 'newer')).toBe(404);
+    expect((await bob.ask('/profile/session', undefined, { method: 'DELETE' })).status).toBe(204);
+    expect(await moves('new', 'newer')).toBe(404);
+    expect(device()).toEqual([]);
   });
 
   it('never pings for a table made private in its first moments', async () => {
@@ -318,7 +350,10 @@ describe('beacon, end to end', () => {
     expect((await bob.ask('/profile/push', subscription(DEVICE), { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
     expect(await put(bob, '/profile/push', subscription(DEVICE))).toBe(204);
     expect(rows(join(dir, 'nertz.db'), 'device')).toMatchObject([DEVICE]);
-    expect((await bob.ask('/profile/push', { endpoint: DEVICE.endpoint }, { method: 'DELETE' })).status).toBe(204);
+    expect((await bob.ask('/profile/push', { endpoint: DEVICE.endpoint, of: 'someone' }, { method: 'DELETE' })).status).toBe(204);
+    expect(rows(join(dir, 'nertz.db'), 'device')).toHaveLength(1); // (it takes none of theirs: Bob's are Bob's)
+    const { id } = (await (await bob.ask('/profile')).json()) as { id: string };
+    expect((await bob.ask('/profile/push', { endpoint: DEVICE.endpoint, of: id }, { method: 'DELETE' })).status).toBe(204);
     expect(rows(join(dir, 'nertz.db'), 'device')).toEqual([]);
   });
 

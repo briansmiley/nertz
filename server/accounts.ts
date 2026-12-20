@@ -47,8 +47,12 @@ export interface Accounts {
   who(headers: IncomingHttpHeaders): Promise<Account | null>;
   /** As `who`, with which signing in of theirs it is: the id of its session, which stands until it is signed out or runs out. */
   session(headers: IncomingHttpHeaders): Promise<SignIn | null>;
-  /** Calls `l` with each session as it is ended (signed out, in whichever window), once it is. (Not for those that go with their account: `forget`.) */
-  onEnded(l: (session: string) => void): void;
+  /** Whether session `id` still stands: begun, not ended since, and not run out. (None said: no.) */
+  stands(id: string | undefined): boolean;
+  /** Ends session `id`: signed out. */
+  end(id: string): void;
+  /** Calls `l` each time a session has been ended, by whatever way. (One that runs out does so by itself: `stands`.) */
+  onEnded(l: () => void): void;
   /** What `account`'s profile says now: null for an account gone. */
   current(account: string): Omit<Account, 'id' | 'admin'> | null;
   /** Whose page `handle` is, the name they go by, the picture they put up, and whether it is theirs alone: null for nobody's. */
@@ -80,8 +84,14 @@ export interface Accounts {
   setBeacon(account: string, beacon: Beacon): void;
   /** This browser takes the pings of whoever `as` is, for as long as that signing in stands (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
   subscribe(as: SignIn, device: Device): void;
-  /** The browser reached at `endpoint` takes no more pings. */
-  unsubscribe(endpoint: string): void;
+  /** The browser reached at `was` is reached as `device` says from now on, for whoever it takes pings of already: false, and nothing done, if it takes none. */
+  resubscribe(was: string, device: Device): boolean;
+  /** The browser reached at `endpoint` takes no more pings of `account`'s (if it was told of with the secret `auth`, when that is said). */
+  unsubscribe(account: string, endpoint: string, auth?: string): void;
+  /** Whether `device` takes `account`'s pings now: told of, and the signing in it was told of by still standing. */
+  takes(account: string, device: Device): boolean;
+  /** Browsers whose signing in is over are forgotten. (Those of one ended are at once; this is for those that ran out.) */
+  tidy(): void;
   /**
    * Who is pinged when `account` sits down, by its Beacon: nobody for one that is off, else those who follow it (for
    * `mutuals`, only those it follows back), each with the browsers they take pings on and are still signed in in.
@@ -93,8 +103,6 @@ export interface Accounts {
    * lines that sign a browser in as them (and forget whoever it was before). Null for nobody's.
    */
   signInAs(handle: string): Promise<string[] | null>;
-  /** Signs out whoever the cookie in `headers` is: the Set-Cookie lines that forget them in their browser. */
-  signOut(headers: IncomingHttpHeaders): Promise<string[]>;
   /** Everything accounts keep of `account`: its profile, whoever it follows and whoever follows it, its sessions, its link to Google, and it. (Run it in a transaction, with whatever else of theirs goes too.) */
   forget(account: string): void;
 }
@@ -280,7 +288,9 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     giveHandle((handle) => made.run(account, name, handle), handlesFor(name));
   };
   const allowance = codeAllowance();
-  const ended: ((session: string) => void)[] = [];
+  const ended: (() => void)[] = [];
+  /** A session has been ended: so has what it was told of. */
+  const over = (): void => (tidy(), ended.forEach((l) => l()));
   const config = {
     appName: 'Nertz',
     baseURL: options.url,
@@ -335,7 +345,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
           after: async (user) => make(user.id, user.name),
         },
       },
-      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) }, delete: { after: async (session) => ended.forEach((l) => l(session.id)) } },
+      session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }), after: async (session) => void takeGooglePicture(session.userId) }, delete: { after: async () => over() } },
       account: {
         create: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
         update: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
@@ -368,7 +378,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     const had = googled.get(account) as { image: string | null; taken: number } | undefined;
     if (!had?.image || had.taken) return;
     taking.add(account);
+    let place: (() => void) | null = null;
     try {
+      place = pictures.place();
+      if (!place) return; // (too many at once: the next time they sign in)
       const url = googlePictureUrl(had.image);
       const sent = url && (await fetchGoogle(url));
       const id = sent ? await pictures.put(sent) : null;
@@ -378,6 +391,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       console.error('accounts: the picture Google has for an account could not be taken up', err);
     } finally {
       taking.delete(account);
+      place?.();
     }
   };
   // Anyone with a picture from Google not yet taken up has it taken up now, one at a time, out of the boot's way.
@@ -407,12 +421,18 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
   const subscribe = db.prepare('insert or replace into device (endpoint, account, session, p256dh, auth, added) values (?, ?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
   const trim = db.prepare('delete from device where account = :me and endpoint not in (select endpoint from device where account = :me order by added desc limit :most)');
-  const unsubscribe = db.prepare('delete from device where endpoint = ?');
+  const unsubscribe = db.prepare('delete from device where account = :account and endpoint = :endpoint and auth = coalesce(:auth, auth)');
+  /** Whether a device's signing in still stands, as the database asks it. */
+  const STANDS = 'exists (select 1 from session where session.id = device.session and session.userId = device.account and session.expiresAt > :now)';
+  const resubscribe = db.prepare(`update or replace device set endpoint = :endpoint, p256dh = :p256dh, auth = :auth where endpoint = :was and ${STANDS}`);
+  const takes = db.prepare(`select 1 from device where account = :account and endpoint = :endpoint and auth = :auth and ${STANDS}`);
+  const unstood = db.prepare(`delete from device where not ${STANDS}`);
+  const tidy = (): void => void unstood.run({ now: new Date().toISOString() });
   // The browsers of whoever follows them (`mutuals`: and is followed back), signed in there still.
   const followers = db.prepare(
     `select follow.account as id, endpoint, p256dh, auth
-       from follow join device on device.account = follow.account join session on session.id = device.session and session.userId = device.account
-      where follow.followed = :me and session.expiresAt > :now
+       from follow join device on device.account = follow.account
+      where follow.followed = :me and ${STANDS}
         and (:beacon = 'followers' or exists (select 1 from follow back where back.account = :me and back.followed = follow.account))
       order by follow.account, device.added`,
   );
@@ -426,12 +446,16 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   };
   const handler = toNodeHandler(auth);
   const until = db.prepare('select expiresAt from session where id = ?');
+  const ending = db.prepare('delete from session where id = ?');
+  // (A cookie is good by itself for a few minutes: whether what it says still stands is the database's to say.)
+  const stands = (id: string | undefined): boolean => {
+    const row = id === undefined ? undefined : (until.get(id) as { expiresAt: string } | undefined);
+    return !!row && Date.parse(row.expiresAt) > Date.now();
+  };
   const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => {
     // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
     const signed = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-    // (The cookie is good by itself for a few minutes: whether what it says still stands is the database's to say.)
-    const stands = signed && (until.get(signed.session.id) as { expiresAt: string } | undefined);
-    const profile = stands && Date.parse(stands.expiresAt) > Date.now() ? current(signed.user.id) : null;
+    const profile = signed && stands(signed.session.id) ? current(signed.user.id) : null;
     const admin = !!signed && !!options.admins?.includes(signed.user.email.toLowerCase());
     return signed && profile ? { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }) }, session: signed.session.id } : null;
   };
@@ -440,6 +464,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     handle: (req, res) => sending.run({ failed: false }, () => handler(req, res)),
     who: async (headers) => (await session(headers))?.account ?? null,
     session,
+    stands,
+    end: (id) => (ending.run(id), over()),
     onEnded: (l) => void ended.push(l),
     current,
     whose: (handle) => {
@@ -487,7 +513,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         subscribe.run(endpoint, account.id, session, p256dh, auth);
         trim.run({ me: account.id, most: MAX_DEVICES });
       }),
-    unsubscribe: (endpoint) => void unsubscribe.run(endpoint),
+    resubscribe: (was, { endpoint, p256dh, auth }) => resubscribe.run({ was, endpoint, p256dh, auth, now: new Date().toISOString() }).changes > 0,
+    unsubscribe: (account, endpoint, auth) => void unsubscribe.run({ account, endpoint, auth: auth ?? null }),
+    takes: (account, { endpoint, auth }) => !!takes.get({ account, endpoint, auth, now: new Date().toISOString() }),
+    tidy,
     pinged: (account) => {
       const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';
       if (beacon === 'off') return [];
@@ -510,7 +539,6 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const secure = sessionToken.attributes.secure ? '; Secure' : '';
       return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}${secure}`, `${sessionData.name}=; Path=/; Max-Age=0${secure}`];
     },
-    signOut: async (headers) => (await auth.api.signOut({ headers: fromNodeHeaders(headers), returnHeaders: true })).headers.getSetCookie(),
     forget: (account) => forgets.forEach((f) => f.run(account)),
   };
 }

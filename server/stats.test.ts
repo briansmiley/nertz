@@ -9,7 +9,7 @@ import { logsHandler, usageHandler } from './stats';
 async function ask(url: string): Promise<{ status: number; sittings: string[]; backs: number[] }> {
   const sittings: string[] = [];
   const backs: number[] = [];
-  const accounts = { who: async () => ({ id: 'ada', admin: true }) } as unknown as Accounts;
+  const accounts = { session: async () => ({ session: 's', account: { id: 'ada', admin: true } }) } as unknown as Accounts;
   const rounds = {
     sitting: (game: string) => (sittings.push(game), game === 'ada/g1' ? [{}] : []),
     usage: (_tz: number, _among: string, _now: number, back: number) => (backs.push(back), {}),
@@ -41,7 +41,7 @@ describe('usage', () => {
  * after any write, and makes some a moment later. Round 9 cannot be read.
  */
 async function logs(url: string, me: { id: string; admin?: true } | null, { full = false, of = (account: string | null): number[] => (account === null ? [1, 2, 3] : account === 'ada' ? [1] : [1, 2]) } = {}): Promise<{ status: number; sent: string; type?: unknown; ended: string; listening: number }> {
-  const accounts = { who: async () => me, whose: (handle: string) => (['ada', 'bob'].includes(handle) ? { id: handle } : null) } as unknown as Accounts;
+  const accounts = { session: async () => me && { session: 's', account: me }, whose: (handle: string) => (['ada', 'bob'].includes(handle) ? { id: handle } : null) } as unknown as Accounts;
   const rounds = {
     logs: of,
     logged: (id: number, shown: string) => {

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deal, type Rng } from '../shared/engine';
 import { BOT_LEVELS } from '../shared/protocol';
@@ -665,18 +666,91 @@ describe('a room hands its rounds over', () => {
   it('signed out elsewhere, a hand under way is nobody\'s, and its own window is told so too', () => {
     const kept: RoundRecord[] = [];
     let flush = (): void => {};
-    const { room } = roomWith(0, { record: (r) => kept.push(r), schedule: (f) => void (flush = f) });
+    const over = new Set<string | undefined>();
+    const { room } = roomWith(0, { record: (r) => kept.push(r), schedule: (f) => void (flush = f), stands: (session) => !over.has(session) });
     const [a, b] = [new FakeConn(), new FakeConn()];
-    room.join(a, 'Ada', 'tok-000a', true, signedAs('ada'));
+    room.join(a, 'Ada', 'tok-000a', true, { ...signedAs('ada'), session: 'ada-1' });
     room.join(b, 'Bob', 'tok-000b', true, signedAs('bob'));
     startRound(room, a);
     for (const conn of [a, b]) room.handle(conn, { t: 'intent', seq: 0, intent: { k: 'draw' } });
     const guests = () => (flush(), [a, b].map((c) => c.room.players.map((p) => !!p.guest)));
     expect(guests()).toEqual([[false, false], [false, false]]);
-    room.signedOut(a);
+    over.add('ada-1');
+    room.lapse();
     expect(guests()).toEqual([[true, false], [true, false]]);
     for (const conn of [a, b]) room.handle(conn, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
     expect(kept[0]!.hands.map((h) => h.account)).toEqual([null, 'bob']);
+  });
+
+  // SMI-711: signed out, or run out, with its player away, a hand still counted for them.
+  it('a hand is held by a signing in: over while its player is away, or with nothing said of it, it is nobody\'s', () => {
+    const kept: RoundRecord[] = [];
+    const over = new Set<string | undefined>();
+    const { room } = roomWith(0, { record: (r) => kept.push(r), stands: (session) => !over.has(session) });
+    const [a, b] = [new FakeConn(), new FakeConn()];
+    room.join(a, 'Ada', 'tok-000a', true, { ...signedAs('ada'), session: 'ada-1' });
+    room.join(b, 'Bob', 'tok-000b', true, { ...signedAs('bob'), session: 'bob-1' });
+    startRound(room, a);
+    for (const conn of [a, b]) room.handle(conn, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    room.handle(a, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    room.disconnect(a);
+    over.add('ada-1').add('bob-2'); // (another of Bob's is his own)
+    room.handle(b, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+    expect(kept[0]!.hands.map((h) => h.account)).toEqual([null, 'bob']);
+  });
+
+  // SMI-711: a window whose account changed to one playing at the table from elsewhere threw that one out, and left its own hand.
+  it('a window back as someone seated here already keeps its own seat, a guest\'s; a deliberate join takes theirs over', () => {
+    const { room } = roomWith(0);
+    const [main, rosie] = [new FakeConn(), new FakeConn()];
+    room.join(main, 'Main', 'tok-000a', true, signedAs('main'));
+    room.join(rosie, 'Rosie', 'tok-000b', true, signedAs('rosie'));
+    startRound(room, main);
+    const seats = (conn: FakeConn) => (room.flush(), conn.last.room.players.map((p) => [p.seat, p.name, !!p.guest, p.connected]));
+    for (let i = 0; i < 2; i++) {
+      room.disconnect(i ? rosie : main); // (whichever goes, the other is untouched)
+      const back = new FakeConn();
+      expect(room.join(back, 'Rosie', 'tok-000a', false, { ...signedAs('rosie'), name: 'Rosie' }, true)).toBeNull();
+      expect(back.closed).toBe(false);
+      if (!i) expect([rosie.closed, seats(back)]).toEqual([false, [[0, 'Main', true, true], [1, 'Rosie', false, true]]]);
+      else expect(seats(back)).toEqual([[0, 'Main', true, true], [1, 'Rosie', false, false]]);
+    }
+    const again = new FakeConn();
+    room.join(again, 'Rosie', 'tok-000b', false, { ...signedAs('rosie'), name: 'Rosie' }, true);
+    expect(again.last?.room.seat ?? (room.flush(), again.last.room.seat)).toBe(1);
+    const other = new FakeConn();
+    room.join(other, 'Rosie', 'tok-000a', false, signedAs('rosie')); // (come to it, from the window that had the other seat)
+    room.flush();
+    expect([again.closed, other.last.room.seat]).toEqual([true, 1]);
+    // The seat left is nobody's to come back to: no two ever share a token.
+    const one = new FakeConn();
+    room.join(one, 'Rosie', 'tok-000a', false, null, true);
+    room.flush();
+    expect(one.last.room.seat).toBe(1);
+  });
+
+  it('a window back to a place its player has since taken up in another is told so, and does not take it back', () => {
+    const { room } = roomWith(0);
+    const [laptop, phone, late] = [new FakeConn(), new FakeConn(), new FakeConn()];
+    room.join(laptop, 'Ada', 'tok-000a', true, signedAs('ada'));
+    room.disconnect(laptop);
+    room.join(phone, 'Ada', 'tok-000b', true, signedAs('ada'));
+    expect(room.join(late, 'Ada', 'tok-000a', false, signedAs('ada'), true)).toBe('Joined the table in another window.');
+    expect(phone.closed).toBe(false);
+  });
+
+  it('goes by the name of whoever it counts for', () => {
+    const { room } = roomWith(0);
+    const a = new FakeConn();
+    const name = () => (room.flush(), a.last.room.players[0]!.name);
+    room.join(a, 'Main', 'tok-000a', true, { ...signedAs('rosie'), name: 'Rosie' });
+    expect(name()).toBe('Rosie');
+    room.reaccount({ ...signedAs('rosie'), name: 'Rose' });
+    expect(name()).toBe('Rose');
+    room.resigned(a, { ...signedAs('ada'), name: 'Ada' });
+    expect(name()).toBe('Ada');
+    room.resigned(a, null);
+    expect([name(), a.last.room.players[0]!.guest]).toEqual(['Ada', true]);
   });
 
   it('shows everyone the picture an account put up, and none once it is nobody there', () => {
@@ -1190,6 +1264,26 @@ describe('over the wire', () => {
     expect(rows(join(dir, 'nertz.db'), 'hand').map((h) => h.account)).toEqual([null, null]);
     a.ws.terminate();
     g.ws.terminate();
+  });
+
+  // SMI-711: a signing in that ran out was gone by every page, and went on counting at the table.
+  it('a signing in that runs out while its hand is played leaves the round nobody\'s', async () => {
+    const ada = new Browser(server.port);
+    await ada.signIn(ADA);
+    const a = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
+    const g = await Client.open(server.port, a.last.room.code, 'Guest');
+    const room = server.rooms.get(a.last.room.code)!;
+    await startOver(room, a, [a, g]);
+    await a.did({ k: 'draw' });
+    await g.did({ k: 'draw' });
+    const db = new DatabaseSync(join(dir, 'nertz.db'));
+    db.prepare('update session set expiresAt = ?').run(new Date(Date.now() - 1000).toISOString());
+    db.close();
+    await a.did({ k: 'end', on: true });
+    await g.did({ k: 'end', on: true });
+    await vi.waitFor(() => expect(rows(join(dir, 'nertz.db'), 'hand')).toHaveLength(2));
+    expect(rows(join(dir, 'nertz.db'), 'hand').map((h) => h.account)).toEqual([null, null]);
+    for (const c of [a, g]) c.ws.terminate();
   });
 
   it("a socket opened from some other site's page, in a browser signed in here, is a guest's: its round is on nobody's record", async () => {

@@ -337,7 +337,7 @@ describe('profile', () => {
 
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);
-    expect(ada.cookie).toBe(''); // (signed out in the browser too)
+    expect(await (await ada.ask('/profile')).json()).toEqual({ ways: ['google', 'email'] }); // (the cookie is nobody's)
     expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('id');
     expect(rows('user').map((u) => u.id)).toEqual([b]);
     expect(rows('profile').map((p) => p.account)).toEqual([b]);
@@ -583,6 +583,22 @@ describe('profile', () => {
       expect([...kept(), ...kept('originals')]).toEqual([]);
     });
 
+    it('is not kept for someone who signed out while it was drawn', async () => {
+      const ada = await signedIn(ADA);
+      const sent = await photo();
+      const toBuffer = sharp.prototype.toBuffer;
+      const drawing = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (this: unknown) {
+        expect((await ada.ask('/profile/session', undefined, { method: 'DELETE' })).status).toBe(204);
+        return toBuffer.call(this);
+      });
+      try {
+        expect((await ada.ask(PICTURE, sent, { method: 'PUT' })).status).toBe(401);
+      } finally {
+        drawing.mockRestore();
+      }
+      expect([...kept(), ...kept('originals')]).toEqual([]);
+    });
+
     it('goes with the account', async () => {
       const ada = await signedIn(ADA);
       await ada.ask(PICTURE, await photo(), { method: 'PUT' });
@@ -760,6 +776,43 @@ describe('profile', () => {
     write('delete from profile');
     await start();
     expect(rows('profile')).toMatchObject([{ name: 'Ada', handle: 'ada', handle_chosen: 0 }]);
+  });
+
+  // SMI-711: Sign out pressed in one window ended the signing in of whoever had signed in since in another.
+  it('signs out whoever the window says, and nobody else: another signing in of theirs stands, and so does anyone else\'s', async () => {
+    const [ada, phone, bob] = [await signedIn(ADA), await signedIn(ADA), await signedIn(BOB)];
+    const { id } = (await (await ada.ask('/profile')).json()) as { id: string };
+    const out = async (browser: Browser, as?: string | null) => (await browser.ask('/profile/session', undefined, { method: 'DELETE', as })).status;
+    expect([await out(bob, id), await out(bob, null)]).toEqual([401, 401]);
+    const left = await ada.ask('/profile/session', undefined, { method: 'DELETE', as: id });
+    expect([left.status, left.headers.getSetCookie()]).toEqual([204, []]); // (no cookie is touched: by now it may be someone else's)
+    const whose = async (browser: Browser) => ((await (await browser.ask('/profile')).json()) as { name?: string }).name ?? null;
+    expect([await whose(ada), await whose(phone), await whose(bob)]).toEqual([null, 'Ada', 'Bob']);
+  });
+
+  // For main's open tabs, which do not say whose window they are: this release only (server/http.ts `unnamed`).
+  it('asked for with nobody named, is the cookie\'s as it was: but for deleting the account, and all that is new', async () => {
+    const ada = await signedIn(ADA);
+    const status = async (method: string, path: string, body?: object) => (await ada.ask(path, body, { method, as: null })).status;
+    expect(await status('PUT', '/profile', { name: 'Ada Two' })).toBe(200);
+    expect(await status('DELETE', '/profile/picture')).toBe(200);
+    expect(await status('PUT', '/profile/people/nobody-here')).toBe(404);
+    expect(await status('POST', '/stats', { id: 'x' })).toBe(400);
+    for (const [method, path] of [['DELETE', '/profile'], ['DELETE', '/profile/session'], ['POST', '/real'], ['PUT', '/profile/push']] as const) expect([path, await status(method, path, {})]).toEqual([path, path === '/profile/push' ? 404 : 401]);
+  });
+
+  it('answers in one order: no such way to ask, from elsewhere, from nobody, then too much', async () => {
+    const [ada, guest] = [await signedIn(ADA), new Browser(server.port)];
+    const big = { name: 'x'.repeat(5000) };
+    const not = await guest.ask('/profile', big, { method: 'POST' });
+    expect([not.status, not.headers.get('allow'), await not.text()]).toEqual([405, 'GET, PUT, DELETE', '']);
+    expect((await guest.ask('/profile', big, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
+    const nobody = await guest.ask('/profile', big, { method: 'PUT' });
+    expect([nobody.status, await nobody.json()]).toEqual([401, { ways: ['google', 'email'] }]);
+    const much = await ada.ask('/profile', big, { method: 'PUT' });
+    expect([much.status, await much.json()]).toEqual([413, null]);
+    expect((await guest.ask('/stats?among=robots')).status).toBe(401);
+    expect((await ada.ask('/stats?among=robots')).status).toBe(400);
   });
 
   it('is given a page of its own if it was made before there were pages: from its name, the first to sign up first', async () => {

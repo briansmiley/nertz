@@ -84,16 +84,17 @@ export interface Beacon {
   ping(account: string, name: string, code: string, there: (account: string) => boolean): void;
 }
 
-export function openBeacon({ accounts, push, now = Date.now }: { accounts: Pick<Accounts, 'pinged' | 'unsubscribe' | 'current'>; push: Push; now?: () => number }): Beacon {
+export function openBeacon({ accounts, push, now = Date.now }: { accounts: Pick<Accounts, 'pinged' | 'takes' | 'unsubscribe' | 'current'>; push: Push; now?: () => number }): Beacon {
   /** The one place a ping is counted: by who it is of and who it goes to. Kept in memory: a restart forgiving an hour's count costs little. */
   const allowance = windowed<string>(1, PING_EVERY_MS, now);
-  /** Sends `ping` to a browser, and says in the log how it went, by its push service alone (a ping taken there and not seen was hidden by the device): whether it went. */
-  const send = async (device: Device, ping: Ping): Promise<boolean> => {
+  /** Sends `ping` to a browser of `to`'s, if it takes theirs still, and says in the log how it went, by its push service alone (a ping taken there and not seen was hidden by the device): whether it went. */
+  const send = async (to: string, device: Device, ping: Ping): Promise<boolean> => {
+    if (!accounts.takes(to, device)) return false; // (turned off, or signed out there, while it waited its turn)
     const log = (what: string): void => console.log(`beacon: a ping to table ${ping.code} ${what} (${new URL(device.endpoint).hostname})`);
     try {
       const went = await push(device, ping);
       log(went === 'gone' ? 'found the browser gone' : 'sent');
-      if (went === 'gone') accounts.unsubscribe(device.endpoint);
+      if (went === 'gone') accounts.unsubscribe(to, device.endpoint, device.auth); // (as it was tried: told of anew meanwhile, it is not gone)
       return went !== 'gone';
     } catch (err) {
       log(`not sent: ${err instanceof Refused ? err.message : 'failed'}`);
@@ -108,7 +109,7 @@ export function openBeacon({ accounts, push, now = Date.now }: { accounts: Pick<
         if (there(id) || !allowance.take(of)) return [];
         let [left, went] = [devices.length, false];
         return devices.map((device) => async (): Promise<void> => {
-          went = (await send(device, ping)) || went;
+          went = (await send(id, device, ping)) || went;
           if (--left === 0 && !went) allowance.give(of); // (not one of them reached: the next time is their first)
         });
       });

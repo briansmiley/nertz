@@ -25,8 +25,8 @@ export interface Seat {
    * what cannot be read is said to be so, and at no table (it was the hello) ends the line.
    */
   hear(text: string | null): void;
-  /** It is signed in as nobody any more (`signed` says so from now on): neither is whoever it is at the table. */
-  signedOut(): void;
+  /** It is signed in as someone else, or as nobody (`signed` says who, from now on): so is whoever it is at the table. */
+  resigned(): void;
   /** Its line closed: its place at the table is kept for it to come back to. */
   detach(): void;
 }
@@ -59,7 +59,7 @@ export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null
       return room;
     },
     detach,
-    signedOut: () => room?.signedOut(conn),
+    resigned: () => room?.resigned(conn, signed()),
     hear(text) {
       const msg = text === null ? null : parseClientMsg(text);
       if (msg?.t === 'ping') return conn.send(msg.at === undefined ? { t: 'pong' } : { t: 'pong', at: msg.at });
@@ -69,7 +69,7 @@ export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null
         const target = msg.t === 'join' ? (tables.find(msg.room) ?? `Table ${msg.room} not found.`) : tables.open();
         if (typeof target === 'string') return conn.close(target);
         if (target !== room) moveOn(); // a repeated join to the same table just re-seats
-        const refusal = target.join(conn, msg.name, msg.token, msg.t === 'create', signed()); // (whoever opens a table sits down at it; whoever comes to one does if there is a seat and no round on, and else watches until they ask)
+        const refusal = target.join(conn, msg.name, msg.token, msg.t === 'create', signed(), msg.t === 'join' && msg.back); // (whoever opens a table sits down at it; whoever comes to one does if there is a seat and no round on, and else watches until they ask)
         if (refusal) return conn.close(refusal);
         tables.taken(target);
         room = target;

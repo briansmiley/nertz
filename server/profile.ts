@@ -2,10 +2,10 @@
 // one's page is), whether one's page is private, who one's Beacon pings, or one's deck style (any of them, together or not), DELETE the account; and at
 // PICTURE_PATH, PUT a picture of oneself (the image itself, as the body), GET its original or DELETE it; and at PEOPLE_PATH, GET who
 // one follows and who follows one, or at PEOPLE_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them; and at
-// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it. With the
+// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at SESSION_PATH, DELETE the signing in. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PEOPLE_PATH, PICTURE_PATH, PUSH_PATH } from '../shared/paths';
+import { PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
 import { cleanName, handleOf, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, type Account, type Beacon, type Crop, type Device, type Person } from '../shared/types';
 import type { Accounts } from './accounts';
@@ -17,9 +17,6 @@ import type { Rounds } from './rounds';
 
 /** All of it that can be changed, and room to spare. */
 const MAX_BODY_BYTES = 1024;
-
-/** The most pictures being sent or drawn at once, each its account's only one: what they come to is held in memory until its turn (server/pictures.ts). */
-const MOST_PICTURES = 16;
 
 /** The square asked for, `?crop=x,y,side`: undefined for none said, null for what is not one. */
 function cropOf(said: string | null): Crop | null | undefined {
@@ -68,10 +65,17 @@ export function deviceIn(said: unknown): Device | null {
 }
 
 export function profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }: ProfileKeeping) {
-  const { ours, who, body, nobody } = preamble({ accounts, home });
+  const { ours, who, still, session, body, nobody } = preamble({ accounts, home });
   /** The accounts a picture is being read or drawn for. */
   const drawing = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
+    // Signed out: the signing in of whoever the window says it is, and nobody else's (someone else's cookie by now is 401:
+    // whoever it was is signed in here no more). The cookie is left, good for nothing: told to forget it, a browser would
+    // forget whatever cookie it had by the time it heard.
+    if (path === SESSION_PATH) {
+      if (await who(req, res, ['DELETE'])) (accounts.end(session(req)), res.writeHead(204, { 'cache-control': 'no-store' }).end());
+      return;
+    }
     if (path === PICTURE_PATH) return picture(req, res);
     if (path === PUSH_PATH) return push(req, res);
     if (path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) return people(req, res, path);
@@ -105,8 +109,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       if (shown) changed(now); // (the tables keep nothing of an account's Beacon or deck style: a window tells its own the look of its cards)
       return json(res, 200, now);
     }
-    // All of it at once, or none; then the tables, and the cookies that forget them in this browser. (With the profile
-    // gone their cookie is nobody's already: signing out only tidies it away.)
+    // All of it at once, or none; then the tables. (With its sessions gone, a cookie of theirs is nobody's, in whatever browser.)
     const { id } = asker;
     const had = transaction(db, () => {
       rounds?.forget(id);
@@ -117,8 +120,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     });
     pictures?.remove(had); // (after: a file gone with its row kept would be worse than one kept with its row gone)
     gone(id);
-    const forgotten = await accounts.signOut(req.headers).catch((err: unknown) => (console.error('profile: signing out a deleted account', err), []));
-    res.writeHead(204, { 'cache-control': 'no-store', 'set-cookie': forgotten }).end();
+    res.writeHead(204, { 'cache-control': 'no-store' }).end();
   };
 
   /**
@@ -145,31 +147,31 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
 
   /**
    * GET the key a browser subscribes to pings with, for anyone (404 where none are sent to browsers). PUT a browser's
-   * subscription, signed in: it takes your pings from now on. DELETE one, by its `endpoint`: it takes no more (whoever
-   * asks: only the browser itself knows where it is reached).
+   * subscription, signed in: it takes your pings from now on, for as long as you are signed in there. DELETE one, by its
+   * `endpoint` and whose pings it took (`of`): it takes no more of them (whoever asks: only the browser itself knows
+   * where it is reached). PUT one with the address it had (`was`): the same browser, which its push service has moved; it
+   * takes the pings it took, of whoever it did, and if it took none (or they have signed out), 404.
    */
   async function push(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
     const ways = ['GET', 'PUT', 'DELETE'];
     if (pushKey === null) return json(res, 404, null);
-    if (method !== 'PUT') {
-      if (!ours(req, res, ways)) return;
-      if (method === 'GET') return json(res, 200, { key: pushKey });
-      const sent = await body(req, res, null, MAX_DEVICE_BYTES);
-      if (!sent) return;
-      const endpoint = (sent.said as { endpoint?: unknown } | null)?.endpoint;
-      if (typeof endpoint !== 'string') return json(res, 400, null);
-      accounts.unsubscribe(endpoint);
+    // (Moved by its service worker, which cannot know whose window is open, if any: it says only which browser it was.)
+    const by = method === 'PUT' && !new URL(req.url ?? '/', 'http://localhost').searchParams.has('moved') ? await who(req, res, ways) : null;
+    if (by === null && (res.headersSent || !ours(req, res, ways))) return;
+    if (method === 'GET') return json(res, 200, { key: pushKey });
+    const sent = await body(req, res, by, MAX_DEVICE_BYTES);
+    if (!sent) return;
+    const { endpoint, of, was } = (sent.said ?? {}) as { endpoint?: unknown; of?: unknown; was?: unknown };
+    if (method === 'DELETE') {
+      if (typeof endpoint !== 'string' || typeof of !== 'string') return json(res, 400, null);
+      accounts.unsubscribe(of, endpoint);
       return void res.writeHead(204).end();
     }
-    const me = await who(req, res, ways);
-    const sent = me && (await body(req, res, me, MAX_DEVICE_BYTES));
-    if (!sent) return;
     const device = deviceIn(sent.said);
     if (!device) return json(res, 400, null);
-    const as = await accounts.session(req.headers);
-    if (as?.account.id !== me.id) return void nobody(res);
-    accounts.subscribe(as, device);
+    if (sent.me) accounts.subscribe({ account: sent.me, session: session(req) }, device);
+    else if (typeof was !== 'string' || !accounts.resubscribe(was, device)) return json(res, 404, null);
     res.writeHead(204).end();
   }
 
@@ -177,8 +179,8 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
    * PUT a picture of yourself, with the square of it to show (`cropOf`), or with no body another square of the one you
    * have, or DELETE yours: answered with your profile as it now is. Which one another square is of is said (`?of=`, its
    * address): no longer the one you have (changed in another window), it is 409, and the one you have stays. GET: its
-   * original, which nobody else is ever given. One picture of an account's is taken at a time, and MOST_PICTURES of
-   * everyone's: past that it is to be sent again (429), and is not read.
+   * original, which nobody else is ever given. One picture of an account's is taken at a time, and so many of
+   * everyone's (server/pictures.ts): past that it is to be sent again (429), and is not read.
    */
   async function picture(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
@@ -193,12 +195,14 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       return had ? pictures.serveOriginal(had, req, res) : json(res, 404, null);
     }
     if (method !== 'PUT') return repicture(req, res, asker);
-    if (drawing.has(asker.id) || drawing.size >= MOST_PICTURES) return json(res, 429, null);
+    const leave = drawing.has(asker.id) ? null : pictures.place();
+    if (!leave) return json(res, 429, null);
     drawing.add(asker.id);
     try {
       await repicture(req, res, asker);
     } finally {
       drawing.delete(asker.id);
+      leave();
     }
   }
 
@@ -218,10 +222,10 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     const id = !sent || crop === null ? null : sent.length ? await pictures.put(sent, crop) : had && crop ? await pictures.recut(had, crop) : null;
     let unused = id; // the new one, until the account has it; then the one it had
     try {
-      // (Asked again: the account may have gone while the picture was drawn, or have another picture than the one cut.)
-      const still = accounts.current(me.id);
-      if (!still) return void nobody(res);
-      if (recut && still.picture !== me.picture) return json(res, 409, null);
+      // (Asked again: they may have signed out, or the account gone, while the picture was drawn, or have another picture than the one cut.)
+      const now = still(req, me);
+      if (!now) return void nobody(res);
+      if (recut && now.picture !== me.picture) return json(res, 409, null);
       if (method === 'PUT' && !id) return json(res, 400, null);
       unused = accounts.repicture(me.id, id);
     } finally {

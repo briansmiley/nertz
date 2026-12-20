@@ -140,7 +140,7 @@ async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNul
 }
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
-  const { who, body, nobody } = preamble({ accounts, home });
+  const { who, still, body, nobody } = preamble({ accounts, home });
   const sent = windowed<string>(OFFLINE_SHARES, OFFLINE_MS);
   /** The accounts a round played offline is being read or played back for now: one at a time each. */
   const sending = new Set<string>();
@@ -191,7 +191,7 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
       if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
       const round = await offlineRound(said.round, me.id, (game) => rounds.offline(me.id, game));
       if (!round) return json(res, 400, null);
-      if (!accounts.current(me.id)) return void nobody(res); // (deleted while it was played back: nothing is kept of them)
+      if (!still(req, me)) return void nobody(res); // (signed out, or deleted, while it was played back: nothing is kept)
       rounds.keep(round, Math.min(at, now), id);
       json(res, 200, { ok: true });
     } finally {

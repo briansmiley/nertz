@@ -7,7 +7,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, openAccounts, type AccountsOptions, type SignIn } from './accounts';
@@ -165,6 +165,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   };
 
   const sweep = (now = Date.now()): void => {
+    // (A signing in that runs out says nothing as it does: looked for here.)
+    lapse();
+    accounts?.tidy();
     for (const [room, since] of idleSince) {
       if (now - since < (room.phase === 'lobby' ? LOBBY_TTL_MS : ROOM_TTL_MS)) continue;
       forget(room);
@@ -201,10 +204,12 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const logs = accounts && rounds && logsHandler({ accounts, rounds });
   const real = accounts && rounds && realHandler({ accounts, rounds, home });
   /**
-   * Who each open socket is signed in as: what its cookie said as it opened, until that signing in is over (signed out, or
-   * the account gone), and then nobody. `over` tells the socket, and its table, that it is.
+   * Who each open socket is signed in as: what its cookie said as it opened, until that signing in is over (signed out, run
+   * out, or the account gone), and then nobody. `over` tells the socket that it is.
    */
   const signed = new Map<WebSocket, SignIn & { over: () => void }>();
+  /** Whether a signing in still stands. */
+  const stands = (session: string | undefined): boolean => !!accounts?.stands(session);
   /** Does `change` to every table, and keeps at once each one it changed: what is kept of an account is never what it was before. */
   const keepChanged = (change: (room: Room) => void): void =>
     keep(
@@ -216,14 +221,15 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     );
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
   const gone = (account: string): void => {
-    signOut((as) => as.account.id === account);
+    lapse();
     keepChanged((room) => room.forgetAccount(account));
   };
-  /** The sockets signed in as `whose` picks are nobody's from now on, and their tables hear it. */
-  const signOut = (whose: (as: SignIn) => boolean): void => {
-    for (const [ws, as] of signed) if (whose(as)) (signed.delete(ws), guard('a signing out', as.over));
+  /** Some signing in may be over: every socket and every seat (whoever has it here or away) of one that is, is nobody's from now on. */
+  const lapse = (): void => {
+    for (const [ws, as] of signed) if (!stands(as.session)) (signed.delete(ws), guard('a signing out', as.over));
+    keepChanged((room) => room.lapse());
   };
-  accounts?.onEnded((session) => signOut((as) => as.session === session));
+  accounts?.onEnded(lapse);
   /** An account has changed (its page made private, its picture): its sockets are it as it now is, and so is whoever sits at a table as it. */
   const changed = (account: Account): void => {
     for (const as of signed.values()) if (as.account.id === account.id) as.account = account;
@@ -280,7 +286,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     guard('keeping a round', () => rounds.keep(round));
     unkeep(round.code);
   };
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, came, ...(options.changes && { changes: options.changes }) };
+  const tableOptions: RoomOptions = { stands, hearMs, deal: options.deal, record, came, ...(options.changes && { changes: options.changes }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. One that cannot be brought back (kept by a server that kept them otherwise, with no upgrade
   // from it) is kept no longer. Each account at one is as it is now, and they are kept again so, at once: an account
@@ -291,6 +297,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       unkeep(code);
       continue;
     }
+    room.lapse(); // (signed out, or run out, since it was kept)
     rooms.set(code, room);
     idleSince.set(room, Date.now());
   }
@@ -343,7 +350,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       } else if (path.startsWith(`${PICTURES_PATH}/`)) {
         if (!pictures) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         pictures.serve(path, req, res);
-      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PUSH_PATH || path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) {
+      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PUSH_PATH || path === SESSION_PATH || path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) {
         route(res, 'profile', profile ? () => profile(req, res, path) : null);
       } else if (path === FEEDBACK_PATH) {
         feedback.handle(req, res).catch(() => failed(res, { ok: false }));
@@ -449,10 +456,13 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     };
     const conn: Conn = { send, close: over };
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
-    const seat = seatAt(conn, tablesFor(from), () => signed.get(ws)?.account ?? null);
-    /** Which build the server serves, and who this socket is signed in as: said as it opens, and again if it is signed out. */
+    const seat = seatAt(conn, tablesFor(from), () => {
+      const as = signed.get(ws);
+      return as && stands(as.session) ? { ...as.account, session: as.session } : null;
+    });
+    /** Which build the server serves, and who this socket is signed in as: said as it opens, and again once that is over. */
     const welcome = (): void => send({ t: 'welcome', build, as: signed.get(ws)?.account.id ?? null });
-    if (as) signed.set(ws, { ...as, over: () => (welcome(), seat.signedOut()) });
+    if (as) signed.set(ws, { ...as, over: welcome });
     welcome();
 
     ws.on('pong', () => {

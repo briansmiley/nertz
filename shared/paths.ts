@@ -16,9 +16,11 @@ export const REAL_GUESTS_PATH = `${REAL_PATH}/guests`;
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
+/** One's signing in itself: `DELETE` it, and it is over (server/profile.ts). */
+export const SESSION_PATH = `${PROFILE_PATH}/session`;
 /** Who you follow and who follows you (`Person`); at `${PEOPLE_PATH}/<handle>`, following them (PUT) or not (DELETE). */
 export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
-/** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device`, `DELETE` one. */
+/** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device` (of yours; or with the address it had, `was`, the same one moved), `DELETE` one. */
 export const PUSH_PATH = `${PROFILE_PATH}/push`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';

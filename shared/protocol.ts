@@ -101,7 +101,7 @@ export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
   | { t: 'create'; name: string; token: string }
   /** Come into (or reconnect to) an existing table: to a seat if one is free and no round is being played, and else to watch, until you ask for one (`sit`). An unknown code is an error. */
-  | { t: 'join'; room: string; name: string; token: string }
+  | { t: 'join'; room: string; name: string; token: string; back?: true }
   | { t: 'start' }
   /** For trying things out, refused by a server in production: the table, just opened, is built into a screen at once (`SCREENS`). Whoever deals, in the lobby before the first round. */
   | ({ t: 'screen' } & ScreenAsked)
@@ -513,7 +513,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       if (!name || !TOKEN_RE.test(v.token)) return null;
       if (v.t === 'create') return { t: 'create', name, token: v.token };
       const room = typeof v.room === 'string' ? v.room.trim().toUpperCase() : '';
-      return isRoomCode(room) ? { t: 'join', room, name, token: v.token } : null;
+      return isRoomCode(room) ? { t: 'join', room, name, token: v.token, ...(v.back === true && { back: true as const }) } : null;
     }
     case 'start':
       return { t: 'start' };
