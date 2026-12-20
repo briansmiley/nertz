@@ -53,10 +53,10 @@ jobs:
           new: ${{ needs.test.outputs.kept }}
           from: ${{ needs.test.outputs.from }}
         run: |
-          # Not reachable three times running: as before, no game to protect.
+          # No answer of the game's three times running (none at all, or some other page): as before, no game to protect.
           health() {
             for t in 1 2 3; do
-              if b=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz"); then printf '%s' "$b"; return 0; fi
+              if b=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz") && jq -e 'type == "object"' <<<"$b" > /dev/null 2>&1; then printf '%s' "$b"; return 0; fi
               sleep 5
             done
             return 1
@@ -83,7 +83,7 @@ jobs:
           }
           # Asked afresh each time: the live server may have been restarted and be keeping games again.
           for i in $(seq 1 180); do
-            if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying."; exit 0; fi
+            if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached or isn't the game's: no game to protect, deploying."; exit 0; fi
             if why=$(comes_back "$body"); then echo "$why Deploying."; exit 0; fi
             n=$(jq -r '.games // .connections' <<<"$body" || echo unknown)
             if [ "$n" = "0" ]; then echo "$why No game on: deploying."; exit 0; fi
@@ -92,7 +92,7 @@ jobs:
           done
           echo "Still playing after 90 minutes. Run Deploy on the latest $GITHUB_REF_NAME when no game is on."
           exit 1
-      # Staging has the aids for trying things out (TESTING=1: `?screen=`, `?deal=`, Shift+D, Shift+N), so a change can be
+      # Staging has the aids for trying things out (TESTING=1: `?screen=`, `?setup=`, Shift+D, Shift+N), so a change can be
       # seen there with the same links as on its preview; production never has them. And SEED=1: made-up accounts to sign in
       # as, at /dev/as/<handle> (server/seed.ts), made afresh at each boot, which every preview copies.
       - run: |

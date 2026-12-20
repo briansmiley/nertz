@@ -857,7 +857,7 @@ scripts/  what a deployed server may need run by hand (in the production image)
 lab/      code the game never runs: hand-run tools, measurements, work in progress; lab/README.md lists them
 ```
 
-Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves) and `tsx`
+Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves), `web-push` (Beacon's pings) and `tsx`
 (runs the TypeScript server directly, so there is no server build step). `react`, `react-dom` and `motion` (card
 animation) are the client's, built into `dist/`, so they are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
 
@@ -904,7 +904,7 @@ is a few kilobytes and a busy table is a few messages a second.
 
 The way to put a bad release right is another change through staging. Never put the old image on the upgraded
 volume or run an old Deploy job again. That job builds the old commit. The old code can lose open tables, leave a deleted
-player's name on a score sheet or show the wrong part of a picture. Take a volume snapshot just before a release
+player's name on a score sheet, show the wrong part of a picture or fail to take down a real game. Take a volume snapshot just before a release
 in case the file is ruined. Restoring it loses everything written since and can bring back deleted accounts. The game
 keeps no list of deletions, so there is no way to tell from the snapshot which accounts those were.
 
@@ -1030,7 +1030,6 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   over the line of text under your nertz pile.
 - **Chat in a small window.** With the panel open during a round in a window under about 1250 px wide, it lies over the
   captions under your nertz pile and, narrower still, over the pile's edge. Hide it to play.
-- **No spectators.**
 
 ## Accounts
 
@@ -1051,7 +1050,7 @@ address stays as it is (so Google comes back to it), and the browser's back turn
 address is the table's (`/?room=<code>`): wherever the browser's back or forward lands, it is put back, so a reload sits
 back down. Only `client/address.ts` writes the address, and `client/view.ts` alone says what is up from it.
 
-Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and the picture they put up (never Google's; their initial without one), their record, and under it the
+Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and their picture (the one they put up, or else Google's; their initial without one), their record, and under it the
 record of whoever is looking against them. Only someone signed in can see it (anyone else is shown the way in, on the pad, which
 comes back to it). At a table, someone signed in sees the names of the others signed in there as links to their pages,
 in the lobby and on the score sheet; each opens in a tab of its own, so the table stays where it is. A page made
@@ -1069,7 +1068,13 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   at it (`game`: from the table's opening, or its last start-over), how it ended, how long it took, each hand's score,
   who played it within the sitting, the name it was played under and whether they had left before the end, and each snipe (who sniped whom, with which card). A hand played signed in also
   carries the account's id. A hand nobody played (no move, draw or card taken up in the round: idle, or gone unnoticed) is
-  left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone, or the server restarted) is not kept. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
+  left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone for good) is not kept; one under way as the server stops comes back with its table, and is kept once it is played out. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
+- **Tables** (`room`): every open table, as a restart brings it back (see [Hosting](#hosting)); gone with the table.
+- **Round logs** (`round_log`): how each round was played, move by move.
+- **Offline sittings** (`offline_sitting`): which account a sitting played offline belongs to.
+- **Real games** (`real_game`, `real_player`, `real_score`): games with real cards, written down by someone signed in.
+- **Follows** (`follow`): who follows whom.
+- **Browsers** (`device`): where Beacon's pings go, for whoever has Receive on there.
 - **Reports** (`server/reports.ts`): what players send with the bug button (see [Feedback](#feedback)).
 - **Accounts**: Better Auth's own tables (user, session, account, verification), which it brings up to date on boot:
   who signed in, as Google or their email says. Deleting an account takes its sign-ins with it.

@@ -125,7 +125,7 @@ jobs:
           # The volume ties the machine to one host. When that host has no room ("could not reserve resource for
           # machine: insufficient memory available to fulfill request on the current host"), no retry can move it,
           # so the preview starts over on a new volume instead (the next step). Any other failure fails the run.
-          # TESTING=1: the aids for trying things out (`?deal=`, Shift+N; README "Run the two-window demo"), which
+          # TESTING=1: the aids for trying things out (`?setup=`, Shift+N; README "Run the two-window demo"), which
           # staging has too and production never has.
           set -o pipefail
           if flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
