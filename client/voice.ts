@@ -90,8 +90,8 @@ const sent = (): MediaStream | null => live()?.stream ?? mic;
 let meterTimer: ReturnType<typeof setInterval> | undefined;
 const peers = new Map<number, Peer>();
 const meters = new Map<number, { node: AnalyserNode; source: MediaStreamAudioSourceNode }>();
-/** Counts how often the microphone was asked for, or that given up, so an answer to an earlier microphone request is recognised as stale. */
-let asks = 0;
+/** Counts presses of Join, so an answer to an earlier microphone request is recognised as stale. */
+let asks = 0; // (and whenever else it is asked for (`take`), or let go (`letGo`))
 
 const set = (next: Partial<VoiceState>): void => state.set({ ...state.get(), ...next });
 
