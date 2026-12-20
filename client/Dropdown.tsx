@@ -5,7 +5,8 @@ import { useDismiss } from './dismiss';
  * One of a few choices. The one chosen; pressed, all of them on a slip over what is under it (above it where there is
  * no room below; where there is room on neither side, the side with more, scrolling), put away by choosing, by Esc, or
  * by a press anywhere else. `label` names what is being chosen, `said` an option in words, `show` how it is drawn (its
- * words, unless told otherwise); `lead` goes before the one chosen.
+ * words, unless told otherwise); `lead` goes before the one chosen. With none chosen (`value` null: choosing does
+ * something there and then), it stands under its `label`.
  */
 export function Dropdown<T extends string>({
   value,
@@ -17,7 +18,7 @@ export function Dropdown<T extends string>({
   lead,
   className,
 }: {
-  value: T;
+  value: T | null;
   options: readonly T[];
   choose: (v: T) => void;
   label: string;
@@ -44,7 +45,7 @@ export function Dropdown<T extends string>({
     // Room on neither side (a phone on its side): the side with more, the list scrolling within it to the one chosen.
     if (!fits) el.style.maxHeight = `${Math.max(above, below)}px`;
     const chosen = el.querySelector<HTMLElement>('[aria-selected="true"]');
-    chosen?.focus({ preventScroll: true });
+    (chosen ?? el.querySelector<HTMLElement>('[role="option"]'))?.focus({ preventScroll: true });
     if (chosen) el.scrollTop = chosen.offsetTop + chosen.offsetHeight - el.clientHeight;
   }, [open]);
   /** Put away, with the focus back on what opened it. */
@@ -67,9 +68,9 @@ export function Dropdown<T extends string>({
   };
   return (
     <div ref={here} className={className ? `dropdown ${className}` : 'dropdown'} onKeyDown={onKey}>
-      <button ref={shown} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${said(value)}`} onClick={() => setOpen(!open)}>
+      <button ref={shown} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={value === null ? undefined : `${label}: ${said(value)}`} onClick={() => setOpen(!open)}>
         {lead}
-        {show(value)}
+        {value === null ? label : show(value)}
         <svg className="caret" viewBox="0 0 10 6" aria-hidden="true">
           <path d="M1 1l4 4 4-4" />
         </svg>

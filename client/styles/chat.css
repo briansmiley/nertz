@@ -18,7 +18,8 @@
   opacity: 0.35;
 }
 
-.chat button {
+/* (A dropdown in a slip keeps its own look.) */
+.chat button:not(:where(.dropdown *)) {
   padding: 4px 10px 5px;
   border: 1.5px solid var(--ink);
   border-radius: 99px;
@@ -560,6 +561,13 @@
   max-height: calc(100dvh - 10rem - var(--keep-t, 0px) - var(--keep-b, 0px));
   overflow-y: auto;
   grid-auto-rows: minmax(28px, auto);
+}
+
+/* (At the slip's right edge, its names open inwards.) */
+.watchers .dropdown [role='listbox'] {
+  left: auto;
+  right: 0;
+  translate: none;
 }
 
 .watchers li {

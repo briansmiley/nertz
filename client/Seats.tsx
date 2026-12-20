@@ -180,10 +180,14 @@ export function SitControl(props: { place: Place; other?: PlayerView; strip?: bo
     const choices = props.watchers.filter(({ who, place }) => who.id !== props.me && place.action === 'queue');
     if (!choices.length) return null;
     return (
-      <select className="sit" aria-label="Add to the queue" value="" onChange={(e) => sit(true, Number(e.target.value))}>
-        <option value="" disabled>Queue…</option>
-        {choices.map(({ who }) => <option key={who.id} value={who.id}>{who.name}</option>)}
-      </select>
+      <Dropdown
+        className="queue"
+        value={null}
+        options={choices.map(({ who }) => String(who.id))}
+        choose={(id) => sit(true, Number(id))}
+        label="Queue"
+        said={(id) => choices.find(({ who }) => String(who.id) === id)!.who.name}
+      />
     );
   }
   const { place: { action }, other, strip } = props;
@@ -239,7 +243,7 @@ export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean })
     if (!group.length) return null;
     const label = SEAT_STATUS[group[0]!.place.status];
     return (
-      <p className="watching" key={label}>
+      <div className="watching" key={label}>
         <small>{label}</small>
         {host && <SitControl watchers={group} me={room.me} />}
         {group.map(({ who, place }) => (
@@ -251,7 +255,7 @@ export function Watching({ room, butYou }: { room: RoomView; butYou?: boolean })
             {host && who.id !== room.me && <Unseat who={who} />}
           </span>
         ))}
-      </p>
+      </div>
     );
   });
 }
