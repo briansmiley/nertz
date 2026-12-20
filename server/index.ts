@@ -440,13 +440,26 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       while (Buffer.byteLength(fit) > 123) fit = [...fit].slice(0, -1).join('');
       ws.close(CLOSE_OVER, fit);
     };
-    const conn: Conn = { send, close: over };
+    // Asked whether everything sent so far is there: a ping goes out behind it, and a browser answers one by itself,
+    // whatever its page is doing, when it has read that far. (Told from the heartbeat's by what it carries.)
+    const echoes: { at: number; there: (ms: number) => void }[] = [];
+    const echo: Conn['echo'] = (there) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      echoes.push({ at: performance.now(), there });
+      ws.ping('echo');
+    };
+    const conn: Conn = { send, close: over, echo };
     send({ t: 'welcome', build });
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
     const seat = seatAt(conn, tablesFor(from), () => signed.get(ws) ?? null);
 
-    ws.on('pong', () => {
+    ws.on('pong', (data) => {
       alive.add(ws);
+      if (data.toString() === 'echo') {
+        const asked = echoes.shift();
+        if (asked) guard('an echo', () => asked.there(Math.round(performance.now() - asked.at)));
+        return;
+      }
       // (The round trip of the heartbeat's ping, for the log of a round they are playing: server/roundlog.ts `lag`.)
       const at = pinged.get(ws);
       pinged.delete(ws);

@@ -34,6 +34,14 @@ export class FakeConn implements Conn {
   close(): void {
     this.closed = true;
   }
+  /** Its line, asked whether all it was sent has got there (`Conn.echo`), has yet to answer: `answer` has it do so. */
+  echoes: ((ms: number) => void)[] = [];
+  echo(there: (ms: number) => void): void {
+    this.echoes.push(there);
+  }
+  answer(ms: number): void {
+    for (const there of this.echoes.splice(0)) there(ms);
+  }
   of<T extends ServerMsg['t']>(t: T): Of<T>[] {
     return this.msgs.filter((m): m is Of<T> => m.t === t);
   }

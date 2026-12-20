@@ -328,6 +328,13 @@ export const GRAB_MS = 100;
  */
 export const HEAR_MS = 1000;
 /**
+ * How late a window may be in saying so once its line has answered for it (server/room.ts `Conn.echo`: the call is
+ * there), over the `GRAB_MS` and as long again as the line took to answer. One that says nothing is waited for no
+ * longer than that: its 0.1 s is as anyone's, and not a whole `HEAR_MS`. Wide, so that a line that stumbles or a
+ * window busy drawing never costs an honest player theirs.
+ */
+export const HEAR_SLACK_MS = 300;
+/**
  * The deal at the start of a round, as every window draws it (client/layout.ts `dealWait`). After `lead` ms the work
  * piles are dealt off each deck, spread evenly over `work` ms however many cards there are (a small table deals fewer,
  * each at a slower step); then, after a `pause`, the nertz pile is counted off as one quick ribbon, a card every

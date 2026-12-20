@@ -10,7 +10,7 @@
 // the authoritative state or rejected, the sender's `ack` advances either way,
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inFlight, inRound, isLive, landsAt, named, openPlay, scoreRound, slotOf, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
-import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
+import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRAB_MS, GRACE_MS, HEAR_SLACK_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
 import type { Account, BotLevel, CentrePile, Draw, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
@@ -37,6 +37,8 @@ export interface Conn {
   send(msg: ServerMsg): void;
   /** The server is done with this connection for good (`CLOSE_OVER`): `reason` is what the player is told. */
   close(reason: string): void;
+  /** Runs `there` once everything sent so far has reached the other end, by the line's own word and not the window's: `ms` after it was asked. Where there is no telling, there is none. */
+  echo?(there: (ms: number) => void): void;
 }
 
 /**
@@ -398,6 +400,8 @@ export class Room {
   private roundTimer: { handle: Later; endsAt: number; fn: () => void } | null = null;
   /** Within the grace after a call, the end of its wait to be heard (`hearMs`): set with the round timer, and called off with it. */
   private hearTimer: Later | null = null;
+  /** The call's way to the windows it has yet to reach: whose lines have been asked whether it is there (`flush`), and the end of the wait for each that has said so. Called off with `hearTimer`. */
+  private reaching: { asked: Set<Conn>; timers: Later[] } = { asked: new Set(), timers: [] };
   /** While the round is played and not paused, the end of its quiet since the last move taken (`QUIET_MS`, `quiet`): called off with the round timer, and by a pause. */
   private quietTimer: Later | null = null;
   /** A fact of the table: back from a restart (`restored`), with everyone away, and play not opened since (`opened`). Rule 2 goes by it: nobody is stood up for being away yet. */
@@ -779,6 +783,7 @@ export class Room {
       guard(`table ${this.code}`, () => {
         p.conn?.send({ t: 'state', rev: this.rev, ack: p.ack, room: this.view(p) });
         p.told = this.rounds.length;
+        this.reach(p);
       });
     }
   }
@@ -1037,6 +1042,8 @@ export class Room {
     this.cancel(this.hearTimer);
     this.cancel(this.quietTimer);
     this.roundTimer = this.hearTimer = this.quietTimer = null;
+    for (const timer of this.reaching.timers) this.cancel(timer);
+    this.reaching = { asked: new Set(), timers: [] };
   }
 
   /**
@@ -1266,12 +1273,30 @@ export class Room {
     this.changed();
   }
 
-  /** The call has waited as long as it waits to be heard: every window that has not said it has it is taken to have. */
-  private hearingOver(): void {
-    this.hearTimer = null;
-    if (this.phase !== 'playing' || !this.state || yetToHear(this.state).length === 0) return; // (every window has said)
+  /**
+   * `player` has just been sent the table. If that is how a call comes to their window, their line is asked to say when
+   * it is there: from then the window has its `GRAB_MS` to say it heard, and a margin (`HEAR_SLACK_MS`, and the time
+   * the line took to answer, for what it says has as far to come). Silent past that, it is taken to have.
+   */
+  private reach(player: Player): void {
+    const { conn } = player;
+    const { asked, timers } = this.reaching;
+    if (!conn?.echo || !this.hearTimer || asked.has(conn) || !this.state || player.seat === null || !yetToHear(this.state).includes(player.seat)) return;
+    asked.add(conn);
+    conn.echo((ms) => {
+      if (this.reaching.asked !== asked || player.conn !== conn) return; // (that call is over, or the window is another)
+      timers.push(this.later(GRAB_MS + ms + HEAR_SLACK_MS, () => this.hearingOver([at(player)])));
+    });
+  }
+
+  /** The call has waited as long as it waits to be heard by `seats` (everyone's windows, at `hearMs`): any that has not said it has it is taken to have. */
+  private hearingOver(seats?: number[]): void {
+    if (!seats) this.hearTimer = null;
+    if (this.phase !== 'playing' || !this.state) return;
+    const silent = yetToHear(this.state).filter((seat) => !seats || seats.includes(seat));
+    if (silent.length === 0) return; // (every window has said)
     this.note(null, { k: 'unheard' });
-    for (const seat of yetToHear(this.state)) this.heard(seat);
+    for (const seat of silent) this.heard(seat);
     this.settle();
     this.changed();
   }

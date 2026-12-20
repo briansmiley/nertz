@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { calledBy, canProgress, deal, endVote, legalDrops, finishDeal, inFlight, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
 import { setUpStuck } from '../shared/setups';
 import { BOT_LEVELS, levelsFor, PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
-import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, GRAB_MS, HEAR_MS, HEAR_SLACK_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
 import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, landed, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Sent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
@@ -3282,6 +3282,49 @@ describe('Room', () => {
         expect(held.a.last.room.timerMs).toBe(GRACE_MS - HEAR_MS); // the one grace window, timed from the call
         vi.advanceTimersByTime(GRACE_MS - HEAR_MS);
         expect(held.room.phase).toBe('results');
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('a window whose line has the call is waited for its 0.1 s, as long again as the line took, and a margin: one that says nothing has no whole second of play', () => {
+        const { room, a, b, c, A } = listening();
+        sendIntent(room, b, 0, { k: 'nertz' });
+        room.flush();
+        vi.advanceTimersByTime(60);
+        a.answer(60);
+        c.answer(60);
+        sendIntent(room, c, 0, HEARD);
+        // Its card taken up all the while, and up to the last of the margin: the slowest word of it is still in time.
+        const waits = GRAB_MS + 60 + HEAR_SLACK_MS;
+        vi.advanceTimersByTime(waits - 1);
+        expect([room.phase, yetToHear(room.game!)]).toEqual(['playing', [0]]);
+        sendIntent(room, a, 0, hold(A.aceS));
+        expect(holding(room)[0]).toBe(A.aceS);
+        sendIntent(room, a, 1, { k: 'release' });
+        expect(room.phase).toBe('results');
+        expect(vi.getTimerCount()).toBe(0);
+
+        const silent = listening();
+        sendIntent(silent.room, silent.b, 0, { k: 'nertz' });
+        silent.room.flush();
+        silent.a.answer(60);
+        sendIntent(silent.room, silent.c, 0, HEARD);
+        vi.advanceTimersByTime(waits);
+        expect(silent.room.phase).toBe('results'); // and not HEAR_MS after the call
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it('a window whose line is slow to have the call loses none of its 0.1 s to it; HEAR_MS is the most anyone waits', () => {
+        const { room, a, b, c } = listening();
+        sendIntent(room, b, 0, { k: 'nertz' });
+        room.flush();
+        sendIntent(room, c, 0, HEARD);
+        vi.advanceTimersByTime(700); // (c's line answered at once, and a's only now)
+        c.answer(5);
+        a.answer(700);
+        vi.advanceTimersByTime(HEAR_MS - 700 - 1);
+        expect(yetToHear(room.game!)).toEqual([0]);
+        vi.advanceTimersByTime(1);
+        expect(room.phase).toBe('results');
         expect(vi.getTimerCount()).toBe(0);
       });
 
