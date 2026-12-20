@@ -70,7 +70,12 @@ export function openBeacon({ accounts, url, push, now = Date.now }: { accounts: 
       const ping: Ping = { name, code, url: `${url}/?room=${code}` };
       for (const to of accounts.pinged(account)) {
         if (!allowance.take(`${account}\n${to.id}`)) continue;
-        for (const device of to.devices) void push(device, ping).then((went) => went === 'gone' && accounts.unsubscribe(device.endpoint), failed);
+        for (const device of to.devices)
+          void push(device, ping).then((went) => {
+            // (Said in the log, by the push service alone: a ping taken there and not seen was hidden by the device.)
+            console.log(`beacon: a ping to table ${code} ${went === 'gone' ? 'found the browser gone' : 'sent'} (${new URL(device.endpoint).hostname})`);
+            if (went === 'gone') accounts.unsubscribe(device.endpoint);
+          }, failed);
       }
     },
   };

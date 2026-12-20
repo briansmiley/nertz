@@ -1,15 +1,17 @@
 // You, signed in: the name you go by and where your page is (both yours to change), your record, whether your page is
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
-import { useEffect, useRef, useState } from 'react';
-import { written } from '../shared/numbers';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { AMONG, type Account, type Among, type Person, type PlayerView, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, rehandle, rename, repicture, setPrivate, signOut, usePage, usePeople, useStats, type Crop } from './account';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signOut, usePage, useAccount, usePeople, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
+import { Pencil } from './icons';
 import { Asked } from './Menu';
-import { PictureCrop } from './PictureCrop';
+import { ChoosePicture, PictureCrop } from './PictureCrop';
+import { setPrefs, usePrefs } from './prefs';
 import { usePicture } from './picture';
 
 /** Which rounds are counted (every one, or one kind), drawn (people, bots, or both), and said. */
@@ -108,14 +110,69 @@ export function Which({ among, choose, vs }: { among: Among; choose: (a: Among) 
   return <Dropdown className="among" value={among} options={AMONG} choose={choose} label="Which rounds" said={(a) => AMONG_DRAWN[a].title} show={drawn} lead={vs && <span className="vs">vs.</span>} />;
 }
 
+/** Whether W–L figures show as a win percentage (one choice, kept in this browser, for every place they are), and the switch for it. */
+type Rate = { percent: boolean; flip: () => void };
+const useRate = (): Rate => {
+  const { winPercent: percent } = usePrefs();
+  return { percent, flip: () => setPrefs({ winPercent: !percent }) };
+};
+
+/** A win share as a colour, strong at both ends (red at none, green at all) and the plain ink at half, the tint rising quickly from there: 40 and 60 already read as red and green. */
+const rateColour = (share: number): string => {
+  const p = Math.round(share * 100);
+  const end = p < 50 ? '#cf1224' : '#08782f';
+  return `color-mix(in oklab, ${end} ${Math.round((Math.abs(p - 50) / 50) ** 0.25 * 100)}%, var(--ink))`;
+};
+
+/** A W–L figure that is a button: it switches every W–L figure between its record and a win percentage, coloured by `rateColour`. With no rounds, a dash. */
+function Wins({ rate, rounds, share, record }: { rate: Rate; rounds: number; share: number; record: React.ReactNode }) {
+  if (!rounds) return '–';
+  return (
+    <button type="button" className="rate" style={rate.percent ? { color: rateColour(share) } : undefined} data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+      {rate.percent ? percent(share) : record}
+    </button>
+  );
+}
+
 /** A figure, what it counts, and (where the word alone may not say) a little more about it. */
 type Figure = [React.ReactNode, string, string?];
 
+/**
+ * Sets `--fit`, the share of its size every figure in the list keeps: 1, or where one is wider than its place (or
+ * the line of them than the list), the most that lets them all fit. Too long for one line even at the least still easily
+ * read, they go to a second (`data-wrap`).
+ */
+function fit(dl: HTMLElement): void {
+  const places = [...dl.children] as HTMLElement[];
+  /** (To a pixel: these are rounded. The words under the figures keep their size, and may run a little past their places.) */
+  const fits = (): boolean =>
+    places.every((p) => (p.lastElementChild as HTMLElement).offsetWidth <= p.offsetWidth + 1 && p.offsetLeft + p.offsetWidth <= dl.offsetLeft + dl.offsetWidth + 1);
+  dl.removeAttribute('data-wrap');
+  for (let size = 100; size >= 60; size -= 5) {
+    dl.style.setProperty('--fit', String(size / 100));
+    if (fits()) return;
+  }
+  dl.setAttribute('data-wrap', '');
+}
+
 function Figures({ figures }: { figures: Figure[] }) {
+  const list = useRef<HTMLDListElement>(null);
+  useLayoutEffect(() => fit(list.current!)); // (every time it is drawn: its figures may be others)
+  useEffect(() => {
+    const dl = list.current!;
+    const again = (): void => fit(dl);
+    const seen = new ResizeObserver(again); // (the list alone, as wide whatever its figures' size: fitting them sets nothing off again)
+    seen.observe(dl);
+    document.fonts.addEventListener('loadingdone', again);
+    return () => {
+      seen.disconnect();
+      document.fonts.removeEventListener('loadingdone', again);
+    };
+  }, []);
   return (
-    <dl className="record">
-      {figures.map(([n, what, more]) => (
-        <div key={what} data-tip={more} className={more ? 'explained' : undefined}>
+    <dl className="record" ref={list}>
+      {figures.map(([n, what, more], i) => (
+        <div key={i} data-tip={more} className={more ? 'explained' : undefined}>
           <dt>{what}</dt>
           <dd>{n}</dd>
         </div>
@@ -124,13 +181,23 @@ function Figures({ figures }: { figures: Figure[] }) {
   );
 }
 
+/** One count against another over some rounds, the first in green and the second in red; a dash when there are no rounds. */
+const pair = (rounds: number, yours: number, theirs: number): React.ReactNode =>
+  rounds ? (
+    <>
+      <span className="vs-you">{written(yours)}</span>–<span className="vs-them">{written(theirs)}</span>
+    </>
+  ) : (
+    '–'
+  );
+
 /** Someone's record, as figures. */
-function recordOf(stats: Stats): Figure[] {
+function recordOf(stats: Stats, rate: Rate): Figure[] {
   /** A sum over the rounds, as so much a round. */
   const per = (sum: number): string => (stats.rounds ? written(sum / stats.rounds, 1) : '–');
   return [
     [written(stats.rounds), stats.rounds === 1 ? 'round' : 'rounds'],
-    [stats.rounds ? `${written(stats.won)}–${written(stats.rounds - stats.won)}` : '–', 'W–L'],
+    [<Wins rate={rate} rounds={stats.rounds} share={stats.won / stats.rounds} record={`${written(stats.won)}–${written(stats.rounds - stats.won)}`} />, rate.percent ? 'win %' : 'W–L'],
     [written(stats.nertz), 'Nertz'],
     [stats.ahead === null ? '–' : `${written(stats.ahead * 100)}%`, 'ahead', 'Average ending rank: 1st = 100%, last = 0%'],
     [per(stats.points), 'avg score'],
@@ -138,46 +205,49 @@ function recordOf(stats: Stats): Figure[] {
     [per(stats.cards), 'avg cards'],
     [stats.bestCards === null ? '–' : written(stats.bestCards), 'best cards'],
     [per(stats.nertzLeft), 'avg nertz left'],
-    [stats.rounds ? `${written(stats.snipes)}–${written(stats.sniped)}` : '–', 'snipes'],
+    [pair(stats.rounds, stats.snipes, stats.sniped), 'snipes'],
   ];
 }
 
-/** Yours against theirs, yours in green and theirs in red; a dash when you have played no rounds together. */
-const pair = (v: Versus, yours: number, theirs: number): React.ReactNode =>
-  v.rounds ? (
+/** The rounds you both played that neither finished ahead in. */
+const levelOf = (v: Versus): number => v.rounds - v.ahead - v.behind;
+/** The share of their rounds you won, the level ones as half. */
+const wonOf = (v: Versus): number => (v.ahead + levelOf(v) / 2) / v.rounds;
+/** You against someone, as one figure: the rounds you finished ahead of them, and behind, with the level ones (if any) in grey between (no rounds at all: a dash). */
+const winLoss = (v: Versus): React.ReactNode => {
+  const level = levelOf(v);
+  if (!level) return pair(v.rounds, v.ahead, v.behind);
+  return (
     <>
-      <span className="vs-you">{written(yours)}</span>–<span className="vs-them">{written(theirs)}</span>
+      <span className="vs-you">{written(v.ahead)}</span>–<span className="vs-level">{written(level)}</span>–<span className="vs-them">{written(v.behind)}</span>
     </>
-  ) : (
-    '–'
   );
-/** You against someone, as one figure: the rounds you finished ahead of them, and behind (none at all: a dash). */
-const winLoss = (v: Versus): React.ReactNode => pair(v, v.ahead, v.behind);
+};
 
 /** Yours against someone, as figures: the rounds you both played, how often each of you finished ahead, your points against theirs over them, and your snipes on them against theirs on you. */
-function versusOf(v: Versus): Figure[] {
-  const level = v.rounds - v.ahead - v.behind;
+function versusOf(v: Versus, rate: Rate): Figure[] {
   const percent = Math.round(v.edge * 100);
   const edge: Figure = [
     v.rounds ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
     'edge',
     'How far ahead of them you finish on average, as a share of the table',
   ];
-  const points: Figure = [pair(v, v.points, v.theirs), 'points'];
-  const snipes: Figure = [pair(v, v.snipes, v.sniped), 'snipes'];
-  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [winLoss(v), 'W–L', level ? `${level} level` : undefined], edge, points, snipes];
+  const points: Figure = [pair(v.rounds, v.points, v.theirs), 'points'];
+  const snipes: Figure = [pair(v.rounds, v.snipes, v.sniped), 'snipes'];
+  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [<Wins rate={rate} rounds={v.rounds} share={wonOf(v)} record={winLoss(v)} />, rate.percent ? 'win %' : levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, snipes];
 }
 
 /** Your record: the rounds `among` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
 function Record({ among, choose }: { among: Among; choose: (a: Among) => void }) {
   const stats = useStats(among);
+  const rate = useRate();
   const had = useRef(false);
   had.current ||= stats !== null;
   if (!had.current) return null;
   return (
     <div className="stats">
       <Which among={among} choose={choose} vs />
-      {stats && <Figures figures={recordOf(stats)} />}
+      {stats && <Figures figures={recordOf(stats, rate)} />}
     </div>
   );
 }
@@ -191,6 +261,7 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
   const [among, choose] = useAmong();
   const [page, again] = usePage(handle, among);
   const known = typeof page === 'object' ? page : null;
+  const rate = useRate();
   return (
     <div className="profile theirs">
       <div className="you">
@@ -207,11 +278,11 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
       {known && (
         <div className="stats">
           <Which among={among} choose={choose} vs />
-          <Figures figures={recordOf(known.stats)} />
+          <Figures figures={recordOf(known.stats, rate)} />
           {known.versus && (
             <div className="versus">
               <h3>You vs {known.name ?? 'them'}</h3>
-              <Figures figures={versusOf(known.versus)} />
+              <Figures figures={versusOf(known.versus, rate)} />
             </div>
           )}
         </div>
@@ -261,11 +332,19 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
 }
 
 /**
- * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
- * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone.
+ * By your own name at a table, where the server keeps accounts and you are signed out: what is played is not going on
+ * one. Nothing while that is not known, or offline (what is played there is kept for whoever was last signed in).
  */
-export function FollowOrGuest({ who }: { who: PlayerView }) {
+export const YouGuest = () => (waysIn(useAccount()) ? <span className="youguest">Guest</span> : null);
+
+/**
+ * Beside someone's name at a table, for you signed in: follow them (`Follow`), if their page is anyone's; if they are not
+ * signed in, a G for a guest in its place. Nothing for a bot, or for someone whose page is theirs alone. Beside your own
+ * (`you`), whether you are one yourself.
+ */
+export function FollowOrGuest({ who, you }: { who: PlayerView; you: boolean }) {
   const people = usePeople();
+  if (you) return <YouGuest />;
   if (who.handle) return <Follow handle={who.handle} name={who.name} small />;
   if (!people || !who.guest) return null;
   return (
@@ -312,6 +391,7 @@ function ListCounts({ handle }: { handle: string }) {
  */
 export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
   const people = usePeople()?.filter(inList(list));
+  const rate = useRate();
   return (
     <div className={`profile peoplelist ${list}`}>
       <div className="you">
@@ -327,7 +407,11 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
             ),
           )}
         </h2>
-        {!!people?.length && <span className="wl">W–L</span>}
+        {!!people?.length && (
+          <button type="button" className="wl rate" data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+            {rate.percent ? 'win %' : 'W–L'}
+          </button>
+        )}
       </div>
       {people && (
         <ul>
@@ -343,7 +427,7 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
                   >
                     <TheirPicture picture={picture} name={called} />
                     <span className="name">{called}</span>
-                    <span className="wl">{versus ? winLoss(versus) : '–'}</span>
+                    <span className="wl">{!versus?.rounds ? '–' : rate.percent ? <span style={{ color: rateColour(wonOf(versus)) }}>{percent(wonOf(versus))}</span> : winLoss(versus)}</span>
                   </a>
                 ) : (
                   <span className="private" data-tip="Private page">
@@ -481,14 +565,14 @@ function YourHandle({ account }: { account: Account }) {
 }
 
 /**
- * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. Under the pointer, a pencil over it. Pressed, a
- * picture of your own to put up in its place: first moved and zoomed to fit the circle (PictureCrop). Yours, a cross
- * by it takes it down. One that could not be read, or put up or taken down, says so under it for a moment.
+ * Your picture, as anyone else sees it: the one you have (server/accounts.ts), else your initial. Under the pointer, a pencil over it. Pressed, the
+ * one you have opens to be moved, zoomed, changed or taken down (PictureCrop); with none, a file is chosen first, and
+ * opens there. One that could not be read, or put up or taken down, says so under it for a moment.
  */
 function YourPicture({ account }: { account: Account }) {
   const [busy, setBusy] = useState(false);
-  /** A picture chosen, being fitted to the circle before it is put up. */
-  const [fitting, setFitting] = useState<File | null>(null);
+  /** The picture open in the dialog: a file chosen, or the one you have. */
+  const [fitting, setFitting] = useState<File | 'yours' | null>(null);
   /** What went wrong, said for a moment (a new one each time, for its moment to start again). */
   const [said, say] = useState<{ text: string } | null>(null);
   useEffect(() => {
@@ -498,33 +582,44 @@ function YourPicture({ account }: { account: Account }) {
   }, [said]);
   const unread = (): void => say({ text: 'Couldn’t read that picture' });
   const shown = usePicture(account.picture);
-  const put = async (file: Blob | null, crop?: Crop): Promise<void> => {
+  const put = async (going: Promise<boolean | 'unread'>, failed: string): Promise<void> => {
+    setFitting(null);
     setBusy(true);
-    const went = await repicture(file, crop);
+    const went = await going;
     setBusy(false);
     if (went === 'unread') unread();
-    else if (!went) say({ text: file ? 'Couldn’t put it up' : 'Couldn’t take it down' });
+    else if (!went) say({ text: failed });
   };
+  const shows = (
+    <>
+      {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
+      <span className="edit" aria-hidden="true">
+        <Pencil />
+      </span>
+    </>
+  );
   return (
     <>
       <span className={`yourpicture${busy ? ' busy' : ''}`}>
-        <label data-tip={account.picture ? 'Change picture' : 'Put up a picture'}>
-          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} aria-label="Your picture" onChange={(e) => (setFitting(e.target.files?.[0] ?? null), (e.target.value = ''))} />
-          {shown.src ? <img src={shown.src} alt="" onError={shown.onError} /> : <i aria-hidden="true">{account.name ? [...account.name][0]!.toUpperCase() : ''}</i>}
-          <span className="edit" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
-              <path d="M4 20h4L19 9l-4-4L4 16z" />
-              <path d="M13.5 6.5l4 4" />
-            </svg>
-          </span>
-        </label>
-        {fitting && <PictureCrop file={fitting} onCancel={() => setFitting(null)} onFail={() => (setFitting(null), unread())} onSave={(crop) => (setFitting(null), void put(fitting, crop))} />}
-        {account.picture && (
-          <button type="button" className="unpicture" aria-label="Remove picture" data-tip="Remove picture" disabled={busy} onClick={() => void put(null)}>
-            <svg viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M2 2l6 6M8 2l-6 6" />
-            </svg>
+        {account.picture ? (
+          <button type="button" className="press" data-tip="Change picture" aria-label="Your picture" disabled={busy} onClick={() => setFitting('yours')}>
+            {shows}
           </button>
+        ) : (
+          <label className="press" data-tip="Put up a picture">
+            <ChoosePicture label="Your picture" disabled={busy} onChoose={setFitting} />
+            {shows}
+          </label>
+        )}
+        {fitting && (
+          <PictureCrop
+            picture={fitting === 'yours' ? originalOf(account.picture!) : fitting}
+            onCancel={() => setFitting(null)}
+            onFail={() => (setFitting(null), unread())}
+            onSave={(crop) => void put(repicture(fitting === 'yours' ? account.picture! : fitting, crop), 'Couldn’t put it up')}
+            onChoose={setFitting}
+            onRemove={() => void put(repicture(null), 'Couldn’t take it down')}
+          />
         )}
       </span>
       {said && (

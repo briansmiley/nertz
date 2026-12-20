@@ -3,6 +3,7 @@
 // window does itself at a table (`useAids`). Nothing of the line's or the table's own is here: they are handed in.
 import { useEffect, useRef, useState } from 'react';
 import { store } from './store';
+import { setPrefs } from './prefs';
 import { DEAL_MS, SCREENS, type ClientMsg, type ScreenAsked, type Speed } from '../shared/protocol';
 import { parseSetup } from '../shared/setups';
 import type { RoomView } from '../shared/types';
@@ -81,17 +82,20 @@ export function askSetup(code: string, post: (msg: ClientMsg) => unknown): void 
 
 /**
  * The aids of a table as it is drawn (client/Table.tsx), where `testing` is on:
+ * - a table opened with `&nertzleft` in the address: your setting for it is on (prefs.ts), as if you had ticked it;
  * - a table opened into a screen (`?screen=`): `seats`, its seats sheet is open as it comes; or a slip of the corner's is, opened here (`openCorner`);
  * - Shift+F / Shift+S: the table's time is frozen or let go, or made slower, round 1, ½, ¼, ⅛ (`aid`: each posts the `pace`; refused where `testing` is off);
  * - Shift+N: a bot goes out now, to see and hear it without playing a round through (`post`; the server refuses it where `testing` is off);
  * - Shift+B: what the bots see is shown, or no longer (client/BotSight.tsx);
  * - Shift+D: the deal animation is replayed in this window only (nothing is sent; the cards are not re-dealt): `replay` counts them, and `replaying` lasts as long as a deal does.
  */
-export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openCorner: (slip: 'feedback' | 'menu') => void): { seats: boolean; replay: number; replaying: boolean } {
+export function useAids(room: RoomView, post: (msg: ClientMsg) => unknown, openCorner: (slip: 'feedback' | 'menu' | 'scores') => void): { seats: boolean; replay: number; replaying: boolean } {
   const aids = testing(room);
   const [screen] = useState(() => (aids ? screenInUrl()?.screen : undefined));
   useEffect(() => {
-    if (screen === 'feedback' || screen === 'settings') openCorner(screen === 'feedback' ? 'feedback' : 'menu');
+    if (screen === 'feedback' || screen === 'scores') openCorner(screen);
+    else if (screen === 'settings') openCorner('menu');
+    if (aids && new URLSearchParams(location.search).has('nertzleft')) setPrefs({ nertzLeft: true });
   }, []);
   const replay = replays.use();
   const [replaying, setReplaying] = useState(false);

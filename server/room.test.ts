@@ -3,16 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyIntent, calledBy, canProgress, feltFree, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
+import { calledBy, canProgress, deal, endVote, landed, legalDrops, finishDeal, inGrace, isHidden, mustClear, seatedPeople, startCountdown, viewFor, whereabouts, yetToHear, type Rng } from '../shared/engine';
 import { setUpStuck } from '../shared/setups';
 import { BOT_LEVELS, levelsFor, PLAIN_LOOK, STOCK_CARD_MS } from '../shared/protocol';
 import { CLOSE_OVER, CLOSE_UPDATE, DEAL_MS, GRACE_MS, HEAR_MS, START_BEAT_MS, START_MS, isRoomCode, MAX_MESSAGE_BYTES, MAX_PLAYERS, MAX_WATCHERS, type ServerMsg } from '../shared/protocol';
-import { card, checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
+import { checkInvariants, downs, faceUps, felt, FUZZ_MS, hold, MIXES, move, nertzOf, randomIntent, rig, run, seeded, slot, table, toPlay, untilReached, upWork, wire, workTop, type Hand } from '../shared/testkit';
 import type { Card, GameState, Intent, RoundResult } from '../shared/types';
 import { CLOSE_FLOOD, startServer, type NertzServer } from './index';
 import { PICKUP_GRACE } from '../shared/tops';
+import { placeNear } from '../shared/table';
 import { testing } from './aids';
-import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, landing, QUIET_MS, Room, upgradesFrom, type Conn, type Kept } from './room';
+import { HOLD_LAG_MS, HOST_AWAY_MS, KEPT, KEPT_SHAPES, QUIET_MS, Room, upgradesFrom, type Conn, type Kept } from './room';
 import type { RoundRecord } from './rounds';
 import { Client, FakeConn, opening, roomWith, rows, send, signedAs, startOver, startRound, type StateMsg } from './testkit';
 
@@ -145,6 +146,15 @@ describe('Room', () => {
       expect(away.view.players.filter((p) => p.isHost)).toMatchObject([{ name: 'Sam', connected: false }]);
     }
     expect(open('settings').room.game!.status.at).toBe('play');
+    const scores = open('scores', { seated: 3 });
+    expect([scores.room.round, scores.room.game!.status.at, scores.view.rounds.length]).toEqual([4, 'play', 3]);
+    // (`dealt`: the round ends, and its host, someone else, deals the next in their own time.)
+    const dealt = open('dealt', { seated: 3 });
+    expect([dealt.room.round, dealt.room.phase]).toEqual([1, 'playing']);
+    vi.advanceTimersByTime(2000);
+    expect([dealt.room.round, dealt.room.phase]).toEqual([1, 'results']);
+    vi.advanceTimersByTime(2500);
+    expect([dealt.room.round, dealt.room.phase]).toEqual([2, 'playing']);
     // (`&watch`: you get up first, and watch the bots play, without a seat.)
     const watched = open('paused', { seated: 3, watch: true });
     expect([watched.room.game!.status.at, watched.view.players.length, watched.view.seats.taken]).toEqual(['play', 4, 3]);
@@ -328,7 +338,7 @@ describe('Room', () => {
     const [aceA, aceB, twoA, twoB] = [workTop(room.game!, 0, 0), workTop(room.game!, 1, 0), workTop(room.game!, 0, 1), workTop(room.game!, 1, 1)]; // spades
     sendIntent(room, b, 0, { k: 'draw' }); // (b plays: a snipe is between two hands scored)
     sendIntent(room, a, 0, move(aceA, felt(0, 0)));
-    sendIntent(room, b, 1, move(aceB, felt(0, 0))); // an Ace beaten to a place is no snipe: it has others
+    sendIntent(room, b, 1, move(aceB, felt(0, 0))); // an Ace beaten to a place is no snipe: it goes to another
     sendIntent(room, a, 1, move(twoA, slot(0)));
     sendIntent(room, b, 2, hold(twoB));
     sendIntent(room, b, 3, move(twoB, slot(0))); // too late: a's two is on it
@@ -1948,7 +1958,7 @@ describe('Room', () => {
     expect(checkInvariants(room.game!)).toBeNull();
   });
 
-  it('linearises two aces racing for one patch of felt: first wins, the other returns', () => {
+  it('two aces racing for one place of the felt both land, each at a place of its own', () => {
     const { room, conns } = roomWith(2, { deal: rigged() });
     const [a, b] = conns as [FakeConn, FakeConn];
     startRound(room, a);
@@ -1956,11 +1966,8 @@ describe('Room', () => {
     sendIntent(room, b, 0, move(aceB, felt(0, 0)));
     sendIntent(room, a, 0, move(aceA, felt(0, 0)));
     room.flush();
-    expect(filled(room.game!)).toEqual([[aceB]]);
-    expect(workTop(room.game!, 0, 2)).toBe(aceA);
+    expect(filled(room.game!)).toEqual([[aceB], [aceA]]);
     expect([a.last.ack, b.last.ack]).toEqual([0, 0]);
-    sendIntent(room, a, 1, move(aceA, felt(0.6, 0))); // a deliberate second drop on clear felt is fine
-    expect(room.game!.slots.slice(0, 2).map((pile) => pile!.cards.map((c) => c.id))).toEqual([[aceB], [aceA]]);
     expect(checkInvariants(room.game!)).toBeNull();
   });
 
@@ -3050,15 +3057,16 @@ describe('Room', () => {
     // explicit release cleared it), so a later Nertz call opened a 4-second window for a player holding nothing.
     it('a refused drop empties the hand: losing a race and then hearing Nertz does not open a window', () => {
       const { room, a, b, c, A, C } = table();
-      // Both drag their Ace of spades to the same place, exactly as the client sends it: hold, then move. Seat 2 arrives first.
-      sendIntent(room, a, 0, hold(A.aceS));
-      sendIntent(room, c, 0, hold(C.aceS));
-      sendIntent(room, c, 1, move(C.aceS, felt(0, 0)));
+      sendIntent(room, c, 0, move(C.aceS, felt(0, 0)));
+      // Both drag their 2 of spades to that pile, exactly as the client sends it: hold, then move. Seat 2 arrives first.
+      sendIntent(room, a, 0, hold(A.twoS));
+      sendIntent(room, c, 1, hold(C.twoS));
+      sendIntent(room, c, 2, move(C.twoS, slot(0)));
       room.flush();
       const sent = b.states.length;
-      sendIntent(room, a, 1, move(A.aceS, felt(0, 0))); // refused: the place is taken
-      expect(filled(room.game!)).toEqual([[C.aceS]]);
-      expect(workTop(room.game!, 0, 0)).toBe(A.aceS); // back where it came from
+      sendIntent(room, a, 1, move(A.twoS, slot(0))); // refused: the pile has its 2
+      expect(filled(room.game!)).toEqual([[C.aceS, C.twoS]]);
+      expect(workTop(room.game!, 0, 1)).toBe(A.twoS); // back where it came from
       expect(holding(room)).toEqual([null, null, null]);
       room.flush();
       expect(b.states.length).toBe(sent + 1); // the others are told that hand is empty
@@ -3071,7 +3079,7 @@ describe('Room', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('a refused drop during grace ends that player\'s grace: two holders racing for one place finish the round at once', () => {
+    it('a drop during grace ends that player\'s grace, refused or not: two Aces let go at one place both land, and finish the round at once', () => {
       const { room, a, b, c, A, C } = table();
       sendIntent(room, a, 0, hold(A.aceS));
       sendIntent(room, c, 0, hold(C.aceS));
@@ -3079,13 +3087,12 @@ describe('Room', () => {
       expect(inGrace(room.game!)).toEqual([0, 2]);
       vi.advanceTimersByTime(500);
       sendIntent(room, a, 1, move(A.aceS, felt(0, 0)));
-      expect(inGrace(room.game!)).toEqual([2]); // seat 2 still has room elsewhere
-      sendIntent(room, c, 1, move(C.aceS, felt(0, 0))); // released on the place that was just taken: that was their one move
+      expect(inGrace(room.game!)).toEqual([2]);
+      sendIntent(room, c, 1, move(C.aceS, felt(0, 0))); // on the place that was just taken
       expect(holding(room)).toEqual([null, null, null]);
       expect(room.phase).toBe('results');
       expect(vi.getTimerCount()).toBe(0);
-      expect(filled(room.game!)).toEqual([[A.aceS]]);
-      expect(workTop(room.game!, 2, 0)).toBe(C.aceS);
+      expect(filled(room.game!)).toEqual([[A.aceS], [C.aceS]]);
 
       // A drop on a spot that never took the card is a drop all the same.
       const again = table();
@@ -3110,10 +3117,10 @@ describe('Room', () => {
       const [twoH, threeC] = [room.game!.players[0]!.work[0]!.cards[0] as Card, room.game!.players[0]!.work[1]!.cards[0] as Card];
       expect(checkInvariants(room.game!)).toBeNull();
 
-      sendIntent(room, c, 0, move(C.aceS, felt(0, 0))); // seat 2 takes the place first
-      // Seat 0, still looking at the bare felt: drops the Ace there, then at once drags the 2 it uncovered to the 3.
+      sendIntent(room, c, 0, move(C.aceS, felt(0, 0)));
+      // Seat 0 drops the Ace where it does not go, then at once drags the 2 it thinks uncovered to the 3.
       sendIntent(room, a, 0, hold(A.aceS));
-      sendIntent(room, a, 1, move(A.aceS, felt(0, 0)));
+      sendIntent(room, a, 1, move(A.aceS, slot(0)));
       sendIntent(room, a, 2, hold(twoH.id));
       sendIntent(room, a, 3, move(twoH.id, { k: 'work', i: 1 })); // "one card", but two lie there now
       const work = room.game!.players[0]!.work.map((pile) => pile.cards.map((x) => x.id));
@@ -3473,14 +3480,14 @@ describe('server over real sockets', () => {
     expect(server.rooms.has(code)).toBe(false);
   });
 
-  it('(a) two clients racing the same rank onto one pile, and two aces onto one patch of felt: exactly one lands, both are acked, the loser stays put', async () => {
+  it('(a) two clients racing the same rank onto one pile, and two aces onto one place of the felt: one of the first lands and the loser stays put, both of the second, and all are acked', async () => {
     const { room, players } = await table(2, rigged());
     const [a, b] = players as [Client, Client];
     const ace = workTop(room.game!, a.seat, 0);
     const twos = [workTop(room.game!, 0, 1), workTop(room.game!, 1, 1)];
     a.intent(move(ace, felt(-0.6, 0)));
     await vi.waitFor(() => expect(a.last.ack).toBe(0));
-    // Same tick, both sockets: whichever frame the server reads first wins. Two red aces race for one place as well.
+    // Same tick, both sockets: whichever frame the server reads first wins. Two red aces go for one place as well.
     const hearts = [workTop(room.game!, 0, 2), workTop(room.game!, 1, 2)];
     a.intent(move(twos[0]!, slot(0)));
     b.intent(move(twos[1]!, slot(0)));
@@ -3495,11 +3502,8 @@ describe('server over real sockets', () => {
     expect(twos).toContain(pile[1]);
     const loser = twos.find((id) => id !== pile[1])!;
     expect(room.game!.players.some((p) => p.work[1]!.cards.at(-1)?.id === loser)).toBe(true); // still where it was
-    const red = room.game!.slots[1]!.cards.map((c) => c.id);
-    expect(red).toHaveLength(1);
-    expect(hearts).toContain(red[0]);
-    expect(room.game!.players.some((p) => p.work[2]!.cards.at(-1)?.id === hearts.find((id) => id !== red[0]))).toBe(true);
-    expect(filled(room.game!)).toHaveLength(2); // nothing was rerouted anywhere else
+    expect(filled(room.game!).slice(1).flat().sort()).toEqual([...hearts].sort());
+    expect(filled(room.game!)).toHaveLength(3); // nothing was rerouted anywhere else
     expect(checkInvariants(room.game!)).toBeNull();
     await vi.waitFor(() => {
       for (const c of [a, b]) expect(c.last.room.game).toEqual(wire(viewFor(room.game!, c.seat)));
@@ -4018,17 +4022,21 @@ describe('a table kept over a restart of the server', () => {
     back.close();
   });
 
-  it('kept by a server of version 10 (with its empty table settings), comes back just as one kept by this server does, without them', () => {
+  it('kept by a server of version 14 (its piles anywhere on the felt, its cards at one of two sizes), comes back with each pile at a place of its own, as near as may be to where it lay', () => {
     vi.useFakeTimers();
-    const { room, conns } = roomWith(2);
-    startRound(room, conns[0]!);
+    const { room, conns } = roomWith(2, { deal: rigged() });
+    const [a, b] = conns as [FakeConn, FakeConn];
+    startRound(room, a);
+    sendIntent(room, a, 0, move(workTop(room.game!, 0, 0), felt(0, 0)));
+    sendIntent(room, b, 0, move(workTop(room.game!, 1, 0), felt(0, 0)));
     const now = wire(room.kept());
     room.close();
-    const old = Room.restored({ ...now, v: 10, settings: {} } as typeof now, { rng: seeded(2), schedule: () => {} })!;
-    const back = Room.restored(now, { rng: seeded(2), schedule: () => {} })!;
-    expect(old.kept()).not.toHaveProperty('settings');
-    expect(wire(old.kept())).toEqual(wire(back.kept()));
-    old.close();
+    const slots = now.state!.slots.map((pile, i) => pile && { ...pile, at: { x: i * 0.457, y: 0, r: 1 } });
+    const back = Room.restored({ ...now, v: 14, state: { ...now.state!, slots, roomy: false } } as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
+    const first = placeNear({ x: 0, y: 0 }, [], 2)!;
+    expect(back.game!.slots.slice(0, 2).map((pile) => pile!.at)).toEqual([first, placeNear({ x: 0.457, y: 0 }, [first], 2)]);
+    expect(back.game).not.toHaveProperty('roomy');
+    expect(checkInvariants(back.game!)).toBeNull();
     back.close();
   });
 
@@ -4056,34 +4064,6 @@ describe('a table kept over a restart of the server', () => {
     back.flush();
     expect(c.last.room.players.find((p) => p.name === 'Ann')).not.toHaveProperty('handle');
     expect(c.last.room.players.find((p) => p.name === 'Bo')).not.toHaveProperty('handle');
-    back.close();
-  });
-
-  it('kept by a server of version 10 (when a bot could be played by a language model), such a bot comes back as the built-in bot of its pace, and plays on', () => {
-    vi.useFakeTimers();
-    const { room, conns } = roomWith(2);
-    room.handle(conns[0]!, { t: 'addBot', level: 'faster' });
-    startRound(room, conns[0]!);
-    const now = wire(room.kept());
-    room.close();
-    const tally = { decisions: 3, illegal: 1, late: 0, errors: 0, ms: [400, 500, 600], tokensIn: 900, tokensOut: 30 };
-    const old = { ...now, v: 10, players: now.players.map((p) => (p.bot ? { ...p, model: 'openai:gpt-x', tally } : p)) };
-    const back = Room.restored(old as unknown as Kept, { rng: seeded(2), schedule: () => {} })!;
-    expect(back.kept().v).toBe(KEPT);
-    const kept = back.kept().players.find((p) => p.bot)!;
-    expect(kept.bot).toBe('faster');
-    expect(kept).not.toHaveProperty('model');
-    expect(kept).not.toHaveProperty('tally');
-    const b = new FakeConn();
-    back.join(b, 'P1', 'tok-0001');
-    back.flush();
-    const shown = b.room.players.find((p) => p.bot)!;
-    expect(shown).toMatchObject({ bot: 'faster', seat: 2 });
-    expect(shown).not.toHaveProperty('model');
-    const was = hand(back.game!, 2);
-    back.handle(b, { t: 'pause', on: false });
-    vi.advanceTimersByTime(10_000);
-    expect(hand(back.game!, 2)).not.toEqual(was); // (it looks for itself, and plays)
     back.close();
   });
 
@@ -4171,24 +4151,6 @@ describe('a table kept over a restart of the server', () => {
       expect(server.rooms.has(code)).toBe(false);
       expect(keptCodes()).toEqual([]);
     });
-  });
-});
-
-describe('landing', () => {
-  it("a bot's Ace beaten to its place goes down at the clear place nearest it; where it was aimed if that is clear, or if there is no room anywhere", () => {
-    const aim = { k: 'felt' as const, x: 0, y: 0 };
-    const ace = { k: 'move' as const, cardId: '0:SA', count: 1, to: aim };
-    const hands = [{ work: ['SA', 'C5', 'C6', 'C7'] }, {}];
-    expect(landing(table(hands), ace)).toBe(ace);
-    const taken = table(hands, { slots: [{ cards: [card('HA', 1)], x: 0, y: 0 }] });
-    const moved = landing(taken, ace);
-    expect(moved.k === 'move' && moved.to).not.toEqual(aim);
-    expect(moved.k === 'move' && moved.to.k === 'felt' && feltFree(taken, moved.to)).toBe(true);
-    expect(applyIntent(taken, 0, ace).ok).toBe(false); // as aimed, it would have been refused
-    const put = applyIntent(taken, 0, moved);
-    expect(put.ok && checkInvariants(put.state)).toBeNull();
-    const onAPile = { ...ace, to: { k: 'slot' as const, i: 0 } };
-    expect(landing(taken, onAPile)).toBe(onAPile);
   });
 });
 

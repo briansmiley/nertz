@@ -4,7 +4,7 @@
 // dealt out as far as this window has it (net.ts `dealOut`).
 import { describe, expect, it } from 'vitest';
 import { applyIntent, deal as dealRound, expireGrace, finishDeal, inGrace, isLive, refused, resolveJam, resolveStuck, startCountdown, withHands } from '../shared/engine';
-import { CALL_OFF_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
+import { CALL_OFF_MS, DEAL_MS, START_BEAT_MS, START_MS, STOCK_CARD_MS } from '../shared/protocol';
 import { felt, inPlay, lcg, move, rig, roomOf, slot, toPlay, upWork, withPile, work, workTop } from '../shared/testkit';
 import type { Card, GameState, Intent, RoomView } from '../shared/types';
 import { dealOut, freshDealing, freshSync, glideMs, named, onSend, onSnapshot, type Dealing, type Sync } from './net';
@@ -408,6 +408,17 @@ describe('sound cues from rendered state', () => {
     expect(soundCues({ room: sheet, online: true }, { room: { ...sheet, players: [] }, online: true })).toEqual([]);
   });
 
+  it('a deal come to late, from the end of the last round, is heard from where it has got to; one already dealt not at all, but for the count', () => {
+    const sheet = { room: roomOf(rigged(), 0, { phase: 'results' }), online: true };
+    const dealing = dealRound([0, 1, 2], lcg(9));
+    const to = (game: GameState, timerMs: number | null) => soundCues(sheet, { room: roomOf(game, 0, { round: 2, timerMs }), online: true });
+    expect(to(dealing, DEAL_MS)).toEqual([{ k: 'deal', work: 7 }]);
+    expect(to(dealing, DEAL_MS - 1000)).toEqual([{ k: 'deal', work: 7, late: 1000 }]);
+    const ready = finishDeal(dealing);
+    expect(to(ready, null)).toEqual([]);
+    expect(to(startCountdown(ready), START_MS)).toEqual([{ k: 'count', at: startBeats(START_MS) }]);
+  });
+
   it('the same round dealt again (Restart round) gives the deal cue, once, and nothing else', () => {
     const play = roomOf(rigged(), 0);
     const again = roomOf(dealRound([0, 1], lcg(8)), 0);
@@ -508,23 +519,20 @@ describe('an Ace on the felt', () => {
     s.act(1, move(theirs, felt(-0.5, -0.3)));
     expect(s.me(move(mine, felt(0.4, 0.3)))).toEqual([{ k: 'centre', who: 'me' }]);
     expect(s.frame.room!.game!.slots[0]!.cards.map((c) => c.id)).toEqual([mine]);
+    const { at } = s.frame.room!.game!.slots[0]!;
     expect(s.confirm()).toEqual([{ k: 'centre', who: 'other' }]); // their card arriving, and nothing for mine
     expect(s.frame.room!.game!.slots.slice(0, 2).map((p) => p!.cards[0].id)).toEqual([theirs, mine]);
-    expect(s.frame.room!.game!.slots[1]!.at).toMatchObject({ x: 0.4, y: 0.3 });
+    expect(s.frame.room!.game!.slots[1]!.at).toEqual(at);
   });
 
-  it('an Ace that lost the race for its patch of felt just goes home: it has other places to go, so no disappointed sound', () => {
+  it('an Ace beaten to its place goes to the next one, with no more to be heard of it', () => {
     const s = session(rigged());
     const mine = workTop(s.game, 0, 0);
-    const theirs = workTop(s.game, 1, 2);
-    s.act(1, move(theirs, felt(0.42, 0.28)));
+    s.act(1, move(workTop(s.game, 1, 2), felt(0.4, 0.3)));
     s.me({ k: 'hold', cardId: mine });
     expect(s.me(move(mine, felt(0.4, 0.3)))).toEqual([{ k: 'centre', who: 'me' }]);
-    const cues = s.confirm();
-    expect(cues).not.toContainEqual({ k: 'lost' });
-    expect(cues).toContainEqual({ k: 'home', who: 'me' });
-    expect(cues).toContainEqual({ k: 'centre', who: 'other' });
-    expect(workTop(s.frame.room!.game!, 0, 0)).toBe(mine);
+    expect(s.confirm()).toEqual([{ k: 'centre', who: 'other' }]);
+    expect(s.frame.room!.game!.slots[1]!.cards.map((c) => c.id)).toEqual([mine]);
   });
 });
 

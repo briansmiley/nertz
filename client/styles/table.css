@@ -52,24 +52,8 @@
     linear-gradient(#000 0 0);
 }
 
-/* While an Ace is in hand that may start a pile anywhere: the edge it has to stay within, drawn up (--tilt-room in
-   from the felt's, set by Table.tsx from shared/table.ts: room for the pile's tilt). */
-.felt.placing {
-  outline: 1.5px dashed rgba(241, 234, 216, 0.5);
-  outline-offset: calc(-1.5px - var(--tilt-room));
-}
-
-/* ...and around every pile, the room it keeps: the Ace's outline may come up to this line and no nearer. */
-.keepout {
-  position: absolute;
-  pointer-events: none;
-  border: 1px dashed rgba(241, 234, 216, 0.45);
-  background: repeating-linear-gradient(135deg, rgba(8, 28, 33, 0.34) 0 3px, rgba(8, 28, 33, 0.12) 3px 6px);
-}
-
 /* Where the Ace in hand would start its pile: exactly what the pile will cover. The Ace itself has
-   come down to that size and is see-through, and this lies over it: a solid ring and a tick where there is room, a
-   broken red one, struck through, with a cross where there is none. */
+   come down to that size and is see-through, and this shows through it: a solid ring and a tick. */
 .landing {
   position: absolute;
   z-index: var(--z-landing);
@@ -95,21 +79,6 @@
   color: #1b2733;
   font: 800 13px/1 system-ui, sans-serif;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-}
-
-.landing.no {
-  box-shadow: none;
-  outline: 3px dashed #ff5a6a;
-  outline-offset: 0;
-  background:
-    linear-gradient(to top right, transparent calc(50% - 2px), #ff5a6a calc(50% - 2px) calc(50% + 2px), transparent calc(50% + 2px)),
-    rgba(120, 12, 24, 0.22);
-}
-
-.landing.no::after {
-  content: '✕';
-  background: #cf2233;
-  color: #fff;
 }
 
 /* The pile a card in hand would go on if let go now: the same brass, but only a thin line round the pile's top card,
@@ -519,6 +488,31 @@
 .mine .who .chip {
   margin-right: 6px;
   translate: 0 0.12em; /* (as `vertical-align: -0.12em` sets it in a line of text) */
+}
+
+.mine .youguest {
+  margin-left: 0.4em;
+  font-size: 12px;
+  color: var(--chalk-dim);
+}
+
+/* (Upright the line has no room for it beside a name: it goes under.) */
+.table.tall .mine .who {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) auto;
+}
+
+.table.tall .mine .youguest {
+  grid-area: 2 / 1 / auto / -1;
+  justify-self: center;
+  margin: 0 0 2px;
+}
+
+/* (On a folding phone's cover screen, 280 wide, "I'm stuck" and the vote need that height: it gives way while the vote is up.) */
+@media (max-width: 319px) {
+  .table.tall:has(.vote) .mine .youguest {
+    display: none;
+  }
 }
 
 .mine .who b {

@@ -231,6 +231,9 @@ const MIGRATIONS: string[] = [
                                                        from json_each(header, '$.seats') s)))
     where exists (select 1 from json_each(header, '$.seats') s where s.value ->> 'account' not in (select account from profile))
       and exists (select 1 from profile);`,
+  // The deck style they chose (shared/protocol.ts `DeckStyle`), as JSON: null for none chosen yet.
+  `alter table profile add column back_look text;`,
+  `alter table profile rename column back_look to deck_style;`,
   // Beacon (server/beacon.ts). `beacon`: who of their followers is pinged when they sit down at a public table, nobody
   // unless they say. `device`: a browser
   // that takes the pings of those its account follows (web push), as it gave itself to be reached, and whose it is: a browser is one account's

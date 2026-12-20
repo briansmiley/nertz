@@ -85,9 +85,9 @@ const isIntent = (did: Intent | Step): did is Intent => ['move', 'draw', 'stuck'
 /**
  * The round played back, a step at a time: the cards as play opened, then as they lay after each entry of the log, one
  * for one, with its time. None is kept here once it is handed over: a long log played back for its end alone is never
- * all its states at once. Throws if an intent the log says was taken is not: the log is not this engine's. (But for
- * where a pile may be started, which is how the table was laid out when it was played, and is taken on the log's word:
- * `applyIntent`.)
+ * all its states at once. Throws if an intent the log says was taken is not: the log is not this engine's. (An
+ * Ace let go anywhere is taken, and its pile lies at one of the places of today's table: a log from before it had those
+ * plays back, its piles a little off where they lay.)
  */
 export function* playing(log: Pick<RoundLog, 'dealt' | 'events'>): Generator<{ t: number; state: GameState }, void, undefined> {
   let state = log.dealt;
@@ -99,8 +99,7 @@ export function* playing(log: Pick<RoundLog, 'dealt' | 'events'>): Generator<{ t
       // (A refused drop still empties the hand, and a group whose time has come is down either way: as the room has it.)
       if (typeof why === 'string') state = refused(landed(state, t), seat, did);
       else {
-        // (Taken then: where its pile may lie is not judged again, see `applyIntent`.)
-        const result = applyIntent(state, seat, did, t, true);
+        const result = applyIntent(state, seat, did, t);
         if (!result.ok) throw new Error(`entry ${i} (${did.k}, seat ${seat}, ${t} ms) was taken when played and is refused played back: ${result.reason}`);
         state = result.state;
       }
@@ -116,13 +115,13 @@ export const replay = (log: Pick<RoundLog, 'dealt' | 'events'>): { t: number; st
  * The cards as play opened, of what a browser says they were: a clean copy, with nothing in it but what a deal is made
  * of, or null for anything a table could not have had as the word NERTZ! was said. Two hands to MAX_PLAYERS, in seat
  * order; each its own 52 cards, every one once, lying where a table of so many is dealt them (the engine's `deal`,
- * `withHands`); nothing played, drawn, held or said; an empty middle. (`roomy`: as it says, or not, for a round from
- * before a round started so.) What is played back from it is then no bigger than a round, whatever was sent.
+ * `withHands`); nothing played, drawn, held or said; an empty middle. What is played back from it is then no bigger
+ * than a round, whatever was sent.
  */
 function dealtOf(v: unknown): GameState | null {
   if (!isObj(v) || !isObj(v.status) || v.status.at !== 'play' || !Array.isArray(v.players) || v.players.length < MIN_PLAYERS || v.players.length > MAX_PLAYERS) return null;
   const n = v.players.length;
-  if (v.reshuffles !== 0 || (v.roomy !== undefined && typeof v.roomy !== 'boolean') || !Array.isArray(v.tray) || v.tray.length || !Array.isArray(v.slots) || v.slots.length !== SLOTS_PER_PLAYER * n || v.slots.some((s) => s !== null)) return null;
+  if (v.reshuffles !== 0 || !Array.isArray(v.tray) || v.tray.length || !Array.isArray(v.slots) || v.slots.length !== SLOTS_PER_PLAYER * n || v.slots.some((s) => s !== null)) return null;
   const ids = new Set<string>();
   const players: PlayerState[] = [];
   for (const p of v.players as unknown[]) {
@@ -156,7 +155,7 @@ function dealtOf(v: unknown): GameState | null {
     if (!stock) return null;
     players.push({ seat, nertz, work, stock, waste: [], draw: null, stuck: false, holding: null });
   }
-  return { players, status: { at: 'play' }, slots: v.slots.map(() => null), tray: [], reshuffles: 0, roomy: v.roomy === true };
+  return { players, status: { at: 'play' }, slots: v.slots.map(() => null), tray: [], reshuffles: 0 };
 }
 
 const seatsOf = (v: unknown): number[] | null => (Array.isArray(v) && v.length <= MAX_PLAYERS && v.every((s) => isIndex(s, MAX_PLAYERS)) ? (v as number[]) : null);

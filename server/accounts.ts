@@ -23,7 +23,7 @@ import { emailOTP } from 'better-auth/plugins/email-otp';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
-import { cleanName, isHandle, MAX_HANDLE_LENGTH } from '../shared/protocol';
+import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { windowed, type Windowed } from './limit';
@@ -55,6 +55,8 @@ export interface Accounts {
   rehandle(account: string, handle: string): boolean;
   /** Makes `account`'s page its own alone, or anyone's signed in again. */
   setPrivate(account: string, on: boolean): void;
+  /** Keeps the deck style `account` chose. */
+  setDeckStyle(account: string, style: DeckStyle): void;
   /** Gives `account` picture `id` (server/pictures.ts), or none: the id of the one it had, null for none. */
   repicture(account: string, id: string | null): string | null;
   /**
@@ -369,11 +371,12 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   void (async () => {
     for (const { account } of untaken) await takeGooglePicture(account);
   })();
-  const named = db.prepare('select name, picture, handle, private, handle_chosen, beacon from profile where account = ?');
+  const named = db.prepare('select name, picture, handle, private, handle_chosen, deck_style, beacon from profile where account = ?');
   const whose = db.prepare('select account as id, name, picture, private from profile where handle = ?');
   const rename = db.prepare('update profile set name = ? where account = ?');
   const rehandle = db.prepare('update profile set handle = ?, handle_chosen = 1 where account = ?');
   const setPrivate = db.prepare('update profile set private = ? where account = ?');
+  const setDeckStyle = db.prepare('update profile set deck_style = ? where account = ?');
   const setPicture = db.prepare('update profile set picture = ? where account = ?');
   // (A private page's handle is not said even to whoever follows it, as it is not at a table.)
   const people = db.prepare(
@@ -405,9 +408,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     who: async (headers) => {
       // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
       const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
-      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; beacon: Beacon } | undefined);
+      const profile = session && (named.get(session.user.id) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined);
+      const deckStyle = profile && profile.deck_style !== null ? parseDeckStyle(JSON.parse(profile.deck_style)) : null;
       const admin = !!session && !!options.admins?.includes(session.user.email.toLowerCase());
-      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(admin && { admin: true as const }), beacon: profile.beacon } : null;
+      return profile ? { id: session.user.id, name: profile.name, picture: profile.picture && pictureUrl(profile.picture), handle: profile.handle, private: profile.private === 1, ...(deckStyle && { deckStyle }), ...(admin && { admin: true as const }), beacon: profile.beacon } : null;
     },
     current: (account) => {
       const profile = named.get(account) as { picture: string | null; handle: string; private: number } | undefined;
@@ -437,6 +441,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       }
     },
     setPrivate: (account, on) => void setPrivate.run(on ? 1 : 0, account),
+    setDeckStyle: (account, style) => void setDeckStyle.run(JSON.stringify(style), account),
     // (Read and written with nothing between: the database is this process's alone, and node:sqlite is synchronous.)
     repicture: (account, id) => {
       const had = (named.get(account) as { picture: string | null } | undefined)?.picture ?? null;

@@ -38,7 +38,7 @@ pattern that is printed in each player's colour.
 - `carpet-tint`'s coloured original is kept, unused, in `art/colour-backs`.
 - `fleur` and `giglio` are drawn in `backArt.ts` from the outlines of their files.
 - `arbor` (drawn in `backArt.ts`) is the logo of Arbor, the owner's own organisation, redrawn from its file.
-- `acanthus`, `daisy`, `tulip`, `fronds`, `oak`, `waterlily`, `lilypads`, `maple`, `dandelion-1`, `thistle`, `clover`, `clover-2`, `lily`, `rose`, `iris`, `sunflower`, `poppies`, `sequoia`, `birch`, `fern`, `ginkgo`, `ginkgo-ring`, `ginkgo-scatter`, and `tarot-star-tint` and `tarot-eye-tint` (one-colour prints of two more) are pictures made by the owner in Midjourney.
+- `acanthus`, `daisy`, `tulip`, `fronds`, `oak`, `waterlily`, `lilypads`, `maple`, `dandelion-1`, `thistle`, `clover`, `clover-2`, `lily`, `rose`, `iris`, `sunflower`, `poppies`, `sequoia`, `birch`, `fern`, `ginkgo`, `ginkgo-ring`, `ginkgo-scatter`, and `tarot-star-tint` and `tarot-eye-tint` (one-colour prints of two more) are pictures made by the owner in Midjourney (a few misshapen leaves of `ginkgo-scatter` were replaced with copies of good ones).
 - The Animals backs (`fox`, `owl`, `loong`, `rabbit`, `crane`, `phoenix`, `deer`, `koi`, `falcon`, `swallowtail`,
   `butterflies`, `ants`, `aster`) were generated for the owner with OpenAI's image model, through its API (24 Nov 2026), whose terms
   give the output to the one who made it. `aster` is the owner's cat, from the owner's own photo. How they were made

@@ -8,7 +8,7 @@
 import { Room, type Conn, type RoomOptions } from '../server/room';
 import { guard } from '../server/guard';
 import { seatAt, type Tables } from '../server/seat';
-import { CLOSE_OVER, randomRoomCode, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, HEAR_MS, randomRoomCode, type ServerMsg } from '../shared/protocol';
 import type { Dial } from './line';
 import { getPrefs } from './prefs';
 import { keep } from './record';
@@ -19,6 +19,7 @@ export const local: Dial = (heard) => {
   const options: RoomOptions = {
     schedule: (flush) => queueMicrotask(flush),
     testing: () => import.meta.env.DEV,
+    hearMs: HEAR_MS, // (a bot's call is heard here as any call is)
     record: (round) => {
       if (getPrefs().saveStats && round.hands.length) keep(round); // (a round nobody played is nobody's)
     },

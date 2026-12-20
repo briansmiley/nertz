@@ -12,7 +12,7 @@ import { deviceIn } from './profile';
 import type { Room } from './room';
 import { ACCOUNTS, ADA, BOB, Browser, Client, FakeConn, fakeGoogle, roomWith, rows, send, signedAs, type Googler } from './testkit';
 
-const DEVICE: Device = { endpoint: 'https://push.example/send/abc', p256dh: 'p256dh-key', auth: 'auth-key' };
+const DEVICE: Device = { endpoint: 'https://fcm.googleapis.com/send/abc', p256dh: 'p256dh-key', auth: 'auth-key' };
 
 describe('a table, as a beacon sees it', () => {
   const table = (n = 1) => {
@@ -56,7 +56,7 @@ describe('a table, as a beacon sees it', () => {
 describe('pings, counted', () => {
   it('pings each follower of someone once an hour, at every browser they take them on, and forgets a browser that is gone', async () => {
     let at = 0;
-    const OTHER: Device = { ...DEVICE, endpoint: 'https://push.example/send/other' };
+    const OTHER: Device = { ...DEVICE, endpoint: 'https://fcm.googleapis.com/send/other' };
     const pushed: { device: Device; ping: Ping }[] = [];
     const unsubscribe = vi.fn<(endpoint: string) => void>();
     const accounts = { pinged: () => [{ id: 'bob', devices: [DEVICE, OTHER] }], unsubscribe };
@@ -78,9 +78,10 @@ describe('pings, counted', () => {
     expect(pushed.map((m) => m.ping.code)).toEqual(['ABCD', 'ABCD', 'WXYZ', 'WXYZ', 'WXYZ', 'WXYZ']);
   });
 
-  it('takes a browser only as a push subscription gives it, reached over https', () => {
+  it('takes a browser only as a push subscription gives it, reached at a push service', () => {
     expect(deviceIn({ endpoint: DEVICE.endpoint, expirationTime: null, keys: { p256dh: DEVICE.p256dh, auth: DEVICE.auth } })).toEqual(DEVICE);
-    for (const not of [null, {}, { endpoint: DEVICE.endpoint }, { endpoint: 'http://push.example/x', keys: DEVICE }, { endpoint: 'nowhere', keys: DEVICE }, { endpoint: DEVICE.endpoint, keys: { p256dh: '', auth: 'a' } }]) expect(deviceIn(not)).toBeNull();
+    for (const endpoint of ['https://web.push.apple.com/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://wns2-by3p.notify.windows.com/w/?token=x']) expect(deviceIn({ endpoint, keys: DEVICE })).toMatchObject({ endpoint });
+    for (const not of [null, {}, { endpoint: DEVICE.endpoint }, { endpoint: 'http://push.example/x', keys: DEVICE }, { endpoint: 'nowhere', keys: DEVICE }, ...['https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com:8443/x', 'https://evilpush.apple.com/x'].map((endpoint) => ({ endpoint, keys: DEVICE })), { endpoint: DEVICE.endpoint, keys: { p256dh: '', auth: 'a' } }]) expect(deviceIn(not)).toBeNull();
   });
 });
 
@@ -98,7 +99,7 @@ describe('beacon, end to end', () => {
   };
   const put = async (browser: Browser, path: string, body?: object): Promise<number> => (await browser.ask(path, body, { method: 'PUT' })).status;
   /** A browser of `whose`, as it gives itself to be reached. */
-  const deviceOf = (whose: string): Device => ({ ...DEVICE, endpoint: `https://push.example/send/${whose}` });
+  const deviceOf = (whose: string): Device => ({ ...DEVICE, endpoint: `https://fcm.googleapis.com/send/${whose}` });
   const subscription = ({ endpoint, p256dh, auth }: Device) => ({ endpoint, expirationTime: null, keys: { p256dh, auth } });
   /** `browser`, whose `whose` is, takes pings from now on. */
   const takes = async (browser: Browser, whose: string): Promise<void> => expect(await put(browser, '/profile/push', subscription(deviceOf(whose)))).toBe(204);

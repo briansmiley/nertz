@@ -3,12 +3,12 @@
 //   (Menu.tsx): your settings at the top (`YourSettings`: sound, motion, keys),
 //   and under them sound on or off (also a key of your choosing, M at first),
 //   what can be done to the table during a round (actions.ts), and on a phone
-//   the way to feedback (elsewhere it has a button of its own, bottom right).
+//   the way to feedback (elsewhere it has a button of its own, bottom right) and,
+//   while a round is on, to the score sheet.
 //   While the sound is off, a small badge in the chat bar (Chat.tsx)
 //   says so, and turns it back on. The score sheet's gear opens the same menu.
 //   Signed in, your Beacon too (server/beacon.ts): who is pinged when you sit down,
-//   and how the pings of those you follow reach you; while yours is on, the
-//   button is lit.
+//   and whether the pings of those you follow come to this browser.
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and whether the table is private, as art on the lobby sheet, for everyone to read.
@@ -23,6 +23,7 @@ import { Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } 
 import { OwnBacks } from './BackPicker';
 import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
+import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
 import { setBeacon, signedIn, useAccount } from './account';
 import { usePush } from './push';
@@ -104,24 +105,27 @@ function lift(info: HTMLElement) {
 const BEACON_SAID: Record<Beacon, string> = { off: 'Off', mutuals: 'Mutuals', followers: 'Followers' };
 
 /**
- * Your Beacon, for whoever is signed in: who is pinged when you sit down at a public table (the word, lit while it is on,
- * then the choices), and under it whether the pings of those you follow come to this browser (only where it can take
- * them; an iPhone is told what it takes). Nothing of it where the server sends no pings.
+ * Your Beacon, for whoever is signed in: whose followers are pinged when you sit down at a public table (Send; the
+ * heading is lit while it is on), and whether the pings of those you follow come to this browser (Receive: only where it
+ * can take them, and where it cannot yet, what it takes). Nothing of it where the server sends no pings.
  */
 function YourBeacon({ you }: { you: Account }) {
   const [pushes, setPush, sends] = usePush(you.id);
+  const [how, setHow] = useState(false);
   if (!sends) return null;
   return (
     <div className="beacon">
+      <h3 className={you.beacon === 'off' ? undefined : 'lit'}>
+        Beacon
+        <Info>
+          Send or receive a notification when you or people you follow open or join a public table.
+          <span className="line">Mutuals: only followers you follow back.</span>
+          <span className="line">Receive is for this device only.</span>
+        </Info>
+      </h3>
+      <span id="beacon-send">Send</span>
       <div className="faces">
-        <h3 id="beacon-label" className={you.beacon === 'off' ? undefined : 'lit'}>
-          Beacon
-          <Info>
-            Pings your followers when you sit at a public table with a free seat.
-            <span className="line">Mutuals: only those you follow back.</span>
-          </Info>
-        </h3>
-        <span role="radiogroup" aria-labelledby="beacon-label">
+        <span role="radiogroup" aria-labelledby="beacon-send">
           {BEACONS.map((b) => (
             <button key={b} type="button" role="radio" aria-checked={you.beacon === b} className={you.beacon === b ? 'on' : ''} onClick={(e) => (void setBeacon(b), e.currentTarget.blur())}>
               {BEACON_SAID[b]}
@@ -129,19 +133,26 @@ function YourBeacon({ you }: { you: Account }) {
           ))}
         </span>
       </div>
-      {pushes !== 'none' && (
-        <div className="checks">
-          <span className="lead">
-            Get pings <Info>From people you follow, when they sit at a table</Info>
-          </span>
-          <label className="check" data-tip={pushes === 'blocked' ? "Blocked in this browser's settings" : undefined}>
-            <input type="checkbox" checked={pushes === 'on'} disabled={pushes === 'home' || pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
-            <span>
-              Notifications
-              {pushes === 'home' && <small>add page to Home Screen</small>}
-            </span>
-          </label>
-        </div>
+      {pushes === 'home' ? (
+        <>
+          <span>Receive</span>
+          <div className="how">
+            <button type="button" aria-expanded={how} onClick={(e) => (setHow(!how), e.currentTarget.blur())}>
+              Add to Home Screen
+            </button>
+            {how && <small>Tap Share, then Add to Home Screen. Open Nertz from there.</small>}
+          </div>
+        </>
+      ) : (
+        pushes !== 'none' && (
+          <>
+            <label htmlFor="beacon-receive">Receive</label>
+            <div className="check">
+              <input id="beacon-receive" type="checkbox" checked={pushes === 'on'} disabled={pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
+              {pushes === 'blocked' && <small>Blocked in browser settings</small>}
+            </div>
+          </>
+        )
       )}
     </div>
   );
@@ -286,10 +297,7 @@ export function Corner({ room }: { room?: RoomView | null }) {
   const prefs = usePrefs();
   /** The slip that is open: the menu, or feedback or how much the game is played (which it leads to). One at a time. */
   const open = useCorner();
-  const you = signedIn(useAccount());
-  const admin = !!you?.admin;
-  /** Your Beacon is on: said on the menu's button, wherever you are. */
-  const lit = !!you && you.beacon !== 'off';
+  const admin = !!signedIn(useAccount())?.admin;
   useEffect(() => () => openCorner(null), []); // (a slip does not follow you from one screen's corner to the next)
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -314,8 +322,13 @@ export function Corner({ room }: { room?: RoomView | null }) {
   /** The buttons stand where the stylesheet puts them (settings.css); the table measures them there (fittings.ts) and keeps clear. */
   const { W, H, pad } = useWindow();
   const shape = shapeOf(W, H - pad.b);
-  /** Feedback has a button of its own, bottom right; where there is no room for one (a phone), the menu leads to it. */
+  /** Feedback has a button of its own, bottom right; where there is no room for it (a phone), the menu leads to it. */
   const own = shape === 'wide';
+  /** The score sheet can be opened: there are rounds on it, and one is on (between rounds it is up, or on its way). */
+  const scores = !!room && room.phase === 'playing' && room.rounds.length > 0;
+  useEffect(() => {
+    if (open === 'scores' && !scores) openCorner(null); // (the round it was opened over is scored, and its end plays out)
+  }, [open, scores]);
   /** The menu, or a slip it led to, is up: the menu's button is lit, and pressed puts it away. */
   const menuUp = !!open && !(own && open === 'feedback');
   const feedback = open === 'feedback' && <FeedbackSlip room={room} back={own ? undefined : () => openCorner('menu')} close={() => openCorner(null)} />;
@@ -329,19 +342,18 @@ export function Corner({ room }: { room?: RoomView | null }) {
           className={`knob${menuUp ? ' on' : ''}`}
           aria-expanded={menuUp}
           aria-controls="menu"
-          aria-label={lit ? 'Menu (Beacon on)' : 'Menu'}
-          data-tip={lit ? 'Menu (Beacon on)' : 'Menu'}
+          aria-label="Menu"
+          data-tip="Menu"
           onClick={(e) => {
             openCorner(menuUp ? null : 'menu');
             e.currentTarget.blur(); // keep Space for drawing
           }}
         >
           <MenuIcon />
-          {lit && <i className="lit" aria-hidden="true" />}
           <SaidWord said={said} />
         </button>
         {open === 'menu' && (
-          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
+          <Menu room={room} actions={actions} muted={prefs.muted} onMute={() => setPrefs({ muted: !prefs.muted })} onScores={scores ? () => openCorner('scores') : undefined} onFeedback={own ? undefined : () => openCorner('feedback')} onUsage={admin ? () => openCorner('usage') : undefined} onDone={() => openCorner(null)}>
             <YourSettings room={room} prefs={prefs} />
           </Menu>
         )}
@@ -349,10 +361,9 @@ export function Corner({ room }: { room?: RoomView | null }) {
         {open === 'usage' && admin && <UsageSlip back={() => openCorner('menu')} />}
       </div>
       {own && (
-        <div className="corner right">
+        <div className="corner right" ref={fitting('feedback')}>
           <button
             type="button"
-            ref={fitting('feedback')}
             className={`icon${open === 'feedback' ? ' on' : ''}`}
             aria-expanded={open === 'feedback'}
             aria-label="Feedback"
@@ -367,6 +378,7 @@ export function Corner({ room }: { room?: RoomView | null }) {
           {feedback}
         </div>
       )}
+      {open === 'scores' && scores && <Results room={room} onClose={() => openCorner(null)} />}
     </div>
   );
 }
@@ -457,19 +469,23 @@ function YourSettings({ room, prefs }: { room?: RoomView | null; prefs: Prefs })
             Tap to play <Info>Allows tapping a card then its destination, without dragging</Info>
           </span>
         </label>
-        {others && (
-          <label className="check tall">
-            <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
-            <span>Show chat over the table</span>
-          </label>
-        )}
+        <label className="check">
+          <input type="checkbox" checked={prefs.nertzLeft} onChange={(e) => setPrefs({ nertzLeft: e.target.checked })} />
+          <span>Nertz on left</span>
+        </label>
         {others && (
           <label className="check">
             <input type="checkbox" checked={prefs.ping} onChange={(e) => setPrefs({ ping: e.target.checked })} />
             <span>Show ping</span>
           </label>
         )}
-        <label className="check right">
+        {others && (
+          <label className="check">
+            <input type="checkbox" checked={prefs.chatOver} onChange={(e) => setPrefs({ chatOver: e.target.checked })} />
+            <span>Show chat over the table</span>
+          </label>
+        )}
+        <label className="check">
           <input type="checkbox" checked={prefs.fps} onChange={(e) => setPrefs({ fps: e.target.checked })} />
           <span>Show FPS</span>
         </label>

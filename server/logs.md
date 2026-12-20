@@ -110,7 +110,7 @@ Events and snipes refer to a card by its `id` string, never by the whole card ob
 
 ### `dealt`
 
-`dealt` is the starting position: `{ players, status, slots, tray, reshuffles, roomy }`. Pile and slot numbers count from 0.
+`dealt` is the starting position: `{ players, status, slots, tray, reshuffles }`. Pile and slot numbers count from 0.
 
 **In every pile, the top card is the last element of the array.**
 
@@ -136,7 +136,6 @@ The other fields of `dealt`:
 | `tray` | Finished piles that were cleared off the middle, oldest first. Each is a plain array of 13 cards. They still count toward scores. |
 | `reshuffles` | The reshuffle count so far (0 at the start). |
 | `status` | The state of the round: `{ at: 'play' }` when play opens, `grace` after a Nertz call. |
-| `roomy` | Whether the middle's cards are still drawn at their larger size. It only affects whether a new pile fits at a given spot. |
 
 To measure how full the middle is at any moment, take the share of `slots` that are not null.
 
@@ -159,14 +158,14 @@ Things a player did:
 | `k` | Meaning |
 |---|---|
 | `hold` | Picked up the card `cardId` (started dragging it). If cards lie on top of it in a work pile, they are lifted with it. The cards stay in their pile until a `move` succeeds. May carry `callsOff` (see "Cancelled draws" below). |
-| `move` | Put the card `cardId` on the pile `to`, along with the `count - 1` cards lying on top of it. `to` is `{k:'work',i}` (one of their own work piles), `{k:'slot',i}` (a pile in the middle), or `{k:'felt',x,y}` (an Ace starting a new pile on an empty spot of the table; it takes the first empty slot). `count` is always present. An accepted move also clears the seat's `stuck` and `holding`. May carry `callsOff` too. |
+| `move` | Put the card `cardId` on the pile `to`, along with the `count - 1` cards lying on top of it. `to` is `{k:'work',i}` (one of their own work piles), `{k:'slot',i}` (a pile in the middle), or `{k:'felt',x,y}` (an Ace let go at that point of the table; it starts a new pile at the nearest free place, in the first empty slot). `count` is always present. An accepted move also clears the seat's `stuck` and `holding`. May carry `callsOff` too. |
 | `release` | Put the held card back without moving it. |
 | `draw` | Drew up to three cards. They come off the end of `stock` one at a time and are added to the end of `waste`, so the last one drawn is the new top. With one or two cards left in the stock, it draws those. If the stock was empty, the event draws nothing: instead the whole `waste` array is reversed and becomes the `stock`, and `waste` is empty. If the player was holding the waste's top card, `holding` becomes null. |
 | `clear` | Carried the finished pile in slot `slot` to the tray. Also clears the seat's `stuck`. |
 | `stuck` | Said they were stuck (`on: true`) or took it back (`on: false`). |
 | `end` | Voted to end the round (`on: true`) or took the vote back (`on: false`). |
 | `nertz` | Called Nertz. `unheard` lists the seats whose browsers had not received the call yet. |
-| `heard` | Their browser received the Nertz call, or the server stopped waiting for it to. Not every seat gets one before the round ends. |
+| `heard` | Their browser had shown the Nertz call for 0.1 s, or the server stopped waiting for it to. Not every seat gets one before the round ends. |
 
 **Cancelled draws.** Taking the card that lies under a drawn group cancels that draw. The group's `n` cards are removed from the end of `waste`, reversed, and added to the end of `stock`, which puts the stock back as it was, and `draw` becomes null. While the group is still landing (`t < at + n * 170`), any accepted `hold` or `move` of that card does this. For up to 1000 ms after it has landed, it still happens if the event carries `callsOff` equal to that draw's `at`, the round is still in play, and the group is untouched on top of the waste. (`callsOff` means the group was still landing on the player's own screen.) So remember each player's latest landed draw until it is cancelled or they draw again. A `hold` and the `move` after it can both carry the same `callsOff`; only the first cancels.
 

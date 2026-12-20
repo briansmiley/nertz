@@ -596,10 +596,10 @@ img.art {
   }
 }
 
-/* (The one chosen: ink, with the pad's red margin down its edge.) */
+/* (The one chosen: ink, its row tinted a little more than one under the pointer.) */
 .dropdown [role='option'][aria-selected='true'] {
   color: var(--ink);
-  box-shadow: inset 2px 0 0 var(--red);
+  background: rgba(27, 39, 51, 0.1);
 }
 
 .dropdown [role='option']:focus-visible {

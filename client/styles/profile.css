@@ -76,7 +76,7 @@
   font: 600 0.75rem/1.2 var(--ui);
 }
 
-/* Your picture, pressed to put up another; yours, a small cross on its shoulder takes it down. */
+/* Your picture, pressed to change it. */
 .yourpicture {
   position: relative;
   flex: none;
@@ -84,16 +84,20 @@
   height: 2.6rem;
 }
 
-.yourpicture label {
+.yourpicture .press {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
+  background: none;
   overflow: hidden;
   cursor: pointer;
 }
 
-.yourpicture input {
+input.choosepicture {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -101,7 +105,7 @@
   pointer-events: none;
 }
 
-.yourpicture label:focus-within {
+.yourpicture .press:is(:focus-visible, :has(:focus-visible)) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -120,10 +124,6 @@
   font: 400 1.25rem/1 var(--display);
   font-style: normal;
   transition: opacity 0.2s;
-}
-
-.yourpicture label {
-  position: relative;
 }
 
 /* Under the pointer (or the keyboard's focus): a pencil over the picture, which is dimmed under it. */
@@ -148,12 +148,12 @@
   stroke-linejoin: round;
 }
 
-.yourpicture label:focus-within .edit {
+.yourpicture .press:is(:focus-visible, :has(:focus-visible)) .edit {
   opacity: 1;
 }
 
 @media (hover: hover) {
-  .yourpicture label:hover .edit {
+  .yourpicture .press:hover .edit {
     opacity: 1;
   }
 }
@@ -169,10 +169,16 @@
   rotate: none;
 }
 
-.crop .window {
+.crop .frame {
   position: relative;
   width: 260px;
   height: 260px;
+}
+
+.crop .window {
+  position: absolute;
+  inset: 0;
+  isolation: isolate; /* (its ring's shade stays under the corners' icons) */
   overflow: hidden;
   border-radius: 4px;
   background: var(--ink);
@@ -202,6 +208,59 @@
   outline: 2px solid rgba(255, 253, 246, 0.85);
   outline-offset: -1px;
   pointer-events: none;
+}
+
+/* Another in its place (top right), and the one you have taken down (bottom right): each the biggest press, 44px, that
+   a corner of the window has clear of the circle. Light on the dimmed picture, with a shadow for a light one. */
+.crop .nook {
+  position: absolute;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.crop .another {
+  top: 0;
+  border-radius: 50% 4px 50% 50%;
+}
+
+.crop .remove {
+  bottom: 0;
+  border-radius: 50% 50% 4px 50%;
+}
+
+.crop .nook svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px rgba(14, 22, 30, 0.8));
+}
+
+/* (The same line, in a box of 10 and not 24.) */
+.crop .remove svg {
+  stroke-width: 0.83;
+}
+
+.crop .nook:is(:focus-visible, :has(:focus-visible)) {
+  outline: 3px solid var(--marigold);
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .crop .nook:hover {
+    background: rgba(14, 22, 30, 0.6);
+  }
 }
 
 .crop .zoom {
@@ -238,7 +297,7 @@
   justify-content: flex-end;
   align-items: center;
   gap: 1rem;
-  width: 100%;
+  width: 260px;
 }
 
 .crop .choose .go {
@@ -246,51 +305,32 @@
   padding-inline: 1.6rem;
 }
 
+/* A phone on its side: the window at the left, and what is done with it beside it. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .paper-card.crop {
+    grid-template-columns: 260px 1fr;
+    grid-template-rows: 1fr auto;
+    column-gap: 1.4rem;
+    width: min(35rem, calc(100vw - 16px));
+  }
+
+  .crop .frame {
+    grid-row: 1 / -1;
+  }
+
+  .crop .zoom,
+  .crop .choose {
+    width: 100%;
+  }
+
+  .crop .zoom {
+    align-self: end;
+  }
+}
+
 .yourpicture.busy img,
 .yourpicture.busy i {
   opacity: 0.45;
-}
-
-.unpicture {
-  position: absolute;
-  top: -0.2rem;
-  right: -0.2rem;
-  display: grid;
-  place-items: center;
-  width: 1.1rem;
-  height: 1.1rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 25%, transparent);
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.unpicture:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .yourpicture:hover .unpicture {
-    opacity: 1;
-  }
-}
-
-@media (hover: none) {
-  .unpicture {
-    opacity: 1;
-  }
-}
-
-.unpicture svg {
-  width: 0.5rem;
-  height: 0.5rem;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
 }
 
 /* Your name: as wide as the name (and grows as you write), never wider than its room; a line under it only under the
@@ -447,10 +487,12 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.4rem 0;
+  min-width: 0; /* (never wider than the page, so that figures too long for it are seen to be: Profile.tsx `fit`) */
 }
 
 .profile .record div {
   flex: 0 0 25%;
+  min-width: 0; /* (a figure wider than its share runs past it, rather than push the last of the line to the next) */
 }
 
 /* Too narrow for four figures a line without their words breaking: three. */
@@ -460,8 +502,8 @@
   }
 }
 
-/* (What a figure counts keeps to one line, a little past its share of the line if it must.) */
-.profile .record dt {
+/* (A figure, and what it counts, each keep to one line, a little past their share of the line if they must.) */
+.profile .record :is(dt, dd) {
   white-space: nowrap;
 }
 
@@ -841,6 +883,24 @@
   color: var(--ink-soft);
 }
 
+/* Its W–L word is a button, the whole of it pressable at thumb size: the box grows out over the head with negative margins, the word staying where it was. */
+.peoplelist .you > button.wl {
+  min-width: 3rem;
+  min-height: 2.75rem;
+  margin: -0.9rem -0.6rem -0.9rem 0;
+  padding: 0 0.6rem;
+  border: 0;
+  background: none;
+  text-align: right;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .peoplelist .you > button.wl:hover {
+    color: var(--ink);
+  }
+}
+
 /* On a narrow pad (a phone held upright, or the desktop's beside the fan) a name is set smaller, to wrap at its words beside
    Follow rather than inside the longest of them; narrower still, the list words are smaller and closer, so W–L keeps clear of them. */
 @container (max-width: 22rem) {
@@ -853,6 +913,10 @@
   .peoplelist .you > h2.lists {
     gap: 0.6rem;
     font-size: 1rem;
+  }
+
+  .peoplelist .you > button.wl {
+    font-size: 0.75rem;
   }
 }
 
@@ -997,12 +1061,15 @@
   color: var(--ink-soft);
 }
 
-/* You against them, wherever it is counted: yours green, theirs red. */
+/* You against them, wherever it is counted: yours green, theirs red, the level ones between in grey. */
 .vs-you {
   color: var(--yours);
 }
 .vs-them {
   color: var(--theirs);
+}
+.vs-level {
+  color: var(--ink-soft);
 }
 
 /* You against them: a line of its own under their record. */
@@ -1026,20 +1093,22 @@
 /* Its figures share the line evenly. */
 .profile .versus .record {
   flex-wrap: nowrap;
-  gap: 0 0.6rem;
-  min-width: 0;
+  gap: 0 calc(0.6rem * var(--fit, 1));
 }
 
-/* (Five to the line: each as wide as its figure needs, a pair never broken, a size down from the record's.) */
+/* (Five to the line: each as wide as its figure needs, a size down from the record's.) */
 .profile .versus .record div {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 0 auto;
   text-align: center;
 }
 
 .profile .versus .record dd {
-  font-size: 1.3rem;
-  white-space: nowrap;
+  font-size: calc(1.3rem * var(--fit, 1));
+}
+
+/* Too long for one line even at their least size. */
+.profile .versus .record[data-wrap] {
+  flex-wrap: wrap;
 }
 
 /* Your page yours alone, or anyone's signed in: a small lever by the word, inked when it is, at the far end of the

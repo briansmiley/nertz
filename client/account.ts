@@ -1,17 +1,18 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
-// nothing of its own: it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
+// nothing of its own (but `WHOSE_KEY`): it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // and who follows them (`/profile/people`), and for an admin how much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole } from './ask';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
-import { heard, owesSignOut, signedOut } from './record';
+import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
+import { heard, owesSignOut, remembered, signedOut } from './record';
 import { forgetPush } from './push';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
-import { handleOf, isRoomCode } from '../shared/protocol';
-import { BEACONS, type Account, type Among, type Beacon, type Page, type Person, type Played, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
+import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -59,9 +60,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; admin?: unknown; beacon?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off' };
+  const deckStyle = parseDeckStyle(v.deckStyle);
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off' };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -75,15 +77,19 @@ let again: ReturnType<typeof setTimeout> | undefined;
 let unanswered = 0;
 /** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
 let asks = 0;
+/** How many times a deck style has been saved to the account (`saveStyle`): an answer asked for before one may have that from before it. */
+let saves = 0;
 
 /** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
 async function ask(): Promise<void> {
   const n = ++asks;
+  const before = saves;
   clearTimeout(again);
   again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   const { status, body } = await askJson(PROFILE_PATH);
   if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
+  if (before !== saves) return ask();
   const said = read(status, body);
   const you = signedIn(said);
   if (you && owesSignOut(you.id)) {
@@ -99,7 +105,8 @@ async function ask(): Promise<void> {
   } else if (said !== 'unknown') {
     if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
     unanswered = 0;
-    return set(said);
+    set(said);
+    return settleStyle(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
@@ -200,13 +207,18 @@ export async function signOut(): Promise<void> {
   await ask();
 }
 
+/** Asks the server to change what is said of your profile: with an `id`, only if that is who is signed in (else a 401). Null for no answer. */
+const put = (fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon; deckStyle?: DeckStyle; id?: string }): Promise<Response | null> =>
+  fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+
 /** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
 async function change(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
-  const res = await fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+  const res = await put(fields);
   if (!res?.ok) return lapsed(res?.status ?? 0);
   const was = signedIn(signed.get())?.handle;
   const next = read(res.status, await res.json().catch(() => null));
   if (typeof next !== 'object') return 0;
+  asks++; // (an answer still on its way to who is signed in may be from before this)
   set(next);
   const now = signedIn(next)?.handle;
   if (was && now && now !== was) moved(was, now);
@@ -231,32 +243,129 @@ export const setPrivate = async (on: boolean): Promise<boolean> => (await change
 /** Who your Beacon pings when you sit down at a public table: whether it was taken. */
 export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await change({ beacon })) === true;
 
-/** The side of a picture as it is sent: the server draws it afresh at its own size (server/pictures.ts); this only keeps what is sent small. */
-const SENT_SIDE = 256;
+// Your deck style (with which side your nertz pile is on) is kept with your account, so that it is yours wherever you sign in. The screen goes by this browser's
+// (client/prefs.ts); here it is taken from the account when the server says who is signed in, and saved to it as you
+// change it.
 
-/** The square of a picture to put up, in the picture's own px (turned upright, as its camera said): from its top left corner, and how wide. */
-export type Crop = { x: number; y: number; side: number };
-
-/** A square of a picture (`crop`, else the middle one), shrunk to SENT_SIDE (never grown): as a WebP, or a PNG where the browser will not make a WebP. */
-async function square(file: Blob, crop?: Crop): Promise<Blob> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const middle = Math.min(bitmap.width, bitmap.height);
-  const { x, y, side } = crop ?? { x: (bitmap.width - middle) / 2, y: (bitmap.height - middle) / 2, side: middle };
-  const out = Math.max(1, Math.round(Math.min(SENT_SIDE, side)));
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = out;
-  canvas.getContext('2d')!.drawImage(bitmap, x, y, side, side, 0, 0, out, out);
-  bitmap.close();
-  return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/webp', 0.9));
+/**
+ * Whose this browser's deck style is (an account's id, or '' for whoever the server will say is signed in), and whether
+ * that account has it yet. Until it has (however long the server could not be reached, and through a reload), what it has
+ * does not undo it. Null for nobody's: chosen by a guest, or before any was kept with an account.
+ */
+interface Whose {
+  of: string;
+  saved: boolean;
+}
+const WHOSE_KEY = 'nertz.deckStyle';
+function whose(): Whose | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(WHOSE_KEY) ?? 'null') as Partial<Record<keyof Whose, unknown>> | null;
+    return typeof v?.of === 'string' ? { of: v.of, saved: v.saved === true } : null;
+  } catch {
+    return null;
+  }
+}
+function setWhose(next: Whose | null): void {
+  try {
+    if (next) localStorage.setItem(WHOSE_KEY, JSON.stringify(next));
+    else localStorage.removeItem(WHOSE_KEY);
+  } catch {
+    // no storage: it is saved now or not at all
+  }
 }
 
-/** A picture of you put up (the square `crop` of it), or yours taken down (for null): whether it went, or `unread` for a file that could not be read as a picture. */
-export async function repicture(file: Blob | null, crop?: Crop): Promise<boolean | 'unread'> {
-  const body = file && (await square(file, crop).catch(() => null));
-  if (file && !body) return 'unread';
-  const res = await fetch(PICTURE_PATH, { method: body ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body ? { headers: { 'content-type': body.type }, body } : {}) }).catch(() => null);
+/** Whether this browser's deck style is still to be saved to account `id`: never one someone else chose. (With no storage, whose it is is not known: it is.) */
+const due = (id: string): boolean => {
+  const w = whose();
+  return !w || (!w.saved && (w.of === id || w.of === ''));
+};
+
+let saving = false;
+/**
+ * This browser's deck style saved to the account signed in, while it is `due` there: one save at a time, then again if it
+ * was changed meanwhile, so that the last chosen is the last saved. With no answer, who is signed in is asked again in a
+ * while, which saves it (`settleStyle`). The answer is not heard as who is signed in: they may have signed out since.
+ */
+async function saveStyle(): Promise<void> {
+  if (saving) return;
+  saving = true;
+  for (let you = signedIn(signed.get()); you && due(you.id); you = signedIn(signed.get())) {
+    const deckStyle = deckStyleOf(getPrefs());
+    const res = await put({ deckStyle, id: you.id });
+    if (!res?.ok) {
+      if (read(lapsed(res?.status ?? 0), null) === 'unknown') again ??= setTimeout(() => void ask(), AGAIN_MS.at(-1));
+      break;
+    }
+    saves++;
+    if (!due(you.id) || !sameStyle(deckStyle, deckStyleOf(getPrefs()))) continue;
+    setWhose({ of: you.id, saved: true });
+    break;
+  }
+  saving = false;
+}
+
+/**
+ * The server has said who is signed in: their account's deck style is taken as this browser's. But if one chosen here is
+ * still to be saved to it, that is; and if it has none, it is given this browser's, unless that is the default, or
+ * someone else's.
+ */
+function settleStyle(said: Signed): void {
+  const had = whose();
+  const you = signedIn(said);
+  if (!you) return void (waysIn(said) && had?.of === '' && setWhose(null)); // (it was a guest who chose it)
+  const owed = had && due(you.id);
+  if (!owed && you.deckStyle) {
+    takeStyle(you.deckStyle);
+    return setWhose({ of: you.id, saved: true });
+  }
+  if (!owed && (had || sameStyle(deckStyleOf(getPrefs()), deckStyleOf(DEFAULT_PREFS)))) return;
+  setWhose({ of: you.id, saved: false });
+  void saveStyle();
+}
+
+onStyleChosen(() => {
+  const now = signed.get();
+  setWhose(waysIn(now) ? null : { of: signedIn(now)?.id ?? remembered()?.id ?? '', saved: false });
+  void saveStyle();
+});
+
+/** The longest side of a picture as it is sent: the server draws it afresh (server/pictures.ts); this only keeps what is sent small, whatever a phone's camera made. */
+const SENT_SIDE = 1024;
+
+/** A picture turned upright, as its camera said, and shrunk to SENT_SIDE (never grown): as a JPEG, which every browser will make. */
+async function shrunk(file: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const by = Math.min(1, SENT_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * by));
+  canvas.height = Math.max(1, Math.round(bitmap.height * by));
+  const draw = canvas.getContext('2d')!;
+  draw.imageSmoothingQuality = 'high';
+  draw.fillStyle = '#fff'; // (under a picture that can be seen through: a JPEG cannot)
+  draw.fillRect(0, 0, canvas.width, canvas.height);
+  draw.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((done, failed) => canvas.toBlob((b) => (b ? done(b) : failed(new Error('no picture'))), 'image/jpeg', 0.9));
+}
+
+/** Where the original of the picture you have (its address) is, for you alone (server/profile.ts). Another for each picture, so the page never shows the one before from its own memory. */
+export const originalOf = (picture: string): string => `${PICTURE_PATH}?of=${picture}`;
+
+/**
+ * A picture of you put up: the square `crop` of a file, or (for its address) another square of the original of the one
+ * you have, which the server cuts. Or yours taken down, for null. Whether it went, or `unread` for a file that could not be read as a picture.
+ */
+export async function repicture(picture: Blob | string, crop: Crop): Promise<boolean | 'unread'>;
+export async function repicture(picture: null): Promise<boolean>;
+export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread'> {
+  const body = picture instanceof Blob ? await shrunk(picture).catch(() => null) : undefined;
+  if (body === null) return 'unread';
+  const square = crop && `crop=${crop.x},${crop.y},${crop.side}`;
+  const at = typeof picture === 'string' ? `${originalOf(picture)}&${square}` : square ? `${PICTURE_PATH}?${square}` : PICTURE_PATH;
+  const res = await fetch(at, { method: picture ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body && { headers: { 'content-type': body.type }, body }) }).catch(() => null);
   if (!res?.ok) {
     lapsed(res?.status ?? 0);
+    if (res?.status === 409) void ask(); // (changed in another window: here is the one you have)
     return false;
   }
   const next = read(res.status, await res.json().catch(() => null));

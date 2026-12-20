@@ -18,8 +18,10 @@ const tell = (method: 'PUT' | 'DELETE', body: object): Promise<boolean> =>
     () => false,
   );
 
-/** The service worker's own way to the push service, if this browser has both. */
-const manager = async (): Promise<PushManager | null> => ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? ((await navigator.serviceWorker.getRegistration())?.pushManager ?? null) : null);
+/** The service worker, if this browser has one that can take pings and show them. */
+const worker = async (): Promise<ServiceWorkerRegistration | null> => ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? ((await navigator.serviceWorker.getRegistration()) ?? null) : null);
+/** Its own way to the push service. */
+const manager = async (): Promise<PushManager | null> => (await worker())?.pushManager ?? null;
 
 const iPhone = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const onHomeScreen = (): boolean => (navigator as { standalone?: boolean }).standalone === true;
@@ -64,7 +66,10 @@ export function usePush(who: string): [Pushes, (on: boolean) => Promise<void>, b
     const had = await push.getSubscription();
     if ((await Notification.requestPermission()) !== 'granted') return setPushes(Notification.permission === 'denied' ? 'blocked' : 'off');
     const now = had ?? (await push.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-    setPushes((await tell('PUT', now.toJSON())) ? 'on' : 'off');
+    const taken = await tell('PUT', now.toJSON());
+    setPushes(taken ? 'on' : 'off');
+    // (Shown at once: a computer that hides the browser's notifications says nothing of it, and the one not seen does.)
+    if (taken) await (await worker())?.showNotification('Notifications are on', { icon: '/icon-512.png', tag: 'on' });
   };
   return [pushes, (on) => set(on).catch(() => {}), key !== null];
 }

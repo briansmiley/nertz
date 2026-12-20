@@ -223,6 +223,14 @@ body:has(main.home):has(.corner.top) .banner.net {
   background: radial-gradient(farthest-side, rgba(14, 44, 51, 0.94) 72%, rgba(14, 44, 51, 0));
 }
 
+/* (On a wide screen Skip has the middle of the bottom edge while a round's end plays out, and the way to the next deal after it: the line stands before them.) */
+.table:not(.tall, .short):has(> .skip) ~ .spectating {
+  left: auto;
+  right: calc(50% + 48px);
+  max-width: calc(50vw - 160px);
+  translate: none;
+}
+
 /* (On a narrow phone, 360 wide, it is closer in, so that Table full is not cut short.) */
 @media (max-width: 379px) {
   .spectating {

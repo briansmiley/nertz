@@ -2,7 +2,7 @@
 //
 // Pile convention, everywhere: the TOP of a pile is the LAST array element.
 
-import type { Look } from './protocol';
+import type { DeckStyle, Look } from './protocol';
 import type { Spot } from './table';
 
 export type Suit ='S' | 'H' | 'D' | 'C';
@@ -84,7 +84,7 @@ export interface CentrePile {
   cards: [Card, ...Card[]];
   /**
    * In table space (the same for every player, and drawn at the same place of
-   * the felt on every screen): the very point its Ace was put down.
+   * the felt on every screen): one of `places` (shared/table.ts).
    */
   at: Spot;
 }
@@ -105,11 +105,6 @@ export interface GameState {
   tray: Card[][];
   /** How many times in this round the whole table has said it was stuck and had its stocks turned over (`resolveStuck`). */
   reshuffles: number;
-  /**
-   * Are the middle's cards still the larger size a round starts out with (`cardSize`, shared/table.ts)? Until a pile
-   * is put down after which `staysRoomy` says no: from then on they are the smaller, for the rest of the round.
-   */
-  roomy: boolean;
 }
 
 /**
@@ -120,9 +115,9 @@ export interface GameState {
  * - `play`: the nertz tops are turned over and the round is on.
  * - `grace`: `calledBy` called "Nertz!". Everyone is frozen but those who were holding a playable card at the call:
  *   each may still make exactly one move with it. Who they are is not kept here: exactly the seats holding a card (`inGrace`).
- *   The call reaches each window a moment after it is made: `unheard` are the seats whose windows have not said yet that
- *   they have it (`heard`). Until then a seat may still take a card up, as it could just before, and that card earns
- *   it grace too: it was in hand at the call, as that player saw it. Its one play with it hears the call as well.
+ *   The call reaches each window a moment after it is made, and is heard there `GRAB_MS` after it shows: `unheard` are
+ *   the seats whose windows have not said so yet (`heard`). Until then a seat may still take a card up, and that card
+ *   earns it grace too. Its one play with it hears the call as well.
  * - `over`: nothing can change any more; `end` says how it came to that.
  */
 type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
@@ -165,7 +160,7 @@ export type Intent =
    * `RoundStatus`). Only the server can say who they are, and it always does; none, and everyone hears it at once.
    */
   | { k: 'nertz'; unheard?: number[] }
-  /** Nertz has been called, and this window has it. */
+  /** Nertz has been called, and has shown in this window for `GRAB_MS`. */
   | { k: 'heard' }
   /** Move the completed pile in `slot` to the tray. Only for the player who placed its King, and the only thing they may do until it is done. */
   | { k: 'clear'; slot: number }
@@ -356,6 +351,9 @@ export interface RoomView {
 /** A way to sign in: with Google, or with a code sent to one's email. */
 export type Way = 'google' | 'email';
 
+/** The square of a picture that is shown of it: its top left corner, and how wide, in shares of the picture's shorter side (so the same at any size). */
+export type Crop = { x: number; y: number; side: number };
+
 /** Someone signed in (server/accounts.ts): `id` is who they are, for good. */
 export interface Account {
   id: string;
@@ -367,6 +365,8 @@ export interface Account {
   handle: string;
   /** Their page is theirs alone: to anyone else it is not there, and nobody at a table is told where it is. */
   private: boolean;
+  /** The deck style they chose, and which side their nertz pile is on, whichever browser they chose it in (client/account.ts). None until they have. Said to them alone. */
+  deckStyle?: DeckStyle;
   /** Theirs is an address the server's ADMIN_EMAILS names: they can see how much the game is played (`Usage`). */
   admin?: true;
   /** Their Beacon: who is pinged when they sit down at a public table with a seat free (server/beacon.ts). */

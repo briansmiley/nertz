@@ -181,7 +181,7 @@ describe('the picture Google has for someone', () => {
     expect(ann).toMatchObject({ picture: expect.stringMatching(/^[0-9a-f]{16}$/), google_picture: 1 });
     expect(bo).toEqual({ account: 'bo', picture: 'aaaaaaaaaaaaaaaa', google_picture: 1 });
     expect(cy).toEqual({ account: 'cy', picture: null, google_picture: 0 });
-    expect(readdirSync(join(dir, 'pictures'))).toEqual([`${ann!.picture}.webp`]);
+    for (const kept of ['pictures', 'originals']) expect(readdirSync(join(dir, kept))).toEqual([`${ann!.picture}.webp`]);
     // Taken down, it stays down.
     db.prepare("update profile set picture = null where account = 'ann'").run();
     await openAccounts(db, ACCOUNTS, openPictures(join(dir, 'pictures')), google);
