@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { RealLine } from '../shared/types';
-import { bestOf, comesTo, hasScore, latestFirst, offered, OFFERED, toAdd, type Known } from './realPlayers';
+import type { RealLine, RealPerson } from '../shared/types';
+import { bestOf, comesTo, hasScore, latestFirst, offered, OFFERED, toAdd } from './realPlayers';
 
-const person = (handle: string, name = handle): Known => ({ name, handle });
+const person = (handle: string, name = handle, you = false): RealPerson => ({ who: `who-${handle}`, name, handle, you });
 const game = (...handles: (string | null)[]): Pick<RealLine, 'players'> => ({ players: handles.map((handle) => ({ name: handle ?? 'Guest', you: false, handle })) });
-const names = (typed: string, free: Known[]): string[] => toAdd(free, typed).offers.map((o) => `${o.name}${o.note ? ` (${o.note})` : ''}`);
+const names = (typed: string, free: RealPerson[]): string[] => toAdd(free, typed).offers.map((o) => `${o.name}${o.note ? ` (${o.note})` : ''}`);
 
 describe('who is offered for a real game', () => {
   it('a guest can be typed with nobody to offer: following nobody, or with everyone on the sheet already', () => {
@@ -24,7 +24,7 @@ describe('who is offered for a real game', () => {
     const sams = Array.from({ length: 10 }, (_, i) => person(`sam-${i}`, 'Sam'));
     expect(toAdd(sams, 'sam-9').offers[0]).toEqual(sams[9]);
     expect(names('ro', [person('rose', 'Anna'), person('anna', 'Ro')])).toEqual(['Ro', 'Anna', 'ro (guest)']);
-    expect(offered([person('ada', 'Ada'), person('sam-1', 'Sam'), person('sam-2', 'SAM'), person('bo', 'Bo')], 'ada').map((o) => o.note)).toEqual(['you', 'sam-1', 'sam-2', undefined]);
+    expect(offered([person('ada', 'Ada', true), person('sam-1', 'Sam'), person('sam-2', 'SAM'), person('bo', 'Bo')]).map((o) => o.note)).toEqual(['you', 'sam-1', 'sam-2', undefined]);
   });
 
   it('of many, no more than are offered at once, and how many besides; the guest is offered all the same', () => {
@@ -40,11 +40,11 @@ describe('who is offered for a real game', () => {
     expect(toAdd(many.slice(0, OFFERED + 2), '')).toMatchObject({ more: 2, offers: { length: OFFERED } });
   });
 
-  it('those of your latest real games are before the rest, whoever was in the last of them first', () => {
-    const people = [person('ada'), person('bo'), person('cleo'), person('dev'), person('elif')];
+  it('you are first, and then those of your latest real games, whoever was in the last of them first', () => {
+    const people = [person('ada', 'ada', true), person('bo'), person('cleo'), person('dev'), person('elif')];
     expect(latestFirst(people, []).map((p) => p.handle)).toEqual(['ada', 'bo', 'cleo', 'dev', 'elif']);
     // (A guest, and someone since no longer among them, are nobody here.)
-    expect(latestFirst(people, [game('elif', null, 'cleo'), game('dev', 'cleo', 'gone')]).map((p) => p.handle)).toEqual(['cleo', 'elif', 'dev', 'ada', 'bo']);
+    expect(latestFirst(people, [game('elif', null, 'cleo'), game('dev', 'cleo', 'gone')]).map((p) => p.handle)).toEqual(['ada', 'cleo', 'elif', 'dev', 'bo']);
   });
 });
 

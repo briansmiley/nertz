@@ -198,6 +198,7 @@
 /* The sheet: as wide as the pad, and past it, scrolling sideways, once its players need more. */
 .real-sheet {
   min-width: 0;
+  isolation: isolate;
   overflow-x: auto;
 }
 
@@ -226,6 +227,7 @@
 /* The round's number, out in the margin: it stays where it is as the sheet is scrolled sideways under it. */
 .real-table .n {
   position: sticky;
+  z-index: 1;
   left: 0;
   width: 1.7rem;
   border-right: 1.5px solid color-mix(in srgb, var(--red) 60%, var(--paper));
@@ -369,9 +371,53 @@
   color: var(--red);
 }
 
-/* A score that is not the same on the game's other sheet: struck with a highlighter. */
+/* Looked at beside the game's other sheet: what is not the same on that is struck with a highlighter. Its names are
+   written out in full, with who it is under one that is not the same person's; and they, the totals and the way to
+   choose stay in sight however many rounds there are, the sheet scrolling under them. */
 .real-table .marked {
-  background: color-mix(in srgb, var(--marigold) 45%, transparent);
+  background: linear-gradient(color-mix(in srgb, var(--marigold) 45%, transparent) 0 0), var(--card);
+}
+
+.profile .real-sheet.beside {
+  padding: 0;
+  max-height: max(11rem, calc(100dvh - 17rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.beside .real-table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding-block: 0.35rem;
+  border-bottom: 1.5px solid var(--ink);
+  background-color: var(--card);
+  line-height: 1.1;
+}
+
+.beside .real-table .nm {
+  font-size: 0.75rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.beside .real-table thead small {
+  display: block;
+  padding-top: 0.15rem;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  font-size: 0.7rem;
+}
+
+.beside .real-table tfoot > tr > * {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  background: var(--card);
+}
+
+.beside .real-table :is(thead, tfoot) .n {
+  z-index: 2;
 }
 
 .real-foot {
@@ -386,13 +432,22 @@
   margin-right: auto;
 }
 
-/* The two sheets of a game changed in two places, a word each: the one looked at is underlined. */
+/* The two sheets of a game changed in two places, a word each: the one looked at is underlined. At the end of their
+   line, the way to keep it. */
 .which {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  align-items: center;
 }
 
-.which button {
+.which .go {
+  margin-left: auto;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.9rem;
+}
+
+.which [role='radio'] {
   padding: 0;
   border: 0;
   background: none;
@@ -401,7 +456,11 @@
   cursor: pointer;
 }
 
-.which button[aria-checked='true'] {
+.which [role='radio'] + [role='radio'] {
+  margin-left: 1rem;
+}
+
+.which [role='radio'][aria-checked='true'] {
   color: var(--ink);
   text-decoration: underline 2px var(--marigold-edge);
   text-underline-offset: 0.3em;

@@ -64,6 +64,10 @@ export interface Accounts {
    * page is and their picture, but for a page that is theirs alone (and one of those with no name to list it by is not listed).
    */
   people(account: string): { id: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
+  /** Who `other` is to `account` alone, for it to say them by (`RealPerson.who`): nothing anyone else could know them by, nor the account's id. */
+  refer(account: string, other: string): string;
+  /** Whether `who`, as `account` says it (`refer`), is nobody who still has an account. */
+  isGone(account: string, who: string): boolean;
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
@@ -391,6 +395,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
        and not (private and name is null)
      order by lower(coalesce(name, handle)), handle`,
   );
+  const refer = (account: string, other: string): string => createHmac('sha256', options.secret).update(JSON.stringify(['real', account, other])).digest('hex');
+  const everyone = db.prepare('select id from "user"');
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
@@ -459,6 +465,8 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         following: p.following === 1,
         follower: p.follower === 1,
       })),
+    refer,
+    isGone: (account, who) => !(everyone.all() as { id: string }[]).some(({ id }) => refer(account, id) === who),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
     subscribe: (account, { endpoint, p256dh, auth }) =>

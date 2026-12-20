@@ -13,6 +13,8 @@ export const LOGS_PATH = '/logs';
 export const REAL_PATH = '/real';
 /** The one being written down. */
 export const REAL_WRITING_PATH = `${REAL_PATH}/writing`;
+/** Who one can put in one (`RealPerson`). */
+export const REAL_PEOPLE_PATH = `${REAL_PATH}/people`;
 /** A guest's name in the finished ones one wrote down, and who it is to be in all of them (server/real.ts). */
 export const REAL_GUESTS_PATH = `${REAL_PATH}/guests`;
 /** One's own profile (server/profile.ts). */

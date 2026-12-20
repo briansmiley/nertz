@@ -1,14 +1,8 @@
 // The players of a real game (client/Real.tsx): who is offered for one being written and in what order, whether taking
 // one out is asked about first, and what each comes to.
 import { cleanName } from '../shared/protocol';
-import type { RealLine, RealRounds } from '../shared/types';
+import type { RealLine, RealPerson, RealRounds } from '../shared/types';
 import type { Offer } from './Combo';
-
-/** Someone with an account, who can be put in a game. */
-export interface Known {
-  name: string;
-  handle: string;
-}
 
 /** Those of these what is typed is in: in their name, and after them in their handle (of two of one name, it is what tells them apart). */
 export function found<T extends { name: string; handle?: string }>(people: T[], typed: string): T[] {
@@ -20,22 +14,22 @@ export function found<T extends { name: string; handle?: string }>(people: T[], 
 /** Those of these of this name, in any case. */
 export const called = <T extends { name: string }>(name: string, players: T[]): T[] => players.filter((p) => p.name.toLowerCase() === name.toLowerCase());
 
-/** These as offered: you (`you`, your handle) said to be you, and one of a name another has too told apart by their handle. */
-export function offered(people: Known[], you: string): Offer[] {
+/** These as offered: you said to be you, and one of a name another has too told apart by their handle. */
+export function offered(people: RealPerson[]): Offer[] {
   const names = new Map<string, number>();
   for (const { name } of people) names.set(name.toLowerCase(), (names.get(name.toLowerCase()) ?? 0) + 1);
-  return people.map((k) => (k.handle === you ? { ...k, note: 'you' } : names.get(k.name.toLowerCase())! > 1 ? { ...k, note: k.handle } : k));
+  return people.map(({ who, name, handle, you }) => ({ who, name, handle, ...(you ? { note: 'you' } : names.get(name.toLowerCase())! > 1 && { note: handle }) }));
 }
 
 /**
  * These with those of your real games (`games`, the latest first) before the rest, whoever was in the last of them
- * first: of many, they are the likeliest to be at the table again. Otherwise in the order they came in.
+ * first, and after you: of many, they are the likeliest to be at the table again. Otherwise in the order they came in.
  */
-export function latestFirst(people: Known[], games: Pick<RealLine, 'players'>[]): Known[] {
+export function latestFirst(people: RealPerson[], games: Pick<RealLine, 'players'>[]): RealPerson[] {
   /** The latest game each was in, by its place among them. */
   const last = new Map<string, number>();
   games.forEach((g, i) => g.players.forEach((p) => p.handle && !last.has(p.handle) && last.set(p.handle, i)));
-  const at = (k: Known): number => last.get(k.handle) ?? games.length;
+  const at = (k: RealPerson): number => (k.you ? -1 : (last.get(k.handle) ?? games.length));
   return [...people].sort((a, b) => at(a) - at(b));
 }
 

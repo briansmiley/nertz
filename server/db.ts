@@ -302,6 +302,20 @@ const MIGRATIONS: string[] = [
      account text not null,
      primary key (game, account)
    ) strict, without rowid;`,
+  // A column of a real game's sheet has an id of its own, its writer's browser's to draw, the same through every change to
+  // the sheet. And who took themselves off a game is kept by its draft, not by the game: deleted, and then kept again
+  // from a sheet still open somewhere, it is not theirs again.
+  `alter table real_player add column id text not null default '';
+   update real_player set id = lower(hex(randomblob(16)));
+   create unique index real_player_id on real_player (game, id);
+   create table real_off (
+     logged_by text not null,
+     draft text not null,
+     account text not null,
+     primary key (logged_by, draft, account)
+   ) strict, without rowid;
+   insert into real_off select g.logged_by, g.draft, l.account from real_left l join real_game g on g.id = l.game where g.logged_by is not null;
+   drop table real_left;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

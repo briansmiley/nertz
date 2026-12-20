@@ -418,8 +418,8 @@ export type RealRounds = (number | null)[][];
  * this was made from (`RealGame.yours`), null for none: of the game of that draft, or for an unfinished one of a draft not
  * kept yet, of the writer's unfinished one, whose place it takes. A game kept at any other is not touched. `rev` is drawn
  * for what is sent, and is the game's revision once it is kept: sent again (its answer never came), it is kept already.
- * Each player has the `name` their column is written under, and is whoever's column was at `seat` in the game it was
- * made from; or someone you follow and who follows you, or you (by `handle`); or a guest (with neither: a name on this
+ * Each player is a column, with an `id` drawn for it when it was added, which stays with it through every revision; the
+ * `name` it is written under; and `who` they are (`RealPlayer.who`, `RealPerson.who`), null for a guest (a name on this
  * game alone). `by` is whose it is (`Account.id`): from anyone else, signed in since in another window, it is not taken.
  */
 export interface RealGameSent {
@@ -427,9 +427,24 @@ export interface RealGameSent {
   draft: string;
   was: string | null;
   rev: string;
-  players: { name: string; seat?: number; handle?: string }[];
+  players: { id: string; name: string; who: string | null }[];
   rounds: RealRounds;
   finished: boolean;
+}
+
+/**
+ * Why a sheet could not be kept with someone in it: they are not found among those you can put in a game (they do not
+ * follow you back any more, or are in it already); they took themselves off it; or their account is gone.
+ */
+export type RealOff = 'lost' | 'left' | 'gone';
+
+/** Someone you can put in a real game (`GET /real/people`): you, and those you follow who follow you. */
+export interface RealPerson {
+  /** Who they are, to you and nobody else, whatever they go by and wherever their page is: the same each time, and nothing to anyone but you. */
+  who: string;
+  name: string;
+  handle: string;
+  you: boolean;
 }
 
 /** A game played with real cards that you wrote down (finished or not), or are in and is finished (`GET /real/<id>`), as its sheet. */
@@ -450,13 +465,18 @@ export interface RealGame {
 }
 
 export interface RealPlayer {
+  /** Their column's (`RealGameSent`). */
+  id: string;
   name: string;
   you: boolean;
   handle: string | null;
+  /** Who they are, to whoever wrote the game down (`RealPerson.who`): null for a guest, and to anyone else. */
+  who: string | null;
 }
 
 /** A real game as a line of the list of yours (`GET /real`): what you came to in it, null for one you are not in. */
-export interface RealLine extends Omit<RealGame, 'yours' | 'rounds'> {
+export interface RealLine extends Omit<RealGame, 'yours' | 'rounds' | 'players'> {
+  players: Pick<RealPlayer, 'name' | 'you' | 'handle'>[];
   total: number | null;
 }
 

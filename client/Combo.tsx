@@ -5,6 +5,8 @@ import { touchOnly } from './prefs';
 export interface Offer {
   name: string;
   handle?: string;
+  /** Who they are (shared/types.ts `RealPerson.who`), where that is wanted. */
+  who?: string;
   note?: string;
   now?: boolean;
 }
