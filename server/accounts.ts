@@ -15,7 +15,7 @@
 // Better Auth does the work: the OAuth exchange, the session cookie, and its own tables (user, session, account,
 // verification) in the database, which it brings up to date on boot. This file is the only one that knows it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHmac, randomInt } from 'node:crypto';
+import { createHmac, hkdfSync, randomInt } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -62,9 +62,10 @@ export interface Accounts {
   repicture(account: string, id: string | null): string | null;
   /**
    * Who `account` follows and who follows it, by name: who each one is, which way the following goes, and where their
-   * page is and their picture, but for a page that is theirs alone (and one of those with no name to list it by is not listed).
+   * page is and their picture, but for a page that is theirs alone (then a way for their follower alone to unfollow them).
+   * With that key (`undo`), take the follow off as the list is read.
    */
-  people(account: string): { id: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
+  people(account: string, undo?: string): { id: string; unfollow?: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
@@ -398,10 +399,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
        exists (select 1 from follow where account = profile.account and followed = :me) as follower
      from profile
      where profile.account in (select followed from follow where account = :me union select account from follow where followed = :me)
-       and not (private and name is null)
-     order by lower(coalesce(name, handle)), handle`,
+     order by lower(coalesce(name, case when not private then handle end)), case when not private then handle end`,
   );
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
+  const unfollowKey = hkdfSync('sha256', options.secret, '', 'nertz/private-unfollow', 32);
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
   const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth, added) values (?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
@@ -459,13 +460,19 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       setPicture.run(id, account);
       return had;
     },
-    people: (account) =>
-      (people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[]).map((p) => ({
-        ...p,
-        picture: p.picture && pictureUrl(p.picture),
-        following: p.following === 1,
-        follower: p.follower === 1,
-      })),
+    people: (account, undo) => {
+      const rows = people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[];
+      return rows.flatMap(({ id, name, handle, picture, following, follower }) => {
+        // A private follow has a name of its own, different for each follower. Neither account id leaves the server.
+        const key = following && !handle ? createHmac('sha256', unfollowKey).update(JSON.stringify([account, id])).digest('hex') : null;
+        if (key && key === undo) {
+          unfollow.run(account, id);
+          following = 0;
+        }
+        if (!following && (!follower || (!handle && !name))) return [];
+        return [{ id, name, handle, picture: picture && pictureUrl(picture), following: !!following, follower: !!follower, ...(following && key && { unfollow: key }) }];
+      });
+    },
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
     subscribe: (account, { endpoint, p256dh, auth }) =>

@@ -443,14 +443,24 @@ export interface RealGame {
   rounds: RealRounds;
 }
 
+/** Rounds with someone to beat, and how many were won. Those neither won nor tied (`Results`) were lost. */
+export interface Wins {
+  contested: number;
+  won: number;
+}
+
+/** Against one person a round may be tied too, and is then not won. */
+export interface Results extends Wins {
+  tied: number;
+}
+
 /**
  * One person's record, over the rounds they played to the end signed in (server/rounds.ts): all of them, or some
- * (`RecordAmong`). Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
+ * (`RecordAmong`). A round is won by whoever nobody beat: a shared first is a win for each. Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
  */
-export interface Stats {
+export interface Stats extends Wins {
+  /** Every round played, even one with nobody else in it. */
   rounds: number;
-  /** Rounds in which nobody scored more than they did (and somebody else played). */
-  won: number;
   /** Rounds they ended by calling Nertz. */
   nertz: number;
   /** Everything they scored, added up; and the most in one round (null with no round played). */
@@ -472,11 +482,7 @@ export interface Stats {
 }
 
 /** How one person has done against another, over the rounds they both played signed in (of those `RecordAmong` says). */
-export interface Versus {
-  rounds: number;
-  /** Rounds they scored more than the other did, and rounds the other scored more (the rest were level). */
-  ahead: number;
-  behind: number;
+export interface Versus extends Results {
   /**
    * How far ahead of the other they finished, on average over those rounds: the places between them over the size of
    * the table less one, a tie counting half (−1 to 1; 0 with no rounds).
@@ -501,13 +507,14 @@ export interface Page {
 
 /**
  * Someone you follow, or who follows you, or both (`GET /profile/people`): the name they go by; where their page is,
- * their picture, and you against them over every round, but for a page that is theirs alone (null, each of them).
+ * and their picture, but for a page that is theirs alone (null, each of them).
  */
 export interface Person {
   name: string | null;
   handle: string | null;
   picture: string | null;
-  versus: Versus | null;
+  /** A private follow, to undo it without being told the handle. */
+  unfollow?: string;
   /** The code of the listed table they are at just now (seated or watching), if they are at one and their page is not private. */
   table: string | null;
   /** You follow them. */

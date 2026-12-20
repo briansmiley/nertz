@@ -1096,24 +1096,35 @@ a page is private, and a guest not even that. Only a socket opened from a page o
 page it is a guest's. The same account in two windows (or on two devices) is one player at a table: the newer window takes them over and
 the older is closed (`Room.join`), so a round has at most one hand of an account, and the database holds it to that.
 
-`GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
+`GET /stats?among=all|humans|mixed|bots|real` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
 a person): no bots (humans; a round played alone is one too, though nobody is beaten in it), two people or more and bots
-(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Your page and
-someone else's choose among them under the record: the one chosen, as its drawing and its word (All, Humans, Humans and
-bots, Bots), and pressed, all four to choose from; the choice is remembered in the browser, and until one is made it is Humans. A record counts rounds
-played, rounds won (nobody in the round scored more, and somebody else played), rounds they called Nertz in, points and
+(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Real life
+counts the scores written down for finished games played with real cards, apart from every round played here.
+The choice above the figures is remembered in the browser, and until one is made it is Humans. While the next
+figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
+A record counts rounds played, rounds won, rounds they called Nertz in, points and
 cards played to the middle in all and the most of each in one round, nertz cards left in all, how far ahead they finish,
 and snipes made and suffered. 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
 the others in a round who scored less, a tie counting half, averaged over the rounds with someone else in them: 1 for
 first, 0 for last and ½ for the middle of a table of any size (an average place would mean something else at two than at
 six). Your page shows it as a percentage, and the sums as so much a round.
 
-`GET /stats/<handle>?among=...` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
+`GET /stats/<handle>?among=...&results` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
 them (`Versus`: the rounds both played signed in, how many each finished ahead in, the edge (how far ahead of the other the asker finished on average: the places between them over the table less one, a tie counting half, shown as a signed percentage), and each one's points over them; null
 on one's own page). The handle may come in any case. 401 for nobody signed in, before anything is looked up, so nobody else can tell whether a handle is
 anyone's; 404 for a handle that is nobody's (an account deleted takes its page with it), and for a private page asked
 for by anyone but its owner, so that it cannot be told from one that is nobody's.
+
+A round on your own counts for your points and averages. Only a round with someone to beat counts for W–L. Beat the
+best of the other scores, or match it, and you win: a shared first is a win for each. Against one person it is their
+score alone you have to beat, and to match it is a tie. Ties go between wins and losses (W–T–L). Press the figure, or the word over either list
+of people, for a win percentage, a tie counting half. One choice, kept in the browser, for all of them.
+
+`GET /profile/people?list` asks who you follow and who follows you. Following and Followers alone ask for
+`?versus` too, your record against each of them over the rounds played here. Someone whose page is private has
+no handle in the list and no figures. You can still unfollow them in the margin of Following. The game asks
+first, as you cannot follow them again while their page is private.
 
 Rounds played offline count too, for whoever was last signed in in that browser (a sign-in that was good is trusted
 offline: there is nobody to ask), unless **Save stats** (in the settings while offline, when someone was signed in

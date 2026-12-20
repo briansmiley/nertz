@@ -16,7 +16,8 @@ export const REAL_GUESTS_PATH = `${REAL_PATH}/guests`;
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
-/** Who you follow and who follows you (`Person`); at `${PEOPLE_PATH}/<handle>`, following them (PUT) or not (DELETE). */
+/** Who you follow and who follows you (`?list`), and you against them (`?versus`). PUT or DELETE a handle to follow or
+ * unfollow, or DELETE `private/<unfollow>` for a private page. */
 export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 /** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device`, `DELETE` one. */
 export const PUSH_PATH = `${PROFILE_PATH}/push`;

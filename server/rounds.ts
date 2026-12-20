@@ -2,7 +2,8 @@
 // asked of them after: one person's record, how they have done against someone else, and how much the game is played. A hand someone played signed
 // in is theirs; every hand, theirs or not, is kept with the name it was played under. And the games played with real
 // cards and written down after (`saveReal`): kept apart from the rounds played here, with a record of their own.
-import { REAL_LISTED, type Among, type BotLevel, type Played, type RealGame, type RealRounds, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type RoundScore, type Stats, type Usage, type Versus } from '../shared/types';
+import { lost } from '../shared/numbers';
+import { REAL_LISTED, type Among, type BotLevel, type Page, type Person, type Played, type RealGame, type RealRounds, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type RoundScore, type Stats, type Usage, type Versus } from '../shared/types';
 import { transaction, type Db } from './db';
 import { forget } from './forget';
 import type { RoundLog } from './roundlog';
@@ -91,8 +92,10 @@ export interface Rounds {
   offline(account: string, game: string): string;
   /** The record of whoever `account` is, over the rounds `among` says: all noughts for someone who has played none. */
   stats(account: string, among?: RecordAmong): Stats;
-  /** How `account` has done against `other`, over the rounds both played (of those `among` says), snipes between the two of them too: all noughts for none. */
-  versus(account: string, other: string, among?: RecordAmong): Versus;
+  /** A page's figures together, the owner's and (on someone else's page) the visitor's against them. */
+  record(account: string, viewer: string, among?: RecordAmong): Pick<Page, 'stats' | 'versus'>;
+  /** You against each other person you played here, over all rounds together. */
+  comparisons(account: string): Map<string, Results>;
   /**
    * Keeps `by`'s real game of `draft` (the browser's, for the sheet) as it is written now, at `at`: its players in the
    * sheet's order, each under a name and, for one with an account, theirs (no account twice), and its rounds (one with
@@ -159,15 +162,73 @@ const counted = (id: string): string =>
   `($among = 'all' or $among = (select case when sum(k.bot is not null) = 0 then 'humans' when sum(k.bot is null) >= 2 then 'mixed' else 'bots' end
                                   from hand k where k.round = ${id}))`;
 
+/** A score against one of the others: a round only one of them has a score in counts for none of the three. */
+const results = (score: string, against: string, prefix = '') => `
+  count(*) filter (where ${score} is not null and ${against} is not null) as ${prefix}contested,
+  count(*) filter (where ${score} > ${against}) as ${prefix}won,
+  count(*) filter (where ${score} = ${against}) as ${prefix}tied`;
+
+/** How many finished below this score, a tie counting half (less the half for the hand itself). */
+const below = (score: string) => `sum((o.delta < ${score}) + (o.delta = ${score}) * 0.5) - 0.5`;
+
 /**
- * Where a record is taken from: the hands played here, or the scores written down from real games as hands
- * (`real_hand`, server/db.ts). `round` is what two hands of one round have the same.
+ * One line per round on the page: its owner's hand h, the visitor's v if they played, and every score o.
+ * Count both places on the same pass. A real game's other scores need no names or accounts looked up.
  */
-const HERE = { hand: 'hand', round: ['round'] };
-const REAL = { hand: 'real_hand', round: ['game', 'round'] };
-type Kept = typeof HERE;
-const cols = (k: Kept, of: string): string => k.round.map((c) => `${of}.${c}`).join(', ');
-const same = (k: Kept, a: string, b: string): string => k.round.map((c) => `${a}.${c} = ${b}.${c}`).join(' and ');
+const places = (from: string, group: string, hand = 'h.account, h.played, h.nertz_left, h.nertz') => `with placed as (
+  select h.round, h.seat, h.delta, ${hand},
+         v.seat as visitor, v.delta as score, max(o.delta) filter (where o.seat <> h.seat) as best,
+         count(*) - 1 as others, ${below('h.delta')} as ownerPlace, ${below('v.delta')} as visitorPlace
+    from ${from}
+   group by ${group})`;
+
+const here = places(
+  `hand h left join hand v on v.account = $viewer and v.round = h.round
+   join hand o on o.round = h.round
+   where h.account = $account and ${counted('h.round')}`,
+  'h.round',
+);
+// Start with the owner's games in order, then their rounds. CROSS JOIN keeps SQLite from looking up both
+// players again for every other score in the round, and grouping all those rows in a temporary table.
+const real = places(
+  `real_player a join real_game g on g.id = a.game and g.finished_at is not null
+   left join real_player p on p.account = $viewer and p.game = a.game
+   join real_score h on h.game = a.game and h.seat = a.seat
+   left join real_score v on v.game = h.game and v.round = h.round and v.seat = p.seat
+   cross join real_score o on o.game = h.game and o.round = h.round
+   where a.account = $account`,
+  'a.game, h.round',
+  'a.account, null as played, null as nertz_left, null as nertz',
+);
+
+const snipes = (which: string) => `coalesce(sum((select count(*) from snipe s where s.round = placed.round and ${which})), 0)`;
+const playedHere = {
+  made: snipes('s.by_seat = seat'),
+  suffered: snipes('s.of_seat = seat'),
+  onThem: snipes('s.by_seat = visitor and s.of_seat = seat'),
+  onYou: snipes('s.by_seat = seat and s.of_seat = visitor'),
+};
+const playedAway = { made: '0', suffered: '0', onThem: '0', onYou: '0' };
+
+// Edge: the places between the two over the size of the table less one, averaged over their rounds together.
+const against = (s: typeof playedHere) => `${results('score', 'delta', 'vs_')},
+  coalesce(avg((visitorPlace - ownerPlace) / others), 0) as edge,
+  coalesce(sum(score), 0) as yours, coalesce(sum(delta) filter (where score is not null), 0) as theirs,
+  ${s.onThem} as onThem, ${s.onYou} as onYou`;
+const figures = (source: string, s: typeof playedHere) => `${source}
+  select count(*) as rounds, count(best) as contested, count(*) filter (where delta >= best) as won,
+         coalesce(sum(nertz), 0) as nertz, coalesce(sum(delta), 0) as points, max(delta) as bestPoints,
+         coalesce(sum(played), 0) as cards, max(played) as bestCards, coalesce(sum(nertz_left), 0) as nertzLeft,
+         avg(ownerPlace / others) as ahead, ${s.made} as snipes, ${s.suffered} as sniped,
+         ${against(s)}
+    from placed`;
+
+/** The visitor against the owner, from the same row as the record. */
+type Comparison = { vs_contested: number; vs_won: number; vs_tied: number; edge: number; yours: number; theirs: number; onThem: number; onYou: number };
+const comparison = (v: Comparison): Versus => ({
+  contested: v.vs_contested, won: v.vs_won, tied: v.vs_tied,
+  edge: v.edge, points: v.yours, theirs: v.theirs, snipes: v.onThem, sniped: v.onYou,
+});
 
 /** The rounds kept in `db`; `logsBytes`, the most their logs may come to (LOGS_BYTES, but to a test). */
 export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
@@ -186,59 +247,17 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
    * them while the server is up.)
    */
   let logsKept: number | null = null;
-  // A round is won by the best score in it, by everyone who has it; a round of one hand is nobody's to win, and has no
-  // one else to be ahead of. How far ahead someone finished is the share of the others in the round who scored less
-  // than they did, a tie counting half: 1 for first, 0 for last, ½ for the middle of the table, whatever its size.
-  // (A real game has no snipes, and every round of it counts: `$among` is not asked of one.)
-  const statsOf = (k: Kept) =>
-    db.prepare(
-      `with mine as (
-         select ${cols(k, 'h')}, h.seat, h.delta, h.played, h.nertz_left, h.nertz,
-                (select count(*) from ${k.hand} o where ${same(k, 'o', 'h')}) as hands,
-                (select count(*) from ${k.hand} o where ${same(k, 'o', 'h')} and o.delta > h.delta) as above,
-                (select count(*) from ${k.hand} o where ${same(k, 'o', 'h')} and o.seat <> h.seat and o.delta = h.delta) as level
-           from ${k.hand} h where h.account = $account)
-       select count(*) as rounds,
-              coalesce(sum(above = 0 and hands > 1), 0) as won,
-              coalesce(sum(nertz), 0) as nertz,
-              coalesce(sum(delta), 0) as points,
-              max(delta) as bestPoints,
-              coalesce(sum(played), 0) as cards,
-              max(played) as bestCards,
-              coalesce(sum(nertz_left), 0) as nertzLeft,
-              avg(case when hands > 1 then (hands - 1 - above - level + level / 2.0) / (hands - 1) end) as ahead,
-              ${k === HERE ? `coalesce(sum((select count(*) from snipe s where s.round = mine.round and s.by_seat = mine.seat)), 0)` : '0'} as snipes,
-              ${k === HERE ? `coalesce(sum((select count(*) from snipe s where s.round = mine.round and s.of_seat = mine.seat)), 0)` : '0'} as sniped
-         from mine
-        ${k === HERE ? `where ${counted('mine.round')}` : ''}`,
-    );
-  const stats = statsOf(HERE);
-  const realStats = statsOf(REAL);
-  // Edge: how far ahead of the other someone finished, round by round, as the difference of how far ahead each did (as
-  // above): the places between them over the size of the table, a tie counting half. 1 for first to their last at any
-  // table, 1/9 for first to their second at ten; averaged over the rounds both played.
-  const versusOf = (k: Kept) =>
-    db.prepare(
-      `with place as (
-         select ${cols(k, 'h')}, h.seat, h.account, h.delta,
-                (select count(*) from ${k.hand} o where ${same(k, 'o', 'h')}) as hands,
-                (select count(*) from ${k.hand} o where ${same(k, 'o', 'h')} and o.delta > h.delta) as above,
-                (select count(*) from ${k.hand} o where ${same(k, 'o', 'h')} and o.seat <> h.seat and o.delta = h.delta) as level
-           from ${k.hand} h where h.account in ($account, $other))
-       select count(*) as rounds,
-              coalesce(sum(m.delta > o.delta), 0) as ahead,
-              coalesce(sum(m.delta < o.delta), 0) as behind,
-              coalesce(avg((o.above + o.level / 2.0 - m.above - m.level / 2.0) / (m.hands - 1)), 0) as edge,
-              coalesce(sum(m.delta), 0) as points,
-              coalesce(sum(o.delta), 0) as theirs,
-              ${k === HERE ? `coalesce(sum((select count(*) from snipe s where s.round = m.round and s.by_seat = m.seat and s.of_seat = o.seat)), 0)` : '0'} as snipes,
-              ${k === HERE ? `coalesce(sum((select count(*) from snipe s where s.round = m.round and s.by_seat = o.seat and s.of_seat = m.seat)), 0)` : '0'} as sniped
-         from place m join place o on ${same(k, 'o', 'm')}
-        where m.account = $account and o.account = $other
-          ${k === HERE ? `and ${counted('m.round')}` : ''}`,
-    );
-  const versus = versusOf(HERE);
-  const realVersus = versusOf(REAL);
+  const played = db.prepare(figures(here, playedHere));
+  const written = db.prepare(figures(real, playedAway));
+  const record: Rounds['record'] = (account, viewer, among = 'all') => {
+    const who = { $account: account, $viewer: viewer === account ? null : viewer };
+    const s = (among === 'real' ? written.get(who) : played.get({ ...who, $among: among })) as unknown as Stats & Comparison;
+    const { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped } = s;
+    return { stats: { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped }, versus: viewer === account ? null : comparison(s) };
+  };
+  const comparisons = db.prepare(`select h.account, ${results('v.delta', 'h.delta')}
+    from hand v join hand h on h.round = v.round
+    where v.account = $viewer and h.account is not null and h.seat <> v.seat group by h.account`);
   // The sittings `$among` picks (a sitting is one kind of game if any of its rounds is) whose last round was from
   // `$since` until `$until`, each with that round's code and time. Found by the rounds in that window, not by every one.
   const ended = `with ended as (
@@ -358,13 +377,11 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       logsKept = logs; // (once it is kept: a round that was not has left the logs as they were)
     },
     offline: (account, game) => (offline.get(account, game) as { id: string }).id,
-    stats: (account, among = 'all') => {
-      const s = (among === 'real' ? realStats.get({ $account: account }) : stats.get({ $account: account, $among: among })) as unknown as Stats;
-      return { rounds: s.rounds, won: s.won, nertz: s.nertz, points: s.points, bestPoints: s.bestPoints, cards: s.cards, bestCards: s.bestCards, nertzLeft: s.nertzLeft, ahead: s.ahead, snipes: s.snipes, sniped: s.sniped };
-    },
-    versus: (account, other, among = 'all') => {
-      const v = (among === 'real' ? realVersus.get({ $account: account, $other: other }) : versus.get({ $account: account, $other: other, $among: among })) as unknown as Versus;
-      return { rounds: v.rounds, ahead: v.ahead, behind: v.behind, edge: v.edge, points: v.points, theirs: v.theirs, snipes: v.snipes, sniped: v.sniped };
+    record,
+    stats: (account, among) => record(account, account, among).stats,
+    comparisons: (account) => {
+      const rows = comparisons.all({ $viewer: account }) as unknown as (Results & { account: string })[];
+      return new Map(rows.map(({ account, ...result }) => [account, result]));
     },
     usage: (zone = 'UTC', among = 'all', now = Date.now(), back = 0) => {
       const there = clocks(zone);
@@ -477,4 +494,30 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       logsKept = null;
     },
   };
+}
+
+// Tabs opened before this release. Remove this block after the release, along with the calls for asks without
+// ?list or &results. They read all of Versus even in a list showing only W–L.
+const oldCounts = ({ contested, won, tied, ...rest }: Versus) => ({ ...rest, rounds: contested, ahead: won, behind: lost({ contested, won, tied }) });
+export const oldPage = ({ versus, ...page }: Page) => ({ ...page, versus: versus && oldCounts(versus) });
+
+function opponents(db: Db, account: string) {
+  const together = places(
+    `hand v join hand h on h.round = v.round join hand o on o.round = h.round
+     where v.account = $viewer and h.account is not null and h.seat <> v.seat`,
+    'v.round, h.seat',
+  );
+  const query = db.prepare(`${together} select account, ${against(playedHere)} from placed group by account`);
+  const rows = query.all({ $viewer: account }) as unknown as (Comparison & { account: string })[];
+  return new Map(rows.map((row) => [row.account, comparison(row)]));
+}
+
+const NO_CONTEST: Versus = { contested: 0, won: 0, tied: 0, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 };
+
+export function oldList(db: Db | null, account: string, list: (Person & { id: string })[]) {
+  const both = db && list.some((p) => p.handle) ? opponents(db, account) : null;
+  return list.flatMap(({ id, unfollow, ...person }) => {
+    if (!person.handle && !person.name) return []; // (the older list would draw a blank line)
+    return [{ ...person, versus: person.handle && both ? oldCounts(both.get(id) ?? NO_CONTEST) : null }];
+  });
 }
