@@ -2,7 +2,7 @@
 // measured of it played back is what was measured of it as it was played: lab/notice.test.ts.)
 import { describe, expect, it } from 'vitest';
 import { deal, scoreRound } from '../shared/engine';
-import { rig, toPlay } from '../shared/testkit';
+import { rig, seeded, toPlay } from '../shared/testkit';
 import type { GameState } from '../shared/types';
 import { LOG_BYTES } from './room';
 import { cameToSoon, faces, logOf, renamed, replay, type Ended, type Entry } from './roundlog';
@@ -45,6 +45,24 @@ describe("a round's log", () => {
     expect(room.game!.status).toMatchObject({ at: 'over', end: { by: 'nertz', seat: 0 } });
     expect(log!.events.filter(([, , d]) => d.k === 'tried' || d.k === 'judged').map(([, , d]) => d)).toMatchObject([{ k: 'judged', held: '1:5D', at: 0, snipe: null }, { k: 'tried', held: '1:AH' }, { k: 'judged', held: '1:AH', snipe: null }]);
     expect(await cameToSoon(log!, { ending: 'nertz', reshuffles: 1, hands: kept[0]!.hands })).toMatchObject({ end: { by: 'nertz', seat: 0 }, reshuffles: 1 });
+  });
+
+  it('of before SMI-715, its piles named by their slots and a take of the card under a group by when that was drawn, plays back the same', () => {
+    const opened = toPlay(deal([0, 1], seeded(5)));
+    const dealt = renamed(opened, faces(opened));
+    const p = dealt.players[0]!;
+    const events = (to: unknown, named: object): unknown[] => [
+      [100, 0, { k: 'draw' }, null],
+      [700, 0, { k: 'draw' }, null],
+      [1300, 0, { k: 'hold', cardId: p.stock.at(-3)!.id, ...named }, null],
+      [1400, 0, { k: 'release' }, null],
+      [1500, 1, { k: 'move', cardId: 'no such card', count: 1, to }, 'You do not have that card', null],
+    ];
+    const then = logOf(dealt, events({ k: 'slot', i: 0 }, { callsOff: 700 }), LOG_BYTES);
+    const now = logOf(dealt, events({ k: 'pile', ace: 'x' }, {}), LOG_BYTES);
+    const [a, b] = [replay(then!), replay(now!)];
+    expect(a.map((x) => x.state)).toEqual(b.map((x) => x.state));
+    expect(a.map(({ state }) => state.players[0]!.waste.length)).toEqual([0, 3, 6, 3, 3, 3]); // (called off, 90 ms after it was down)
   });
 
   it.each([2, 4])('of a round of %i bots simulated: played back it ends as it was played', (n) => {

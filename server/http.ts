@@ -75,7 +75,7 @@ export const clientIp = (req: IncomingMessage): string => String(req.headers['fl
  * again first.) With those windows gone this goes, and `named` with it.
  */
 const unnamed = (method: string, path: string): boolean =>
-  ['PUT /profile', 'PUT /profile/picture', 'DELETE /profile/picture', 'POST /stats'].includes(`${method} ${path}`) || path.startsWith(`${PEOPLE_PATH}/`);
+  ['PUT /profile', 'PUT /profile/picture', 'DELETE /profile/picture', 'POST /stats'].includes(`${method} ${path}`) || (path.startsWith(`${PEOPLE_PATH}/`) && !path.startsWith(`${PEOPLE_PATH}/private/`));
 /** Whether a request has said enough of whose window it is from: what is only read goes by the cookie alone. */
 const named = (req: IncomingMessage): boolean =>
   req.headers[AS_HEADER] !== undefined || (req.method ?? 'GET') === 'GET' || unnamed(req.method!, new URL(req.url ?? '/', 'http://localhost').pathname);

@@ -1,7 +1,7 @@
 // The table's sheet before the round: the lobby, and the same sheet over the felt between the deal and Start.
 import { useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { whereabouts } from '../shared/engine';
-import { freeSeats, hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
+import { hasSeat, MAX_PLAYERS, shownBack, type Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { linkTo } from './address';
 import { backOf, Face } from './cards/Face';
@@ -11,11 +11,11 @@ import { usePrefs } from './prefs';
 import { FollowOrGuest, YouGuest } from './Profile';
 import { useEscape } from './dismiss';
 import { hostNamed, Name } from './Host';
-import { botBack, sit, start, useReach } from './net';
+import { botBack, start, useReach } from './net';
 import { TableRules } from './Settings';
-import { Check, LinkIcon, Robot, Sit } from './icons';
+import { Check, LinkIcon, Robot } from './icons';
 import { Pad } from './Pad';
-import { Act, AddBot, BotName, enoughToDeal, Named, Short, StandUp, Unseat, Watching } from './Seats';
+import { Act, AddBot, BotName, enoughToDeal, Named, seatless, Short, SitControl, StandUp, SEAT_STATUS, Unseat, Watching } from './Seats';
 
 /** A small card, used as decoration and as each player's colour swatch (`seat`: theirs; none: yours). */
 function Mini({ seat, suit, rank, style, look }: { seat?: number; suit?: 'S' | 'H' | 'D' | 'C'; rank?: number; style?: CSSProperties; look?: Look }) {
@@ -188,6 +188,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
 
   /* You: your backs (the card, which changes them) with your colour over its corner, and your name; or, watching, the
      same in grey, with a tag that says so. You keep this place whether you sit or watch. */
+  const mine = me && !hasSeat(me) ? seatless(room, me) : null;
   const you = me && (
     <div className={`top${me.connected ? '' : ' away'}${hasSeat(me) ? '' : ' watcher'}`}>
       {/* As on the first page and in your settings. The colour is the one you chose, or your seat's; until the first deal
@@ -198,29 +199,12 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
           <Name host={me.isHost} room={room} className="name">
             {me.name}
           </Name>
-          {!hasSeat(me) && <span className="badge">{me.queued ? 'Waiting' : 'Spectating'}</span>}
+          {mine && <span className="badge">{SEAT_STATUS[mine.status]}</span>}
         </span>
         <span className="note">
           you
           <YouGuest who={me} />
-          {hasSeat(me) && <StandUp room={room} who={me} />}
-          {/* Spectating (you stood up, or came in to a full table): a seat is yours for the asking, the chair tucked in where
-              standing up's was; at a full table, words, since a chair cannot say you will wait for one. */}
-          {!hasSeat(me) && !me.queued && freeSeats(room.seats) > 0 && (
-            <button type="button" className="standup seat-art" aria-label="Take a seat" data-tip="Take a seat" onClick={() => sit(true)}>
-              <Sit />
-            </button>
-          )}
-          {!hasSeat(me) && !me.queued && freeSeats(room.seats) === 0 && (
-            <button type="button" className="sit" onClick={() => sit(true)}>
-              Join the queue
-            </button>
-          )}
-          {me.queued && (
-            <button type="button" className="sit" onClick={() => sit(false)}>
-              Just watch
-            </button>
-          )}
+          {mine ? <SitControl place={mine} /> : <StandUp room={room} who={me} />}
         </span>
       </span>
       {rules && !upright && <TableRules room={room} />}

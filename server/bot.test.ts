@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inGrace, isLive, landed, resolveStuck, SUITS, viewFor, type Rng } from '../shared/engine';
+import { applyIntent, calledBy, CLEAR_FIRST, DRAW_COUNT, inFlight, inGrace, isLive, resolveStuck, SUITS, viewFor, type Rng } from '../shared/engine';
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import { BOT_LEVELS, DEAL_MS, MAX_PLAYERS, parseClientMsg, PLAIN_LOOK, START_MS, STOCK_CARD_MS } from '../shared/protocol';
-import { checkInvariants, card, FUZZ_MS, inPlay, pile, seeded, slot, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
-import type { BotLevel, GameState, Intent, Suit } from '../shared/types';
+import { checkInvariants, card, FUZZ_MS, inPlay, landed, onto, pile, seeded, stepDraws, table as wholeTable, untilReached, work, type Hand } from '../shared/testkit';
+import type { BotLevel, GameState, Sent, Suit } from '../shared/types';
 import { blindCard, BOTS, BUSY_FULL, chooseIntent, freshMemory, type BotMemory } from './bot';
 import { startServer, type NertzServer } from './index';
 import { BOT_NAMES, type Room } from './room';
@@ -28,18 +28,18 @@ const table = (mine: Hand, centre: Centre[] = [], theirs: Hand = { nertz: ['C13'
 const DEAD = [['S13'], ['C13'], ['H13'], ['D13']];
 const always: Rng = () => 0; // notices everything (unless observance is 0), picks the first of equals
 const look = (state: GameState, memory: BotMemory = freshMemory(), observance = 1, rng: Rng = always) =>
-  chooseIntent(viewFor(state, 0), 0, memory, rng, observance);
-const move = (face: string, to: Intent & { k: 'move' } extends { to: infer T } ? T : never, count = 1): Intent => ({ k: 'move', cardId: id(0, face), count, to });
+  chooseIntent(viewFor(state, 0), 0, 0, memory, rng, observance);
+const move = (face: string, to: Sent & { k: 'move' } extends { to: infer T } ? T : never, count = 1): Sent => ({ k: 'move', cardId: id(0, face), count, to }) as Sent;
 
 // ---------------------------------------------------------------- chooseIntent
 
 describe('chooseIntent', () => {
   it('b. carries a pile it finished to the tray before any move, and leaves other people\'s finished piles alone', () => {
     const mine = table({ nertz: ['S5'], work: [['H6'], [], [], []] }, [{ owner: 1, suit: 'D', upTo: 2 }, { owner: 0, suit: 'C', upTo: 13 }]);
-    expect(look(mine)?.intent).toEqual({ k: 'clear', slot: 1 });
-    expect(look(mine, freshMemory(), 0)?.intent).toEqual({ k: 'clear', slot: 1 }); // always noticed: nothing else is allowed
+    expect(look(mine)?.intent).toEqual({ k: 'clear', ace: id(0, 'C1') });
+    expect(look(mine, freshMemory(), 0)?.intent).toEqual({ k: 'clear', ace: id(0, 'C1') }); // always noticed: nothing else is allowed
     // Everything else it might have wanted to do is refused by the engine until the pile is gone.
-    for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }, move('S5', work(0))] as Intent[]) expect(applyIntent(mine, 0, intent)).toEqual({ ok: false, reason: CLEAR_FIRST });
+    for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }, move('S5', work(0))] as Sent[]) expect(applyIntent(mine, 0, intent)).toMatchObject({ ok: false, reason: CLEAR_FIRST });
     // Out of nertz cards AND a pile waiting: the call, without clearing.
     const out = table({ nertz: [], work: [['S1'], ['H2'], [], []] }, [{ owner: 0, suit: 'C', upTo: 13 }]);
     expect(look(out)?.intent).toEqual({ k: 'nertz' });
@@ -63,7 +63,7 @@ describe('chooseIntent', () => {
 
   it('c beats d: the nertz card goes to the middle when it fits there, though a work pile would take it too', () => {
     const state = table({ nertz: ['S2'], work: [['H3'], ['C9'], ['D9'], ['H9']] }, [{ owner: 1, suit: 'S', upTo: 1 }]);
-    expect(look(state)?.intent).toEqual(move('S2', slot(0)));
+    expect(look(state)?.intent).toEqual(move('S2', onto(id(1, 'S1'))));
     const ace = table({ nertz: ['S1'], work: [['H2'], ['C9'], [], ['D9']] });
     expect(look(ace)?.intent).toMatchObject({ k: 'move', cardId: id(0, 'S1'), to: { k: 'felt' } }); // an Ace above all: not onto the red 2, nor the empty pile
     expect(look(ace, freshMemory(), 0)?.intent).toMatchObject({ k: 'move', cardId: id(0, 'S1'), to: { k: 'felt' } }); // and never overlooked
@@ -75,17 +75,17 @@ describe('chooseIntent', () => {
     expect(intent).toMatchObject({ k: 'move', cardId: id(0, 'S1'), to: { k: 'felt' } });
     expect(applyIntent(ace, 0, intent).ok).toBe(true);
     const four = table({ nertz: ['H4'], work: DEAD }, [{ owner: 1, suit: 'S', upTo: 3 }, { owner: 1, suit: 'H', upTo: 3 }]);
-    expect(look(four)?.intent).toEqual(move('H4', slot(1)));
+    expect(look(four)?.intent).toEqual(move('H4', onto(id(1, 'H1'))));
   });
 
   it('e. plays the waste top and work-pile tops to the middle, after the nertz card', () => {
     const centre: Centre[] = [{ owner: 1, suit: 'H', upTo: 3 }, { owner: 1, suit: 'D', upTo: 5 }];
     const waste = table({ nertz: ['S9'], work: DEAD, waste: ['C2', 'H4'] }, centre);
-    expect(look(waste)?.intent).toEqual(move('H4', slot(0)));
+    expect(look(waste)?.intent).toEqual(move('H4', onto(id(1, 'H1'))));
     const top = table({ nertz: ['S9'], work: [['S13'], ['C13', 'H12'], ['H13'], ['S7', 'D6']], waste: ['C2'] }, centre);
-    expect(look(top)?.intent).toEqual(move('D6', slot(1)));
+    expect(look(top)?.intent).toEqual(move('D6', onto(id(1, 'D1'))));
     const both = table({ nertz: ['H4'], work: [['S13'], ['C13'], ['H13'], ['S7', 'D6']] }, centre);
-    expect(look(both)?.intent).toEqual(move('H4', slot(0))); // d before e
+    expect(look(both)?.intent).toEqual(move('H4', onto(id(1, 'H1')))); // d before e
   });
 
   it('f. moves a whole face-up run to turn over a face-down card or to empty a pile, uncovering first', () => {
@@ -131,7 +131,7 @@ describe('chooseIntent', () => {
       const choice = look(state, memory)!;
       const result = applyIntent(state, 0, choice.intent);
       if (!result.ok) throw new Error(result.reason);
-      state = landed(result.state, Infinity); // (the group is down before the bot looks again)
+      state = landed(result.state); // (the group is down before the bot looks again)
       memory = choice.memory;
       intents.push(choice.intent.k);
     };
@@ -144,7 +144,7 @@ describe('chooseIntent', () => {
     expect(intents.slice(cycle + 1)).toEqual(Array(2 * cycle).fill('draw'));
     // Everyone stuck at this dead table ends the round (nothing can move anywhere). Were it only stuck for now, the flags
     // would clear: it goes through the whole stock again before saying stuck.
-    expect(resolveStuck({ ...state, players: state.players.map((p) => ({ ...p, stuck: true })) }, [0, 1]).status).toEqual({ at: 'over', end: { by: 'jam' } });
+    expect(resolveStuck({ ...state, players: state.players.map((p) => ({ ...p, stuck: true })) }, 0, [0, 1]).status).toEqual({ at: 'over', end: { by: 'jam' } });
     state = { ...state, players: state.players.map((p) => ({ ...p, stuck: false })) };
     expect(state.players[0]!.stuck).toBe(false);
     intents.length = 0;
@@ -168,11 +168,11 @@ describe('chooseIntent', () => {
     // The waste top would go to the middle: it does, until a draw covers it. Then the bot waits for the group.
     const centre: Centre[] = [{ owner: 1, suit: 'H', upTo: 3 }];
     const waste = table({ nertz: ['S9'], work: DEAD, waste: ['C2', 'H4'] }, centre);
-    expect(look(waste)?.intent).toEqual(move('H4', slot(0)));
+    expect(look(waste)?.intent).toEqual(move('H4', onto(id(1, 'H1'))));
     const flying = draw(waste);
     expect(flying.players[0]).toMatchObject({ draw: { n: 3 }, waste: { length: 5 } });
     for (const observance of [1, 0]) expect(look(flying, freshMemory(), observance)).toBeNull();
-    expect(look(landed(flying, Infinity))).not.toBeNull();
+    expect(look(landed(flying))).not.toBeNull();
     // A draw counts as one (but not while the bot is flagged stuck).
     const nothing = table({ nertz: ['H6'], work: DEAD });
     expect(look(nothing, { draws: 7, last: null, blind: [] })).toEqual({ intent: { k: 'draw' }, memory: { draws: 8, last: null, blind: [] } });
@@ -193,7 +193,7 @@ describe('chooseIntent', () => {
       expect({ ...a, to: null }).toEqual({ ...b, to: null });
     }
     const state = table({ nertz: ['S5'], work: [[], ['H6'], ['S9'], ['D2']] }, [{ owner: 0, suit: 'C', upTo: 13 }]);
-    expect(look(state, freshMemory(), 1, seeded(3))?.intent).toEqual({ k: 'clear', slot: 0 });
+    expect(look(state, freshMemory(), 1, seeded(3))?.intent).toEqual({ k: 'clear', ace: id(0, 'C1') });
   });
 
   it('a move it misses on one look is found on a later one, and nertz moves are missed less often than plays from the waste', () => {
@@ -210,7 +210,7 @@ describe('chooseIntent', () => {
 
   it('a move it overlooks stays overlooked: until it comes to see it, the pile it goes on changes, or it is stuck', () => {
     const lookAt = (state: GameState, memory: BotMemory, observance: number, release: number, rng: Rng = always) =>
-      chooseIntent(viewFor(state, 0), 0, memory, rng, observance, release);
+      chooseIntent(viewFor(state, 0), 0, 0, memory, rng, observance, release);
     // The waste's H4 goes on the H3 in the middle, and nothing else goes anywhere.
     const state = table({ nertz: ['S9'], work: DEAD, waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }]);
     const missed = lookAt(state, freshMemory(), 0, 0)!;
@@ -220,7 +220,7 @@ describe('chooseIntent', () => {
     const memory = { ...freshMemory(), blind: missed.memory.blind };
     expect(lookAt(state, memory, 1, 0)!.intent).toEqual({ k: 'draw' });
     // ...until it comes to see it,
-    expect(lookAt(state, memory, 1, 1)!.intent).toEqual(move('H4', slot(0)));
+    expect(lookAt(state, memory, 1, 1)!.intent).toEqual(move('H4', onto(id(1, 'H1'))));
     // or the middle changes where it goes: a second H3 makes it a new move, looked at afresh.
     const another = table({ nertz: ['S9'], work: DEAD, waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }, { owner: 0, suit: 'H', upTo: 3 }]);
     expect(lookAt(another, memory, 1, 0)!.intent).toMatchObject({ k: 'move', cardId: id(0, 'H4') });
@@ -228,7 +228,7 @@ describe('chooseIntent', () => {
     expect(lookAt(table({ nertz: ['S9'], work: DEAD, waste: ['H6'] }), memory, 1, 0)!.memory.blind).toEqual([]);
     // Before saying stuck it looks the table over properly, and sees what it had overlooked.
     const cycle = Math.ceil(state.players[0]!.stock.length / DRAW_COUNT) + 2;
-    expect(lookAt(state, { ...memory, draws: cycle }, 1, 0)!.intent).toEqual(move('H4', slot(0)));
+    expect(lookAt(state, { ...memory, draws: cycle }, 1, 0)!.intent).toEqual(move('H4', onto(id(1, 'H1'))));
     expect(lookAt(state, { ...memory, draws: cycle }, 0, 0)!.intent).toEqual({ k: 'stuck', on: true });
   });
 
@@ -236,33 +236,33 @@ describe('chooseIntent', () => {
     // Its nertz 5 goes on a work pile's 6 (d), and the waste's 8 on a work pile's 9 (g).
     const state = table({ nertz: ['S5'], work: [['H6'], ['C9'], ['H13'], ['D13']], waste: ['H8'] });
     const dice = (...rolls: number[]): Rng => () => rolls.shift() ?? 0;
-    const took = chooseIntent(viewFor(state, 0), 0, freshMemory(), dice(0), 0.5, 0)!;
+    const took = chooseIntent(viewFor(state, 0), 0, 0, freshMemory(), dice(0), 0.5, 0)!;
     expect(took.intent).toEqual(move('S5', work(0)));
     expect(took.memory.blind).toEqual([]);
-    const passed = chooseIntent(viewFor(state, 0), 0, freshMemory(), dice(0.99, 0), 0.5, 0)!;
+    const passed = chooseIntent(viewFor(state, 0), 0, 0, freshMemory(), dice(0.99, 0), 0.5, 0)!;
     expect(passed.intent).toEqual(move('H8', work(1)));
     expect(passed.memory.blind).toHaveLength(1);
   });
 
   it('says which card an overlooked move is of (`blindCard`), whatever letters and digits its id has', () => {
     const state = table({ nertz: ['S5'], work: [['H6'], ['C9'], ['H13'], ['D13']], waste: ['H4'] }, [{ owner: 1, suit: 'H', upTo: 3 }]);
-    const missed = chooseIntent(viewFor(state, 0), 0, freshMemory(), always, 0, 0)!;
+    const missed = chooseIntent(viewFor(state, 0), 0, 0, freshMemory(), always, 0, 0)!;
     expect(missed.memory.blind.map(blindCard)).toEqual([id(0, 'S5'), id(0, 'H4')]);
     expect([blindCard('ax2x3>w1:q9x1'), blindCard('ax2x1>w0:-'), blindCard('bx4>mid:0,felt')]).toEqual(['ax2', 'ax2', 'bx4']);
   });
 
   it('a bot that plans looks ahead: it moves part of a run to get at a card the middle takes, gets the nertz card off before all else, and with nothing to gain builds, then draws', () => {
-    const plans = (state: GameState) => chooseIntent(viewFor(state, 0), 0, freshMemory(), always, 1, 1, undefined, true)?.intent;
+    const plans = (state: GameState) => chooseIntent(viewFor(state, 0), 0, 0, freshMemory(), always, 1, 1, undefined, true)?.intent;
     // The Spade 8 goes on the pile in the middle once the 7 on it is out of the way, and the Club 8 takes that.
     const buried = table({ nertz: ['D13'], work: [['H9', 'S8', 'D7'], ['C8'], ['S13'], ['C13']] }, [{ owner: 1, suit: 'S', upTo: 7 }]);
     expect(look(buried)?.intent).toEqual({ k: 'draw' }); // (the list has no such move)
     expect(plans(buried)).toEqual(move('D7', work(1)));
     const after = applyIntent(buried, 0, plans(buried)!);
-    expect(after.ok && plans(after.state)).toEqual(move('S8', slot(0)));
+    expect(after.ok && plans(after.state)).toEqual(move('S8', onto(id(1, 'S1'))));
     // The nertz card first, though the waste's top goes out too; and by the quickest way off its pile, a work pile, before it goes on to the middle.
     const both = table({ nertz: ['C13', 'S5'], waste: ['D3'], work: [['H6'], ['C9'], ['S13'], ['H13']] }, [{ owner: 1, suit: 'S', upTo: 4 }, { owner: 1, suit: 'D', upTo: 2 }]);
     expect(plans(both)).toEqual(move('S5', work(0)));
-    expect(plans(table({ nertz: ['S9', 'S5'], waste: ['D3'], work: DEAD }, [{ owner: 1, suit: 'S', upTo: 4 }, { owner: 1, suit: 'D', upTo: 2 }]))).toEqual(move('S5', slot(0)));
+    expect(plans(table({ nertz: ['S9', 'S5'], waste: ['D3'], work: DEAD }, [{ owner: 1, suit: 'S', upTo: 4 }, { owner: 1, suit: 'D', upTo: 2 }]))).toEqual(move('S5', onto(id(1, 'S1'))));
     // Nothing to gain in three moves: the waste's top where it builds down; and with not even that, a draw.
     expect(plans(table({ nertz: ['D13'], waste: ['H5'], stock: ['C2'], work: [['S6'], ['C9'], ['S13'], ['C13']] }))).toEqual(move('H5', work(0)));
     expect(plans(table({ nertz: ['S9'], waste: ['H2'], stock: ['C2'], work: DEAD }))).toEqual({ k: 'draw' });
@@ -273,12 +273,12 @@ describe('chooseIntent', () => {
   it('does nothing when the round is called, when it is not in the round, before play opens, or when it cannot see its own face-up cards', () => {
     const state = table({ nertz: ['S5'], work: [['H6'], [], [], []] });
     for (const stage of ['dealing', 'ready', 'countdown'] as const) expect(look({ ...state, status: { at: stage } })).toBeNull();
-    expect(look({ ...state, status: { at: 'grace', calledBy: 1, unheard: [] } })).toBeNull();
+    expect(look({ ...state, status: { at: 'grace', calledBy: 1, unheard: [], clock: 0 } })).toBeNull();
     expect(look({ ...state, status: { at: 'over', end: { by: 'vote', voters: 1 } } })).toBeNull();
-    expect(chooseIntent(viewFor(state, 5), 5, freshMemory(), always)).toBeNull();
+    expect(chooseIntent(viewFor(state, 5), 5, 0, freshMemory(), always)).toBeNull();
     const hide = (c: { id: string; owner: number }) => ({ id: c.id, owner: c.owner, hidden: true as const });
     const dark: GameState = { ...state, players: state.players.map((p) => ({ ...p, nertz: p.nertz.map(hide), work: p.work.map((w) => ({ ...w, cards: w.cards.map(hide) })), waste: p.waste.map(hide), stock: p.stock.map(hide) })) };
-    expect(chooseIntent(dark, 0, freshMemory(), always)).toBeNull();
+    expect(chooseIntent(dark, 0, 0, freshMemory(), always)).toBeNull();
   });
 
   it('never emits an intent the engine refuses, never loops on run moves, and keeps every invariant (bots alone, many deals)', () => {
@@ -294,7 +294,7 @@ describe('chooseIntent', () => {
         state = stepDraws(state, rng); // (the round's clock: the groups in flight come down)
         const seat = seats[Math.floor(rng() * seats.length)]!;
         const before = memory.get(seat)!;
-        const choice = chooseIntent(viewFor(state, seat), seat, before, rng, observance, 1, undefined, seed % 2 === 0); // (every other deal, bots that plan)
+        const choice = chooseIntent(viewFor(state, seat), seat, 0, before, rng, observance, 1, undefined, seed % 2 === 0); // (every other deal, bots that plan)
         if (!choice) continue;
         const result = applyIntent(state, seat, choice.intent);
         if (!result.ok) throw new Error(`seed ${seed}: ${JSON.stringify(choice.intent)} refused: ${result.reason}`);
@@ -304,7 +304,7 @@ describe('chooseIntent', () => {
         // Between two draws a bot can only make so many moves: nothing goes round in circles.
         sinceFlip.set(seat, intent.k === 'draw' || intent.k === 'stuck' ? 0 : sinceFlip.get(seat)! + 1);
         expect(sinceFlip.get(seat)).toBeLessThan(40);
-        state = resolveStuck(result.state, seats);
+        state = resolveStuck(result.state, 0, seats);
         memory.set(seat, choice.memory);
         expect(checkInvariants(state)).toBeNull();
       }
@@ -372,10 +372,10 @@ describe('Room with bots', () => {
     expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Ann');
     const back = new FakeConn();
     room.join(back, 'Ann', 'tok-host', true);
-    room.handle(back, { t: 'leave' });
+    room.disconnect(back, 'left');
     room.flush();
     expect(guest.last.room.players.find((p) => p.isHost)?.name).toBe('Bea');
-    room.handle(guest, { t: 'leave' });
+    room.disconnect(guest, 'left');
     expect(room.empty).toBe(true); // only bots are left: nobody is
     expect(room.connected).toBe(0);
   });
@@ -477,7 +477,7 @@ describe('Room with bots', () => {
         if (room.phase !== 'playing' || Date.now() < turn) continue;
         turn = Date.now() + 1000;
         room.flush();
-        const choice = chooseIntent(host.last.room.game!, 0, memory, rng, 0.9);
+        const choice = chooseIntent(host.last.room.game!, 0, host.last.room.clock!.ms, memory, rng, 0.9);
         const before = room.game;
         if (choice) room.handle(host, { t: 'intent', seq: ++seq, intent: choice.intent });
         if (choice && room.game !== before) memory = choice.memory;
@@ -640,6 +640,7 @@ describe('Room with bots', () => {
       let groups = 0;
       for (let i = 0; i < 400; i++) {
         const was = bot();
+        const flying = inFlight(room.game!, was, room['playedMs']());
         const carrying = was.holding !== null;
         const quiet = room['quietTimer'];
         vi.advanceTimersToNextTimer();
@@ -653,10 +654,10 @@ describe('Room with bots', () => {
         }
         const gap = Date.now() - last;
         last = Date.now();
-        if (was.draw) {
+        if (flying) {
           // Its group in flight: a step for each card, and nothing of the bot's own meanwhile. Then the group is down, and it looks.
-          expect(gap).toBe(was.draw.n * STOCK_CARD_MS);
-          expect(bot()).toEqual({ ...was, draw: null, drew: { n: was.draw.n, at: was.draw.at, top: was.waste.at(-1)!.id } });
+          expect(gap).toBe(flying.n * STOCK_CARD_MS);
+          expect(bot()).toBe(was);
           groups++;
           gaps.step.push(gap);
         } else {

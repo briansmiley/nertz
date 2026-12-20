@@ -81,7 +81,7 @@ export function roomWith(n: number, { code = 'TEST', ...options }: RoomOptions &
 /** What a client sends, through the same validation as the real server. False if that refuses it. */
 export function send(room: Room, conn: Conn, raw: unknown): boolean {
   const msg = parseClientMsg(JSON.stringify(raw));
-  if (!msg || msg.t === 'join' || msg.t === 'create' || msg.t === 'ping') return false;
+  if (!msg || msg.t === 'join' || msg.t === 'create' || msg.t === 'ping' || msg.t === 'leave') return false;
   room.handle(conn, msg);
   return true;
 }
@@ -139,7 +139,7 @@ export function aRoundAtATable(see: (room: Room) => void = () => {}): { room: Ro
   does(a, { k: 'move', cardId: top(0, 0), count: 1, to: { k: 'felt', x: 0, y: 0 } }); // Ada's Ace of spades, out
   does(b, { k: 'draw' });
   does(b, { k: 'hold', cardId: top(1, 3) });
-  does(b, { k: 'move', cardId: top(1, 3), count: 1, to: { k: 'slot', i: 0 } }); // the guest's Five on that Ace: refused
+  does(b, { k: 'move', cardId: top(1, 3), count: 1, to: { k: 'pile', ace: room.game!.slots[0]!.cards[0].id } }); // the guest's Five on that Ace: refused
   does(b, { k: 'hold', cardId: top(1, 2) });
   room.handle(b, { t: 'tried', card: top(1, 2), seen: [room.game!.slots[0]!.cards.at(-1)!.id] }); // (their window says it put the card back)
   does(b, { k: 'release' });

@@ -111,8 +111,9 @@ export interface NameAt {
 /**
  * The place of your own line: how wide it may be written, and from where.
  * - Upright: across the top of the gap in your second row (`gapOf`).
- * - Otherwise lower than your nertz pile and the count on it, ending at `nameEnd`, while that leaves it room right of
- *   the menu's button (and the clock or Skip in line after it) and above the foot of the window.
+ * - Otherwise lower than your nertz pile and the count on it (and than the clock, where it would run into that), ending at
+ *   `nameEnd`, while that leaves it room right of the menu's button (and the clock or Skip in line after it) and above
+ *   the foot of the window.
  * - Failing that, level with the menu's button, from just after it (or what is in line after it) as far as the first
  *   thing in that row: a pill, or the count on the pile. (Too little room for a name: none.)
  */
@@ -127,7 +128,11 @@ export function nameAt(L: Layout): NameAt | null {
   const wall = end + 4;
   const foot = L.window.h - 4 - h;
   const stopAt = nameEnd(me);
-  const under = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
+  const below = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
+  // The clock where it stands above the menu's button (in line after it, `wall` is past it): if the line as it is
+  // written, back from its end and no further than the wall, would run into it, the line goes under it.
+  const { name, clock } = fit;
+  const under = name && clock && meets({ ...name, x: Math.max(wall, stopAt - name.w), y: below }, clock) ? clock.y + clock.h + 2 : below;
   if (stopAt - wall >= NAME.room && under <= foot) return { x: wall, y: under, w: stopAt - wall, from: 'end' };
   if (!fit.knobs) return null;
   const x = end + 10;

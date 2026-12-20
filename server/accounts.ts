@@ -15,7 +15,7 @@
 // Better Auth does the work: the OAuth exchange, the session cookie, and its own tables (user, session, account,
 // verification) in the database, which it brings up to date on boot. This file is the only one that knows it.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHmac, randomInt } from 'node:crypto';
+import { createHmac, hkdfSync, randomInt } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
@@ -26,6 +26,7 @@ import { AUTH_PATH } from '../shared/paths';
 import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
+import { forget } from './forget';
 import { windowed, type Windowed } from './limit';
 import { MAX_SENT_BYTES, pictureUrl, type Pictures } from './pictures';
 
@@ -81,9 +82,10 @@ export interface Accounts {
   repicture(account: string, id: string | null): string | null;
   /**
    * Who `account` follows and who follows it, by name: who each one is, which way the following goes, and where their
-   * page is and their picture, but for a page that is theirs alone (and one of those with no name to list it by is not listed).
+   * page is and their picture, but for a page that is theirs alone (then a way for their follower alone to unfollow them).
+   * With that key (`undo`), take the follow off as the list is read.
    */
-  people(account: string): { id: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
+  people(account: string, undo?: string): { id: string; unfollow?: string; name: string | null; handle: string | null; picture: string | null; following: boolean; follower: boolean }[];
   /** `account` follows `followed`, or unfollows them. */
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
@@ -279,6 +281,16 @@ export async function fetchPicture(url: string): Promise<Buffer | null> {
   }
 }
 
+/** What each account's profile says now: null for one gone. A table comes back with each account as it is now, even on a boot without sign-in. */
+export function currentProfiles(db: Db): Accounts['current'] {
+  const profile = db.prepare('select name, picture, handle, private, deck_style, beacon from profile where account = ?');
+  return (account) => {
+    const p = profile.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined;
+    const deckStyle = p?.deck_style ? styleIn(p.deck_style) : null; // (one that does not read is none chosen: it is never in the way of signing in)
+    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon } : null;
+  };
+}
+
 /** How long someone stays signed in, from when they were last here (`comeBack`), and how often that is counted afresh, in seconds. */
 const SIGNED_IN_FOR = 90 * 24 * 60 * 60;
 const COUNTED_EVERY = 24 * 60 * 60;
@@ -422,10 +434,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
        exists (select 1 from follow where account = profile.account and followed = :me) as follower
      from profile
      where profile.account in (select followed from follow where account = :me union select account from follow where followed = :me)
-       and not (private and name is null)
-     order by lower(coalesce(name, handle)), handle`,
+     order by lower(coalesce(name, case when not private then handle end)), case when not private then handle end`,
   );
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
+  const unfollowKey = hkdfSync('sha256', options.secret, '', 'nertz/private-unfollow', 32);
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
   const subscribe = db.prepare('insert or replace into device (endpoint, account, session, p256dh, auth, added) values (?, ?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
@@ -436,7 +448,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const resubscribe = db.prepare(`update or replace device set endpoint = :endpoint, p256dh = :p256dh, auth = :auth where endpoint = :was and ${STANDS}`);
   const takes = db.prepare(`select 1 from device where account = :account and endpoint = :endpoint and auth = :auth and ${STANDS}`);
   const unstood = db.prepare(`delete from device where not ${STANDS}`);
-  const tidy = (): void => void unstood.run({ now: new Date().toISOString() });
+  const tidy = (): void => void (db.newer || unstood.run({ now: new Date().toISOString() })); // (a newer server may know these browsers another way; none is pinged here meanwhile, `STANDS`)
   // The browsers of whoever follows them (`mutuals`: and is followed back), signed in there still.
   const followers = db.prepare(
     `select follow.account as id, endpoint, p256dh, auth
@@ -445,14 +457,9 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         and (:beacon = 'followers' or exists (select 1 from follow back where back.account = :me and back.followed = follow.account))
       order by follow.account, device.added`,
   );
-  const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
+  const forgets = ['delete from profile where account = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
-  /** What `account`'s profile says now. (A deck style that does not read is none chosen: it is never in the way of signing in.) */
-  const current = (account: string): Omit<Account, 'id' | 'admin'> | null => {
-    const p = named.get(account) as { name: string | null; picture: string | null; handle: string; private: number; deck_style: string | null; beacon: Beacon } | undefined;
-    const deckStyle = p?.deck_style ? styleIn(p.deck_style) : null;
-    return p ? { name: p.name, picture: p.picture && pictureUrl(p.picture), handle: p.handle, private: p.private === 1, ...(deckStyle && { deckStyle }), beacon: p.beacon } : null;
-  };
+  const current = currentProfiles(db);
   const handler = toNodeHandler(auth);
   const until = db.prepare('select expiresAt from session where id = ?');
   const ending = db.prepare('delete from session where userId = ? and id = ?');
@@ -512,13 +519,19 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       setPicture.run(id, account);
       return had;
     },
-    people: (account) =>
-      (people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[]).map((p) => ({
-        ...p,
-        picture: p.picture && pictureUrl(p.picture),
-        following: p.following === 1,
-        follower: p.follower === 1,
-      })),
+    people: (account, undo) => {
+      const rows = people.all({ me: account }) as { id: string; name: string | null; handle: string | null; picture: string | null; following: number; follower: number }[];
+      return rows.flatMap(({ id, name, handle, picture, following, follower }) => {
+        // A private follow has a name of its own, different for each follower. Neither account id leaves the server.
+        const key = following && !handle ? createHmac('sha256', unfollowKey).update(JSON.stringify([account, id])).digest('hex') : null;
+        if (key && key === undo) {
+          unfollow.run(account, id);
+          following = 0;
+        }
+        if (!following && (!follower || (!handle && !name))) return [];
+        return [{ id, name, handle, picture: picture && pictureUrl(picture), following: !!following, follower: !!follower, ...(following && key && { unfollow: key }) }];
+      });
+    },
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
     subscribe: ({ account, session }, { endpoint, p256dh, auth }) =>
@@ -552,7 +565,10 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       const secure = sessionToken.attributes.secure ? '; Secure' : '';
       return [`${sessionToken.name}=${signed}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ctx.sessionConfig.expiresIn}${secure}`, `${sessionData.name}=; Path=/; Max-Age=0${secure}`];
     },
-    forget: (account) => forgets.forEach((f) => f.run(account)),
+    forget(account) {
+      forget(db, 'people', account);
+      for (const f of forgets) f.run(account);
+    },
   };
 }
 

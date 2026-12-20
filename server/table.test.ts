@@ -36,7 +36,7 @@ describe('the middle', () => {
     room.close();
   });
 
-  it('two Aces for the same patch of felt are two messages: the first lands, the second goes home', () => {
+  it('two Aces for the same patch of felt are two messages: both land, the second at the next place free', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(3, { deal: acesUp });
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
@@ -234,7 +234,7 @@ describe('bots starting piles', () => {
         const table = wasteOnly(view, seat);
         const picks: { x: number; y: number }[] = [];
         for (let seed = 1; seed <= 40; seed++) {
-          const choice = chooseIntent(table, seat, freshMemory(), seeded(seed));
+          const choice = chooseIntent(table, seat, 0, freshMemory(), seeded(seed));
           const intent = choice!.intent as Extract<Intent, { k: 'move' }>;
           expect(intent).toMatchObject({ k: 'move', cardId: ace, count: 1, to: { k: 'felt' } });
           const to = intent.to as Extract<PileRef, { k: 'felt' }>;
@@ -250,7 +250,7 @@ describe('bots starting piles', () => {
       // No "own side": the same random numbers give the same place to whoever is asked.
       const picked = [0, n - 1].map((seat) => {
         const { view } = withAce(n, seat, 3 + n);
-        return (chooseIntent(wasteOnly(view, seat), seat, freshMemory(), seeded(7))!.intent as Extract<Intent, { k: 'move' }>).to;
+        return (chooseIntent(wasteOnly(view, seat), seat, 0, freshMemory(), seeded(7))!.intent as Extract<Intent, { k: 'move' }>).to;
       });
       expect(picked[0]).toEqual(picked[1]);
     }
@@ -262,13 +262,13 @@ describe('bots starting piles', () => {
     for (let i = 0; i < 8; i++) lying.push(placeNear({ x: 0, y: 0 }, lying, 2)!);
     const withPiles = (k: number): GameState => wasteOnly({ ...view, slots: view.slots.map((s, i): CentrePile | null => (i < k ? { cards: [{ id: `pile${i}`, owner: 1, suit: 'D', rank: 1 }], at: lying[i]! } : s)) }, 0);
     for (let seed = 1; seed <= 10; seed++) {
-      const intent = chooseIntent(withPiles(7), 0, freshMemory(), seeded(seed))!.intent as Extract<Intent, { k: 'move' }>;
+      const intent = chooseIntent(withPiles(7), 0, 0, freshMemory(), seeded(seed))!.intent as Extract<Intent, { k: 'move' }>;
       expect(intent).toMatchObject({ k: 'move', cardId: ace, to: { k: 'felt' } });
       const to = intent.to as Extract<PileRef, { k: 'felt' }>;
       expect(lying.slice(0, 7).some((p) => p.x === to.x && p.y === to.y)).toBe(false);
     }
     // All eight slots in use: the Ace has nowhere to go, so the bot does something else (here: flips).
-    expect(chooseIntent(withPiles(8), 0, freshMemory(), seeded(1))!.intent).toEqual({ k: 'draw' });
+    expect(chooseIntent(withPiles(8), 0, 0, freshMemory(), seeded(1))!.intent).toEqual({ k: 'draw' });
   });
 
   it('tables of 2 to 6 bots play rounds out, every pile in a legal place throughout', () => {

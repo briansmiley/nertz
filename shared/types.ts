@@ -32,27 +32,10 @@ export interface PlayerState {
   work: WorkPile[];
   /** Face-down. */
   stock: AnyCard[];
-  /** Face-up; only the top is playable. While a group is in flight onto it (`draw`) that is still the card the group is covering, and taking it calls the draw off. */
+  /** Face-up; only the top is playable. While a group is in flight onto it (`draw`) that is still the card under the group, and taking it calls the draw off. */
   waste: AnyCard[];
-  /**
-   * The group in flight, or null: no draw under way. A `draw` puts its `n` cards on top of the waste in one step and
-   * says when it was made (`at`, on the round's clock: `RoomView.clock`). They count as dealt one at a time,
-   * STOCK_CARD_MS apart, and turned up together one step after the last: so the draw is over, and its top card can be
-   * played, once that clock reads `at + n * STOCK_CARD_MS` (the engine's `landed`). Until then the card under the group
-   * can be taken (`hold`, `move`), which calls the draw off: the group goes back on the stock as it came off, and
-   * there is no draw under way. So it does if the round is over first. Each window deals the cards out
-   * on its own clock. `off` is only ever on screen: how many of the group this window has dealt off the stock so
-   * far (client/net.ts `dealtBy`), the rest lying on the stock yet; without it, all `n` are off. `down`, on screen
-   * only too: the group is down here and gliding onto the waste, its top already playable, while the card it is
-   * covering, still partly in sight, can yet be taken.
-   */
-  draw: { n: number; at: number; off?: number; down?: true } | null;
-  /**
-   * The latest draw once its group is down (`landed`): when it was made, how many cards, and the top one. Till it is
-   * called off or another draw is made. A take its window made with the group still in flight (`callsOff`) can call
-   * it off yet, for a moment, if the group lies untouched on the waste (the engine's `callable`).
-   */
-  drew?: { n: number; at: number; top: string };
+  /** The latest draw, for as long as its group lies as it was dealt, the top of the waste; null once the waste has changed since, or with none made. */
+  draw: Draw | null;
   stuck: boolean;
   /** Has voted to end the round where it stands (see `RoundEnd`). */
   ending?: boolean;
@@ -61,6 +44,19 @@ export interface PlayerState {
    * lifted run), or null. Always a card they could pick up. Visible to everyone.
    */
   holding: string | null;
+}
+
+/**
+ * A draw: its `n` cards, put on top of the waste in one step, and when it was made (`at`, on the round's clock:
+ * `RoomView.clock`). That is all there is of it. Whether the group is in flight or down, and which card can be taken
+ * meanwhile, follows from what that clock reads (the engine's `inFlight` and `grab`), so nothing is written when its time comes.
+ * Its cards count as dealt one at a time, STOCK_CARD_MS apart, and turned up together one step after the last; each
+ * window deals them out on its own clock (client/net.ts `dealOut`). The card under the group is the draw's name: taking
+ * it calls the draw off, and the group goes back on the stock as it came off.
+ */
+export interface Draw {
+  n: number;
+  at: number;
 }
 
 /**
@@ -97,8 +93,8 @@ export interface GameState {
   /**
    * The shared middle: 4 x players slots, each holding one centre pile or
    * nothing (null). A pile takes the first empty slot when its Ace is put
-   * down and keeps it until it is cleared: the slot's index is how everyone
-   * names the pile meanwhile.
+   * down and keeps it until it is cleared. The slot is only where it is kept:
+   * a pile is named by its Ace (`PileRef`).
    */
   slots: (CentrePile | null)[];
   /** Completed piles cleared off the table, oldest first. Each has 13 cards, King on top. Still scores. */
@@ -117,10 +113,11 @@ export interface GameState {
  *   each may still make exactly one move with it. Who they are is not kept here: exactly the seats holding a card (`inGrace`).
  *   The call reaches each window a moment after it is made, and is heard there `GRAB_MS` after it shows: `unheard` are
  *   the seats whose windows have not said so yet (`heard`). Until then a seat may still take a card up, and that card
- *   earns it grace too. Its one play with it hears the call as well.
+ *   earns it grace too. Its one play with it hears the call as well. `clock`: what the round's clock read at the call.
+ *   Draws stand still from then: a group in flight at the call stays in flight.
  * - `over`: nothing can change any more; `end` says how it came to that.
  */
-type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[] } | { at: 'over'; end: RoundEnd };
+type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'grace'; calledBy: number; unheard: number[]; clock: number } | { at: 'over'; end: RoundEnd };
 
 /**
  * How a round ended: `seat` called Nertz, and `out` got it: every seat whose nertz pile was empty when the round ended
@@ -132,11 +129,14 @@ type RoundStatus = { at: 'dealing' | 'ready' | 'countdown' | 'play' } | { at: 'g
 export type RoundEnd = { by: 'nertz'; seat: number; out: number[] } | { by: 'jam' } | { by: 'vote'; voters: number };
 
 /**
- * Where a card can be dropped: one of your own work piles, one specific centre
- * slot, or (an Ace) a point of the bare felt, in table space, where a new
- * pile is to start.
+ * Where a card can be dropped: one of your own work piles, one specific pile of the middle, named by the id of its
+ * Ace (which a window knows before the server has said which slot the pile got), or (an Ace) a point of the bare felt,
+ * in table space, where a new pile is to start.
  */
-export type PileRef = { k: 'work'; i: number } | { k: 'slot'; i: number } | { k: 'felt'; x: number; y: number };
+export type PileRef = { k: 'work'; i: number } | { k: 'pile'; ace: string } | { k: 'felt'; x: number; y: number };
+
+/** An intent as it may reach the engine: today's, or with a pile of the middle named by its slot, as windows and logs of before SMI-715 have it (the engine's `named` makes it today's). */
+export type Sent = Intent | { k: 'move'; cardId: string; count: number; to: { k: 'slot'; i: number } } | { k: 'clear'; slot: number };
 
 export type Intent =
   /**
@@ -145,9 +145,9 @@ export type Intent =
    * what lies there now (a card they thought had left came back), the move is
    * refused rather than carrying cards that were never picked up.
    */
-  | { k: 'move'; cardId: string; count: number; to: PileRef; callsOff?: number }
+  | { k: 'move'; cardId: string; count: number; to: PileRef }
   /**
-   * A group of three off the stock, all at once (`PlayerState.draw`). Refused
+   * A group of three off the stock, all at once (`Draw`). Refused
    * while a group is in flight.
    * On an empty stock: turn the waste back over into the stock.
    */
@@ -162,14 +162,10 @@ export type Intent =
   | { k: 'nertz'; unheard?: number[] }
   /** Nertz has been called, and has shown in this window for `GRAB_MS`. */
   | { k: 'heard' }
-  /** Move the completed pile in `slot` to the tray. Only for the player who placed its King, and the only thing they may do until it is done. */
-  | { k: 'clear'; slot: number }
-  /**
-   * A drag started on `cardId`. On it and on a `move`, `callsOff`: the card is the one under the sender's own group,
-   * in flight on its screen, and this is that draw's `at`. Taking it calls the draw off, even if the group is down by
-   * the server's clock by the time it gets there (the engine's `callable`).
-   */
-  | { k: 'hold'; cardId: string; callsOff?: number }
+  /** Move the completed pile on `ace` to the tray. Only for the player who placed its King, and the only thing they may do until it is done. */
+  | { k: 'clear'; ace: string }
+  /** A drag started on `cardId`. */
+  | { k: 'hold'; cardId: string }
   /** The drag ended without a move. (A move ends the hold by itself, whether it is accepted or refused.) */
   | { k: 'release' };
 
@@ -446,14 +442,24 @@ export interface RealGame {
   rounds: RealRounds;
 }
 
+/** Rounds with someone to beat, and how many were won. Those neither won nor tied (`Results`) were lost. */
+export interface Wins {
+  contested: number;
+  won: number;
+}
+
+/** Against one person a round may be tied too, and is then not won. */
+export interface Results extends Wins {
+  tied: number;
+}
+
 /**
  * One person's record, over the rounds they played to the end signed in (server/rounds.ts): all of them, or some
- * (`RecordAmong`). Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
+ * (`RecordAmong`). A round is won by whoever nobody beat: a shared first is a win for each. Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
  */
-export interface Stats {
+export interface Stats extends Wins {
+  /** Every round played, even one with nobody else in it. */
   rounds: number;
-  /** Rounds in which nobody scored more than they did (and somebody else played). */
-  won: number;
   /** Rounds they ended by calling Nertz. */
   nertz: number;
   /** Everything they scored, added up; and the most in one round (null with no round played). */
@@ -475,11 +481,7 @@ export interface Stats {
 }
 
 /** How one person has done against another, over the rounds they both played signed in (of those `RecordAmong` says). */
-export interface Versus {
-  rounds: number;
-  /** Rounds they scored more than the other did, and rounds the other scored more (the rest were level). */
-  ahead: number;
-  behind: number;
+export interface Versus extends Results {
   /**
    * How far ahead of the other they finished, on average over those rounds: the places between them over the size of
    * the table less one, a tie counting half (−1 to 1; 0 with no rounds).
@@ -504,13 +506,14 @@ export interface Page {
 
 /**
  * Someone you follow, or who follows you, or both (`GET /profile/people`): the name they go by; where their page is,
- * their picture, and you against them over every round, but for a page that is theirs alone (null, each of them).
+ * and their picture, but for a page that is theirs alone (null, each of them).
  */
 export interface Person {
   name: string | null;
   handle: string | null;
   picture: string | null;
-  versus: Versus | null;
+  /** A private follow, to undo it without being told the handle. */
+  unfollow?: string;
   /** The code of the listed table they are at just now (seated or watching), if they are at one and their page is not private. */
   table: string | null;
   /** You follow them. */
@@ -576,12 +579,16 @@ export interface OpenTables {
 
 /** What `GET /healthz` answers. */
 export interface Health {
-  ok: true;
+  /** Whether what was asked for is working. The HTTP status says only whether the game is up. */
+  ok: boolean;
+  /** No database asked for, opened, failed to open, or a failure keeping games since it opened. */
+  database: 'off' | 'open' | 'failed' | 'lost';
+  accounts: 'off' | 'open' | 'failed';
   rooms: number;
   connections: number;
   /** Tables someone is at that have dealt (in a round or between rounds). */
   games: number;
-  /** The shape this server keeps its tables in (server/room.ts `KEPT`). A deploy to main whose `KEPT` is not this one waits for no game on (.github/workflows/deploy.yml). */
+  /** The shape this server keeps its tables in (server/room.ts `KEPT`). A deploy to main that cannot read this version waits for no game on (.github/workflows/deploy.yml). */
   kept: number;
   /** Whether the aids for trying things out are on (never on production). */
   testing: boolean;

@@ -47,11 +47,15 @@ describe('the score sheet', () => {
     expect([false, true].map((brief) => onwardSays({ ready: false, go: () => {} }, brief))).toEqual(['Next round', 'Next']);
   });
 
-  it('labels someone with no seat: away if not here, else waiting if queued, else spectating', () => {
-    const seatless_ = (queued: boolean, connected: boolean): PlayerView => ({ id: 1, seat: null, queued, name: 'Bo', connected, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
-    expect(seatless(seatless_(true, true))).toBe('Waiting for a seat');
-    expect(seatless(seatless_(true, false))).toBe('Away');
-    expect(seatless(seatless_(false, true))).toBe('Spectating');
-    expect(seatless(seatless_(false, false))).toBe('Away');
+  it('offers the queue when every seat is spoken for, and skips anyone away when counting who is next', () => {
+    const waiting = (id: number): PlayerView => ({ id, seat: null, queued: true, name: 'Bo', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, look: PLAIN_LOOK });
+    const away = { ...waiting(0), connected: false };
+    const [a, b, c, watching] = [waiting(1), waiting(2), waiting(3), { ...waiting(4), queued: false }] as const;
+    const players = [away, a, b, c, watching];
+    const table = { players, seats: { of: 4, taken: 3 } };
+    expect(players.map((p) => seatless(table, p).status)).toEqual(['away', 'sitting', 'next', 'waiting', 'watching']);
+    expect(players.map((p) => seatless(table, p).action)).toEqual([null, 'watch', 'watch', 'watch', 'queue']);
+    expect(seatless({ ...table, players: [away, watching] }, watching).action).toBe('seat');
+    expect(seatless({ players, seats: { of: 4, taken: 4 } }, a).status).toBe('next');
   });
 });

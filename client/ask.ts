@@ -45,8 +45,8 @@ export interface Asking {
 }
 
 /**
- * Asks the server `url`, as whoever this window shows as signed in, and never of the browser's own copy. A change (a
- * follow) is waited out, not given up on, unless its `patience` is said: one taken late is still taken, and giving up
+ * Asks the server `url`, as whoever this window shows as signed in, and never of the browser's own copy. A change is
+ * waited out, not given up on, unless its `patience` is said: one taken late is still taken, and giving up
  * would say it was not.
  */
 export async function askJson(url: string, { method = 'GET', body: says, as = shown(), patience = method === 'GET' ? PATIENCE_MS : undefined }: Asking = {}): Promise<Answer> {

@@ -8,7 +8,7 @@
 // Straight on the engine, as server/simulate.ts is, and in the table's own time: a model's answer is waited for, and
 // the time it really took is how much later its bot acts, as at a table. So a round takes as long as its models take
 // to answer, one at a time; the built-in bots cost nothing.
-import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openPlay, startCountdown, viewFor } from '../shared/engine';
+import { applyIntent, calledBy, deal, finishDeal, inFlight, isLive, landsAt, openPlay, startCountdown, viewFor } from '../shared/engine';
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import { BOT_LEVELS } from '../shared/protocol';
 import type { BotLevel, GameState, Intent } from '../shared/types';
@@ -62,16 +62,16 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
   /** Its look (as server/room.ts `decide` has a built-in bot's): what it will do next, and when. */
   const look = async (seat: number, now: number, spent: number): Promise<void> => {
     const b = bots[seat]!;
-    const draw = state.players[seat]!.draw;
-    if (draw && landsAt(draw) > now) return void (b.next = landsAt(draw));
+    const draw = inFlight(state, state.players[seat]!, now);
+    if (draw) return void (b.next = landsAt(draw));
     const { observance, release, focus, delayMs, plans } = at(b);
-    const view = viewFor(landed(state, now), seat);
+    const view = viewFor(state, seat);
     let took = 0;
     if (isLevel(b.kind)) {
-      b.pending = chooseIntent(view, seat, b.memory, rng, observance, release, focus, plans);
+      b.pending = chooseIntent(view, seat, now, b.memory, rng, observance, release, focus, plans);
       if (b.pending) b.memory = { ...b.memory, blind: b.pending.memory.blind };
     } else {
-      const before = turn(view, seat, b.memory, rng);
+      const before = turn(view, seat, now, b.memory, rng);
       if (!before) b.pending = null;
       else if ('reflex' in before) b.pending = before.reflex;
       else {
@@ -101,7 +101,6 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
     const seat = seats.reduce((a, s) => (bots[s]!.next < bots[a]!.next ? s : a));
     const b = bots[seat]!;
     now = b.next;
-    state = landed(state, now);
     let spent = 0;
     if (b.pending) {
       const { intent, memory } = b.pending;
@@ -112,7 +111,7 @@ async function round(order: readonly string[], seed: number, tallies: readonly T
         b.memory = memory;
         if (intent.k === 'move') spent = intent.to.k === 'work' ? FLIGHT_MS.row : FLIGHT_MS.centre;
       } else b.plan = [];
-      state = settled(state, how);
+      state = settled(state, how, now);
     }
     if (!isLive(state)) break;
     await look(seat, now + spent, spent);

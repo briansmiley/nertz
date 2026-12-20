@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { legalDrops } from '../shared/engine';
 import { DRAG_HZ, type DragAt } from '../shared/protocol';
 import { offFelt, placeNear, type Pt } from '../shared/table';
-import { hold, move, pile, slot, table, work } from '../shared/testkit';
-import type { GameState, Intent } from '../shared/types';
+import { hold, move, onto, pile, slot, table, work } from '../shared/testkit';
+import type { GameState, Sent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { PICKUP_GRACE } from '../shared/tops';
 import { reporter } from './hand';
@@ -21,7 +21,7 @@ const game = (): GameState => table([{ nertz: 'C3 DQ', work: ['S5', 'H4', 'DA', 
 /** Seat 0 has put a King on its pile in the middle, and has not carried it to the tray yet. */
 const finished = (): GameState => table([{ nertz: 'C3 DQ', work: ['C5', 'H4', 'DA', 'CK'] }, {}], { slots: [pile('S13', 0)] });
 const phone = { W: 390, H: 844, touch: true };
-const release: Intent = { k: 'release' };
+const release: Sent = { k: 'release' };
 /** What the server is asked when the one card `card` is put back: was it sniped while in hand? (With every pile's top as it was a moment before it was taken up.) */
 const tried = (card: string, of: GameState = game()) => ({ k: 'tried', card, seen: of.slots.map((p) => p?.cards.at(-1)?.id ?? null) });
 const by = (p: Pt, dx: number, dy: number): Pt => ({ x: p.x + dx, y: p.y + dy });
@@ -42,7 +42,7 @@ const bring = (t: Seated, c: Pt) => {
 };
 /** A point of this window to let go an Ace at. */
 const room = (t: Seated, ace: string): Pt => {
-  const to = legalDrops(t.game, 0, ace).find((d) => d.k === 'felt')!;
+  const to = legalDrops(t.game, 0, ace, 0).find((d) => d.k === 'felt')!;
   return toScreen(t.L.felt, to);
 };
 const right = (r: Rect, d: number): Pt => ({ x: r.x + r.w + d, y: r.y + r.h / 2 });
@@ -98,7 +98,7 @@ describe('carrying a card (a mouse)', () => {
   it('a card goes onto the pile of the middle it is let go on', () => {
     const t = seatAt(game());
     t.drag(t.at('0:S2'), t.slot(0));
-    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
+    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', onto('1:SA'))]);
   });
 
   // Regression (SMI-369): only the pointer and the card's middle counted, so at a big table, where a card of your hand
@@ -117,7 +117,7 @@ describe('carrying a card (a mouse)', () => {
     expect(inside(hit, centre(t).x, centre(t).y)).toBe(false);
     expect(w / 2 - 5).toBeGreaterThan(hit.w / 2); // (most of the pile)
     t.up(p);
-    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
+    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', onto('1:SA'))]);
   });
 
   it('an Ace comes down to the size of a pile over the felt, shows where it would start one, and starts it there', () => {
@@ -325,7 +325,7 @@ describe('carrying a card (a mouse)', () => {
 });
 
 describe('Nertz is called, and has yet to be heard in this window', () => {
-  const called: Intent = { k: 'nertz', unheard: [0] };
+  const called: Sent = { k: 'nertz', unheard: [0] };
   const played = [hold('0:H4'), move('0:H4', work(0))];
 
   it('a card can still be taken up and played, by a drag or a tap: the one, and no other after it', () => {
@@ -396,6 +396,21 @@ describe('tap to move', () => {
     expect(t.hand).toBeNull();
   });
 
+  it('a slow tap or a drag on the card a group is dealt onto takes it while the group is on its way, and nothing once that lies on it: the draw stands', () => {
+    for (const how of ['up', 'move'] as const)
+      for (const dealing of [true, false]) {
+        const scene = { dealing: true };
+        const t = seatAt(table([{ waste: 'D2', work: ['S5'] }, {}]), { scene });
+        const p = t.at('0:D2');
+        t.down(p);
+        t.plays(0, { k: 'draw' });
+        scene.dealing = dealing;
+        t[how](how === 'up' ? p : by(p, 40, -60));
+        expect(t.sent).toEqual(dealing ? [hold('0:D2')] : []);
+        expect(t.hand === null).toBe(!dealing);
+      }
+  });
+
   it('a tap anywhere else puts it back and does nothing more: it does not deal from the stock, nor take up another card', () => {
     const t = seatAt(game());
     t.tap(t.at('0:H4'));
@@ -425,7 +440,7 @@ describe('tap to move', () => {
     t.tap(t.at('0:S2'));
     t.act({ k: 'draw', mouse: middleOf(t.L.slotHit[0]!) });
     expect(t.hand).toBeNull();
-    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
+    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', onto('1:SA'))]);
     expect(t.did.at(-1)).toEqual({ k: 'deal' });
   });
 
@@ -452,7 +467,7 @@ describe('tap to move', () => {
     t.move(middleOf(t.L.slotHit[0]!));
     t.act({ k: 'draw' });
     expect(t.hand).toBeNull();
-    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
+    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', onto('1:SA'))]);
     expect(t.did.at(-1)).toEqual({ k: 'deal' });
   });
 
@@ -498,7 +513,7 @@ describe('tap to move', () => {
     expect(t.sent).toEqual([hold('0:S2'), release]);
     t.tap(t.at('0:S2'));
     t.tap(t.slot(0));
-    expect(t.sent.at(-1)).toEqual(move('0:S2', slot(0)));
+    expect(t.sent.at(-1)).toEqual(move('0:S2', onto('1:SA')));
   });
 
   it('a tapped card may still be put down once Nertz is called', () => {
@@ -612,7 +627,7 @@ describe('a finger', () => {
     t.down(t.at('0:S2'));
     bring(t, right(t.L.slotHit[0]!, 20));
     t.up(t.hand?.phase === 'carried' ? { x: t.hand.px, y: t.hand.py } : off);
-    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
+    expect(t.sent).toEqual([hold('0:S2'), move('0:S2', onto('1:SA'))]);
 
     const far = seatAt(game(), phone);
     far.down(far.at('0:S2'));
@@ -633,7 +648,7 @@ describe('a finger', () => {
       bring(near, right(near.L.slotHit[0]!, reach(near) * 0.8));
       expect(near.sight?.pile).toEqual(near.L.slots[0]); // what is shown is where it goes
       near.up(near.hand?.phase === 'carried' ? { x: near.hand.px, y: near.hand.py } : off);
-      expect(near.sent).toEqual([hold('0:S2'), move('0:S2', slot(0))]);
+      expect(near.sent).toEqual([hold('0:S2'), move('0:S2', onto('1:SA'))]);
 
       const far = seatAt(game(), size);
       far.down(far.at('0:S2'));
@@ -804,7 +819,7 @@ describe('a finished pile of yours', () => {
     t.move(tray);
     expect(t.sight?.tray).toBe(true);
     t.up(tray);
-    expect(t.sent).toEqual([{ k: 'clear', slot: 0 }]);
+    expect(t.sent).toEqual([{ k: 'clear', ace: '0:SA' }]);
     expect(t.hand).toBeNull();
   });
 
@@ -813,7 +828,7 @@ describe('a finished pile of yours', () => {
     const far = { x: t.L.trayOpen.x + 4, y: t.L.trayOpen.y + 4 };
     expect(far.x).toBeLessThan(t.L.tray.x - t.L.slots[0]!.w);
     t.drag(t.slot(0), far);
-    expect(t.sent).toEqual([{ k: 'clear', slot: 0 }]);
+    expect(t.sent).toEqual([{ k: 'clear', ace: '0:SA' }]);
   });
 
   it('let go anywhere but over the tray it goes back, and nothing is sent', () => {
@@ -832,7 +847,7 @@ describe('a finished pile of yours', () => {
     expect(t.sent).toEqual([]);
     t.tap(t.slot(0));
     t.tap(by({ x: t.L.trayHit.x, y: t.L.trayHit.y }, 20, 20));
-    expect(t.sent).toEqual([{ k: 'clear', slot: 0 }]);
+    expect(t.sent).toEqual([{ k: 'clear', ace: '0:SA' }]);
     expect(t.did).toEqual([]);
   });
 
@@ -922,7 +937,7 @@ describe('looking in the tray', () => {
 
     const f = seatAt(finished());
     f.drag(f.slot(0), onTray(f));
-    expect(f.sent).toEqual([{ k: 'clear', slot: 0 }]);
+    expect(f.sent).toEqual([{ k: 'clear', ace: '0:SA' }]);
     expect(f.did).toEqual([]);
   });
 });

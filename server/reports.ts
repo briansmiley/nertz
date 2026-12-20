@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { FEEDBACK_MAX_IMAGES, type FeedbackSetup } from '../shared/feedback';
 import type { Account } from '../shared/types';
 import type { Db } from './db';
+import { forget } from './forget';
 import type { Heading, Report } from './feedback';
 
 /**
@@ -113,7 +114,6 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
   const waiting = db.prepare(`select id from report where status = 'kept' order by created_at, id`);
   const giveUp = db.prepare(`update report set status = 'given up' where status = 'kept' and created_at < ? returning id, image_bytes`);
   const row = db.prepare(`select * from report where id = ? and status = 'kept'`);
-  const forget = db.prepare('update report set account = null, admin = 0, name = null where account = ?');
   const still = db.prepare('select 1 from profile where account = ?');
   const files = (id: string, n: number): string[] => (dir ? Array.from({ length: n }, (_, i) => imageFile(dir, id, i)) : []);
   /** Lets the pictures go: any that cannot be is said in the log, and left. */
@@ -191,6 +191,6 @@ export function openReports(db: Db, { dir, maxImageBytes = MAX_WAITING_IMAGE_BYT
         },
       };
     },
-    forget: (account) => void forget.run(account),
+    forget: (account) => forget(db, 'reports', account),
   };
 }

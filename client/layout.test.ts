@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { applyIntent, DEAL, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { flightFrames } from '../shared/flight';
-import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState, PlayerState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, nertzCanWait, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
-import { dealtBy } from './net';
+import { dealt } from './glide';
 
 /** `game` with a full middle: every Ace in it started as a pile, each at the free place nearest the middle. */
 function aced(game: GameState): GameState {
@@ -316,7 +315,7 @@ describe('table layout', () => {
     const drawn = (r: Rect, turn: number): Rect => (turn ? { x: r.x + (r.w - r.h) / 2, y: r.y + (r.h - r.w) / 2, w: r.h, h: r.w } : r);
     for (const [W, H] of [...WINDOWS, [390, 780], [844, 390]] as [number, number][]) {
       for (let n = 2; n <= 6; n++) {
-        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, 'live', null, undefined, [], undefined, undefined, undefined, seats(n)); // (every hand with its nertz pile on the left: the count is at the pile's right corner, beside the first work pile)
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, { onLeft: seats(n) }); // (every hand with its nertz pile on the left: the count is at the pile's right corner, beside the first work pile)
         for (const s of [L.me!, ...L.opponents]) {
           const { x, y, d } = s.count;
           const pile = drawn(s.nertz, s.turn);
@@ -450,7 +449,7 @@ describe('table layout', () => {
       for (let n = 2; n <= 8; n++) {
         const game = aced(inPlay(seats(n), lcg(n)));
         for (const keep of [{ t: 0, l: 0, r: 0, b: 0 }, { t: 0, l: 47, r: 47, b: 21 }]) {
-          for (const [who, L] of [['seated', computeLayout(W, H, game, 0, 'live', null, keep)], ['sitting', computeLayout(W, H, game, n, 'live', null, keep, [n])], ['watching', computeLayout(W, H, game, -1, 'live', null, keep)]] as const) {
+          for (const [who, L] of [['seated', computeLayout(W, H, game, 0, { keep })], ['sitting', computeLayout(W, H, game, n, { keep, sitting: [n] })], ['watching', computeLayout(W, H, game, -1, { keep })]] as const) {
             const tray = { ...L.tray, w: W - L.tray.x };
             const hit = L.opponents.filter((o) => overlap(tray, tagged(o)) || overlap(tray, countBox(o.count, W, H, keep)));
             if (hit.length) bad.push(`${W}x${H}, ${n} playing${keep.l ? ', notched' : ''}, ${who}: ${hit.map((o) => o.seat).join(', ')}`);
@@ -468,7 +467,7 @@ describe('table layout', () => {
       for (let n = 2; n <= (H >= 360 ? 8 : 7); n++) {
         // (Someone watching, their eye on its own top right; the chat's buttons top left.)
         const fit = { ...NO_FITTINGS, chat: { x: 10, y: 10, w: 78, h: 32 }, eye: { x: W - 10 - 50, y: 10, w: 50, h: 32 } };
-        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), -1, 'live', null, undefined, [], fit);
+        const L = computeLayout(W, H, inPlay(seats(n), lcg(n)), -1, { fit });
         expect(L.shape).toBe('low');
         const hands = L.opponents.map(tagged);
         hands.forEach((a, i) => hands.slice(i + 1).forEach((b) => on(a, b) && bad.push(`${W}x${H}, ${n} playing`)));
@@ -556,7 +555,7 @@ describe('table layout', () => {
         expect(inside(L.trayHit, W + 200, mid)).toBe(true); // a captured pointer can be outside the window
         for (const r of slotsOf(L)) expect(overlap(L.trayHit, r)).toBe(false);
         // Slid out for a finished pile in hand: further in and taller, the piles spread over it, every one still showing; the drop area takes all of it.
-        const out = computeLayout(W, H, full, 0, 'live', null, undefined, [], undefined, full.players, 'open');
+        const out = computeLayout(W, H, full, 0, { hands: full.players, tray: 'open' });
         expect(out.tray).toEqual(L.tray);
         expect(out.trayHit).toEqual(L.trayHit);
         expect(out.trayOpen.x).toBeLessThan(L.tray.x - slotsOf(L)[0]!.w);
@@ -586,7 +585,7 @@ describe('table layout', () => {
     const full = played(inPlay(seats(6), lcg(6)));
     for (const [W, H] of [[1280, 800], [852, 393], [393, 852], [734, 337]] as [number, number][]) {
       for (const piles of [1, 3, 6]) {
-        const L = computeLayout(W, H, { ...full, tray: full.tray.slice(0, piles) }, 0, 'live', null, undefined, [], undefined, full.players, 'open');
+        const L = computeLayout(W, H, { ...full, tray: full.tray.slice(0, piles) }, 0, { hands: full.players, tray: 'open' });
         const at = `${W}x${H}, ${piles} piles`;
         expect(L.trayPad - L.trayRail, at).toBeGreaterThanOrEqual(6 - 1e-9);
         const kings = L.cards.filter((c) => c.pile === 'tray' && 'rank' in c.card && c.card.rank === 13);
@@ -646,7 +645,7 @@ describe('table layout', () => {
   it('every work card says which pile of its hand it lies in, looked at or not: a pile fanning out is cards shifting where they are, not travelling', () => {
     const game = viewFor(inPlay(seats(3), lcg(9)), 0);
     for (const peek of [null, 2]) {
-      const L = computeLayout(1280, 800, game, 0, 'live', peek);
+      const L = computeLayout(1280, 800, game, 0, { peek });
       for (const p of game.players) {
         p.work.forEach(({ cards: pile }, i) => {
           const placed = pile.map((c) => L.cards.find((x) => x.card.id === c.id)!);
@@ -660,7 +659,7 @@ describe('table layout', () => {
   it('loosens the centre piles out from under their top cards, then turns them over where they lie', () => {
     const game = played(inPlay(seats(4), lcg(11)));
     for (const [W, H] of [[1280, 800], [1024, 700], [852, 393], [393, 852]] as const) {
-      const [live, ruffle, flip] = [computeLayout(W, H, game, 0, 'live'), computeLayout(W, H, game, 0, 'ruffle'), computeLayout(W, H, game, 0, 'flip')];
+      const [live, ruffle, flip] = [computeLayout(W, H, game, 0), computeLayout(W, H, game, 0, { stage: 'ruffle' }), computeLayout(W, H, game, 0, { stage: 'flip' })];
       const at = (L: Layout) => new Map(L.cards.map(({ card, x, y, s, rot }) => [card.id, { x, y, s, rot }]));
       // The hands stay where they were in play.
       const loosened = at(ruffle);
@@ -689,15 +688,15 @@ describe('table layout', () => {
     }
     for (const c of kings) expect(inside(live.tray, c.x + 1, c.y + 1)).toBe(true);
 
-    const flip = computeLayout(1280, 800, game, 0, 'flip');
+    const flip = computeLayout(1280, 800, game, 0, { stage: 'flip' });
     expect(flip.cards.filter((c) => c.pile === 'slot').every((c) => c.face !== 'up')).toBe(true);
     // A finished pile lies face-down in the tray from the moment it is put aside.
     expect([...live.cards, ...flip.cards].filter((c) => c.pile === 'tray').every((c) => c.face !== 'up')).toBe(true);
     // The centre piles are spread out first (on the finale's canvas); the tray's piles are still in the tray.
-    const spread = computeLayout(1280, 800, game, 0, 'spread');
+    const spread = computeLayout(1280, 800, game, 0, { stage: 'spread' });
     expect(spread.cards.some((c) => c.pile === 'slot')).toBe(false);
     expect(spread.cards.filter((c) => c.pile === 'tray').every((c) => inside(spread.tray, c.x + 1, c.y + 1))).toBe(true);
-    const out = computeLayout(1280, 800, game, 0, 'out');
+    const out = computeLayout(1280, 800, game, 0, { stage: 'out' });
     expect(out.cards.filter((c) => c.pile === 'tray').every((c) => c.face !== 'up' && !inside(out.tray, c.x + 1, c.y + 1))).toBe(true);
     // The tray is in one state, said in one place (`trayOf`). In play it is slid out while it is wanted, whatever
     // wants it. The round's end goes by its schedule: at rest while the middle turns and spreads, slid out with its
@@ -713,7 +712,7 @@ describe('table layout', () => {
       ['rest', 'rest'],
       ['rest', 'rest'],
     ]);
-    const at = (stage: Stage, wanted = false) => computeLayout(1280, 800, game, 0, stage, null, undefined, [], undefined, game.players, trayOf(stage, wanted));
+    const at = (stage: Stage, wanted = false) => computeLayout(1280, 800, game, 0, { stage, hands: game.players, tray: trayOf(stage, wanted) });
     const from = (L: Layout) => L.cards.filter((c) => c.pile === 'tray').map(({ card, x, y, z, rot }) => ({ id: card.id, x, y, z, rot }));
     // From the round's end every card of every pile is drawn: where its Ace and King lay in play, so nothing is seen to change.
     const [turned, opened] = [at('flip'), at('open')];
@@ -744,7 +743,7 @@ describe('table layout', () => {
       });
     }
     // From the wash on, the middle's cards are the canvas's business.
-    expect(computeLayout(1280, 800, game, 0, 'wash').cards.some((c) => c.pile === 'slot' || c.pile === 'tray')).toBe(false);
+    expect(computeLayout(1280, 800, game, 0, { stage: 'wash' }).cards.some((c) => c.pile === 'slot' || c.pile === 'tray')).toBe(false);
   });
 
   it('draws of a pile in the middle its top two cards, and of a finished one its Ace under them: carried to the tray, its King and its Ace are the two that lie there', () => {
@@ -766,14 +765,14 @@ describe('table layout', () => {
   it("plans the round's end once: laid out for the sorting, the plan is the one every stage of the end would make for itself", () => {
     for (const [W, H, n] of [[1280, 800, 4], [1440, 900, 10], [393, 852, 6], [852, 393, 5], [800, 600, 9]] as const) {
       const game = played(inPlay(seats(n), lcg(n)));
-      const plan = planFinale(computeLayout(W, H, game, 0, 'sort'), game);
-      for (const stage of ['spread', 'open', 'out', 'wash', 'won'] as const) expect(planFinale(computeLayout(W, H, game, 0, stage), game), `${n} players at ${W}x${H}, ${stage}`).toEqual(plan);
+      const plan = planFinale(computeLayout(W, H, game, 0, { stage: 'sort' }), game);
+      for (const stage of ['spread', 'open', 'out', 'wash', 'won'] as const) expect(planFinale(computeLayout(W, H, game, 0, { stage }), game), `${n} players at ${W}x${H}, ${stage}`).toEqual(plan);
     }
   });
 
   it('plans the wash: every card in the middle, sorted into one pile per player', () => {
     const game = played(inPlay(seats(4), lcg(11)));
-    const L = computeLayout(1280, 800, game, 0, 'wash');
+    const L = computeLayout(1280, 800, game, 0, { stage: 'wash' });
     const plan = planFinale(L, game);
     expect(plan.movers).toHaveLength(4 * 13 + 3);
     expect(plan.piles.map((p) => p.total)).toEqual([16, 13, 13, 13]);
@@ -794,7 +793,7 @@ describe('table layout', () => {
       const middle = [...game.slots.flatMap((s) => s?.cards ?? []), ...game.tray.flat()].map((c) => c.id).sort();
       expect(middle).toHaveLength(13 + 3 + 13 * n);
       const drawn = (stage: Stage, t: number) => {
-        const L = computeLayout(1280, 800, game, 0, stage);
+        const L = computeLayout(1280, 800, game, 0, { stage });
         return { table: L.cards.filter((c) => c.pile === 'slot' || c.pile === 'tray'), canvas: frameAt(planFinale(L, game), stage, t, trayAt).cards, w: L.fs * CARD_W };
       };
       // The canvas's clock starts when it is first drawn and is read once a frame, so it runs a little behind the
@@ -829,7 +828,7 @@ describe('table layout', () => {
       expect(taken('out', 'wash', trayAt)).toBe(13 * n);
       expect(taken('out', 'wash', trayAt - 12)).toBe(13 * n);
       // A centre pile's cards are drawn in the order they lay, so the canvas has on top the card the table showed there.
-      const { movers } = planFinale(computeLayout(1280, 800, game, 0, 'spread'), game);
+      const { movers } = planFinale(computeLayout(1280, 800, game, 0, { stage: 'spread' }), game);
       for (const pile of game.slots) {
         const ids = (pile?.cards ?? []).map((c) => c.id);
         expect(movers.map((m) => m.id).filter((id) => ids.includes(id))).toEqual(ids);
@@ -845,7 +844,7 @@ describe('table layout', () => {
     const stages: [Stage, number, number][] = [['spread', 0, TIMING.spread], ['open', TIMING.spread, outAt], ['out', outAt, trayAt], ['wash', trayAt, washedAt(game.tray.length)], ['sort', washedAt(game.tray.length), end + 100]];
     const drawn = { sorted: 0, loose: 0, whole: 0, stillOut: 0 };
     for (const [stage, from, to] of stages) {
-      const plan = planFinale(computeLayout(1280, 800, game, 0, stage), game);
+      const plan = planFinale(computeLayout(1280, 800, game, 0, { stage }), game);
       // The two canvases: the sorted piles, and the wash over them. Each starts a stage with nothing to go by.
       const was: Record<'sorted' | 'loose', Shown | null> = { sorted: null, loose: null };
       for (let t = from; t < to; t += 1000 / 60) {
@@ -896,7 +895,7 @@ describe('table layout', () => {
       for (let n = 2; n <= 6; n++) {
         const game = played(inPlay(seats(n), lcg(n)));
         for (let you = 0; you < n; you++) {
-          const L = computeLayout(W, H, game, you, 'wash');
+          const L = computeLayout(W, H, game, you, { stage: 'wash' });
           const plan = planFinale(L, game);
           const where = `${n} players at ${W}x${H}, seat ${you}`;
           const d = { cx: L.felt.cx, cy: L.felt.cy, rx: hwOf(L) * L.felt.u, ry: L.felt.u };
@@ -965,7 +964,7 @@ describe('table layout', () => {
   it('no two blocks behind the gathered piles and their labels meet on the felt at 1440x900: 2 to 10 players', () => {
     for (let n = 2; n <= 10; n++) {
       const game = played(inPlay(seats(n), lcg(n)));
-      const plan = planFinale(computeLayout(1440, 900, game, 0, 'wash'), game);
+      const plan = planFinale(computeLayout(1440, 900, game, 0, { stage: 'wash' }), game);
       expect(plan.clears, `${n} players: gathered on the felt`).toBe(null);
       const blocks = plan.piles.map((p) => blockParts(p));
       for (const [i, parts] of blocks.entries())
@@ -981,7 +980,7 @@ describe('table layout', () => {
         for (const you of [0, n - 1]) {
           const where = `${n} players at ${W}x${H}, seat ${you}`;
           const keep = { t: 0, l: notch, r: notch, b: 0 };
-          const L = computeLayout(W, H, game, you, 'sort', null, keep);
+          const L = computeLayout(W, H, game, you, { stage: 'sort', keep });
           const plan = planFinale(L, game);
           expect(clearedAt(plan, 'flip'), where).toBe(false);
           expect(clearedAt(plan, 'wash'), where).toBe(false); // the wash lies on the felt, among the hands
@@ -1055,7 +1054,7 @@ describe('table layout', () => {
         const game = played(inPlay(seats(n), lcg(n)));
         for (const you of new Set([0, 1, n - 1])) {
           const where = `${n} players at ${W}x${H}, seat ${you}`;
-          const L = computeLayout(W, H, game, you, 'sort', null, undefined, [], { ...NO_FITTINGS, chat: { x: 10, y: 10, w: 78, h: 32 }, knobs: { x: 12, y: H - 46, w: 36, h: 36 }, feedback: { x: W - 48, y: H - 46, w: 36, h: 36 } });
+          const L = computeLayout(W, H, game, you, { stage: 'sort', fit: { ...NO_FITTINGS, chat: { x: 10, y: 10, w: 78, h: 32 }, knobs: { x: 12, y: H - 46, w: 36, h: 36 }, feedback: { x: W - 48, y: H - 46, w: 36, h: 36 } } });
           const plan = planFinale(L, game);
           const blocks = plan.piles.flatMap((p) => blockParts(p).map((r) => ({ seat: p.seat, r })));
           // Every card lying in the wash on the felt: a real oval, more than a line of cards and wider than two, and the
@@ -1244,7 +1243,7 @@ describe('table layout', () => {
       for (const [W, H] of [[1280, 720], [1920, 1080]] as const) {
         const game = longPile(6, 2, 10);
         const L = computeLayout(W, H, game, 0);
-        const P = computeLayout(W, H, game, 0, 'live', 1);
+        const P = computeLayout(W, H, game, 0, { peek: 1 });
         const cardH = P.me!.nertz.h;
         expect(strips(L, game).some((step) => step < cardH * 0.21 - 0.01)).toBe(true); // squeezed...
         const full = strips(P, game);
@@ -1422,7 +1421,7 @@ describe("another player's card in the air", () => {
     const game = inPlay(seats(2), lcg(2));
     const card = game.players[1]!.nertz.at(-1)!.id;
     for (const left of [false, true]) {
-      const bot = computeLayout(1280, 720, game, 0, 'live', null, undefined, [], undefined, undefined, undefined, left ? [1] : []).opponents[0]!;
+      const bot = computeLayout(1280, 720, game, 0, { onLeft: left ? [1] : [] }).opponents[0]!;
       for (const i of [0, 1, 2, 3]) {
         const last = flightFrames(game, 1, { k: 'move', cardId: card, count: 1, to: { k: 'work', i } }, 1, left).at(-1)!;
         expect(last.h[0]).toBeCloseTo((bot.nertz.x - bot.workAt[i]!.x) / bot.nertz.w, 2); // (across the table: the other way round)
@@ -1463,22 +1462,22 @@ describe("the rules for another player's card in the air", () => {
   const report = (w: number, p: readonly [number, number] = [0, 0], h: readonly [number, number] = [0, 0]) => ({ w, p, h });
 
   it('heads for the nearest pile in the middle that would take it, once it is past the felt\'s edge; a card none would take, or a run, heads for none', () => {
-    expect(pileFor(L, game, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
-    expect(pileFor(L, game, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
+    expect(pileFor(L, game, 0, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
     // On its path to that pile: a run goes by none, and straight to where it is.
     const at = report(1.5, [0.9, 0]);
     const hw = home.s * CARD_W;
     const path = { home: { x: home.x + hw / 2, y: home.y + (home.s * CARD_H) / 2 }, hw, hand: L.opponents.find((o) => o.seat === 1), at, linger: 0 };
-    expect(aloftAt(L, game, { seat: 1, ids: ['1:S2'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: middle(1) }));
-    expect(aloftAt(L, game, { seat: 1, ids: ['1:S2', '1:H5'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: undefined }));
+    expect(aloftAt(L, game, 0, { seat: 1, ids: ['1:S2'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: middle(1) }));
+    expect(aloftAt(L, game, 0, { seat: 1, ids: ['1:S2', '1:H5'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: undefined }));
   });
 
   it("grows from its size in its owner's hand to the middle's, half way by the felt's edge or as it lingers; and turns upright as it leaves the hand", () => {
     const turned = { ...home, rot: 90 };
-    const at = (r: ReturnType<typeof report>, linger = 0) => aloftAt(L, game, { seat: 1, ids: ['1:S2'], home: turned, at: r, linger });
+    const at = (r: ReturnType<typeof report>, linger = 0) => aloftAt(L, game, 0, { seat: 1, ids: ['1:S2'], home: turned, at: r, linger });
     expect(at(report(0))).toMatchObject({ s: home.s, rot: 90 });
     expect(at(report(1)).s).toBeCloseTo((home.s + L.fs) / 2, 9);
     expect(at(report(2)).s).toBeCloseTo(L.fs, 9);
@@ -1522,6 +1521,13 @@ describe('the deal', () => {
     expect(Array.from({ length: LEAVING }, (_, i) => dealWait(i, 0)).every((w) => w === null)).toBe(true); // nothing left to deal
   });
 
+  it("has the rest of the others' nertz piles wait for the first frame only while there is time before they are dealt", () => {
+    const first = DEAL.lead + DEAL.work + DEAL.pause;
+    expect(nertzCanWait(DEAL_MS)).toBe(true);
+    expect(nertzCanWait(DEAL_MS - (first - 600))).toBe(true);
+    for (const gone of [first - 400, first, first + 300, DEAL_MS]) expect(nertzCanWait(DEAL_MS - gone), `${gone} ms in`).toBe(false);
+  });
+
   it('deals the work piles a row at a time, each pile bottom first, then the nertz pile', () => {
     const card = (id: string) => ({ id }) as AnyCard;
     const hand = (lens: number[], nertz = 2) => ({
@@ -1532,6 +1538,23 @@ describe('the deal', () => {
     expect(ids(hand([1, 2, 3, 4]))).toEqual(['w1c1', 'w2c1', 'w3c1', 'w4c1', 'w2c2', 'w3c2', 'w4c2', 'w3c3', 'w4c3', 'w4c4', 'n1', 'n2']);
     expect(ids(hand([2, 0, 1, 3], 0))).toEqual(['w1c1', 'w3c1', 'w4c1', 'w1c2', 'w4c2', 'w4c3']); // uneven, one empty
     expect(ids(hand([0, 0, 0, 0], 1))).toEqual(['n1']);
+  });
+
+  it("has every card of everyone's nertz pile there to be dealt, the lower ones out of sight under the two that stay", () => {
+    const g: GameState = { ...inPlay(seats(10), lcg(7)), status: { at: 'dealing' } };
+    for (const [W, H] of [[393, 852], [852, 393], [1280, 800]] as const) {
+      const [L, after] = [computeLayout(W, H, g, 0, { dealt: true }), computeLayout(W, H, g, 0)];
+      const there = new Map(L.cards.map((c) => [c.card.id, c]));
+      for (const p of g.players) for (const c of dealOrder(p)) expect(there.has(c.id), `${W}x${H}, ${c.id}`).toBe(true);
+      for (const o of L.opponents) {
+        const [low, ...rest] = g.players[o.seat]!.nertz.slice(0, -1).reverse().map((c) => there.get(c.id)!);
+        for (const c of rest) expect([c.x, c.y, c.rot, c.z < low!.z]).toEqual([low!.x, low!.y, low!.rot, true]);
+      }
+      // Dealt, the rest are gone, and nothing else is anywhere else.
+      const stay = new Set(after.cards.map((c) => c.card.id));
+      expect(L.cards.filter((c) => stay.has(c.card.id))).toEqual(after.cards);
+      expect(L.cards).toHaveLength(after.cards.length + 9 * (NERTZ_SIZE - 2));
+    }
   });
 
   it('lays the deck still to be dealt out as the top of the stock, seen just as a stock holding its cards is, and lower as each leaves', () => {
@@ -1565,13 +1588,15 @@ describe('the deal', () => {
 
 describe('a group dealt off the stock', () => {
   /**
-   * Seat 0's draw (one step, the whole group) as a window deals it out (net.ts `dealtBy`), `k` steps in: `k` cards off
-   * the stock so far (1 to 3), or at the fourth step, the group down.
+   * Seat 0's draw (one step, the whole group) as a window deals it out (glide.ts), `k` steps in: `k` cards off
+   * the stock so far (1 to 3), or at the fourth step, the group down. The table laid out so, in a window `W` by `H`.
    */
-  const flip = (g: GameState, k: number): GameState => {
+  const flip = (W: number, H: number, g: GameState, k: number): Layout => {
     const r = applyIntent(g, 0, { k: 'draw' });
     if (!r.ok) throw new Error(r.reason);
-    return { ...r.state, players: r.state.players.map((p) => dealtBy(p, (k - 1) * STOCK_CARD_MS, 0)) };
+    const me = r.state.players[0]!;
+    const glides = new Map([[me.waste.at(-1)!.id, { seat: 0, at: k > me.draw!.n ? ('gliding' as const) : k, ran: 0 }]]);
+    return computeLayout(W, H, r.state, 0, { hands: r.state.players.map((p) => dealt(p, glides)) });
   };
   const at = (L: Layout, id: string) => L.cards.find((c) => c.card.id === id);
 
@@ -1579,7 +1604,7 @@ describe('a group dealt off the stock', () => {
     const start = inPlay(seats(2), lcg(7));
     const three = start.players[0]!.stock.slice(-3).reverse().map((c) => c.id); // in the order dealt: the stock's top card first
     for (let k = 1; k <= 2; k++) {
-      const L = computeLayout(1280, 720, flip(start, k), 0);
+      const L = flip(1280, 720, start, k);
       const group = three.map((id) => at(L, id)!);
       // Only the cards dealt so far have left the stock, each to its own place in the fan.
       const held = group.slice(0, k);
@@ -1590,11 +1615,11 @@ describe('a group dealt off the stock', () => {
       expect(L.cards.some((c) => c.pile === 'waste')).toBe(false);
     }
     // The whole group is held a beat (the last step), all three off the stock, before it lands.
-    const beat = computeLayout(1280, 720, flip(start, 3), 0);
+    const beat = flip(1280, 720, start, 3);
     const whole = three.map((id) => at(beat, id)!);
     expect(whole.every((c) => c.pile === 'stock' && c.face !== 'up' && c.y < beat.me!.stock.y)).toBe(true);
     expect(new Set(whole.map((c) => `${c.x},${c.y}`)).size).toBe(3);
-    const L = computeLayout(1280, 720, flip(start, 4), 0);
+    const L = flip(1280, 720, start, 4);
     const landed = three.map((id) => at(L, id)!);
     expect(landed.every((c) => c.pile === 'waste' && c.x === L.me!.waste.x && c.y === L.me!.waste.y && c.rot === 0)).toBe(true);
     expect(landed[2]!.face).toBe('up');
@@ -1613,7 +1638,7 @@ describe('a group dealt off the stock', () => {
       const g: GameState = { ...start, slots: start.slots.map((s, i) => (i === 0 ? { cards: [club(1), club(2)], at: spot } : s)) };
       for (let k = 1; k <= 3; k++) {
         // While it is counted off (the cards that come up under the ones held travel at the level they lie at), and held whole for its beat.
-        const L = computeLayout(W, H, flip(g, k), 0);
+        const L = flip(W, H, g, k);
         const middle = L.cards.filter((c) => c.pile === 'slot');
         const held = L.cards.filter((c) => c.mine && c.pile === 'stock' && c.y < L.me!.stock.y);
         expect(middle.map((c) => c.card.id)).toEqual(['club1', 'club2']);
@@ -1703,7 +1728,7 @@ describe('drawnMini', () => {
 describe('the eye of those watching', () => {
   it('on a phone on its side, where it stands top right on its own, has the right column start under it; with nobody watching the column is as high as ever', () => {
     const game = inPlay(seats(6), lcg(6));
-    const watched = computeLayout(852, 393, game, 0, 'live', null, undefined, [], { ...NO_FITTINGS, eye: { x: 852 - 10 - 50, y: 10, w: 50, h: 32 } });
+    const watched = computeLayout(852, 393, game, 0, { fit: { ...NO_FITTINGS, eye: { x: 852 - 10 - 50, y: 10, w: 50, h: 32 } } });
     const not = computeLayout(852, 393, game, 0);
     const top = (L: Layout) => Math.min(...L.opponents.filter((o) => o.box.x > 852 / 2).map((o) => tagged(o).y));
     expect(top(not)).toBeLessThan(top(watched));

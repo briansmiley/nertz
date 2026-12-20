@@ -78,8 +78,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     Faster: `10f_nA`); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
     own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
   - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
-    piles from the left, `w` the waste, `s` the stock, `m` the middle (each card the top of a pile of that deck's
-    from its Ace: `m5H` puts A♥-5♥ down).
+    piles, from the one beside the nertz pile out (so from the right, unless **Nertz on left** is on), `w` the waste,
+    `s` the stock, `m` the middle (each card the top of a pile of that deck's from its Ace: `m5H` puts A♥-5♥ down).
   - a card is a rank (`A`, `2`-`9`, `T` or `10`, `J`, `Q`, `K`) and a suit (`S`, `H`, `D`, `C`); a rank alone
     is all four suits (`A` = `ASAHADAC`; `A*` works too).
   - under the cards named, as many of the deal's own lie as would have been dealt there (face down, on a work pile);
@@ -282,10 +282,10 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   landed on the waste the chance is gone. When the stock is empty, a click turns the whole waste back over into the stock.
 - **The pace is the server's.** A draw is one intent; the server puts its group on the waste in one step, and until
   the group's time is up it refuses another draw and a play of its top card. Each window deals the cards out at that
-  pace on its own clock. Your window has your group down a round trip after the server does, so a take of the card
-  under it says which draw it calls off, and the server takes it for up to a second after the group is down there, if
+  pace on its own clock. Your window has your group down a round trip after the server does, so the server
+  takes a take of the card under it as calling the draw off for up to a second after the group is down there, if
   nothing has come of the draw since (no card played off it, no other draw, no Nertz call). The windows are trusted to
-  say so honestly.
+  make one only while they show the group on its way.
 - **Stuck**: each player can toggle "I'm stuck". When every connected player who plays the round is stuck (not anyone
   who has got up from their cards: see table management), the server (which knows every card) checks whether any hand
   still played, here or away, can ever get anywhere (`canProgress`): put a card in the middle, or take one off its nertz
@@ -314,7 +314,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   is not such a card: its time stops there, and once the round is over it goes back on the stock as it came off.
   "The moment of the call" is 0.1 s (`GRAB_MS`) after it reaches your screen: a card you take up before then counts as
   in your hand at the call. So the round waits for each player's window to say it has heard the call, at most 1 second
-  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have.
+  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have. The 0.1 s is the
+  window's own to keep: the server cannot see when a screen showed the call, nor tell a slow line from a window that
+  keeps quiet, and waits the second for either, so that nobody loses their last card to a line that stood still.
 - **Scoring**, strictly: +1 for each of your cards in the middle (piles and tray), −2 for each card left in your nertz pile.
   No bonus for going out. Scores add up over rounds. A hand nobody touched (no move, draw or card taken up: away since
   the deal, or idle) is not scored: it has no line on the score sheet, costs its player nothing and is not among their
@@ -328,16 +330,18 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   waiting for Start, so it is before Start for them too: up at once, and the dealer presses Start again.
 - **Table management**: the person who opened the table deals: the host. While they are not connected they are still
   the host, and nobody stands in for them: the round goes on, and whatever only the host does (the deal, Start, seats,
-  bots, settings) waits for them. Away for a minute (`HOST_AWAY_MS`), they have lost the table for good: it falls to the
-  first player at it who is connected, as when a host leaves, and back later they are a player like any other. A round is
-  dealt only to players who are connected at that moment. Someone
+  bots, settings) waits for them. After a minute away (`HOST_AWAY_MS`), the first other person here
+  at a seat takes over for good. If everyone seated is away, the table waits. A host who leaves gives it up at
+  once to a seated person, one who is here if possible. Only when no person holds a seat can the table pass to
+  the first person here in the queue, then to someone watching.
+  A round is dealt only to players who are connected at that moment. Someone
   still away when play opens (the dealer's Start and its count) is stood up then: they keep their score, watch once they
   are back, and take a seat again by asking. Dealt in and away only from the count on, their cards lie as they are,
-  untouched and so not scored, and they are watching once the round is over. (Not the first round played after a server restart,
-  when everyone comes back away; nor when nobody of the round is there at all, which waits for them.) Whoever comes to a table
-  sits down at it if a seat is free and no round is being played, as whoever opens it does; otherwise they come in to
-  watch, and have a seat by asking for one ("Take a seat"): the line that says so stands along the foot of their window, and
-  the table is laid out above it, so it lies on nobody's cards. A
+  untouched and so not scored, and they are watching once the round is over. Nobody is stood up for being away in
+  the first round played after a restart (a round already in play counts as that one). With everyone away the round
+  waits for them. Whoever comes to a table sits down if a seat is free and no round is being played,
+  as whoever opens it does. Otherwise they come in to watch. They can press **Take a seat**, or **Join the queue**
+  if every seat is spoken for, beside their name on the sheet or at the foot of the felt. A
   seat asked for is given at once if one is free and no round is being played, and otherwise by the queue, first asked
   first, when the round is over or a seat comes free; whoever asked can think again and just watch, and anyone at the
   table can stand up between rounds. Once play is open, **Stand up** in the menu stands you up for now: you are
@@ -371,6 +375,8 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   sheet). What is about cards goes by seat. Where someone is, is exactly one of three things: at the table (a seat), in
   the queue for one, or just watching; apart from that they are here or away. A window comes back as who it was by its
   token, kept for as long as the window lives; a name proves nothing, and nobody takes a seat by typing one.
+  Ten seats and twenty more places to watch make thirty in all, bots included. Anyone can get up to watch, even
+  with twenty watching already. At thirty, even someone coming to a free seat needs a place in the room.
 
 ## The table
 
@@ -536,9 +542,8 @@ a place for its nertz card. With nothing to gain it builds the waste's top down 
 still goes only by what a person in its seat is shown. In simulation (`lab/botsim.ts`) four of them play a round
 out in about 40 seconds, and two up, one beats **faster** more than nine rounds in ten.
 
-A bot does not drag: its card is placed in the instant it decides. So it never sends `hold`, and can never be in the
-held-card grace window after a call. On screen its card is not teleported: every client glides it from its pile to
-where it went (see [Seeing cards move](#seeing-cards-move)).
+A bot picks its card up (`hold`) and carries it over. Like anyone else with a card in hand when Nertz is called,
+it can finish the move in the grace window if the card still has somewhere to go.
 
 **It is a basic bot.** It does not plan, and it jams. In simulation, bots playing only each other finish nearly every deal
 at four to a table, but three get stuck for good in about one deal in three and two in about two deals in three: each sits
@@ -632,25 +637,28 @@ sent that are not yet acknowledged. What you see is those pending intents replay
 that no longer apply. So your card moves the instant you let go, and if you lost a race the next snapshot simply no longer
 supports your move: the card animates back. There is no rollback code. (`client/net.ts`: `onSnapshot`, `onSend`, `predict`.)
 
-**No fallback.** A move names its destination exactly: `{ k: 'work', i }` (one of your own piles), `{ k: 'slot', i }` (one
-pile of the middle) or, for an Ace, `{ k: 'felt', x, y }` (a point of the table, to a thousandth of a unit: its
-pile goes to the free place nearest there). The engine
+**No fallback.** A move names its destination exactly: `{ k: 'work', i }` (one of your own piles), `{ k: 'pile', ace }` (one
+pile of the middle, by the id of the Ace it starts with) or, for an Ace, `{ k: 'felt', x, y }` (a point of the table, to
+a thousandth of a unit: its pile goes to the free place nearest there). The engine
 judges that pile and nothing else. Two players dropping on the same pile are simply two messages: the
 first to arrive lands, the second is rejected and its sender's next snapshot no longer supports the predicted move, so
 the card animates home. A pile started on the felt takes the first slot nobody is using; if another Ace got in first
 the server may file it under a different slot than the client predicted, which nobody can see, and if that Ace was let
-go at the same place, yours moves over to the next.
+go at the same place, yours moves over to the next. Either way it is the same pile by its Ace, so a card played on it
+before the server has answered goes where you put it. (Windows and logs of before SMI-715 name a pile by its slot:
+`Sent`, which the engine's `named` makes today's.)
 
 **Holds and the grace window.** The server has to know who is mid-drag when Nertz is called, so drags are intents too:
 `{ k: 'hold', cardId }` when a drag starts (accepted only for a card that seat could pick up), `{ k: 'release' }` when it
-ends without a move. A move ends the hold by itself whether it is accepted or refused (`refused` in the engine: a drop that
+ends without a move. A move ends the hold by itself whether it is accepted or refused (a refusal carries the state it leaves, `Result`: a drop that
 lost a race still emptied the hand, and the client that sent it does not know yet that it lost), and so does losing the
 connection. So the server never believes in a held card that went home. `PlayerState.holding` is part of every view, and
 the client's replay applies the same rule. All the rules of grace live in the pure engine:
 
 - `nertz` takes the round's status to `grace` (with who called, and `unheard`: below), and the hold of everyone whose
   card has no legal destination is dropped. Who is in grace is not kept anywhere: it is exactly the seats still holding
-  a card (`inGrace`). All of everyone else's intents are rejected from then on.
+  a card (`inGrace`). All of everyone else's intents are rejected from then on. (A bot decides nothing more: a card it
+  was carrying over at the call still lands, and that is all.)
 - A seat in grace may send exactly one more intent: a `move` of its held card, or a `release`. Either empties its hand
   and so takes it out of grace, the move even when it is refused; any other seat whose held card now has nowhere to go
   is taken out with it.
@@ -660,8 +668,8 @@ the client's replay applies the same rule. All the rules of grace live in the pu
   their own, not a bot nor anyone away or standing). Until a seat sends `{ k: 'heard' }` it may still `hold`, as it
   could a moment before, and that card puts it in grace like any other. The window sends `heard` 0.1 s (`GRAB_MS`) after
   a snapshot first shows it the call (client/net.ts), on the same socket as its intents: so a hold sent before that comes
-  before, and one after, after. Without `unheard` (the engine's own tests, a client predicting its own call) everyone
-  hears it at once.
+  before, and one after, after. A window predicts its own call with everyone else yet to hear it (`asSent`), so the round
+  waits there as it does at the table. Without `unheard` (the engine's own tests) everyone hears it at once.
 - When nobody is left in grace and nobody is left to hear the call, the status is `over`, by that Nertz.
   `expireGrace(state)` takes it there at once.
 
@@ -717,33 +725,44 @@ which says where they go. The window keeps what it was sent (`withRounds` in `sh
 comes: `onSnapshot`), so the score sheet steps back through all of them.
 
 **One intent per draw, one step, one snapshot.** `{ k: 'draw' }` puts the whole group (three cards, or what the stock has
-left) on the waste and records the group in flight: `PlayerState.draw` is `{ n, at }`, how many cards and when the draw
-was made on the round's clock (`RoomView.clock`, which a pause stops). The group counts as dealt one card every
-`STOCK_CARD_MS` and turned up one step after the last, so it is down at `at + n * STOCK_CARD_MS` (`landsAt`). There is
-no timer for it: `applyIntent` is handed the clock, and first takes down every group whose time has come (`landed`, how
-a draw ends unless it is called off, and only while the round is live: a group in flight at a call stays as it lies,
-and when the round is over `endRound` puts whatever is still in flight back on its stock).
-Until then another draw is refused, and `grab` refuses the group's cards and gives the card under them: a `hold` or
-`move` of that one calls the draw off (the group goes back on the stock, and `draw` is null). A window has its own group
-down a round trip later, so a take it makes while the group is in flight there, or gliding onto the waste after
-(`draw.down`, for as long as the glide takes: `glideMs`), names the draw (`callsOff`: its `at`).
-A group the server has down is kept as `drew`, and such a take still calls it off up to `CALL_OFF_MS` (1 s) after,
-while the round is live and the group lies untouched on top of the waste (any draw clears `drew`): the engine's
-`callable`, the one place that says whether a draw can still be called off, which the window's prediction asks too.
-The faces of the group go out in that one snapshot. Each
-window deals it out itself (`client/net.ts`: `show`, `dealtBy`): it reckons the round's clock from the snapshot that
-reached it quickest, shows the cards leaving the stock one step apart from when it first had the draw, however late
-that snapshot came (only a window that was not there when the draw was made, back from a reload or a reconnect, goes by
-the draw's own time and finds the cards already due off the stock), face-down, and turns the group up at its time and
-not before all its cards are off; for your own draw that time is the server's: it lands when the server would take a
-play from it. A bot waits for its group to be down
+left) on the waste and records the draw: `PlayerState.draw` is `{ n, at }`, how many cards and when it was made on the
+round's clock (`RoomView.clock`, which a pause stops). That is all there is of a draw, and it stays so for as long as its
+group is the top of the waste: another draw takes its place, and its top card played, the waste turned over or the draw
+called off leaves none. Everything else about it follows from the clock, which whoever asks the engine hands it. The
+group counts as dealt one card every `STOCK_CARD_MS` and turned up one step after the last, so it is down at
+`at + n * STOCK_CARD_MS` (`landsAt`), and before that in flight (`inFlight`): another draw is refused, and `grab` refuses
+the group's cards and gives the card under them. There is no timer for it, and nothing is written when its time comes.
+(From a call on, a group in flight stays as it lies: the status keeps when the call was made, `clock`. When the round is
+over `endRound` puts it back on its stock.)
+A `hold` or `move` of the card under the group calls the draw off (the group goes back on the stock). A window has its
+own group down a round trip later than the server, so a take it makes while the group is in flight there, or gliding
+onto the waste after, may come once the group is down: it calls the draw off all the same up to `CALL_OFF_MS` (1 s)
+after, while the round is live. `callable` is the one place that says whether a draw can still be called off, which the
+window's prediction asks too. Once the group lies on the waste that card is under it, with nothing of it to press, and a press
+let go only then takes nothing up (`client/hand.ts`: `take`); and the card names the draw: there is nothing else to send.
+What may be done is asked of that and the clock alone, in the window as at the server: the stock pressed, a card taken
+up, what a call caught in flight (`client/net.ts`: `allowed`). The window reckons the round's clock from the snapshot that
+reached it quickest on this connection (the clock may have been stopped while a line was down). Once the server's answer
+shows how much later your draw was there, what you have sent since is replayed as much later (`lateness`).
+The faces of the group go out in that one snapshot, and each window shows the draw by itself (`dealOut`): beside the draw it
+keeps one record of how far it has got with that (`Glide`, `client/glide.ts`: cards off the stock, gliding onto the waste,
+or over), and what is drawn and heard goes by the record. It runs by the window's own time, from when it first had the
+draw, however late that snapshot came (only a window that was not there when the draw was made, back from a reload or a
+reconnect, goes by the draw's own time and finds the cards already due off the stock), and to its end once, never
+back, whatever snapshots and refusals come meanwhile (one that has the group down already brings it down here too). The cards leave the stock one step apart, face-down; the group turns up when it is
+down by the rules, its cards are all off and its faces are here. A group whose top card is taken up lies there for good. For
+your own draw the server's time holds: it lands when the server would take a play from it. A press on the stock while your
+group is on its way here is kept until it lies there, and is yours by the rules then (`pressStock`). The window looks again
+at the first moment that anything changes, of any hand: a group down by the rules, or a record going on.
+A bot waits for its group to be down
 before it looks again. On an empty stock the same intent turns the waste over, which can only happen with no group in
 flight.
 
 **Tables.** `{ t: 'create', name, token }` opens a table and the server picks the code, which comes back in the first
 snapshot. `{ t: 'join', room, name, token }` sits down at an existing table (with `back`, comes back to the seat its token has there); a code that does not exist is answered with an
 error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, and so does the
-only person at a table, whatever it is doing: one connection never holds more than one table that is its alone.
+only person at a table, whatever it is doing. Joining the same table as someone else on the same connection gives up
+the old place too. Leave always goes through, even when the player has used up their allowance of changes.
 
 **Reconnects.** Identity is a random token in `sessionStorage`, sent only to the server. A new socket with a known token gets
 its seat back and a fresh snapshot; sequence numbers and pending intents belong to a connection and start over, while the
@@ -833,6 +852,7 @@ server/   Node http + ws
   chat.ts       one table's chat as it is passed on, rate limit, host switches, voice presence and signalling relay. No IO.
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
+  forget.ts     what goes with an account, both as it goes and at the next boot
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted
   stats.ts      /stats: one's own record; /stats/<handle>: someone's page, their record and yours against them
@@ -857,7 +877,7 @@ scripts/  what a deployed server may need run by hand (in the production image)
 lab/      code the game never runs: hand-run tools, measurements, work in progress; lab/README.md lists them
 ```
 
-Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves) and `tsx`
+Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves), `web-push` (Beacon's pings) and `tsx`
 (runs the TypeScript server directly, so there is no server build step). `react`, `react-dom` and `motion` (card
 animation) are the client's, built into `dist/`, so they are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
 
@@ -872,11 +892,12 @@ is a few kilobytes and a busy table is a few messages a second.
 - Two apps, each one `shared-cpu-1x` machine serving the built client and the websocket from the same origin: `nertz` and
   `nertz-staging`. The `Dockerfile` and `fly.toml` are their whole configuration: port 8080, health check on `/healthz`,
   connection-based concurrency.
-- `.github/workflows/deploy.yml` deploys them: a push to `staging` runs the checks and deploys staging; a push to `main`
-  runs the checks and deploys prod, games or not (they come back paused, below), unless what a table keeps has changed
-  (`KEPT`, against the `kept` the live server gives on `/healthz`): then it waits up to 90 minutes for no game on (even
-  where those tables can be upgraded, below). Exactly one machine each (`--ha=false`): two would split tables across
-  processes.
+- `.github/workflows/deploy.yml` runs the checks on each push to `staging` or `main`, then deploys staging or production.
+  If the live server says it has had trouble keeping games, or has no database, the deploy waits up to 90 minutes for
+  no game on, or for that server to be keeping games again. On `main` it waits the same way if this build cannot read the tables the live server keeps (its `kept`
+  on `/healthz`, against `scripts/kept.ts`). An upgrade alone never delays the deploy. A game counts while someone
+  is connected to a table that has dealt, even between rounds. Three unanswered checks in a row let the deploy go ahead.
+  Each app has just one machine (`--ha=false`), since two would split tables across processes.
 - An idle machine is suspended, memory kept (`auto_stop_machines = "suspend"`), and resumed on the next request. Fly only
   suspends a machine with no open connections, and every player at a table holds a websocket, so a game in progress keeps
   it up.
@@ -888,15 +909,39 @@ is a few kilobytes and a busy table is a few messages a second.
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
   window whose page is not the build the server serves (the build's id is in its page, `shared/build.ts`; the server
   says its own to every socket, and on `/healthz`) loads the page again, once for that build: at no table as soon as it
-  is told, at a table as it sits back down. A
-  table with a round on is also written every 30 seconds if it has changed, so a crash costs at most that much of the
-  round. A table nobody comes back to is forgotten as ever. A change
+  is told, at a table as it sits back down. Every 30 seconds the server also writes each table that changed, even
+  in the lobby or between rounds. Changes to accounts and switches between public and private are written at once.
+  As a round ends the server records it first, then saves the table with its new sheet. If only the record made
+  it to disk, the round may come back in play, but the same round of the same sitting counts only once.
+  A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
-  that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the
+  that cannot be is not brought back. A table from a newer build stays on the volume untouched, its code still taken.
+  The same change deletes every upgrade from a version older than production's (the
   `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
 - Outgrowing one machine (unlikely) means routing by table code, for example with Fly's `fly-replay` header, so that a table
   always lands on the machine that owns it.
+
+### If a release goes wrong
+
+The way to put a bad release right is another change through staging. Never put the old image on the upgraded
+volume or run an old Deploy job again. That job builds the old commit. The old code can lose open tables, leave a deleted
+player's name on a score sheet, show the wrong part of a picture or fail to take down a real game. Take a volume snapshot just before a release
+in case the file is ruined. Restoring it loses everything written since and can bring back deleted accounts. The game
+keeps no list of deletions, so there is no way to tell from the snapshot which accounts those were.
+
+Fly goes by the HTTP status of `/healthz`, which stays 200 so that players can get back to the one machine.
+After the switch Deploy reads the answer too. On either app it fails if `ok` is false or `database` is anything
+but `open`, and leaves the new server running.
+
+- With `failed` the log says `nothing is kept: the database could not be opened`, followed by the reason. Guests
+  can play, but their rounds are lost. With `off` no database was asked for. Both apps should have `DATA_DIR` set.
+- With `lost` the file went away or the server failed to keep a table or a round. The log says which write failed.
+  Later writes may work, but only a restart clears the warning.
+- If the database opened but sign-in failed, the log says `accounts are off` and why.
+
+If the wait before the switch runs out, the old server is still up. Once no game is on, start a new run of
+Deploy in Actions on the latest commit of the branch.
 
 ### Previews
 
@@ -911,8 +956,8 @@ is a few kilobytes and a busy table is a few messages a second.
   the workflow starts the preview over: it destroys the machine and volume, makes a new volume seeded from staging as
   for a new preview, deploys once more, and says so on the PR comment. Anything made on the preview before is gone.
 - A new preview starts from a copy of **staging's database**, taken once, after its volume is made: read-only
-  from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
-  put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
+  from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code, account token and Beacon
+  subscription, then put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
   pictures (`pictures/`) with them; the originals those were cut from (`originals/`) and report screenshots do not, so those are missing there. Until the copy is in place the app has
   an `UNSEEDED` secret, so a run cancelled by the next push leaves the copy to that run. If staging cannot be reached,
   the preview starts empty, with a warning on the run, and the next push tries again (over anything made on it since).
@@ -1007,7 +1052,6 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   over the line of text under your nertz pile.
 - **Chat in a small window.** With the panel open during a round in a window under about 1250 px wide, it lies over the
   captions under your nertz pile and, narrower still, over the pile's edge. Hide it to play.
-- **No spectators.**
 
 ## Accounts
 
@@ -1028,7 +1072,7 @@ address stays as it is (so Google comes back to it), and the browser's back turn
 address is the table's (`/?room=<code>`): wherever the browser's back or forward lands, it is put back, so a reload sits
 back down. Only `client/address.ts` writes the address, and `client/view.ts` alone says what is up from it.
 
-Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and the picture they put up (never Google's; their initial without one), their record, and under it the
+Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and their picture (their initial without one; Google's is put up for them the first time, below), their record, and under it the
 record of whoever is looking against them. Only someone signed in can see it (anyone else is shown the way in, on the pad, which
 comes back to it). At a table, someone signed in sees the names of the others signed in there as links to their pages,
 in the lobby and on the score sheet; each opens in a tab of its own, so the table stays where it is. A page made
@@ -1046,10 +1090,16 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   at it (`game`: from the table's opening, or its last start-over), how it ended, how long it took, each hand's score,
   who played it within the sitting, the name it was played under and whether they had left before the end, and each snipe (who sniped whom, with which card). A hand played signed in also
   carries the account's id. A hand nobody played (no move, draw or card taken up in the round: idle, or gone unnoticed) is
-  left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone, or the server restarted) is not kept. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
+  left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone for good) is not kept; one under way as the server stops comes back with its table, and is kept once it is played out. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
+- **Tables** (`room`): every open table, as a restart brings it back (see [Hosting](#hosting)); gone with the table.
+- **Round logs** (`round_log`): how a round was played, move by move; the oldest go as room is needed.
+- **Offline sittings** (`offline_sitting`): which account a sitting played offline belongs to.
+- **Real games** (`real_game`, `real_player`, `real_score`): games with real cards, written down by someone signed in, and who took themselves off one.
+- **Follows** (`follow`): who follows whom.
+- **Browsers** (`device`): where Beacon's pings go, for whoever has Receive on there.
 - **Reports** (`server/reports.ts`): what players send with the bug button (see [Feedback](#feedback)).
 - **Accounts**: Better Auth's own tables (user, session, account, verification), which it brings up to date on boot:
-  who signed in, as Google or their email says. Nothing of ours writes to them.
+  who signed in, as Google or their email says. Deleting an account takes its sign-ins with it.
 - **Profiles** (`profile`): who someone is at the table, theirs to change: for now the name they go by (null until a
   new email account chooses one). Made with the account (from Google's first name), and gone with it. With it its
   `handle`, naming their page (`/u/<handle>`): made from the name they go by (`Zoë Q` is `zoe-q`; `ada-2`, `ada-3`, …
@@ -1077,24 +1127,35 @@ takes them over and the older is closed (`Room.join`), so a round has at most on
 holds it to that: someone who has left with a hand still in the round counts, so another window with a hand in it that becomes them is a guest
 until that round is scored, and should two hands of an account ever come to the record, the second is kept as nobody's (`Rounds.keep`).
 
-`GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
+`GET /stats?among=all|humans|mixed|bots|real` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
 a person): no bots (humans; a round played alone is one too, though nobody is beaten in it), two people or more and bots
-(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Your page and
-someone else's choose among them under the record: the one chosen, as its drawing and its word (All, Humans, Humans and
-bots, Bots), and pressed, all four to choose from; the choice is remembered in the browser, and until one is made it is Humans. A record counts rounds
-played, rounds won (nobody in the round scored more, and somebody else played), rounds they called Nertz in, points and
+(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Real life
+counts the scores written down for finished games played with real cards, apart from every round played here.
+The choice above the figures is remembered in the browser, and until one is made it is Humans. While the next
+figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
+A record counts rounds played, rounds won, rounds they called Nertz in, points and
 cards played to the middle in all and the most of each in one round, nertz cards left in all, how far ahead they finish,
 and snipes made and suffered. 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
 the others in a round who scored less, a tie counting half, averaged over the rounds with someone else in them: 1 for
 first, 0 for last and ½ for the middle of a table of any size (an average place would mean something else at two than at
 six). Your page shows it as a percentage, and the sums as so much a round.
 
-`GET /stats/<handle>?among=...` is someone's page (`Page`): the name they go by, the picture they put up, their record, and the asker's against
+`GET /stats/<handle>?among=...&results` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
 them (`Versus`: the rounds both played signed in, how many each finished ahead in, the edge (how far ahead of the other the asker finished on average: the places between them over the table less one, a tie counting half, shown as a signed percentage), and each one's points over them; null
 on one's own page). The handle may come in any case. 401 for nobody signed in, before anything is looked up, so nobody else can tell whether a handle is
 anyone's; 404 for a handle that is nobody's (an account deleted takes its page with it), and for a private page asked
 for by anyone but its owner, so that it cannot be told from one that is nobody's.
+
+A round on your own counts for your points and averages. Only a round with someone to beat counts for W–L. Beat the
+best of the other scores, or match it, and you win: a shared first is a win for each. Against one person it is their
+score alone you have to beat, and to match it is a tie. Ties go between wins and losses (W–T–L). Press the figure, or the word over either list
+of people, for a win percentage, a tie counting half. One choice, kept in the browser, for all of them.
+
+`GET /profile/people?list` asks who you follow and who follows you. Following and Followers alone ask for
+`?versus` too, your record against each of them over the rounds played here. Someone whose page is private has
+no handle in the list and no figures. You can still unfollow them in the margin of Following. The game asks
+first, as you cannot follow them again while their page is private.
 
 Rounds played offline count too, for whoever was last signed in in that browser as the round ends, whose name the table shows (a sign-in that was good is trusted
 offline: there is nobody to ask), unless **Save stats** (in the settings while offline, when someone was signed in
@@ -1114,9 +1175,12 @@ in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, pri
 lower), whether their page is private, their Beacon (below), or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
-reports kept as nobody's, with no name to them; any table they are sitting at plays on with them as a guest. Someone who
+reports kept as nobody's, with no name to them (`server/forget.ts` says, for each thing above, whether it goes or stays as nobody's); any table they are sitting at plays on with them as a guest. Someone who
 asks with the bug button instead (`public/privacy.html` says they may) is deleted by hand: with the database open, run
-the statements of the three `forget`s (`server/accounts.ts`, `rounds.ts`, `reports.ts`) for their id in one transaction.
+the statements of `server/forget.ts` and the two deletes in `server/accounts.ts` for their id in one transaction.
+At boot the server uses the same rules to clear what an older server left of anyone gone, and removes pictures
+and originals no profile names. If either fails the server logs it and carries on. It skips both on a database
+from a newer build.
 
 Who is signed in is written down once in a browser, for all its windows (`client/who.ts`, `nertz.account`): as one of
 them learns that it is someone else, or nobody, or changes something of the account's, the others ask the server for
@@ -1174,7 +1238,7 @@ takes that to mean there is no signing in and shows nothing about it. The same w
 be opened: the game runs without them, and the log says why (`accounts are off: ...`).
 
 Of someone signed in with Google, the name, email address and picture Google has are kept, taken afresh each time they
-sign in; of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
+sign in (the picture is put up as theirs the first time only, unless they have put up one of their own, and is theirs to change or take down); of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
 (`public/privacy.html` says so, to them).
 
 To turn them on (names as in `.env.example`; on Fly, `fly secrets set NAME=value -a <app>`, once per app):

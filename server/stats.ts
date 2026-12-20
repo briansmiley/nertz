@@ -28,7 +28,7 @@ import { json, jsonIn, preamble, readBytes, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { LOG_BYTES } from './room';
 import { cameToSoon, logOf } from './roundlog';
-import { isZone, type RoundRecord, type Rounds } from './rounds';
+import { isZone, oldPage, type RoundRecord, type Rounds } from './rounds';
 
 /**
  * A round played offline, as its browser sends it: its log as long as a room lets one be, and plenty besides for ten
@@ -157,8 +157,8 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
     if (handle === null) return json(res, 200, rounds.stats(me.id, among));
     const them = accounts.whose(handle);
     if (!them || (them.private && them.id !== me.id)) return json(res, 404, null);
-    const page: Page = { name: them.name, picture: them.picture, stats: rounds.stats(them.id, among), versus: them.id === me.id ? null : rounds.versus(me.id, them.id, among) };
-    json(res, 200, page);
+    const page: Page = { name: them.name, picture: them.picture, ...rounds.record(them.id, me.id, among) };
+    json(res, 200, url.searchParams.has('results') ? page : oldPage(page));
   };
 
   /**

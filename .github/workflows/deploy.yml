@@ -1,8 +1,7 @@
 # Push to `staging` -> https://nertz-staging.fly.dev ; push to `main` -> https://nertz.fly.dev .
-# Both run the checks first, then deploy at once: open tables are kept on the volume and come back paused (SMI-189),
-# so a deploy no longer waits for the games to end. Except on main when what a table keeps has changed (`KEPT`, against
-# the one the live server says on /healthz) and there is no upgrade to it from the live one (`upgradesFrom` in
-# server/room.ts, asked by scripts/kept.ts): the new server could not bring those tables back, so it waits for none (SMI-385).
+# A table comes back paused (SMI-189) if the server can keep it and the next one can read it.
+# Both apps wait for games to end if keeping them has failed. Main also waits if there's no upgrade
+# from the live server's KEPT (SMI-385, scripts/kept.ts).
 name: Deploy
 
 on:
@@ -49,45 +48,71 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200 # master as of 2026-11-21
       - name: Build the image
         run: flyctl deploy --app "$APP" --remote-only --build-only --push --image-label "$GITHUB_SHA"
-      - name: Wait for no game on, if the tables could not come back
-        if: github.ref_name == 'main'
+      - name: Wait for no game on if tables might be lost
         env:
           new: ${{ needs.test.outputs.kept }}
           from: ${{ needs.test.outputs.from }}
         run: |
-          # The shape this build keeps tables in, and the live server's. The same: deploy at once. Not, or not said (a
-          # server from before /healthz said it): asked every 30 seconds for up to 90 minutes until no game is on (a table
-          # someone is at that has dealt; a lobby doesn't count). Not reachable, three times running: no game to protect.
+          # No answer of the game's three times running (none at all, or some other page): as before, no game to protect.
           health() {
             for t in 1 2 3; do
-              if b=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz"); then printf '%s' "$b"; return 0; fi
+              if b=$(curl -fsS --max-time 20 "https://$APP.fly.dev/healthz") && jq -e '(.games // .connections) | type == "number"' <<<"$b" > /dev/null 2>&1; then printf '%s' "$b"; return 0; fi
               sleep 5
             done
             return 1
           }
           # This build writes KEPT $new, and brings back a table kept as any version from $from up (scripts/kept.ts).
           if ! [[ "$new" =~ ^[0-9]+$ && "$from" =~ ^[0-9]+$ ]]; then echo "::error::No kept version from the test job (scripts/kept.ts)."; exit 1; fi
-          if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying at once."; exit 0; fi
-          live=$(jq -r '.kept // "none"' <<<"$body" || echo unknown)
-          if [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new): deploying at once."; exit 0; fi
-          if [[ "$live" =~ ^[0-9]+$ ]] && [ "$live" -ge "$from" ] && [ "$live" -lt "$new" ]; then
-            echo "Tables kept as $live are upgraded to $new as they come back: deploying at once."; exit 0
-          fi
-          if [[ "$live" =~ ^[0-9]+$ ]] && [ "$live" -lt "$from" ]; then echo "No upgrade from KEPT $live: the oldest this build upgrades is $from."; fi
-          echo "KEPT goes from $live to $new: the open tables would not come back. Waiting for no game on."
+          # Whether the tables would come back from the server that gave this answer, and why (not).
+          comes_back() {
+            # Servers from before the check have no database field. A failed write says nothing about
+            # the next one, but we can no longer count on getting the tables back.
+            case $(jq -r '.database' <<<"$1") in
+              failed) echo "$APP could not open its database."; return 1 ;;
+              off) echo "$APP has no database."; return 1 ;;
+              lost) echo "$APP lost its database file or failed to keep a table or round."; return 1 ;;
+            esac
+            if [ "$GITHUB_REF_NAME" != main ]; then echo "Staging keeps its tables."; return 0; fi
+            live=$(jq -r '.kept // "none"' <<<"$1" || echo unknown)
+            if [ "$live" = "$new" ]; then echo "Tables keep as before (KEPT $new)."; return 0; fi
+            if [[ "$live" =~ ^[0-9]+$ ]] && [ "$live" -ge "$from" ] && [ "$live" -lt "$new" ]; then
+              echo "Tables kept as $live are upgraded to $new as they come back."; return 0
+            fi
+            echo "This build keeps tables as $new and reads back to $from. It cannot bring back tables kept as $live."
+            return 1
+          }
+          # Asked afresh each time: the live server may have been restarted and be keeping games again.
           for i in $(seq 1 180); do
-            if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached: no game to protect, deploying."; exit 0; fi
+            if ! body=$(health); then echo "$APP.fly.dev/healthz can't be reached or isn't the game's: no game to protect, deploying."; exit 0; fi
+            if why=$(comes_back "$body"); then echo "$why Deploying."; exit 0; fi
             n=$(jq -r '.games // .connections' <<<"$body" || echo unknown)
-            if [ "$n" = "0" ]; then echo "No game on: deploying."; exit 0; fi
-            echo "$n game(s) on; waiting."
+            if [ "$n" = "0" ]; then echo "$why No game on: deploying."; exit 0; fi
+            echo "$why $n game(s) on; waiting."
             sleep 30
           done
-          echo "Still in use after 90 minutes. Re-run this job when the tables are empty."
+          echo "Still playing after 90 minutes. Run Deploy on the latest $GITHUB_REF_NAME when no game is on."
           exit 1
-      # Staging has the aids for trying things out (TESTING=1: `?screen=`, `?deal=`, Shift+D, Shift+N), so a change can be
+      # Staging has the aids for trying things out (TESTING=1: `?screen=`, `?setup=`, Shift+D, Shift+N), so a change can be
       # seen there with the same links as on its preview; production never has them. And SEED=1: made-up accounts to sign in
       # as, at /dev/as/<handle> (server/seed.ts), made afresh at each boot, which every preview copies.
       - run: |
           set -- --app "$APP" --ha=false --image "registry.fly.io/$APP:$GITHUB_SHA"
           if [ "$GITHUB_REF_NAME" = staging ]; then set -- "$@" --env TESTING=1 --env SEED=1; fi
           flyctl deploy "$@"
+      - name: Check the new server is keeping games
+        run: |
+          # Fly checks the HTTP status for routing. We need the answer, too: both apps have a volume.
+          if ! body=$(curl -fsS --retry 3 --retry-delay 5 --max-time 20 "https://$APP.fly.dev/healthz"); then
+            echo "::error::Cannot reach $APP.fly.dev/healthz after deploy. Check the new server's logs."
+            exit 1
+          fi
+          if jq -e '.ok == true and .database == "open"' <<<"$body" > /dev/null; then exit 0; fi
+          case $(jq -r '.database' <<<"$body") in
+            failed) why="could not open its database. Look for 'nothing is kept' in the log" ;;
+            lost) why="lost its database file or failed to keep a table or round. Check the logs" ;;
+            off) why="has no database. Check DATA_DIR" ;;
+            open) why="opened its database but failed its check. Look for 'accounts are off' in the log" ;;
+            *) why="did not say whether it is keeping games" ;;
+          esac
+          echo "::error::$APP $why."
+          exit 1

@@ -2,10 +2,10 @@
 // yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { percent, written } from '../shared/numbers';
+import { lost, percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Stats, type Versus } from '../shared/types';
-import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signedIn, signOut, useAccount, usePage, usePeople, useReal, useStats, waysIn } from './account';
+import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus, type Wins } from '../shared/types';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signedIn, signOut, useAccount, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
 import { Pencil } from './icons';
@@ -134,14 +134,34 @@ const rateColour = (share: number): string => {
   return `color-mix(in oklab, ${end} ${Math.round((Math.abs(p - 50) / 50) ** 0.25 * 100)}%, var(--ink))`;
 };
 
-/** A W–L figure that is a button: it switches every W–L figure between its record and a win percentage, coloured by `rateColour`. With no rounds, a dash. */
-function Wins({ rate, rounds, share, record }: { rate: Rate; rounds: number; share: number; record: React.ReactNode }) {
-  if (!rounds) return '–';
+const winLabel = (rate: Rate, tied: boolean): string => (rate.percent ? 'win %' : tied ? 'W–T–L' : 'W–L');
+
+/** Against the table (`own`) or one person, where a tie counts half. A round alone counts for nothing. */
+function WinLoss({ result, rate, own }: { result: Wins & Partial<Results>; rate: Rate; own?: boolean }) {
+  const { contested, won, tied = 0 } = result;
+  if (!contested) return '–';
+  if (rate.percent) {
+    const share = (won + tied / 2) / contested;
+    return <span style={{ color: rateColour(share) }}>{percent(share)}</span>;
+  }
   return (
-    <button type="button" className="rate" style={rate.percent ? { color: rateColour(share) } : undefined} data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
-      {rate.percent ? percent(share) : record}
-    </button>
+    <>
+      <span className={own ? undefined : 'vs-you'}>{written(won)}</span>–
+      {tied > 0 && <><span className="vs-level">{written(tied)}</span>–</>}
+      <span className={own ? undefined : 'vs-them'}>{written(lost(result))}</span>
+    </>
   );
+}
+
+function wins(result: Wins & Partial<Results>, rate: Rate, own = false): Figure {
+  const label = winLabel(rate, !!result.tied);
+  if (!result.contested) return ['–', label];
+  return [
+    <button type="button" className="rate" data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
+      <WinLoss result={result} rate={rate} own={own} />
+    </button>,
+    label,
+  ];
 }
 
 /** A figure, what it counts, and (where the word alone may not say) a little more about it. */
@@ -205,54 +225,37 @@ const pair = (rounds: number, yours: number, theirs: number): React.ReactNode =>
 function recordOf(stats: Stats, rate: Rate, real: boolean): Figure[] {
   /** A sum over the rounds, as so much a round. */
   const per = (sum: number): string => (stats.rounds ? written(sum / stats.rounds, 1) : '–');
-  if (real)
-    return [
-      [written(stats.rounds), stats.rounds === 1 ? 'round' : 'rounds'],
-      [<Wins rate={rate} rounds={stats.rounds} share={stats.won / stats.rounds} record={`${written(stats.won)}–${written(stats.rounds - stats.won)}`} />, rate.percent ? 'win %' : 'W–L'],
-      [stats.ahead === null ? '–' : `${written(stats.ahead * 100)}%`, 'ahead', 'Average ending rank: 1st = 100%, last = 0%'],
-      [per(stats.points), 'avg score'],
-      [stats.bestPoints === null ? '–' : written(stats.bestPoints), 'best score'],
-    ];
-  return [
+  const figures: Figure[] = [
     [written(stats.rounds), stats.rounds === 1 ? 'round' : 'rounds'],
-    [<Wins rate={rate} rounds={stats.rounds} share={stats.won / stats.rounds} record={`${written(stats.won)}–${written(stats.rounds - stats.won)}`} />, rate.percent ? 'win %' : 'W–L'],
-    [written(stats.nertz), 'Nertz'],
+    wins(stats, rate, true),
+  ];
+  if (!real) figures.push([written(stats.nertz), 'Nertz']);
+  figures.push(
     [stats.ahead === null ? '–' : `${written(stats.ahead * 100)}%`, 'ahead', 'Average ending rank: 1st = 100%, last = 0%'],
     [per(stats.points), 'avg score'],
     [stats.bestPoints === null ? '–' : written(stats.bestPoints), 'best score'],
-    [per(stats.cards), 'avg cards'],
-    [stats.bestCards === null ? '–' : written(stats.bestCards), 'best cards'],
-    [per(stats.nertzLeft), 'avg nertz left'],
-    [pair(stats.rounds, stats.snipes, stats.sniped), 'snipes'],
-  ];
-}
-
-/** The rounds you both played that neither finished ahead in. */
-const levelOf = (v: Versus): number => v.rounds - v.ahead - v.behind;
-/** The share of their rounds you won, the level ones as half. */
-const wonOf = (v: Versus): number => (v.ahead + levelOf(v) / 2) / v.rounds;
-/** You against someone, as one figure: the rounds you finished ahead of them, and behind, with the level ones (if any) in grey between (no rounds at all: a dash). */
-const winLoss = (v: Versus): React.ReactNode => {
-  const level = levelOf(v);
-  if (!level) return pair(v.rounds, v.ahead, v.behind);
-  return (
-    <>
-      <span className="vs-you">{written(v.ahead)}</span>–<span className="vs-level">{written(level)}</span>–<span className="vs-them">{written(v.behind)}</span>
-    </>
   );
-};
+  if (!real)
+    figures.push(
+      [per(stats.cards), 'avg cards'],
+      [stats.bestCards === null ? '–' : written(stats.bestCards), 'best cards'],
+      [per(stats.nertzLeft), 'avg nertz left'],
+      [pair(stats.rounds, stats.snipes, stats.sniped), 'snipes'],
+    );
+  return figures;
+}
 
 /** Yours against someone, as figures: the rounds you both played, how often each of you finished ahead, your points against theirs over them, and your snipes on them against theirs on you. */
 function versusOf(v: Versus, rate: Rate, real: boolean): Figure[] {
   const percent = Math.round(v.edge * 100);
   const edge: Figure = [
-    v.rounds ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
+    v.contested ? <span className={percent > 0 ? 'vs-you' : percent < 0 ? 'vs-them' : undefined}>{percent > 0 ? '+' : ''}{written(percent)}%</span> : '–',
     'edge',
     'How far ahead of them you finish on average, as a share of the table',
   ];
-  const points: Figure = [pair(v.rounds, v.points, v.theirs), 'points'];
-  const snipes: Figure = [pair(v.rounds, v.snipes, v.sniped), 'snipes'];
-  return [[written(v.rounds), v.rounds === 1 ? 'round' : 'rounds'], [<Wins rate={rate} rounds={v.rounds} share={wonOf(v)} record={winLoss(v)} />, rate.percent ? 'win %' : levelOf(v) ? 'W–T–L' : 'W–L'], edge, points, ...(real ? [] : [snipes])];
+  const points: Figure = [pair(v.contested, v.points, v.theirs), 'points'];
+  const snipes: Figure = [pair(v.contested, v.snipes, v.sniped), 'snipes'];
+  return [[written(v.contested), v.contested === 1 ? 'round' : 'rounds'], wins(v, rate), edge, points, ...(real ? [] : [snipes])];
 }
 
 /** Your record: the rounds `among` says, chosen over the figures (and still there to choose again if an answer fails), and the figures, under each what it counts. */
@@ -263,9 +266,9 @@ function Record({ among, choose }: { among: RecordAmong; choose: (a: RecordAmong
   had.current ||= stats !== null;
   if (!had.current) return null;
   return (
-    <div className="stats">
+    <div className="stats" aria-busy={!!stats && stats.among !== among}>
       <Which among={among} choose={choose} options={RECORD_AMONG} vs />
-      {stats && <Figures figures={recordOf(stats, rate, among === 'real')} />}
+      {stats && <Figures figures={recordOf(stats, rate, stats.among === 'real')} />}
     </div>
   );
 }
@@ -294,13 +297,13 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
         )}
       </div>
       {known && (
-        <div className="stats">
+        <div className="stats" aria-busy={known.among !== among}>
           <Which among={among} choose={choose} options={RECORD_AMONG} vs />
-          <Figures figures={recordOf(known.stats, rate, among === 'real')} />
+          <Figures figures={recordOf(known.stats, rate, known.among === 'real')} />
           {known.versus && (
             <div className="versus">
               <h3>You vs {known.name ?? 'them'}</h3>
-              <Figures figures={versusOf(known.versus, rate, among === 'real')} />
+              <Figures figures={versusOf(known.versus, rate, known.among === 'real')} />
             </div>
           )}
         </div>
@@ -337,15 +340,34 @@ export function Follow({ handle, name, small }: { handle: string; name: string; 
         {on ? 'Unfollow' : 'Follow'}
       </button>
     );
+  return <SmallFollow name={name} on={on} turn={turn} />;
+}
+
+function SmallFollow({ name, on, turn }: { name: string; on: boolean; turn?: () => void }) {
+  const mark = (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3 19.5c0-3.6 2.7-6 6-6s6 2.4 6 6" />
+      <path d={on ? 'M15.5 11.5l2 2 4-4.5' : 'M19 8v7M15.5 11.5h7'} />
+    </svg>
+  );
+  if (!turn) return <span className="follow small" role="img" aria-label={`Following ${name}`} data-tip="Following">{mark}</span>;
   const says = on ? `Unfollow ${name}` : `Follow ${name}`;
   return (
     <button type="button" className="follow small" aria-pressed={on} aria-label={says} data-tip={says} onClick={turn}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="9" cy="8" r="3.2" />
-        <path d="M3 19.5c0-3.6 2.7-6 6-6s6 2.4 6 6" />
-        <path d={on ? 'M15.5 11.5l2 2 4-4.5' : 'M19 8v7M15.5 11.5h7'} />
-      </svg>
+      {mark}
     </button>
+  );
+}
+
+/** Once unfollowed a private page cannot be followed again. */
+function PrivateFollow({ name, unfollow }: { name: string; unfollow: string }) {
+  const [asking, ask] = useState(false);
+  return (
+    <>
+      <SmallFollow name={name} on turn={() => ask(true)} />
+      {asking && <Asked question={`Unfollow ${name}?`} label="Unfollow" danger yes={() => (ask(false), void follow(`private/${unfollow}`, false))} no={() => ask(false)} />}
+    </>
   );
 }
 
@@ -410,10 +432,12 @@ function ListCounts({ handle }: { handle: string }) {
  * Who you follow, or who follows you, a line each on the pad's rules, as many as there are (the list scrolls, the head
  * stays): their picture and name, and you against them over every round; pressed, their page, and back here from it.
  * Among who follows you, in the margin by each whose page you can see, following them back (or not). One whose page is theirs
- * alone is their name and nothing more.
+ * alone can still be unfollowed from Following.
  */
 export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
   const people = usePeople()?.filter(inList(list));
+  const comparisons = useComparisons();
+  const ties = people?.some(({ handle }) => handle && comparisons?.get(handle)?.tied) ?? false;
   const rate = useRate();
   return (
     <div className={`profile peoplelist ${list}`}>
@@ -432,25 +456,27 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
         </h2>
         {!!people?.length && (
           <button type="button" className="wl rate" data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
-            {rate.percent ? 'win %' : 'W–L'}
+            {winLabel(rate, ties)}
           </button>
         )}
       </div>
       {people && (
         <ul>
-          {people.map(({ name, handle, picture, versus, table }, i) => {
-            const called = name ?? handle ?? '';
+          {people.map(({ name, handle, picture, table, following, unfollow }, i) => {
+            const called = name ?? handle ?? 'Private page';
+            const result = handle ? comparisons?.get(handle) : null;
+            const rounds = result?.contested;
             return (
-              <li key={handle ?? `private ${i}`}>
+              <li key={handle ?? unfollow ?? `private ${i}`}>
                 {handle ? (
                   <a
                     href={`/u/${handle}`}
-                    data-tip={versus?.rounds ? `You vs ${called}: ${versus.rounds} ${versus.rounds === 1 ? 'round' : 'rounds'}` : undefined}
+                    data-tip={rounds ? `You vs ${called}: ${rounds} ${rounds === 1 ? 'round' : 'rounds'}` : undefined}
                     onClick={(e) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && (e.preventDefault(), showPage(handle))}
                   >
                     <TheirPicture picture={picture} name={called} />
                     <span className="name">{called}</span>
-                    <span className="wl">{!versus?.rounds ? '–' : rate.percent ? <span style={{ color: rateColour(wonOf(versus)) }}>{percent(wonOf(versus))}</span> : winLoss(versus)}</span>
+                    <span className="wl">{result && <WinLoss result={result} rate={rate} />}</span>
                   </a>
                 ) : (
                   <span className="private" data-tip="Private page">
@@ -459,6 +485,8 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
                   </span>
                 )}
                 {list === 'followers' && handle && <Follow handle={handle} name={called} small />}
+                {list === 'followers' && !handle && following && <SmallFollow name={called} on />}
+                {list === 'following' && unfollow && <PrivateFollow name={name ?? 'this private page'} unfollow={unfollow} />}
                 {table && onTable && <AtTable code={table} name={called} onTable={onTable} />}
               </li>
             );

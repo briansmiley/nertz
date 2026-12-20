@@ -17,7 +17,7 @@ import { store } from './store';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
-import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -365,6 +365,11 @@ export async function deleteAccount(): Promise<boolean> {
   return gone;
 }
 
+function readResults({ contested, won, tied }: Partial<Record<keyof Results, unknown>>): Results | null {
+  if (!whole(contested) || !whole(won) || !whole(tied) || won < 0 || tied < 0 || won + tied > contested) return null;
+  return { contested, won, tied };
+}
+
 /** What an answer to "what is my record?" comes to: null for none to show (nobody signed in, nothing kept, no good answer). */
 export function readStats(status: number, body: unknown): Stats | null {
   const v = body as Partial<Record<keyof Stats, unknown>> | null;
@@ -373,17 +378,24 @@ export function readStats(status: number, body: unknown): Stats | null {
   if (status !== 200 || !v) return null;
   const { rounds, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped } = v;
   if (!whole(rounds) || !whole(won) || !whole(nertz) || !whole(points) || !most(bestPoints) || !whole(cards) || !most(bestCards) || !whole(nertzLeft) || !share(ahead) || !whole(snipes) || !whole(sniped)) return null;
-  return { rounds, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped };
+  // An older server did not say how many rounds had someone to beat.
+  const contested = v.contested === undefined ? (ahead === null ? 0 : rounds) : v.contested;
+  if (!whole(contested) || contested > rounds || won < 0 || won > contested) return null;
+  return { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped };
 }
 
 /** How you have done against someone, as the server says it: null for an answer that is not that. */
 function readVersus(body: unknown): Versus | null {
-  const v = body as Partial<Record<keyof Versus, unknown>> | null;
+  const v = body as Partial<Record<keyof Versus | 'rounds' | 'ahead' | 'behind', unknown>> | null;
   if (!v) return null;
   const { rounds, ahead, behind, edge, points, theirs, snipes, sniped } = v;
   const signedShare = (n: unknown): n is number => typeof n === 'number' && n >= -1 && n <= 1;
-  if (!whole(rounds) || !whole(ahead) || !whole(behind) || !signedShare(edge) || !whole(points) || !whole(theirs) || !whole(snipes) || !whole(sniped)) return null;
-  return { rounds, ahead, behind, edge, points, theirs, snipes, sniped };
+  // An older server said how many each won, with the ties left over.
+  const results = v.contested === undefined && whole(rounds) && whole(ahead) && whole(behind)
+    ? readResults({ contested: rounds, won: ahead, tied: rounds - ahead - behind })
+    : readResults(v);
+  if (!results || !signedShare(edge) || !whole(points) || !whole(theirs) || !whole(snipes) || !whole(sniped)) return null;
+  return { ...results, edge, points, theirs, snipes, sniped };
 }
 
 /**
@@ -401,54 +413,62 @@ export function readPage(status: number, body: unknown): Page | 'nobody' | 'fail
   return { name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), stats, versus };
 }
 
-/** The record last heard, and whose it is: shown at once when it is wanted again, while it is asked for afresh. */
-const record = store<{ of: string; stats: Stats | null } | null>(null);
+/** Keep the last figures up, with the choice of rounds they came from, until the next answer or a failure. */
+type Counted<T> = T & { among: RecordAmong };
+const record = store<{ of: string; stats: Counted<Stats> | null } | null>(null);
 
-/**
- * The record of whoever is signed in, over the rounds `among` says, asked for afresh each time something that shows it
- * comes up or asks for other rounds (the figures last heard staying up meanwhile): null until it is known, and if there is none.
- */
-export function useStats(among: RecordAmong = 'all'): Stats | null {
+/** Your record, asked for afresh each time it comes up, the choice changes or a real game is written down or taken off. */
+export function useStats(among: RecordAmong = 'all'): Counted<Stats> | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = record.use();
   // (And afresh as a real game is written down or taken off: `realChanges`.)
-  useAnswer(who && `${STATS_PATH}?among=${among}`, (status, body) => readStats(status, body), (stats) => who && record.set({ of: who, stats }), { again: `${who} ${realChanges.use()}` });
+  useAnswer(
+    who && `${STATS_PATH}?among=${among}`,
+    (status, body) => readStats(status, body),
+    (stats) => who && record.set({ of: who, stats: stats && { ...stats, among } }),
+    { again: `${who} ${realChanges.use()}` },
+  );
   return known?.of === who ? known.stats : null;
 }
 
-/**
- * The page of whoever `handle` is, over the rounds `among` says, as whoever is signed in here sees it: asked for afresh
- * as either changes, or someone else signs in (what was last heard staying up meanwhile), and when `again` is called
- * (undefined meanwhile). Undefined until it is known.
- */
-export function usePage(handle: string, among: RecordAmong): [page: Page | 'nobody' | 'failed' | 'none' | undefined, again: () => void] {
+type TheirPage = Counted<Page> | 'nobody' | 'failed' | 'none';
+
+/** Someone's page as seen by whoever is signed in here. Undefined until known for these two, or while trying again. */
+export function usePage(handle: string, among: RecordAmong): [page: TheirPage | undefined, again: () => void] {
   const who = signedIn(useAccount())?.id ?? null;
-  const [page, setPage] = useState<{ of: string; page: Page | 'nobody' | 'failed' | 'none' }>();
+  const [page, setPage] = useState<{ of: string; who: string | null; page: TheirPage }>();
   const [tries, setTries] = useState(0);
-  useAnswer(`${STATS_PATH}/${handle}?among=${among}`, (status, body) => readPage(status, body), (page) => setPage({ of: handle, page }), { again: `${who} ${tries}` });
+  useAnswer(
+    `${STATS_PATH}/${handle}?among=${among}&results`,
+    (status, body) => readPage(status, body),
+    (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among } : page }),
+    { again: `${who} ${tries}` },
+  );
   const again = (): void => {
     setPage(undefined);
     setTries((n) => n + 1);
   };
-  return [page?.of === handle ? page.page : undefined, again];
+  return [page?.of === handle && page.who === who ? page.page : undefined, again];
 }
 
 /**
  * What an answer about who you follow and who follows you comes to: null for none to show (nobody signed in, no good
- * answer). Where a page is theirs alone, nothing but their name is heard (and which way the following goes).
+ * answer). Where a page is theirs alone, the follower hears how to undo it in place of a handle.
  */
 export function readPeople(status: number, body: unknown): Person[] | null {
   if (status !== 200) return null;
   const read = (f: unknown): Person | null => {
-    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; versus?: unknown; table?: unknown; following?: unknown; follower?: unknown } | null;
+    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; unfollow?: unknown; table?: unknown; following?: unknown; follower?: unknown } | null;
     if (!v || (v.name !== null && typeof v.name !== 'string') || typeof v.following !== 'boolean' || typeof v.follower !== 'boolean') return null;
     const { following, follower } = v;
     const name = v.name || null;
-    if (v.handle === null) return { name, handle: null, picture: null, versus: null, table: null, following, follower };
+    if (v.handle === null) {
+      const unfollow = following && typeof v.unfollow === 'string' && /^[a-f0-9]{64}$/.test(v.unfollow) ? v.unfollow : null;
+      return { name, handle: null, picture: null, table: null, following, follower, ...(unfollow && { unfollow }) };
+    }
     if (typeof v.handle !== 'string' || handleOf(v.handle) !== v.handle) return null;
-    const versus = v.versus === null ? null : readVersus(v.versus);
     const table = typeof v.table === 'string' && isRoomCode(v.table) ? v.table : null; // (from a server before there were tables here: none)
-    return v.versus !== null && !versus ? null : { name, handle: v.handle, picture: ownPicture(v.picture), versus, table, following, follower };
+    return { name, handle: v.handle, picture: ownPicture(v.picture), table, following, follower };
   };
   return each(body, read);
 }
@@ -549,25 +569,55 @@ export const unreal = async (id: string): Promise<boolean> => (await changeReal(
 
 /** Who you follow and who follows you as last heard, and who you are. */
 const people = store<{ of: string; list: Person[] } | null>(null);
-/** How often they have been asked about: only the last answer is heard (a follow answered after a later unfollow must not undo it). */
-let peopleAsks = 0;
-/** Whose people are being asked for just now: everything that shows them, come up together, asks once. */
-let askingPeople: string | null = null;
+/** How long a follow waits for its answer, and the next for it. Longer than a question: it may have been taken all the same, so then the list is asked for again. */
+const FOLLOW_MS = 15_000;
+// Every answer is the whole list. Ask in order so a read cannot undo a change, nor one change undo another.
+// Everyone wanting the same list at once shares the last ask.
+let lastPeople: { reading: string | null; answer: Promise<boolean> } | null = null;
 
-/** Asks who `who` follows and who follows them, or (`handle`, `on`) follows or unfollows someone: whether the server took it. */
-async function askPeople(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
-  const n = ++peopleAsks;
-  const { status, body } = await askJson(change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH, change && { method: change.on ? 'PUT' : 'DELETE' });
-  const list = readPeople(status, body);
-  if (!list) return false;
-  if (n === peopleAsks && signedIn(signed.get())?.id === who) people.set({ of: who, list });
-  return true;
+function askPeople(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
+  if (!change && lastPeople?.reading === who) return lastPeople.answer;
+  const before = lastPeople?.answer;
+  const ask = async (): Promise<boolean> => {
+    await before;
+    if (signedIn(signed.get())?.id !== who) return false;
+    const path = change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH;
+    const { status, body } = await askJson(`${path}?list`, change ? { method: change.on ? 'PUT' : 'DELETE', as: who, patience: FOLLOW_MS } : { as: who });
+    const list = readPeople(status, body);
+    if (!list) {
+      if (change && (!status || status === 200)) void askPeople(who); // (no answer, or one that does not read: it may have been taken all the same)
+      return false;
+    }
+    if (signedIn(signed.get())?.id === who) people.set({ of: who, list });
+    return true;
+  };
+  const answer = ask().finally(() => {
+    if (lastPeople?.answer === answer) lastPeople = null;
+  });
+  lastPeople = { reading: change ? null : who, answer };
+  return answer;
 }
 
-/** Whoever's page `handle` is, followed or unfollowed: whether it was taken. */
-export async function follow(handle: string, on: boolean): Promise<boolean> {
+export function follow(handle: string, on: boolean): Promise<boolean> {
   const who = signedIn(signed.get())?.id;
-  return !!who && (await askPeople(who, { handle, on }));
+  return who ? askPeople(who, { handle, on }) : Promise.resolve(false);
+}
+
+/** Only the two lists themselves ask for your record against each person. Older servers send it with the list. */
+export function useComparisons(): Map<string, Results> | null {
+  const who = signedIn(useAccount())?.id ?? null;
+  const [known, setKnown] = useState<{ of: string; results: Map<string, Results> | null }>();
+  useAnswer(who && `${PEOPLE_PATH}?versus`, (status, body) => {
+    if (status !== 200 || !Array.isArray(body)) return null;
+    const results = new Map<string, Results>();
+    for (const row of body) {
+      if (!row || typeof row.handle !== 'string' || handleOf(row.handle) !== row.handle) continue;
+      const result = readResults(row) ?? readVersus(row.versus);
+      if (result) results.set(row.handle, result);
+    }
+    return results;
+  }, (results) => who && setKnown({ of: who, results }), { again: who });
+  return known?.of === who ? known.results : null;
 }
 
 /**
@@ -577,13 +627,7 @@ export async function follow(handle: string, on: boolean): Promise<boolean> {
 export function usePeople(): Person[] | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = people.use();
-  useEffect(() => {
-    if (!who || askingPeople === who) return;
-    askingPeople = who;
-    void askPeople(who).finally(() => {
-      if (askingPeople === who) askingPeople = null;
-    });
-  }, [who]);
+  useEffect(() => void (who && askPeople(who)), [who]);
   return known?.of === who ? known.list : null;
 }
 
