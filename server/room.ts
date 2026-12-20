@@ -326,6 +326,10 @@ export class Room {
   round = 0;
   /** Bumped on every change, including a rejected intent (its sender's ack changed). */
   rev = 0;
+  /** Another number whenever anything that is kept (`kept`) has changed: the room's own, or the chat's and the voice's, which are no part of a snapshot. */
+  get edition(): number {
+    return this.rev + this.social.changes;
+  }
   /** When the last of those changes was (ms epoch). */
   changedAt = Date.now();
   /** When the table was opened, or brought back by a server started anew (ms epoch). */

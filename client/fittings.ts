@@ -194,10 +194,12 @@ export function clockAt(L: Layout): ClockAt | null {
  */
 export const skipAt = (L: Layout): number | null => (L.shape === 'wide' ? null : (L.shape === 'tall' ? (L.fit.chat ? right(L.fit.chat) : 0) : rowEnd(L.fit, false)) + 8);
 
-/** The room under the chat's buttons for what is said, from their left edge down (chat.css, `.passing`). */
+/** The room under the chat's buttons for all of it, from their left edge down (chat.css, `.chat-under`). */
 export interface LinesAt {
   /** With the chat open: over everyone else's cards if need be, the field to type in at the top of it. */
   still: Room;
+  /** Where `still` is too low for the field and a line under it: the field is in the row of the buttons instead, after them, from `left` of the room's own edge. */
+  field: { left: number; width: number } | null;
   /** For the lines that pass over the table: clear of everyone else's cards too, wherever there is room for one that is. */
   passing: Room;
 }
@@ -208,6 +210,8 @@ type Room = Pick<Rect, 'w' | 'h'>;
  * the field, and the longest line there is, whole.
  */
 export const LINE = { most: 340, least: 160, one: 27, two: 46, still: 290 };
+/** How high the field is, with what is between it and the lines. */
+export const FIELD = 46;
 /** How far under the buttons the lines begin. */
 export const UNDER = 8;
 
@@ -227,10 +231,13 @@ export function linesAt(L: Layout): LinesAt | null {
   const beside = down(Math.min(above.w, felt.x - 4 - x), yours);
   const capped = (r: Room): Room => ({ ...r, h: Math.min(r.h, LINE.still) });
   const still = largest([above, ...(beside.w >= 90 ? [beside] : [])].map(capped))!;
+  const after = right(chat) + 8;
+  const inRow = yours.flatMap((r) => (r && right(r) > after && r.y < y && r.y + r.h > chat.y ? [r.x - 4] : []));
+  const field = still.h < FIELD + LINE.one ? { left: after - x, width: Math.min(LINE.most, Math.min(L.window.w - 8, ...inRow) - after) } : null;
   // Narrower, to pass by someone's hand, if it must be.
   const theirs = L.opponents.map(tagged);
   const widest = above.h >= LINE.one ? above : beside;
   const clear = [widest.w, ...theirs.map((o) => o.x - 6 - x)].filter((w) => w >= LINE.least && w <= widest.w).map((w) => down(w, [...yours, ...theirs]));
   const best = largest(clear.filter((r) => r.h >= LINE.two)) ?? largest(clear.filter((r) => r.h >= LINE.one));
-  return { still, passing: best ?? { ...widest, h: Math.min(widest.h, 2 * LINE.two) } };
+  return { still, field, passing: best ?? { ...widest, h: Math.min(widest.h, 2 * LINE.two) } };
 }

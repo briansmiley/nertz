@@ -19,8 +19,8 @@ import { MicLevels } from './MicLevels';
 import { fitting, LINE, type LinesAt } from './fittings';
 import { useCovered } from './Menu';
 import { shapeOf } from './layout';
-import { sit } from './net';
-import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Heard, type Open, type SocialState } from './social';
+import { sit, useNet } from './net';
+import { mayVoice, PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Heard, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
 
@@ -78,7 +78,7 @@ function Line({ line, colour }: { line: Heard; colour: Colour }) {
   );
 }
 
-/** The room the lines have (`LinesAt`), for the stylesheet; its own measure where no table is shown. */
+/** The room the chat has (`LinesAt`), for the stylesheet; its own measure where no table is shown. */
 const within = (at: LinesAt['still'] | undefined): CSSProperties | undefined => at && ({ '--w': `${at.w}px`, '--h': `${at.h}px`, '--rows': at.h < LINE.two ? 1 : 2 } as CSSProperties);
 
 /**
@@ -111,7 +111,7 @@ function Passing({ lines, colour, space, covered }: { lines: SocialState['passin
   }, [next, lines]);
   if (!shown.length) return null;
   return (
-    <ol className={covered ? 'passing covered' : 'passing'} style={within(space?.passing)} aria-live="polite" ref={list}>
+    <ol className={covered ? 'passing covered' : 'passing'} aria-live="polite" ref={list}>
       {shown.map(({ line }, i) => (
         <li key={line.id} className={i < out ? 'out' : undefined} onClick={(e) => (e.currentTarget.scrollHeight > e.currentTarget.clientHeight + 2 ? setOpen('chat') : readPassing())}>
           <Line line={line} colour={colour} />
@@ -121,14 +121,14 @@ function Passing({ lines, colour, space, covered }: { lines: SocialState['passin
   );
 }
 
-/** Every line this window has, whole, under the line you type in: the newest in sight, and the rest a scroll away. */
+/** Every line this window has, whole, under the line you type in: the newest in sight, and the rest a scroll away (by key too, so it takes the focus). */
 function Still({ lines, unread, colour, space }: { lines: readonly Heard[]; unread: readonly number[]; colour: Colour; space: LinesAt | null }) {
   const list = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [lines, space]);
   return (
-    <ol className="passing still" style={within(space?.still)} aria-live="polite" ref={list}>
+    <ol className="passing still" tabIndex={0} aria-label="Messages" aria-live="polite" ref={list}>
       {lines.map((l) => (
         <li key={l.id} className={unread.includes(l.id) ? 'new' : undefined}>
           <Line line={l} colour={colour} />
@@ -144,6 +144,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   const social = useSocial();
   const prefs = usePrefs();
   const voice = useVoice();
+  const online = useNet().status === 'online';
   const [draft, setDraft] = useState('');
   /** Which line refused as too fast is being answered "Slow down" (each anew), or none. */
   const [slow, setSlow] = useState<number | null>(null);
@@ -170,12 +171,14 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   };
   // With a card in hand everything here lets the pointer through, so it can never take a drop or a click meant for the table.
   const holding = room.phase === 'playing' && !!room.game?.players.find((p) => p.seat === room.seat)?.holding;
-  const inVoice = voice.wanted !== null;
+  const { inVoice } = voice;
+  /** Everyone in voice, those whose connection dropped a moment ago among them: their place is held for them. */
+  const voices = [...social.inVoice, ...social.voiceHeld.map((m) => ({ ...m, away: true }))];
   /** Those without a seat (waiting for one, or just watching), and whether you are one: the host may keep them out of the chat, or of voice. */
   const watchers = room.players.filter((p) => p.seat === null);
   const watching = room.seat === null;
   const mayText = social.text && (!watching || social.watchText);
-  const mayVoice = social.voice && (!watching || social.watchVoice);
+  const voiceOpen = mayVoice(room, social);
   /** Whoever may not type can still read: the chat opens for them once there is something in it. */
   const mayRead = mayText || (social.text && social.lines.length > 0);
   const reading = open === 'chat' && mayRead;
@@ -185,7 +188,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   /** On a phone on its side the eye stands top right on its own: there the chat's row would reach over the felt. */
   const eyeAlone = shape === 'low';
   const covered = useCovered();
-  const voiceSlip = open === 'voice' && mayVoice;
+  const voiceSlip = open === 'voice' && voiceOpen;
   // A press anywhere else puts a slip away.
   const slip = voiceSlip || open === 'watchers';
   useDismiss(root, slip, () => setOpen(null));
@@ -281,17 +284,17 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
           </button>
         )}
         {/* The headset opens the voice slip. Out of voice it beckons while anyone is in it: yellow, with how many. */}
-        {mayVoice && (
+        {voiceOpen && (
           <button
             type="button"
-            className={`mic${inVoice ? '' : ' join'}${!inVoice && social.inVoice.length ? ' calling' : ''}${inVoice && voice.speaking.includes(room.me) && !voice.muted ? ' speaking' : ''}${voiceSlip ? ' open' : ''}`}
+            className={`mic${inVoice ? '' : ' join'}${!inVoice && voices.length ? ' calling' : ''}${inVoice && voice.speaking.includes(room.me) && !voice.muted ? ' speaking' : ''}${voiceSlip ? ' open' : ''}`}
             aria-expanded={voiceSlip}
-            aria-label={inVoice ? `In voice: ${social.inVoice.length}. Who is there, mute yourself, leave` : `Open voice${social.inVoice.length ? `: ${social.inVoice.length} in it` : ''}`}
-            data-tip={social.inVoice.length ? `${inVoice ? 'In voice' : 'Open voice'}: ${social.inVoice.map((m) => name(m.id)).join(', ')}` : 'Open voice'}
+            aria-label={inVoice ? `In voice: ${voices.length}. Who is there, mute yourself, leave` : `Open voice${voices.length ? `: ${voices.length} in it` : ''}`}
+            data-tip={voices.length ? `${inVoice ? 'In voice' : 'Open voice'}: ${voices.map((m) => name(m.id)).join(', ')}` : 'Open voice'}
             onClick={() => toggle('voice')}
           >
             {headset}
-            {social.inVoice.length > 0 && social.inVoice.length}
+            {voices.length > 0 && voices.length}
           </button>
         )}
         {mute}
@@ -330,15 +333,15 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
                 Leave
               </button>
             ) : (
-              <button type="button" className="go join" onClick={() => void joinVoice()}>
+              <button type="button" className="go join" disabled={!online} onClick={() => void joinVoice()}>
                 Join
               </button>
             )}
           </header>
           {!inVoice && voice.error && <small className="mic-error">{voice.error}</small>}
-          {social.inVoice.length > 0 && (
+          {voices.length > 0 && (
             <ul>
-              {social.inVoice.map((m) => {
+              {voices.map((m) => {
                 const me = m.id === room.me;
                 const off = me ? voice.muted : m.muted;
                 return (
@@ -357,7 +360,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
                         </span>
                       )
                     )}
-                    {m.away && <AwayMark />}
+                    {'away' in m && <AwayMark />}
                     {!me && voice.links[m.id] === 'failed' && <small className="bad" data-tip="Your two networks cannot reach each other directly">can't connect</small>}
                     {!me && voice.links[m.id] === 'connecting' && <small>connecting…</small>}
                   </li>
@@ -371,9 +374,9 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
 
       {/* Under the buttons, on the cloth: the line to type in (once Chat is pressed), and what is being said. */}
       {social.text && !slip && (
-        <div className="chat-under">
+        <div className="chat-under" style={within(reading ? social.space?.still : social.space?.passing)}>
           {reading && mayText && (
-            <form onSubmit={submit}>
+            <form onSubmit={submit} className={social.space?.field ? 'in-row' : undefined} style={social.space?.field ?? undefined}>
               <input autoFocus value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} placeholder="Say something" aria-label="Message" autoComplete="off" enterKeyHint="send" />
               {slow !== null && (
                 <em key={slow} className="slow" role="status">

@@ -775,7 +775,9 @@ client/fittings.ts): never on the felt or on anything of yours, and clear of eve
 such a room. A phone has none: there they lie over no more of the others' cards than two lines take. The newest that fit
 are shown, each cut short after two rows (one, where there is room for no more). Pressing a line reads them all and
 sends them away; pressing one that is cut short opens the chat. With the chat open every line is whole, and they scroll, in a
-room that may lie over the others' cards but still not over the felt or yours.
+room that may lie over the others' cards but still not over the felt or yours. The line you type in is at the top of that
+room; where it is too low for both, it is in the row of the buttons. Nothing of the chat is drawn or takes a tap outside
+its room, and with a card in hand none of it takes any.
 
 - **Text chat.** Enter sends. Plain text, at most 300 characters, shown with the sender's name in their colour. The
   server stamps the sender and allows each player 5 messages per 5 seconds (the excess is dropped; the client keeps the
@@ -788,22 +790,24 @@ room that may lie over the others' cards but still not over the felt or yours.
 - **Who comes and goes** is written by each window itself, from who is at the table and in voice (`look`, client/social.ts):
   "Ada joined the table", "Ada left the table", "Ada joined voice", "Ada left voice". Those within half a second of the
   first share a line (`GATHER_MS`). Nothing is said of yourself, of bots, or of someone whose connection drops and comes
-  back, at the table or in voice. Not of anything that happened while text chat was off. Someone joining or leaving voice
+  back: at the table, however long it took; in voice, while their place is held (after that they have left it, and join
+  again). Not of anything that happened while text chat was off. Someone joining or leaving voice
   is also a soft boop, rising or falling (your own channel).
-- **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and the microphone is asked for only when you
-  press **Join** on it. Then: **Leave** (in Join's place; the slip stays open), a microphone beside your name and in the
-  row of buttons that mutes you, who else is there and who is muted, a ring around whoever is making sound (your own goes
-  by what is sent), and your microphone's level and gate.
-- **When the microphone is on.** What you last chose is one thing, kept in one place (`Choice`, client/voice.ts): the table
-  you are in voice at, if any, and whether you are muted. Join, Leave and mute change it; leaving the table, the host
-  keeping you out, or the browser refusing the microphone ends it. The microphone only follows it. A dropped websocket
-  keeps the microphone for ten seconds (`HOLD_MS`): back sooner, nothing has changed. Down longer, it is released, or no
-  longer asked for, and taken again once back if you were unmuted; if you were muted you are out of voice. Muting or
-  leaving meanwhile counts. A page loaded again at its table (as every page is after a deploy) takes it again too, muted
-  if it was: the browser may ask for the microphone again.
-- **Who is in voice** is the server's to say (`inVoice`, server/chat.ts), by player. The place of someone whose connection
-  drops is kept for the same ten seconds, over a restart of the server too, and they are listed as away until their
-  window says it is in voice again: the list, the lines and the boops are all that one list.
+- **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and **Join** on it asks for the microphone. Then:
+  **Leave** (in Join's place; the slip stays open), a microphone beside your name and in the row of buttons that mutes
+  you, who else is there and who is muted, a ring around whoever is making sound (your own goes by what is sent), and your
+  microphone's level and gate.
+- **Who is in voice** is the server's to say (`places`, server/chat.ts), by player. The place of someone whose connection
+  drops is held for them for ten seconds (`HOLD_MS`), and they are listed as away until their window says it is in voice
+  again. Over a restart of the server the places of everyone then in voice are held for thirty seconds from when it is up
+  (`RESTART_HOLD_MS`): a deploy puts nobody out. Leaving, being kicked and the host's switches end a place, held or not,
+  and whoever comes back as another player has none.
+- **When the microphone is on.** After a press of Join; or, without one, when a window is seated at the table and the
+  server says it holds that very player's place (`seated`, client/voice.ts), as after a short drop, a page loaded again
+  or a deploy: muted if they were, and the browser may ask for the microphone again. With no place held, it takes a press
+  of Join. A dropped connection keeps the microphone for ten seconds at most. Leaving or muting yourself with the line
+  down counts: the server hears of it as the window is back (`Word`), and until then the browser keeps that one word over
+  a reload, which can only close a microphone.
 - **How voices travel.** A WebRTC mesh, audio only: every pair of players in voice has one direct peer connection (15 for
   six of them), so each can see the others' network addresses. Offers, answers and ICE candidates go through the game's
   websocket (`{ t: 'signal', to }`, `to` a player's id); the server forwards them only between two players of the same
@@ -907,8 +911,9 @@ is a few kilobytes and a busy table is a few messages a second.
   round. A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
-  that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the
-  `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
+  that cannot be is not brought back. (A field a table may be without, and that the last version passes over, leaves `KEPT`
+  as it is: then a deploy can be taken back too. The places in voice are one.) The same change deletes every upgrade from
+  a version older than production's (the `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
 - Outgrowing one machine (unlikely) means routing by table code, for example with Fly's `fly-replay` header, so that a table
   always lands on the machine that owns it.
 

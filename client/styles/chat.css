@@ -63,12 +63,9 @@
 
 /* What has just been said, while the chat is closed: words on the cloth under the button, each line on a wash of its own, no box round them all. Only the lines themselves take a tap (it reads them); around them the pointer goes through to the table. */
 .passing {
-  position: absolute;
-  left: 2px;
-  top: 100%;
-  width: var(--w, 100%);
+  position: relative;
   max-height: var(--h, 138px);
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   pointer-events: none;
@@ -444,19 +441,39 @@
   min-width: 44px;
 }
 
-/* Under the chat's buttons, on the cloth: the line to type in and what is being said. No panel. */
+/* Under the chat's buttons, on the cloth: the line to type in and what is being said. No panel, but a box: all of it is
+   in the room there is (fittings.ts, `linesAt`), and nothing of it is seen, or takes a tap, outside that. */
 .chat-under {
   position: absolute;
   left: 2px;
   top: 100%;
-  width: min(340px, 78vw);
+  display: flex;
+  flex-direction: column;
+  width: var(--w, min(340px, 78vw));
+  max-height: var(--h, 50vh);
   margin-top: 8px;
+  overflow: clip;
   pointer-events: none;
 }
 
 .chat-under form {
   position: relative;
+  flex: none;
+  margin-bottom: 8px;
+}
+
+.chat:not(.aside) .chat-under form {
   pointer-events: auto;
+}
+
+/* No room for it and a line under it: it is in the row of the buttons, after them (fittings.ts, `LinesAt.field`). */
+.chat-under:has(form.in-row) {
+  overflow: visible;
+}
+
+.chat-under form.in-row {
+  position: absolute;
+  bottom: 100%;
 }
 
 .chat-under input {
@@ -504,18 +521,18 @@
   }
 }
 
-.chat-under .passing {
-  position: relative;
-  left: 0;
-}
-
-/* With the chat open the lines stand still, whole, and scroll where there are more than fit; the line to type in is above them, in the same room. */
+/* With the chat open the lines stand still, whole, and scroll where there are more than fit: in what the line to type in leaves of the room. */
 .passing.still {
-  max-height: calc(var(--h, 50vh) - 46px);
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   scrollbar-width: none;
 }
 
+.passing.still:focus-visible {
+  outline-offset: -2px;
+}
 
 .passing.still li {
   animation: none;

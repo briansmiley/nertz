@@ -2,7 +2,7 @@
 // Nothing is measured here (there is no page): the buttons are fixed rectangles, about where the stylesheet puts them.
 import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
-import { clockAt, LINE, linesAt, nameAt, pillsAt, rowEnd, UNDER } from './fittings';
+import { clockAt, FIELD, LINE, linesAt, nameAt, pillsAt, rowEnd, UNDER } from './fittings';
 import { computeLayout, grow, meets, NO_FITTINGS, tagged, shapeOf, type Fittings, type Layout } from './layout';
 
 /** The buttons in the corners of a window, and the clock as large as it is drawn (where: nowhere yet). */
@@ -132,6 +132,16 @@ describe('the chat\'s lines', () => {
           expect(meets(box, L.me!.box), `${W}x${H}, ${n}: your cards`).toBe(false);
           expect(room.h, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(LINE.one);
           expect(room.w, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(90);
+        }
+        // The field to type in leaves a line its room under it, or is in the row of the buttons: clear of them, and of the felt.
+        const chat = L.fit.chat!;
+        if (!at.field) expect(at.still.h, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(FIELD + LINE.one);
+        else {
+          const row = { x: chat.x + 2 + at.field.left, y: chat.y, w: at.field.width, h: chat.h };
+          expect(meets(row, chat), `${W}x${H}, ${n}: the buttons`).toBe(false);
+          expect(meets(row, grow(L.middle, L.rim)), `${W}x${H}, ${n}: the felt`).toBe(false);
+          expect(row.w).toBeGreaterThanOrEqual(LINE.least);
+          expect(row.x + row.w).toBeLessThanOrEqual(W);
         }
       }
     }

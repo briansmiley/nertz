@@ -248,7 +248,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   // changes (`keepChanged`), and whatever it is doing as the server goes down (`update`). Kept no longer once that round
   // is scored (what is kept is never a round already in the record) or the table is forgotten.
   const kept = db && { put: db.prepare('insert or replace into room (code, kept) values (?, ?)'), drop: db.prepare('delete from room where code = ?') };
-  /** The `rev` each table was last kept at. */
+  /** How much had changed at each table (`Room.edition`) as it was last kept. */
   const keptAt = new WeakMap<Room, number>();
   const unkeep = (code: string): void => guard('forgetting a kept table', () => void kept?.drop.run(code));
   /** Keeps tables as they are now, in one write: `these`, or else those with a round on that have changed since they were last kept. */
@@ -256,11 +256,11 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     if (!db || !kept) return;
     guard('keeping the tables', () =>
       transaction(db, () => {
-        const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.rev);
+        const due = these ?? [...rooms.values()].filter((room) => room.phase === 'playing' && keptAt.get(room) !== room.edition);
         for (const room of due) {
           guard(`table ${room.code}`, () => {
             kept.put.run(room.code, JSON.stringify(room.kept()));
-            keptAt.set(room, room.rev);
+            keptAt.set(room, room.edition);
           });
         }
       }),

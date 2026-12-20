@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, HOLD_MS, SIGNAL_MAX_LENGTH } from '../shared/chat';
+import { CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, HOLD_MS, RESTART_HOLD_MS, SIGNAL_MAX_LENGTH } from '../shared/chat';
 import { MAX_MESSAGE_BYTES, parseClientMsg, type ClientMsg } from '../shared/protocol';
 import type { RoundLine } from '../shared/types';
-import { roundOver } from './chat';
+import { roundOver, Social } from './chat';
 import { Room } from './room';
-import { FakeConn, roomWith, send } from './testkit';
+import { FakeConn, roomWith, send, signedAs } from './testkit';
 
 afterEach(() => vi.useRealTimers());
 
@@ -55,13 +55,21 @@ describe('text chat', () => {
     expect(other.conns[0]!.lines).toEqual([]);
   });
 
-  it('is sent so that a page on the build before, which reads a list of numbered lines, has it too', () => {
+  it('is sent so that a page on the build before, which reads a list of numbered lines, has it too: the numbers rise, over a restart as well', () => {
+    vi.useFakeTimers();
     const { room, conns } = roomWith(2);
     for (const text of ['one', 'two']) send(room, conns[0]!, { t: 'chat', text });
-    expect(conns[1]!.of('chat').map((m) => [m.lines, m.history])).toEqual([
-      [[{ k: 'said', by: { who: 0, name: 'P0' }, text: 'one', id: 1 }], false],
-      [[{ k: 'said', by: { who: 0, name: 'P0' }, text: 'two', id: 2 }], false],
-    ]);
+    vi.advanceTimersByTime(1000);
+    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())))!;
+    const b = new FakeConn();
+    back.join(b, 'P1', 'tok-0001', true);
+    send(back, b, { t: 'chat', text: 'three' });
+    const sent = [...conns[1]!.of('chat'), ...b.of('chat')];
+    expect(sent.map((m) => [m.lines.map(({ id: _, ...line }) => line), m.history])).toEqual(sent.map((m) => [[m.line], false]));
+    const ids = sent.flatMap((m) => m.lines.map((l) => l.id));
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBeGreaterThan(1_000_000); // (past any the server before numbered, from 1)
+    expect(ids).toEqual([...new Set(ids)].sort((x, y) => x - y));
   });
 
   it('is never part of a snapshot', () => {
@@ -145,12 +153,12 @@ describe('the host switches', () => {
   it('start on, are told to everyone who sits down, and only the host can flip them', () => {
     const { room, conns } = roomWith(2);
     const [a, b] = conns as [FakeConn, FakeConn];
-    expect(b.social).toEqual({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: [] });
+    expect(b.social).toEqual({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: [], held: [] });
     send(room, b, { t: 'social', text: false, voice: false }); // not the host
     expect(room.social.text && room.social.voice).toBe(true);
     expect(a.of('social')).toHaveLength(1);
     send(room, a, { t: 'social', voice: false });
-    for (const conn of [a, b]) expect(conn.social).toEqual({ t: 'social', text: true, voice: false, watchText: true, watchVoice: true, inVoice: [] });
+    for (const conn of [a, b]) expect(conn.social).toEqual({ t: 'social', text: true, voice: false, watchText: true, watchVoice: true, inVoice: [], held: [] });
     send(room, a, { t: 'social', text: false });
     for (const conn of [a, b]) expect(conn.social).toMatchObject({ text: false, voice: false });
     // They can be flipped mid-round too: they are not game rules.
@@ -256,47 +264,162 @@ describe('voice', () => {
     expect(b.of('signal')).toHaveLength(1);
   });
 
-  it('keeps the place of a player who disconnects, or is replaced by a newer socket, for as long as their microphone is held; one who leaves is out', () => {
+  const at = (id: number, muted = false) => ({ id, muted });
+
+  it('holds the place of a player who disconnects, or is replaced by a newer socket, until HOLD_MS after that; one who leaves is out', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     join(room, a, b, c);
     room.disconnect(b);
-    const [here, away] = [(id: number) => ({ id, muted: false }), (id: number) => ({ id, muted: false, away: true })];
-    expect(a.social.inVoice).toEqual([here(0), away(1), here(2)]);
+    // (A window on the build before reads `inVoice` alone, and takes whoever is in it to have a connection to make.)
+    expect(a.social).toMatchObject({ inVoice: [at(0), at(2)], held: [at(1)] });
     send(room, a, { t: 'signal', to: 1, data: '.x' }); // b is seated but away
     expect(b.of('signal')).toEqual([]);
 
     const c2 = new FakeConn(); // same token, second socket: in voice once it says so
     room.join(c2, 'P2', 'tok-0002', true);
     expect(c.closed).toBe(true);
-    for (const conn of [a, c2]) expect(conn.social.inVoice).toEqual([here(0), away(1), away(2)]);
+    for (const conn of [a, c2]) expect(conn.social).toMatchObject({ inVoice: [at(0)], held: [at(1), at(2)] });
     send(room, a, { t: 'signal', to: 2, data: '.x' });
     expect(c2.of('signal')).toEqual([]);
     join(room, c2);
-    expect(a.social.inVoice).toEqual([here(0), away(1), here(2)]);
+    expect(a.social).toMatchObject({ inVoice: [at(0), at(2)], held: [at(1)] });
     vi.advanceTimersByTime(HOLD_MS);
-    expect(a.social.inVoice).toEqual([here(0), here(2)]);
+    expect(a.social).toMatchObject({ inVoice: [at(0), at(2)], held: [] });
 
     send(room, c2, { t: 'leave' });
-    expect(a.social.inVoice.map((m) => m.id)).toEqual([0]);
+    expect(a.social).toMatchObject({ inVoice: [at(0)], held: [] });
     room.close();
   });
 
-  it('keeps their places over a restart of the server, as over any drop', () => {
+  it('holds it no longer for windows that come and go without taking it up', () => {
     vi.useFakeTimers();
-    const { room, conns } = roomWith(3);
+    const { room, conns } = roomWith(2);
     join(room, conns[1]!);
-    send(room, conns[2]!, { t: 'voice', on: true, muted: true });
-    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())))!;
+    room.disconnect(conns[1]!);
+    for (let i = 0; i < 2; i++) {
+      vi.advanceTimersByTime(HOLD_MS / 2 - 1);
+      const again = new FakeConn();
+      room.join(again, 'P1', 'tok-0001', true);
+      expect(again.social.held).toEqual([at(1)]);
+      room.disconnect(again);
+    }
+    vi.advanceTimersByTime(2);
+    expect(conns[0]!.social.held).toEqual([]);
     room.close();
+  });
+
+  it('tells a window whose place is held before its first snapshot, and holds none once the player has left voice, was kicked, or is kept out by the switches, though they are on again', () => {
+    vi.useFakeTimers();
+    const ways: [string, (room: Room, host: FakeConn, conn: FakeConn) => void, boolean][] = [
+      ['away', () => {}, true],
+      ['left', (room, _, conn) => send(room, conn, { t: 'voice', on: false, muted: false }), false],
+      ['kicked', (room, host) => send(room, host, { t: 'kick', id: 1 }), false],
+      ['voice off and on', (room, host) => [false, true].forEach((voice) => send(room, host, { t: 'social', voice })), false],
+      ['off and on for those watching', (room, host) => (send(room, host, { t: 'sit', id: 1, on: false }), [false, true].forEach((watchVoice) => send(room, host, { t: 'social', watchVoice }))), false],
+    ];
+    for (const [how, then, holds] of ways) {
+      const { room, conns } = roomWith(3);
+      const [host, b] = conns as [FakeConn, FakeConn];
+      join(room, b);
+      if (how === 'left') then(room, host, b);
+      room.disconnect(b);
+      if (how !== 'left') then(room, host, b);
+      const back = new FakeConn();
+      room.join(back, 'P1', 'tok-0001', true);
+      room.flush();
+      expect(back.msgs.map((m) => m.t).filter((t) => t === 'social' || t === 'state').slice(0, 2), how).toEqual(['social', 'state']);
+      expect(back.of('social')[0]!.held, how).toEqual(holds ? [at(1)] : []);
+      expect(host.social.inVoice, how).toEqual([]);
+      room.close();
+    }
+  });
+
+  it('is the player\'s and not the window\'s: signed in as someone else at the table, it has theirs', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const ada = new FakeConn();
+    room.join(ada, 'Ada', 'tok-0009', true, signedAs('ada'));
+    send(room, ada, { t: 'voice', on: true, muted: true });
+    join(room, conns[1]!);
+    room.disconnect(conns[1]!);
+    const now = new FakeConn();
+    room.join(now, 'P1', 'tok-0001', true, signedAs('ada'));
+    room.flush();
+    expect(now.room.me).toBe(2);
+    expect(now.social).toMatchObject({ inVoice: [], held: [at(2, true), at(1)] });
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(now.social.held).toEqual([]);
+    room.close();
+  });
+
+  it('holds their places over a restart of the server, from when it is up again; one held already, no longer than it was', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(4);
+    join(room, conns[1]!, conns[3]!);
+    send(room, conns[2]!, { t: 'voice', on: true, muted: true });
+    room.disconnect(conns[3]!);
+    vi.advanceTimersByTime(HOLD_MS / 2);
+    const kept = JSON.stringify(room.kept());
+    room.close();
+    const soon = Room.restored(JSON.parse(kept))!;
+    const d = new FakeConn();
+    soon.join(d, 'P3', 'tok-0003', true);
+    expect(d.social.held).toEqual([at(1), at(3), at(2, true)]);
+    vi.advanceTimersByTime(HOLD_MS / 2);
+    expect(d.social.held).toEqual([at(1), at(2, true)]);
+    soon.close();
+
+    vi.advanceTimersByTime(60_000); // (a slow deploy)
+    const back = Room.restored(JSON.parse(kept))!;
     const [a, c] = [new FakeConn(), new FakeConn()];
     back.join(a, 'P0', 'tok-0000', true);
+    vi.advanceTimersByTime(RESTART_HOLD_MS - 1);
     back.join(c, 'P2', 'tok-0002', true);
-    expect(a.social.inVoice).toEqual([{ id: 1, muted: false, away: true }, { id: 2, muted: true, away: true }]); // prettier-ignore
+    expect(a.social).toMatchObject({ inVoice: [], held: [at(1), at(2, true)] });
     send(back, c, { t: 'voice', on: true, muted: true });
-    vi.advanceTimersByTime(HOLD_MS);
-    expect(a.social.inVoice).toEqual([{ id: 2, muted: true }]);
+    vi.advanceTimersByTime(1);
+    expect(a.social).toMatchObject({ inVoice: [at(2, true)], held: [] });
     back.close();
+  });
+
+  it('is kept under a name the server before this one has no field of: it takes each for its own, and reads the rest', () => {
+    const { room, conns } = roomWith(2);
+    expect(Object.keys(room.kept().social)).toEqual(['text', 'voice', 'watchText', 'watchVoice']);
+    join(room, conns[1]!);
+    const { places, ...switches } = room.kept().social;
+    expect(places).toEqual([at(1)]);
+    expect(Object.keys(switches)).toEqual(['text', 'voice', 'watchText', 'watchVoice']);
+    // (The fields of that server's `Social`, which its `restore` assigned onto.)
+    for (const own of ['recent', 'signalBudget', 'inVoice', 'kept', 'restore', 'joined', 'away', 'handle', 'state', 'announce', 'passed', 'tell', 'pass']) expect(Object.keys(room.kept().social)).not.toContain(own);
+    // And a table it kept has no places: nobody is in voice.
+    const back = new Social();
+    back.restore(switches, () => []);
+    expect(back.kept()).toEqual(switches);
+    room.close();
+  });
+
+  it('is a change to what is kept, as are the switches, so that a table nobody plays a card at is kept again', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(2);
+    const [a, b] = conns as [FakeConn, FakeConn];
+    let was = room.edition;
+    const changed = () => was !== (was = room.edition);
+    const rev = room.rev;
+    join(room, b);
+    expect(changed()).toBe(true);
+    send(room, b, { t: 'voice', on: true, muted: true });
+    expect(changed()).toBe(true);
+    send(room, a, { t: 'social', text: false });
+    expect(changed()).toBe(true);
+    send(room, a, { t: 'chat', text: 'not kept' });
+    expect(changed()).toBe(false);
+    expect(room.rev).toBe(rev);
+    room.disconnect(b);
+    was = room.edition;
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(changed()).toBe(true);
+    room.close();
   });
 });
