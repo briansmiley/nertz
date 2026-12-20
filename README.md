@@ -759,7 +759,7 @@ before it looks again. On an empty stock the same intent turns the waste over, w
 flight.
 
 **Tables.** `{ t: 'create', name, token }` opens a table and the server picks the code, which comes back in the first
-snapshot. `{ t: 'join', room, name, token }` sits down at an existing table; a code that does not exist is answered with an
+snapshot. `{ t: 'join', room, name, token }` sits down at an existing table (with `back`, comes back to the seat its token has there); a code that does not exist is answered with an
 error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, and so does the
 only person at a table, whatever it is doing. Joining the same table as someone else on the same connection gives up
 the old place too. Leave always goes through, even when the player has used up their allowance of changes.
@@ -862,6 +862,7 @@ server/   Node http + ws
 client/   Vite + React
   net.ts        the websocket store and prediction
   address.ts    the address: what each path is, and the one place it is written
+  who.ts        who this browser was last told is signed in: the one record of it, for all its windows
   view.ts       what is up (a table, the decks page, the home page and its pad's side), from the address, the table and who is signed in
   layout.ts     pure geometry: where everything on the felt goes for a window size
   Table.tsx     the table during a round
@@ -1111,11 +1112,20 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   name's own). And whether that page is `private` (off unless they switch it on), and their deck style,
   with whether they have **Nertz on left**.
 
-Who someone at a table is signed in as is what their socket's cookie said as it opened, and is never sent to anyone
-else: the room tells someone signed in only where the others signed in have their pages (`PlayerView.handle`), unless
-a page is private, and a guest not even that. Only a socket opened from a page of ours (its `Origin` is `PUBLIC_URL`) is signed in as anyone: from any other
-page it is a guest's. The same account in two windows (or on two devices) is one player at a table: the newer window takes them over and
-the older is closed (`Room.join`), so a round has at most one hand of an account, and the database holds it to that.
+Who someone at a table is signed in as is what their socket's cookie said as it opened, and a hand belongs to that signing
+in, kept with the seat whether its player is there or away (`SignedAs.session`): once it is over, signed out in whichever
+window or run out, the hand is nobody's, on the table and on the record alike (`Room.lapse`, at each sign-out, once a
+minute, as a round is scored and as a kept table comes back). The socket is told (`welcome`), and everyone at the table
+sees a guest, themselves too (`PlayerView.guest`). Someone signed in goes by their account's name there. A window that
+finds someone else signed in than its socket says opens it anew (client/account.ts), and says it is only coming `back`:
+it keeps its seat, and the hand goes on as whoever it is now, by their name; or as a guest's, if they are at that table
+already in another window, which is left alone. Who they are is never sent to anyone else: the room tells someone signed
+in only where the others signed in have their pages (`PlayerView.handle`), unless a page is private, and a guest not even
+that. Only a socket opened from a page of ours (its `Origin` is `PUBLIC_URL`) is signed in as anyone: from any other page
+it is a guest's. The same account come to a table from a second window (or device) is one player there: the newer window
+takes them over and the older is closed (`Room.join`), so a round has at most one hand of an account, and the database
+holds it to that: someone who has left with a hand still in the round counts, so another window with a hand in it that becomes them is a guest
+until that round is scored, and should two hands of an account ever come to the record, the second is kept as nobody's (`Rounds.keep`).
 
 `GET /stats?among=all|humans|mixed|bots|real` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
@@ -1147,11 +1157,11 @@ of people, for a win percentage, a tie counting half. One choice, kept in the br
 no handle in the list and no figures. You can still unfollow them in the margin of Following. The game asks
 first, as you cannot follow them again while their page is private.
 
-Rounds played offline count too, for whoever was last signed in in that browser (a sign-in that was good is trusted
+Rounds played offline count too, for whoever was last signed in in that browser as the round ends, whose name the table shows (a sign-in that was good is trusted
 offline: there is nobody to ask), unless **Save stats** (in the settings while offline, when someone was signed in
 there last; on unless switched off) says not. They wait in the browser (`client/record.ts`) and go as soon as there is a network,
 without going back online: the server takes them for that same account if it is signed in there; another account's wait for theirs. **Sign out** beside Save stats forgets the
-account there (nothing more is kept; what was waits for it) and signs the browser out once the server is back. `POST /stats {id, account, at, round}` takes
+account there (nothing more is kept; what was waits for it), ends the browser's notifications, and signs it out at the server once that is back. `POST /stats {id, account, at, round}` takes
 one, for the cookie's account: 401 for nobody signed in and 409 for someone signed in who is not `account` (it keeps
 waiting), 400 for anything but a round of one person and bots that holds together (it is dropped), and the person's
 hand is the account's whatever was sent. Its log goes with it only if it plays back on the server's engine to the end
@@ -1172,6 +1182,18 @@ At boot the server uses the same rules to clear what an older server left of any
 and originals no profile names. If either fails the server logs it and carries on. It skips both on a database
 from a newer build.
 
+Who is signed in is written down once in a browser, for all its windows (`client/who.ts`, `nertz.account`): as one of
+them learns that it is someone else, or nobody, or changes something of the account's, the others ask the server for
+themselves, and each does as it comes back in front. Only that answer says who is signed in, and all that goes by it is
+told in one way (`onWho`); the answer to a change touches only what was changed. What a window asks is asked for whoever it shows: it says who (the header `x-nertz-as`, `AS_HEADER`), and where
+somebody else is signed in by then it is a 401 and nothing is done, and the window learns who it is. A
+change that does not say is refused; for this release only, a window from the one before is served by its cookie for what
+it could change then, but not to delete the account (`unnamed`, server/http.ts). Signing out is `DELETE /profile/session`:
+it ends the signing in the window means (`?of=`, its id, as `GET /profile` said it), if the cookie is that same person's, and
+no other: one of theirs begun since stands; until the server has taken it, the browser keeps which it owes (`nertz.signOut`). The cookie is left, good for nothing. What is kept for an account and not at the server yet (a deck
+style, a real game being written) is kept under its id, waits for it whoever is signed in meanwhile, and goes with the
+account when that is deleted.
+
 ### Beacon
 
 When someone signed in sits down at a table, those who follow them can be pinged, and the ping opens that table
@@ -1180,26 +1202,31 @@ When someone signed in sits down at a table, those who follow them can be pinged
 - **Send**, yours: **Off** (as it starts), **Mutuals** (only followers you follow back) or **Followers**. While it is on, a
   lit point stands beside the heading.
 - **Receive**, the pings of those you follow, in this browser (web push: one browser is one account's at a time, and
-  that stops once someone else is signed in there, or nobody: `settlePush`; at most `MAX_DEVICES` to an account). Turned on, it shows a notification at once ("Notifications are on"): a device that hides
+  that stops once someone else is signed in there, or nobody, signed out in any window, offline too: `settlePush`. The server takes a browser as
+  that of the signing in it was turned on in, asks again as each ping goes out, and forgets it once that is over; it is told again each time it is known who is signed in; at most `MAX_DEVICES` to an account). It is off once either end has let go, and until one has, says so and tries again. Turned on, it shows a notification at once ("Notifications are on"): a device that hides
   them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and the row says how.
 
 A ping goes out when someone with their Beacon on comes to a **public** table with a seat free, by opening it or
 joining it: never for a private table (a new table's first eight seconds, its host's time to make it private, are
 waited out first, as for the home page's list), never for a full one, never from or to a guest, never from someone whose page is private, and never to someone at that table already. Each follower is
 pinged of any one person at most once an hour, however often they leave and come back (`PING_EVERY_MS`; counted in
-memory). It says "Ada is at a table", and leads to `/?room=<code>`: in the window already at that table, else a new one, so that no other game is left. Each one sent is a line in the server's log.
+memory). One none of whose browsers could be reached was not pinged, and is the next time. It says "Ada is at a table", by the name on their page, and leads to `/?room=<code>`: in the window already at that table, else a new one, so that no other game is left. A browser that cannot be reached just then gets it within ten minutes or not at all (`PING_KEPT_S`). Each one sent is a line in the server's log.
 
 Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`,
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`
-address). Without the keys there is no Beacon: nothing of it is shown, and nothing is sent (`GET /profile/push` is
+address). Without the keys, or with two that are not a pair (the server says so as it starts), there is no Beacon: nothing of it is shown, and nothing is sent (`GET /profile/push` is
 404). `PUT /profile/push` takes a browser's `PushSubscription`, signed in, at one of the push services it knows (`PUSH_HOSTS`);
-`DELETE /profile/push {endpoint}` forgets one, as the server does itself when a push service says a browser is gone.
+`DELETE /profile/push {endpoint, of}` forgets one of the account `of`, as the server does itself when a push service says a browser is gone.
+`PUT /profile/push?moved`, with the address it had as `was`, is its service worker's (public/sw.js): the browser goes on taking the pings it took,
+of whoever it did, and one that took none is a 404.
 
 ### Signing in
 
 `server/accounts.ts` is the only file that knows how: it hands the work to [Better Auth](https://better-auth.com), which
 does the exchange with Google, sends and checks codes by email (its `emailOTP` plugin, sent through Resend), keeps the
-session in a cookie, and keeps its tables in the database. Everything of Better Auth's is served under `/api/auth`. One
+session in a cookie, and keeps its tables in the database. Someone stays signed in for 90 days from when they were last
+here: `GET /profile`, which every window asks as it opens and as it comes back in front, makes the session's row and its
+cookie last that long again, once a day at most (`comeBack`), and nothing else does. Everything of Better Auth's is served under `/api/auth`. One
 email address is one account whichever way someone comes in: Google's word for an address and a code sent to it are both
 proof of it. A code is six digits, good for ten minutes and three tries, kept hashed, and asked for at most three times a
 minute from one place; any one address is sent eight a day at most, whoever asks (`CODES_A_DAY`), which caps the guesses

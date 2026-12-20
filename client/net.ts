@@ -231,9 +231,9 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
 /** A Nertz call is on the table that this window has not yet said it heard (it has not sent `heard`, or not been answered). */
 export const hearsCall = (room: RoomView | null): boolean => !!room?.game && room.seat !== null && yetToHear(room.game).includes(room.seat);
 
-/** What a socket says first: sit down at the table we know, or ask the server to open one. */
-export function hello(room: string | null, name: string, token: string): ClientMsg {
-  return room ? { t: 'join', room, name, token } : { t: 'create', name, token };
+/** What a socket says first: sit down at the table we know (`back`: we were at it, and this is another line to it), or ask the server to open one. */
+export function hello(room: string | null, name: string, token: string, back = false): ClientMsg {
+  return room ? { t: 'join', room, name, token, ...(back && { back }) } : { t: 'create', name, token };
 }
 
 // ---------------------------------------------------------------- store
@@ -247,11 +247,12 @@ export type Status = 'idle' | 'connecting' | 'rejoining' | 'online' | 'reconnect
 /**
  * The session's line is down: `since` when (`Date.now()`, as it first went: however many reconnects have failed
  * since), and `why`: the server stopped to be put up anew, and said so as it closed the line (`CLOSE_UPDATE`); or it
- * is lost (the network, a server that is not there, a table not yet reached at all).
+ * is lost (the network, a server that is not there, a table not yet reached at all); or this window hung up, to open it
+ * anew (`redial`), and has not failed to.
  */
 export interface Down {
   since: number;
-  why: 'update' | 'lost';
+  why: 'update' | 'lost' | 'anew';
 }
 
 /**
@@ -291,9 +292,11 @@ const SEAT_KEY = 'nertz.seat';
  * us the code of the table we asked it to open. It ends only in `end`: whichever way the window leaves (`stop`), or as another takes its place (`open`).
  * `local`: the table is this window's own, and so is its line: the settings said offline as the session began. As it
  * began, so it is until it ends.
+ * `name`: what it came to the table under: what it goes by there is the table's to say (an account's is its own).
+ * `back`: it has been at that table, and only comes back to it: whoever is signed in by now, it keeps its seat.
  * `company`: the bots a table it asks the server to open is opened with (`playOnline`).
  */
-let session: { room: string | null; name: string; local: boolean; company?: readonly Bot[] } | null = null;
+let session: { room: string | null; name: string; back: boolean; local: boolean; company?: readonly Bot[] } | null = null;
 /** A bot as it sits at one table, to be seated so at another. */
 type Bot = Pick<Extract<ClientMsg, { t: 'addBot' }>, 'level' | 'name' | 'backs'>;
 /** `NetState.offline` as it is now: the session's way, and with none the settings'. */
@@ -531,6 +534,30 @@ function hear(): void {
   else if (hearsCall(state.get().room)) send({ k: 'heard' });
 }
 
+/**
+ * Who the server has this window's line signed in as (an account's id, null for nobody), as it said: what its cookie said
+ * as it opened, until that is signed out. Undefined until it has said, and for a table of this window's own.
+ */
+let lineAs: string | null | undefined;
+export const signedOnLine = (): string | null | undefined => lineAs;
+const told = signal<string | null | undefined>();
+/** Calls `l` as the server says who the line is signed in as. Returns the way to stop. */
+export const onSignedOnLine = told.on;
+
+/**
+ * Opens the line anew, at once, at the same table and in the same seat: who it is signed in as is its cookie's to say as
+ * it opens, and that says someone else by now (client/account.ts). As for any line that is lost, but that nobody lost it
+ * (`Down`), and it is known to have its way back. Whether it was: not for a table still being opened, which the new line would open again.
+ */
+export function redial(): boolean {
+  if (!session?.room || session.local || !socket) return false;
+  dropped(state.get().down?.why ?? 'anew');
+  clearTimeout(retry);
+  attempts = 0;
+  connect();
+  return true;
+}
+
 /** What each message from the server does, by its type: one that is in `ServerMsg` and not here does not compile. */
 const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => void } = {
   state: (msg) => {
@@ -538,7 +565,7 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     const first = !sync.synced; // (of this connection)
     if (session && !sync.server) {
       const opened = session.room === null; // (a table this window opened, not one it came to or sat back down at)
-      session.room = msg.room.code; // a reconnect rejoins this table instead of opening another
+      [session.room, session.back] = [msg.room.code, true]; // a reconnect rejoins this table instead of opening another
       if (!session.local) keep({ room: session.room, name: session.name });
       // A table just opened, with a screen in the address to open it into (`?screen=`): asked for at once.
       const asked = opened && testing(msg.room) ? screenInUrl() : undefined;
@@ -553,7 +580,11 @@ const receive: { [T in ServerMsg['t']]: (msg: Extract<ServerMsg, { t: T }>) => v
     rest();
     if (first && !session?.local) renew(); // (a table of this window's own would be gone with the page)
   },
-  welcome: (msg) => void (serving = msg.build),
+  welcome: (msg) => {
+    serving = msg.build;
+    lineAs = msg.as;
+    told.tell(msg.as);
+  },
   error: (msg) => set({ error: msg.message }),
   snipe: snipes.tell,
   drag: drags.tell,
@@ -572,7 +603,7 @@ function connect(): void {
   const line: Line = (session.local ? local : wire)({
     open: () => {
       if (socket !== line || !session) return;
-      post(hello(session.room, session.name, token()));
+      post(hello(session.room, session.name, token(), session.back));
       if (!session.room) for (const bot of session.company ?? []) post({ t: 'addBot', ...bot });
       toldDeck = null;
       tell(); // my cards' faces and backs, for everyone at the table
@@ -592,10 +623,11 @@ function connect(): void {
     close: (code, reason) => {
       if (socket !== line) return;
       if (code === CLOSE_OVER) return stop(reason);
-      dropped(code === CLOSE_UPDATE);
+      dropped(code === CLOSE_UPDATE ? 'update' : 'lost');
     },
   });
   socket = line;
+  lineAs = undefined;
   heard = Date.now();
   sync = { ...sync, ...freshLink }; // (the table and its clock are the session's: they stay)
   dealing = { ...dealing, looking: false };
@@ -605,12 +637,13 @@ function connect(): void {
  * The line is down: the socket said it closed, or it has gone silent (`SILENT_MS`), which is all a window is told of a
  * line that died while it was off the network. Either way the socket is done with, and the window reconnects; its seat
  * is waiting for it. The one place the state is `reconnecting`, and `down` said: since the first drop (each failed
- * reconnect drops here again), and for an update once the server has said so (`update`).
+ * reconnect drops here again), and for an update once the server has said so.
  */
-function dropped(update = false): void {
+function dropped(why: Down['why'] = 'lost'): void {
   const old = socket;
   socket = null;
   old?.close();
+  const was = state.get().down;
   if (state.get().status === 'online') known.drops++; // (a failed reconnect drops here again: it is the same outage)
   // Unacknowledged intents died with the connection: show the plain snapshot until we are back, its groups in flight
   // as far as this window's clock has them now (one that is down here stays down), and no further until the next try.
@@ -619,7 +652,7 @@ function dropped(update = false): void {
   timed(null);
   call = void clearTimeout(call?.wait);
   // (Not yet at its table, a session is not at one it replaced either: that goes with the line.)
-  show({ status: 'reconnecting', down: { since: state.get().down?.since ?? Date.now(), why: update ? 'update' : (state.get().down?.why ?? 'lost') }, error: null });
+  show({ status: 'reconnecting', down: { since: was?.since ?? Date.now(), why: was?.why === 'update' ? 'update' : why }, error: null });
   clearTimeout(step);
   clearTimeout(retry);
   retry = setTimeout(() => connect(), Math.min(5000, 250 * 2 ** attempts++));
@@ -689,7 +722,7 @@ if (typeof window !== 'undefined') window.addEventListener('online', () => (reli
  */
 function open(room: string | null, name: string, status: 'connecting' | 'rejoining' = 'connecting', local = false, company?: readonly Bot[]): void {
   if (session) end();
-  session = { room, name, local, ...(company && { company }) };
+  session = { room, name, back: status === 'rejoining', local, ...(company && { company }) };
   attempts = 0;
   if (!state.get().room) set({ status, error: null });
   connect();

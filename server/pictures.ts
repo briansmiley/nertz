@@ -40,9 +40,14 @@ export const pictureUrl = (id: string): string => `${PICTURES_PATH}/${id}.webp`;
 /** The id of the picture whose square is served from `path`: null for a path that is none's. */
 export const pictureAt = (path: string): string | null => /^\/pictures\/([0-9a-f]{16})\.webp$/.exec(path)?.[1] ?? null;
 
+/** The most pictures being sent or drawn at once, whoever's: what they come to is held in memory until its turn. */
+const MOST_PICTURES = 16;
+
 export interface Pictures {
   /** At boot, before any new picture is drawn: remove any square or original no profile names any more. */
   tidy(kept: ReadonlySet<string>): void;
+  /** A place for one more picture to be sent and drawn, asked for before any of it is read: the way to give it up. Null for none (`MOST_PICTURES`): it is to come again. */
+  place(): (() => void) | null;
   /** Draws what was sent afresh and keeps it, with the square `crop` of it (else its middle one): its id, or null for what is not a picture we take. Throws if it cannot be written. */
   put(sent: Buffer, crop?: Crop): Promise<string | null>;
   /** Cuts another square from picture `id`'s original, which is kept on as it is: the id of the two as a new picture, for `id` to be removed. Null if it is not there. */
@@ -55,16 +60,18 @@ export interface Pictures {
   serveOriginal(id: string, req: IncomingMessage, res: ServerResponse): void;
 }
 
-/** The picture being drawn, if one is: the next waits for it. */
-let drawing: Promise<unknown> = Promise.resolve();
+/** The picture being drawn, if one is, is done (and held no longer): the next waits for it. */
+let drawing: Promise<void> = Promise.resolve();
+/** How many have a place (`Pictures.place`). */
+let placed = 0;
 
 /**
- * What `draw` draws: null for nothing it can. One at a time: the server has two CPUs, and several pictures drawn at
- * once would take both from the game.
+ * What `draw` draws: null for nothing it can. One at a time: the server has one CPU, and a share of
+ * it (fly.toml), and several pictures drawn at once would take it from the game.
  */
 function inTurn<T>(draw: () => Promise<T | null>): Promise<T | null> {
   const drawn = drawing.then(draw).catch(() => null); // (not a picture, or a broken one)
-  drawing = drawn;
+  drawing = drawn.then(() => {});
   return drawn;
 }
 
@@ -153,6 +160,11 @@ export function openPictures(dir: string): Pictures {
         }
       }
     },
+    place() {
+      if (placed >= MOST_PICTURES) return null;
+      placed++;
+      return () => void placed--;
+    },
     async put(sent, crop) {
       const drawn = await inTurn(async () => {
         const original = await redraw(sent);
@@ -162,10 +174,13 @@ export function openPictures(dir: string): Pictures {
       return drawn && keep(drawn.original, drawn.square);
     },
     async recut(id, crop) {
-      // (Read before anything waits: another cut of it may remove it meanwhile.)
-      const original = await readFile(fullest(id)).catch(() => null);
-      const square = original && (await inTurn(() => cut(original, crop)));
-      return square && keep(original, square);
+      // (Read in its turn, not before: what waits holds nothing. Gone by then, its account has another picture or none.)
+      const drawn = await inTurn(async () => {
+        const original = await readFile(fullest(id));
+        const square = await cut(original, crop);
+        return square && { original, square };
+      });
+      return drawn && keep(drawn.original, drawn.square);
     },
     remove,
     serve(path, req, res) {

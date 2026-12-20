@@ -102,7 +102,7 @@ export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
   | { t: 'create'; name: string; token: string }
   /** Come into (or reconnect to) an existing table: to a seat if one is free and no round is being played, and else to watch, until you ask for one (`sit`). An unknown code is an error. */
-  | { t: 'join'; room: string; name: string; token: string }
+  | { t: 'join'; room: string; name: string; token: string; back?: true }
   | { t: 'start' }
   /** For trying things out, refused by a server in production: the table, just opened, is built into a screen at once (`SCREENS`). Whoever deals, in the lobby before the first round. */
   | ({ t: 'screen' } & ScreenAsked)
@@ -162,8 +162,8 @@ export type ClientMsg =
   | SocialClientMsg;
 
 export type ServerMsg =
-  /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built. A page of another build is loaded again (client/net.ts `renew`). */
-  | { t: 'welcome'; build: string | null }
+  /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built (a page of another build is loaded again: client/net.ts `renew`); and who the socket is signed in as (`Account.id`), or null for nobody. Said again if it is signed out while it is open, in whichever window. */
+  | { t: 'welcome'; build: string | null; as?: string | null }
   /** Full snapshot. `rev` rises on every room change; `ack` is the highest intent seq processed from this client. */
   | { t: 'state'; rev: number; ack: number; room: RoomView }
   /** A complaint about something this connection sent. It changes nothing: the connection goes on. */
@@ -516,7 +516,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       if (!name || !TOKEN_RE.test(v.token)) return null;
       if (v.t === 'create') return { t: 'create', name, token: v.token };
       const room = typeof v.room === 'string' ? v.room.trim().toUpperCase() : '';
-      return isRoomCode(room) ? { t: 'join', room, name, token: v.token } : null;
+      return isRoomCode(room) ? { t: 'join', room, name, token: v.token, ...(v.back === true && { back: true as const }) } : null;
     }
     case 'start':
       return { t: 'start' };

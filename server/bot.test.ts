@@ -351,7 +351,7 @@ describe('Room with bots', () => {
     const [first, second] = host.last.room.players.slice(2).map((p) => p.name) as [string, string];
     expect(first).not.toBe(second);
     expect(host.last.room.players).toEqual([
-      { id: 0, seat: 0, sat: 0, claim: 0, name: 'Ann', connected: true, score: 0, rounds: 0, calls: 0, isHost: true, look: PLAIN_LOOK },
+      { id: 0, seat: 0, sat: 0, claim: 0, name: 'Ann', connected: true, score: 0, rounds: 0, calls: 0, isHost: true, guest: true, look: PLAIN_LOOK },
       { id: 1, seat: 1, sat: 1, claim: 1, name: 'Bea', connected: true, score: 0, rounds: 0, calls: 0, isHost: false, guest: true, look: PLAIN_LOOK },
       { id: 2, seat: 2, sat: 2, claim: 2, name: first, connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'fast', look: PLAIN_LOOK },
       { id: 3, seat: 3, sat: 3, claim: 3, name: second, connected: true, score: 0, rounds: 0, calls: 0, isHost: false, bot: 'slow', look: PLAIN_LOOK },

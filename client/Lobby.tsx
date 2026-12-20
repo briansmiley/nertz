@@ -203,7 +203,7 @@ function Sitters({ room, rules = false }: { room: RoomView; rules?: boolean }) {
         </span>
         <span className="note">
           you
-          <YouGuest />
+          <YouGuest who={me} />
           {mine ? <SitControl place={mine} /> : <StandUp room={room} who={me} />}
         </span>
       </span>

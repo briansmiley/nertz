@@ -7,10 +7,10 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
-import { accountsFromEnv, currentProfiles, openAccounts, type AccountsOptions } from './accounts';
+import { accountsFromEnv, currentProfiles, openAccounts, type AccountsOptions, type SignIn } from './accounts';
 import { profileHandler } from './profile';
 import { realHandler } from './real';
 import { byPush, openBeacon, pushFromEnv, type Push, type PushOptions } from './beacon';
@@ -166,11 +166,17 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     }
   };
 
+  /** Does `what` to each of `these`: what goes wrong at one table is said in the log, and is that table's alone. */
+  const atEach = (these: Iterable<Room>, what: (room: Room) => void): void => {
+    for (const room of these) guard(`table ${room.code}`, () => what(room));
+  };
+
   const sweep = (now = Date.now()): void => {
-    for (const [room, since] of idleSince) {
-      if (now - since < (room.phase === 'lobby' ? LOBBY_TTL_MS : ROOM_TTL_MS)) continue;
-      forget(room);
-    }
+    // (A signing in that runs out says nothing as it does: looked for here.)
+    lapse();
+    accounts?.tidy();
+    const idle = [...idleSince].filter(([room, since]) => now - since >= (room.phase === 'lobby' ? LOBBY_TTL_MS : ROOM_TTL_MS));
+    atEach(idle.map(([room]) => room), forget);
   };
 
   // ---------------------------------------------------------------- http
@@ -213,17 +219,28 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const usage = accounts && rounds && usageHandler({ accounts, rounds });
   const logs = accounts && rounds && logsHandler({ accounts, rounds });
   const real = accounts && rounds && realHandler({ accounts, rounds, home });
-  /** Who each open socket is signed in as: what its cookie said as it opened, for as long as it is open and the account is there. */
-  const signed = new Map<WebSocket, Account>();
+  /**
+   * Who each open socket is signed in as: what its cookie said as it opened, until that signing in is over (signed out, run
+   * out, or the account gone), and then nobody. `over` tells the socket that it is.
+   */
+  const signed = new Map<WebSocket, SignIn & { over: () => void }>();
+  /** Whether a signing in still stands. With accounts off just now, nobody can ask, nor sign out: a table brought back keeps whose hands are whose. */
+  const stands = (session: string | undefined): boolean => !accounts || accounts.stands(session);
   /** An account is gone: its sockets are nobody's from now on, and so is whoever sits at a table as it. */
   const gone = (account: string): void => {
-    for (const [ws, as] of signed) if (as.id === account) signed.delete(ws);
-    for (const room of rooms.values()) room.forgetAccount(account);
+    lapse();
+    atEach(rooms.values(), (room) => room.forgetAccount(account));
   };
+  /** Some signing in may be over: every socket and every seat (whoever has it here or away) of one that is, is nobody's from now on. */
+  const lapse = (): void => {
+    for (const [ws, as] of signed) if (!stands(as.session)) (signed.delete(ws), guard('a signing out', as.over));
+    atEach(rooms.values(), (room) => room.lapse());
+  };
+  accounts?.onEnded(lapse);
   /** An account has changed (its page made private, its picture): its sockets are it as it now is, and so is whoever sits at a table as it. */
   const changed = (account: Account): void => {
-    for (const [ws, as] of signed) if (as.id === account.id) signed.set(ws, account);
-    for (const room of rooms.values()) room.reaccount(account);
+    for (const as of signed.values()) if (as.account.id === account.id) as.account = account;
+    atEach(rooms.values(), (room) => room.reaccount(account));
   };
   /** A table anyone may see listed (`/tables`): someone at it just now, not private, and not just opened (its host may be about to make it private). */
   const listed = (room: Room, now = Date.now()): boolean => room.connected > 0 && !room.unlisted && now - room.openedAt >= listAfterMs;
@@ -233,7 +250,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }) : null;
   // (Nowhere to send a ping without the keys: then there is no Beacon, and nothing of it is shown.)
   const pings = options.pings ?? (options.push ? byPush(options.push) : null);
-  const beacon = accounts && home && pings ? openBeacon({ accounts, url: home, push: pings }) : null;
+  const beacon = accounts && home && pings ? openBeacon({ accounts, push: pings }) : null;
   /**
    * Someone signed in has come to a table: their followers are pinged if they may be called to it (`Room.calls`), and
    * for a table just opened only once it would be on the home page's list, its host's time to make it private first.
@@ -281,7 +298,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     if (!rounds) return;
     writing('keeping a round', () => rounds.keep(round));
   };
-  const tableOptions: RoomOptions = { hearMs, deal: options.deal, record, keep: (room) => keep([room]), came, ...(options.changes && { changes: options.changes }) };
+  const tableOptions: RoomOptions = { stands, hearMs, deal: options.deal, record, keep: (room) => keep([room]), came, ...(options.changes && { changes: options.changes }) };
   // The tables the server before this one kept are back, with nobody at them yet: each is forgotten like any table
   // nobody comes back to. An older one with no upgrade goes. A newer one stays untouched, its code taken too.
   // Each account at one is as it is now, and they are kept again so, at once: an account
@@ -300,6 +317,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       if (!newer.has(code)) unkeep(code);
       continue;
     }
+    room.lapse(); // (signed out, or run out, since it was kept)
     rooms.set(code, room);
     idleSince.set(room, Date.now());
   }
@@ -357,7 +375,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       } else if (path.startsWith(`${PICTURES_PATH}/`)) {
         if (!pictures) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         pictures.serve(path, req, res);
-      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PUSH_PATH || path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) {
+      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PUSH_PATH || path === SESSION_PATH || path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) {
         route(res, 'profile', profile ? () => profile(req, res, path) : null);
       } else if (path === FEEDBACK_PATH) {
         feedback.handle(req, res).catch(() => failed(res, { ok: false }));
@@ -408,14 +426,14 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     if (updating || req.url?.split('?')[0] !== WS_PATH) return socket.destroy();
     const packed = new URLSearchParams(req.url.split('?')[1]).has(PACKED);
     const from = addressKey(clientIp(req));
-    const open = (account: Account | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, account, packed, from));
-    // Who a socket is signed in as is what its cookie says as it opens, and stays so for as long as it is open (`signed`).
+    const open = (as: SignIn | null): void => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, as, packed, from));
+    // Who a socket is signed in as is what its cookie says as it opens, until that signing in is over (`signed`).
     if (!accounts || !req.headers.cookie || req.headers.origin !== home) return open(null);
     const gone = (): void => void socket.destroy(); // (a socket that fails while we ask must not be an error nobody listens for)
     socket.on('error', gone);
-    void accounts.who(req.headers).then((account) => {
+    void accounts.session(req.headers).then((as) => {
       socket.off('error', gone);
-      open(account);
+      open(as);
     });
   });
 
@@ -444,9 +462,8 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
     },
   });
 
-  wss.on('connection', (ws: WebSocket, account: Account | null, packed: boolean, from: string) => {
+  wss.on('connection', (ws: WebSocket, as: SignIn | null, packed: boolean, from: string) => {
     alive.add(ws);
-    if (account) signed.set(ws, account);
     // A few seconds of burst, then `rate` messages per second. One that floods is closed, and nothing more it says is heard.
     const allowance = bucket(rate * RATE_BURST_SECONDS, rate);
     let flooded = false;
@@ -462,10 +479,20 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       while (Buffer.byteLength(fit) > 123) fit = [...fit].slice(0, -1).join('');
       ws.close(CLOSE_OVER, fit);
     };
-    const conn: Conn = { send, close: over };
-    send({ t: 'welcome', build });
+    const conn: Conn = {
+      send,
+      close: over,
+      signed: () => {
+        const as = signed.get(ws);
+        return as && stands(as.session) ? { ...as.account, session: as.session } : null;
+      },
+    };
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
-    const seat = seatAt(conn, tablesFor(from), () => signed.get(ws) ?? null);
+    const seat = seatAt(conn, tablesFor(from));
+    /** Which build the server serves, and who this socket is signed in as: said as it opens, and again once that is over. */
+    const welcome = (): void => send({ t: 'welcome', build, as: signed.get(ws)?.account.id ?? null });
+    if (as) signed.set(ws, { ...as, over: welcome });
+    welcome();
 
     ws.on('pong', () => {
       alive.add(ws);
@@ -505,7 +532,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
 
   const update = (): void => {
     updating = true;
-    for (const room of rooms.values()) guard(`table ${room.code}`, () => (room.halt(), room.flush()));
+    atEach(rooms.values(), (room) => (room.halt(), room.flush()));
     keep(rooms.values());
     for (const ws of wss.clients) ws.close(CLOSE_UPDATE);
   };

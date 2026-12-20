@@ -24,7 +24,7 @@ import { LOGS_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { BOT_LEVELS, cleanName, handleOf, isObj, isRoomCode, MAX_PLAYERS } from '../shared/protocol';
 import { AMONG, RECORD_AMONG, type Page, type RoundEnd } from '../shared/types';
 import type { Accounts } from './accounts';
-import { json, readBytes, TOO_BIG } from './http';
+import { json, jsonIn, preamble, readBytes, TOO_BIG } from './http';
 import { windowed } from './limit';
 import { LOG_BYTES } from './room';
 import { cameToSoon, logOf } from './roundlog';
@@ -140,20 +140,20 @@ async function playedBack(v: unknown, round: RoundRecord): Promise<{ log: NonNul
 }
 
 export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
+  const { who, still, body, nobody } = preamble({ accounts, home });
   const sent = windowed<string>(OFFLINE_SHARES, OFFLINE_MS);
   /** The accounts a round played offline is being read or played back for now: one at a time each. */
   const sending = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (req.method === 'POST' && new URL(req.url ?? '/', 'http://localhost').pathname === STATS_PATH) return offline(req, res);
-    if (req.method !== 'GET') return json(res, 405, null);
     const url = new URL(req.url ?? '/', 'http://localhost');
+    if (req.method === 'POST' && url.pathname === STATS_PATH) return offline(req, res);
+    const me = await who(req, res, url.pathname === STATS_PATH ? ['GET', 'POST'] : ['GET']);
+    if (!me) return;
     const among = RECORD_AMONG.find((a) => a === (url.searchParams.get('among') ?? 'all'));
     if (!among) return json(res, 400, null);
     /** Whose page is asked for (in any case): none, for one's own record. */
     const handle = url.pathname === STATS_PATH ? null : handleOf(url.pathname.slice(STATS_PATH.length + 1));
     if (handle === null && url.pathname !== STATS_PATH) return json(res, 404, null);
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, null);
     if (handle === null) return json(res, 200, rounds.stats(me.id, among));
     const them = accounts.whose(handle);
     if (!them || (them.private && them.id !== me.id)) return json(res, 404, null);
@@ -169,32 +169,29 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
    * counts as played at `at`, or now if that is later.
    */
   async function offline(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!home || req.headers.origin !== home) return json(res, 403, null);
     // (Who it is first: nothing is read, or played back, for nobody, or for someone who has sent their share.)
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, null);
+    const me = await who(req, res, ['GET', 'POST']);
+    if (!me) return;
     const now = Date.now();
     const length = Number(req.headers['content-length']);
     const charged = sharesOf(Number.isSafeInteger(length) && length >= 0 ? length : MAX_OFFLINE_BYTES);
     if (sending.has(me.id) || !sent.take(me.id, now, charged)) return json(res, 429, null);
     sending.add(me.id);
     try {
-      const bytes = await readBytes(req, MAX_OFFLINE_BYTES);
-      sent.give(me.id, charged - sharesOf(bytes === TOO_BIG ? MAX_OFFLINE_BYTES : bytes.length));
-      if (bytes === TOO_BIG) return json(res, 413, null);
-      let body: unknown = null;
-      try {
-        body = JSON.parse(bytes.toString('utf8'));
-      } catch {
-        // (nothing that reads: no round)
-      }
-      const said = body as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
+      const came = await body(req, res, me, MAX_OFFLINE_BYTES, async (from, max): Promise<unknown> => {
+        const bytes = await readBytes(from, max);
+        sent.give(me.id, charged - sharesOf(bytes === TOO_BIG ? max : bytes.length));
+        return bytes === TOO_BIG ? TOO_BIG : jsonIn(bytes);
+      });
+      if (!came) return;
+      const said = came.said as { id?: unknown; account?: unknown; at?: unknown; round?: unknown } | null;
       if (!said || typeof said !== 'object' || typeof said.account !== 'string') return json(res, 400, null);
       if (said.account !== me.id) return json(res, 409, null);
       const { id, at } = said;
       if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id) || !whole(at, 1, Number.MAX_SAFE_INTEGER)) return json(res, 400, null);
       const round = await offlineRound(said.round, me.id, (game) => rounds.offline(me.id, game));
       if (!round) return json(res, 400, null);
+      if (!still(req, me)) return void nobody(res); // (signed out, or deleted, while it was played back: nothing is kept)
       rounds.keep(round, Math.min(at, now), id);
       json(res, 200, { ok: true });
     } finally {
@@ -204,10 +201,10 @@ export function statsHandler({ accounts, rounds, home }: { accounts: Accounts; r
 }
 
 export function usageHandler({ accounts, rounds }: { accounts: Accounts; rounds: Rounds }) {
+  const { who } = preamble({ accounts, home: undefined });
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (req.method !== 'GET') return json(res, 405, null);
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, null);
+    const me = await who(req, res, ['GET']);
+    if (!me) return;
     if (!me.admin) return json(res, 404, null);
     const url = new URL(req.url ?? '/', 'http://localhost');
     const asked = url.searchParams;
@@ -238,14 +235,15 @@ const README_PATH = `${LOGS_PATH}/readme.md`;
 
 export function logsHandler({ accounts, rounds }: { accounts: Accounts; rounds: Rounds }) {
   const readme = readFileSync(new URL('./logs.md', import.meta.url));
+  const { ours, who } = preamble({ accounts, home: undefined });
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (req.method !== 'GET') return json(res, 405, null);
+    if (!ours(req, res, ['GET'])) return;
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
     if (pathname === README_PATH) return void res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' }).end(readme);
     const handle = pathname === LOGS_PATH ? null : handleOf(pathname.slice(LOGS_PATH.length + 1));
     if (handle === null && pathname !== LOGS_PATH) return json(res, 404, null);
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, null);
+    const me = await who(req, res, ['GET']);
+    if (!me) return;
     /** Whose rounds: the asker's own, someone's by their handle, or (null) everyone's. */
     const whose = handle === null ? me.id : handle === EVERYONE ? null : accounts.whose(handle)?.id;
     if (whose === undefined || (whose !== me.id && !me.admin)) return json(res, 404, null);

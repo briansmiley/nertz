@@ -10,7 +10,7 @@ import { deal, yetToHear, type Rng } from '../shared/engine';
 import { DEAL_MS, parseClientMsg, START_MS, withRounds, type ServerMsg } from '../shared/protocol';
 import { rig, seeded, wire } from '../shared/testkit';
 import type { GameState, Intent, RoomView, RoundResult } from '../shared/types';
-import { AUTH_PATH } from '../shared/paths';
+import { AS_HEADER, AUTH_PATH, PROFILE_PATH } from '../shared/paths';
 import { type AccountsOptions } from './accounts';
 import { Room, type Conn, type RoomOptions, type SignedAs } from './room';
 import type { RoundRecord } from './rounds';
@@ -25,6 +25,7 @@ export class FakeConn implements Conn {
   states: StateMsg[] = [];
   drags: DragMsg[] = [];
   closed = false;
+  signed?: Conn['signed'];
   send(msg: ServerMsg): void {
     const copy = wire(msg);
     this.msgs.push(copy);
@@ -355,12 +356,13 @@ export class Browser {
   get cookie(): string {
     return [...this.kept].map(([k, v]) => `${k}=${v}`).join('; ');
   }
-  /** GET `path`; or with `body`, POST it as JSON, or as it is for bytes (or `method` it, from `origin`). */
-  async ask(path: string, body?: object, { method = body ? 'POST' : 'GET', origin = ACCOUNTS.url }: { method?: string; origin?: string } = {}): Promise<Response> {
+  /** GET `path`; or with `body`, POST it as JSON, or as it is for bytes (or `method` it, from `origin`). Anything but a GET comes from a window that shows whoever is signed in, and says so; or `as` says whom (its id; null: it does not say, as a window from before did not). */
+  async ask(path: string, body?: object, { method = body ? 'POST' : 'GET', origin = ACCOUNTS.url, as }: { method?: string; origin?: string; as?: string | null } = {}): Promise<Response> {
+    if (as === undefined && method !== 'GET' && !path.startsWith(AUTH_PATH)) as = ((await (await this.ask(PROFILE_PATH)).json().catch(() => null)) as { id?: string } | null)?.id;
     const res = await fetch(`http://localhost:${this.port}${path}`, {
       method,
       redirect: 'manual',
-      headers: { cookie: this.cookie, origin, ...(body ? { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json' } : {}) },
+      headers: { cookie: this.cookie, origin, ...(as && { [AS_HEADER]: as }), ...(body ? { 'content-type': body instanceof Uint8Array ? 'application/octet-stream' : 'application/json' } : {}) },
       ...(body ? { body: body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body) } : {}),
     });
     for (const line of res.headers.getSetCookie()) {

@@ -5,7 +5,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export type Db = DatabaseSync;
+/** `newer`: the file is from a newer version of the game (`openDb`), which may keep what we clear away somewhere we do not know of. */
+export type Db = DatabaseSync & { newer?: boolean };
 
 /**
  * Each entry is run once, in order, on a database that has not had it: the file's `user_version` is how many it has
@@ -291,6 +292,18 @@ const MIGRATIONS: string[] = [
      select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
        from real_score s join real_player p on p.game = s.game and p.seat = s.seat join real_game g on g.id = s.game
       where g.finished_at is not null;`,
+  // A browser takes pings for as long as the signing in it was told of by stands (`session`, Better Auth's): signed out,
+  // none go to it, whatever became of its own word that it takes no more. One told of before has none said, and takes
+  // none until it is told of again, as the game is next opened in it (client/push.ts). Who follows someone is looked up
+  // each time they sit down, and the last heard from each time a browser is told of. What a Beacon may be is written
+  // once, in shared/types.ts `BEACONS`, and no longer here too.
+  `alter table device add column session text;
+   create index device_added on device (added);
+   create index follow_followed on follow (followed);
+   alter table profile rename column beacon to was;
+   alter table profile add column beacon text not null default 'off';
+   update profile set beacon = was;
+   alter table profile drop column was;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
