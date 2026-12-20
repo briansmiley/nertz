@@ -273,9 +273,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
 - **Stock**: one click on the stock (or Space) is a draw: a group of three, and dealing takes time, as it does with
   real cards: they come off one at a time, `STOCK_CARD_MS` (170 ms) apart, face-down, and the group turns face-up onto
   the waste one step after the third (or after the last card, if the stock runs out first). A draw takes half a
-  second, and the next can start once its group is up, however fast you click: a click from the moment the last card is off the
-  stock (the last third of the draw) is kept, one at most, and deals the next group the moment this one is down. While
-  a group is in flight nobody is
+  second, and the next can start once its group is up, however fast you click: a click from the moment the last card is
+  off the stock (the last third of the draw), or while the group glides onto the waste, is kept, one at most, and deals
+  the next group the moment this one lies there. While a group is in flight nobody is
   shown its cards, their owner included, and none of them can be played; the nertz pile and the work piles play on.
   The card the group is being dealt onto can still be taken, and taking it calls the draw off: the cards dealt so far
   go back on the stock, unseen and in the order they came off, and that card is in your hand. Once the group has

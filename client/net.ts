@@ -190,19 +190,30 @@ export interface Dealing {
   /** What the round's clock read when the groups in flight were last dealt on: they stay there once the round is not live (a group in flight at a call stays as it lies, until the round is over and it is back on the stock). */
   at: number | null;
   /**
-   * The draw you pressed for with a group of yours in flight, to go once that group is down (`queueDraw`): the group, by its
-   * first card. Null: none. It is dropped when there is nothing left to wait for: that group is off the waste again
-   * (the draw called off, the stocks turned over, another deal), or the round is not being played (over, called,
-   * paused); and (`unqueue`) with the line, as you stand up (playing would sit you back down), and once you draw again
-   * yourself.
+   * The draw you pressed for with a group of yours on its way, to go once that group lies on the waste, its glide over
+   * (`queueDraw`): the group, by its top card. Null: none. It is dropped when there is nothing left to wait for: that card
+   * is not the waste's top (the draw called off, the stocks turned over, another deal, the card played) or is in your
+   * hand, or the round is not being played (over, called, paused); and (`unqueue`) with the line, as you stand up
+   * (playing would sit you back down), and once you draw again yourself.
    */
   queued: string | null;
 }
 
 export const freshDealing: Dealing = { flights: new Map(), led: null, pace: 1, looking: false, at: null, queued: null };
 
-/** How long after its group is down the queued draw goes, ms: browsers read their clocks to the millisecond, so this window may have the group down one before a server as near as its own (client/local.ts), which would refuse the draw. */
+/** How long after its group is down the queued draw goes at the least, ms (with reduced motion there is no glide to wait for): browsers read their clocks to the millisecond, so this window may have the group down one before a server as near as its own (client/local.ts), which would refuse the draw. */
 const QUEUE_MS = 1;
+
+/**
+ * The group of `p` this window is dealing out: the one in flight, or one the server has down already (it takes every
+ * group down whose time has come as anyone plays) that is `had` here, and so glides onto the waste yet, unless its top
+ * card has been taken up.
+ */
+function dealtHere(p: PlayerState, had: string | undefined): PlayerState['draw'] {
+  if (p.draw || !p.drew || p.holding === p.drew.top || p.waste.at(-1)?.id !== p.drew.top || p.waste.at(-p.drew.n)?.id !== had) return p.draw;
+  const { top: _, ...draw } = p.drew;
+  return draw;
+}
 
 /**
  * The room to put on screen `at` (this window's clock): the `predict`ed one, each group in flight dealt out as far as
@@ -222,13 +233,17 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
   const now = live || dealing.at === null ? roundNow(sync, at) : dealing.at;
   const flights = new Map(dealing.flights);
   let due = Infinity;
-  const players = game.players.map((p) => {
-    if (!p.draw) return flights.delete(p.seat), p;
-    const card = p.waste[p.waste.length - p.draw.n]!.id;
-    const had = flights.get(p.seat);
-    const flight = had?.card !== card ? { card, at: dealing.looking ? now : p.draw.at } : live ? { card, at: had.at + gained } : had;
+  const players = game.players.map((was) => {
+    const had = flights.get(was.seat);
+    const draw = live ? dealtHere(was, had?.card) : was.draw;
+    if (!draw) return flights.delete(was.seat), was;
+    const p = { ...was, draw };
+    const card = p.waste[p.waste.length - draw.n]!.id;
+    const flight = had?.card !== card ? { card, at: dealing.looking ? now : draw.at } : live ? { card, at: had.at + gained } : had;
+    if (!was.draw) flight.at = Math.min(flight.at, now - draw.n * stepOf(draw)); // (down at the server: here too, from now at the latest)
     flights.set(p.seat, flight);
     const seen = dealtBy(p, now, flight.at);
+    if (!was.draw && !seen.draw) return flights.delete(was.seat), was; // (its glide is over here too)
     const off = seen.draw?.off;
     if (off !== undefined) due = Math.min(due, off < p.draw.n ? flight.at + off * stepOf(p.draw) : downAt(p.draw, flight.at));
     if (seen.draw?.down) due = Math.min(due, downAt(p.draw, flight.at) + glideMs());
@@ -236,9 +251,9 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
   });
   const i = game.players.findIndex((p) => p.seat === room.seat);
   const [mine, shown] = [game.players[i], players[i]];
-  const waiting = live && !room.paused && !!mine?.waste.some((c) => c.id === dealing.queued);
+  const waiting = live && !room.paused && dealing.queued !== null && mine?.waste.at(-1)?.id === dealing.queued && mine.holding !== dealing.queued;
   const goes = mine?.draw ? downAt(mine.draw, flights.get(mine.seat)!.at) + QUEUE_MS : now;
-  const next = waiting && now >= goes && (!shown!.draw || !!shown!.draw.down); // (not down until its faces are here: `dealtBy`)
+  const next = waiting && now >= goes && !shown!.draw; // (on the waste here, its faces and its glide and all: `dealtBy`)
   if (waiting && now < goes) due = Math.min(due, goes);
   const wait = live && sync.lead !== null && pace > 0 && due > now && due < Infinity ? (due - now) / pace : null;
   return {
@@ -342,7 +357,7 @@ function set(next: Next = {}): void {
 /**
  * Puts the room on screen as it is now, each group in flight dealt out as far as this window has it (`dealOut`). And
  * again when its next card is due, or it lands: the pace is this window's own, whenever the snapshots come. A draw
- * queued behind your group goes as that lands.
+ * queued behind your group goes once that lies on the waste.
  */
 function show(next: Next = {}): void {
   clearTimeout(step);
@@ -789,15 +804,15 @@ export function send(taken: Intent): boolean {
 
 /**
  * A press on the stock that `send` refused: if that is for a group of yours in flight here with its last card off the
- * stock (the last third of the draw: an earlier press, a double-click, is none), the draw goes as soon as it is down
- * (`Dealing.queued`): one, however often you press. None if that group was the last of the stock: there are no next
- * cards to ask for, and the waste turned over would take the group away as it turns up.
+ * stock (the last third of the draw: an earlier press, a double-click, is none) or gliding onto the waste, the draw goes
+ * as soon as it lies there (`Dealing.queued`): one, however often you press. None if that group was the last of the
+ * stock: there are no next cards to ask for, and the waste turned over would take the group away as it turns up.
  */
 export function queueDraw(): void {
   const room = state.get().room;
   const me = room?.game?.players.find((p) => p.seat === room.seat);
-  if (!socket?.open || !sync.synced || me?.draw?.off === undefined || me.draw.off !== me.draw.n || mustClear(room!.game!, me.seat)) return; // (a group of three, the only one with a draw behind it, has its last card off at `off === n`)
-  if (me.stock.length > 0) dealing = { ...dealing, queued: dealing.flights.get(me.seat)!.card };
+  if (!socket?.open || !sync.synced || !me?.draw || !(me.draw.down || me.draw.off === me.draw.n) || mustClear(room!.game!, me.seat)) return; // (a group of three, the only one with a draw behind it, has its last card off at `off === n`)
+  if (me.stock.length > 0) dealing = { ...dealing, queued: me.waste.at(-1)!.id };
 }
 
 export const subscribe = state.subscribe;

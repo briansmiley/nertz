@@ -260,8 +260,7 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
 
   switch (intent.k) {
     case 'draw': {
-      // (On screen, a group gliding onto the waste (`draw.down`) is down: the next is dealt onto it. But the waste is not turned over till it is there.)
-      if (me.draw && !(me.draw.down && me.stock.length > 0)) return 'A draw is under way';
+      if (me.draw) return 'A draw is under way';
       delete me.drew; // (a draw down can be called off no more)
       // The waste's top is buried by the group, or turned over with the rest: held, it is in hand no longer.
       if (me.holding === top(me.waste)?.id) me.holding = null;
