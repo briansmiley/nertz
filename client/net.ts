@@ -572,11 +572,13 @@ export const onSignedOnLine = told.on;
 
 /**
  * Opens the line anew, at once, at the same table and in the same seat: who it is signed in as is its cookie's to say as
- * it opens, and that says someone else by now (client/account.ts). As for any line that is lost, but that this one is
+ * it opens, and that says someone else by now (client/account.ts), who goes by `name` (null: the name already sat down by). As for any line that is lost, but that this one is
  * known to have its way back. Whether it was: not for a table still being opened, which the new line would open again.
  */
-export function redial(): boolean {
+export function redial(name: string | null): boolean {
   if (!session?.room || session.local || !socket) return false;
+  session.name = name ?? session.name;
+  keep({ room: session.room, name: session.name });
   dropped();
   clearTimeout(retry);
   attempts = 0;

@@ -137,14 +137,14 @@ onElsewhere(() => void (asked && reach().server && ask()));
 let dialled: string | null | undefined;
 /**
  * The server has said who is signed in. The line to this window's table says who it was as it opened: if that is someone
- * else, it is opened anew, and its seat, its hand and the round's record go on as whoever it is now. (Signed out, the
+ * else, it is opened anew, and its seat, its hand and the round's record go on as whoever it is now, by their name. (Signed out, the
  * server has told it already, unless the signing in ran out.)
  */
 function agree(): void {
   const [line, now] = [signedOnLine(), shown()];
   if (line === undefined || now === undefined) return;
   if (line === now) dialled = undefined;
-  else if (dialled !== now && redial()) dialled = now;
+  else if (dialled !== now && redial(signedIn(signed.get())?.name ?? null)) dialled = now;
 }
 onSignedOnLine((line) => {
   if (line === undefined || shown() === undefined) return;

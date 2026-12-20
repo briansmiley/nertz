@@ -1613,7 +1613,7 @@ describe('who the line to the table is signed in as', () => {
     expect(sockets()).toBe(2);
     expect(FakeSocket.all[0]!.shut).toBe(true);
     last().open();
-    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD' });
+    expect(last().sent[0]).toMatchObject({ t: 'join', room: 'ABCD', name: 'bob' });
     welcome('bob');
     last().deliver(at('ABCD', 1));
     expect(net.current()).toMatchObject({ status: 'online', room: { code: 'ABCD' } });
