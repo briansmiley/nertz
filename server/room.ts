@@ -11,7 +11,7 @@
 // and one full snapshot per player goes out per event-loop turn (`flush`).
 import { applyIntent, beforeStart, deal, emptied, expireGrace, finishDeal, hasOpened, inFlight, inRound, isLive, landsAt, named, openPlay, scoreRound, snipedBy, startCountdown, viewFor, wentOut, withHands, yetToHear, type Rng } from '../shared/engine';
 import { anotherBack, backPool, DEAL_MS, CHANGE_BURST, CHANGE_RATE, DRAG_BURST, DRAG_RATE, fewestSeats, freeSeats, GRACE_MS, levelsFor, MAX_PLAYERS, MAX_WATCHERS, MIN_PLAYERS, PLAIN_LOOK, START_MS, taking, withRounds, type Backs, type ClientMsg, type DragAt, type Look, type Pace, type ServerMsg } from '../shared/protocol';
-import type { Card, Account, BotLevel, CentrePile, Draw, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
+import type { Account, BotLevel, Card, CentrePile, Draw, GameState, Intent, Pause, Phase, PlayerState, RoomView, RoundResult, Seats, TableSummary, Up } from '../shared/types';
 import { botOut, screen, setup, testing, type Aided } from './aids';
 import { blindCard, botAt, botOf, chooseIntent, freshMemory, type BotMemory, type BotNow } from './bot';
 import { FLIGHT_MS, FLIGHT_STEP_MS, flightFrames } from '../shared/flight';
