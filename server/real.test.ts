@@ -10,7 +10,7 @@ import { startServer, type NertzServer } from './index';
 import { openRounds, type Named, type RealSaved, type RoundRecord, type Rounds } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, fakeGoogle, rows, type Googler } from './testkit';
 
-const NOUGHTS: Stats = { rounds: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
+const NOUGHTS: Stats = { rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 };
 /** Ada, Bob and a guest: Ada first, then Bob with the guest sitting out, then all level. */
 const PLAYERS = [{ name: 'Ada', account: 'ada' }, { name: 'Bob', account: 'bob' }, { name: 'Cy', account: null }];
 const ROUNDS: RealRounds = [[10, 4, -2], [3, 8, null], [5, 5, 5]];
@@ -46,14 +46,14 @@ describe('real games kept', () => {
   it('are a record of their own: points and places, with no cards, Nertz or snipes, and no part of any other', () => {
     const rounds = openRounds(db);
     save(rounds, 'ada', 'd1', PLAYERS, ROUNDS, true);
-    const adas = { ...NOUGHTS, rounds: 3, won: 2, points: 18, bestPoints: 10, ahead: 0.5 };
+    const adas = { ...NOUGHTS, rounds: 3, contested: 3, won: 2, points: 18, bestPoints: 10, ahead: 0.5 };
     expect(rounds.stats('ada', 'real')).toEqual(adas);
-    expect(rounds.stats('bob', 'real')).toEqual({ ...NOUGHTS, rounds: 3, won: 2, points: 17, bestPoints: 8, ahead: (0.5 + 1 + 0.5) / 3 });
+    expect(rounds.stats('bob', 'real')).toEqual({ ...NOUGHTS, rounds: 3, contested: 3, won: 2, points: 17, bestPoints: 8, ahead: (0.5 + 1 + 0.5) / 3 });
     for (const among of ['all', 'humans', 'mixed', 'bots'] as const) expect(rounds.stats('ada', among)).toEqual(NOUGHTS);
-    const versus = rounds.versus('ada', 'bob', 'real');
-    expect(versus).toMatchObject({ rounds: 3, ahead: 1, behind: 1, points: 18, theirs: 17, snipes: 0, sniped: 0 });
-    expect(versus.edge).toBeCloseTo(-1 / 6);
-    expect(rounds.versus('ada', 'bob')).toMatchObject({ rounds: 0 });
+    const versus = rounds.record('bob', 'ada', 'real').versus;
+    expect(versus).toMatchObject({ contested: 3, won: 1, tied: 1, points: 18, theirs: 17, snipes: 0, sniped: 0 });
+    expect(versus!.edge).toBeCloseTo(-1 / 6);
+    expect(rounds.record('bob', 'ada').versus).toMatchObject({ contested: 0 });
     // A round played here is no part of it, nor it of that round's.
     const hand = (seat: number, account: string, delta: number): RoundRecord['hands'][number] => ({ seat, player: seat + 1, name: account, account, bot: null, out: null, played: delta, nertzLeft: 0, delta });
     rounds.keep({ game: 'g1', code: 'TEST', number: 1, end: { by: 'jam' }, ms: 1000, hands: [hand(0, 'ada', 12), hand(1, 'bob', 5)], snipes: [], reshuffles: 0 });
@@ -61,6 +61,14 @@ describe('real games kept', () => {
     expect(rounds.stats('ada')).toMatchObject({ rounds: 1, points: 12, cards: 12 });
     expect(rounds.total()).toMatchObject({ games: 1, rounds: 1 });
     expect(rounds.logs(null)).toHaveLength(1);
+  });
+
+  it('a score alone adds to points alone, and a tie below first is level only between those two', () => {
+    const rounds = openRounds(db);
+    save(rounds, 'ada', 'd1', PLAYERS, [[8, null, null], [3, 3, 4]], true);
+    save(rounds, 'bob', 'd2', PLAYERS, [[2, 2, null]], true);
+    expect(rounds.stats('ada', 'real')).toMatchObject({ rounds: 3, contested: 2, won: 1, points: 13, bestPoints: 8 });
+    expect(rounds.record('ada', 'bob', 'real').versus).toMatchObject({ contested: 2, won: 0, tied: 2, edge: 0, points: 5, theirs: 5 });
   });
 
   it('one sent again is that game as it is sent now: an edit, counted as it now is; a draft is one game of its writer\'s', () => {
@@ -73,7 +81,7 @@ describe('real games kept', () => {
     expect(save(rounds, 'ada', 'd1', PLAYERS, edited, true, { at: 3 })).toBe(id);
     expect(rounds.realGame('ada', id)).toMatchObject({ id, at: 1, finished: true, rounds: edited });
     expect(rounds.stats('bob', 'real')).toMatchObject({ points: 27, bestPoints: 18 });
-    expect(rounds.versus('ada', 'bob', 'real')).toMatchObject({ points: 18, theirs: 27 });
+    expect(rounds.record('bob', 'ada', 'real').versus).toMatchObject({ points: 18, theirs: 27 });
     // (A round taken out, and a player: the record follows.)
     expect(save(rounds, 'ada', 'd1', [PLAYERS[0]!, PLAYERS[2]!], [[10, -2], [null, null]], true)).toBe(id);
     expect(rounds.realGame('ada', id)).toMatchObject({ id, finished: true, players: [{ name: 'Ada' }, { name: 'Cy' }], rounds: [[10, -2]] });
@@ -369,7 +377,7 @@ describe('real games, over the wire', () => {
   };
   const lines = async (browser: Browser): Promise<RealLine[]> => (await (await browser.ask('/real')).json()) as RealLine[];
   const games = async (browser: Browser): Promise<RealGame[]> => Promise.all((await lines(browser)).map(async ({ id }) => (await (await browser.ask(`/real/${id}`)).json()) as RealGame));
-  /** Whose window it is, as everything sent says. */
+  /** Who is signed in there (an account's id). */
   const me = async (browser: Browser): Promise<string> => ((await (await browser.ask('/profile')).json()) as { id: string }).id;
   /** Who whoever is signed in there can put in a game. */
   const people = async (browser: Browser): Promise<RealPerson[]> => (await (await browser.ask('/real/people')).json()) as RealPerson[];
@@ -377,18 +385,18 @@ describe('real games, over the wire', () => {
   const who = async (browser: Browser, handle: string): Promise<string> => (await people(browser)).find((p) => p.handle === handle)!.who;
   /** The id of the column at a place, the same each time. */
   const column = (seat: number): string => `00000000-0000-4000-8000-${String(seat).padStart(12, '0')}`;
-  /** Sends a sheet as it is, from the window of whoever is signed in there, made from the revision kept of it (unless it says). */
-  const raw = async (browser: Browser, sheet: object): Promise<Response> => {
+  /** Sends a sheet as it is, from the window of whoever is signed in there (or `as`), made from the revision kept of it (unless it says). */
+  const raw = async (browser: Browser, sheet: object, as?: string | null): Promise<Response> => {
     const { draft } = sheet as { draft?: string };
     const was = (await games(browser)).find((g) => g.yours?.draft === draft)?.yours?.rev ?? null;
-    return browser.ask('/real', { by: await me(browser), was, rev: randomUUID(), ...sheet });
+    return browser.ask('/real', { was, rev: randomUUID(), ...sheet }, { as });
   };
   type Sent = { draft?: string; players?: ({ name?: string; handle?: string; kept?: boolean } | undefined)[]; [more: string]: unknown };
   /** Sends a sheet of players said by their handles as they are now, each in the column of their place: one `kept` is whoever is there, and one whose handle is nobody's one can put in it, nobody. */
-  const post = async (browser: Browser, sheet: Sent): Promise<Response> => {
+  const post = async (browser: Browser, sheet: Sent, as?: string | null): Promise<Response> => {
     const known = await people(browser);
     const there = (await games(browser)).find((g) => g.yours?.draft === sheet.draft)?.players;
-    return raw(browser, { ...sheet, players: sheet.players?.map(({ name, handle, kept } = {}, i) => ({ id: column(i), name, who: kept ? there![i]!.who : handle === undefined ? null : (known.find((p) => p.handle === handle.toLowerCase())?.who ?? 'nobody') })) });
+    return raw(browser, { ...sheet, players: sheet.players?.map(({ name, handle, kept } = {}, i) => ({ id: column(i), name, who: kept ? there![i]!.who : handle === undefined ? null : (known.find((p) => p.handle === handle.toLowerCase())?.who ?? 'nobody') })) }, as);
   };
   /** The id a sheet sent is kept under. */
   const kept = async (browser: Browser, sheet: Sent): Promise<string> => {
@@ -398,8 +406,8 @@ describe('real games, over the wire', () => {
   };
   const record = async (browser: Browser, among: string): Promise<Stats> => (await (await browser.ask(`/stats?among=${among}`)).json()) as Stats;
   const follow = async (browser: Browser, handle: string): Promise<void> => void expect((await browser.ask(`/profile/people/${handle}`, undefined, { method: 'PUT' })).status).toBe(200);
-  const drop = async (browser: Browser, id: string, { by, origin, rev }: { by?: string; origin?: string; rev?: string } = {}): Promise<Response> =>
-    browser.ask(`/real/${id}`, { by: by ?? (await me(browser)), rev: rev ?? (await games(browser).catch(() => [])).find((g) => g.id === id)?.yours?.rev }, { method: 'DELETE', ...(origin && { origin }) });
+  const drop = async (browser: Browser, id: string, { as, origin, rev }: { as?: string; origin?: string; rev?: string } = {}): Promise<Response> =>
+    browser.ask(`/real/${id}`, { rev: rev ?? (await games(browser).catch(() => [])).find((g) => g.id === id)?.yours?.rev }, { method: 'DELETE', as, ...(origin && { origin }) });
   const leave = (browser: Browser, id: string, said: Parameters<typeof drop>[2] = {}): Promise<Response> => drop(browser, `${id}/me`, said);
   /** Ada, Bob and Cyrus (each of whom she follows, and who follow her) and a guest. */
   const SENT = { draft: '0f8fad5b-d9cb-469f-a165-70867728950e', players: [{ name: 'Ada', handle: 'ada' }, { name: 'Bob', handle: 'Bob' }, { name: 'Cyrus', handle: 'cyrus' }, { name: '  Dee  ' }], rounds: [[10, 4, -2, null], [3, 8, 0, 6]], finished: true };
@@ -416,6 +424,15 @@ describe('real games, over the wire', () => {
     vi.unstubAllGlobals();
     await server.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('says a shared first is a win for each on their record, and a tie between the two', async () => {
+    await kept(ada, { ...SENT, rounds: [[9, 9, null, null], [null, 11, null, null]] });
+    expect(await (await bob.ask('/stats?among=real')).json()).toMatchObject({ rounds: 2, won: 1 });
+    expect(await (await ada.ask('/stats/bob?among=real')).json()).toMatchObject({ stats: { rounds: 2, won: 1 }, versus: { rounds: 1, ahead: 0, behind: 0 } });
+    const stats = { rounds: 2, contested: 1, won: 1 };
+    expect(await (await bob.ask('/stats?among=real')).json()).toMatchObject(stats);
+    expect(await (await ada.ask('/stats/bob?among=real&results')).json()).toMatchObject({ stats, versus: { contested: 1, won: 0, tied: 1 } });
   });
 
   it('one written down is on the record of everyone with an account in it, at once and unasked, as real rounds and no others', async () => {
@@ -472,7 +489,7 @@ describe('real games, over the wire', () => {
     const { games: asked } = (await (await ada.ask(`/real/guests?${new URLSearchParams({ name: 'Duncan', who: chosen.players[1]!.who })}`)).json()) as { games: Record<string, string> };
     await swap();
     expect((await raw(ada, chosen)).status).toBe(200);
-    expect(await (await ada.ask('/real/guests', { by: await me(ada), name: 'Duncan', who: chosen.players[1]!.who, games: asked })).json()).toEqual({ games: 1 });
+    expect(await (await ada.ask('/real/guests', { name: 'Duncan', who: chosen.players[1]!.who, games: asked })).json()).toEqual({ games: 1 });
     expect((await games(bob)).map((g) => g.id)).toContain(guests);
     // (And through an edit, as whoever is in that column already.)
     expect((await post(ada, { ...SENT, players: [{ name: 'Ada', kept: true }, { name: 'Duncan', kept: true }], rounds: [[1, 3]] })).status).toBe(200);
@@ -535,23 +552,23 @@ describe('real games, over the wire', () => {
   });
 
   it('is kept for whoever wrote it alone: not for someone signed in since, in another window of that browser', async () => {
-    const guests = { ...SENT, by: await me(ada), players: [{ name: 'Dee' }, { name: 'Eli' }], rounds: [[1, 2]], finished: false };
-    expect((await post(bob, guests)).status).toBe(401);
+    const guests = { ...SENT, players: [{ name: 'Dee' }, { name: 'Eli' }], rounds: [[1, 2]], finished: false };
+    expect((await post(bob, guests, await me(ada))).status).toBe(401);
     expect(await games(bob)).toEqual([]);
     expect((await post(ada, guests)).status).toBe(200);
-    expect((await post(ada, { ...guests, by: undefined })).status).toBe(401);
+    expect((await post(ada, guests, null)).status).toBe(401);
   });
 
   it('what a window asks or does as one, it does not as someone signed in since: no game of theirs is told, deleted, left or linked', async () => {
     const id = await kept(ada, SENT);
     const [adas, bobs] = [await me(ada), await me(bob)];
     // (Bob's window, at the game, with Ada signed in there since: his Take me off is not her Delete.)
-    for (const gone of [drop, leave]) expect((await gone(ada, id, { by: bobs })).status).toBe(401);
-    expect((await ada.ask(`/real/${id}`, {}, { method: 'DELETE' })).status).toBe(401);
-    expect((await ada.ask('/real/guests', { by: bobs, name: 'Dee', who: await who(ada, 'bob'), games: { [id]: '' } })).status).toBe(401);
+    for (const gone of [drop, leave]) expect((await gone(ada, id, { as: bobs })).status).toBe(401);
+    expect((await ada.ask(`/real/${id}`, {}, { method: 'DELETE', as: null })).status).toBe(401);
+    expect((await ada.ask('/real/guests', { name: 'Dee', who: await who(ada, 'bob'), games: { [id]: '' } }, { as: bobs })).status).toBe(401);
     for (const path of ['/real', '/real/writing', '/real/people', `/real/${id}`]) {
-      expect((await ada.ask(`${path}?by=${bobs}`)).status).toBe(401);
-      expect((await ada.ask(`${path}?by=${adas}`)).status).toBe(200);
+      expect((await ada.ask(path, undefined, { as: bobs })).status).toBe(401);
+      expect((await ada.ask(path, undefined, { as: adas })).status).toBe(200);
     }
     expect(await games(bob)).toHaveLength(1);
   });
@@ -666,7 +683,7 @@ describe('real games, over the wire', () => {
     await follow(eve, 'bob');
     const [hers, bobs] = [await who(ada, 'eve'), await who(bob, 'eve')];
     const asked = (browser: Browser, who = hers): Promise<Response> => browser.ask(`/real/guests?${new URLSearchParams({ name: 'Evie', who })}`);
-    const link = async (browser: Browser, games: Record<string, string>, who = hers): Promise<Response> => browser.ask('/real/guests', { by: await me(browser), name: 'Evie', who, games });
+    const link = async (browser: Browser, games: Record<string, string>, who = hers): Promise<Response> => browser.ask('/real/guests', { name: 'Evie', who, games });
     const { games: said } = (await (await asked(ada)).json()) as { games: Record<string, string> };
     expect(Object.keys(said).sort()).toEqual([...ids].sort());
     // No longer following each other: neither said nor done.
@@ -679,7 +696,7 @@ describe('real games, over the wire', () => {
     expect((await link(bob, said)).status).toBe(400);
     expect((await new Browser(server.port).ask('/real/guests', { name: 'Evie', who: hers, games: said })).status).toBe(401);
     expect((await ada.ask('/real/guests', { name: 'Evie', who: hers }, { origin: 'https://evil.example' })).status).toBe(403);
-    expect((await ada.ask('/real/guests', { by: await me(ada), name: 'Evie', who: hers })).status).toBe(400);
+    expect((await ada.ask('/real/guests', { name: 'Evie', who: hers })).status).toBe(400);
     expect((await ada.ask('/real/guests', undefined, { method: 'DELETE' })).status).toBe(405);
     expect(await games(eve)).toEqual([]);
     // (One more finished since it was asked: not among them.)
@@ -692,7 +709,7 @@ describe('real games, over the wire', () => {
 
   it('whoever is in one takes themselves off it, and whoever wrote it down deletes it: nobody else, and only from our own pages', async () => {
     const id = await kept(ada, SENT);
-    expect((await drop(new Browser(server.port), id, { by: await me(bob) })).status).toBe(401);
+    expect((await drop(new Browser(server.port), id, { as: await me(bob) })).status).toBe(401);
     for (const gone of [drop, leave]) {
       expect((await gone(bob, id, { origin: 'https://evil.example' })).status).toBe(403);
       expect((await gone(eve, id)).status).toBe(404);

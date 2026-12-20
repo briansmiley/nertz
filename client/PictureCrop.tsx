@@ -32,7 +32,7 @@ const zoomed = (l: Lie, s: number, px: number, py: number): Lie => ({ s, x: px -
  * beside it, nothing. In the corners, clear of the circle: another chosen in its place, and the one you have taken down.
  * A file that cannot be shown as a picture, `onFail`; the one you have not loading still leaves those two.
  */
-export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onFail }: { picture: Blob | string; onSave: (crop: Crop) => void; onChoose: (file: File) => void; onRemove: () => void; onCancel: () => void; onFail: () => void }) {
+export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onFail }: { picture: Blob | string; onSave: (crop: Crop) => Promise<boolean>; onChoose: (file: File) => void; onRemove: () => void; onCancel: () => void; onFail: () => void }) {
   const yours = typeof picture === 'string';
   const [url, setUrl] = useState<string>();
   useEffect(() => {
@@ -96,10 +96,13 @@ export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onF
   const slid = size ? Math.log(lie.s / least) / Math.log(MOST) : 0;
   const slide = (t: number) => move((l) => zoomed(l, least * MOST ** t, VIEW / 2, VIEW / 2));
 
+  /** On its way; or the server had no room for it just now, and it is here as it was to be sent again. */
+  const [saving, setSaving] = useState<'on' | 'busy' | null>(null);
   const save = () => {
     if (!size) return;
     const shorter = Math.min(size.w, size.h) * lie.s;
-    onSave({ x: -lie.x / shorter, y: -lie.y / shorter, side: VIEW / shorter });
+    setSaving('on');
+    void onSave({ x: -lie.x / shorter, y: -lie.y / shorter, side: VIEW / shorter }).then((gone) => gone || setSaving('busy'));
   };
 
   // Drawn at the top of the page, not inside the small picture it was opened from (whose styles are for it alone).
@@ -140,8 +143,8 @@ export function PictureCrop({ picture, onSave, onChoose, onRemove, onCancel, onF
           <button type="button" className="plain" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="go" disabled={!size} onClick={save}>
-            Save
+          <button type="button" className="go" disabled={!size || saving === 'on'} onClick={save}>
+            {saving === 'busy' ? 'Try again' : 'Save'}
           </button>
         </div>
       </div>

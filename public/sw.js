@@ -121,11 +121,30 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname !== '/' && PATHS.includes(url.pathname)) return e.respondWith(file(request, FILES[PATHS.indexOf(url.pathname)]));
 });
 
-// A ping: `{ title, body, url }`. One of the same table takes the place of the last.
+/** The game's icon as this site wears it: plain in production, and with a wrench anywhere else (index.html says the same of the page's; client/sw.test.ts holds the two to one list). */
+const ICON = ['nertz.binarysmile.com', 'nertz.fly.dev'].includes(self.location.hostname) ? '/icon-512.png' : '/icon-512-dev.png';
+
+// A ping: `{ title, body, url }`, `url` a path of this site's. One of the same table takes the place of the last.
 self.addEventListener('push', (e) => {
   const ping = e.data?.json();
-  if (ping?.title) e.waitUntil(self.registration.showNotification(ping.title, { body: ping.body, icon: '/icon-512.png', tag: ping.url, data: ping.url }));
+  if (ping?.title) e.waitUntil(self.registration.showNotification(ping.title, { body: ping.body, icon: ICON, tag: ping.url, data: ping.url }));
 });
+
+// The push service has given this browser another address, or taken the one it had: the server is told which it was and
+// which it is, with no window open, and it takes the pings it took, of whoever it did. Whose that is is the server's to
+// know: nobody is signed up for any here. If it took none, the new address is no use, and goes; not heard, or the old one
+// not said, it is left for the game to tell of as it is next opened (client/push.ts, under the same lock).
+self.addEventListener('pushsubscriptionchange', (e) =>
+  e.waitUntil(
+    self.navigator.locks.request('nertz.pushOf', async () => {
+      const was = e.oldSubscription;
+      const now = e.newSubscription ?? (was?.options && (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: was.options.applicationServerKey })));
+      if (!was || !now) return;
+      const told = await fetch('/profile/push?moved', { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...now.toJSON(), was: was.endpoint }) }).catch(() => null);
+      if (told?.status === 404) await now.unsubscribe();
+    }),
+  ),
+);
 
 // Tapped: the table it names, in the window that is at it if there is one, else a new one. Never another window of the
 // game's: a round may be on in it (one played offline has no table in its address to tell by).

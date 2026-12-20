@@ -125,7 +125,7 @@ jobs:
           # The volume ties the machine to one host. When that host has no room ("could not reserve resource for
           # machine: insufficient memory available to fulfill request on the current host"), no retry can move it,
           # so the preview starts over on a new volume instead (the next step). Any other failure fails the run.
-          # TESTING=1: the aids for trying things out (`?deal=`, Shift+N; README "Run the two-window demo"), which
+          # TESTING=1: the aids for trying things out (`?setup=`, Shift+N; README "Run the two-window demo"), which
           # staging has too and production never has.
           set -o pipefail
           if flyctl deploy --app "$APP" --config fly.toml --remote-only --ha=false --env TESTING=1 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
@@ -182,21 +182,22 @@ jobs:
           # The pictures people (and the made-up accounts, server/seed.ts) have, beside it: an empty folder for none yet.
           flyctl ssh console --app "$FROM" -C "sh -c 'mkdir -p /tmp/no-pictures && tar -czf $PICS -C /data \$(test -d /data/pictures && echo pictures || echo -C /tmp no-pictures)'"
           flyctl ssh sftp get --app "$FROM" "$PICS" pictures.tgz
-          # Nobody's sign-ins or keys: no sessions, no codes, no tokens. Accounts, profiles, rounds and reports stay.
+          # Nobody's sign-ins or keys: no sessions, codes, tokens or Beacon subscriptions. Accounts, profiles, rounds and reports stay.
           # (VACUUM, so that what was deleted is not left in the file's free pages.)
           node - seed.db <<'JS'
           const { DatabaseSync } = require('node:sqlite');
           const db = new DatabaseSync(process.argv[2]);
           const has = (t) => !!db.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(t);
-          for (const t of ['session', 'verification']) if (has(t)) db.exec(`delete from "${t}"`);
+          for (const t of ['session', 'verification', 'device']) if (has(t)) db.exec(`delete from "${t}"`);
           if (has('account')) {
             const cols = db.prepare("select name from pragma_table_info('account')").all().map((c) => c.name);
             const keys = ['accessToken', 'refreshToken', 'idToken', 'password'].filter((c) => cols.includes(c));
             if (keys.length) db.exec(`update account set ${keys.map((c) => `"${c}" = null`).join(', ')}`);
           }
+          if (has('device') && db.prepare('select 1 from device limit 1').get()) throw new Error('Beacon subscriptions left in the copy');
           db.exec('VACUUM');
           const count = (t) => (has(t) ? db.prepare(`select count(*) as n from "${t}"`).get().n : '-');
-          console.log(['user', 'profile', 'round', 'hand', 'report', 'session', 'verification'].map((t) => `${t} ${count(t)}`).join(', '));
+          console.log(['user', 'profile', 'round', 'hand', 'report', 'session', 'verification', 'device'].map((t) => `${t} ${count(t)}`).join(', '));
           JS
       - name: The copy in place
         id: place

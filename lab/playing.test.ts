@@ -183,7 +183,7 @@ describe('a profile', () => {
     const dealt = table([{ nertz: ['C2'], work: [['H6'], ...DEAD.slice(1)], waste: ['S5'], stock: ['C5', 'C9', 'C10'] }, IDLE]);
     const p = profile(dealt, [
       [1000, 0, { k: 'draw' }],
-      [1000 + FLIGHT + 90, 0, { k: 'hold', cardId: id(0, 'S5'), callsOff: 1000 }],
+      [1000 + FLIGHT + 90, 0, { k: 'hold', cardId: id(0, 'S5') }],
       [1900, 0, move(id(0, 'S5'), work(0))],
     ]);
     expect(p.draws).toEqual({ bare: NONE, play: NONE });

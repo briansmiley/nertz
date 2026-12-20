@@ -122,7 +122,7 @@ export interface Saver {
  * Keeps a sheet by `post`: one being written (`read`: which, undefined for no answer) whenever it has been still for
  * SAVE_MS, and in the browser (`keeps`); a finished one edited (`start`), when asked.
  */
-export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>) => Promise<Said> } & ({ read: () => Promise<RealGame | null | undefined>; keeps: Keeps } | { start: RealSheet })): Saver {
+export function saver({ post, ...its }: { post: (sheet: RealGameSent) => Promise<Said> } & ({ read: () => Promise<RealGame | null | undefined>; keeps: Keeps } | { start: RealSheet })): Saver {
   const writing = 'read' in its ? its : null;
   const state = store<Saving>({ sheet: 'start' in its ? its.start : blank(), standing: writing ? 'opening' : 'still', kept: null, copy: 0 });
   let timer: ReturnType<typeof setTimeout> | undefined;

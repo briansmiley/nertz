@@ -19,7 +19,7 @@ let windows: number;
 let asks: Set<unknown>;
 
 /** Another window, at the sheet being written; `gone`, it is closed. */
-async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realKeep'), 'forgetSheets' | 'leftBy' | 'writingSaver'> & Pick<typeof import('./record'), 'heard'> & { gone: () => void }> {
+async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realKeep'), 'leftBy' | 'writingSaver'> & Pick<typeof import('./who'), 'forgetAll' | 'heard'> & { gone: () => void }> {
   const me = ++windows;
   const request = async (name: string, a: unknown, b?: unknown): Promise<unknown> => {
     const [{ signal }, does] = typeof a === 'function' ? [{} as { signal?: AbortSignal }, a as () => unknown] : [a as { signal?: AbortSignal }, b as () => unknown];
@@ -52,11 +52,11 @@ async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realK
   vi.stubGlobal('addEventListener', (_: string, f: unknown) => asks.add(f));
   vi.stubGlobal('removeEventListener', (_: string, f: unknown) => asks.delete(f));
   vi.resetModules();
-  const { keepsOf, forgetSheets, leftBy, writingSaver } = await import('./realKeep');
-  const { heard } = await import('./record');
+  const { keepsOf, leftBy, writingSaver } = await import('./realKeep');
+  const { forgetAll, heard } = await import('./who');
   return {
     ...keepsOf(account),
-    forgetSheets,
+    forgetAll,
     heard,
     leftBy,
     writingSaver,
@@ -149,7 +149,7 @@ describe('what a window has written on a real game that is not kept yet', () => 
     kept.set('nertz.real.u1', '{}');
     b.keep(saved());
     a.keep(sheet(8));
-    b.forgetSheets('u1');
+    b.forgetAll('u1');
     a.keep(sheet(9));
     expect(keys()).toEqual([expect.stringMatching(/^nertz\.real\..+\.u2$/)]);
   });

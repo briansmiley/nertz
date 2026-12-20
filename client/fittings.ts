@@ -5,7 +5,7 @@
 // and the hand's own piles: never from a size written down twice. None of these places follows from how the cards
 // fan round them, so measuring settles at once.
 import { useSyncExternalStore } from 'react';
-import { countBox, meets, NO_FITTINGS, tagged, type Fittings, type Layout, type Rect } from './layout';
+import { countBox, grow, meets, NO_FITTINGS, tagged, type Fittings, type Layout, type Rect } from './layout';
 
 type Piece = keyof Fittings;
 const drawn = new Map<Piece, HTMLElement>();
@@ -111,8 +111,9 @@ export interface NameAt {
 /**
  * The place of your own line: how wide it may be written, and from where.
  * - Upright: across the top of the gap in your second row (`gapOf`).
- * - Otherwise lower than your nertz pile and the count on it, ending at `nameEnd`, while that leaves it room right of
- *   the menu's button (and the clock or Skip in line after it) and above the foot of the window.
+ * - Otherwise lower than your nertz pile and the count on it (and than the clock, where it would run into that), ending at
+ *   `nameEnd`, while that leaves it room right of the menu's button (and the clock or Skip in line after it) and above
+ *   the foot of the window.
  * - Failing that, level with the menu's button, from just after it (or what is in line after it) as far as the first
  *   thing in that row: a pill, or the count on the pile. (Too little room for a name: none.)
  */
@@ -127,7 +128,11 @@ export function nameAt(L: Layout): NameAt | null {
   const wall = end + 4;
   const foot = L.window.h - 4 - h;
   const stopAt = nameEnd(me);
-  const under = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
+  const below = Math.max(badge.y > me.nertz.y ? badge.y + badge.h + 2 : 0, base + Math.max(4, Math.min(14, foot - base)));
+  // The clock where it stands above the menu's button (in line after it, `wall` is past it): if the line as it is
+  // written, back from its end and no further than the wall, would run into it, the line goes under it.
+  const { name, clock } = fit;
+  const under = name && clock && meets({ ...name, x: Math.max(wall, stopAt - name.w), y: below }, clock) ? clock.y + clock.h + 2 : below;
   if (stopAt - wall >= NAME.room && under <= foot) return { x: wall, y: under, w: stopAt - wall, from: 'end' };
   if (!fit.knobs) return null;
   const x = end + 10;
@@ -193,3 +198,51 @@ export function clockAt(L: Layout): ClockAt | null {
  * a wider screen: it stands in the middle of the bottom edge (finale.css).
  */
 export const skipAt = (L: Layout): number | null => (L.shape === 'wide' ? null : (L.shape === 'tall' ? (L.fit.chat ? right(L.fit.chat) : 0) : rowEnd(L.fit, false)) + 8);
+
+/** The room under the chat's buttons for all of it, from their left edge down (chat.css, `.chat-under`). */
+export interface LinesAt {
+  /** With the chat open: over everyone else's cards if need be, the field to type in at the top of it. */
+  still: Room;
+  /** Where `still` is too low for the field and a line under it: the field is in the row of the buttons instead, after them, from `left` of the room's own edge. */
+  field: { left: number; width: number } | null;
+  /** For the lines that pass over the table: clear of everyone else's cards too, wherever there is room for one that is. */
+  passing: Room;
+}
+type Room = Pick<Rect, 'w' | 'h'>;
+/**
+ * The most a line is wide (and the field it is typed in), and the least worth reading. How high a line of one row is,
+ * and of two, as the stylesheet has them, with what is between it and the next. And the most the open chat takes:
+ * the field, and the longest line there is, whole.
+ */
+export const LINE = { most: 340, least: 160, one: 27, two: 46, still: 290 };
+/** How high the field is, with what is between it and the lines. */
+export const FIELD = 46;
+/** How far under the buttons the lines begin. */
+export const UNDER = 8;
+
+/** Where the chat's lines may stand (`LinesAt`): never on the felt or on anything of yours, however long they are. Null till the buttons have been measured. */
+export function linesAt(L: Layout): LinesAt | null {
+  const { chat, name, clock, knobs, stuck, vote, skip } = L.fit;
+  if (!chat) return null;
+  const x = chat.x + 2;
+  const y = chat.y + chat.h + UNDER;
+  const felt = grow(L.middle, L.rim);
+  /** The room `w` wide, down to the first of `things` under it. */
+  const down = (w: number, things: (Rect | null)[]): Room => ({ w, h: Math.max(0, Math.min(L.window.h - 8, ...things.flatMap((r) => (r && r.x < x + w + 4 && right(r) > x && r.y + r.h > y ? [r.y - 4] : []))) - y) });
+  const largest = (rooms: Room[]): Room | undefined => rooms.reduce<Room | undefined>((a, b) => (a && a.w * a.h >= b.w * b.h ? a : b), undefined);
+  const yours = [felt, L.me?.box ?? null, name, clock, knobs, stuck, vote, skip];
+  // Above the felt, as wide as they like; or beside it, as far down as your cards: if that is wide enough to type in, or above is too low for the field and a line.
+  const above = down(Math.min(LINE.most, 0.78 * L.window.w), yours);
+  const beside = down(Math.min(above.w, felt.x - 4 - x), yours);
+  const capped = (r: Room): Room => ({ ...r, h: Math.min(r.h, LINE.still) });
+  const still = largest([above, ...(beside.w >= (above.h < FIELD + LINE.one ? 90 : LINE.least) ? [beside] : [])].map(capped))!;
+  const after = right(chat) + 8;
+  const inRow = yours.flatMap((r) => (r && right(r) > after && r.y < y && r.y + r.h > chat.y ? [r.x - 4] : []));
+  const field = still.h < FIELD + LINE.one ? { left: after - x, width: Math.min(LINE.most, Math.min(L.window.w - 8, ...inRow) - after) } : null;
+  // Narrower, to pass by someone's hand, if it must be.
+  const theirs = L.opponents.map(tagged);
+  const widest = above.h >= LINE.one ? above : beside;
+  const clear = [widest.w, ...theirs.map((o) => o.x - 6 - x)].filter((w) => w >= LINE.least && w <= widest.w).map((w) => down(w, [...yours, ...theirs]));
+  const best = largest(clear.filter((r) => r.h >= LINE.two)) ?? largest(clear.filter((r) => r.h >= LINE.one));
+  return { still, field, passing: best ?? { ...widest, h: Math.min(widest.h, 2 * LINE.two) } };
+}

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AS_HEADER } from '../shared/paths';
 import { asking, askJson, each, whole } from './ask';
 
 /** The server, as the test plays it: every question asked of it, each to be answered when the test says. */
@@ -37,7 +38,7 @@ describe('asking the server', () => {
   });
 
   it('asks another way when told to', async () => {
-    void askJson('/profile/people/ada', 'PUT');
+    void askJson('/profile/people/ada', { method: 'PUT' });
     expect(asked[0]!.init.method).toBe('PUT');
   });
 
@@ -69,7 +70,7 @@ describe('asking the server', () => {
 
   it('waits out a change: a follow answered after 5s is still its answer', async () => {
     vi.useFakeTimers();
-    const answer = askJson('/profile/people/bob', 'PUT');
+    const answer = askJson('/profile/people/bob', { method: 'PUT' });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(asked[0]!.init.signal?.aborted).toBe(false);
     await asked[0]!.answer(200, '[]');
@@ -96,6 +97,14 @@ describe('asking for as long as it is wanted', () => {
     expect(asked.map((a) => a.url)).toEqual(['/tables']);
     await asked[0]!.answer(200, '{"open":0}');
     expect(heard).toEqual(['200:{"open":0}']);
+  });
+
+  it('asks as whoever it is told to, each time, when nobody is known to be signed in here', async () => {
+    vi.useFakeTimers();
+    const stop = asking('/real/people', read, () => {}, 5000, 'u1');
+    await vi.advanceTimersByTimeAsync(5000);
+    stop();
+    expect(asked.map((a) => (a.init.headers as Record<string, string>)[AS_HEADER])).toEqual(['u1', 'u1']);
   });
 
   it('tells what the reader makes of no answer, too', async () => {

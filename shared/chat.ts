@@ -14,6 +14,14 @@ export const CHAT_RATE_MS = 5000;
  * still fits one websocket frame (MAX_MESSAGE_BYTES).
  */
 export const SIGNAL_MAX_LENGTH = 8000;
+/**
+ * How long a dropped connection keeps its place in voice (server/chat.ts, `dropped`), counted from when it dropped, and
+ * its window the microphone (client/voice.ts, `dropped`). Back sooner, nobody is told anything; back later, the others
+ * have been told that they left, and a page loaded again presses Join (one that was running joins by itself).
+ */
+export const HOLD_MS = 10_000;
+/** The same for whoever was in voice as the server stopped, counted from when the next one is up: long enough for a window's next try (5 seconds at most) and for loading the new build's page. */
+export const RESTART_HOLD_MS = 30_000;
 
 /** Is `v` a player's id (`PlayerView.id`), as far as its shape goes? */
 export const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -61,7 +69,7 @@ export interface IceServer {
 
 export type SocialClientMsg =
   | { t: 'chat'; text: string }
-  /** Host only: flip one or both switches. */
+  /** Host only: flip any of the four switches. */
   | { t: 'social'; text?: boolean; voice?: boolean; watchText?: boolean; watchVoice?: boolean }
   /** Join or leave the table's voice chat, and say whether the microphone is muted. */
   | { t: 'voice'; on: boolean; muted: boolean }
@@ -70,10 +78,15 @@ export type SocialClientMsg =
 
 export type SocialServerMsg =
   /** A line, as it is said: to everyone with a connection then, and kept nowhere but in their windows. */
-  | { t: 'chat'; line: ChatLine }
-  /** The switches and who is in voice. Sent when a connection sits down and whenever any of it changes. */
-  | ({ t: 'social'; inVoice: VoiceMember[]; ice?: IceServer[] } & SocialSettings)
-  /** To one connection: the host's switches keep it out of voice. Its `voice` on was refused, or it has just been put out (sent before the `social` without it). */
+  | { t: 'chat'; line: ChatLine; lines: [ChatLine & { id: number }]; history: false } // TODO: `lines` and `history` are for a page still on the build before SMI-653 (a report half written holds it there, client/net.ts `holdReload`), which reads nothing else: take them out after the release that has both, with `passed` in server/chat.ts
+  /**
+   * The switches, who is in voice (`inVoice`), and whose place in it is held for them (`held`: their connection dropped,
+   * or is another one now, and there is nothing to connect to until they are back). Sent when a connection sits down,
+   * before its first snapshot, and whenever any of it changes. A page loaded again that finds itself in `held` as
+   * it is seated, and was in voice as it went, takes the place up by saying so (`voice`).
+   */
+  | ({ t: 'social'; inVoice: VoiceMember[]; held: VoiceMember[]; ice?: IceServer[] } & SocialSettings)
+  /** To one connection: it is out of voice, for the host's switches keep it out (its `voice` on was refused, or it has just been put out) or somebody else is signed in there now (sent before the `social` without it). */
   | { t: 'outOfVoice' }
   /** `from` (an id) is stamped by the server. */
   | { t: 'signal'; from: number; data: string };

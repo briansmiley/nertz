@@ -4,7 +4,7 @@
 // what is `Taken` of every hand so far, and `Profile` is all of it in a few numbers. Kept nowhere: worked out from the
 // logs when asked for (lab/noticesim.ts prints one beside each bot level's). A bot can be given one to play from
 // (`botLike`); the game seats levels only, and never reads this file (lab/README.md).
-import { isHidden, isLive, landed, landsAt, pileOf } from '../shared/engine';
+import { isHidden, isLive, landsAt, pileOf } from '../shared/engine';
 import type { Card, GameState, PlayerState } from '../shared/types';
 import { botOf, BOTS, BUSY_FULL, candidates, CROWD, FOCUS, fullness, MOVE_KINDS, type BotPlay, type Candidate, type MoveKind } from '../server/bot';
 import { downAt, noticedOf, pooled, spread, summary, type Notice, type Spread, type Summary } from './notice';
@@ -186,8 +186,8 @@ function clock(events: readonly Entry[], states: readonly GameState[], seat: num
 const handOf = (state: GameState, seat: number): PlayerState | undefined => state.players.find((p) => p.seat === seat);
 /** The cards on top of its piles: the ones it could play. */
 const tops = (p: PlayerState): Card[] => [p.nertz.at(-1), p.waste.at(-1), ...p.work.map((w) => w.cards.at(-1))].filter((c): c is Card => !!c && !isHidden(c));
-/** The moves it could make out to the middle. */
-const toMiddle = (state: GameState, seat: number): Candidate[] => candidates(state, seat).filter((m) => !m.to);
+/** The moves it could make out to the middle, `now` by the round's clock. */
+const toMiddle = (state: GameState, seat: number, now: number): Candidate[] => candidates(state, seat, now).filter((m) => !m.to);
 /** Entry `i` is something it did, and it was taken: one of `kinds`. */
 const did = (h: Hand, i: number, kinds: readonly string[]): boolean => {
   const [, seat, what, refused] = h.events[i]!;
@@ -207,7 +207,7 @@ function paced(h: Hand, buckets: (state: GameState) => Tempo[]): void {
   h.events.forEach(([t, , what], i) => {
     if (!did(h, i, ACTIONS) || !isLive(h.states[i + 1]!)) return;
     const now = h.at[i + 1]!;
-    const past = what.k === 'draw' && toMiddle(landed(h.states[i]!, t), h.seat).length > 0;
+    const past = what.k === 'draw' && toMiddle(h.states[i]!, h.seat, t).length > 0;
     for (const bucket of buckets(h.states[i]!)) {
       if (last !== null) {
         bucket.gaps.push(now - last.at);
@@ -268,18 +268,18 @@ function drawn(h: Hand, into: Taken['draws']): void {
     while (next < h.events.length && !did(h, next, ['move', 'draw', 'hold'])) next++;
     // (Nothing done after it; or done with the group still in flight on its window: no pause on what it turned up.)
     if (next === h.events.length || h.at[next + 1]! < down) return;
-    // Called off, in flight or within the grace after it (`callsOff`): the group is back on the stock, a card never seen.
+    // Called off, in flight or within the grace after it (`CALL_OFF_MS`): the group is back on the stock, a card never seen.
     const [before, after] = [handOf(h.states[next]!, h.seat)!, handOf(h.states[next + 1]!, h.seat)!];
     if (h.events[next]![2].k !== 'draw' && after.stock.length > before.stock.length) return;
     // The table as the group came down: the last state its window had by then, with the group down in it.
     let seen = i + 1;
     while (seen < next && h.at[seen + 1]! <= down) seen++;
-    const state = landed(h.states[seen]!, landsAt(group));
-    const moves = candidates(state, h.seat);
+    const state = h.states[seen]!;
+    const moves = candidates(state, h.seat, landsAt(group));
     const top = handOf(state, h.seat)!.waste.at(-1)?.id;
     const waited = h.at[next + 1]! - down;
     if (moves.some((m) => m.card.id === top)) into.play.push(waited);
-    else if (moves.length === 0 && h.events[next]![2].k === 'draw' && candidates(landed(h.states[next]!, h.events[next]![0]), h.seat).length === 0) into.bare.push(waited);
+    else if (moves.length === 0 && h.events[next]![2].k === 'draw' && candidates(h.states[next]!, h.seat, h.events[next]![0]).length === 0) into.bare.push(waited);
   });
 }
 
@@ -298,7 +298,7 @@ function stuck(h: Hand, into: number[]): void {
  * the suit on top of a pile, since when, and how long till it had played that one out after it.
  */
 function followed(h: Hand, into: Taken['follow']): void {
-  h.events.forEach(([, seat, what, refused], i) => {
+  h.events.forEach(([t, seat, what, refused], i) => {
     if (what.k !== 'move' || typeof refused === 'string' || what.to.k === 'work') return;
     const [before, after] = [h.states[i]!, h.states[i + 1]!];
     const slot = after.slots.findIndex((pile) => pile?.cards.at(-1)?.id === what.cardId);
@@ -307,7 +307,7 @@ function followed(h: Hand, into: Taken['follow']): void {
     const pile = after.slots[slot]!.cards;
     const next = tops(p).find((c) => c.suit === pile[0].suit && c.rank === pile.length + 1);
     // (Only if this is what let it out: with another pile of the suit as high, it could have gone already.)
-    if (!next || !toMiddle(after, h.seat).some((m) => m.card.id === next.id) || toMiddle(before, h.seat).some((m) => m.card.id === next.id)) return;
+    if (!next || !toMiddle(after, h.seat, t).some((m) => m.card.id === next.id) || toMiddle(before, h.seat, h.events[i - 1]?.[0] ?? 0).some((m) => m.card.id === next.id)) return;
     const there = (state: GameState): boolean => tops(handOf(state, h.seat)!).some((c) => c.id === next.id);
     // Since when it had lain on top: from this very move, if the card that went out was its own and had covered it.
     let since = i + 1;

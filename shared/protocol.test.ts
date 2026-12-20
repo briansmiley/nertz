@@ -143,6 +143,12 @@ describe('small helpers', () => {
     expect(parseIntent({ k: 'hold', cardId: 'a', to: 1 })).toEqual({ k: 'hold', cardId: 'a' });
     expect(parseIntent({ k: 'release', cardId: 'a' })).toEqual({ k: 'release' });
     expect(parseIntent({ k: 'clear', slot: 3, x: 1 })).toEqual({ k: 'clear', slot: 3 });
+    // A pile of the middle by its Ace, as windows name it now; and a take that named its draw by when it was made, from one of before SMI-715.
+    expect(parseIntent({ k: 'move', cardId: 'a', count: 1, to: { k: 'pile', ace: 'b', i: 0 } })).toEqual({ k: 'move', cardId: 'a', count: 1, to: { k: 'pile', ace: 'b' } });
+    expect(parseIntent({ k: 'clear', ace: 'b' })).toEqual({ k: 'clear', ace: 'b' });
+    expect(parseIntent({ k: 'hold', cardId: 'a', callsOff: 1000 })).toEqual({ k: 'hold', cardId: 'a' });
+    expect(parseIntent({ k: 'move', cardId: 'a', count: 1, to: { k: 'work', i: 0 }, callsOff: 1000 })).toEqual({ k: 'move', cardId: 'a', count: 1, to: { k: 'work', i: 0 } });
+    for (const to of [{ k: 'pile' }, { k: 'pile', ace: 7 }, { k: 'pile', ace: '' }]) expect(parseIntent({ k: 'move', cardId: 'a', count: 1, to })).toBeNull();
     expect(parseIntent({ k: 'move', cardId: 'a', count: 1, to: { k: 'newFoundation' } })).toBeNull(); // the old "anywhere in the middle" target is gone
     expect(parseIntent({ k: 'stuck' })).toBeNull();
     expect(parseIntent({ k: 'nertz', unheard: [2, 0, 2] })).toEqual({ k: 'nertz', unheard: [2, 0] });

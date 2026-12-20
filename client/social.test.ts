@@ -1,7 +1,7 @@
 // The chat's lines as this window shows them (client/social.ts), fed by the server over a fake socket: the notice that
 // a round is over waits until the table here has shown how it ended.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatLine } from '../shared/chat';
+import { CHAT_RATE_COUNT, CHAT_RATE_MS, HOLD_MS, type ChatLine, type SocialSettings, type VoiceMember } from '../shared/chat';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 
 class FakeSocket {
@@ -38,15 +38,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A window at a table, its chat empty. */
-async function atTable() {
+/** The host's switches and who is in voice, as the server says it. */
+const voices = (inVoice: VoiceMember[], held: VoiceMember[] = [], switches: Partial<SocialSettings> = {}) => ({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, ...switches, inVoice, held });
+
+/** A window at a table, its chat empty: one that opened it, or (`again`) a page loaded again that was at it, its place in voice held for it or not (`held`). */
+async function atTable(again = false, held: VoiceMember[] = []) {
   vi.resetModules();
   const net = await import('./net');
   const social = await import('./social');
-  net.create('Ada');
+  if (again) {
+    sessionStorage.setItem('nertz.seat', JSON.stringify({ room: 'ABCD', name: 'Ada' }));
+    location.search = '?room=ABCD';
+    net.resume();
+  } else net.create('Ada');
   const socket = FakeSocket.last!;
   socket.readyState = FakeSocket.OPEN;
   socket.onopen?.();
+  socket.deliver(voices([], held));
   socket.deliver(table('ABCD'));
   const state = () => social.currentSocial();
   /** Each line as the server passes it on: without the number the test knows it by, which is the one this window gives it. */
@@ -57,14 +65,18 @@ async function atTable() {
 /** A snapshot of the table `code`, as seen from seat 0 (Ada). */
 const table = (code: string) => ({ t: 'state', rev: 0, ack: -1, room: roomOf(inPlay([0, 1], lcg(8)), 0, { code }) });
 
-/** The line drops and the window comes back to its table. Needs the fake timers. */
-function reconnect(): void {
+/** The line drops, and a new one is open: the server has yet to say anything on it. Needs the fake timers. */
+function reopen(): void {
   FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
   vi.advanceTimersByTime(300);
-  const socket = FakeSocket.last!;
-  socket.readyState = FakeSocket.OPEN;
-  socket.onopen?.();
-  socket.deliver(table('ABCD'));
+  FakeSocket.last!.readyState = FakeSocket.OPEN;
+  FakeSocket.last!.onopen?.();
+}
+
+/** The line drops and the window comes back to its table. */
+function reconnect(): void {
+  reopen();
+  FakeSocket.last!.deliver(table('ABCD'));
 }
 
 type Line = ChatLine & { id: number };
@@ -218,13 +230,14 @@ describe('the lines kept', () => {
 
 describe('who comes and goes', () => {
   /** The table as it is with `others` at it besides you (Ada, 0), and whoever of them is `voice` in voice. */
-  const now = (others: { id: number; away?: true; up?: 'left'; bot?: 'slow' }[], voice: number[], { code = 'ABCD', on = true, text = true } = {}) => {
+  const now = (others: { id: number; away?: true; up?: 'left'; bot?: 'slow' }[], voice: number[], /* (a place in voice is kept for whoever is away: server/chat.ts) */ { code = 'ABCD', on = true, text = true, as = 0 } = {}) => {
     const socket = FakeSocket.last!;
     const base = table(code);
     const [me, other] = base.room.players;
+    const [held, inVoice] = [true, false].map((gone) => voice.filter((id) => others.some((o) => o.id === id && o.away) === gone).map((id) => ({ id, muted: false })));
     const players = [me!, ...others.map(({ id, away, ...p }) => ({ ...other!, name: `P${id}`, id, connected: !away, ...p }))];
-    socket.deliver({ t: 'social', text, voice: on, watchText: true, watchVoice: true, inVoice: voice.map((id) => ({ id, muted: false })) });
-    socket.deliver({ ...base, rev: ++rev, room: { ...base.room, players } });
+    socket.deliver(voices(inVoice!, held, { text, voice: on }));
+    socket.deliver({ ...base, rev: ++rev, room: { ...base.room, me: as, players: as === 0 ? players : [{ ...me!, id: as }, ...players.slice(1)] } });
   };
   let rev = 0;
   const [P1, P2, P3] = [{ id: 1 }, { id: 2 }, { id: 3 }];
@@ -272,13 +285,12 @@ describe('who comes and goes', () => {
     const t = await watched();
     now([P1], [1]);
     t.told();
-    now([{ id: 1, away: true }], []);
+    now([{ id: 1, away: true }], [1]);
     expect(t.told()).toEqual([[], []]);
-    now([P1], []);
     now([P1], [1]);
     expect(t.told()).toEqual([[], []]);
-    // Back, and not in voice again: then they have left it.
-    now([{ id: 1, away: true }], []);
+    // Their place kept for them no longer: then they have left it.
+    now([{ id: 1, away: true }], [1]);
     t.told();
     now([P1], []);
     expect(t.told()).toEqual([['P1 left voice'], [false]]);
@@ -288,13 +300,40 @@ describe('who comes and goes', () => {
     const t = await watched();
     now([P1, P2], [1, 2]);
     t.told();
-    FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
-    vi.advanceTimersByTime(300);
-    FakeSocket.last!.readyState = FakeSocket.OPEN;
-    FakeSocket.last!.onopen?.();
+    reopen();
     expect(t.told()).toEqual([[], []]);
     now([P1, P3], [1]);
     expect(t.told()).toEqual([['P3 joined table', 'P2 left table'], [false]]);
+  });
+
+  it('has no line for what happened while text chat was off, though it is switched on the moment after', async () => {
+    const t = await watched();
+    now([P1], [], { text: false });
+    now([P1], [1], { text: false });
+    vi.advanceTimersByTime(t.GATHER_MS / 2);
+    now([P1], [1]);
+    expect(t.told()).toEqual([[], [true]]);
+  });
+
+  it('has none for it either if this window\'s own line dropped before it was told, and text chat was on again by the time it was back', async () => {
+    const t = await watched();
+    now([P1], [], { text: false });
+    now([P1], [1], { text: false });
+    vi.advanceTimersByTime(t.GATHER_MS / 2);
+    reopen();
+    now([P1], [1]);
+    expect(t.told()).toEqual([[], [true]]);
+  });
+
+  it('has none for yourself, come back as someone else (signed in, or sent away while the line was down)', async () => {
+    const t = await watched();
+    now([P1], [1]);
+    t.told();
+    reopen();
+    now([P1, { id: 0, away: true }], [1, 0], { as: 5 });
+    expect(t.told()).toEqual([[], []]);
+    now([P1], [1], { as: 5 });
+    expect(t.told()).toEqual([['Ada left table'], [false]].map((x, i) => (i ? x : ['P0 left table'])));
   });
 
   it('has no line with text chat off, nor for voice switched off, and nothing at the next table of the last', async () => {
@@ -311,6 +350,33 @@ describe('who comes and goes', () => {
     FakeSocket.last!.onopen?.();
     now([P3], [3], { code: 'WXYZ' });
     expect(t.told()).toEqual([[], []]);
+  });
+});
+
+describe('a page loaded again with everyone else\'s, for a new build', () => {
+  it('says nothing of those who come back to voice: their places were kept', async () => {
+    vi.useFakeTimers();
+    const t = await atTable(true);
+    const came = vi.spyOn(await import('./sound'), 'voiceCame').mockImplementation(() => {});
+    const bo = [{ id: 1, muted: false }];
+    const voice = (away: boolean) => FakeSocket.last!.deliver(away ? voices([], bo) : voices(bo));
+    const at = (rev: number, connected: boolean) => {
+      const base = table('ABCD');
+      const [me, other] = base.room.players;
+      FakeSocket.last!.deliver({ ...base, rev, room: { ...base.room, players: [me, { ...other, id: 1, name: 'Bo', connected }] } });
+    };
+    t.leave();
+    t.join('ABCD', 'Ada');
+    FakeSocket.last!.readyState = FakeSocket.OPEN;
+    FakeSocket.last!.onopen?.();
+    voice(true);
+    at(1, false);
+    vi.advanceTimersByTime(t.GATHER_MS);
+    at(2, true);
+    voice(false);
+    vi.advanceTimersByTime(t.GATHER_MS);
+    expect(t.state().lines).toEqual([]);
+    expect(came).not.toHaveBeenCalled();
   });
 });
 
@@ -332,8 +398,9 @@ describe('a line said', () => {
 
 describe('voice', () => {
   const KEY = 'nertz.voice';
-  const kept = () => JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as unknown;
   const told = () => FakeSocket.last!.sent.filter((m) => m.t === 'voice');
+  /** You (0), and your place in voice as the server has it. */
+  const you = (muted = false) => [{ id: 0, muted }];
   /** A browser with a microphone to give (and no audio context: voice goes on without one). */
   const withMic = () => {
     const track = { enabled: true, stop: () => {} };
@@ -341,34 +408,6 @@ describe('voice', () => {
     return track;
   };
   const settled = () => new Promise((done) => setTimeout(done));
-
-  it('is come back to by a page loaded again at its table (as every page is for a new build), muted if it was', async () => {
-    const track = withMic();
-    sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: true }));
-    await atTable();
-    const voice = await import('./voice');
-    await settled();
-    expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
-    expect(track.enabled).toBe(false);
-    // In voice, the window says so for the next reload, and how; out of it, nothing.
-    expect(kept()).toEqual({ room: 'ABCD', muted: true });
-    voice.setMuted(false);
-    expect(kept()).toEqual({ room: 'ABCD', muted: false });
-    voice.leaveVoice();
-    expect(kept()).toBeNull();
-  });
-
-  it('is still come back to after a page loaded again before its microphone was given (a stale copy, renewed at once)', async () => {
-    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise(() => {}) } });
-    sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: true }));
-    await atTable();
-    await settled();
-    expect(kept()).toEqual({ room: 'ABCD', muted: true });
-    withMic();
-    await atTable();
-    await settled();
-    expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
-  });
 
   it('goes through its level and gate once an audio context that started suspended runs, and out as it is whenever that context has stopped', async () => {
     const track = withMic();
@@ -459,7 +498,7 @@ describe('voice', () => {
     const voice = await import('./voice');
     await voice.joinVoice();
     const ctx = made[0]!;
-    FakeSocket.last!.deliver({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: [{ id: 0, muted: false }, { id: 1, muted: false }] });
+    FakeSocket.last!.deliver(voices([{ id: 0, muted: false }, { id: 1, muted: false }]));
     const going = () => senders.map((s) => s.track);
 
     // Suspended: the microphone goes out as it is, and every press asks the context to run again.
@@ -515,95 +554,350 @@ describe('voice', () => {
   it('is not joined by a page that was in it at another table, or in none', async () => {
     withMic();
     sessionStorage.setItem(KEY, JSON.stringify({ room: 'WXYZ', muted: false }));
-    await atTable();
+    await atTable(true);
     await settled();
     expect(told()).toEqual([]);
-    expect(kept()).toBeNull();
-    await atTable();
+    await atTable(true);
     await settled();
     expect(told()).toEqual([]);
   });
 
-  describe('through a dropped connection', () => {
+  describe('and who may open the microphone', () => {
+    interface Track {
+      enabled: boolean;
+      stopped: boolean;
+      stop: () => void;
+    }
     /** Every microphone track the page has been given, in order (each asked for anew). */
-    let given: { enabled: boolean; stopped: boolean; stop: () => void }[];
+    let given: Track[];
+    /** Set, the browser gives none until it is called. */
+    let give: (() => void) | null;
+    let late: boolean;
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-      given = [];
+      [given, give, late] = [[], null, false];
       vi.stubGlobal('navigator', {
         mediaDevices: {
           getUserMedia: () => {
-            const track = { enabled: true, stopped: false, stop: () => void (track.stopped = true) };
-            given.push(track);
-            return Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] });
+            const track: Track = { enabled: true, stopped: false, stop: () => void (track.stopped = true) };
+            const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+            return new Promise((done) => {
+              give = () => (given.push(track), done(stream));
+              if (!late) give();
+            });
           },
         },
       });
     });
-    /** At the table and in voice, muted unless said. */
-    const inVoice = async (muted = true) => {
-      const t = await atTable();
-      const voice = await import('./voice');
-      await voice.joinVoice();
-      voice.setMuted(muted);
-      return { ...t, ...voice };
+    /** What the page does as it goes (`pagehide`), the last one loaded. */
+    let going = () => {};
+    beforeEach(() => vi.stubGlobal('addEventListener', (type: string, fn: () => void) => type === 'pagehide' && (going = fn)));
+    const soon = () => vi.advanceTimersByTimeAsync(0);
+    /** The tracks that can be heard now. */
+    const heard = () => given.filter((t) => t.enabled && !t.stopped).length;
+    const held = () => given.filter((t) => !t.stopped).length;
+    /** A page at the table (loaded again, or not), the server holding `place` for it or nothing. */
+    const page = async (again: boolean, place: VoiceMember[] = []) => {
+      const t = await atTable(again, place);
+      await soon();
+      return { ...t, ...(await import('./voice')) };
+    };
+    /** This page is loaded again: it goes, its microphone with it, and the next is seated, the server holding `place`. */
+    const reload = (place: VoiceMember[]) => {
+      going();
+      given = [];
+      return page(true, place);
+    };
+    /** At the table and in voice by a press of Join, as the server has it too. */
+    const inVoice = async (muted = false) => {
+      const v = await page(false);
+      await v.joinVoice();
+      if (muted) v.setMuted(true);
+      FakeSocket.last!.deliver(voices(you(muted)));
+      return v;
     };
     const drop = () => FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
-    /** The reconnect (made by now) is seated at the table again. */
-    const back = async () => {
+    /** The reconnect (made by now) is seated at the table again, as `me`, the server holding `place`. */
+    const back = async (place: VoiceMember[], me = 0, code = 'ABCD') => {
       const socket = FakeSocket.last!;
       socket.readyState = FakeSocket.OPEN;
       socket.onopen?.();
-      socket.deliver({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: [] });
-      socket.deliver({ t: 'state', rev: 1, ack: -1, room: roomOf(inPlay([0, 1], lcg(8)), 0, { code: 'ABCD' }) });
-      await vi.advanceTimersByTimeAsync(0);
+      socket.deliver(voices([], place));
+      expect(told()).toEqual([]); // (not before it is seated: who it is there is not known yet)
+      const { room, ...msg } = table(code);
+      socket.deliver({ ...msg, rev: 1, room: { ...room, me, players: room.players.map((p) => (p.id === 0 ? { ...p, id: me } : p)) } });
+      await soon();
     };
+    const away = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-    it('keeps the microphone through a short one, asking for nothing again', async () => {
+    it('is a press of Join', async () => {
       const v = await inVoice();
-      drop();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS - 1000);
-      expect(given[0]?.stopped).toBe(false);
-      await back();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
-      expect(given).toHaveLength(1);
-      expect(given[0]?.stopped).toBe(false);
-      expect(kept()).toEqual({ room: 'ABCD', muted: true });
-    });
-
-    it('lets it go after HOLD_MS, and takes it again once back at the table if it was unmuted', async () => {
-      const v = await inVoice(false);
-      drop();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
-      expect(given[0]?.stopped).toBe(true);
-      expect(told()).toEqual([]); // (there is no server to hear it)
-      await back();
-      expect(given).toHaveLength(2);
-      expect(given[1]).toMatchObject({ enabled: true, stopped: false });
       expect(told()).toEqual([{ t: 'voice', on: true, muted: false }]);
-      expect(kept()).toEqual({ room: 'ABCD', muted: false });
+      expect(heard()).toBe(1);
+      v.leaveVoice();
+      expect(told().at(-1)).toEqual({ t: 'voice', on: false, muted: false });
+      expect(held()).toBe(0);
     });
 
-    it('lets it go after HOLD_MS and does not take it again if it was muted', async () => {
-      const v = await inVoice();
-      drop();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
-      expect(given[0]?.stopped).toBe(true);
-      expect(kept()).toBeNull();
-      await back();
-      expect(given).toHaveLength(1);
+    it('or the place the server holds still for a page loaded again, muted if either says so', async () => {
+      for (const [was, place, muted] of [[false, you(), false], [true, you(true), true], [true, you(), true], [false, you(true), true]] as const) {
+        given = [];
+        await inVoice(was);
+        await reload(place);
+        expect(told()).toEqual([{ t: 'voice', on: true, muted }]);
+        expect([held(), heard()]).toEqual([1, muted ? 0 : 1]);
+      }
+      await inVoice();
+      await reload([]);
+      expect(given).toEqual([]);
     });
 
-    it('is not taken again if voice is left while it is held', async () => {
+    it('is handed on by a page loaded again twice over, before it was seated', async () => {
+      await inVoice();
+      going();
+      vi.resetModules();
+      await import('./voice');
+      await reload(you());
+      expect(heard()).toBe(1);
+    });
+
+    it('and no other window\'s: not another tab or device of the same player, a copy of this one, or a page back as someone else', async () => {
+      await page(true, you());
+      expect(given).toEqual([]);
+      await inVoice(); // (its storage copied now, while it is in voice)
+      given = [];
+      const other = await page(true, you());
+      expect([given.length, told().length, other.currentVoice().inVoice]).toEqual([0, 0, false]);
+      await other.joinVoice();
+      expect(told()).toEqual([{ t: 'voice', on: true, muted: false }]);
+      await reload([{ id: 1, muted: false }]);
+      expect(given).toEqual([]);
+      sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: false })); // (the build before's)
+      await page(true, you());
+      expect(given).toEqual([]);
+    });
+
+    it('is kept through a short drop, asking for nothing again', async () => {
+      await inVoice(true);
+      drop();
+      await away(HOLD_MS - 1000);
+      expect(held()).toBe(1);
+      await back(you(true));
+      await away(HOLD_MS);
+      expect(given).toHaveLength(1);
+      expect([held(), heard()]).toEqual([1, 0]);
+      expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
+    });
+
+    it('is let go after HOLD_MS, and taken again by a page that was in voice, muted as it is, whatever the server has kept (after a crash: nothing, or not the last of it)', async () => {
+      for (const place of [you(), you(true), []]) {
+        for (const muted of [false, true]) {
+          vi.clearAllTimers(); // (the last page's: it is gone)
+          given = [];
+          const v = await inVoice(muted);
+          drop();
+          await away(HOLD_MS);
+          expect(held()).toBe(0);
+          await back(place);
+          expect([held(), heard()]).toEqual([1, muted ? 0 : 1]);
+          expect(v.currentVoice().inVoice).toBe(true);
+          expect(told()).toEqual([{ t: 'voice', on: true, muted }]);
+        }
+      }
+    });
+
+    it('is muted once a minute has gone by without a word from the server, and as it was before that, however the page comes back', async () => {
+      /** The laptop sleeps: the clock goes on, and no timer does. */
+      const sleep = (ms: number) => void vi.setSystemTime(Date.now() + ms);
+      const ways: [string, (ms: number, v: Awaited<ReturnType<typeof inVoice>>) => Promise<unknown>][] = [
+        ['the line down', async (ms) => (drop(), await away(ms), drop(), await away(5000), back(you()))],
+        ['asleep, the line gone unnoticed', async (ms) => (sleep(ms), drop(), await away(300), back([]))],
+        ['down, then asleep while the microphone is held', async (ms) => (drop(), sleep(ms), await away(300), back(you()))],
+        ['asleep, the line still up: the first word', async (ms) => (sleep(ms), FakeSocket.last!.deliver(voices(you())))],
+        ['asleep, the line still up: before any word', async (ms) => (sleep(ms), away(120))],
+        ['down, and loaded again', async (ms) => (drop(), await away(ms), reload(you()))],
+        ['asleep, and loaded again', async (ms) => (sleep(ms), reload(you()))],
+      ];
+      for (const [how, go] of ways) {
+        for (const [ms, muted] of [[50_000, false], [61_000, true], [3_600_000, true]] as const) {
+          vi.clearAllTimers();
+          given = [];
+          const v = await inVoice();
+          await go(ms, v);
+          const now = await import('./voice');
+          expect([held(), heard(), now.currentVoice().inVoice, now.currentVoice().muted], `${how}, ${ms}`).toEqual([1, muted ? 0 : 1, true, muted]);
+          expect(told().at(-1), `${how}, ${ms}`).toEqual({ t: 'voice', on: true, muted });
+          now.setMuted(false); // (the microphone, pressed)
+          FakeSocket.last!.deliver(voices(you()));
+          await away(240);
+          expect(heard(), `${how}, ${ms}: pressed`).toBe(1);
+        }
+      }
+    });
+
+    it('is silent from the first moment awake, and a press then holds though the server has yet to say a word', async () => {
+      const v = await inVoice();
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await away(120);
+      expect(heard()).toBe(0);
+      v.setMuted(false);
+      await away(240);
+      expect(heard()).toBe(1);
+      v.leaveVoice();
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await v.joinVoice();
+      FakeSocket.last!.deliver(voices(you()));
+      expect(heard()).toBe(1);
+    });
+
+    it('is let go at once by a window back as someone else: sent away, or signed in, whatever place they have', async () => {
+      for (const place of [[], [{ id: 2, muted: false }]]) {
+        given = [];
+        const v = await inVoice();
+        drop();
+        await away(300);
+        await back(place, 2);
+        expect([held(), given.length, v.currentVoice().inVoice]).toEqual([0, 1, false]);
+        expect(told().filter((m) => (m as unknown as { on: boolean }).on)).toEqual([]);
+      }
+    });
+
+    it('is let go by a window told as it comes back that the switches put it out meanwhile', async () => {
       const v = await inVoice();
       drop();
-      await vi.advanceTimersByTimeAsync(1000);
-      v.outOfVoice();
-      expect(given[0]?.stopped).toBe(true);
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
-      await back();
-      expect(given).toHaveLength(1);
-      expect(kept()).toBeNull();
+      await away(300);
+      FakeSocket.last!.readyState = FakeSocket.OPEN;
+      FakeSocket.last!.deliver({ t: 'outOfVoice' });
+      await back([]);
+      expect([held(), v.currentVoice().inVoice]).toEqual([0, false]);
+      expect(told()).toEqual([]);
+    });
+
+    it('is muted, or not, as said with the line down, though the page is loaded again before the server has heard it', async () => {
+      for (const again of [false, true]) {
+        given = [];
+        const v = await inVoice();
+        drop();
+        v.setMicLevel(0);
+        await away(300);
+        await (again ? reload(you()) : back(you()));
+        expect([held(), heard()]).toEqual([1, 0]);
+        expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
+      }
+      given = [];
+      const v = await inVoice(true);
+      drop();
+      v.setMuted(false);
+      await away(300);
+      await back(you(true));
+      expect(heard()).toBe(1);
+    });
+
+    it('is not opened after Leave, heard by the server or not: the place is given up', async () => {
+      for (const when of ['before the line went', 'with it down', 'with it down, and loaded again']) {
+        given = [];
+        const v = await inVoice();
+        if (when === 'before the line went') v.leaveVoice(); // (sent, and lost with the line)
+        drop();
+        v.leaveVoice();
+        await away(300);
+        if (when.endsWith('again')) await reload(you());
+        else await back(you());
+        expect(held(), when).toBe(0);
+        expect(told(), when).toMatchObject(when.endsWith('again') ? [] : [{ t: 'voice', on: false }]);
+      }
+    });
+
+    it('is not opened after the table was left with the line down, by way of another table or not', async () => {
+      for (const by of [[], ['WXYZ']]) {
+        given = [];
+        const v = await inVoice();
+        drop();
+        v.leave();
+        expect(held()).toBe(0);
+        for (const code of by) {
+          v.join(code, 'Ada');
+          await back([], 0, code);
+        }
+        v.join('ABCD', 'Ada');
+        await back(you());
+        expect([held(), v.currentVoice().inVoice]).toEqual([0, false]);
+        expect(told()).toMatchObject([{ t: 'voice', on: false }]);
+      }
+    });
+
+    it('is not carried to another table', async () => {
+      const v = await inVoice();
+      v.join('WXYZ', 'Ada');
+      await back([], 0, 'WXYZ');
+      expect([held(), v.currentVoice().inVoice]).toEqual([0, false]);
+      expect(told()).toEqual([]);
+    });
+
+    it('is not asked for by a Join pressed while the line is down', async () => {
+      const v = await page(false);
+      drop();
+      await v.joinVoice();
+      expect([given.length, v.currentVoice().inVoice]).toEqual([0, false]);
+    });
+
+    it('is not waited for once the switches keep you out, though they let you in again before the browser gives it', async () => {
+      for (const off of [{ voice: false }, { watchVoice: false }]) {
+        [late, given] = [true, []];
+        const v = await page(false);
+        if (!('voice' in off)) FakeSocket.last!.deliver({ ...table('ABCD'), rev: 1, room: { ...table('ABCD').room, seat: null } });
+        const joining = v.joinVoice();
+        FakeSocket.last!.deliver(voices([], [], off));
+        expect(v.currentVoice().inVoice).toBe(false);
+        FakeSocket.last!.deliver(voices([]));
+        give!();
+        await joining;
+        expect(held()).toBe(0);
+        expect(told()).toEqual([]);
+      }
+    });
+
+    it('is stopped at once by Leave, and silent at once if muted, while it is still being wired up', async () => {
+      let loaded = () => {};
+      const node = () => ({ gain: { setTargetAtTime() {} }, fftSize: 0, connect: (to: unknown) => to, disconnect() {}, getFloatTimeDomainData() {} });
+      vi.stubGlobal(
+        'AudioContext',
+        class {
+          state = 'running';
+          audioWorklet = { addModule: () => new Promise<void>((done) => (loaded = done)) };
+          createGain = node;
+          createAnalyser = node;
+          createMediaStreamSource = node;
+          createMediaStreamDestination = () => ({ stream: { getTracks: () => [], getAudioTracks: () => [] } });
+          addEventListener() {}
+          removeEventListener() {}
+          resume = () => Promise.resolve();
+          close = () => Promise.resolve();
+        },
+      );
+      const v = await page(false);
+      vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {} }); // (only now: the modules loaded above take a `document` for a whole page)
+      v.setMuted(true);
+      const joining = v.joinVoice();
+      await soon();
+      expect([held(), heard()]).toEqual([1, 0]);
+      v.setMuted(false);
+      expect(heard()).toBe(1);
+      expect(told()).toEqual([]);
+      v.leaveVoice();
+      expect(held()).toBe(0);
+      loaded();
+      await joining;
+      expect(v.currentVoice().status).toBe('off');
+      expect(told()).toMatchObject([{ t: 'voice', on: false }]);
+    });
+
+    it('is let go by a window the server has in voice for another word of yours than the last', async () => {
+      const v = await inVoice();
+      FakeSocket.last!.deliver({ t: 'outOfVoice' });
+      expect([held(), v.currentVoice().inVoice]).toEqual([0, false]);
+      FakeSocket.last!.deliver(voices(you(true))); // (a mute of yours reached it just after, with voice on again)
+      expect(told().at(-1)).toMatchObject({ on: false });
     });
   });
 });

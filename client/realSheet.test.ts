@@ -14,9 +14,9 @@ let games: RealGame[];
 let lost: boolean, down: boolean;
 let held: Promise<void> | null;
 let refuse: Record<string, string>;
-let sent: Omit<RealGameSent, 'by'>[];
+let sent: RealGameSent[];
 const writing = (): RealGame | null => games.find((g) => !g.finished) ?? null;
-async function post(sheet: Omit<RealGameSent, 'by'>): Promise<Said> {
+async function post(sheet: RealGameSent): Promise<Said> {
   sent.push(sheet);
   if (down) return null;
   const said = ((): Said => {

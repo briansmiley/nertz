@@ -106,7 +106,7 @@ export function setUpStuck(state: GameState, seat: number, ace: 'jam' | 'stuck',
 type CodedPile = { cards: { suit: Suit; rank: number }[]; rest: boolean };
 /**
  * The piles of a hand a set-up code can name, by the letter it names them with: the nertz pile, the work piles from
- * the left, the waste, the stock, and the middle (each card the top of a pile of this deck's from its Ace).
+ * the one beside it out, the waste, the stock, and the middle (each card the top of a pile of this deck's from its Ace).
  */
 const PILE_KEYS = ['n', '1', '2', '3', '4', 'w', 's', 'm'] as const;
 type PileKey = (typeof PILE_KEYS)[number];

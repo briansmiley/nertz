@@ -1,6 +1,5 @@
 // Games played with real cards, written down for the record (server/rounds.ts `saveReal`), by one's cookie. Only someone
-// signed in, and a change only from our own pages. Every question may say whose window asks (`by`, an `Account.id`), and
-// every change has to: where that is not who is signed in (someone else has, in another window), 401, and nothing is told or done.
+// signed in, as the window that asks has it, and a change only from our own pages (server/http.ts `preamble`).
 //
 // - `GET /real`: those one wrote down or is in (`RealLine[]`), one's unfinished one first, then the latest; `?at=&id=`, those
 //   after the finished one begun then and of that id.
@@ -24,7 +23,7 @@ import { REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH } from
 import { cleanName, isObj } from '../shared/protocol';
 import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type RealGame, type RealPerson } from '../shared/types';
 import type { Accounts } from './accounts';
-import { json, readJson, TOO_BIG } from './http';
+import { json, preamble } from './http';
 import type { Named, RealSheet, Rounds } from './rounds';
 
 /** The fullest sheet there can be, or the ids and revisions of as many games as one can have, and room to spare. */
@@ -71,17 +70,19 @@ function placeOf(pathname: string): { at: keyof typeof METHODS; id: string } | n
 }
 
 export function realHandler({ accounts, rounds, home }: { accounts: Accounts; rounds: Rounds; home: string | undefined }) {
+  const { who, body } = preamble({ accounts, home });
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const method = req.method ?? 'GET';
     const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
     const place = placeOf(pathname);
     if (!place) return json(res, 404, null);
     const { at, id } = place;
-    if (!METHODS[at].includes(method)) return void res.writeHead(405, { allow: METHODS[at].join(', ') }).end();
-    if (method !== 'GET' && (!home || req.headers.origin !== home)) return json(res, 403, null);
-    // (Who it is first: nothing is read for nobody.)
-    const me = await accounts.who(req.headers);
-    if (!me) return json(res, 401, null);
+    const asker = await who(req, res, METHODS[at]);
+    if (!asker) return;
+    // (Who it is first: nothing is read for nobody. Once it is all in, nothing below waits.)
+    const sent = method === 'GET' ? { said: null, me: asker } : await body(req, res, asker, MAX_BODY_BYTES);
+    if (!sent) return;
+    const { said, me } = sent;
     /** Who `me` can put in a game, themselves first; and whose a word of theirs for someone is (`Named`). */
     const people = (): (RealPerson & { id: string })[] => [
       { id: me.id, who: accounts.refer(me.id, me.id), name: me.name ?? me.handle, handle: me.handle, you: true },
@@ -96,8 +97,6 @@ export function realHandler({ accounts, rounds, home }: { accounts: Accounts; ro
     /** A game, as `me` is told it: who is in it by the words `me` has for them. */
     const told = (game: RealGame | null): RealGame | null => game && { ...game, players: game.players.map((p) => ({ ...p, who: p.who && accounts.refer(me.id, p.who) })) };
     if (method === 'GET') {
-      const by = searchParams.get('by');
-      if (by !== null && by !== me.id) return json(res, 401, null);
       if (at === 'writing') return json(res, 200, { game: told(rounds.realWriting(me.id)) });
       if (at === 'people') return json(res, 200, people().map(({ who, name, handle, you }): RealPerson => ({ who, name, handle, you })));
       if (at === 'game') {
@@ -111,15 +110,12 @@ export function realHandler({ accounts, rounds, home }: { accounts: Accounts; ro
       const [after, past] = [Number(searchParams.get('at')), searchParams.get('id')];
       return json(res, 200, rounds.real(me.id, past !== null && Number.isSafeInteger(after) ? { at: after, id: past } : undefined));
     }
-    const said = await readJson(req, MAX_BODY_BYTES);
-    if (said === TOO_BIG) return void res.writeHead(413, { connection: 'close' }).end();
+    if (at === 'me') return json(res, rounds.leaveReal(me.id, id) ? 200 : 404, null);
     if (!isObj(said)) return json(res, 400, null);
-    if (said.by !== me.id) return json(res, 401, null);
     if (at === 'game') {
       const gone = rounds.dropReal(me.id, id, said.rev);
       return gone && 'stale' in gone ? json(res, 409, { game: told(gone.stale) }) : json(res, gone ? 200 : 404, null);
     }
-    if (at === 'me') return json(res, rounds.leaveReal(me.id, id) ? 200 : 404, null);
     if (at === 'guests') {
       const them = guest(said.who);
       return them && typeof said.name === 'string' && isObj(said.games) ? json(res, 200, { games: rounds.linkReal(me.id, said.name, them, said.games) }) : json(res, 400, null);

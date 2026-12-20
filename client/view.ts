@@ -3,7 +3,7 @@
 import { signedIn, useAccount, waysIn, type Signed } from './account';
 import { addressIn, decksIn, useAddress, type Address } from './address';
 import { reachOf, useNet, type NetState } from './net';
-import { useRemembered } from './record';
+import { useRemembered } from './who';
 
 /**
  * The sides of the home page's pad: the form, the way in, your page, on it who you follow or who follows you, a real

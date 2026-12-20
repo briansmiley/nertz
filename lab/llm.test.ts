@@ -9,7 +9,7 @@ import { llmFromEnv } from './models';
 /** Seat 0 with one move to make (its nertz 5 of spades onto the 6 of hearts) and a stock to draw from. */
 const oneMove = (): GameState => table([{ nertz: ['S5'], work: [['H6'], ['S13'], ['C13'], ['D13']] }, { nertz: ['C13'] }]);
 const choicesOf = (state: GameState): Choice[] => {
-  const before = turn(viewFor(state, 0), 0, freshMemory(), () => 0);
+  const before = turn(viewFor(state, 0), 0, 0, freshMemory(), () => 0);
   if (!before || !('choices' in before)) throw new Error('nothing to choose');
   return before.choices;
 };
@@ -61,20 +61,20 @@ describe('what a model is shown', () => {
 
   it('is asked about part of a run when that is the only move its hand has left, which the built-in bot never looks for', () => {
     const state = table([{ nertz: ['D2'], work: [['S8', 'H7', 'C6'], ['C8'], ['H13'], ['D13']], stuck: true, rest: 1 }, { nertz: ['C13'] }]);
-    expect(chooseIntent(viewFor(state, 0), 0, freshMemory(), () => 0, 1, 1)).toBeNull();
+    expect(chooseIntent(viewFor(state, 0), 0, 0, freshMemory(), () => 0, 1, 1)).toBeNull();
     expect(choicesOf(state).filter((c) => c.legal).map((c) => c.key)).toEqual(['7H w2']);
     expect(choicesOf(state).find((c) => c.key === '7H w2')!.take().intent).toMatchObject({ count: 2, to: { k: 'work', i: 1 } });
   });
 
   it('is not asked, nor paid for, where none of the moves it could be asked about is legal', () => {
     const state = table([{ nertz: ['D2'], work: [['S8'], ['C8'], ['H13'], ['D13']], stuck: true, rest: 1 }, { nertz: ['C13'] }]);
-    expect(turn(viewFor(state, 0), 0, freshMemory(), () => 0)).toBeNull();
+    expect(turn(viewFor(state, 0), 0, 0, freshMemory(), () => 0)).toBeNull();
   });
 
   it('is not asked what needs no deciding: calling Nertz, and nothing while the table gives it nothing to do', () => {
     const out = table([{ nertz: [], work: [['S1'], ['H2'], [], []] }, { nertz: ['C13'] }]);
-    expect(turn(viewFor(out, 0), 0, freshMemory(), () => 0)).toEqual({ reflex: { intent: { k: 'nertz' }, memory: freshMemory() } });
-    expect(turn(viewFor(out, 5), 5, freshMemory(), () => 0)).toBeNull(); // (not in the round)
+    expect(turn(viewFor(out, 0), 0, 0, freshMemory(), () => 0)).toEqual({ reflex: { intent: { k: 'nertz' }, memory: freshMemory() } });
+    expect(turn(viewFor(out, 5), 5, 0, freshMemory(), () => 0)).toBeNull(); // (not in the round)
   });
 });
 

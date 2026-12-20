@@ -2,7 +2,7 @@
 // visible card sits. Every card is absolutely positioned on one layer and
 // keyed by its id, so a card moving between piles - yours or anyone's - is
 // just the same element animating to new coordinates.
-import { OPP } from '../shared/flight';
+import { handRow, OPP, workRow } from '../shared/flight';
 import { canDrop, completedBy, DEAL, DEAL_MS, hasOpened, isHidden, WORK_PILES } from '../shared/engine';
 import { cardSize, feltHw, offFelt, roundedEdge, TABLE, type Pt } from '../shared/table';
 import type { AnyCard, GameState, PlayerState } from '../shared/types';
@@ -138,7 +138,7 @@ export interface Seat {
   box: Rect;
   /** Someone else's name line, where it is wider than their hand (`tagOf`). */
   tag?: Rect;
-  /** Laid out the other way round, nertz pile on the right: how the hand of someone sitting across the table looks from here. */
+  /** Laid out the other way round, its owner's left on your right: how the hand of someone sitting across the table looks from here. */
   flip: boolean;
   /** With its nertz pile on the left of its work piles, as its owner has it (`Look.nertzLeft`); otherwise on the right, beside the stock. */
   left: boolean;
@@ -376,6 +376,8 @@ interface HandSpec {
   countUp?: boolean;
   /** How far above the row each pile, too long for its room, may start instead: as far up as the cloth over it is clear of the felt and of everyone else's hands. */
   workRise: readonly number[];
+  /** The lower edge of the felt, where a work pile's drop area stops: your own, which may rise to it. */
+  felt?: number;
   minStrip: number; // the least a face-up card may show while there is room: its whole rank. 0 = squeeze all alike
   z: number;
   mine: boolean;
@@ -387,6 +389,8 @@ interface HandSpec {
   peek?: number | null;
   /** Whether the tops lie face-up yet: a work pile's once the deal is done, the nertz pile's once play opens. */
   open: Open;
+  /** Its cards are being dealt (`LayoutOptions.dealt`). */
+  dealt: boolean;
   /**
    * A hand in two rows (a narrow upright screen): the work piles start at (x, y), and the nertz pile and the stock
    * and waste lie on a second row under them, at `y`: the nertz pile at `nertzX`, the stock at `stockX` (both already where `left` has them). `box` is
@@ -450,13 +454,11 @@ export function countBox(c: Pt & { d: number }, W: number, H: number, keep: Inse
   return { x: x - r, y: y - r, w: 2 * r, h: 2 * r };
 }
 
-/** Where the piles of a hand start (before it is mirrored; `workXs`: each work pile, the first first), and the row its nertz pile, stock and waste lie on. */
+/** Where the piles of a hand start (before it is mirrored; `workXs`: each work pile, the first first), the row its nertz pile, stock and waste lie on, and how `wide` it all is. */
 function pilesOf(h: Pick<HandSpec, 'x' | 'y' | 'w' | 'gap' | 'wide' | 'rows' | 'left'>) {
-  const four = 4 * h.w + 3 * h.gap;
-  const workX = h.rows || !h.left ? h.x : h.x + h.w + h.wide;
-  const workXs = [0, 1, 2, 3].map((i) => workX + (h.left ? i : 3 - i) * (h.w + h.gap));
-  const stockX = h.rows ? h.rows.stockX : h.x + h.w + h.wide + four + h.wide;
-  return { nertzX: h.rows ? h.rows.nertzX : h.left ? h.x : h.x + four + h.wide, rowY: h.rows ? h.rows.y : h.y, workXs, stockX, wasteX: stockX + h.w + h.gap };
+  if (h.rows) return { nertzX: h.rows.nertzX, rowY: h.rows.y, workXs: workRow(h, !!h.left).at.map((x) => h.x + x), stockX: h.rows.stockX, wasteX: h.rows.stockX + h.w + h.gap, wide: h.rows.box.w };
+  const row = handRow(h, !!h.left);
+  return { nertzX: h.x + row.nertz, rowY: h.y, workXs: row.work.map((x) => h.x + x), stockX: h.x + row.stock, wasteX: h.x + row.waste, wide: row.wide };
 }
 
 /** How far below the row the bottom card of a full stock lies, for cards `w` wide (its top card is level with the row). */
@@ -467,14 +469,18 @@ interface Open {
   nertz: boolean;
 }
 
-/** A hand as it is drawn. While the round is dealt, the top `deck` cards of its stock are the deck still to be dealt (`undealt`). */
-export type DrawnHand = PlayerState & { deck?: number };
+/**
+ * A hand as it is drawn. While the round is dealt, the top `deck` cards of its stock are the deck still to be dealt
+ * (`undealt`). While a draw is counted off, `held` are the cards of it off the stock so far, in the order dealt (glide.ts `dealt`).
+ */
+export type DrawnHand = PlayerState & { deck?: number; held?: readonly AnyCard[] };
 
 function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   const s = h.w / CARD_W;
   const ch = h.w * RATIO;
   // Everything is worked out left to right; a hand seen from across the table is then mirrored within its own width.
-  const span = 7 * h.w + 4 * h.gap + 2 * h.wide + 2 * h.fan;
+  const { nertzX: nx, rowY: ny, workXs, stockX, wasteX, wide } = pilesOf(h); // (`ny`: the row the nertz pile, the stock and the waste lie on)
+  const span = wide + 2 * h.fan;
   const mx = (x: number, w = h.w): number => (h.flip ? 2 * h.x + span - x - w : x);
   const rect = (x: number, y: number): Rect => ({ x: mx(x), y, w: h.w, h: ch });
   const put = (card: AnyCard, x: number, y: number, z: number, pile: PileKind, up: boolean, at = 0) =>
@@ -482,12 +488,12 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
 
   // Nertz pile: lower cards peek out underneath so the pile shows its thickness.
   const lean = LEAN * s;
-  const { nertzX: nx, rowY: ny, workXs, stockX, wasteX } = pilesOf(h); // (`ny`: the row the nertz pile, the stock and the waste lie on)
   // Someone else's pile is drawn small, and its count says how high it is: only its top two cards are drawn (the top,
   // and the one that comes up when it goes). The rest are not on the table at all, so there are fewer cards to draw.
+  // While it is dealt they are, each to be seen on its way there, and lie out of sight under those two.
   p.nertz.forEach((c, i) => {
     const under = p.nertz.length - 1 - i;
-    if (h.mine || under < 2) put(c, nx, ny + under * lean, i, 'nertz', h.open.nertz && under === 0);
+    if (h.mine || h.dealt || under < 2) put(c, nx, ny + (h.mine ? under : Math.min(under, 1)) * lean, i, 'nertz', h.open.nertz && under === 0);
   });
 
   // Work piles fan downwards; the face-down cards at the bottom of the pile take a narrower strip each.
@@ -511,7 +517,8 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
       const full = fanOut(show, h.workFan, h.minStrip, room + up);
       pile.forEach((c, j) => put(c, x, h.y - up + full[j]!, IN_HAND.peek + j, 'work', h.open.work && j >= down, i));
     } else pile.forEach((c, j) => put(c, x, h.y - rise + at[j]!, 40 + i * 20 + j, 'work', h.open.work && j >= down, i));
-    workHit.push({ x: mx(x - margin, h.w + 2 * margin), y: h.y - rise - margin, w: h.w + 2 * margin, h: ch + room + rise + 2 * margin });
+    const top = Math.max(h.y - rise - margin, h.felt ?? -Infinity); // (over the felt's edge a drop is the middle's)
+    workHit.push({ x: mx(x - margin, h.w + 2 * margin), y: top, w: h.w + 2 * margin, h: h.y + ch + room + margin - top });
     return rect(x, h.y - rise + (at.at(-1) ?? 0));
   });
 
@@ -520,11 +527,11 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
   // the top never moves the ones that stay: the stack just gets lower. The top is always drawn, so each card of a
   // draw is on the table, on top, before it lifts off.
   //
-  // A group in flight (this window deals its cards one at a time: net.ts `dealtBy`) is counted off the stock into the
+  // A group in flight (this window deals its cards one at a time, face-down: `held`) is counted off the stock into the
   // hand, as with real cards: each card, as it is dealt, lifts off by itself onto a small face-down stack held just
   // above the stock, not quite square, so three separate cards are seen to be pulled. The complete group is held
   // there a beat (the last step), then lands on the waste, every card turning over as it goes, the last on top.
-  const lifted = p.draw && !p.draw.down ? (p.draw.off ?? p.draw.n) : 0;
+  const { held = [] } = p;
   //
   // While the round is dealt, the deck still to be dealt lies on the stock as more of it (`undealt`), and its cards are
   // dealt off it one by one. Those that show no edge lie in it unseen (`hid`), each seen once it is the top.
@@ -539,13 +546,13 @@ function placeHand(p: DrawnHand, h: HandSpec, out: Placed[]): Seat {
     if (!edge && j >= deck) out.at(-1)!.hid = true;
   });
 
-  const n = p.waste.length - lifted;
+  const n = p.waste.length;
   // In the order dealt, each UNDER the one before, as cards counted off into a hand are: the first stays on top, and
   // turning the stack over is what leaves the last one showing. (Still cards of the stock, they come up at the level
   // they are held at: each under the ones already held. See level.ts.)
-  p.waste.slice(n).forEach((c, k) => {
+  held.forEach((c, k) => {
     const o = HELD_OFF[k % HELD_OFF.length]!;
-    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + IN_HAND.counting + (lifted - 1 - k), 'stock', false); // well above the stock and the waste
+    put(c, stockX + h.w * (HELD.x + o.x), ny - ch * (HELD.y - o.y), Math.max(20 + p.stock.length, 34) + IN_HAND.counting + (held.length - 1 - k), 'stock', false); // well above the stock and the waste
     out.at(-1)!.rot = (h.flip ? -1 : 1) * o.rot;
   });
   // The waste is one squared-up pile: only its top card shows. (The few cards under the top are drawn too, exactly
@@ -619,8 +626,8 @@ const OPP_LEAST = 11;
 const CENTRE_MAX = 1.2;
 /** Width of a hand in card widths, for the gaps used below. */
 const OWN = { gap: 0.2, wide: 0.5, fan: 0.3 };
-const OWN_UNITS = 7 + 4 * OWN.gap + 2 * OWN.wide + 2 * OWN.fan;
-const OPP_UNITS = 7 + 4 * OPP.gap + 2 * OPP.wide;
+const OWN_UNITS = handRow({ w: 1, ...OWN }, false).wide + 2 * OWN.fan;
+const OPP_UNITS = handRow({ w: 1, ...OPP }, false).wide;
 /**
  * The tray runs off the right edge of the table beside your hand, half of it
  * beyond the edge. A pile in it shows TRAY_SHOW of its width (the Ace's back
@@ -736,7 +743,7 @@ const ownBeside = (W: number): number => (W - 2 * TALL.edge - 14 - 0.9 * 13.5 - 
 /** How wide your own cards are in a window (`tall`: laid out for a phone held upright), as far as the window alone decides it. */
 const ownWidth = (W: number, H: number, tall: boolean): number =>
   tall
-    ? clamp(Math.min((W - 2 * TALL.edge) / (4 + 3 * TALL.gap + TALL.tray), (H * TALL.share) / (RATIO * (2 + TALL.room + TALL.between)), ownBeside(W)), 30, OWN_MAX)
+    ? clamp(Math.min((W - 2 * TALL.edge) / (workRow({ w: 1, gap: TALL.gap }, false).wide + TALL.tray), (H * TALL.share) / (RATIO * (2 + TALL.room + TALL.between)), ownBeside(W)), 30, OWN_MAX)
     : clamp(Math.min((W - 2 * 16) / (OWN_UNITS + 0.4), H * OWN_K), 34, OWN_MAX);
 
 // ---------------------------------------------------------------- what stands round the cards
@@ -795,15 +802,33 @@ function roomRound(W: number, H: number, keep: Insets, fit: Fittings, h: HandSpe
 /** An opponent's card is this share of the window's height wide, by how many opponents there are. */
 const OPP_SIZE = [0, 0.062, 0.056, 0.046, 0.04, 0.035];
 
+/** What `computeLayout` goes by beyond the window and the game. Each left out is as a round in play has it, with nothing round the cards. */
+export interface LayoutOptions {
+  stage?: Stage;
+  /** Your work pile that is being looked at (`HandSpec.peek`). */
+  peek?: number | null;
+  keep?: Insets;
+  /** The seats of everyone who sits at the table, in the round or not. */
+  sitting?: readonly number[];
+  fit?: Fittings;
+  /** The round's hands that are at the table, as they are drawn: all of them, if not said. */
+  hands?: DrawnHand[];
+  tray?: Tray;
+  /** The seats with their nertz pile on the left (`HandSpec.left`); the others have it on the right. */
+  onLeft?: readonly number[];
+  /** The cards are being dealt, one after another, and every one is seen to be: every card of everyone's nertz pile is there. */
+  dealt?: boolean;
+}
+
 /**
  * Where everything is. The felt in the middle is the same for everybody
  * (shared/table.ts); the seating round it is yours: your own hand large along
  * the bottom edge, everyone else in seat order clockwise from your left as a
  * compact hand, along the top edge for the seats across from you and at the
  * left and right edges for your neighbours. The felt is as large as fits
- * between all the hands. (`nertzLeft`: the seats with their nertz pile on the left, `HandSpec.left`; the others have it on the right.)
+ * between all the hands.
  */
-export function computeLayout(W: number, fullH: number, game: GameState, you: number, stage: Stage = 'live', peek: number | null = null, keep: Insets = NO_INSETS, sitting: readonly number[] = [], fit: Fittings = NO_FITTINGS, hands: DrawnHand[] = game.players, trayIs: Tray = trayOf(stage, false), nertzLeft: readonly number[] = []): Layout {
+export function computeLayout(W: number, fullH: number, game: GameState, you: number, { stage = 'live', peek = null, keep = NO_INSETS, sitting = [], fit = NO_FITTINGS, hands = game.players, tray: trayIs = trayOf(stage, false), onLeft = [], dealt = false }: LayoutOptions = {}): Layout {
   const H = fullH - keep.b; // the strip at the bottom that the screen keeps is simply not used
   const cards: Placed[] = [];
   const n = game.players.length; // (the felt and its cards are sized for those in the round)
@@ -992,7 +1017,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   const rail = Math.min(TRAY_RAIL, tw * 0.07);
   const pad = rail + TRAY_GAP;
   const gapT = ow * TALL.gap;
-  const trayIn = tall ? clamp(W - (handX + 4 * ow + 3 * gapT) - 8, tw * 0.3, tw * TRAY_SHOW + pad) : clamp(W - (handX + OWN_UNITS * ow) - 18, tw * 0.3, tw * TRAY_SHOW + pad);
+  const trayIn = tall ? clamp(W - (handX + workRow({ w: ow, gap: gapT }, false).wide) - 8, tw * 0.3, tw * TRAY_SHOW + pad) : clamp(W - (handX + OWN_UNITS * ow) - 18, tw * 0.3, tw * TRAY_SHOW + pad);
   const trayTop = trayTopAt(fh);
   // (Upright: beside the work piles, and no lower: the stock and the waste are under it. Otherwise down to the
   // bottom, or to the way to feedback where that stands under it.)
@@ -1039,8 +1064,9 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
       mine: false,
       // Across the table a hand is seen from the other side: its owner's left is your right.
       flip: where === 'top',
-      left: nertzLeft.includes(p.seat),
+      left: onLeft.includes(p.seat),
       open,
+      dealt,
     };
     if (sides && (where === 'left' || where === 'right')) {
       // A neighbour sits beside the felt, their hand turned to face it, level with its middle (SMI-552); or, with their
@@ -1084,7 +1110,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
   });
 
   // Your hand is placed last: a long work pile may rise into what cloth there is between the row and the felt.
-  const left = !!mine && nertzLeft.includes(mine.seat);
+  const left = !!mine && onLeft.includes(mine.seat);
   const own: HandSpec = {
     x: handX,
     y: ownTop,
@@ -1097,11 +1123,13 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     // (Upright, nertz pile on the right: the stock and the waste at the left edge, the nertz pile at the right one.)
     rows: tall ? { y: rowY, nertzX: left ? edge : W - edge - ow, stockX: left ? W - edge - 2 * ow - gapT : edge, box: { x: edge, y: ownTop, w: W - 2 * edge, h: H - 10 - ownTop } } : undefined,
     workRise: [],
+    felt: cy + u,
     minStrip: oh * 0.21,
     z: LAYERS.own,
     mine: true,
     left,
     open,
+    dealt,
     peek,
   };
   // A pile rises as far as the cloth over it is clear: up to the felt, or to the bottom of a hand above it (a column
@@ -1156,7 +1184,7 @@ export function computeLayout(W: number, fullH: number, game: GameState, you: nu
     });
   }
 
-  // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps drop areas from touching.
+  // Piles are at least 0.14 of a card apart in every direction (shared/table.ts), so a margin of 0.05 keeps their drop areas from touching each other.
   return { cards, me, opponents, felt, slots, slotHit: slots.map((r) => r && grow(r, fw * 0.05)), tray, trayOpen, trayNow, trayHit, trayPad: pad, trayRail: rail, out, middle, rim, window: { w: W, h: H }, fs, shape, bar: tall ? barOf(keep) : 0, cols, keep, fit };
 }
 
@@ -1197,14 +1225,14 @@ export interface Aloft {
  * come over to where it really is while it lingers over the felt. It goes along its path (`aloftPath`) to the pile it
  * is heading for (`pileFor`). It grows from its size in their hand to the middle's (`fs`) as it goes out, half way by
  * the felt's edge, or as it lingers, whichever is further: this window cannot know its owner's screen, so not by how
- * your own grows (hand.ts `feltScale`). And it turns upright for whoever is watching as it leaves the hand (a
+ * your own grows (hand.ts `feltScale`). (`now`: `NetState.now`.) And it turns upright for whoever is watching as it leaves the hand (a
  * neighbour's hand is turned to face the felt).
  */
-export function aloftAt(L: Pick<Layout, 'felt' | 'fs' | 'slots' | 'opponents'>, game: GameState, carried: { seat: number; ids: readonly string[]; home: Placed; at: Report; linger: number }): Aloft {
+export function aloftAt(L: Pick<Layout, 'felt' | 'fs' | 'slots' | 'opponents'>, game: GameState, now: number, carried: { seat: number; ids: readonly string[]; home: Placed; at: Report; linger: number }): Aloft {
   const { seat, ids, home, at, linger } = carried;
   const hw = home.s * CARD_W;
   const middle = { x: home.x + hw / 2, y: home.y + (home.s * CARD_H) / 2 };
-  const pile = ids.length === 1 ? pileFor(L, game, seat, ids[0]!, at) : undefined;
+  const pile = ids.length === 1 ? pileFor(L, game, now, seat, ids[0]!, at) : undefined;
   const c = aloftPath(L.felt, game.players.length, { home: middle, hw, hand: L.opponents.find((o) => o.seat === seat), at, pile, linger });
   return { ...c, s: home.s + (L.fs - home.s) * Math.max(at.w / 2, linger), rot: home.rot * (1 - clamp(Math.max(at.h[1] / 0.6, at.w * 4, linger), 0, 1)) };
 }
@@ -1213,13 +1241,14 @@ export function aloftAt(L: Pick<Layout, 'felt' | 'fs' | 'slots' | 'opponents'>, 
  * The pile in the middle another player's card `id` is heading for, on this screen (its middle): of those that would
  * take it, the nearest to where it is. None until it is past the felt's edge (`at.w` over 1), nor if none would.
  */
-export function pileFor(L: Pick<Layout, 'felt' | 'slots'>, game: GameState, seat: number, id: string, at: Report): Pt | undefined {
+export function pileFor(L: Pick<Layout, 'felt' | 'slots'>, game: GameState, now: number, seat: number, id: string, at: Report): Pt | undefined {
   if (at.w <= 1) return undefined;
   const there = toScreen(L.felt, { x: at.p[0], y: at.p[1] });
   const off = (q: Pt) => Math.hypot(q.x - there.x, q.y - there.y);
   let pile: Pt | undefined;
   L.slots.forEach((r, i) => {
-    if (!r || !canDrop(game, seat, id, { k: 'slot', i })) return;
+    const lies = game.slots[i];
+    if (!r || !lies || !canDrop(game, seat, id, { k: 'pile', ace: lies.cards[0].id }, now)) return;
     const q = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
     if (!pile || off(q) < off(pile)) pile = q;
   });
@@ -1300,6 +1329,11 @@ export function dealWait(i: number, dealMs: number, work = 10): number | null {
   const wait = DEAL.lead + at - (DEAL_MS - dealMs);
   return wait >= 0 ? wait : null;
 }
+
+/** How long before the first nertz card leaves its deck there is still time to put more cards on the table for it, in ms: many times what it takes a slow phone. */
+const IN_TIME = 500;
+/** Whether the nertz piles are still far enough off, `dealMs` of the deal left, for those cards of them that are there only to be dealt to come after the rest (`LayoutOptions.dealt`). */
+export const nertzCanWait = (dealMs: number): boolean => (dealWait(10, dealMs) ?? 0) > IN_TIME;
 
 /**
  * A hand as it is drawn while the round is dealt, `dealMs` of the deal left: the cards yet to leave its deck (`dealWait`)

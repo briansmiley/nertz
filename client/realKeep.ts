@@ -1,6 +1,6 @@
 // The real game being written, kept in this browser (client/realSheet.ts `Keeps`) under its writer's account: it is there
 // whether or not the server answers, waits for its writer whoever is signed in meanwhile, and goes with the account
-// (`forgetSheets`), or as the game is finished, deleted or let go. It is two things. One for all the windows, the game as
+// (client/who.ts `forgetAll`), or as the game is finished, deleted or let go. It is two things. One for all the windows, the game as
 // the server last had it: there only while its writer is who is signed in here, or was last (`onRemembered`), since the
 // server has it. And what each window has written on it that the server has not taken yet, under a name that says
 // which window's: two windows at one game never write over or clear each other's. A window holds a lock for as long as it
@@ -10,7 +10,7 @@
 import { holdWindow } from './address';
 import { uuid } from '../shared/ids';
 import type { RealGame } from '../shared/types';
-import { onRemembered, remembered } from './record';
+import { dropKeys, onRemembered, readKey, remembered, writeKey } from './who';
 import { owed, readSheet, saver, sheetOf, type Keeps, type RealSheet, type Saver } from './realSheet';
 
 const WINDOW = uuid();
@@ -54,7 +54,7 @@ const keysOf = (account: string): string[] => {
 };
 const kept = (key: string): RealSheet | null => {
   try {
-    return readSheet(JSON.parse(localStorage.getItem(key) ?? 'null'));
+    return readSheet(JSON.parse(readKey(key) ?? 'null'));
   } catch {
     return null;
   }
@@ -71,26 +71,15 @@ export function keepsOf(account: string): Keeps {
   const hear = (game: RealGame | null): void => {
     if (game === heard) return;
     heard = game;
-    try {
-      localStorage.removeItem(gameKey(account));
-      if (game && remembered()?.id === account) localStorage.setItem(gameKey(account), JSON.stringify(sheetOf(game)));
-    } catch {
-      // no room for it: it is the server's
-    }
+    writeKey(gameKey(account), game && remembered()?.id === account ? JSON.stringify(sheetOf(game)) : null);
   };
   const unfinished = (sheet: RealSheet | null): RealGame | null => (sheet?.game && !sheet.game.finished ? sheet.game : null);
   const keep = (now: RealSheet | null): void => {
     const sheet = now && owed(now) ? now : null;
-    let room = true;
-    try {
-      if (there && localStorage.getItem(own) === null) return; // (gone by no doing of this window's: with its account)
-      localStorage.removeItem(own); // (an older one is not to be come back to, if there is no room for this)
-      there = false;
-      if (sheet) localStorage.setItem(own, JSON.stringify(sheet));
-      there = !!sheet;
-    } catch {
-      room = !sheet;
-    }
+    if (there && readKey(own) === null) return; // (gone by no doing of this window's: with its account)
+    writeKey(own, null); // (an older one is not to be come back to, if there is no room for this)
+    const room = !sheet || writeKey(own, JSON.stringify(sheet));
+    there = !!sheet;
     if (!room) free ??= holdWindow();
     else free = (free?.(), null);
     hear(unfinished(now));
@@ -105,7 +94,7 @@ export function keepsOf(account: string): Keeps {
         /** What is there, here from now on, and there no more (nor what does not read, or was the server's already). */
         const moved = (): RealSheet | null => {
           const sheet = kept(key);
-          localStorage.removeItem(key);
+          writeKey(key, null);
           if (sheet) ((heard = unfinished(sheet)), keep(sheet));
           return sheet;
         };
@@ -139,17 +128,8 @@ onRemembered(() => {
   if (now === last) return;
   last = now;
   for (const [account, its] of savers) if (!owed(its.state.get().sheet)) savers.delete(account);
-  try {
-    for (const key of Object.keys(localStorage)) if (key.startsWith(GAME) && key !== gameKey(now ?? '')) localStorage.removeItem(key);
-  } catch {
-    // no storage: nothing is kept
-  }
+  dropKeys((key) => key.startsWith(GAME) && key !== gameKey(now ?? ''));
 });
 
 /** Whether there is anything `account` wrote in this browser that the server has not taken, in this window or another. */
 export const leftBy = (account: string): boolean => keysOf(account).length > 0;
-
-/** Account `account` is gone for good: so is what it was writing, in every window of this browser. */
-export function forgetSheets(account: string): void {
-  for (const key of [...keysOf(account), gameKey(account)]) localStorage.removeItem(key);
-}

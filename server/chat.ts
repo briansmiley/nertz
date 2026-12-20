@@ -1,7 +1,7 @@
-// The social side of one table: text chat, the host's two switches, who is in
+// The social side of one table: text chat, the host's four switches, who is in
 // voice, and the relay for WebRTC signalling. Like the room it does no IO, and
 // none of it is part of the game: nothing here ever goes into a snapshot.
-import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatLine, type IceServer, type Scored, type SocialClientMsg, type SocialServerMsg } from '../shared/chat';
+import { CHAT_RATE_COUNT, CHAT_RATE_MS, HOLD_MS, RESTART_HOLD_MS, type ChatLine, type IceServer, type Scored, type SocialClientMsg, type SocialServerMsg, type SocialSettings, type VoiceMember } from '../shared/chat';
 import { scoredMost } from '../shared/engine';
 import { MAX_PLAYERS, MAX_WATCHERS, taking } from '../shared/protocol';
 import type { RoundLine, RoundResult, Up } from '../shared/types';
@@ -56,8 +56,17 @@ export const SIGNAL_BURST_BYTES = (MAX_PLAYERS + MAX_WATCHERS - 1) * 12_000;
 /** How long an empty budget takes to fill, in seconds. */
 const SIGNAL_REFILL_S = 5;
 
-/** What of it is kept over a restart of the server (server/room.ts, `Kept`): the host's switches. Not what is said, which is passed on and kept nowhere (public/privacy.html), nor who is in voice: that goes with a connection. */
-export type KeptSocial = Pick<Social, 'text' | 'voice' | 'watchText' | 'watchVoice'>;
+/** What of it is kept over a restart of the server (server/room.ts, `Kept`): the host's switches, and the places in voice. Not what is said, which is passed on and kept nowhere (public/privacy.html). */
+export interface KeptSocial extends SocialSettings {
+  /** Only as the server stops, if there are any, with when each runs out if it was held already (`Place`). The server before this one leaves them out and reads the rest, so `KEPT` stands: it takes every name here for a field of its `Social`, so none may be one of those. */
+  places?: (VoiceMember & { until?: number })[];
+}
+
+/** Someone's place in voice: a window of theirs is in it, or it is held for the next one, until `until` and no longer, whatever comes and goes meanwhile without taking it up. */
+interface Place {
+  muted: boolean;
+  held: { until: number; timer: ReturnType<typeof setTimeout> } | null;
+}
 
 export class Social {
   /** The host's switches. To merge into a generic table-settings object, keep these four booleans there instead. */
@@ -71,59 +80,111 @@ export class Social {
   private recent = windowed<Member>(CHAT_RATE_COUNT, CHAT_RATE_MS);
   /** How many bytes of signals each player may still send. Keyed by player, so a reconnect does not reset it. */
   private signalBudget = new WeakMap<Member, Bucket>();
-  /** Who is in voice, and whether their microphone is muted. Belongs to a connection: a new socket starts outside. */
-  private inVoice = new Map<Member, boolean>();
+  /**
+   * Everyone's place in voice: theirs from when their window says so until it says otherwise, they leave the table, the
+   * switches put them out, or it has been held for as long as it is. It is the player's, not the window's: whoever
+   * comes back as someone else has none. Changed in `place`, `hold` and `leave` alone.
+   */
+  private places = new Map<Member, Place>();
+  /** Whoever the switches put out, or is somebody else now (`replaced`), until they join again: told so at each new connection, for the line may have been down, or dying, as it was said. */
+  private out = new WeakSet<Member>();
+  /** The number of the last line passed on, which only a page on an older build reads (shared/chat.ts, `lines`). From the clock, so that it rises over a restart too: such a page still has the lines from before it, and takes a number it knows for one of those. */
+  private passed = Date.now();
 
-  kept(): KeptSocial {
-    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice };
+  /** `stopping`: with the places in voice, for the next server to hold. Kept in case of a crash they would be as much as half a minute old, and open a microphone since muted. */
+  kept(stopping = false): KeptSocial {
+    const places = !stopping ? [] : [...this.places].map(([m, { muted, held }]) => ({ id: m.id, muted, ...(held && { until: held.until }) }));
+    return { ...this.switches(), ...(places.length ? { places } : {}) };
   }
 
-  restore(kept: KeptSocial): void {
-    Object.assign(this, kept);
+  /** As it was kept, `members` back at the table and nobody connected yet: whoever was in voice has their place held for them, from now; one held already, only for as long as it was. */
+  restore({ places = [], ...switches }: KeptSocial, members: () => readonly Member[]): void {
+    Object.assign(this, switches);
+    for (const { id, muted, until = Date.now() + RESTART_HOLD_MS } of places) {
+      const member = members().find((m) => m.id === id);
+      if (!member || until <= Date.now()) continue;
+      this.place(member, muted);
+      this.hold(member, until, members);
+    }
   }
 
-  /** `member` has a new connection (first time or a reconnect): it is told the switches and who is in voice, once. */
-  joined(member: Member, members: readonly Member[]): void {
-    if (this.inVoice.delete(member)) this.announce(members);
+  /** The table is being forgotten: no place is held any longer. */
+  close(): void {
+    for (const m of [...this.places.keys()]) this.leave(m);
+  }
+
+  /** `member` has a new connection (first time or a reconnect): it is told the switches and who is in voice, before its first snapshot. A place of theirs is held until it says it is in it. */
+  joined(member: Member, members: () => readonly Member[]): void {
+    if (this.out.has(member)) member.conn?.send({ t: 'outOfVoice' });
+    if (this.talks(member)) this.dropped(member, members); // (a second socket as them: the first was in voice)
     else member.conn?.send(this.state());
   }
 
-  /** `member` left the table, or their connection is gone for now: out of voice. */
+  /** `member`'s connection is gone for now: their place in voice is held for the next one. */
+  dropped(member: Member, members: () => readonly Member[]): void {
+    if (!this.talks(member)) return; // (none, or held already: it runs out when it was to)
+    this.hold(member, Date.now() + HOLD_MS, members);
+    this.announce(members());
+  }
+
+  /** `member` left the table: out of voice. */
   away(member: Member, members: readonly Member[]): void {
-    if (this.inVoice.delete(member)) this.announce(members);
+    if (this.leave(member)) this.announce(members);
+  }
+
+  /** A window of `member`'s is in voice, muted or not. */
+  private place(member: Member, muted: boolean): void {
+    clearTimeout(this.places.get(member)?.held?.timer);
+    this.places.set(member, { muted, held: null });
+    this.out.delete(member);
+  }
+
+  /** The place `member` is in is held for them until `until`; then they are out, and `members` are told. */
+  private hold(member: Member, until: number, members: () => readonly Member[]): void {
+    this.places.get(member)!.held = { until, timer: setTimeout(() => this.away(member, members()), until - Date.now()) };
+  }
+
+  /** `member`'s place in voice is gone: whether there was one. */
+  private leave(member: Member): boolean {
+    clearTimeout(this.places.get(member)?.held?.timer);
+    return this.places.delete(member);
   }
 
   /** `member` has given up their seat to watch: out of voice, if those watching are kept out of it. */
   unseated(member: Member, members: readonly Member[]): void {
-    if (!this.inVoice.has(member) || this.mayVoice(member)) return;
-    this.putOut(member);
-    this.announce(members);
+    if (this.putOut(member)) this.announce(members);
   }
 
-  handle(member: Member, members: readonly Member[], isHost: boolean, msg: SocialClientMsg): void {
+  /** Returns true only when one of the switches kept with the table moved. */
+  handle(member: Member, members: readonly Member[], isHost: boolean, msg: SocialClientMsg): true | void {
     switch (msg.t) {
       case 'chat':
         return this.say(member, members, msg.text);
       case 'social': {
         if (!isHost) return;
-        this.text = msg.text ?? this.text;
-        this.voice = msg.voice ?? this.voice;
-        this.watchText = msg.watchText ?? this.watchText;
-        this.watchVoice = msg.watchVoice ?? this.watchVoice;
+        let changed = false;
+        for (const key of ['text', 'voice', 'watchText', 'watchVoice'] as const) {
+          const to = msg[key];
+          if (to === undefined || this[key] === to) continue;
+          this[key] = to;
+          changed = true;
+        }
+        if (!changed) return;
         // Voice switched off puts everyone out at once, and off for those watching puts them out; nobody is put back in when it returns.
-        for (const m of [...this.inVoice.keys()]) if (!this.mayVoice(m)) this.putOut(m);
-        return this.announce(members);
+        for (const m of members) this.putOut(m);
+        this.announce(members);
+        return true;
       }
       case 'voice': {
-        if (msg.on && !this.mayVoice(member)) return this.putOut(member);
-        if (msg.on) this.inVoice.set(member, msg.muted);
-        else if (!this.inVoice.delete(member)) return;
+        if (msg.on && !this.mayVoice(member)) return this.refuse(member);
+        if (msg.on) this.place(member, msg.muted);
+        else if (!this.leave(member)) return;
         return this.announce(members);
       }
       case 'signal': {
-        // Only between two players of this table who have both joined voice.
+        // Only between two players of this table whose windows are both in voice.
         const to = members.find((m) => m.id === msg.to);
-        if (!this.voice || !to || to === member || !this.inVoice.has(member) || !this.inVoice.has(to)) return;
+        if (!this.voice || !to || to === member || !this.talks(member) || !this.talks(to)) return;
         if (!this.spendSignal(member, msg.data)) return;
         to.conn?.send({ t: 'signal', from: member.id, data: msg.data });
       }
@@ -149,7 +210,13 @@ export class Social {
   }
 
   private pass(members: readonly Member[], line: ChatLine): void {
-    for (const m of members) m.conn?.send({ t: 'chat', line });
+    const id = ++this.passed;
+    for (const m of members) m.conn?.send({ t: 'chat', line, lines: [{ ...line, id }], history: false });
+  }
+
+  /** Whether a window of `member`'s is in voice now: not for a place only held. */
+  private talks(member: Member): boolean {
+    return this.places.get(member)?.held === null;
   }
 
   /** Whether the host's switches let `member` into voice. */
@@ -157,14 +224,34 @@ export class Social {
     return this.voice && (this.watchVoice || taking(member));
   }
 
-  /** Put out of voice (or kept out of it) by the host's switches, and told so: a client that only saw the list without it would take that for a reconnect and ask again. */
-  private putOut(member: Member): void {
-    this.inVoice.delete(member);
+  /** Somebody else is there as `member` now, maybe in a window that takes itself to be in voice still, its place run out: it is told, whether they had one or not. */
+  replaced(member: Member, members: readonly Member[]): void {
+    const had = this.leave(member);
+    this.refuse(member);
+    if (had) this.announce(members);
+  }
+
+  /** `member` is out of voice if the host's switches keep them out: whether they had a place. One without a connection may be in voice still for all their window knows, though their place has run out. */
+  private putOut(member: Member): boolean {
+    if (this.mayVoice(member)) return false;
+    const had = this.leave(member);
+    if (had || !member.conn) this.refuse(member);
+    return had;
+  }
+
+  /** Tells `member` that they are out of voice, not by their own word: a page that only saw the list without it would carry on. */
+  private refuse(member: Member): void {
+    this.out.add(member);
     member.conn?.send({ t: 'outOfVoice' });
   }
 
+  private switches(): SocialSettings {
+    return { text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice };
+  }
+
   private state(): SocialServerMsg {
-    return { t: 'social', text: this.text, voice: this.voice, watchText: this.watchText, watchVoice: this.watchVoice, inVoice: [...this.inVoice].map(([m, muted]) => ({ id: m.id, muted })), ...(ICE ? { ice: ICE } : {}) };
+    const those = (held: boolean): VoiceMember[] => [...this.places].flatMap(([m, p]) => ((p.held !== null) === held ? [{ id: m.id, muted: p.muted }] : []));
+    return { t: 'social', ...this.switches(), inVoice: those(false), held: those(true), ...(ICE ? { ice: ICE } : {}) };
   }
 
   private announce(members: readonly Member[]): void {

@@ -4,7 +4,7 @@ import type { RoomView } from '../shared/types';
 import { openAction, press } from './actions';
 import { Dots } from './Dots';
 import { GlobeOff, Riffle, RobotBroken, RobotFixed } from './icons';
-import { updating, UPDATE_MS, type NetState } from './net';
+import { updating, UPDATE_MS, type Down, type NetState } from './net';
 
 /** How long the card says the line is back. */
 const BACK_MS = 3000;
@@ -16,6 +16,9 @@ type Says = 'updating' | 'lost' | 'back';
 export const downWords = (says: Exclude<Says, 'back'>, atTable: boolean): string =>
   says === 'updating' ? 'Updating the game' : atTable ? 'Connection lost. Reconnecting' : 'Cannot reach the game server. Still trying';
 
+/** What is said of a line that is down: nothing of one we are opening anew ourselves, which nobody lost. */
+export const saysOf = (down: Down | null): Exclude<Says, 'back'> | null => (!down || down.why === 'anew' ? null : updating(down) ? 'updating' : 'lost');
+
 /**
  * What there is to say of the line, from the one thing the store knows of it (client/net.ts `down`): `says` while it
  * is down, and for `BACK_MS` once a lost one is back (not at the first connect, nor after an update: that comes back
@@ -23,7 +26,7 @@ export const downWords = (says: Exclude<Says, 'back'>, atTable: boolean): string
  * else to say.
  */
 export function useLine({ down, status }: NetState): { says: Says | null; shut: boolean; setShut: (on: boolean) => void } {
-  const now = down ? (updating(down) ? 'updating' : 'lost') : null;
+  const now = saysOf(down);
   const [was, setWas] = useState(now);
   const [back, setBack] = useState(false);
   const [shut, setShut] = useState(false);

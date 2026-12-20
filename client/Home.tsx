@@ -1,5 +1,5 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
-import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
+import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, signOut, useAccount, waysIn } from './account';
 import { addressIn, goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
@@ -17,7 +17,7 @@ import { Pad } from './Pad';
 import { Spread } from './Spread';
 import { useGone, useTables } from './tables';
 import { keepTyped, lastName, rememberedName, rememberName, satDownAs } from './name';
-import { forget, useRemembered } from './record';
+import { useRemembered, useUnfinished } from './who';
 import type { HomeView, Side } from './view';
 
 /**
@@ -109,8 +109,9 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
     const t = setTimeout(() => setWaited(true), GUEST_AFTER_MS);
     return () => clearTimeout(t);
   }, []);
-  /** Offline, whoever was signed in here last (client/record.ts): still you, with no page to open, until you sign out. */
+  /** Offline, whoever was signed in here last (client/who.ts): still you, with no page to open, until you sign out. */
   const remembered = useRemembered();
+  const unfinished = useUnfinished();
   const offlineYou = !reach.server && remembered?.name ? remembered : null;
   /** Whose real game it is: while the server has not said who is signed in, that of whoever was last, at the page that is up. */
   const page = addressIn(location.pathname);
@@ -222,7 +223,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     <Avatar picture={offlineYou.picture} name={offlineYou.name} />
                     <span>{offlineYou.name}</span>
                   </span>
-                  <button type="button" className="out" onClick={forget}>
+                  <button type="button" className="out" onClick={() => void signOut()}>
                     Sign out
                   </button>
                 </span>
@@ -265,6 +266,11 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
             {(error ?? gone) && (
               <p className="error" role="alert">
                 {error ?? gone}
+              </p>
+            )}
+            {unfinished && (
+              <p className="error" role="alert">
+                Not signed out yet. Keep this page open.
               </p>
             )}
             {joinFirst ? (

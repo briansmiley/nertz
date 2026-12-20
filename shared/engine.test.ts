@@ -7,7 +7,7 @@ import {
   CLEAR_FIRST,
   completedBy,
   deal as dealRound,
-  landed,
+  inFlight,
   landsAt,
   expireGrace,
   finishDeal,
@@ -32,6 +32,7 @@ import {
   scoreRound,
   scoredMost,
   seatedPeople,
+  slotOf,
   snipedBy,
   startCountdown,
   viewFor,
@@ -42,16 +43,16 @@ import {
   type Result,
   type Rng,
 } from './engine';
-import { checkInvariants, allCards, card as c, cards as cs, downs, faceUps, felt, hold, inPlay, FUZZ_MS, legalMoves, MIXES, move, pile, randomIntent, roomOf, seeded, slot, stepDraws, deals, table, untilReached, work, type Hand } from './testkit';
+import { checkInvariants, allCards, card as c, cards as cs, downs, faceUps, felt, hold, inPlay, FUZZ_MS, landed, legalMoves, MIXES, move, onto, pile, randomIntent, roomOf, seeded, slot, stepDraws, deals, table, untilReached, work, type Hand } from './testkit';
 import { CALL_OFF_MS, STOCK_CARD_MS } from './protocol';
-import type { AnyCard, Card, GameState, Intent, PileRef, PlayerState, PlayerView, Suit } from './types';
+import type { AnyCard, Card, GameState, Sent, PileRef, PlayerState, PlayerView, Suit } from './types';
 
 // ---------------------------------------------------------------- helpers
 
 /** Every card lying in the centre slots. */
 const inSlots = (s: GameState): Card[] => s.slots.flatMap((p) => p?.cards ?? []);
-const RELEASE: Intent = { k: 'release' };
-const NERTZ: Intent = { k: 'nertz' };
+const RELEASE: Sent = { k: 'release' };
+const NERTZ: Sent = { k: 'nertz' };
 const ids = (pile: AnyCard[]) => pile.map((x) => x.id);
 
 function ok(r: Result): GameState {
@@ -60,9 +61,9 @@ function ok(r: Result): GameState {
 }
 const rejected = (r: Result) => expect(r.ok).toBe(false);
 /** Applies intents in order, each as [seat, intent]; all must be accepted. */
-const run = (s: GameState, ...steps: [number, Intent][]): GameState => steps.reduce((st, [seat, intent]) => ok(applyIntent(st, seat, intent)), s);
+const run = (s: GameState, ...steps: [number, Sent][]): GameState => steps.reduce((st, [seat, intent]) => ok(applyIntent(st, seat, intent)), s);
 
-const FLIP: Intent = { k: 'draw' };
+const FLIP: Sent = { k: 'draw' };
 const flips = deals;
 /** The ids of `seat`'s stock but its top `n`: on a table built by hand, the rest of the deck beneath the stock it names. */
 const under = (s: GameState, seat: number, n: number) => {
@@ -82,7 +83,7 @@ function deepFreeze<T>(v: T): T {
 
 describe('dealing', () => {
   const fresh = deepFreeze(dealRound([0, 1, 2], seeded(21)));
-  const everyIntent = (s: GameState, seat: number): Intent[] => {
+  const everyIntent = (s: GameState, seat: number): Sent[] => {
     const p = s.players.find((q) => q.seat === seat)!;
     const tops = [p.nertz.at(-1)!, ...p.work.map((w) => w.cards.at(-1)!)];
     return [
@@ -103,12 +104,12 @@ describe('dealing', () => {
     for (const seat of [0, 1, 2]) {
       for (const intent of everyIntent(fresh, seat)) {
         const r = applyIntent(fresh, seat, intent);
-        expect(r).toEqual({ ok: false, reason: 'The cards are still being dealt' });
-        expect(refused(fresh, seat, intent)).toBe(fresh);
-        expect(canDrop(fresh, seat, intent.k === 'move' ? intent.cardId : 'x', slot(0))).toBe(false);
+        expect(r).toMatchObject({ ok: false, reason: 'The cards are still being dealt' });
+        expect(refused(fresh, seat, intent, 0)).toBe(fresh);
+        expect(canDrop(fresh, seat, intent.k === 'move' ? intent.cardId : 'x', onto('0:SA'), 0)).toBe(false);
       }
     }
-    expect(resolveStuck(fresh, [0, 1, 2])).toBe(fresh);
+    expect(resolveStuck(fresh, 0, [0, 1, 2])).toBe(fresh);
     expect(expireGrace(fresh)).toBe(fresh);
     expect(isOver(fresh)).toBe(false);
   });
@@ -169,13 +170,13 @@ describe('dealing', () => {
       for (const seat of [0, 1, 2]) {
         const view = viewFor(waiting, seat);
         for (const intent of everyIntent(waiting, seat)) {
-          expect(applyIntent(waiting, seat, intent)).toEqual({ ok: false, reason });
-          expect(applyIntent(view, seat, intent)).toEqual({ ok: false, reason }); // so a client predicts nothing
-          expect(refused(waiting, seat, intent)).toBe(waiting);
-          expect(canDrop(view, seat, intent.k === 'move' ? intent.cardId : 'x', work(0))).toBe(false);
+          expect(applyIntent(waiting, seat, intent)).toEqual({ ok: false, reason, state: waiting });
+          expect(applyIntent(view, seat, intent)).toEqual({ ok: false, reason, state: view }); // so a client predicts nothing
+          expect(refused(waiting, seat, intent, 0)).toBe(waiting);
+          expect(canDrop(view, seat, intent.k === 'move' ? intent.cardId : 'x', work(0), 0)).toBe(false);
         }
       }
-      expect(resolveStuck(waiting, [0, 1, 2])).toBe(waiting);
+      expect(resolveStuck(waiting, 0, [0, 1, 2])).toBe(waiting);
       expect(isOver(waiting)).toBe(false);
     });
   }
@@ -327,13 +328,13 @@ describe('work pile moves', () => {
     rejected(applyIntent(s, 0, move('0:C7', work(1), 2))); // 7 on 9
     rejected(applyIntent(s, 0, move('0:D6', work(2)))); // red on red
     rejected(applyIntent(s, 0, move('0:H8', work(0), 3))); // onto itself
-    expect(grab(s, 0, '0:C7')).toEqual({ from: { k: 'work', i: 0 }, cards: cs('C7 D6') });
+    expect(grab(s, 0, '0:C7', 0)).toEqual({ from: { k: 'work', i: 0 }, cards: cs('C7 D6') });
   });
 
   it('refuses the pointless move of a whole pile onto an empty pile', () => {
     const s = table([{ work: ['S9 H8', [], 'H10', []] }]);
     rejected(applyIntent(s, 0, move('0:S9', work(1), 2)));
-    expect(canDrop(s, 0, '0:S9', work(1))).toBe(false);
+    expect(canDrop(s, 0, '0:S9', work(1), 0)).toBe(false);
     ok(applyIntent(s, 0, move('0:H8', work(1))));
     ok(applyIntent(s, 0, move('0:S9', work(2), 2)));
   });
@@ -341,7 +342,7 @@ describe('work pile moves', () => {
   it("never lets a seat move another seat's cards, or cards onto another seat's piles", () => {
     const s = table([{ work: ['S9', [], [], []] }, { nertz: 'H8', work: ['C9', [], [], []] }]);
     rejected(applyIntent(s, 0, move('1:H8', work(0))));
-    expect(grab(s, 0, '1:H8')).toBeNull();
+    expect(grab(s, 0, '1:H8', 0)).toBeNull();
     // seat 1 playing to work(0) lands on seat 1's own pile, not seat 0's
     const next = ok(applyIntent(s, 1, move('1:H8', work(0))));
     expect(ids(next.players[1]!.work[0]!.cards)).toEqual(['1:C9', '1:H8']);
@@ -364,20 +365,20 @@ describe('face-down work cards', () => {
   const s = table([{ nertz: 'D8', work: [{ down: 'D4 C9', up: 'H6' }, 'S7', { down: 'C2', up: 'SK HQ' }, []] }]);
 
   it('cannot be picked up, held or played onto while face-down', () => {
-    expect(grab(s, 0, '0:C9')).toBeNull();
+    expect(grab(s, 0, '0:C9', 0)).toBeNull();
     rejected(applyIntent(s, 0, move('0:C9', work(3))));
     rejected(applyIntent(s, 0, hold('0:C9')));
     rejected(applyIntent(s, 0, move('0:D4', work(3))));
-    expect(grab(s, 0, '0:H6')).toEqual({ from: { k: 'work', i: 0 }, cards: cs('H6') }); // only the face-up part lifts
-    expect(grab(s, 0, '0:SK')).toEqual({ from: { k: 'work', i: 2 }, cards: cs('SK HQ') });
+    expect(grab(s, 0, '0:H6', 0)).toEqual({ from: { k: 'work', i: 0 }, cards: cs('H6') }); // only the face-up part lifts
+    expect(grab(s, 0, '0:SK', 0)).toEqual({ from: { k: 'work', i: 2 }, cards: cs('SK HQ') });
   });
 
   it('the next one turns face-up when the face-up cards leave, one at a time', () => {
     const a = ok(applyIntent(s, 0, move('0:H6', work(1))));
     expect(ids(a.players[0]!.work[0]!.cards)).toEqual(['0:D4', '0:C9']);
     expect(downs(a.players[0]!)).toEqual([1, 0, 1, 0]); // C9 is now the face-up top
-    expect(grab(a, 0, '0:C9')).not.toBeNull();
-    expect(grab(a, 0, '0:D4')).toBeNull();
+    expect(grab(a, 0, '0:C9', 0)).not.toBeNull();
+    expect(grab(a, 0, '0:D4', 0)).toBeNull();
     const b = ok(applyIntent(a, 0, move('0:D8', work(0)))); // and it can be built on
     expect(ids(b.players[0]!.work[0]!.cards)).toEqual(['0:D4', '0:C9', '0:D8']);
     expect(downs(b.players[0]!)).toEqual([1, 0, 1, 0]); // adding cards turns nothing over
@@ -416,7 +417,7 @@ describe('face-down work cards', () => {
     expect(mine.work[2]!.cards).toEqual([c('C2'), c('SK'), c('HQ')]);
     for (const v of [theirs, mine]) expect(downs(v)).toEqual(downs(s.players[0]!)); // still face-down, known or not
     for (const id of ['0:C9', '0:C2']) {
-      expect(grab(viewFor(s, 0), 0, id)).toBeNull();
+      expect(grab(viewFor(s, 0), 0, id, 0)).toBeNull();
       rejected(applyIntent(viewFor(s, 0), 0, hold(id)));
     }
     // Prediction on the owner's view: the pile shrinks, `down` drops, and the card turned up has its face at once...
@@ -472,7 +473,7 @@ describe('centre slots', () => {
   it('only single cards go to the middle', () => {
     const s = table([{ work: ['H3 S2', [], [], []] }, {}], { slots: [pile('H2', 1), pile('SA', 1)] });
     rejected(applyIntent(s, 0, move('0:H3', slot(0))));
-    expect(canDrop(s, 0, '0:H3', slot(0))).toBe(false);
+    expect(canDrop(s, 0, '0:H3', onto('1:H2'), 0)).toBe(false);
     ok(applyIntent(s, 0, move('0:S2', slot(1))));
   });
 
@@ -483,13 +484,13 @@ describe('centre slots', () => {
       );
       const afterFirst = ok(applyIntent(s, 0, move('0:H2', slot(0))));
       const lost = applyIntent(afterFirst, 1, move('1:H2', slot(0)));
-      expect(lost).toEqual({ ok: false, reason: 'Does not fit there' });
-      expect(canDrop(afterFirst, 1, '1:H2', slot(0))).toBe(false);
+      expect(lost).toMatchObject({ ok: false, reason: 'Does not fit there' });
+      expect(canDrop(afterFirst, 1, '1:H2', onto('0:HA'), 0)).toBe(false);
       expect(ids(afterFirst.players[1]!.nertz)).toEqual(['1:S9', '1:H2']); // still where it came from
       expect(afterFirst.slots.slice(0, 2).map((p) => ids(p!.cards))).toEqual([['0:HA', '0:H2'], ['1:HA']]); // the other ace was not touched
       // The same card is fine on the pile it actually fits, when aimed there.
-      const inMiddle = (g: GameState, seat: number, id: string) => legalDrops(g, seat, id).filter((to) => to.k === 'slot');
-      expect(inMiddle(afterFirst, 1, '1:H2')).toEqual([slot(1)]);
+      const inMiddle = (g: GameState, seat: number, id: string) => legalDrops(g, seat, id, 0).filter((to) => to.k === 'pile');
+      expect(inMiddle(afterFirst, 1, '1:H2')).toEqual([onto('1:HA')]);
       const retry = ok(applyIntent(afterFirst, 1, move('1:H2', slot(1))));
       expect(ids(retry.slots[1]!.cards)).toEqual(['1:HA', '1:H2']);
       expect(inMiddle(retry, 2, '2:H2')).toEqual([]);
@@ -521,7 +522,7 @@ describe('completed piles', () => {
     expect(done.slots[0]!.cards).toHaveLength(13);
     expect(completedBy(done.slots[0]!)).toBe(0); // the seat that placed the King
     rejected(applyIntent(done, 1, move('1:SK', slot(0))));
-    expect(legalDrops(done, 1, '1:SK').filter((to) => to.k === 'slot')).toEqual([]);
+    expect(legalDrops(done, 1, '1:SK', 0).filter((to) => to.k === 'pile')).toEqual([]);
   });
 
   it("only the King's player can clear it to the tray; the slot and its felt are then free again", () => {
@@ -559,7 +560,7 @@ describe('clear first: a finished pile must go to the tray before its player doe
   const s = table([hand, hand], { slots: [[], [], pile('SQ', 1)] });
   const done = ok(applyIntent(s, 0, move('0:SK', slot(2))));
   /** Everything but clearing a finished pile; `fine` marks what is accepted on an ordinary table. */
-  const others = (seat: number): { intent: Intent; fine: boolean }[] => [
+  const others = (seat: number): { intent: Sent; fine: boolean }[] => [
     { intent: { k: 'draw' }, fine: true },
     { intent: { k: 'stuck', on: true }, fine: true },
     { intent: { k: 'stuck', on: false }, fine: true },
@@ -586,14 +587,14 @@ describe('clear first: a finished pile must go to the tray before its player doe
     for (const { intent, fine } of others(0)) {
       const r = applyIntent(done, 0, intent);
       expect(r.ok, JSON.stringify(intent)).toBe(false);
-      if (intent.k !== 'clear') expect(r).toEqual({ ok: false, reason: CLEAR_FIRST });
+      if (intent.k !== 'clear') expect(r).toMatchObject({ ok: false, reason: CLEAR_FIRST });
       expect(applyIntent(view, 0, intent).ok).toBe(false);
-      expect(refused(done, 0, intent)).toBe(done);
+      expect(refused(done, 0, intent, 0)).toBe(done);
       // ...and all of it is fine again once the pile is in the tray.
       if (fine) ok(applyIntent(run(done, [0, { k: 'clear', slot: 2 }]), 0, intent));
     }
-    expect(canDrop(done, 0, '0:C4', work(0))).toBe(false);
-    expect(legalDrops(done, 0, '0:C4')).toEqual([work(0)]); // the cards have not changed, only what the seat may do
+    expect(canDrop(done, 0, '0:C4', work(0), 0)).toBe(false);
+    expect(legalDrops(done, 0, '0:C4', 0)).toEqual([work(0)]); // the cards have not changed, only what the seat may do
     // Calling Nertz is not held up: with an empty nertz pile the call goes through, and the pile scores where it lies.
     const out = emptyNertz(done, 0);
     const called = ok(applyIntent(out, 0, NERTZ));
@@ -606,13 +607,13 @@ describe('clear first: a finished pile must go to the tray before its player doe
     rejected(applyIntent(done, 1, { k: 'clear', slot: 2 }));
     const later = run(done, [1, { k: 'draw' }], [1, move('1:DA', felt(-1.5, 0))], [0, { k: 'clear', slot: 2 }]);
     expect(mustClear(later, 0)).toBe(false);
-    for (const intent of [{ k: 'draw' }, hold('0:C4'), move('0:D3', work(1)), move('0:DA', felt(1.5, 0))] as Intent[]) ok(applyIntent(later, 0, intent));
+    for (const intent of [{ k: 'draw' }, hold('0:C4'), move('0:D3', work(1)), move('0:DA', felt(1.5, 0))] as Sent[]) ok(applyIntent(later, 0, intent));
   });
 
   it('two finished piles: both must go, in either order', () => {
     const two = table([{ nertz: 'C9' }, { nertz: 'C9' }], { slots: [pile('HK'), [], pile('DK')] });
     const one = ok(applyIntent(two, 0, { k: 'clear', slot: 2 }));
-    expect(applyIntent(one, 0, { k: 'draw' })).toEqual({ ok: false, reason: CLEAR_FIRST });
+    expect(applyIntent(one, 0, { k: 'draw' })).toMatchObject({ ok: false, reason: CLEAR_FIRST });
     ok(applyIntent(run(one, [0, { k: 'clear', slot: 0 }]), 0, { k: 'draw' }));
   });
 
@@ -621,7 +622,7 @@ describe('clear first: a finished pile must go to the tray before its player doe
     const called = ok(applyIntent(out, 1, NERTZ));
     expect(isOver(called)).toBe(true);
     expect(mustClear(called, 0)).toBe(false); // nothing is asked of anyone any more
-    expect(applyIntent(called, 0, { k: 'clear', slot: 2 })).toEqual({ ok: false, reason: 'The round is over' });
+    expect(applyIntent(called, 0, { k: 'clear', slot: 2 })).toMatchObject({ ok: false, reason: 'The round is over' });
     expect(called.slots[2]!.cards).toHaveLength(13);
     const cleared = run(out, [0, { k: 'clear', slot: 2 }], [1, NERTZ]);
     expect(scoreRound(called)).toEqual(scoreRound(cleared));
@@ -641,7 +642,7 @@ describe('clear first: a finished pile must go to the tray before its player doe
     expect(isOver(ok(applyIntent(grace, 0, move('0:SK', slot(2)))))).toBe(true);
     // Nor before a call has reached its window: what it could not pick up a moment ago, it cannot now.
     const unheard = ok(applyIntent(emptyNertz(done, 1), 1, { k: 'nertz', unheard: [0] }));
-    expect(applyIntent(unheard, 0, hold('0:C4'))).toEqual({ ok: false, reason: CLEAR_FIRST });
+    expect(applyIntent(unheard, 0, hold('0:C4'))).toMatchObject({ ok: false, reason: CLEAR_FIRST });
     // checkInvariants knows it too: seat 0's spades are a finished pile, and the waste card it would hold is not to be held.
     const waiting = table([{ waste: 'HA' }, {}], { slots: [pile('SK')] });
     expect(checkInvariants(waiting)).toBeNull();
@@ -658,19 +659,19 @@ describe('dealing off the stock and recycling', () => {
   it('one draw is one step: the whole group on the waste, its last card on top, and when it was made; it is down, and in play, when its time has come', () => {
     const a = ok(applyIntent(s, 0, FLIP, 1000));
     expect([ids(me(a).waste), me(a).draw, me(a).stock.length]).toEqual([['0:SA', '0:S2', '0:S3'], { n: 3, at: 1000 }, 49]);
-    expect(grab(a, 0, '0:S3')).toBeNull(); // in flight: its top is not in play
+    expect(grab(a, 0, '0:S3', 0)).toBeNull(); // in flight: its top is not in play
     // Until the group's time (a step for each card) another draw and its top card are refused.
     const due = 1000 + 3 * STOCK_CARD_MS;
     expect(landsAt(me(a).draw!)).toBe(due);
     expect(landed(a, due - 1)).toBe(a);
-    expect(applyIntent(a, 0, FLIP, due - 1)).toEqual({ ok: false, reason: 'A draw is under way' });
+    expect(applyIntent(a, 0, FLIP, due - 1)).toMatchObject({ ok: false, reason: 'A draw is under way' });
     rejected(applyIntent(a, 0, hold('0:S3'), due - 1));
     const d = landed(a, due);
     expect([ids(me(d).waste), me(d).draw, me(d).stock.length]).toEqual([['0:SA', '0:S2', '0:S3'], null, 49]);
-    expect(grab(d, 0, '0:S3')).toEqual({ from: { k: 'waste' }, cards: [c('S3')] });
+    expect(grab(d, 0, '0:S3', 0)).toEqual({ from: { k: 'waste' }, cards: [c('S3')] });
     expect(landed(d, due)).toBe(d); // no group in flight: nothing lands
     // Asked at its time, the engine has it down first: the top card is taken up, or the next group dealt onto it.
-    expect(ok(applyIntent(a, 0, hold('0:S3'), due)).players[0]).toMatchObject({ holding: '0:S3', draw: null });
+    expect(ok(applyIntent(a, 0, hold('0:S3'), due)).players[0]).toMatchObject({ holding: '0:S3', draw: { n: 3, at: 1000 } });
     const e = ok(applyIntent(a, 0, FLIP, due));
     expect([ids(me(e).waste), me(e).draw]).toEqual([['0:SA', '0:S2', '0:S3', '0:S4', '0:S5', '0:S6'], { n: 3, at: due }]);
     for (const g of [a, d, e]) expect(checkInvariants(g)).toBeNull();
@@ -685,7 +686,7 @@ describe('dealing off the stock and recycling', () => {
     expect(applyIntent(one, 0, FLIP, 50 + STOCK_CARD_MS - 1).ok).toBe(false); // not the waste turned over: the group is still in flight
     const last = landed(one, 50 + STOCK_CARD_MS);
     expect(me(last).draw).toBeNull();
-    expect(grab(last, 0, bottom)).not.toBeNull();
+    expect(grab(last, 0, bottom, 0)).not.toBeNull();
     const fifty = table([{ nertz: 'SA S2' }]);
     const two = ok(applyIntent(flips(fifty, 0, 48), 0, FLIP)); // a group of two
     expect([me(two).draw, me(two).stock.length]).toEqual([{ n: 2, at: 0 }, 0]);
@@ -705,8 +706,8 @@ describe('dealing off the stock and recycling', () => {
     const g = table([{ stock: 'S4 S3 S2 SA', waste: 'D2 H4', nertz: 'C9 H6', work: ['S7', 'C7', 'D8', []] }]);
     const mid = run(g, [0, FLIP]);
     for (const id of ['0:S3', '0:S2', '0:SA', '0:D2']) {
-      expect(grab(mid, 0, id)).toBeNull();
-      expect(legalDrops(mid, 0, id)).toEqual([]);
+      expect(grab(mid, 0, id, 0)).toBeNull();
+      expect(legalDrops(mid, 0, id, 0)).toEqual([]);
       rejected(applyIntent(mid, 0, hold(id)));
       for (const to of [work(1), work(3), slot(0)]) rejected(applyIntent(mid, 0, move(id, to)));
     }
@@ -723,8 +724,8 @@ describe('dealing off the stock and recycling', () => {
     const g = table([{ stock: 'S4 S3 S2 SA', waste: 'D2 H4', nertz: 'C9 H6', work: ['S7', 'C7', 'D8', []] }, {}]);
     const mid = ok(applyIntent(g, 0, FLIP, 1000));
     const last = landsAt(me(mid).draw!) - 1;
-    expect(grab(mid, 0, '0:H4')).toEqual({ from: { k: 'waste' }, cards: [c('H4')] });
-    expect(legalDrops(mid, 0, '0:H4')).toEqual([work(3)]);
+    expect(grab(mid, 0, '0:H4', 0)).toEqual({ from: { k: 'waste' }, cards: [c('H4')] });
+    expect(legalDrops(mid, 0, '0:H4', 0)).toEqual([work(3)]);
     // Taken up, to the last moment: the hand is as it was before the draw, with the card in it.
     const held = ok(applyIntent(mid, 0, hold('0:H4'), last));
     expect(held).toEqual({ ...g, players: [{ ...me(g), holding: '0:H4' }, g.players[1]] });
@@ -741,64 +742,73 @@ describe('dealing off the stock and recycling', () => {
     }
   });
 
-  it('a draw can be called off only until its group is down: from then the card under it is out of reach', () => {
-    const g = table([{ stock: 'S4 S3 S2 SA', waste: 'D2 H4', work: ['S7', 'C7', 'D8', []] }]);
-    const mid = ok(applyIntent(g, 0, FLIP, 1000));
-    const due = landsAt(me(mid).draw!);
-    rejected(applyIntent(mid, 0, hold('0:H4'), due));
-    rejected(applyIntent(mid, 0, move('0:H4', work(3)), due));
-    expect(grab(landed(mid, due), 0, '0:H4')).toBeNull();
-    // A group of one, the stock's last card, is called off the same way.
+  it('a group of one, the stock\'s last card, is called off the same way', () => {
     const short = ok(applyIntent(table([{ stock: 'SA', waste: 'H4', work: ['S9'], rest: 0 }]), 0, FLIP, 1000));
     expect(me(short).draw).toEqual({ n: 1, at: 1000 });
     expect(ok(applyIntent(short, 0, hold('0:H4'), 1000 + STOCK_CARD_MS - 1)).players[0]).toMatchObject({ draw: null, holding: '0:H4', stock: [c('SA')], waste: [c('H4')] });
-    rejected(applyIntent(short, 0, hold('0:H4'), 1000 + STOCK_CARD_MS));
+    rejected(applyIntent(short, 0, hold('0:H4'), 1000 + STOCK_CARD_MS + CALL_OFF_MS + 1));
   });
 
-  it('a take that names its draw, made while the group was in flight on its window, calls the draw off though the group is down by the time it arrives', () => {
+  it('a take made while the group was in flight on its window calls the draw off though the group is down by the time it arrives: the card under it names the draw', () => {
     const g = table([{ stock: 'H9 C3 D5 S4 S3 S2 SA', waste: 'D2 H4', nertz: 'C9 H6', work: ['S7', 'C7', 'D8', []] }, {}]);
     const mid = ok(applyIntent(g, 0, FLIP, 1000));
     const down = landsAt(me(mid).draw!);
-    const takes = (id: string, at = 1000): Intent => ({ k: 'hold', cardId: id, callsOff: at });
     // Down by the server's clock, up to CALL_OFF_MS after: exactly as if it had come in time, the hand as it was before the draw with the card in it.
     for (const t of [down, down + CALL_OFF_MS]) {
-      const held = ok(applyIntent(mid, 0, takes('0:H4'), t));
+      const held = ok(applyIntent(mid, 0, hold('0:H4'), t));
       expect(held).toEqual({ ...g, players: [{ ...me(g), holding: '0:H4' }, g.players[1]] });
       expect(checkInvariants(held)).toBeNull();
     }
-    const played = ok(applyIntent(landed(mid, down), 0, { k: 'move', cardId: '0:H4', count: 1, to: work(3), callsOff: 1000 }, down + 100));
+    const played = ok(applyIntent(mid, 0, move('0:H4', work(3)), down + 100));
     expect([me(played).draw, ids(me(played).stock), ids(me(played).waste), ids(me(played).work[3]!.cards)]).toEqual([null, ids(me(g).stock), ['0:D2'], ['0:H4']]);
     expect(checkInvariants(played)).toBeNull();
-    // Not past CALL_OFF_MS, nor without the draw named.
-    rejected(applyIntent(mid, 0, takes('0:H4'), down + CALL_OFF_MS + 1));
-    rejected(applyIntent(mid, 0, hold('0:H4'), down));
-    // Not once a card of the group has been played, nor after another draw.
-    rejected(applyIntent(ok(applyIntent(mid, 0, move('0:S3', work(3)), down)), 0, takes('0:H4'), down + 1));
+    // Not past CALL_OFF_MS.
+    rejected(applyIntent(mid, 0, hold('0:H4'), down + CALL_OFF_MS + 1));
+    rejected(applyIntent(mid, 0, move('0:H4', work(3)), down + CALL_OFF_MS + 1));
+    // Not once a card of the group has been played.
+    const without = ok(applyIntent(mid, 0, move('0:S3', work(3)), down));
+    expect(me(without).draw).toBeNull();
+    rejected(applyIntent(without, 0, hold('0:H4'), down + 1));
+    // After another draw, the card under the older calls off neither; the one under the latest calls that off.
     const again = ok(applyIntent(mid, 0, FLIP, down));
-    rejected(applyIntent(again, 0, takes('0:H4'), down + 1));
     const twice = landsAt(me(again).draw!);
-    rejected(applyIntent(again, 0, takes('0:H4'), twice));
-    // A stale take, naming the older draw, calls off neither; naming the latest it calls that one off.
-    rejected(applyIntent(again, 0, takes('0:S3'), twice));
-    expect(me(ok(applyIntent(again, 0, takes('0:S3', down), twice)))).toMatchObject({ draw: null, holding: '0:S3', waste: { length: 5 } });
+    for (const t of [down + 1, twice]) rejected(applyIntent(again, 0, hold('0:H4'), t));
+    expect(me(ok(applyIntent(again, 0, hold('0:S3'), twice)))).toMatchObject({ draw: null, holding: '0:S3', waste: { length: 5 } });
     // Not once Nertz has been called since, even by a seat the call has yet to reach.
-    const called = ok(applyIntent(landed(mid, down), 1, { k: 'nertz', unheard: [0] }, down));
-    rejected(applyIntent(called, 0, takes('0:H4'), down + 1));
+    const called = ok(applyIntent(mid, 1, { k: 'nertz', unheard: [0] }, down));
+    rejected(applyIntent(called, 0, hold('0:H4'), down + 1));
+  });
+
+  it('a draw is one thing from being made until its cards lie about otherwise: its time coming changes nothing, and another draw, its top card gone or the waste turned over ends it', () => {
+    const g = table([{ stock: 'C2 C3 C5 S4 S3 S2 SA', waste: 'H4', work: ['S9', 'D4', 'H9', 'D9'], rest: 0 }]);
+    const one = ok(applyIntent(g, 0, FLIP, 1000));
+    const down = landsAt(me(one).draw!);
+    const draw = { n: 3, at: 1000 };
+    expect([inFlight(one, me(one), down - 1), inFlight(one, me(one), down), me(one).draw]).toEqual([draw, null, draw]);
+    // What is done with the other piles leaves it, as does taking its top card up and putting it back.
+    const back = run(one, [0, hold('0:D9')], [0, RELEASE]);
+    expect(me(back).draw).toEqual(draw);
+    const up = ok(applyIntent(one, 0, hold('0:S3'), down));
+    expect(me(ok(applyIntent(up, 0, RELEASE, down + 1))).draw).toEqual(draw);
+    expect(me(ok(applyIntent(up, 0, move('0:S3', work(1)), down + 1))).draw).toBeNull();
+    const two = ok(applyIntent(one, 0, FLIP, down));
+    expect(me(two).draw).toEqual({ n: 3, at: down });
+    const out = ok(applyIntent(two, 0, FLIP, down + 1000)); // the stock's last card
+    expect(me(ok(applyIntent(out, 0, FLIP, down + 2000)))).toMatchObject({ draw: null, waste: [] });
   });
 
   it('a draw down can no longer be called off once the waste has been turned over, even if the same cards lie there again', () => {
     const g = table([{ stock: 'SA', waste: 'H4', work: ['S9'], rest: 0 }]);
     const one = ok(applyIntent(g, 0, FLIP, 1000));
     const down = landsAt(me(one).draw!);
-    const takes = (at: number): Intent => ({ k: 'hold', cardId: '0:H4', callsOff: at });
-    expect(me(ok(applyIntent(one, 0, takes(1000), down)))).toMatchObject({ draw: null, holding: '0:H4', stock: [c('SA')], waste: [c('H4')] });
+    expect(me(ok(applyIntent(one, 0, hold('0:H4'), down)))).toMatchObject({ draw: null, holding: '0:H4', stock: [c('SA')], waste: [c('H4')] });
     const over = ok(applyIntent(one, 0, FLIP, down));
     expect(me(over).waste).toEqual([]);
-    rejected(applyIntent(over, 0, takes(1000), down + 1));
-    // Drawn again: the same two cards lie on the waste, as a new group.
-    const back = landed(ok(applyIntent(over, 0, FLIP, down)), down + 2 * STOCK_CARD_MS);
+    rejected(applyIntent(over, 0, hold('0:H4'), down + 1));
+    // Drawn again: the same two cards lie on the waste, as one new group.
+    const back = ok(applyIntent(over, 0, FLIP, down));
     expect(ids(me(back).waste)).toEqual(['0:H4', '0:SA']);
-    rejected(applyIntent(back, 0, takes(1000), down + 2 * STOCK_CARD_MS));
+    rejected(applyIntent(back, 0, hold('0:H4'), down + 2 * STOCK_CARD_MS));
   });
 
   it('recycles the waste into the stock in the original order: one action, on an empty stock only', () => {
@@ -826,9 +836,9 @@ describe('dealing off the stock and recycling', () => {
     for (const bad of [4, 0, -1, 1.5, NaN]) expect(checkInvariants(withDraw(flips(s, 0, 6), { n: bad, at: 0 }))).toMatch(/group in flight/);
     expect(checkInvariants(withDraw(mid, { n: 3, at: NaN }))).toMatch(/group in flight/);
     expect(checkInvariants(withDraw(s, { n: 1, at: 0 }))).toMatch(/group in flight/); // more than lie on the waste
-    // The card a group is covering is never in hand with the draw still under way: taking it calls the draw off.
+    // The card a group is covering is never in hand with the draw still there: taking it calls the draw off.
     const covering = run(flips(s, 0, 3), [0, FLIP]);
-    expect(checkInvariants({ ...covering, players: covering.players.map((p, i) => (i === 0 ? { ...p, holding: '0:S3' } : p)) })).toMatch(/a draw is covering/);
+    expect(checkInvariants({ ...covering, players: covering.players.map((p, i) => (i === 0 ? { ...p, holding: '0:S3' } : p)) })).toMatch(/holding a card they cannot pick up/);
     const fresh = dealRound([0, 1], seeded(5));
     expect(checkInvariants(fresh)).toBeNull();
     const early = { ...fresh, players: fresh.players.map((p, i) => (i === 0 ? { ...p, waste: p.stock.slice(-1), stock: p.stock.slice(0, -1), draw: { n: 1, at: 0 } } : p)) };
@@ -848,12 +858,12 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
       { work: blocked, stock: 'SQ SK', nertz: 'S2', rest: 0 },
     ]);
     expect([0, 1].map((seat) => canProgress(s, seat))).toEqual([false, false]);
-    const r = resolveStuck(both(s), [0, 1]);
+    const r = resolveStuck(both(s), 0, [0, 1]);
     expect(r.status).toEqual({ at: 'over', end: { by: 'jam' } });
     expect(r.players.every((p) => !p.stuck)).toBe(true);
     expect(ids(r.players[0]!.stock)).toEqual(ids(s.players[0]!.stock)); // nothing is moved: it is scored as it lies
     expect(reshuffledSince(s, r)).toBe(false); // (so it is no reshuffle)
-    expect(resolveStuck(r, [0, 1])).toBe(r);
+    expect(resolveStuck(r, 0, [0, 1])).toBe(r);
   });
 
   it('a hand nobody plays any more (its player is up from it) does not keep the table from jamming', () => {
@@ -863,8 +873,8 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
       { work: blocked, stock: 'SQ SK', nertz: 'H1', rest: 0 }, // an Ace on top: a move, for whoever played it
     ]);
     expect([0, 1, 2].map((seat) => canProgress(s, seat))).toEqual([false, false, true]);
-    expect(resolveStuck(both(s), [0, 1]).status.at).toBe('play'); // played, if away: the stocks are turned over
-    expect(resolveStuck(both(s), [0, 1], [0, 1]).status).toEqual({ at: 'over', end: { by: 'jam' } });
+    expect(resolveStuck(both(s), 0, [0, 1]).status.at).toBe('play'); // played, if away: the stocks are turned over
+    expect(resolveStuck(both(s), 0, [0, 1], [0, 1]).status).toEqual({ at: 'over', end: { by: 'jam' } });
   });
 
   it('a jammed round is over like any other: a card in hand goes back, and nobody is held to clearing a pile', () => {
@@ -878,7 +888,7 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
     );
     const stuck = run(s, [0, hold('0:C2')], [0, { k: 'stuck', on: true }]);
     expect([stuck.players.map((p) => p.holding), mustClear(stuck, 1)]).toEqual([['0:C2', null], true]);
-    const r = resolveStuck(stuck, [0]);
+    const r = resolveStuck(stuck, 0, [0]);
     expect(r.status).toEqual({ at: 'over', end: { by: 'jam' } });
     expect([r.players.map((p) => p.holding), mustClear(r, 1)]).toEqual([[null, null], false]);
     expect(checkInvariants(r)).toBeNull();
@@ -899,7 +909,7 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
   // What counts is where a move leads: to a card in the middle or one off the nertz pile, however many moves on.
   // (In these hands the cards not named, the Aces among them, lie face-down under the first work pile.)
   const hearts = { slots: [pile('H4')] };
-  const sayStuck = (s: GameState) => run(s, ...s.players.map((p): [number, Intent] => [p.seat, { k: 'stuck', on: true }]));
+  const sayStuck = (s: GameState) => run(s, ...s.players.map((p): [number, Sent] => [p.seat, { k: 'stuck', on: true }]));
   const everyone = (s: GameState) => s.players.map((p) => p.seat);
 
   it('a card turned up counts for what it is: one that leads nowhere does not keep the round going', () => {
@@ -941,35 +951,35 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
       expect(legalMoves(flips(s, seat, 2), seat)).toEqual([move(`${seat}:C9`, work(0))]);
       expect(canProgress(s, seat)).toBe(false);
     }
-    const r = resolveStuck(sayStuck(s), everyone(s));
+    const r = resolveStuck(sayStuck(s), 0, everyone(s));
     expect(r.status).toEqual({ at: 'over', end: { by: 'jam' } });
     expect(r.reshuffles).toBe(0);
     // Played out as far as it goes, it is the same dead table.
     const played = run(flips(s, 0, 2), [0, move('0:C9', work(0))], [0, move('0:D8', work(0))]);
     expect(legalMoves(played, 0)).toEqual([]);
-    expect(resolveStuck(sayStuck(played), everyone(s)).status).toEqual({ at: 'over', end: { by: 'jam' } });
+    expect(resolveStuck(sayStuck(played), 0, everyone(s)).status).toEqual({ at: 'over', end: { by: 'jam' } });
   });
 
   it('a jammed table is a jam without anyone saying they are stuck; one that is only stuck is left as it is (resolveJam)', () => {
     const dead: Hand = { work: ['D10', 'C6', 'S5', 'S3'], stock: 'C9 D8', nertz: 'C2', rest: 0 };
     const jammed = table([dead, dead, dead]);
     expect(jammed.players.some((p) => p.stuck)).toBe(false);
-    const r = resolveJam(jammed);
+    const r = resolveJam(jammed, 0);
     expect(r.status).toEqual({ at: 'over', end: { by: 'jam' } });
     expect(r.reshuffles).toBe(0);
-    expect(resolveJam(r)).toBe(r);
+    expect(resolveJam(r, 0)).toBe(r);
     // One hand with a way on (three moves off): a reshuffle could free the others, so it is not for the room to end.
     const stuck = table([dead, dead, { ...dead, nertz: 'S7' }]);
-    expect(resolveJam(stuck)).toBe(stuck);
+    expect(resolveJam(stuck, 0)).toBe(stuck);
     // ...unless that hand is no longer played (its player is up from it).
-    expect(resolveJam(stuck, [0, 1]).status).toEqual({ at: 'over', end: { by: 'jam' } });
+    expect(resolveJam(stuck, 0, [0, 1]).status).toEqual({ at: 'over', end: { by: 'jam' } });
   });
 
   it('three at a table, one of them with a way on (three moves off): no jam, the stocks are turned over', () => {
     const dead: Hand = { work: ['D10', 'C6', 'S5', 'S3'], stock: 'C9 D8', nertz: 'C2', rest: 0 };
     const s = table([dead, dead, { ...dead, nertz: 'S7' }]); // C9 on D10, D8 on C9, and the 7 of spades comes off the nertz pile
     expect([0, 1, 2].map((seat) => canProgress(s, seat))).toEqual([false, false, true]);
-    const r = resolveStuck(sayStuck(s), everyone(s));
+    const r = resolveStuck(sayStuck(s), 0, everyone(s));
     expect(r.status).toEqual({ at: 'play' });
     expect(r.reshuffles).toBe(1);
     const on = run(flips(s, 2, 2), [2, move('2:C9', work(0))], [2, move('2:D8', work(0))], [2, move('2:S7', work(0))]);
@@ -986,16 +996,16 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
       for (let g = todo.pop(); g; g = todo.pop()) {
         const p = g.players[0]!;
         const nertzTop = p.nertz.at(-1);
-        if (nertzTop && legalDrops(g, 0, nertzTop.id).length > 0) return true;
+        if (nertzTop && legalDrops(g, 0, nertzTop.id, 0).length > 0) return true;
         const loose = [...p.stock, ...p.waste];
         const lifts: [GameState, AnyCard][] = [
           ...loose.map((card): [GameState, AnyCard] => [{ ...g, players: [{ ...p, stock: loose.filter((x) => x !== card), waste: [card] }] }, card]),
           ...p.work.flatMap((w) => w.cards.slice(w.down).map((card): [GameState, AnyCard] => [g, card])),
         ];
         for (const [from, card] of lifts) {
-          for (const to of legalDrops(from, 0, card.id)) {
+          for (const to of legalDrops(from, 0, card.id, 0)) {
             if (to.k !== 'work') return true;
-            const next = ok(applyIntent(from, 0, move(card.id, to, grab(from, 0, card.id)!.cards.length)));
+            const next = ok(applyIntent(from, 0, move(card.id, to, grab(from, 0, card.id, 0)!.cards.length)));
             if (seen.has(key(next))) continue;
             if (seen.size >= 3000) return null;
             seen.add(key(next));
@@ -1060,7 +1070,7 @@ describe('everyone stuck: a table where nothing can move ends the round', () => 
 
 describe('the reshuffles of a round are counted', () => {
   const s = table([{ stock: 'S9 S8 SA' }, { stock: 'S9 S8' }, { stock: 'S9 S8' }]);
-  const allStuck = (g: GameState) => resolveStuck(run(g, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }], [2, { k: 'stuck', on: true }]), [0, 1, 2]);
+  const allStuck = (g: GameState) => resolveStuck(run(g, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }], [2, { k: 'stuck', on: true }]), 0, [0, 1, 2]);
 
   it('none in a fresh deal; one more each time the whole table is stuck; and everyone sees how many', () => {
     expect(dealRound([0, 1, 2], seeded(3)).reshuffles).toBe(0);
@@ -1077,7 +1087,7 @@ describe('the reshuffles of a round are counted', () => {
     const after = (n: number) => Array.from({ length: n }).reduce<GameState>((g) => allStuck(g), s);
     expect([0, 1, 2, 3, 4].map((n) => dragsOn(after(n)))).toEqual([false, false, false, true, true]);
     expect(RESHUFFLES_BEFORE_VOTE).toBe(3);
-    expect(dragsOn(resolveEndVote(run(after(3), [0, { k: 'end', on: true }]), [0]))).toBe(false); // over
+    expect(dragsOn(resolveEndVote(run(after(3), [0, { k: 'end', on: true }]), 0, [0]))).toBe(false); // over
   });
 });
 
@@ -1087,14 +1097,14 @@ describe('voting to end the round', () => {
   it('ends it once every person voting has voted (a bot does not count), and a vote can be taken back', () => {
     const one = run(s, [0, { k: 'end', on: true }]);
     expect(one.players[0]!.ending).toBe(true);
-    expect(resolveEndVote(one, [0, 1])).toBe(one); // seat 1 has not voted
+    expect(resolveEndVote(one, 0, [0, 1])).toBe(one); // seat 1 has not voted
     const back = run(one, [0, { k: 'end', on: false }]);
     expect(back.players[0]!.ending).toBeUndefined();
     const both = run(one, [1, { k: 'end', on: true }]);
-    expect(resolveEndVote(both, [0, 1]).status).toEqual({ at: 'over', end: { by: 'vote', voters: 2 } }); // seat 2 (a bot, say) is not asked
-    expect(resolveEndVote(both, [])).toBe(both);
+    expect(resolveEndVote(both, 0, [0, 1]).status).toEqual({ at: 'over', end: { by: 'vote', voters: 2 } }); // seat 2 (a bot, say) is not asked
+    expect(resolveEndVote(both, 0, [])).toBe(both);
     const called: GameState = { ...both, status: { at: 'over', end: { by: 'nertz', seat: 0, out: [0] } } };
-    expect(resolveEndVote(called, [0, 1])).toBe(called);
+    expect(resolveEndVote(called, 0, [0, 1])).toBe(called);
   });
 
   it('has a say only for those dealt in: someone back after the deal is not counted, by the slip or by the resolver', () => {
@@ -1105,7 +1115,7 @@ describe('voting to end the round', () => {
     expect(endVote(two, seatedPeople(back.players))).toEqual({ voters: 2, voted: 0 });
     const both = run(two, [0, { k: 'end', on: true }], [1, { k: 'end', on: true }]);
     expect(endVote(both, seatedPeople(back.players))).toEqual({ voters: 2, voted: 2 });
-    expect(resolveEndVote(both, seatedPeople(back.players)).status).toEqual({ at: 'over', end: { by: 'vote', voters: 2 } });
+    expect(resolveEndVote(both, 0, seatedPeople(back.players)).status).toEqual({ at: 'over', end: { by: 'vote', voters: 2 } });
   });
 
   it('a round ended by vote is over like any other: a card in hand goes back, nobody is held to clearing a pile, and nothing more is taken', () => {
@@ -1113,14 +1123,14 @@ describe('voting to end the round', () => {
     const t = table([{ work: ['H6'] }, { stock: 'D9' }], { slots: [[...pile('SQ', 0), c('SK', 1)]] });
     const voted = run(t, [0, hold('0:H6')], [0, { k: 'end', on: true }], [1, { k: 'end', on: true }]);
     expect([voted.players.map((p) => p.holding), mustClear(voted, 1)]).toEqual([['0:H6', null], true]);
-    const over = resolveEndVote(voted, [0, 1]);
+    const over = resolveEndVote(voted, 0, [0, 1]);
     expect([isOver(over), isLive(over), calledBy(over), inGrace(over)]).toEqual([true, false, null, []]);
     expect([over.players.map((p) => p.holding), mustClear(over, 1)]).toEqual([[null, null], false]);
     expect(checkInvariants(over)).toBeNull();
-    for (const intent of [RELEASE, move('0:H6', work(1)), { k: 'draw' }, { k: 'end', on: false }, { k: 'clear', slot: 0 }] as Intent[]) {
-      for (const seat of [0, 1]) expect(applyIntent(over, seat, intent)).toEqual({ ok: false, reason: 'The round is over' });
+    for (const intent of [RELEASE, move('0:H6', work(1)), { k: 'draw' }, { k: 'end', on: false }, { k: 'clear', slot: 0 }] as Sent[]) {
+      for (const seat of [0, 1]) expect(applyIntent(over, seat, intent)).toMatchObject({ ok: false, reason: 'The round is over' });
     }
-    expect(resolveEndVote(over, [0, 1])).toBe(over);
+    expect(resolveEndVote(over, 0, [0, 1])).toBe(over);
   });
 
   it('the slip says the round is over exactly when the resolver ends it, at any table', () => {
@@ -1140,10 +1150,10 @@ describe('voting to end the round', () => {
       // The server's people: those at the table who are here and are not bots.
       const people = players.filter((p) => p.seat !== null && p.connected && !p.bot).map((p) => p.seat!);
       for (const voting of [[], [0], [0, 1], [0, 1, 2]]) {
-        const state = run(s, ...voting.map((seat): [number, Intent] => [seat, { k: 'end', on: true }]));
+        const state = run(s, ...voting.map((seat): [number, Sent] => [seat, { k: 'end', on: true }]));
         const { voters, voted } = endVote(state, seatedPeople(players));
         expect(voters).toBeLessThanOrEqual(state.players.length); // nobody without cards has a say
-        expect(voters > 0 && voted === voters).toBe(isOver(resolveEndVote(state, people)));
+        expect(voters > 0 && voted === voters).toBe(isOver(resolveEndVote(state, 0, people)));
       }
     }
   });
@@ -1156,7 +1166,7 @@ describe('a group in flight, the stuck rotation and the Nertz call', () => {
 
   it('the rotation takes the cards in flight back with the rest of the waste, in the original order', () => {
     expect(base.players.map((p) => p.draw?.n)).toEqual([3, 3]);
-    const r = resolveStuck(run(base, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }]), [0, 1]);
+    const r = resolveStuck(run(base, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }]), 0, [0, 1]);
     expect(r.players.map((p) => [p.draw, p.waste.length, p.stuck])).toEqual([[null, 0, false], [null, 0, false]]);
     expect(ids(r.players[0]!.stock)).toEqual(['0:SA', ...under(start, 0, 7), '0:S7', '0:S6', '0:S5', '0:S4', '0:S3', '0:S2']); // the old top went to the bottom
     expect(ids(r.players[1]!.stock)).toEqual(['1:D7', ...under(start, 1, 3), '1:D9', '1:D8']);
@@ -1179,7 +1189,7 @@ describe('a group in flight, the stuck rotation and the Nertz call', () => {
     expect(landed(called, Infinity)).toBe(called); // and no time brings anything down
     expect(checkInvariants(called)).toBeNull();
     for (const seat of [0, 1]) rejected(applyIntent(called, seat, FLIP));
-    expect(resolveStuck(called, [0, 1])).toBe(called);
+    expect(resolveStuck(called, 0, [0, 1])).toBe(called);
     expect(scoreRound(called).map((x) => x.delta)).toEqual([0, -2]);
   });
 
@@ -1232,14 +1242,14 @@ describe('stuck', () => {
 
   it('does nothing until every connected player is stuck', () => {
     const a = stuck(stuck(base, 0), 1);
-    expect(resolveStuck(a, [0, 1, 2])).toBe(a);
-    expect(resolveStuck(base, [])).toBe(base);
-    expect(resolveStuck(base, [9])).toBe(base);
+    expect(resolveStuck(a, 0, [0, 1, 2])).toBe(a);
+    expect(resolveStuck(base, 0, [])).toBe(base);
+    expect(resolveStuck(base, 0, [9])).toBe(base);
   });
 
   it('rotates every stock when all connected players are stuck', () => {
     const a = stuck(stuck(base, 0), 1);
-    const r = resolveStuck(a, [0, 1]); // seat 2 is disconnected and not stuck
+    const r = resolveStuck(a, 0, [0, 1]); // seat 2 is disconnected and not stuck
     expect(r.players.map((p) => p.stuck)).toEqual([false, false, false]);
     expect(r.players.every((p) => p.waste.length === 0)).toBe(true);
     // seat 0: original order was (top first) SA S2 S3 S4 S5, then the rest of the deck; the top goes to the bottom
@@ -1253,7 +1263,7 @@ describe('stuck', () => {
 
   it('is a no-op once Nertz has been called', () => {
     const over: GameState = { ...stuck(stuck(stuck(base, 0), 1), 2), status: { at: 'over', end: { by: 'nertz', seat: 1, out: [1] } } };
-    expect(resolveStuck(over, [0, 1, 2])).toBe(over);
+    expect(resolveStuck(over, 0, [0, 1, 2])).toBe(over);
   });
 });
 
@@ -1277,12 +1287,12 @@ describe('calling nertz and scoring', () => {
     expect(inGrace(over)).toEqual([]);
     expect(isOver(over)).toBe(true);
     for (const seat of [0, 1]) {
-      for (const intent of [{ k: 'draw' }, NERTZ, { k: 'stuck', on: true }, move('1:C7', work(0)), hold('1:C7'), RELEASE, { k: 'clear', slot: 0 }] as Intent[]) {
+      for (const intent of [{ k: 'draw' }, NERTZ, { k: 'stuck', on: true }, move('1:C7', work(0)), hold('1:C7'), RELEASE, { k: 'clear', slot: 0 }] as Sent[]) {
         rejected(applyIntent(over, seat, intent));
       }
     }
-    expect(canDrop(over, 1, '1:C7', work(0))).toBe(false);
-    expect(legalDrops(over, 1, '1:C7')).toHaveLength(4); // the cards would fit; the round is what forbids it
+    expect(canDrop(over, 1, '1:C7', work(0), 0)).toBe(false);
+    expect(legalDrops(over, 1, '1:C7', 0)).toHaveLength(4); // the cards would fit; the round is what forbids it
     expect(expireGrace(over)).toBe(over);
   });
 
@@ -1358,7 +1368,7 @@ describe('holding a card', () => {
     expect(ok(applyIntent(waste, 0, { k: 'draw' })).players[0]!.holding).toBeNull();
     const nertz = ok(applyIntent(s, 0, hold('0:H6')));
     expect(ok(applyIntent(nertz, 0, { k: 'draw' })).players[0]!.holding).toBe('0:H6');
-    const allStuck = (g: GameState) => resolveStuck(run(g, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }]), [0, 1]);
+    const allStuck = (g: GameState) => resolveStuck(run(g, [0, { k: 'stuck', on: true }], [1, { k: 'stuck', on: true }]), 0, [0, 1]);
     expect(allStuck(waste).players[0]!.holding).toBeNull();
     expect(allStuck(nertz).players[0]!.holding).toBe('0:H6');
   });
@@ -1378,7 +1388,7 @@ describe('a refused drop', () => {
     const drop = move('0:SA', slot(0)); // an Ace on an Ace
     rejected(applyIntent(held, 0, drop));
     expect(held.players[0]!.holding).toBe('0:SA');
-    const after = refused(held, 0, drop);
+    const after = refused(held, 0, drop, 0);
     expect(after.players[0]!.holding).toBeNull();
     expect(ids(after.players[0]!.work[0]!.cards)).toEqual(['0:H2', '0:SA']); // the card is where it came from
     // So a Nertz call right after finds nobody holding anything.
@@ -1388,9 +1398,9 @@ describe('a refused drop', () => {
 
   it('changes nothing for anything but a move, or when nothing was held', () => {
     const held = run(s, [0, hold('0:SA')]);
-    for (const intent of [{ k: 'draw' }, hold('1:SA'), { k: 'clear', slot: 0 }, NERTZ, RELEASE] as Intent[]) expect(refused(held, 0, intent)).toBe(held);
-    expect(refused(s, 0, move('0:SA', slot(0)))).toBe(s);
-    expect(refused(s, 9, move('0:SA', slot(0)))).toBe(s);
+    for (const intent of [{ k: 'draw' }, hold('1:SA'), { k: 'clear', slot: 0 }, NERTZ, RELEASE] as Sent[]) expect(refused(held, 0, intent, 0)).toBe(held);
+    expect(refused(s, 0, move('0:SA', slot(0)), 0)).toBe(s);
+    expect(refused(s, 9, move('0:SA', slot(0)), 0)).toBe(s);
   });
 
   it('in grace it is that seat\'s one move: they are out, and the round ends if they were the last', () => {
@@ -1398,9 +1408,9 @@ describe('a refused drop', () => {
     expect(inGrace(called)).toEqual([0]);
     const drop = move('0:SA', work(1)); // an Ace on a 3
     rejected(applyIntent(called, 0, drop));
-    const after = refused(called, 0, drop);
+    const after = refused(called, 0, drop, 0);
     expect([inGrace(after), after.players[0]!.holding, isOver(after)]).toEqual([[], null, true]);
-    expect(refused(after, 0, drop)).toBe(after); // and that is final
+    expect(refused(after, 0, drop, 0)).toBe(after); // and that is final
   });
 
   it('a move names how many cards were lifted, and is refused if that is not what lies there', () => {
@@ -1409,7 +1419,7 @@ describe('a refused drop', () => {
     expect(ids(both.players[0]!.work[1]!.cards)).toEqual(['0:C3', '0:H2', '0:SA']);
     rejected(applyIntent(s, 0, move('0:SA', felt(0, 0), 2))); // "two cards", but it is the top one
     rejected(applyIntent(s, 0, move('0:D9', work(2), 2))); // the nertz pile only ever gives one
-    expect(canDrop(s, 0, '0:H2', work(1))).toBe(true); // canDrop and legalDrops speak of what lies there now
+    expect(canDrop(s, 0, '0:H2', work(1), 0)).toBe(true); // canDrop and legalDrops speak of what lies there now
   });
 });
 
@@ -1422,35 +1432,35 @@ describe('a snipe', () => {
   });
 
   it('is the very card one was about to put down, put there first by someone else since one took it up', () => {
-    expect(snipedBy(s, 0, '0:S3', 0, null)).toEqual({ by: 1, card: '1:S3' }); // a move refused on arrival: it was sent, so the pile was waiting for it
-    expect(snipedBy(s, 0, '0:S3', 0, '1:S2')).toEqual({ by: 1, card: '1:S3' }); // a drop the window refused: it saw the 2 on top
-    expect(snipedBy(s, 0, '0:S3', 0, '0:SA')).toEqual({ by: 1, card: '1:S3' }); // taken up before the 2 came, even
-    expect(snipedBy(s, 0, '0:C2', 1, '1:CA')).toEqual({ by: 1, card: '1:C2' });
+    expect(snipedBy(s, 0, '0:S3', 0, null, 0)).toEqual({ by: 1, card: '1:S3' }); // a move refused on arrival: it was sent, so the pile was waiting for it
+    expect(snipedBy(s, 0, '0:S3', 0, '1:S2', 0)).toEqual({ by: 1, card: '1:S3' }); // a drop the window refused: it saw the 2 on top
+    expect(snipedBy(s, 0, '0:S3', 0, '0:SA', 0)).toEqual({ by: 1, card: '1:S3' }); // taken up before the 2 came, even
+    expect(snipedBy(s, 0, '0:C2', 1, '1:CA', 0)).toEqual({ by: 1, card: '1:C2' });
   });
 
   it('is that card even when more have gone on it since', () => {
-    expect(snipedBy(s, 0, '0:S2', 0, '0:SA')).toEqual({ by: 1, card: '1:S2' }); // it saw the Ace; the 2 and then the 3 came
-    expect(snipedBy(s, 0, '0:S2', 0, null)).toEqual({ by: 1, card: '1:S2' });
+    expect(snipedBy(s, 0, '0:S2', 0, '0:SA', 0)).toEqual({ by: 1, card: '1:S2' }); // it saw the Ace; the 2 and then the 3 came
+    expect(snipedBy(s, 0, '0:S2', 0, null, 0)).toEqual({ by: 1, card: '1:S2' });
   });
 
   it('is not a pile whose top was that card already, nor a card that never went there', () => {
-    expect(snipedBy(s, 0, '0:S3', 0, '1:S3')).toBeNull(); // there all along: a card with nowhere to go
-    expect(snipedBy(s, 0, '0:S2', 0, '1:S2')).toBeNull(); // the 2 was there already
-    expect(snipedBy(s, 0, '0:C2', 0, '0:SA')).toBeNull(); // never went there
-    expect(snipedBy(s, 0, '0:S3', 1, '1:CA')).toBeNull();
-    expect(snipedBy(s, 0, '0:S3', 4, null)).toBeNull(); // no pile there
+    expect(snipedBy(s, 0, '0:S3', 0, '1:S3', 0)).toBeNull(); // there all along: a card with nowhere to go
+    expect(snipedBy(s, 0, '0:S2', 0, '1:S2', 0)).toBeNull(); // the 2 was there already
+    expect(snipedBy(s, 0, '0:C2', 0, '0:SA', 0)).toBeNull(); // never went there
+    expect(snipedBy(s, 0, '0:S3', 1, '1:CA', 0)).toBeNull();
+    expect(snipedBy(s, 0, '0:S3', 4, null, 0)).toBeNull(); // no pile there
   });
 
   it('believes no top that was not on that very pile, and judges only a card of its own that could be taken up alone', () => {
-    expect(snipedBy(s, 0, '0:S3', 0, '1:CA')).toBeNull(); // on another pile
-    expect(snipedBy(s, 0, '0:S3', 0, 'nonsense')).toBeNull();
-    expect(snipedBy(s, 0, '0:D2', 3, null)).toBeNull(); // under a run
-    expect(snipedBy(s, 0, '1:S3', 0, null)).toBeNull(); // not theirs
-    expect(snipedBy(s, 1, '1:D9', 0, null)).toBeNull();
+    expect(snipedBy(s, 0, '0:S3', 0, '1:CA', 0)).toBeNull(); // on another pile
+    expect(snipedBy(s, 0, '0:S3', 0, 'nonsense', 0)).toBeNull();
+    expect(snipedBy(s, 0, '0:D2', 3, null, 0)).toBeNull(); // under a run
+    expect(snipedBy(s, 0, '1:S3', 0, null, 0)).toBeNull(); // not theirs
+    expect(snipedBy(s, 1, '1:D9', 0, null, 0)).toBeNull();
   });
 
   it('is never an Ace: one beaten to a place has others to go to', () => {
-    expect(snipedBy(s, 0, '0:HA', 2, null)).toBeNull();
+    expect(snipedBy(s, 0, '0:HA', 2, null, 0)).toBeNull();
   });
 });
 
@@ -1488,7 +1498,7 @@ describe('held-card grace after a Nertz call', () => {
     expect(isOver(called)).toBe(false);
     expect(holding(called)).toEqual([null, '1:H2', null, null]);
     expect(inGrace(viewFor(called, 3))).toEqual([1]); // everyone can see who is still playing
-    expect(canDrop(called, 1, '1:H2', slot(0))).toBe(true);
+    expect(canDrop(called, 1, '1:H2', onto('0:HA'), 0)).toBe(true);
     const over = ok(applyIntent(called, 1, move('1:H2', slot(0))));
     expect([inGrace(over), isOver(over), holding(over)]).toEqual([[], true, [null, null, null, null]]);
     expect(ids(over.slots[0]!.cards)).toEqual(['0:HA', '1:H2']);
@@ -1499,11 +1509,11 @@ describe('held-card grace after a Nertz call', () => {
   it('exactly one move, with the held card only, to a legal spot; everything else is refused and keeps them in grace', () => {
     const called = run(s, [3, hold('3:H2')], [0, NERTZ]);
     expect(inGrace(called)).toEqual([3]);
-    expect(legalDrops(called, 3, '3:C3')).toEqual([work(3)]); // a perfectly good move, a moment ago
-    for (const intent of [move('3:C3', slot(1)), move('3:C3', work(3)), { k: 'draw' }, { k: 'stuck', on: true }, NERTZ, hold('3:C3'), hold('3:H2'), { k: 'clear', slot: 0 }] as Intent[]) {
+    expect(legalDrops(called, 3, '3:C3', 0)).toEqual([work(3)]); // a perfectly good move, a moment ago
+    for (const intent of [move('3:C3', slot(1)), move('3:C3', work(3)), { k: 'draw' }, { k: 'stuck', on: true }, NERTZ, hold('3:C3'), hold('3:H2'), { k: 'clear', slot: 0 }] as Sent[]) {
       rejected(applyIntent(called, 3, intent));
     }
-    expect(canDrop(called, 3, '3:C3', work(3))).toBe(false);
+    expect(canDrop(called, 3, '3:C3', work(3), 0)).toBe(false);
     rejected(applyIntent(called, 3, move('3:H2', slot(1)))); // an illegal spot: refused (and `refused` then ends their grace)
     rejected(applyIntent(called, 3, move('3:H2', work(0))));
     const over = ok(applyIntent(called, 3, move('3:H2', slot(0))));
@@ -1533,16 +1543,16 @@ describe('held-card grace after a Nertz call', () => {
   it('non-grace players are frozen immediately', () => {
     const called = run(s, [1, hold('1:H2')], [0, NERTZ]);
     for (const seat of [0, 2, 3, 9]) {
-      for (const intent of [{ k: 'draw' }, NERTZ, { k: 'stuck', on: true }, RELEASE, hold('3:H2'), move('3:H2', slot(0)), move('0:S9', work(1)), { k: 'clear', slot: 0 }] as Intent[]) {
+      for (const intent of [{ k: 'draw' }, NERTZ, { k: 'stuck', on: true }, RELEASE, hold('3:H2'), move('3:H2', slot(0)), move('0:S9', work(1)), { k: 'clear', slot: 0 }] as Sent[]) {
         rejected(applyIntent(called, seat, intent));
       }
     }
-    expect(canDrop(called, 3, '3:H2', slot(0))).toBe(false);
-    expect(resolveStuck(called, [0, 1, 2, 3])).toBe(called);
+    expect(canDrop(called, 3, '3:H2', onto('0:HA'), 0)).toBe(false);
+    expect(resolveStuck(called, 0, [0, 1, 2, 3])).toBe(called);
   });
 
   it('a holder whose card has nowhere legal to go is cut off at the call and the drag is cancelled', () => {
-    expect(legalDrops(s, 2, '2:D9')).toEqual([]);
+    expect(legalDrops(s, 2, '2:D9', 0)).toEqual([]);
     const called = run(s, [2, hold('2:D9')], [1, hold('1:H2')], [0, NERTZ]);
     expect(inGrace(called)).toEqual([1]);
     expect(holding(called)).toEqual([null, '1:H2', null, null]);
@@ -1606,8 +1616,8 @@ describe('held-card grace after a Nertz call', () => {
   });
 
   // The call reaches each window a moment after it is made, and a card may be on its way up meanwhile.
-  const HEARD: Intent = { k: 'heard' };
-  const call = (unheard: number[]): Intent => ({ k: 'nertz', unheard });
+  const HEARD: Sent = { k: 'heard' };
+  const call = (unheard: number[]): Sent => ({ k: 'nertz', unheard });
 
   it('waits for the windows it has not reached: with nobody holding a card, it is over once the last of them has heard', () => {
     const called = ok(applyIntent(s, 0, call([1, 3])));
@@ -1640,7 +1650,7 @@ describe('held-card grace after a Nertz call', () => {
     expect(isOver(run(played, [2, HEARD], [3, HEARD]))).toBe(true);
     // So is a card put back, and a drop refused (it ends the drag as a release does).
     expect(yetToHear(run(called, [1, hold('1:H2')], [1, RELEASE]))).toEqual([2, 3]);
-    expect(yetToHear(refused(held, 1, move('1:H2', slot(5))))).toEqual([2, 3]);
+    expect(yetToHear(refused(held, 1, move('1:H2', slot(5)), 0))).toEqual([2, 3]);
   });
 
   it('...but not a card with nowhere to go; and the windows it has not reached may only take a card up, or say they heard', () => {
@@ -1648,7 +1658,7 @@ describe('held-card grace after a Nertz call', () => {
     const cut = ok(applyIntent(called, 2, hold('2:D9')));
     expect([inGrace(cut), holding(cut), yetToHear(cut)]).toEqual([[], [null, null, null, null], [2, 3]]);
     rejected(applyIntent(called, 1, hold('1:H2'))); // seat 1's window was not waited for: it has heard
-    for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }, { k: 'end', on: true }, NERTZ, RELEASE, move('3:C3', work(3)), { k: 'clear', slot: 0 }] as Intent[]) {
+    for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }, { k: 'end', on: true }, NERTZ, RELEASE, move('3:C3', work(3)), { k: 'clear', slot: 0 }] as Sent[]) {
       rejected(applyIntent(called, 3, intent));
     }
     rejected(applyIntent(called, 0, HEARD)); // the call is the caller's own
@@ -1739,8 +1749,8 @@ describe('viewFor', () => {
     rejected(applyIntent(withGap, 0, move(hiddenTop, work(0))));
     rejected(applyIntent(withGap, 0, move(hiddenTop, slot(0))));
     rejected(applyIntent(withGap, 0, hold(hiddenTop)));
-    expect(grab(withGap, 0, hiddenTop)).toBeNull();
-    expect(legalDrops(withGap, 0, hiddenTop)).toEqual([]);
+    expect(grab(withGap, 0, hiddenTop, 0)).toBeNull();
+    expect(legalDrops(withGap, 0, hiddenTop, 0)).toEqual([]);
     // playing the nertz top twice uncovers a hidden card (only the one under the top is sent ahead), which is stuck until the server reveals it
     const v = viewFor(table([{ nertz: 'D4 S9 H6', work: ['S7', 'H10', [], []] }]), 0);
     const once = ok(applyIntent(v, 0, move('0:H6', work(0))));
@@ -1794,12 +1804,12 @@ describe('checkInvariants', () => {
   });
   it('catches inconsistent grace', () => {
     const emptied = withPlayer0((p) => ({ nertz: [], stock: [...p.stock, ...p.nertz] }));
-    expect(checkInvariants({ ...emptied, status: { at: 'grace', calledBy: 0, unheard: [] } })).toMatch(/grace with nobody/);
+    expect(checkInvariants({ ...emptied, status: { at: 'grace', calledBy: 0, unheard: [], clock: 0 } })).toMatch(/grace with nobody/);
     const holder = { ...emptied, players: emptied.players.map((p, i) => (i === 1 ? { ...p, holding: p.nertz.at(-1)!.id } : p)) };
     expect(checkInvariants({ ...holder, status: { at: 'over', end: { by: 'nertz', seat: 0, out: [0] } } })).toMatch(/frozen player/);
-    expect(checkInvariants({ ...holder, status: { at: 'grace', calledBy: 0, unheard: [] } })).toMatch(/in grace without/); // that card has nowhere to go
-    expect(checkInvariants({ ...emptied, status: { at: 'grace', calledBy: 0, unheard: [1] } })).toBeNull(); // waiting to be heard
-    for (const unheard of [[0], [1, 1], [5]]) expect(checkInvariants({ ...emptied, status: { at: 'grace', calledBy: 0, unheard } })).toMatch(/heard where it cannot/);
+    expect(checkInvariants({ ...holder, status: { at: 'grace', calledBy: 0, unheard: [], clock: 0 } })).toMatch(/in grace without/); // that card has nowhere to go
+    expect(checkInvariants({ ...emptied, status: { at: 'grace', calledBy: 0, unheard: [1], clock: 0 } })).toBeNull(); // waiting to be heard
+    for (const unheard of [[0], [1, 1], [5]]) expect(checkInvariants({ ...emptied, status: { at: 'grace', calledBy: 0, unheard, clock: 0 } })).toMatch(/heard where it cannot/);
   });
 });
 
@@ -1832,24 +1842,24 @@ describe('robustness', () => {
   it('rejects malformed intents without throwing', () => {
     for (const g of garbage) {
       let r!: Result;
-      expect(() => (r = applyIntent(state, 0, g as Intent))).not.toThrow();
+      expect(() => (r = applyIntent(state, 0, g as Sent))).not.toThrow();
       // The two prototype-carried {k:'flip'} objects are well-formed enough to count as a flip; everything else is refused.
       if (r.ok) expect(checkInvariants(r.state)).toBeNull();
       else expect(typeof r.reason).toBe('string');
     }
-    expect(garbage.filter((g) => applyIntent(state, 0, g as Intent).ok).length).toBeLessThanOrEqual(2);
+    expect(garbage.filter((g) => applyIntent(state, 0, g as Sent).ok).length).toBeLessThanOrEqual(2);
   });
 
   it('rejects garbage seats without throwing', () => {
     for (const seat of [-1, 2, 0.5, NaN, Infinity, '0', null, undefined, {}, []]) {
-      for (const intent of [{ k: 'draw' }, NERTZ, { k: 'stuck', on: true }, move(someId, work(0)), hold(someId), RELEASE, { k: 'clear', slot: 0 }] as Intent[]) {
+      for (const intent of [{ k: 'draw' }, NERTZ, { k: 'stuck', on: true }, move(someId, work(0)), hold(someId), RELEASE, { k: 'clear', slot: 0 }] as Sent[]) {
         let r!: Result;
         expect(() => (r = applyIntent(state, seat as number, intent))).not.toThrow();
         expect(r.ok).toBe(false);
       }
-      expect(() => canDrop(state, seat as number, someId, work(0))).not.toThrow();
-      expect(() => grab(state, seat as number, someId)).not.toThrow();
-      expect(legalDrops(state, seat as number, someId)).toEqual([]);
+      expect(() => canDrop(state, seat as number, someId, work(0), 0)).not.toThrow();
+      expect(() => grab(state, seat as number, someId, 0)).not.toThrow();
+      expect(legalDrops(state, seat as number, someId, 0)).toEqual([]);
     }
   });
 
@@ -1866,7 +1876,7 @@ describe('robustness', () => {
     for (let n = 0; n < 5000; n++) {
       const g = junk(0);
       let r!: Result;
-      expect(() => (r = applyIntent(state, n % 3, g as Intent))).not.toThrow();
+      expect(() => (r = applyIntent(state, n % 3, g as Sent))).not.toThrow();
       if (r.ok) expect(checkInvariants(r.state)).toBeNull();
     }
   });
@@ -1905,7 +1915,7 @@ describe('starting a pile on the felt', () => {
     const next = ok(applyIntent(s, 0, move('0:S2', slot(0))));
     expect(ids(next.slots[0]!.cards)).toEqual(['1:SA', '0:S2']);
     expect(next.slots.map((p) => p?.at)).toEqual(s.slots.map((p) => p?.at)); // the pile stays where it is
-    expect(legalDrops(s, 0, '0:S2')).toEqual([slot(0)]);
+    expect(legalDrops(s, 0, '0:S2', 0)).toEqual([onto('1:SA')]);
   });
 
   it('starting a pile keeps to the opening and to clear-first like everything else: nothing lands before play, and a seat with a finished pile may only clear it', () => {
@@ -1915,14 +1925,14 @@ describe('starting a pile on the felt', () => {
       const closed: GameState = { ...s, status: { at: stage } };
       rejected(applyIntent(closed, 0, move('0:SA', felt(0, 0))));
       rejected(applyIntent(closed, 0, hold('0:SA')));
-      expect(canDrop(closed, 0, '0:SA', felt(0, 0))).toBe(false);
+      expect(canDrop(closed, 0, '0:SA', felt(0, 0), 0)).toBe(false);
     }
     // Seat 0 finished the hearts and has not carried them off: its Ace stays in its hand, on felt that is free for anyone else.
     const waiting = table([{ work: ['SA', 'C9', 'DA', 'C5'] }, aces], { slots: [{ cards: pile('HK'), x: 0.5, y: 0 }] });
     expect(mustClear(waiting, 0)).toBe(true);
-    expect(applyIntent(waiting, 0, move('0:SA', felt(-0.5, 0)))).toEqual({ ok: false, reason: CLEAR_FIRST });
-    expect(applyIntent(waiting, 0, { k: 'draw' })).toEqual({ ok: false, reason: CLEAR_FIRST });
-    expect(canDrop(waiting, 0, '0:SA', felt(-0.5, 0))).toBe(false);
+    expect(applyIntent(waiting, 0, move('0:SA', felt(-0.5, 0)))).toMatchObject({ ok: false, reason: CLEAR_FIRST });
+    expect(applyIntent(waiting, 0, { k: 'draw' })).toMatchObject({ ok: false, reason: CLEAR_FIRST });
+    expect(canDrop(waiting, 0, '0:SA', felt(-0.5, 0), 0)).toBe(false);
     ok(applyIntent(waiting, 1, move('1:SA', felt(-0.5, 0)))); // nobody else is held up
     const cleared = ok(applyIntent(waiting, 0, { k: 'clear', slot: 0 }));
     expect(cleared.slots[0]).toBeNull(); // the felt it lay on is anybody's again
@@ -1965,13 +1975,13 @@ describe('starting a pile on the felt', () => {
   it('holds at most four piles per player: with every slot in use there is no room, however much felt is bare', () => {
     // Fill the table one Ace at a time through the rules: both players' four Aces.
     let s = table([{ work: ['SA', 'HA', 'DA', 'CA'] }, { work: ['SA', 'HA', 'DA', 'CA'], nertz: 'C5' }]);
-    const spare = legalDrops(s, 0, '0:SA').find((to) => to.k === 'felt')!;
+    const spare = legalDrops(s, 0, '0:SA', 0).find((to) => to.k === 'felt')!;
     expect(spare).toEqual(felt(0, 0)); // one drop is always on offer while there is room: at the middle
     const faces = ['SA', 'HA', 'DA', 'CA'];
     for (let n = 0; n < 8; n++) {
       const seat = n < 4 ? 0 : 1;
       const cardId = `${seat}:${faces[n % 4]}`;
-      const to = legalDrops(s, seat, cardId).find((x) => x.k === 'felt')!;
+      const to = legalDrops(s, seat, cardId, 0).find((x) => x.k === 'felt')!;
       expect(to, `pile ${n + 1}`).toBeDefined();
       s = ok(applyIntent(s, seat, move(cardId, to)));
     }
@@ -1985,7 +1995,7 @@ describe('starting a pile on the felt', () => {
     const seven = table([{ nertz: 'C9', work: ['HA'] }, { nertz: 'C9' }], { slots: [king, ...ones] });
     const ninth: Card = { id: 'x', owner: 1, suit: 'D', rank: 1 };
     const s: GameState = { ...seven, slots: seven.slots.map((p, i) => (i === 7 ? { cards: [ninth], at: placeNear({ x: 2, y: 0 }, [], 2)! } : p)) };
-    expect(legalDrops(s, 0, '0:HA').filter((to) => to.k === 'felt')).toEqual([]);
+    expect(legalDrops(s, 0, '0:HA', 0).filter((to) => to.k === 'felt')).toEqual([]);
     rejected(applyIntent(s, 0, move('0:HA', felt(-1.5, 0)))); // bare felt, but the round has its eight piles
     const cleared = ok(applyIntent(s, 0, { k: 'clear', slot: 0 }));
     expect(cleared.slots[0]).toBeNull(); // the felt it lay on is free again
@@ -2046,7 +2056,7 @@ describe('random play keeps every invariant', () => {
           const r = applyIntent(state, seat, intent); // throws if it mutates the frozen state
           if (r.ok) {
             accepted++;
-            const resolved = resolveStuck(r.state, seats);
+            const resolved = resolveStuck(r.state, 0, seats);
             if (resolved !== r.state) reached('centre'); // (a rotation: the stock was moving)
             state = deepFreeze(resolved);
             const problem = checkInvariants(state) ?? checkInvariants(viewFor(state, seat));
@@ -2067,9 +2077,10 @@ describe('random play keeps every invariant', () => {
               expect(inGrace(state).every((g) => inGrace(before).includes(g))).toBe(true);
             }
             if (intent.k === 'clear') {
-              expect(completedBy(before.slots[intent.slot]!)).toBe(seat);
-              expect(state.tray.at(-1)).toEqual(before.slots[intent.slot]!.cards);
-              expect(state.slots[intent.slot]).toBeNull(); // the felt is anybody's again
+              const slot = 'slot' in intent ? intent.slot : slotOf(before.slots, intent.ace);
+              expect(completedBy(before.slots[slot]!)).toBe(seat);
+              expect(state.tray.at(-1)).toEqual(before.slots[slot]!.cards);
+              expect(state.slots[slot]).toBeNull(); // the felt is anybody's again
             }
             if (inSlots(state).length > 0) reached('centre');
             const downs = (g: GameState) => g.players.reduce((n, p) => n + p.work.reduce((a, w) => a + w.down, 0), 0);
@@ -2081,7 +2092,7 @@ describe('random play keeps every invariant', () => {
             expect(checkInvariants(state)).toBeNull();
             expect(state.players.every((p) => p.holding === null)).toBe(true);
             expect(scoreRound(state).reduce((n, x) => n + x.played, 0)).toBe(inSlots(state).length + state.tray.flat().length);
-            for (const intent of [{ k: 'draw' }, RELEASE, NERTZ] as Intent[]) rejected(applyIntent(state, seat, intent));
+            for (const intent of [{ k: 'draw' }, RELEASE, NERTZ] as Sent[]) rejected(applyIntent(state, seat, intent));
             reached('round');
             state = fresh();
           }
@@ -2104,17 +2115,17 @@ describe('random play keeps every invariant', () => {
       const done = state.slots.findIndex((pile) => completedBy(pile) === seat);
       const legal = legalMoves(state, seat);
       const toMiddle = legal.filter((m) => m.k === 'move' && m.to.k !== 'work');
-      const fromNertz = legal.filter((m) => m.k === 'move' && grab(state, seat, m.cardId)!.from.k !== 'work');
-      const intent: Intent =
+      const fromNertz = legal.filter((m) => m.k === 'move' && grab(state, seat, m.cardId, 0)!.from.k !== 'work');
+      const intent: Sent =
         done >= 0 ? { k: 'clear', slot: done } : (toMiddle[0] ?? (rng() < 0.5 ? fromNertz[0] : undefined) ?? (rng() < 0.1 ? legal[0] : undefined) ?? { k: 'draw' });
       const me = state.players[seat]!;
       const r = applyIntent(state, seat, me.stock.length + me.waste.length === 0 ? { k: 'stuck', on: true } : intent);
       if (!r.ok) continue;
-      if (intent.k === 'clear') (cleared++, freed.add(intent.slot));
+      if (intent.k === 'clear') (cleared++, freed.add(done));
       // An Ace takes the first slot nobody is using.
       const into = intent.k === 'move' && intent.to.k === 'felt' ? state.slots.indexOf(null) : -1;
       if (freed.has(into) && r.state.slots[into]?.cards.length === 1) reused++;
-      state = resolveStuck(landed(r.state, Infinity), seats);
+      state = resolveStuck(landed(r.state, Infinity), 0, seats);
       expect(checkInvariants(state)).toBeNull();
     }
     expect(state.tray.length).toBe(cleared);
@@ -2126,17 +2137,17 @@ describe('random play keeps every invariant', () => {
 
 describe('greedy bots can finish a round', () => {
   /** Middle first, then nertz to work, then turning over a face-down work card, then waste to work, otherwise flip. Declares stuck after a fruitless lap of the stock. */
-  function botIntent(s: GameState, seat: number, idle: number): Intent {
+  function botIntent(s: GameState, seat: number, idle: number): Sent {
     const p = s.players.find((q) => q.seat === seat)!;
     const done = s.slots.findIndex((pile) => completedBy(pile) === seat);
     if (done >= 0) return { k: 'clear', slot: done };
     if (p.nertz.length === 0) return NERTZ;
     const legal = legalMoves(s, seat).filter((m) => m.k === 'move');
-    const from = (m: Intent) => (m.k === 'move' ? grab(s, seat, m.cardId)!.from.k : 'work');
-    const to = (m: Intent) => (m.k === 'move' ? m.to.k : 'work');
+    const from = (m: Sent) => (m.k === 'move' ? grab(s, seat, m.cardId, 0)!.from.k : 'work');
+    const to = (m: Sent) => (m.k === 'move' ? m.to.k : 'work');
     /** Lifts the whole face-up part of a work pile that still has face-down cards under it. */
-    const uncovers = (m: Intent): boolean => {
-      const g = m.k === 'move' ? grab(s, seat, m.cardId)! : null;
+    const uncovers = (m: Sent): boolean => {
+      const g = m.k === 'move' ? grab(s, seat, m.cardId, 0)! : null;
       return g?.from.k === 'work' && p.work[g.from.i]!.down > 0 && p.work[g.from.i]!.cards.length - g.cards.length === p.work[g.from.i]!.down;
     };
     const best =
@@ -2162,7 +2173,7 @@ describe('greedy bots can finish a round', () => {
         if (!r.ok) throw new Error(`bot move rejected at step ${step}: ${JSON.stringify(intent)} (${r.reason})`);
         idle.set(seat, intent.k === 'move' ? 0 : idle.get(seat)! + 1);
         const played = landed(r.state, Infinity);
-        state = resolveStuck(played, seats);
+        state = resolveStuck(played, 0, seats);
         if (state !== played) seats.forEach((s) => idle.set(s, 0));
         expect(checkInvariants(state)).toBeNull();
       }
@@ -2243,7 +2254,7 @@ describe('client prediction on a redacted view agrees with the server', () => {
           expect(revealed).toBeLessThanOrEqual(intent.k === 'move' ? 1 : 0);
           // (Except a call that ends the round at once: the faces sent early stay, face-down, until the snapshot takes them back.)
           if (intent.k !== 'move' && intent.k !== 'draw' && !isOver(onTruth.state)) expect(onView.state).toEqual(viewFor(onTruth.state, seat));
-          state = resolveStuck(onTruth.state, seats);
+          state = resolveStuck(onTruth.state, 0, seats);
         }
         if (calledBy(state) !== null && rng() < 0.1) state = expireGrace(state);
         if (isOver(state)) state = shortDeal(seats, rng);

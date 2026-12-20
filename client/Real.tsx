@@ -462,7 +462,7 @@ function RealKept({ account, game, edit, back }: { account: Writer; game: RealGa
  * where there are any.
  */
 function Editing({ account, game, done }: { account: Writer; game: RealGame; done: () => void }) {
-  const [its] = useState(() => saver({ post: (sheet) => saveReal({ by: account.id, ...sheet }), start: sheetOf(game) }));
+  const [its] = useState(() => saver({ post: (sheet) => saveReal(account.id, sheet), start: sheetOf(game) }));
   useOpen(its);
   const { sheet, standing, kept, copy } = its.state.use();
   const unsaved = kept === null && standing !== 'deleted' && owed(sheet);
