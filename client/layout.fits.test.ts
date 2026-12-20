@@ -274,6 +274,21 @@ describe('your cards and what stands round them', () => {
     }
   });
 
+  it('a work pile risen all the way to the felt takes no drop over it, wherever the nertz pile is', () => {
+    for (const [W, H] of [...WINDOWS, [1502, 1390], [393, 852], [852, 393]] as [number, number][]) {
+      for (const n of [2, 4, 10]) {
+        for (const onLeft of [[], [0]]) {
+          const [L, short] = [computeLayout(W, H, longPiles(n, 13), 0, { onLeft }), computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, { onLeft })];
+          const foot = (r: Rect) => r.y + r.h;
+          L.me!.workHit.forEach((r, i) => {
+            expect(r.y, `${W}x${H}, ${n} players`).toBeGreaterThanOrEqual(foot(L.middle) - 1e-9);
+            expect(foot(r)).toBeCloseTo(foot(short.me!.workHit[i]!), 6); // (down to where it always reaches)
+          });
+        }
+      }
+    }
+  });
+
   it("has everyone else's hand with the nertz pile where they have it, beside the stock or at the other end, in the very place it had: across, at a side, in columns and rows", () => {
     const boxes = (o: Seat) => [o.nertz, ...o.workAt, o.stock, o.waste].map((r) => (o.turn ? { x: r.x + (r.w - r.h) / 2, y: r.y + (r.h - r.w) / 2, w: r.h, h: r.w } : r));
     const gap = (a: Rect, b: Rect) => Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);

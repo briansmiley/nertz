@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { deal, finishDeal, startCountdown } from '../shared/engine';
+import { PLAIN_LOOK } from '../shared/protocol';
 import { inPlay, lcg, roomOf, seats } from '../shared/testkit';
 import type { PlayerView } from '../shared/types';
 import { CLEAR_MS, finaleSteps, sortAt, sortMs, TIMING, washedAt } from './Finale';
 import { computeLayout } from './layout';
-import { ending, handsAt, lingering, stageOf, stepAtMount, unrevealed, withTableOf } from './stage';
+import { ending, handsAt, leftAt, lingering, seatedAt, stageOf, stepAtMount, unrevealed, withTableOf } from './stage';
 
 describe('the stage of the table', () => {
   it('is live the moment the next round is dealt, whatever step the last one had got to', () => {
@@ -109,6 +110,21 @@ describe('the round this window is at', () => {
     expect(shown.game).toBe(scored.game);
     expect(shown.players).toBe(players);
   });
+});
+
+it('someone at the table with no hand in the round has their empty place as they have their hand: the nertz pile on the left, if it is there', () => {
+  const was = roomOf(inPlay(seats(3), lcg(7)), 0);
+  const left = { ...PLAIN_LOOK, nertzLeft: true };
+  // Seat 2 was away at the deal, or went before Start: in the room, and not in the round.
+  const room = { ...was, players: was.players.map((p) => (p.seat === 2 ? { ...p, look: left } : p)), game: { ...was.game!, players: was.game!.players.filter((g) => g.seat !== 2) } };
+  const onLeft = leftAt(room, (seat) => room.players.find((p) => p.seat === seat)!.look);
+  expect(onLeft).toEqual([2]);
+  for (const you of [0, 2]) {
+    const L = computeLayout(1280, 800, room.game, you, { sitting: seatedAt(room), onLeft });
+    const place = you === 2 ? L.me! : L.opponents.find((o) => o.seat === 2)!;
+    const far = [place.nertz, ...place.workAt].map((r) => Math.abs(r.x - place.stock.x));
+    expect([place.left, far[0]], `seen by ${you}`).toEqual([true, Math.max(...far)]);
+  }
 });
 
 describe('who is at the table between rounds', () => {

@@ -30,8 +30,11 @@ export interface RowSize {
   wide: number;
 }
 
-/** Where each of the four work piles starts, the first first, from the left end of the four: first to fourth with the nertz pile on the `left` of them, fourth to first with it on the right. */
-export const workRow = ({ w, gap }: RowSize, left: boolean): number[] => Array.from({ length: WORK_PILES }, (_, i) => (left ? i : WORK_PILES - 1 - i) * (w + gap));
+/** The four work piles: how `wide` they are together, and where each starts (`at`, the first first) from the left end of the four: first to fourth with the nertz pile on the `left` of them, fourth to first with it on the right. */
+export const workRow = ({ w, gap }: Pick<RowSize, 'w' | 'gap'>, left: boolean): { at: number[]; wide: number } => ({
+  at: Array.from({ length: WORK_PILES }, (_, i) => (left ? i : WORK_PILES - 1 - i) * (w + gap)),
+  wide: WORK_PILES * w + (WORK_PILES - 1) * gap,
+});
 
 /**
  * A hand's row, as its owner sees it: where each pile starts, from the row's left end, and how `wide` the row is. The
@@ -41,10 +44,10 @@ export const workRow = ({ w, gap }: RowSize, left: boolean): number[] => Array.f
  */
 export function handRow(size: RowSize, left: boolean): { nertz: number; work: number[]; stock: number; waste: number; wide: number } {
   const { w, gap, wide } = size;
-  const four = WORK_PILES * w + (WORK_PILES - 1) * gap;
-  const stock = w + wide + four + wide;
+  const four = workRow(size, left);
+  const stock = w + wide + four.wide + wide;
   const waste = stock + w + gap;
-  return { nertz: left ? 0 : four + wide, work: workRow(size, left).map((x) => (left ? w + wide + x : x)), stock, waste, wide: waste + w };
+  return { nertz: left ? 0 : four.wide + wide, work: four.at.map((x) => (left ? w + wide + x : x)), stock, waste, wide: waste + w };
 }
 /** The row of a hand that is not your own, in card widths. */
 const ROWS = { left: handRow({ w: 1, ...OPP }, true), right: handRow({ w: 1, ...OPP }, false) };
