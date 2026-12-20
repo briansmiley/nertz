@@ -741,7 +741,7 @@ before it looks again. On an empty stock the same intent turns the waste over, w
 flight.
 
 **Tables.** `{ t: 'create', name, token }` opens a table and the server picks the code, which comes back in the first
-snapshot. `{ t: 'join', room, name, token }` sits down at an existing table; a code that does not exist is answered with an
+snapshot. `{ t: 'join', room, name, token }` sits down at an existing table (with `back`, comes back to the seat its token has there); a code that does not exist is answered with an
 error and creates nothing. A connection that goes to another table from a lobby gives up its lobby seat, and so does the
 only person at a table, whatever it is doing: one connection never holds more than one table that is its alone.
 
@@ -1062,13 +1062,19 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   name's own). And whether that page is `private` (off unless they switch it on), and their deck style,
   with whether they have **Nertz on left**.
 
-Who someone at a table is signed in as is what their socket's cookie said as it opened, for as long as that signing in
-stands: signed out, in whichever window, the socket is nobody's and so is the hand they hold. The socket is told (`welcome`),
-and everyone at the table sees a guest, themselves too (`PlayerView.guest`). A window that finds someone else signed in than
-its socket says opens it anew (client/account.ts), and the seat and the hand go on as theirs, by their name. It is never sent to anyone else: the room tells someone signed in only where the others signed in have their pages (`PlayerView.handle`), unless
-a page is private, and a guest not even that. Only a socket opened from a page of ours (its `Origin` is `PUBLIC_URL`) is signed in as anyone: from any other
-page it is a guest's. The same account in two windows (or on two devices) is one player at a table: the newer window takes them over and
-the older is closed (`Room.join`), so a round has at most one hand of an account, and the database holds it to that.
+Who someone at a table is signed in as is what their socket's cookie said as it opened, and a hand belongs to that signing
+in, kept with the seat whether its player is there or away (`SignedAs.session`): once it is over, signed out in whichever
+window or run out, the hand is nobody's, on the table and on the record alike (`Room.lapse`, at each sign-out, once a
+minute, as a round is scored and as a kept table comes back). The socket is told (`welcome`), and everyone at the table
+sees a guest, themselves too (`PlayerView.guest`). Someone signed in goes by their account's name there. A window that
+finds someone else signed in than its socket says opens it anew (client/account.ts), and says it is only coming `back`:
+it keeps its seat, and the hand goes on as whoever it is now, by their name; or as a guest's, if they are at that table
+already in another window, which is left alone. Who they are is never sent to anyone else: the room tells someone signed
+in only where the others signed in have their pages (`PlayerView.handle`), unless a page is private, and a guest not even
+that. Only a socket opened from a page of ours (its `Origin` is `PUBLIC_URL`) is signed in as anyone: from any other page
+it is a guest's. The same account come to a table from a second window (or device) is one player there: the newer window
+takes them over and the older is closed (`Room.join`), so a round has at most one hand of an account, and the database
+holds it to that.
 
 `GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
@@ -1089,7 +1095,7 @@ on one's own page). The handle may come in any case. 401 for nobody signed in, b
 anyone's; 404 for a handle that is nobody's (an account deleted takes its page with it), and for a private page asked
 for by anyone but its owner, so that it cannot be told from one that is nobody's.
 
-Rounds played offline count too, for whoever was last signed in in that browser (a sign-in that was good is trusted
+Rounds played offline count too, for whoever was last signed in in that browser as the round ends, whose name the table shows (a sign-in that was good is trusted
 offline: there is nobody to ask), unless **Save stats** (in the settings while offline, when someone was signed in
 there last; on unless switched off) says not. They wait in the browser (`client/record.ts`) and go as soon as there is a network,
 without going back online: the server takes them for that same account if it is signed in there; another account's wait for theirs. **Sign out** beside Save stats forgets the
@@ -1113,9 +1119,13 @@ the statements of the three `forget`s (`server/accounts.ts`, `rounds.ts`, `repor
 
 Who is signed in is written down once in a browser, for all its windows (`client/who.ts`, `nertz.account`): as one of
 them learns that it is someone else, or nobody, or changes something of the account's, the others ask the server for
-themselves. What a window asks is asked for whoever it shows: it says who (the header `x-nertz-as`, `AS_HEADER`), and where
-somebody else is signed in by then it is a 401 and nothing is done, and the window learns who it is. One from before the
-header, which says nothing, is served by its cookie alone. What is kept for an account and not at the server yet (a deck
+themselves, and each does as it comes back in front. Only that answer says who is signed in, and all that goes by it is
+told in one way (`onWho`); the answer to a change touches only what was changed. What a window asks is asked for whoever it shows: it says who (the header `x-nertz-as`, `AS_HEADER`), and where
+somebody else is signed in by then it is a 401 and nothing is done, and the window learns who it is. A
+change that does not say is refused; for this release only, a window from the one before is served by its cookie for what
+it could change then, but not to delete the account (`unnamed`, server/http.ts). Signing out is `DELETE /profile/session`:
+it ends the signing in of whoever the window says, if that is who the cookie is, and nobody else's; until the server has
+taken it, the browser keeps whose it owes (`nertz.signOut`). The cookie is left, good for nothing. What is kept for an account and not at the server yet (a deck
 style, a real game being written) is kept under its id, waits for it whoever is signed in meanwhile, and goes with the
 account when that is deleted.
 
@@ -1128,7 +1138,7 @@ When someone signed in sits down at a table, those who follow them can be pinged
   lit point stands beside the heading.
 - **Receive**, the pings of those you follow, in this browser (web push: one browser is one account's at a time, and
   that stops once someone else is signed in there, or nobody, signed out in any window, offline too: `settlePush`. The server takes a browser as
-  that of the signing in it was turned on in, and sends it nothing once that has ended; it is told again each time the page is loaded; at most `MAX_DEVICES` to an account). Turned on, it shows a notification at once ("Notifications are on"): a device that hides
+  that of the signing in it was turned on in, asks again as each ping goes out, and forgets it once that is over; it is told again each time it is known who is signed in; at most `MAX_DEVICES` to an account). It is off once either end has let go, and until one has, says so and tries again. Turned on, it shows a notification at once ("Notifications are on"): a device that hides
   them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and the row says how.
 
 A ping goes out when someone with their Beacon on comes to a **public** table with a seat free, by opening it or
@@ -1141,7 +1151,9 @@ Pings need a pair of VAPID keys (`npx web-push generate-vapid-keys`): set `VAPID
 and `VAPID_SUBJECT` if the push services should write to somewhere other than `PUBLIC_URL` (a `mailto:` or `https:`
 address). Without the keys, or with two that are not a pair (the server says so as it starts), there is no Beacon: nothing of it is shown, and nothing is sent (`GET /profile/push` is
 404). `PUT /profile/push` takes a browser's `PushSubscription`, signed in, at one of the push services it knows (`PUSH_HOSTS`);
-`DELETE /profile/push {endpoint}` forgets one, as the server does itself when a push service says a browser is gone.
+`DELETE /profile/push {endpoint, of}` forgets one of the account `of`, as the server does itself when a push service says a browser is gone.
+`PUT /profile/push?moved`, with the address it had as `was`, is its service worker's (public/sw.js): the browser goes on taking the pings it took,
+of whoever it did, and one that took none is a 404.
 
 ### Signing in
 
