@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import { written } from '../shared/numbers';
 import { MAX_NAME_LENGTH } from '../shared/protocol';
-import { MAX_REAL_GAMES, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type Account, type RealGame, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
+import { MAX_REAL_GAMES, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, type Account, type RealGame, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
 import { uuid } from '../shared/ids';
 import { deleteReal, guestGames, leaveReal, linkGuests, saveReal, useKnown, useKnownNow, useReal, useRealGame, writer } from './account';
 import { holdPage, keptAs, showPage } from './address';
@@ -20,7 +20,7 @@ import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
 import { setPrefs, usePrefs } from './prefs';
 import { useDismiss, useModalFocus } from './dismiss';
-import { bestOf, called, comesTo, found, hasScore, latestFirst, offered, toAdd } from './realPlayers';
+import { bestOf, called, comesTo, found, hasScore, latestFirst, offered, scoreOf, toAdd } from './realPlayers';
 import { owed, saver, scored, sheetOf, writtenOf, type Player, type RealSheet, type Saver, type Saving, type Standing, type Written } from './realSheet';
 
 /** Whose page a real game is on, as far as it needs to know. */
@@ -68,23 +68,73 @@ const says = ({ players, rounds }: { players: { id: string; name: string; who?: 
 /** A score as it is written: nothing, for none. */
 const score = (n: number | null, places = 0): string => (n === null ? '' : written(n, places));
 
-/** What a score field holds, as a score: none for nothing (or nothing that is one), and no further than a score goes. */
-const typed = (s: string): number | null => {
-  const n = Math.trunc(Number(s));
-  return s.trim() === '' || !Number.isFinite(n) ? null : Math.max(-MAX_REAL_SCORE, Math.min(MAX_REAL_SCORE, n));
-};
+/**
+ * A score to write (`label`: whose, and of which round). What is typed is `set` as it comes to read as a score, and shown
+ * as typed until the field is left; what does not read as one changes nothing, and once left the field shows the score
+ * there is. Only an empty field is no score. Enter goes on to the next score, as Tab does.
+ * (A number field: a phone's keys for it have the minus a score may need. It says it is empty of anything it can't read,
+ * `badInput`. Pressed, its score is selected, for the next one typed to take its place.)
+ */
+function Score({ label, n, set }: { label: string; n: number | null; set: (n: number | null) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      enterKeyHint="next"
+      aria-label={label}
+      value={typed ?? String(n ?? '')}
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => typed === null && e.currentTarget.select()}
+      // (Not `onChange`: from a minus alone to nothing, the field is empty both times, and React says nothing of it.)
+      onInput={({ currentTarget: { value, validity } }) => {
+        const to = validity.badInput ? undefined : scoreOf(value);
+        // (A figure too many is not taken.)
+        if (to === undefined && /\d{3}/.test(value)) return;
+        setTyped(value);
+        if (to !== undefined && to !== n) set(to);
+      }}
+      onKeyDown={(e) => {
+        // (The arrows of a number field would change the score.)
+        if (!['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+        e.preventDefault();
+        if (e.key !== 'Enter') return;
+        const all = [...e.currentTarget.closest('tbody')!.querySelectorAll('input')];
+        all[all.indexOf(e.currentTarget) + 1]?.focus();
+      }}
+      onBlur={(e) => {
+        if (e.currentTarget.validity.badInput) e.currentTarget.value = '';
+        setTyped(null);
+      }}
+    />
+  );
+}
 
-/** How many columns there is room for, for none to be shown in part (styles/real.css `--fit`): as many of the narrowest as go in the width of the `paper`. */
-function useWhole(paper: RefObject<HTMLDivElement | null>): void {
+/**
+ * The `paper` as its room changes: as many columns as go in its width with none shown in part (styles/real.css `--fit`),
+ * and the score being written still in sight, with the window turned or a keyboard up.
+ */
+function useRoom(paper: RefObject<HTMLDivElement | null>): void {
   useLayoutEffect(() => {
+    const keep = (): void => {
+      const at = document.activeElement;
+      // (Pinched in, what is seen is for whoever pinched it to move.)
+      if (at?.matches('input') && paper.current?.contains(at) && Math.abs((window.visualViewport?.scale ?? 1) - 1) < 0.01) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
     const fit = (): void => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       paper.current?.style.setProperty('--fit', String(Math.max(1, Math.floor((paper.current.clientWidth / rem - MARGIN_REM) / COLUMN_REM))));
+      keep();
     };
     fit();
     const seen = new ResizeObserver(fit);
     seen.observe(paper.current!);
-    return () => seen.disconnect();
+    window.addEventListener('resize', keep);
+    window.visualViewport?.addEventListener('resize', keep);
+    return () => {
+      seen.disconnect();
+      window.removeEventListener('resize', keep);
+      window.visualViewport?.removeEventListener('resize', keep);
+    };
   }, []);
 }
 /** The margin a round's number is in, and the narrowest a column of scores is. */
@@ -119,7 +169,9 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
     return there < 0 || (beside.other.rounds[round]?.[there] ?? null) !== (rounds[round]?.[seat] ?? null);
   };
   const paper = useRef<HTMLDivElement>(null);
-  useWhole(paper);
+  useRoom(paper);
+  /** The round being written on: its number is the one Tab stops at, before its first score, so that from one round's last score it goes on to the next's first. */
+  const [on, setOn] = useState<number | null>(null);
   const written = (r: RealRounds[number] | undefined): boolean => !!r?.some((n) => n !== null);
   // (Its last line is the one still to write the next round on: one with no score in it already, or one more.)
   const lines: RealRounds = edit && (!rounds.length || written(rounds.at(-1))) && rounds.length < MAX_REAL_ROUNDS ? [...rounds, players.map(() => null)] : rounds;
@@ -154,10 +206,10 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
         </thead>
         <tbody key={copy}>
           {lines.map((r, i) => (
-            <tr key={i}>
+            <tr key={i} onFocus={() => setOn(i)}>
               <th scope="row" className="n">
                 {edit && (i < lines.length - 1 || written(r)) ? (
-                  <button type="button" aria-label={`Remove round ${i + 1}`} data-tip="Remove round" onClick={() => drop({ round: i })}>
+                  <button type="button" tabIndex={on === i ? 0 : -1} aria-label={`Remove round ${i + 1}`} data-tip="Remove round" onClick={() => drop({ round: i })}>
                     {i + 1}
                   </button>
                 ) : (
@@ -166,12 +218,7 @@ function Sheet({ players, rounds, guests = true, leaves = true, beside, copy, ed
               </th>
               {players.map((p, seat) => (
                 <td key={p.id} className={`${p.you ? 'yours' : ''}${marked(i, seat) ? ' marked' : ''}`}>
-                  {edit ? (
-                    // (A number field: a phone's keys for it have the minus a score may need.)
-                    <input type="number" step={1} min={-MAX_REAL_SCORE} max={MAX_REAL_SCORE} aria-label={`${p.name}, round ${i + 1}`} value={r[seat] ?? ''} onChange={(e) => edit.score(i, seat, typed(e.target.value))} />
-                  ) : (
-                    score(r[seat] ?? null)
-                  )}
+                  {edit ? <Score label={`${p.name}, round ${i + 1}`} n={r[seat] ?? null} set={(n) => edit.score(i, seat, n)} /> : score(r[seat] ?? null)}
                 </td>
               ))}
             </tr>

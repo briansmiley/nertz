@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RealLine, RealPerson } from '../shared/types';
-import { bestOf, comesTo, hasScore, latestFirst, offered, OFFERED, toAdd } from './realPlayers';
+import { bestOf, comesTo, hasScore, latestFirst, offered, OFFERED, scoreOf, toAdd } from './realPlayers';
 
 const person = (handle: string, name = handle, you = false): RealPerson => ({ who: `who-${handle}`, name, handle, you });
 const game = (...handles: (string | null)[]): Pick<RealLine, 'players'> => ({ players: handles.map((handle) => ({ name: handle ?? 'Guest', you: false, handle })) });
@@ -45,6 +45,16 @@ describe('who is offered for a real game', () => {
     expect(latestFirst(people, []).map((p) => p.handle)).toEqual(['ada', 'bo', 'cleo', 'dev', 'elif']);
     // (A guest, and someone since no longer among them, are nobody here.)
     expect(latestFirst(people, [game('elif', null, 'cleo'), game('dev', 'cleo', 'gone')]).map((p) => p.handle)).toEqual(['ada', 'cleo', 'elif', 'dev', 'bo']);
+  });
+});
+
+describe('what is typed for a score', () => {
+  it('is that score, or none for nothing', () => {
+    expect(['7', '-4', '12', '-99', '99', '0', '-0', '07'].map(scoreOf)).toEqual([7, -4, 12, -99, 99, 0, 0, 7]);
+    expect(scoreOf('')).toBeNull();
+  });
+  it('is no score, and never another one, when it does not read as one', () => {
+    for (const text of ['-', '7-4', '712', '-100', '1.5', '1.', '1e1', '+', ' ', 'x']) expect(scoreOf(text), text).toBeUndefined();
   });
 });
 
