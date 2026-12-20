@@ -599,9 +599,11 @@ function askPeople(who: string, change?: { handle: string; on: boolean }): Promi
     if (signedIn(signed.get())?.id !== who) return false;
     const path = change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH;
     const { status, body } = await askJson(`${path}?list`, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
-    if (change && !status) void askPeople(who); // (no answer: it may have been taken all the same)
     const list = readPeople(lapsed(status), body);
-    if (!list) return false;
+    if (!list) {
+      if (change && (!status || status === 200)) void askPeople(who); // (no answer, or one that does not read: it may have been taken all the same)
+      return false;
+    }
     if (signedIn(signed.get())?.id === who) people.set({ of: who, list });
     return true;
   };

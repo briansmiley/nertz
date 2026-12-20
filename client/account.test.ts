@@ -309,6 +309,17 @@ describe('a signing in that has ended (signed out in another window, or the cook
     expect(asked).toEqual(['/profile/people/bob?list', '/profile/people/jen?list']);
   });
 
+  it('asks what came of a change whose answer was cut short', async () => {
+    const account = await signedInHere();
+    const sent: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      sent.push(`${init.method} ${url}`);
+      return new Response(init.method === 'DELETE' ? '[{"name":"Bo' : '[]');
+    });
+    expect(await account.follow('bob', false)).toBe(false);
+    await vi.waitFor(() => expect(sent).toEqual(['DELETE /profile/people/bob?list', 'GET /profile/people?list']));
+  });
+
   it('gives up on an unanswered change so the next follow can go, and asks what came of it', async () => {
     const account = await signedInHere();
     vi.useFakeTimers();
