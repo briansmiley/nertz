@@ -123,7 +123,7 @@ describe('signalling over real sockets', () => {
     await vi.waitFor(() => expect(b.got.all.some(seat(true))).toBe(true));
     await vi.waitFor(() => expect([a.got.voice, b.got.voice]).toEqual([2, 2]));
     a.ws.send(JSON.stringify({ t: 'social', watchVoice: false }));
-    await vi.waitFor(() => expect(b.got.all.at(-1)).toMatchObject({ t: 'social', watchVoice: false, inVoice: [{}, {}] }));
+    await vi.waitFor(() => expect(b.got.all.slice(-2)).toMatchObject([{ t: 'social', watchVoice: false, inVoice: [{}, {}] }, { t: 'state' }]));
 
     // Bob stands up to watch: told he is out first, then the list without him, then the snapshot that has him watching.
     const from = b.got.all.length;

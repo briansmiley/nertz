@@ -325,7 +325,7 @@ describe('a colour chosen', () => {
     expect(line().look).toEqual({ ...PLAIN_LOOK, colour: 7 });
     send(room, b, deck({ colour: 5 })); // chosen again, with the finished table up
     expect(line().look).toEqual({ ...PLAIN_LOOK, colour: 5 });
-    room.handle(b, { t: 'leave' });
+    room.disconnect(b, 'left');
     expect(line().look).toEqual({ ...PLAIN_LOOK, colour: 5 });
     expect(a.room.players.some((p) => p.seat === 1)).toBe(false);
   });

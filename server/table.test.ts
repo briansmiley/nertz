@@ -36,7 +36,7 @@ describe('the middle', () => {
     room.close();
   });
 
-  it('two Aces for the same patch of felt are two messages: the first lands, the second goes home', () => {
+  it('two Aces for the same patch of felt are two messages: both land, the second at the next place free', () => {
     vi.useFakeTimers();
     const { room, conns } = roomWith(3, { deal: acesUp });
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];

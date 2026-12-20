@@ -4,7 +4,6 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, useLayoutEffect, type RefObject } from 'react';
 import { CHAT_MAX_LENGTH, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
-import { whereabouts } from '../shared/engine';
 import type { PlayerView, RoomView } from '../shared/types';
 import { hasSeat } from '../shared/protocol';
 import { nameColour } from './cards/Face';
@@ -12,14 +11,13 @@ import { useColourOf } from './colours';
 import { useDismiss } from './dismiss';
 import { SaidWord, useHotkey } from './hotkey';
 import { hotkeyName, setPrefs, usePrefs } from './prefs';
-import { Eye, RobotBroken, Sit, Speaker } from './icons';
+import { Eye, RobotBroken, Speaker } from './icons';
 import { AskKick } from './Host';
-import { AwayMark } from './Seats';
+import { AwayMark, seatless, SitControl, SEAT_STATUS } from './Seats';
 import { MicLevels } from './MicLevels';
 import { fitting } from './fittings';
 import { useCovered } from './Menu';
 import { shapeOf, type Rect } from './layout';
-import { sit } from './net';
 import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Heard, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
@@ -205,41 +203,35 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
 
   /** Who is watching (no seat): an eye and how many; their names on hover, and in the lobby and on the score sheet. */
   const eye = watchers.length > 0 && (
-    <button type="button" className={`mic eye${open === 'watchers' ? ' open' : ''}`} aria-expanded={open === 'watchers'} aria-label={`Spectating: ${watchers.length}. Who`} data-tip={`Spectating: ${watchers.map((p) => p.name).join(', ')}`} onClick={() => toggle('watchers')}>
+    <button type="button" className={`mic eye${open === 'watchers' ? ' open' : ''}`} aria-expanded={open === 'watchers'} aria-label={`${SEAT_STATUS.watching}: ${watchers.length}. Who`} data-tip={`${SEAT_STATUS.watching}: ${watchers.map((p) => p.name).join(', ')}`} onClick={() => toggle('watchers')}>
       <Eye />
       {watchers.length}
     </button>
   );
   /** Who is watching: a slip like the voice one, under the eye. Whoever hosts can send one of them away. */
-  const whoWatches = open === 'watchers' && (
-    <section className="voice-slip" aria-label="Spectating">
+  const places = open === 'watchers' && watchers.map((who) => ({ who, place: seatless(room, who) }));
+  const whoWatches = places && (
+    <section className="voice-slip watchers" aria-label={SEAT_STATUS.watching}>
       <header>
-        <h3>Spectating</h3>
+        <h3>{SEAT_STATUS.watching}</h3>
+        {hosting && <SitControl watchers={places} me={room.me} />}
       </header>
       <ul>
-        {watchers.map((p) => (
-          <li key={p.id} className={p.id === room.me ? 'you' : ''}>
-            {p.name}
-            {p.queued && p.connected && <small>wants a seat</small>}
-            {whereabouts(p) === 'away' ? <AwayMark /> : whereabouts(p) && <small>{whereabouts(p)}</small>}
-            {/* A seat is had by asking for one: oneself, or whoever deals for someone. And given up again, to just watch. */}
-            {!p.queued && (p.id === room.me || hosting) && (
-              <button type="button" className="seat-art" aria-label={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} data-tip={p.id === room.me ? 'Take a seat' : `Seat ${p.name}`} onClick={() => sit(true, p.id === room.me ? undefined : p.id)}>
-                <Sit />
-              </button>
-            )}
-            {p.queued && p.id === room.me && (
-              <button type="button" onClick={() => sit(false)}>
-                Just watch
-              </button>
-            )}
-            {hosting && p.id !== room.me && (
-              <button type="button" className="mic-at" aria-label={`Kick ${p.name}`} data-tip={`Kick ${p.name}`} onClick={() => setSending(p)}>
-                ×
-              </button>
-            )}
-          </li>
-        ))}
+        {places.map(({ who: p, place }) => {
+          const mine = p.id === room.me;
+          return (
+            <li key={p.id} className={mine ? 'you' : ''}>
+              <span data-tip={p.name}>{p.name}</span>
+              {place.status === 'away' ? <AwayMark /> : place.status !== 'watching' && <small>{SEAT_STATUS[place.status]}</small>}
+              {(mine || hosting) && <SitControl place={place} other={mine ? undefined : p} />}
+              {hosting && !mine && (
+                <button type="button" className="mic-at" aria-label={`Kick ${p.name}`} data-tip={`Kick ${p.name}`} onClick={() => setSending(p)}>
+                  ×
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {sending && <AskKick who={sending} done={() => setSending(null)} />}
     </section>

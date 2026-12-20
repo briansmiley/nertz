@@ -3,6 +3,7 @@
 // got through the end of it.
 import { useMemo, useRef, useState } from 'react';
 import { beforeStart, inRound, plays } from '../shared/engine';
+import type { Look } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { revealed, type Stage } from './layout';
 export { ending } from './layout';
@@ -20,8 +21,8 @@ export function lingering(room: RoomView | null, was: RoomView | null): RoomView
 
 /** The room with the finished table of `end` still on it: who is here, and all else of the room, is as it is now. */
 export const withTableOf = (end: RoomView, room: RoomView): RoomView => {
-  const { phase, round, rounds, game, seat, clock, timerMs, paused } = end;
-  return { ...room, phase, round, rounds, game, seat, clock, timerMs, paused };
+  const { phase, round, game, seat, clock, timerMs, paused } = end;
+  return { ...room, phase, round, game, seat, clock, timerMs, paused };
 };
 
 /** The way from a finished round to the deal that is waiting: `ready`, it also says you are ready for it (you were dealt in). */
@@ -77,6 +78,13 @@ export function stageOf(results: boolean, round: number, step: Step | null, calm
 
 /** The round whose result this window has yet to show: the one being played, or the one whose end is playing out until its winner is marked. */
 export const unrevealed = (stage: Stage, round: number): number | null => (revealed(stage) ? null : round);
+
+/** The seats of everyone who sits at the table, in the round or not. (Those watching have no place at it.) */
+export const seatedAt = (room: Pick<RoomView, 'players'>): number[] => room.players.flatMap((p) => (p.seat === null ? [] : [p.seat]));
+
+/** The seats with the nertz pile on the left (`Look.nertzLeft`), by each seat's look (`dress`): the round's hands, and the empty places of whoever sits at the table without one. */
+export const leftAt = (room: Pick<RoomView, 'players' | 'game'>, dress: (seat: number) => Look): number[] =>
+  [...new Set([...(room.game?.players.map((g) => g.seat) ?? []), ...seatedAt(room)])].filter((seat) => dress(seat).nertzLeft);
 
 /**
  * The seats whose hands of the round are at the table at `stage`: every one while it is played and while its end plays

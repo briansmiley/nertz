@@ -54,12 +54,13 @@ export interface Look {
   backs: Backs;
   bare: boolean;
   colour?: number;
+  /** (Not how many cards are left in it, which is a score line's `nertzLeft`, types.ts. The name is kept with accounts, tables and browsers.) */
   nertzLeft?: boolean;
 }
 /**
  * What is kept with an account (`Account.deckStyle`): one's look, which is all that is chosen on the Deck style page
  * (client/BackPicker.tsx) and, from the settings, the nertz pile on the left (`Look.nertzLeft`; not there: on the
- * left); and whether one sees every card in four colours, which no table is told.
+ * right); and whether one sees every card in four colours, which no table is told.
  */
 export interface DeckStyle {
   look: Look;
@@ -308,6 +309,8 @@ export const hasSeat = (p: PlayerView): p is SeatedView => p.seat !== null;
  */
 export const taking = <P extends { seat: number | null; out?: unknown }>(p: P): p is P & { seat: number } => p.seat !== null && !p.out;
 export const MAX_PLAYERS = 10; // (more than six is new: the table was drawn for six, and is laid out more tightly beyond)
+/** Standing can put more than MAX_WATCHERS on the side, but never opens another place in the room as a whole. */
+export const MAX_MEMBERS = MAX_PLAYERS + MAX_WATCHERS;
 /** How many seats are still to be had: none when as many are taken as the table has (or more, if it was lowered while they were). */
 export const freeSeats = (s: Seats): number => Math.max(0, s.of - s.taken);
 /** The fewest seats the table may be set to: never fewer than are taken (nobody is stood up), nor than a round needs. */
