@@ -25,14 +25,15 @@ export interface Seat {
    * what cannot be read is said to be so, and at no table (it was the hello) ends the line.
    */
   hear(text: string | null): void;
-  /** It is signed in as someone else, or as nobody (`signed` says who, from now on): so is whoever it is at the table. */
+  /** It is signed in as someone else, or as nobody (`Conn.signed` says who, from now on): so is whoever it is at the table. */
   resigned(): void;
   /** Its line closed: its place at the table is kept for it to come back to. */
   detach(): void;
 }
 
-/** `conn`'s way to `tables`; `signed`: who it is signed in as, asked whenever it sits down. */
-export function seatAt(conn: Conn, tables: Tables, signed: () => SignedAs | null = () => null): Seat {
+/** `conn`'s way to `tables`. */
+export function seatAt(conn: Conn, tables: Tables): Seat {
+  const signed = (): SignedAs | null => conn.signed?.() ?? null;
   let room: Room | null = null;
   const detach = (): void => {
     if (!room) return;

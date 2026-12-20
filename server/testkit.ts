@@ -25,6 +25,7 @@ export class FakeConn implements Conn {
   states: StateMsg[] = [];
   drags: DragMsg[] = [];
   closed = false;
+  signed?: Conn['signed'];
   send(msg: ServerMsg): void {
     const copy = wire(msg);
     this.msgs.push(copy);

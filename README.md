@@ -1075,7 +1075,7 @@ that. Only a socket opened from a page of ours (its `Origin` is `PUBLIC_URL`) is
 it is a guest's. The same account come to a table from a second window (or device) is one player there: the newer window
 takes them over and the older is closed (`Room.join`), so a round has at most one hand of an account, and the database
 holds it to that: someone who has left with a hand still in the round counts, so another window with a hand in it that becomes them is a guest
-for that round, and should two hands of an account ever come to the record, the second is kept as nobody's (`Rounds.keep`).
+until that round is scored, and should two hands of an account ever come to the record, the second is kept as nobody's (`Rounds.keep`).
 
 `GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
@@ -1125,8 +1125,8 @@ told in one way (`onWho`); the answer to a change touches only what was changed.
 somebody else is signed in by then it is a 401 and nothing is done, and the window learns who it is. A
 change that does not say is refused; for this release only, a window from the one before is served by its cookie for what
 it could change then, but not to delete the account (`unnamed`, server/http.ts). Signing out is `DELETE /profile/session`:
-it ends the signing in the window means (`?of=`, its id, as `GET /profile` said it), if that is the cookie's, and no other, nor
-another of the same person's begun since; until the server has taken it, the browser keeps which it owes (`nertz.signOut`). The cookie is left, good for nothing. What is kept for an account and not at the server yet (a deck
+it ends the signing in the window means (`?of=`, its id, as `GET /profile` said it), if the cookie is that same person's, and
+no other: one of theirs begun since stands; until the server has taken it, the browser keeps which it owes (`nertz.signOut`). The cookie is left, good for nothing. What is kept for an account and not at the server yet (a deck
 style, a real game being written) is kept under its id, waits for it whoever is signed in meanwhile, and goes with the
 account when that is deleted.
 

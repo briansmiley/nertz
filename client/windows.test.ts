@@ -43,7 +43,7 @@ async function server(url: string, init: { method?: string; body?: string; heade
     const no = failing?.(ask);
     if (no) return new Response('null', { status: no });
     const [path, of] = url.split('?of=');
-    if (path === SESSION_PATH) return cookie && as === cookie && (!of || of === session(cookie)) ? ((cookie = null), new Response(null, { status: 204 })) : new Response('null', { status: 401 });
+    if (path === SESSION_PATH) return cookie && as === cookie ? ((!of || of === session(cookie)) && (cookie = null), new Response(null, { status: 204 })) : new Response('null', { status: 401 });
     if (url === `${AUTH_PATH}/sign-in/email-otp`) return (begun++, (cookie = (JSON.parse(init.body!) as { email: string }).email), new Response('{}'));
     if (url === PUSH_PATH) return new Response(method === 'GET' ? JSON.stringify({ key: 'a2V5' }) : null, { status: method === 'GET' ? 200 : 204 });
     if (url !== PROFILE_PATH) return new Response('{}');

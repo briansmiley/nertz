@@ -454,12 +454,16 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       while (Buffer.byteLength(fit) > 123) fit = [...fit].slice(0, -1).join('');
       ws.close(CLOSE_OVER, fit);
     };
-    const conn: Conn = { send, close: over };
+    const conn: Conn = {
+      send,
+      close: over,
+      signed: () => {
+        const as = signed.get(ws);
+        return as && stands(as.session) ? { ...as.account, session: as.session } : null;
+      },
+    };
     /** Where it sits, and where what it says goes. The socket closed: the seat is kept for a reconnect (`detach`). */
-    const seat = seatAt(conn, tablesFor(from), () => {
-      const as = signed.get(ws);
-      return as && stands(as.session) ? { ...as.account, session: as.session } : null;
-    });
+    const seat = seatAt(conn, tablesFor(from));
     /** Which build the server serves, and who this socket is signed in as: said as it opens, and again once that is over. */
     const welcome = (): void => send({ t: 'welcome', build, as: signed.get(ws)?.account.id ?? null });
     if (as) signed.set(ws, { ...as, over: welcome });

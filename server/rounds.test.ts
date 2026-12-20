@@ -777,8 +777,12 @@ describe('a room hands its rounds over', () => {
       for (const { conn } of people) room.handle(conn, { t: 'intent', seq: 0, intent: { k: 'draw' } });
       doors[door]!(room, people[0]!.conn, people[1]!.conn, signedAs('bob'));
       const ada = [...(room as unknown as { conns: Map<FakeConn, { token: string }> }).conns].find(([, p]) => p.token === 'tok-000a')![0];
+      ada.signed = () => signedAs('bob');
       for (const conn of [ada, people[2]!.conn]) room.handle(conn, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
       expect(kept[0]!.hands.map((h) => h.account)).toEqual([null, 'bob', 'cy']);
+      // That round scored, the place they left is no more: this window is theirs from now on.
+      room.flush();
+      expect(ada.last.room.players.map((p) => !!p.guest)).toEqual([false, false]);
     });
   });
 

@@ -69,14 +69,14 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
   /** The accounts a picture is being read or drawn for. */
   const drawing = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
-    // Signed out: the signing in of whoever the window says it is, and nobody else's, nor another of theirs begun since
-    // (`of`, the one meant; any other's cookie by now is 401: the one meant is signed in here no more). The cookie is left, good for nothing: told to forget it, a browser would
-    // forget whatever cookie it had by the time it heard.
+    // Signed out: a signing in of whoever the window says it is, and nobody else's (someone else's cookie by now is 401:
+    // whoever it was is signed in here no more). The one it says (`of`: they may have signed in afresh since, and stay
+    // so), else the cookie's. The cookie is left, good for nothing: told to forget it, a browser would forget whatever
+    // cookie it had by the time it heard.
     if (path === SESSION_PATH) {
-      if (!(await who(req, res, ['DELETE']))) return;
-      const of = new URL(req.url ?? '/', 'http://localhost').searchParams.get('of');
-      if (of !== null && of !== session(req)) return void nobody(res);
-      accounts.end(session(req));
+      const me = await who(req, res, ['DELETE']);
+      if (!me) return;
+      accounts.end(me.id, new URL(req.url ?? '/', 'http://localhost').searchParams.get('of') ?? session(req));
       return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
     }
     if (path === PICTURE_PATH) return picture(req, res);

@@ -55,8 +55,8 @@ export interface Accounts {
   comeBack(headers: IncomingHttpHeaders): Promise<{ as: SignIn | null; cookies: string[] }>;
   /** Whether session `id` still stands: begun, not ended since, and not run out. (None said: no.) */
   stands(id: string | undefined): boolean;
-  /** Ends session `id`: signed out. */
-  end(id: string): void;
+  /** Ends session `id` of `account`, if it has not ended: signed out. */
+  end(account: string, id: string): void;
   /** Calls `l` each time a session has been ended, by whatever way. (One that runs out does so by itself: `stands`.) */
   onEnded(l: () => void): void;
   /** What `account`'s profile says now: null for an account gone. */
@@ -455,7 +455,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   };
   const handler = toNodeHandler(auth);
   const until = db.prepare('select expiresAt from session where id = ?');
-  const ending = db.prepare('delete from session where id = ?');
+  const ending = db.prepare('delete from session where userId = ? and id = ?');
   const stands = (id: string | undefined): boolean => {
     const row = id === undefined ? undefined : (until.get(id) as { expiresAt: string } | undefined);
     return !!row && Date.parse(row.expiresAt) > Date.now();
@@ -478,7 +478,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     session,
     comeBack: (headers) => asked(headers, true),
     stands,
-    end: (id) => (ending.run(id), over()),
+    end: (account, id) => (ending.run(account, id), over()),
     onEnded: (l) => void ended.push(l),
     current,
     whose: (handle) => {

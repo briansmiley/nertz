@@ -114,7 +114,7 @@ async function ask(): Promise<void> {
   const owed = owing();
   if (owed) {
     const { status } = await askJson(owed.session ? `${SESSION_PATH}?of=${owed.session}` : SESSION_PATH, { method: 'DELETE', as: owed.id, patience: PATIENCE_MS });
-    if (status === 204 || status === 401) paid(owed); // (401: nobody is signed in there any more, or someone else is, or they are afresh)
+    if (status === 204 || status === 401) paid(owed); // (401: nobody is signed in there any more, or someone else is)
     if (n !== asks || !reach().server) return;
   }
   const before = changed();

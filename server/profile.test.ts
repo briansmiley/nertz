@@ -790,12 +790,16 @@ describe('profile', () => {
     expect([await whose(ada), await whose(phone), await whose(bob)]).toEqual([null, 'Ada', 'Bob']);
   });
 
-  it('signs out only the signing in that is meant, where one is said: the same person signed in afresh since stays so', async () => {
+  it('signs out the signing in that is meant, where one is said, and no other: the same person signed in afresh since stays so, and nobody ends another\'s', async () => {
     const ada = await signedIn(ADA);
     const { id, session } = (await (await ada.ask('/profile')).json()) as { id: string; session: string };
     await ada.signIn(ADA);
+    const bob = await signedIn(BOB);
+    expect([(await bob.ask(`/profile/session?of=${session}`, undefined, { method: 'DELETE' })).status, rows('session').length]).toEqual([204, 3]);
     const out = async () => (await ada.ask(`/profile/session?of=${session}`, undefined, { method: 'DELETE', as: id })).status;
-    expect([await out(), ((await (await ada.ask('/profile')).json()) as { id?: string }).id]).toEqual([401, id]);
+    expect([await out(), ((await (await ada.ask('/profile')).json()) as { id?: string }).id]).toEqual([204, id]);
+    expect(rows('session').map((s) => (s as { id: string }).id)).not.toContain(session); // (and the one before is over)
+    expect(rows('session')).toHaveLength(2);
   });
 
   // For main's open tabs, which do not say whose window they are: this release only (server/http.ts `unnamed`).

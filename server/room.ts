@@ -39,6 +39,8 @@ export interface Conn {
   send(msg: ServerMsg): void;
   /** The server is done with this connection for good (`CLOSE_OVER`): `reason` is what the player is told. */
   close(reason: string): void;
+  /** Who it is signed in as, now: nobody (or not said), a guest. */
+  signed?(): SignedAs | null;
 }
 
 /**
@@ -516,6 +518,13 @@ export class Room {
     for (const p of others) if (!seated(p) && !p.conn) this.remove(p);
     player.account = signed && !others.some((p) => this.players.includes(p)) ? kept(signed) : null;
     if (player.account) player.name = signed!.name ?? player.name;
+  }
+  /** Who was a guest here only because the account they are signed in as had a place already is that account once it has none. Asked as places are given up (`sendOff`) and accounts let go of (`lapse`). */
+  private signGuests(): void {
+    for (const p of [...this.players]) {
+      const as = p.account ? null : p.conn?.signed?.();
+      if (as) this.sign(p, as);
+    }
   }
   /** Whether `p`'s place here is theirs still, with `beside` to be signed in as the same account: not once they are gone, unless a hand of theirs lies in the round `beside` has one in too (a round has one hand of an account at most). */
   private hasPlace(p: Player, beside: Player): boolean {
@@ -1452,7 +1461,9 @@ export class Room {
   lapse(scored = false): void {
     const over = this.players.filter((p) => p.account && !this.stands(p.account.session) && (scored || p.account.session !== undefined));
     for (const p of over) p.account = null;
-    if (over.length) this.changed();
+    if (!over.length) return;
+    this.signGuests();
+    this.changed();
   }
 
   /** `account` is gone (server/profile.ts): whoever here was signed in as it plays on as nobody's, no hand of theirs is kept as its, and nobody is told where its page was. */
@@ -1618,6 +1629,7 @@ export class Room {
         this.watch(p);
       } else this.remove(p);
     }
+    this.signGuests();
     if (this.phase === 'playing' && this.state) return; // (standing is for the round: until it is scored, or dealt over)
     for (const p of this.players.filter((q) => q.standing)) {
       delete p.standing;

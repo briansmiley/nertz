@@ -44,7 +44,7 @@ export const local: Dial = (heard) => {
     later(() => heard.message(text));
   };
   const over = (reason: string): void => later(() => (down(), heard.close(CLOSE_OVER, reason)));
-  const conn: Conn = { send, close: over };
+  const conn: Conn = { send, close: over, signed: signedAs };
   const tables: Tables = {
     find: (code) => (table?.code === code ? table : undefined),
     open: () => new Room(randomRoomCode(), options),
@@ -60,7 +60,7 @@ export const local: Dial = (heard) => {
       if (table === room) table = null;
     },
   };
-  const seat = seatAt(conn, tables, signedAs);
+  const seat = seatAt(conn, tables);
   let holder = remembered();
   const stop = onRemembered(() => {
     if (holder !== (holder = remembered())) seat.resigned();
