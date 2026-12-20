@@ -23,7 +23,7 @@ import { nag, send, useClearFirst } from './clearFirst';
 import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening } from './Opening';
-import { dealt } from './glide';
+import { dealt, onItsWay } from './glide';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed, type Onward } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
@@ -1010,7 +1010,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
 
   /** Your setting for moving a card without dragging it: tap (or click) it, then where it goes. */
   const tapToMove = prefs.tapToMove;
-  const scene: Scene = { game, now: clock, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking: opened === 'looking', plays: playable, topsThen: past.then };
+  const scene: Scene = { game, now: clock, you, L, byId, live: stage === 'live', playingOut, frozen, tapToMove, waiting: must.slot, looking: opened === 'looking', dealing: !!onItsWay(glides, game.players.find((p) => p.seat === you)), plays: playable, topsThen: past.then };
 
   /** At most DRAG_HZ a second, and never once the hand is open or the table gone. */
   const telling = useMemo(() => reporter((at) => post({ t: 'drag', ...at })), []);

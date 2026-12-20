@@ -80,6 +80,7 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
     tapToMove: true,
     waiting: waitingPile(roomOf(game, you, room)),
     looking,
+    dealing: false,
     plays: (intent) => applyIntent(view, you, intent).ok,
     topsThen: past.then,
     ...scene,

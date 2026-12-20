@@ -101,6 +101,8 @@ export interface Scene {
   waiting: number;
   /** The tray stands slid out because it was tapped (or clicked), to see what is in it. */
   looking: boolean;
+  /** A group of yours is on its way to the waste here (client/glide.ts `onItsWay`): the card it is dealt onto still shows. */
+  dealing: boolean;
   /** Would the window play this intent right now? Asked of the game as it is, not as it was last drawn (client/net.ts `playable`). */
   plays(intent: Intent): boolean;
   /** The top of every pile in the middle as it was `PICKUP_GRACE` ago (`pastTops`). */
@@ -336,14 +338,18 @@ export function sight(d: InHand, scene: Scene): Sight {
 
 const send = (intent: Intent): Effect => ({ k: 'send', intent });
 
+/** Does the card lie in your waste under another? */
+const buried = (held: Pressed['held'], { game, you }: Scene): boolean => !!game.players.find((p) => p.seat === you)?.waste.slice(0, -1).some((c) => held.k === 'card' && c.id === held.id);
+
 /**
  * Takes up what was pressed: carried off by the pointer (now at `p`), or tapped and standing lifted where it was. The
  * server is told of a card either way: who holds what decides the grace window. (A finished pile is not held: nobody
- * else can move it.) Null if the card may not be held.
+ * else can move it.) Null if the card may not be held, or a group has come to lie on it since it was pressed: nothing
+ * of it shows to take.
  */
 function take(d: Pressed, phase: 'carried' | 'tapped', p: Pt, scene: Scene): { hand: InHand; effects: Effect[] } | null {
   const hold: Intent | null = d.held.k === 'card' ? { k: 'hold', cardId: d.held.id } : null;
-  if (hold && !scene.plays(hold)) return null;
+  if (hold && (!scene.plays(hold) || (!scene.dealing && buried(d.held, scene)))) return null;
   const s = scene.byId.get(d.lead)?.s ?? 1;
   const hand: InHand = phase === 'carried' ? carry(d, p, scene) : { ...gripOf(d), phase, at: { x: leadBase(d).x, y: leadBase(d).y - s * CARD_H * STAND }, s };
   return { hand, effects: hold ? [send(hold)] : [] };

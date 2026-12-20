@@ -645,7 +645,7 @@ describe('a window behind the server', () => {
     expect(predict(sync)!.game).toMatchObject({ status: { at: 'grace' }, players: [{}, { draw: { n: 3 }, waste: { length: 3 } }] });
   });
 
-  it('a group down at the table before this window ever had it just lies there; one it is showing goes on to its end', () => {
+  it('a group down at the table before this window ever had it just lies there; one it was dealing out is down here too', () => {
     const game = table([{ stock: 'C2 C3 C4 C5' }, {}]);
     const there = taken(applyIntent(game, 0, { k: 'draw' }, 1000));
     const at = (out: ReturnType<typeof dealOut>) => [...out.dealing.glides.values()].map((g) => g.at);
@@ -656,8 +656,7 @@ describe('a window behind the server', () => {
     expect(at(had)).toEqual([1]);
     const sync = onSnapshot(onSnapshot(freshSync, snap(there, 1, 0, -1, 1400), 0), snap(there, 1, 1, -1, 1520), 120);
     const next = dealOut(had.dealing, sync, 120);
-    expect([at(next), next.wait]).toEqual([[1], STOCK_CARD_MS - 120]);
-    expect(at(dealOut(next.dealing, sync, 3 * STOCK_CARD_MS))).toEqual(['gliding']);
+    expect([at(next), next.wait]).toEqual([['gliding'], GLIDE]);
   });
 });
 

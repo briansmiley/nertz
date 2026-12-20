@@ -24,7 +24,7 @@ import { BUILD_META } from '../shared/build';
 import { randomHex } from '../shared/ids';
 import type { FeedbackSetup } from '../shared/feedback';
 import { HEALTHZ_PATH } from '../shared/paths';
-import { CLOSE_OVER, CLOSE_UPDATE, fromWire, GRAB_MS, hasSeat, PING_MS, SILENT_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
+import { CLOSE_OVER, CLOSE_UPDATE, fromWire, GRAB_MS, hasSeat, PING_MS, SILENT_MS, STOCK_CARD_MS, withRounds, type Backs, type ClientMsg, type ServerMsg } from '../shared/protocol';
 import type { AnyCard, BotLevel, GameState, Health, Intent, PlayerState, RoomView } from '../shared/types';
 
 // ---------------------------------------------------------------- pure reconciliation
@@ -185,7 +185,8 @@ export const freshDealing: Dealing = { glides: new Map(), seen: 0, speed: 0, loo
  * slower pace, and never while the table is frozen. `next`: the queued draw (`Dealing.queued`) is to be sent now, and
  * is queued no more.
  *
- * A glide begins as this window first has the draw, and runs on by itself, whatever the snapshots say. It is over once
+ * A glide begins as this window first has the draw, and runs on by itself, never back: only a snapshot that has the
+ * group down already hurries it, for then the table has moved on, and it comes down here too. It is over once
  * its group lies on the waste; as its top card is taken up, which nobody can who does not have it lying there; and from
  * the first for a group that was down at the table before this window had it. It is kept while the draw is there, and
  * your own until all you have sent is answered (a play that takes its top card away may yet be refused) or the group is back on the stock. A group in flight at a Nertz call stays as it lies. A new connection has seen none of it: it begins each anew from the draw's
@@ -211,8 +212,10 @@ export function dealOut(dealing: Dealing, sync: Sync, at = performance.now()): {
     const card = p.waste.at(-1)!.id;
     const was = had.get(card);
     const flying = inFlight(game, p, now) !== null;
+    const down = !inFlight(game, p, told); // (at the table, as this came)
     let glide: Glide = was ?? { seat, at: 1, ran: anew ? stood - draw.at : 0 };
-    if (p.holding === card || (!was && !inFlight(game, p, told))) glide = { ...glide, at: 'over' };
+    if (down && typeof glide.at === 'number') glide = { ...glide, ran: Math.max(glide.ran, draw.n * STOCK_CARD_MS - ms) };
+    if (p.holding === card || (!was && down)) glide = { ...glide, at: 'over' };
     else if (live || !flying || !was) glide = onward(glide, p, was ? ms : 0, flying ? -1 : Math.max(0, now - landsAt(draw)));
     glides.set(card, glide);
     if (live || !flying) due = Math.min(due, changesIn(glide, draw.n));
@@ -776,8 +779,8 @@ export function send(taken: Intent): boolean {
  * group lies on the waste here. With that on its way here, or down here and not yet by the rules (the server had the
  * draw later than this window did), the press is kept, and goes once both are so (`Dealing.queued`): one, however often you press.
  * None is kept that the rules refuse before the group's last card is off the stock (a double-click is one draw); nor
- * while the last group of the stock is on its way: there are no next cards to ask for, and the waste turned over would
- * take the group away as it turns up.
+ * with the last of the stock drawn: there are no next cards to ask for, and the waste turned over would take the group
+ * away as it turns up.
  */
 export function pressStock(): void {
   const { room, glides } = state.get();
@@ -785,8 +788,8 @@ export function pressStock(): void {
   const glide = onItsWay(glides, me);
   if (!glide && send({ k: 'draw' })) return;
   if (!socket?.open || !sync.synced || !me?.draw || mustClear(room!.game!, me.seat)) return;
-  const late = !glide ? inFlight(room!.game!, me, roundNow(sync)) : me.stock.length > 0 && (glide.at === 'gliding' || glide.at === me.draw.n || playable({ k: 'draw' }));
-  if (late) dealing = { ...dealing, queued: me.waste.at(-1)!.id };
+  const late = !glide || glide.at === 'gliding' || glide.at === me.draw.n || playable({ k: 'draw' });
+  if (late && me.stock.length > 0) dealing = { ...dealing, queued: me.waste.at(-1)!.id };
 }
 
 export const subscribe = state.subscribe;

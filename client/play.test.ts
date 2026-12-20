@@ -130,6 +130,32 @@ describe('what can be done goes by the rules and the clock, whatever is being sh
     expect(t.mine().waste).toHaveLength(6);
   });
 
+  it('a press with the last of the stock drawn is not kept, whether its group is on its way here or lies here and not yet there: the waste stays', async () => {
+    const t = await atTable(table([{ waste: 'D2 S3 D4', stock: [], rest: 0, work: ['H9'] }, {}]), 400);
+    t.press();
+    t.wait(115);
+    t.press();
+    t.wait(950);
+    expect(t.glide(0)).toBe('over');
+    t.press();
+    t.wait(3000);
+    expect(t.kinds()).toEqual(['draw', 'draw']);
+    expect(t.mine().waste).toHaveLength(3);
+  });
+
+  for (const ms of [0, 150, 400])
+    it(`somebody else's group seen late is down here as soon as they are known to have moved on (${ms} ms each way)`, async () => {
+      const t = await atTable(table([{}, { work: ['H9'] }]), ms);
+      t.line.down = ms + 300;
+      t.them(DRAW);
+      t.wait(10);
+      t.line.down = ms;
+      t.wait(520);
+      t.them(hold(t.room.game!.players[1]!.work[0]!.cards[0]!.id));
+      t.wait(ms + 5);
+      expect(t.glide(1)).toBe('gliding');
+    });
+
   for (const ms of [150, 400])
     it(`a card that has just come down can be taken up as a call comes sooner than expected (${ms} ms each way)`, async () => {
       const t = await atTable(table([{ stock: 'H2', rest: 0, work: ['S9'] }, { nertz: [], work: ['C9'] }], { slots: [pile('HA', 1)] }), ms);

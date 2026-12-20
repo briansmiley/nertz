@@ -396,6 +396,21 @@ describe('tap to move', () => {
     expect(t.hand).toBeNull();
   });
 
+  it('a slow tap or a drag on the card a group is dealt onto takes it while the group is on its way, and nothing once that lies on it: the draw stands', () => {
+    for (const how of ['up', 'move'] as const)
+      for (const dealing of [true, false]) {
+        const scene = { dealing: true };
+        const t = seatAt(table([{ waste: 'D2', work: ['S5'] }, {}]), { scene });
+        const p = t.at('0:D2');
+        t.down(p);
+        t.plays(0, { k: 'draw' });
+        scene.dealing = dealing;
+        t[how](how === 'up' ? p : by(p, 40, -60));
+        expect(t.sent).toEqual(dealing ? [hold('0:D2')] : []);
+        expect(t.hand === null).toBe(!dealing);
+      }
+  });
+
   it('a tap anywhere else puts it back and does nothing more: it does not deal from the stock, nor take up another card', () => {
     const t = seatAt(game());
     t.tap(t.at('0:H4'));
