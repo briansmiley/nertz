@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { applyIntent, legalDrops } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
 import { card, hold, pile, slot, table, work, type Hand } from '../shared/testkit';
-import type { GameState, Intent } from '../shared/types';
+import type { GameState, Sent } from '../shared/types';
 import { round as simulated } from '../server/simulate';
 import { aRoundAtATable } from '../server/testkit';
 import { noticed, noticing, pooled, summary, type Notice } from './notice';
@@ -21,7 +21,7 @@ function watched(opened: GameState) {
   let state = opened;
   watch.saw(state, 0);
   return {
-    does(seat: number, intent: Intent, now: number): void {
+    does(seat: number, intent: Sent, now: number): void {
       const done = applyIntent(state, seat, intent, now);
       if (!done.ok) throw new Error(done.reason);
       state = done.state;
@@ -31,7 +31,7 @@ function watched(opened: GameState) {
     state: () => state,
   };
 }
-const move = (owner: number, face: string, to: Intent & { k: 'move' } extends { to: infer T } ? T : never): Intent => ({ k: 'move', cardId: id(owner, face), count: 1, to });
+const move = (owner: number, face: string, to: Sent & { k: 'move' } extends { to: infer T } ? T : never): Sent => ({ k: 'move', cardId: id(owner, face), count: 1, to }) as Sent;
 
 describe('noticing', () => {
   it('times a move from when it could be made to when the card was taken up for it: or to when it was put down, if it never was', () => {
@@ -72,7 +72,7 @@ describe('noticing', () => {
 
   it('a card that goes out to the middle was played elsewhere, not missed, on its way to a work pile; and the other way about', () => {
     const t = watched(table([{ nertz: ['S1'], work: [['H2'], ...DEAD.slice(1)] }, IDLE]));
-    t.does(0, move(0, 'S1', legalDrops(t.state(), 0, id(0, 'S1')).find((to) => to.k === 'felt')!), 700);
+    t.does(0, move(0, 'S1', legalDrops(t.state(), 0, id(0, 'S1'), 0).find((to) => to.k === 'felt')!), 700);
     expect(t.of(0).moves['nertz-middle']).toEqual({ made: [[700, 0]], drew: [], elsewhere: [], gone: [] });
     expect(t.of(0).moves['nertz-work']).toEqual({ made: [], drew: [], elsewhere: [[700, 0]], gone: [] });
     const u = watched(table([{ nertz: ['H2'], work: [['S3'], ...DEAD.slice(1)] }, IDLE], { slots: [pile('H1', 1)] }));
@@ -98,7 +98,7 @@ describe('noticing', () => {
 
   it('is the same move while the card has somewhere of that kind to go, whatever changes about where', () => {
     const t = watched(table([{ nertz: ['H2'], work: DEAD }, { nertz: ['H1'], work: DEAD }], { slots: [pile('H1', 0)] }));
-    t.does(1, move(1, 'H1', legalDrops(t.state(), 1, id(1, 'H1')).find((to) => to.k === 'felt')!), 1000); // (a second pile that takes it)
+    t.does(1, move(1, 'H1', legalDrops(t.state(), 1, id(1, 'H1'), 0).find((to) => to.k === 'felt')!), 1000); // (a second pile that takes it)
     t.does(0, move(0, 'H2', slot(1)), 3000);
     expect(t.of(0).moves['nertz-middle']).toEqual({ made: [[3000, 0]], drew: [], elsewhere: [], gone: [] });
   });

@@ -30,7 +30,7 @@ describe('Room.summary', () => {
     const bot = room.summary().names[3];
 
     // Someone who left in the middle of a round holds the seat only for their cards: not at the table any more. Someone away still is.
-    room.handle(bob, { t: 'leave' });
+    room.disconnect(bob, 'left');
     room.disconnect(dee);
     room.disconnect(cy); // (and is not watching, away)
     expect(room.summary()).toMatchObject({ names: ['Ann', 'Dee', bot], watching: 0, round: 1, playing: true });

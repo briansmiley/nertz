@@ -3,15 +3,23 @@
 // read and goes where the server sends it (server/seat.ts, with the one table there is here for all the tables), and
 // what the room answers comes back as text. So the store (client/net.ts) plays an offline table as it
 // plays any other. The table is this line's alone, and gone with it: nobody else can come to it, and nothing of it is
-// kept but its rounds: those go to the record of whoever was last signed in here, once they are back (client/record.ts),
-// unless the settings say not to (`Prefs.saveStats`, as each round ends).
-import { Room, type Conn, type RoomOptions } from '../server/room';
+// kept but its rounds. Its one person is whoever was last signed in here (client/who.ts), by their name, and is whoever
+// that is from the moment it changes, in whichever window: the round goes to the record of whoever holds the hand as it
+// ends, once they are back (client/record.ts), unless the settings say not to (`Prefs.saveStats`, as each round ends).
+import { Room, type Conn, type RoomOptions, type SignedAs } from '../server/room';
 import { guard } from '../server/guard';
 import { seatAt, type Tables } from '../server/seat';
 import { CLOSE_OVER, HEAR_MS, randomRoomCode, type ServerMsg } from '../shared/protocol';
 import type { Dial } from './line';
 import { getPrefs } from './prefs';
 import { keep } from './record';
+import { onRemembered, remembered } from './who';
+
+/** Who sits at it, signed in as: nobody's page is known offline, nor needed. */
+const signedAs = (): SignedAs | null => {
+  const you = remembered();
+  return you && { ...you, handle: '', private: true };
+};
 
 /** A line to a table of this window's own: the one it opens. */
 export const local: Dial = (heard) => {
@@ -21,7 +29,7 @@ export const local: Dial = (heard) => {
     testing: () => import.meta.env.DEV,
     hearMs: HEAR_MS, // (a bot's call is heard here as any call is)
     record: (round) => {
-      if (getPrefs().saveStats && round.hands.length) keep(round); // (a round nobody played is nobody's)
+      if (getPrefs().saveStats) void keep(round, round.hands.find((h) => !h.bot)?.account ?? null); // (a round nobody played is nobody's)
     },
   };
   /** The one table there is here, once it is opened. */
@@ -36,7 +44,7 @@ export const local: Dial = (heard) => {
     later(() => heard.message(text));
   };
   const over = (reason: string): void => later(() => (down(), heard.close(CLOSE_OVER, reason)));
-  const conn: Conn = { send, close: over };
+  const conn: Conn = { send, close: over, signed: signedAs };
   const tables: Tables = {
     find: (code) => (table?.code === code ? table : undefined),
     open: () => new Room(randomRoomCode(), options),
@@ -53,8 +61,13 @@ export const local: Dial = (heard) => {
     },
   };
   const seat = seatAt(conn, tables);
+  let holder = remembered();
+  const stop = onRemembered(() => {
+    if (holder !== (holder = remembered())) seat.resigned();
+  });
   const down = (): void => {
     up = false;
+    stop();
     seat.detach();
     table?.close();
     table = null;

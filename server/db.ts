@@ -5,7 +5,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export type Db = DatabaseSync;
+/** `newer`: the file is from a newer version of the game (`openDb`), which may keep what we clear away somewhere we do not know of. */
+export type Db = DatabaseSync & { newer?: boolean };
 
 /**
  * Each entry is run once, in order, on a database that has not had it: the file's `user_version` is how many it has
@@ -114,7 +115,7 @@ const MIGRATIONS: string[] = [
      check (account <> followed)
    ) strict, without rowid;`,
   // The open tables, to come back after the server is started anew (server/index.ts): each as its room says it is
-  // (server/room.ts, `Kept`), as JSON, under its code. There while a round of it is on, and from the server's going down.
+  // (server/room.ts, `Kept`), as JSON, under its code. There until the table is forgotten, between rounds too.
   `create table room (
      code text primary key,
      kept text not null
@@ -291,6 +292,39 @@ const MIGRATIONS: string[] = [
      select s.game, s.round, s.seat, p.account, s.delta, null as played, null as nertz_left, null as nertz
        from real_score s join real_player p on p.game = s.game and p.seat = s.seat join real_game g on g.id = s.game
       where g.finished_at is not null;`,
+  // A browser takes pings for as long as the signing in it was told of by stands (`session`, Better Auth's): signed out,
+  // none go to it, whatever became of its own word that it takes no more. One told of before has none said, and takes
+  // none until it is told of again, as the game is next opened in it (client/push.ts). Who follows someone is looked up
+  // each time they sit down, and the last heard from each time a browser is told of. What a Beacon may be is written
+  // once, in shared/types.ts `BEACONS`, and no longer here too.
+  `alter table device add column session text;
+   create index device_added on device (added);
+   create index follow_followed on follow (followed);
+   alter table profile rename column beacon to was;
+   alter table profile add column beacon text not null default 'off';
+   update profile set beacon = was;
+   alter table profile drop column was;`,
+  // `rev`: which revision of a real game is kept, another at every change to its sheet, so that nothing made from an older
+  // one is written over it (server/rounds.ts `saveReal`). Each column of its sheet has an id of its own, its writer's
+  // browser's to draw, the same through every change; those from before have one that starts with a dash, as none drawn
+  // does: nothing says which of their guests were someone who took themselves off. `real_left`: who has since, for its
+  // writer not to put them back. `real_gone`: the drafts of those its writer deleted, in that order, for no window left
+  // open to make them again.
+  `alter table real_game add column rev text not null default '';
+   update real_game set rev = lower(hex(randomblob(16)));
+   alter table real_player add column id text not null default '';
+   update real_player set id = '-' || lower(hex(randomblob(16)));
+   create unique index real_player_id on real_player (game, id);
+   create table real_left (
+     game text not null references real_game (id) on delete cascade,
+     account text not null,
+     primary key (game, account)
+   ) strict, without rowid;
+   create table real_gone (
+     logged_by text not null,
+     draft text not null,
+     primary key (logged_by, draft)
+   ) strict;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

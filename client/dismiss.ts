@@ -20,16 +20,16 @@ export function useEscape(fn: () => void, on = true): void {
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]';
 
 /**
- * Keyboard focus for what is drawn over everything: while `open`, focus goes to the first control in `root`, Tab and
- * Shift+Tab wrap at either end instead of walking the page underneath, and on close focus goes back to where it was.
+ * Keyboard focus for what is drawn over everything: while `open`, focus goes to `initial` or the first control in `root`, Tab and
+ * Shift+Tab wrap at either end instead of walking the page underneath, and focus goes back to `returnTo` or where it was.
  */
-export function useModalFocus(root: RefObject<HTMLElement | null>, open: boolean): void {
+export function useModalFocus(root: RefObject<HTMLElement | null>, open: boolean, { initial, returnTo }: { initial?: RefObject<HTMLElement | null>; returnTo?: RefObject<HTMLElement | null> } = {}): void {
   useEffect(() => {
     const el = root.current;
     if (!open || !el) return;
-    const from = document.activeElement as HTMLElement | null;
+    const from = returnTo?.current ?? (document.activeElement as HTMLElement | null);
     const controls = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((c) => !c.matches(':disabled, [tabindex="-1"]'));
-    controls()[0]?.focus();
+    (initial?.current ?? controls()[0])?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
       const all = controls();
@@ -44,7 +44,7 @@ export function useModalFocus(root: RefObject<HTMLElement | null>, open: boolean
       window.removeEventListener('keydown', onKey);
       if (from?.isConnected) from.focus();
     };
-  }, [open, root]);
+  }, [open, root, initial, returnTo]);
 }
 
 /** An open slip: where it is, and how it is put away. */

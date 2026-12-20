@@ -9,17 +9,23 @@ export const STATS_PATH = '/stats';
 export const USAGE_PATH = '/usage';
 /** The rounds one played, as they were played, and `/logs/<handle>` someone's or `/logs/everyone` everybody's (server/stats.ts). */
 export const LOGS_PATH = '/logs';
-/** The games played with real cards one wrote down or is in, and `/real/<id>` one of them (server/real.ts). */
+/** The games played with real cards one wrote down or is in, `/real/<id>` one of them, and `/real/<id>/me` oneself in it (server/real.ts). */
 export const REAL_PATH = '/real';
+/** The one being written down. */
+export const REAL_WRITING_PATH = `${REAL_PATH}/writing`;
+/** Who one can put in one (`RealPerson`). */
+export const REAL_PEOPLE_PATH = `${REAL_PATH}/people`;
 /** A guest's name in the finished ones one wrote down, and who it is to be in all of them (server/real.ts). */
 export const REAL_GUESTS_PATH = `${REAL_PATH}/guests`;
 /** One's own profile (server/profile.ts). */
 export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
+/** One's signing in itself: `DELETE` it, and it is over (server/profile.ts). */
+export const SESSION_PATH = `${PROFILE_PATH}/session`;
 /** Who you follow and who follows you (`?list`), and you against them (`?versus`). PUT or DELETE a handle to follow or
  * unfollow, or DELETE `private/<unfollow>` for a private page. */
 export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
-/** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device`, `DELETE` one. */
+/** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device` (of yours; or with the address it had, `was`, the same one moved), `DELETE` one. */
 export const PUSH_PATH = `${PROFILE_PATH}/push`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
@@ -31,6 +37,11 @@ export const TABLES_PATH = '/tables';
 export const HEALTHZ_PATH = '/healthz';
 /** `${DEV_AS_PATH}/<handle>` signs the browser in as whoever's page that is: in local development, and on staging and previews as a made-up account (server/index.ts says when it answers). */
 export const DEV_AS_PATH = '/dev/as';
+/**
+ * What a window says with anything it asks of one's own account: whose window it is (the id of the account it shows). The
+ * server does it only if that is who its cookie says is signed in (server/http.ts `preamble`).
+ */
+export const AS_HEADER = 'x-nertz-as';
 /** The game's websocket. */
 export const WS_PATH = '/ws';
 

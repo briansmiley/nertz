@@ -11,6 +11,7 @@ import { DRAWN_HANDLE_LENGTH, firstName, giveHandle, HANDLE_ALPHABET, handleFrom
 import { openDb } from './db';
 import { sweepAccounts } from './forget';
 import { startServer, type NertzServer } from './index';
+import type { RealRounds } from '../shared/types';
 import { openRounds } from './rounds';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, rows as allRows, type Googler } from './testkit';
 
@@ -54,7 +55,7 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off' });
+    expect(await profile(ada)).toEqual({ id, session: expect.any(String), name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off' });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
     expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null, beacon: 'off' }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
@@ -133,6 +134,35 @@ describe('profile', () => {
     for (const path of ['/stats/ada', '/profile/people']) expect(await (await bob.ask(path)).text()).not.toContain('deckStyle');
     expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
     expect(await profile(await signedIn(ADA))).not.toHaveProperty('deckStyle');
+  });
+
+  it('a deck style kept that does not read is none chosen, and no bar to signing in', async () => {
+    const ada = await signedIn(ADA);
+    write("update profile set deck_style = '{nope'");
+    expect(await profile(ada)).toMatchObject({ name: 'Ada' });
+    expect(await profile(ada)).not.toHaveProperty('deckStyle');
+  });
+
+  // SMI-711: a round or a real game still arriving as its account was deleted was kept, with its name and its id, for good.
+  it('what is still arriving as the account goes is not kept', async () => {
+    const hand = (seat: number, name: string, bot: string | null) => ({ seat, player: seat, name, bot, out: null, played: 6, nertzLeft: 2, delta: 2 });
+    const late: [string, (id: string) => object][] = [
+      ['/real', () => ({ draft: 'ab'.repeat(12), players: [{ name: 'Ada', handle: 'ada' }, { name: 'Guest' }], rounds: [[1, 2]], finished: false })],
+      ['/stats', (id) => ({ account: id, id: 'ab'.repeat(12), at: Date.now(), round: { code: 'TEST', game: 'g', number: 1, ms: 60_000, hands: [hand(0, 'Ada', null), hand(1, 'Bo', 'slow')], snipes: [], end: { by: 'vote', voters: 1 } } })],
+    ];
+    for (const [path, what] of late) {
+      const ada = await signedIn(ADA);
+      const body = JSON.stringify(what(((await profile(ada)) as { id: string }).id));
+      const asked = request({ host: 'localhost', port: server.port, path, method: 'POST', headers: { origin: ACCOUNTS.url, cookie: ada.cookie, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } });
+      const status = new Promise<number | undefined>((resolve, reject) => asked.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', reject));
+      // (Who it is from has been asked by the time another request is answered, sent after it.)
+      await new Promise<void>((sent) => void asked.write(body.slice(0, 10), () => sent()));
+      for (let i = 0; i < 3; i++) await profile(ada);
+      expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
+      asked.end(body.slice(10));
+      expect([path, await status]).toEqual([path, 401]);
+    }
+    for (const table of ['real_game', 'real_player', 'hand', 'offline_sitting']) expect([table, rows(table)]).toEqual([table, []]);
   });
 
   it('takes a back there is no longer for none', async () => {
@@ -310,7 +340,7 @@ describe('profile', () => {
 
     const gone = await ada.ask('/profile', undefined, { method: 'DELETE' });
     expect(gone.status).toBe(204);
-    expect(ada.cookie).toBe(''); // (signed out in the browser too)
+    expect(await (await ada.ask('/profile')).json()).toEqual({ ways: ['google', 'email'] }); // (the cookie is nobody's)
     expect(await (await ada.ask('/profile')).json()).not.toHaveProperty('id');
     expect(rows('user').map((u) => u.id)).toEqual([b]);
     expect(rows('profile').map((p) => p.account)).toEqual([b]);
@@ -339,15 +369,17 @@ describe('profile', () => {
       account: { id: 'a', accountId: '1', providerId: 'google', accessToken: null, refreshToken: null, idToken: null, scope: null, password: null },
       verification: { id: 'v', identifier: 'a@example.org', value: '123456' },
       follow: {},
-      device: { endpoint: 'here', p256dh: 'key', auth: 'auth' },
+      device: { endpoint: 'here', p256dh: 'key', auth: 'auth', session: 's' },
       offline_sitting: { game: 'g', id: 's' },
       round: { game: 'g', code: 'ABCD', ending: 'jam', offline: null },
       hand: { name: 'Ada', bot: null, out: null },
       snipe: { card: 'AS', of_seat: 1 },
       round_log: { header: '{"seats":[{"account":"gone"}]}', events: '[]' },
       room: { code: 'ABCD', kept: '{}' }, // Room.restored checks the players as the table comes back.
-      real_game: { id: 'g', draft: 'd', finished_at: 1 },
-      real_player: { game: 'g', name: 'Ada' },
+      real_game: { id: 'g', draft: 'd', finished_at: 1, rev: 'r' },
+      real_player: { game: 'g', name: 'Ada', id: 'p' },
+      real_left: { game: 'g' },
+      real_gone: { draft: 'd' },
       real_score: { game: 'g' },
       report: { id: 'r', status: 'kept', sent: null, kind: null, text: 'hi', name: 'Ada', room: null, context: null, title: null, issue: null, issue_id: null, post: null, setup: null },
     };
@@ -390,10 +422,13 @@ describe('profile', () => {
       delete from profile;
       delete from "user";
       drop view real_hand;
+      drop table real_left;
+      drop table real_gone;
       drop table real_score;
       drop table real_player;
       drop table real_game;
       drop table device;
+      drop index follow_followed;
       alter table profile drop column beacon;
       alter table profile drop column deck_style;
       pragma user_version = 21;
@@ -418,6 +453,11 @@ describe('profile', () => {
       create view real_hand as select * from real_score;
       drop index real_game_writing;
       alter table real_game drop column finished_at;
+      drop table real_left;
+      drop table real_gone;
+      drop index real_player_id;
+      alter table real_player drop column id;
+      alter table real_game drop column rev;
       pragma user_version = 27;
       insert into real_game values ('g', 1, null, 'd');
       insert into real_player values ('g', 0, 'Ann', null);
@@ -448,13 +488,14 @@ describe('profile', () => {
 
   it('leaves accounts and pictures alone on a database newer than this server', async () => {
     await server.close();
-    write("insert into device values ('old', 'ada', 'key', 'auth', 1)");
+    write("insert into device values ('old', 'ada', 'key', 'auth', 1, null)");
     write('pragma user_version = 9999');
     mkdirSync(join(dir, 'originals'));
     const picture = join(dir, 'originals', '0123456789abcdef.webp');
     writeFileSync(picture, 'original');
     await start();
     expect(server.kept).toBe(true);
+    server.sweep(); // (nor later, as signings in run out)
     expect(rows('device')).toHaveLength(1);
     expect(existsSync(picture)).toBe(true);
   });
@@ -465,7 +506,7 @@ describe('profile', () => {
     db.exec(`
       insert into profile (account, name) values ('bob', 'Bob');
       insert into follow values ('ada', 'bob'), ('bob', 'cy');
-      insert into device values ('old', 'dee', 'key', 'auth', 1), ('here', 'bob', 'key', 'auth', 2);
+      insert into device values ('old', 'dee', 'key', 'auth', 1, null), ('here', 'bob', 'key', 'auth', 2, null);
       insert into offline_sitting values ('eve', 'old', 'abc');
       insert into report (id, created_at, status, name, account, admin, text) values ('r', 1, 'passed on', 'Flo', 'flo', 1, 'hi');
       insert into round (id, created_at, game, code, number, ending, ms) values (1, 0, 'g', 'ABCD', 1, 'jam', 1000);
@@ -474,11 +515,16 @@ describe('profile', () => {
     `);
     const rounds = openRounds(db);
     const players = [{ name: 'Ada', account: 'ada' }, { name: 'Bob', account: 'bob' }, { name: 'Guest', account: null }];
-    rounds.saveReal('ada', 'done', players, [[5, 9, 0]], true);
-    rounds.saveReal('ada', 'writing', players, [[1, 2, 3]], false);
+    const keep = (draft: string, scores: RealRounds, finished: boolean) =>
+      rounds.saveReal('ada', { draft, was: null, rev: draft, players: players.map((p, i) => ({ id: `c${i}`, name: p.name, who: p.account })), rounds: scores, finished }, (who) => ({ account: who }));
+    keep('done', [[5, 9, 0]], true);
+    keep('writing', [[1, 2, 3]], false);
+    db.exec("insert into real_gone values ('ada', 'old'); insert into real_left select id, 'ida' from real_game where draft = 'done'");
     db.close();
     await start();
     expect(rows('real_game')).toMatchObject([{ logged_by: null, draft: 'done' }]);
+    expect(rows('real_game')[0]!.rev).not.toBe('done'); // (nothing made from it with her in it is written over it)
+    expect([rows('real_left'), rows('real_gone')]).toEqual([[], []]);
     expect(rows('real_player')).toMatchObject([{ name: '', account: null }, { name: 'Bob', account: 'bob' }, { name: 'Guest', account: null }]);
     expect(rows('real_score')).toHaveLength(3);
     expect(rows('device')).toMatchObject([{ endpoint: 'here' }]);
@@ -519,6 +565,22 @@ describe('profile', () => {
     expect(again.last.room.players.find((p) => p.name === 'Ada')).not.toHaveProperty('handle');
     expect(again.last.room.players.find((p) => p.name === 'Bob')).toBeDefined();
     await again.close();
+  });
+
+  it('a table brought back while accounts are off keeps whose hands are whose, for a server with them on again', async () => {
+    const ada = await signedIn(ADA);
+    const at = await Client.open(server.port, null, 'Ada', undefined, true, ada.cookie);
+    const account = rows('user')[0]!.id as string;
+    const kept = (): string => rows('room').map((r) => r.kept as string).join();
+    server.update();
+    await server.close();
+    server = await startServer({ port: 0, dist: '/nonexistent', data: file(), accounts: null });
+    server.sweep();
+    server.keep();
+    expect(kept()).toContain(account);
+    await server.close();
+    await start();
+    expect(server.rooms.get(at.code)!.kept().players[0]!.account?.id).toBe(account);
   });
 
   describe('picture', () => {
@@ -683,6 +745,31 @@ describe('profile', () => {
       expect((await fetch(`http://localhost:${server.port}/pictures/0123456789abcdef.webp`)).status).toBe(404);
     });
 
+    // SMI-711: every one sent was read, and its original with it, before its turn: one account could fill the memory with them.
+    it('is drawn one at a time for each account, and for so many accounts at once: the next is told to wait, with nothing of it read', async () => {
+      const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
+      const first = await put(ada, '0,0,1', await halves());
+      /** A picture begun and never finished: what it is answered, if that does not wait for the rest. */
+      const begun = (browser: Browser, at = PICTURE) => {
+        const asked = request({ host: 'localhost', port: server.port, path: at, method: 'PUT', headers: { origin: ACCOUNTS.url, cookie: browser.cookie, 'content-type': 'application/octet-stream' } });
+        const status = new Promise<number | undefined>((resolve) => asked.on('response', (res) => (res.resume(), resolve(res.statusCode))).on('error', () => resolve(undefined)));
+        asked.write(Buffer.alloc(1024));
+        return { status, end: () => void asked.destroy() };
+      };
+      const one = begun(ada);
+      try {
+        await vi.waitFor(async () => expect((await recut(ada, 'none', '0,0,0.5')).status).toBe(429)); // (a 409, until that one has come)
+        expect((await recut(ada, first, '0,0,0.5')).status).toBe(429);
+        expect(await begun(ada).status).toBe(429);
+        expect(await profile(ada)).toMatchObject({ picture: first });
+        expect(await colour(await put(bob, '1,0,1', await halves()))).toBe('blue'); // (nobody else waits for theirs)
+      } finally {
+        one.end();
+      }
+      // (That one let go, its account's next is taken.)
+      await vi.waitFor(async () => expect((await recut(ada, first, '0,0,0.5')).status).toBe(200));
+    });
+
     it('from nobody is refused before any of it is read', async () => {
       // A body begun and never finished, of no size said: were it read before whose it is was asked, no answer would come.
       const put = request({ host: 'localhost', port: server.port, path: PICTURE, method: 'PUT', headers: { origin: ACCOUNTS.url, 'content-type': 'application/octet-stream' } });
@@ -712,6 +799,22 @@ describe('profile', () => {
       expect([...kept(), ...kept('originals')]).toEqual([]);
     });
 
+    it('is not kept for someone who signed out while it was drawn', async () => {
+      const ada = await signedIn(ADA);
+      const sent = await photo();
+      const toBuffer = sharp.prototype.toBuffer;
+      const drawing = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (this: unknown) {
+        expect((await ada.ask('/profile/session', undefined, { method: 'DELETE' })).status).toBe(204);
+        return toBuffer.call(this);
+      });
+      try {
+        expect((await ada.ask(PICTURE, sent, { method: 'PUT' })).status).toBe(401);
+      } finally {
+        drawing.mockRestore();
+      }
+      expect([...kept(), ...kept('originals')]).toEqual([]);
+    });
+
     it('goes with the account', async () => {
       const ada = await signedIn(ADA);
       await ada.ask(PICTURE, await photo(), { method: 'PUT' });
@@ -719,6 +822,32 @@ describe('profile', () => {
       expect(kept('originals')).toEqual(kept());
       expect((await ada.ask('/profile', undefined, { method: 'DELETE' })).status).toBe(204);
       expect([...kept(), ...kept('originals')]).toEqual([]);
+    });
+
+    // SMI-711: a window still showing Ada, in a browser where Bob has signed in since, deleted Bob's account.
+    it('is asked for by a window that says whose it is: one that shows someone else is refused, and nothing is done to who is signed in', async () => {
+      const [ada, bob] = [await signedIn(ADA), await signedIn(BOB)];
+      const [adas, bobs] = [await profile(ada), await profile(bob)] as { id: string }[];
+      const as = adas!.id;
+      expect((await bob.ask(PICTURE, await photo(), { method: 'PUT' })).status).toBe(200);
+      const before = await profile(bob);
+      const asks: [string, string, object?][] = [
+        ['/profile', 'DELETE'],
+        ['/profile', 'PUT', { name: 'Ada' }],
+        [PICTURE, 'GET'],
+        [PICTURE, 'PUT', await photo()],
+        [PICTURE, 'DELETE'],
+        ['/profile/people', 'GET'],
+        ['/profile/people/ada', 'PUT'],
+        ['/stats', 'GET'],
+        ['/real', 'POST', { draft: 'ab'.repeat(12), players: [], rounds: [], finished: false }],
+        ['/real/abc', 'DELETE'],
+      ];
+      for (const [path, method, body] of asks) expect([path, method, (await bob.ask(path, body, { method, as })).status]).toEqual([path, method, 401]);
+      expect(await profile(bob)).toEqual(before);
+      // (From a window that shows who is signed in, or one from before they said, it is done.)
+      expect((await bob.ask('/profile', { name: 'Robert' }, { method: 'PUT', as: bobs!.id })).status).toBe(200);
+      expect((await bob.ask('/profile', undefined, { method: 'DELETE', as: bobs!.id })).status).toBe(204);
     });
   });
 
@@ -806,6 +935,7 @@ describe('profile', () => {
       expect(await list(cy)).toEqual([{ ...privateBob, following: true, follower: false, unfollow: expect.any(String) }]);
       expect(await list(ada)).toEqual([row]);
       expect((await follow(ada, path)).status).toBe(404);
+      expect((await ada.ask(`${FOLLOWING}/${path}`, undefined, { method: 'DELETE', as: null })).status).toBe(401); // (no window from before has this key to send: it says whose it is)
       expect(await (await unfollow(ada, path + '?list')).json()).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
       expect(await list(ada)).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
       expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([]);
@@ -909,6 +1039,55 @@ describe('profile', () => {
     expect(rows('profile')).toMatchObject([{ name: 'Ada', handle: 'ada', handle_chosen: 0 }]);
   });
 
+  // SMI-711: Sign out pressed in one window ended the signing in of whoever had signed in since in another.
+  it('signs out whoever the window says, and nobody else: another signing in of theirs stands, and so does anyone else\'s', async () => {
+    const [ada, phone, bob] = [await signedIn(ADA), await signedIn(ADA), await signedIn(BOB)];
+    const { id } = (await (await ada.ask('/profile')).json()) as { id: string };
+    const out = async (browser: Browser, as?: string | null) => (await browser.ask('/profile/session', undefined, { method: 'DELETE', as })).status;
+    expect([await out(bob, id), await out(bob, null)]).toEqual([401, 401]);
+    const left = await ada.ask('/profile/session', undefined, { method: 'DELETE', as: id });
+    expect([left.status, left.headers.getSetCookie()]).toEqual([204, []]); // (no cookie is touched: by now it may be someone else's)
+    const whose = async (browser: Browser) => ((await (await browser.ask('/profile')).json()) as { name?: string }).name ?? null;
+    expect([await whose(ada), await whose(phone), await whose(bob)]).toEqual([null, 'Ada', 'Bob']);
+  });
+
+  it('signs out the signing in that is meant, where one is said, and no other: the same person signed in afresh since stays so, and nobody ends another\'s', async () => {
+    const ada = await signedIn(ADA);
+    const { id, session } = (await (await ada.ask('/profile')).json()) as { id: string; session: string };
+    await ada.signIn(ADA);
+    const bob = await signedIn(BOB);
+    expect([(await bob.ask(`/profile/session?of=${session}`, undefined, { method: 'DELETE' })).status, rows('session').length]).toEqual([204, 3]);
+    const out = async () => (await ada.ask(`/profile/session?of=${session}`, undefined, { method: 'DELETE', as: id })).status;
+    expect([await out(), ((await (await ada.ask('/profile')).json()) as { id?: string }).id]).toEqual([204, id]);
+    expect(rows('session').map((s) => (s as { id: string }).id)).not.toContain(session); // (and the one before is over)
+    expect(rows('session')).toHaveLength(2);
+  });
+
+  // For main's open tabs, which do not say whose window they are: this release only (server/http.ts `unnamed`).
+  it('asked for with nobody named, is the cookie\'s as it was: but for deleting the account, and all that is new', async () => {
+    const ada = await signedIn(ADA);
+    const status = async (method: string, path: string, body?: object) => (await ada.ask(path, body, { method, as: null })).status;
+    expect(await status('PUT', '/profile', { name: 'Ada Two' })).toBe(200);
+    expect(await status('DELETE', '/profile/picture')).toBe(200);
+    expect(await status('PUT', '/profile/people/nobody-here')).toBe(404);
+    expect(await status('POST', '/stats', { id: 'x' })).toBe(400);
+    for (const [method, path] of [['DELETE', '/profile'], ['DELETE', '/profile/session'], ['POST', '/real'], ['PUT', '/profile/push']] as const) expect([path, await status(method, path, {})]).toEqual([path, path === '/profile/push' ? 404 : 401]);
+  });
+
+  it('answers in one order: no such way to ask, from elsewhere, from nobody, then too much', async () => {
+    const [ada, guest] = [await signedIn(ADA), new Browser(server.port)];
+    const big = { name: 'x'.repeat(5000) };
+    const not = await guest.ask('/profile', big, { method: 'POST' });
+    expect([not.status, not.headers.get('allow'), await not.text()]).toEqual([405, 'GET, PUT, DELETE', '']);
+    expect((await guest.ask('/profile', big, { method: 'PUT', origin: 'https://evil.example' })).status).toBe(403);
+    const nobody = await guest.ask('/profile', big, { method: 'PUT' });
+    expect([nobody.status, await nobody.json()]).toEqual([401, { ways: ['google', 'email'] }]);
+    const much = await ada.ask('/profile', big, { method: 'PUT' });
+    expect([much.status, await much.json()]).toEqual([413, null]);
+    expect((await guest.ask('/stats?among=robots')).status).toBe(401);
+    expect((await ada.ask('/stats?among=robots')).status).toBe(400);
+  });
+
   it('is given a page of its own if it was made before there were pages: from its name, the first to sign up first', async () => {
     fakeGoogle([ADA, BOB, { sub: 'google-789', email: 'ada2@example.com', name: 'Ada Byron' }, { sub: 'google-0', email: 'x@example.com', name: '李' }]);
     for (const sub of ['google-123', 'google-456', 'google-789', 'google-0']) await new Browser(server.port).signIn({ sub } as Googler);
@@ -916,7 +1095,7 @@ describe('profile', () => {
     // (The database as it was before the migration that makes them: and one with no name, from signing in by email.)
     write("update profile set name = null where name = '李'");
     write("update \"user\" set createdAt = '2026-01-0' || (case email when 'ada@example.com' then 1 when 'bob@example.com' then 2 when 'ada2@example.com' then 3 else 4 end) || 'T00:00:00.000Z'");
-    for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
+    for (const real of ['view real_hand', 'table real_left', 'table real_gone', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('drop table device');
     write('alter table profile drop column beacon');
     write('alter table profile drop column deck_style');
@@ -947,7 +1126,7 @@ describe('profile', () => {
     await ada.ask('/profile', { private: true }, { method: 'PUT' });
     await server.close();
     // (The database as it was before the migration that adds the switch.)
-    for (const real of ['view real_hand', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
+    for (const real of ['view real_hand', 'table real_left', 'table real_gone', 'table real_score', 'table real_player', 'table real_game']) write(`drop ${real}`);
     write('drop table device');
     write('alter table profile drop column beacon');
     write('alter table profile drop column deck_style');

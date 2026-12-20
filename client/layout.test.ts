@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { applyIntent, DEAL, DEAL_MS, isHidden, NERTZ_SIZE, viewFor } from '../shared/engine';
 import { flightFrames } from '../shared/flight';
-import { STOCK_CARD_MS } from '../shared/protocol';
 import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } from '../shared/table';
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState, PlayerState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
 import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, nertzCanWait, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
-import { dealtBy } from './net';
+import { dealt } from './glide';
 
 /** `game` with a full middle: every Ace in it started as a pile, each at the free place nearest the middle. */
 function aced(game: GameState): GameState {
@@ -1463,22 +1462,22 @@ describe("the rules for another player's card in the air", () => {
   const report = (w: number, p: readonly [number, number] = [0, 0], h: readonly [number, number] = [0, 0]) => ({ w, p, h });
 
   it('heads for the nearest pile in the middle that would take it, once it is past the felt\'s edge; a card none would take, or a run, heads for none', () => {
-    expect(pileFor(L, game, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
-    expect(pileFor(L, game, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
-    expect(pileFor(L, game, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1, [-0.9, 0]))).toBeUndefined(); // not yet past the edge
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [-0.9, 0]))).toEqual(middle(0));
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [0.9, 0]))).toEqual(middle(1));
+    expect(pileFor(L, game, 0, 1, '1:S2', report(1.5, [-0.2, 0.5]))).toEqual(middle(0)); // (the hearts are nearer, and would not take it)
+    expect(pileFor(L, game, 0, 1, '1:H5', report(1.5, [-0.2, 0.5]))).toBeUndefined();
     // On its path to that pile: a run goes by none, and straight to where it is.
     const at = report(1.5, [0.9, 0]);
     const hw = home.s * CARD_W;
     const path = { home: { x: home.x + hw / 2, y: home.y + (home.s * CARD_H) / 2 }, hw, hand: L.opponents.find((o) => o.seat === 1), at, linger: 0 };
-    expect(aloftAt(L, game, { seat: 1, ids: ['1:S2'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: middle(1) }));
-    expect(aloftAt(L, game, { seat: 1, ids: ['1:S2', '1:H5'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: undefined }));
+    expect(aloftAt(L, game, 0, { seat: 1, ids: ['1:S2'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: middle(1) }));
+    expect(aloftAt(L, game, 0, { seat: 1, ids: ['1:S2', '1:H5'], home, at, linger: 0 })).toMatchObject(aloftPath(L.felt, 3, { ...path, pile: undefined }));
   });
 
   it("grows from its size in its owner's hand to the middle's, half way by the felt's edge or as it lingers; and turns upright as it leaves the hand", () => {
     const turned = { ...home, rot: 90 };
-    const at = (r: ReturnType<typeof report>, linger = 0) => aloftAt(L, game, { seat: 1, ids: ['1:S2'], home: turned, at: r, linger });
+    const at = (r: ReturnType<typeof report>, linger = 0) => aloftAt(L, game, 0, { seat: 1, ids: ['1:S2'], home: turned, at: r, linger });
     expect(at(report(0))).toMatchObject({ s: home.s, rot: 90 });
     expect(at(report(1)).s).toBeCloseTo((home.s + L.fs) / 2, 9);
     expect(at(report(2)).s).toBeCloseTo(L.fs, 9);
@@ -1589,13 +1588,15 @@ describe('the deal', () => {
 
 describe('a group dealt off the stock', () => {
   /**
-   * Seat 0's draw (one step, the whole group) as a window deals it out (net.ts `dealtBy`), `k` steps in: `k` cards off
-   * the stock so far (1 to 3), or at the fourth step, the group down.
+   * Seat 0's draw (one step, the whole group) as a window deals it out (glide.ts), `k` steps in: `k` cards off
+   * the stock so far (1 to 3), or at the fourth step, the group down. The table laid out so, in a window `W` by `H`.
    */
-  const flip = (g: GameState, k: number): GameState => {
+  const flip = (W: number, H: number, g: GameState, k: number): Layout => {
     const r = applyIntent(g, 0, { k: 'draw' });
     if (!r.ok) throw new Error(r.reason);
-    return { ...r.state, players: r.state.players.map((p) => dealtBy(p, (k - 1) * STOCK_CARD_MS, 0)) };
+    const me = r.state.players[0]!;
+    const glides = new Map([[me.waste.at(-1)!.id, { seat: 0, at: k > me.draw!.n ? ('gliding' as const) : k, ran: 0 }]]);
+    return computeLayout(W, H, r.state, 0, { hands: r.state.players.map((p) => dealt(p, glides)) });
   };
   const at = (L: Layout, id: string) => L.cards.find((c) => c.card.id === id);
 
@@ -1603,7 +1604,7 @@ describe('a group dealt off the stock', () => {
     const start = inPlay(seats(2), lcg(7));
     const three = start.players[0]!.stock.slice(-3).reverse().map((c) => c.id); // in the order dealt: the stock's top card first
     for (let k = 1; k <= 2; k++) {
-      const L = computeLayout(1280, 720, flip(start, k), 0);
+      const L = flip(1280, 720, start, k);
       const group = three.map((id) => at(L, id)!);
       // Only the cards dealt so far have left the stock, each to its own place in the fan.
       const held = group.slice(0, k);
@@ -1614,11 +1615,11 @@ describe('a group dealt off the stock', () => {
       expect(L.cards.some((c) => c.pile === 'waste')).toBe(false);
     }
     // The whole group is held a beat (the last step), all three off the stock, before it lands.
-    const beat = computeLayout(1280, 720, flip(start, 3), 0);
+    const beat = flip(1280, 720, start, 3);
     const whole = three.map((id) => at(beat, id)!);
     expect(whole.every((c) => c.pile === 'stock' && c.face !== 'up' && c.y < beat.me!.stock.y)).toBe(true);
     expect(new Set(whole.map((c) => `${c.x},${c.y}`)).size).toBe(3);
-    const L = computeLayout(1280, 720, flip(start, 4), 0);
+    const L = flip(1280, 720, start, 4);
     const landed = three.map((id) => at(L, id)!);
     expect(landed.every((c) => c.pile === 'waste' && c.x === L.me!.waste.x && c.y === L.me!.waste.y && c.rot === 0)).toBe(true);
     expect(landed[2]!.face).toBe('up');
@@ -1637,7 +1638,7 @@ describe('a group dealt off the stock', () => {
       const g: GameState = { ...start, slots: start.slots.map((s, i) => (i === 0 ? { cards: [club(1), club(2)], at: spot } : s)) };
       for (let k = 1; k <= 3; k++) {
         // While it is counted off (the cards that come up under the ones held travel at the level they lie at), and held whole for its beat.
-        const L = computeLayout(W, H, flip(g, k), 0);
+        const L = flip(W, H, g, k);
         const middle = L.cards.filter((c) => c.pile === 'slot');
         const held = L.cards.filter((c) => c.mine && c.pile === 'stock' && c.y < L.me!.stock.y);
         expect(middle.map((c) => c.card.id)).toEqual(['club1', 'club2']);

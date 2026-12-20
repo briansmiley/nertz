@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '../server/roundlog';
 import type { RoundRecord } from '../server/rounds';
 import type { Waiting } from './record';
+import { fakeLocks } from './testkit';
 
 let storage: Map<string, string>;
 /** What the server was sent, and what it answers each with (the last of them, again and again): a status, or no network to send on. */
@@ -12,9 +13,11 @@ let answers: (number | 'down')[];
 let online: (() => void) | undefined;
 
 /** A window of the browser: the page's script of its own. */
-async function load(): Promise<typeof import('./record')> {
+async function load() {
   vi.resetModules();
-  return import('./record');
+  const [record, who] = [await import('./record'), await import('./who')];
+  // (A hand is whoever's is remembered as its round ends: client/local.ts.)
+  return { ...record, ...who, keep: (round: RoundRecord, at?: number) => record.keep(round, who.remembered()?.id ?? null, at) };
 }
 /** A round, told apart by its number. */
 const round = (number: number): RoundRecord => ({ game: 'g', code: 'ABCD', number, end: { by: 'jam' }, ms: 1000, hands: [], snipes: [], reshuffles: 0 });
@@ -43,8 +46,7 @@ beforeEach(() => {
     sent.push(JSON.parse(init.body) as Waiting);
     return { ok: answer === 200, status: answer };
   });
-  let held: Promise<unknown> = Promise.resolve();
-  vi.stubGlobal('navigator', { locks: { request: (_name: string, fn: () => Promise<void>) => (held = held.then(fn, fn)) } });
+  vi.stubGlobal('navigator', { locks: fakeLocks() });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -54,15 +56,15 @@ afterEach(() => {
 describe('rounds played offline', () => {
   it('are kept for whoever was last signed in, until the server says nobody is; with nobody, none are kept', async () => {
     const record = await load();
-    record.keep(round(1));
+    await record.keep(round(1));
     expect(kept()).toEqual([]);
     answers = ['down'];
     record.heard(who('ada'));
     record.heard(undefined); // (offline: who it was is not known, and is still remembered)
-    record.keep(round(2), 5);
+    await record.keep(round(2), 5);
     expect(keptNow()).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{24}$/), account: 'ada', at: 5, round: round(2) }]);
     record.heard(null); // (back, and the sign-in is over)
-    record.keep(round(3));
+    await record.keep(round(3));
     expect(kept()).toEqual([['ada', 2]]);
   });
 
@@ -78,35 +80,40 @@ describe('rounds played offline', () => {
 
   it("signed out offline, none more are kept and those kept wait for their account; the server is owed that account's sign-out, even after a reload, until it takes it", async () => {
     let record = await load();
+    answers = ['down'];
     record.heard(who('ada'));
     record.heard(undefined);
-    record.keep(round(1));
-    expect(record.owesSignOut('ada')).toBe(false);
+    await record.keep(round(1));
+    expect(record.owing()).toBeNull();
     record.forget();
     expect(record.remembered()).toBeNull();
-    record.keep(round(2));
+    await record.keep(round(2));
     expect(kept()).toEqual([['ada', 1]]);
     record = await load();
-    expect(record.owesSignOut('ada')).toBe(true);
-    expect(record.owesSignOut('bob')).toBe(false); // (signed in since, in another window: not theirs to sign out)
-    record.signedOut();
-    expect(record.owesSignOut('ada')).toBe(false);
+    expect(record.owing()?.id).toBe('ada');
+    record.paid({ id: 'bob' }); // (not theirs)
+    expect(record.owing()?.id).toBe('ada');
+    record.paid({ id: 'ada' });
+    expect(record.owing()).toBeNull();
     expect(kept()).toEqual([['ada', 1]]);
   });
 
   it('go once the server says their account is signed in, the oldest first, and are taken out; others wait for theirs', async () => {
     const record = await load();
+    answers = ['down'];
     record.heard(who('ada'));
     await settled();
     record.heard(undefined);
-    record.keep(round(1));
+    await record.keep(round(1));
     record.heard(who('bob'));
     record.heard(undefined);
-    record.keep(round(2));
+    await record.keep(round(2));
     record.heard(who('ada'));
     record.heard(undefined);
-    record.keep(round(3));
+    await record.keep(round(3));
     expect(kept()).toEqual([['ada', 1], ['bob', 2], ['ada', 3]]);
+    await settled();
+    answers = [200];
     record.heard(who('ada'));
     await settled();
     expect(sent.map((r) => r.round.number)).toEqual([1, 3]);
@@ -128,7 +135,7 @@ describe('rounds played offline', () => {
     await settled();
     record.heard(undefined); // (playing offline: the server is not asked who is signed in)
     answers = ['down'];
-    record.keep(round(1));
+    await record.keep(round(1));
     await settled();
     expect(kept()).toEqual([['ada', 1]]);
     answers = [200];
@@ -136,7 +143,7 @@ describe('rounds played offline', () => {
     online!(); // the network is back, the window offline as it was
     await settled();
     expect(sent.map((r) => [r.account, r.round.number])).toEqual([['ada', 1]]);
-    record.keep(round(2)); // (and with a network all along, each goes as it is kept)
+    await record.keep(round(2)); // (and with a network all along, each goes as it is kept)
     await settled();
     expect(sent.map((r) => r.round.number)).toEqual([1, 2]);
     expect(storage.has('nertz.rounds')).toBe(false);
@@ -146,7 +153,9 @@ describe('rounds played offline', () => {
     const record = await load();
     record.heard(who('ada'));
     record.heard(undefined);
-    for (const n of [1, 2, 3]) record.keep(round(n));
+    answers = ['down'];
+    for (const n of [1, 2, 3]) await record.keep(round(n));
+    await settled();
     answers = [400, 409];
     record.heard(who('ada'));
     await settled();
@@ -170,8 +179,10 @@ describe('rounds played offline', () => {
     vi.useFakeTimers();
     const record = await load();
     record.heard(who('ada'));
+    answers = ['down'];
     record.heard(undefined);
-    record.keep(round(1));
+    await record.keep(round(1));
+    await vi.advanceTimersByTimeAsync(10);
     answers = [503];
     record.heard(who('ada'));
     await vi.advanceTimersByTimeAsync(10);
@@ -187,7 +198,9 @@ describe('rounds played offline', () => {
     const record = await load();
     record.heard(who('ada'));
     record.heard(undefined);
-    for (const n of [1, 2, 3, 4]) record.keep(round(n));
+    answers = ['down'];
+    for (const n of [1, 2, 3, 4]) await record.keep(round(n));
+    await vi.advanceTimersByTimeAsync(10);
     answers = [200, 200, 429];
     record.heard(who('ada'));
     await vi.advanceTimersByTimeAsync(59_000);
@@ -196,6 +209,20 @@ describe('rounds played offline', () => {
     await vi.advanceTimersByTimeAsync(1_100);
     expect(storage.has('nertz.rounds')).toBe(false);
     expect(sent.map((r) => r.round.number)).toEqual([1, 2, 3, 3, 4]);
+  });
+
+  // SMI-711: what someone else's turn came for while a round was on its way was left until something else asked.
+  it('someone else signed in while one is on its way: theirs go as soon as it is answered', async () => {
+    const record = await load();
+    answers = ['down'];
+    record.heard(who('ada'));
+    for (const id of ['ada', 'bob']) (record.heard(who(id)), await record.keep(round(id === 'ada' ? 1 : 2)));
+    await settled();
+    answers = [409, 200];
+    record.heard(who('ada'));
+    record.heard(who('bob'));
+    await settled();
+    expect(kept()).toEqual([['ada', 1]]);
   });
 
   it('with several windows open, each round goes once', async () => {
@@ -222,7 +249,7 @@ describe('rounds played offline', () => {
     record.heard(undefined);
     // (Some 10 KB of log each: room for two.)
     const events = Array.from({ length: 500 }, (_, t): Entry => [t, 0, { k: 'draw' }]);
-    for (const n of [1, 2, 3, 4]) record.keep({ ...round(n), log: { size: 2, seats: [], dealt: {} as never, events: [...events] } });
+    for (const n of [1, 2, 3, 4]) await record.keep({ ...round(n), log: { size: 2, seats: [], dealt: {} as never, events: [...events] } });
     expect(keptNow().map((r) => [r.round.number, r.round.log !== undefined])).toEqual([[1, false], [2, false], [3, true], [4, true]]);
   });
 });

@@ -1,7 +1,5 @@
 // The app's shell: the home page or the table, and over either the corner, the chat and the line's card.
 import { Activity, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { plays } from '../shared/engine';
-import { freeSeats, hasSeat } from '../shared/protocol';
 import type { RoomView } from '../shared/types';
 import { BotSight } from './BotSight';
 import { YourBackPicker } from './BackPicker';
@@ -9,7 +7,7 @@ import { Colours, shownAt, type Shown } from './colours';
 import { usePrefs } from './prefs';
 import { Chat } from './Chat';
 import { Sure } from './Menu';
-import { reachOf, ready, sit, useNet, useRtt } from './net';
+import { reachOf, ready, useNet, useRtt } from './net';
 import { useRoundHere, type Onward } from './stage';
 import { Corner } from './Settings';
 import { useFittings } from './fittings';
@@ -22,7 +20,7 @@ import { Home } from './Home';
 import { Lobby, TableSheet } from './Lobby';
 import { downWords, Line, useLine } from './LineCard';
 import { Results } from './Sheet';
-import { Eye, Hourglass, Sit } from './icons';
+import { Spectating } from './Seats';
 
 /**
  * Frames a second, counted over each second while `on` (none counted while off). A gap of over a second between two
@@ -111,7 +109,7 @@ function Screen({ room, onward }: { room: RoomView | null; onward: Onward | null
   const net = useNet();
   const reach = reachOf(net);
   const up = useView();
-  useSounds(room, net.status === 'online');
+  useSounds(room, net.glides, net.status === 'online');
   const line = useLine(net);
   const card = line.says && !line.shut && <Line says={line.says} room={room} onShut={() => line.setShut(true)} />;
   if (up.k === 'wait') return null;
@@ -128,29 +126,6 @@ function Screen({ room, onward }: { room: RoomView | null; onward: Onward | null
       </>
     );
   }
-  const me = room.players.find((p) => p.id === room.me);
-  // Without a seat: watching, whatever the table is doing: by choice, until they ask for one; or having asked, until there is one (the table is full, or a round is on). With one, but come in the middle of a round: watching until the next.
-  const free = freeSeats(room.seats);
-  /** How many are before you in the queue for a seat (the list is in the order they will be seated). */
-  const ahead = room.players.filter((p) => p.queued && p.connected).findIndex((p) => p.id === room.me);
-  /** What you are (`said`: watching, waiting in the queue, or sitting down when the next round is dealt, the chair), and why (`note`: the table full). */
-  type Watch = { said: string; sitting?: true; note?: string };
-  const next: Watch = { said: 'Sitting next round', sitting: true };
-  const watching = (note?: string): Watch => ({ said: 'Spectating', note });
-  // (In the lobby your own line on its pad says the same, and offers the same, beside your name.)
-  const spectating: Watch | null = !me || room.phase === 'lobby'
-    ? null
-    : hasSeat(me)
-      ? !plays(me)
-        ? watching()
-        : room.phase === 'playing' && !room.game?.players.some((p) => p.seat === me.seat)
-          ? next
-          : null
-      : !me.queued
-        ? watching(free > 0 ? undefined : 'Table full')
-        : ahead < free
-          ? next
-          : { said: ahead === free ? 'Next in line' : 'In the queue', note: 'Table full' };
   return (
     <>
       <Corner room={room} />
@@ -160,33 +135,7 @@ function Screen({ room, onward }: { room: RoomView | null; onward: Onward | null
       <Chat room={room} lost={line.shut && line.says && line.says !== 'back' ? { words: `${downWords(line.says, true)}…`, show: () => line.setShut(false) } : undefined} />
       <Sure room={room} />
       <Ping others={reach.others} />
-      {card || (
-        spectating && (
-          <p className="spectating">
-            {spectating.sitting ? <Sit /> : <Eye />}
-            <b>{spectating.said}</b>
-            {spectating.note && <span className="note">{spectating.note}</span>}
-            {/* A seat is had only by asking for it; and whoever asked can think again. */}
-            {me && !hasSeat(me) && (
-              <button type="button" onClick={() => sit(!me.queued)}>
-                {me.queued ? (
-                  'Just watch'
-                ) : free > 0 ? (
-                  <>
-                    <Sit />
-                    Take a seat
-                  </>
-                ) : (
-                  <>
-                    <Hourglass />
-                    Join the queue
-                  </>
-                )}
-              </button>
-            )}
-          </p>
-        )
-      )}
+      {card || <Spectating room={room} />}
     </>
   );
 }

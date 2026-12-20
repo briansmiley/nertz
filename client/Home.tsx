@@ -1,6 +1,6 @@
 // The home page: its pad's form to sit down at a table, and the other sides it turns over to.
-import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, useAccount, waysIn } from './account';
-import { goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
+import { rename, sitter as sitterOf, signedIn as signedInAs, signIn, signOut, useAccount, waysIn } from './account';
+import { addressIn, goBack, roomIn, roomInUrl, showPage, showWayIn } from './address';
 import { SignIn } from './SignIn';
 import { PeopleList, Profile, Theirs } from './Profile';
 import { RealHistory, RealSide } from './Real';
@@ -17,7 +17,7 @@ import { Pad } from './Pad';
 import { Spread } from './Spread';
 import { useGone, useTables } from './tables';
 import { keepTyped, lastName, rememberedName, rememberName, satDownAs } from './name';
-import { forget, useRemembered } from './record';
+import { useRemembered, useUnfinished } from './who';
 import type { HomeView, Side } from './view';
 
 /**
@@ -109,9 +109,13 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
     const t = setTimeout(() => setWaited(true), GUEST_AFTER_MS);
     return () => clearTimeout(t);
   }, []);
-  /** Offline, whoever was signed in here last (client/record.ts): still you, with no page to open, until you sign out. */
+  /** Offline, whoever was signed in here last (client/who.ts): still you, with no page to open, until you sign out. */
   const remembered = useRemembered();
+  const unfinished = useUnfinished();
   const offlineYou = !reach.server && remembered?.name ? remembered : null;
+  /** Whose real game it is: while the server has not said who is signed in, that of whoever was last, at the page that is up. */
+  const page = addressIn(location.pathname);
+  const writer = signedIn ?? (account === 'unknown' && remembered && page ? { id: remembered.id, handle: page.handle } : null);
   const sits = offlineYou ? 'you' : sitterOf(account, before || waited);
   const clean = cleanName(name);
   /** The name you sit down under: your account's, or the one written in the field. */
@@ -187,12 +191,12 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
       <Pad side={side} up={up} onUp={setUp}>
         {(side === 'following' || side === 'followers') && signedIn ? (
           <PeopleList list={side} head={<Back onClick={() => goBack(signedIn.handle)} />} onTable={pick} />
-        ) : at.side === 'real' && signedIn ? (
-          <RealSide account={signedIn} game={at.game} back={() => goBack(signedIn.handle)} />
+        ) : at.side === 'real' && writer ? (
+          <RealSide key={writer.id} account={writer} game={at.game} back={() => goBack(writer.handle)} />
         ) : side === 'games' && signedIn ? (
-          <RealHistory account={signedIn} back={() => goBack(signedIn.handle)} />
+          <RealHistory key={signedIn.id} account={signedIn} back={() => goBack(signedIn.handle)} />
         ) : side === 'page' && signedIn ? (
-          <Profile account={signedIn} head={<Back onClick={() => goBack()} />} />
+          <Profile key={signedIn.id} account={signedIn} head={<Back onClick={() => goBack()} />} />
         ) : at.side === 'theirs' ? (
           <Theirs handle={at.handle} head={<Back onClick={() => goBack()} />} />
         ) : side === 'in' && ways ? (
@@ -219,7 +223,7 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
                     <Avatar picture={offlineYou.picture} name={offlineYou.name} />
                     <span>{offlineYou.name}</span>
                   </span>
-                  <button type="button" className="out" onClick={forget}>
+                  <button type="button" className="out" onClick={() => void signOut()}>
                     Sign out
                   </button>
                 </span>
@@ -262,6 +266,11 @@ export function Home({ error, busy, at, reach }: { error: string | null; busy: b
             {(error ?? gone) && (
               <p className="error" role="alert">
                 {error ?? gone}
+              </p>
+            )}
+            {unfinished && (
+              <p className="error" role="alert">
+                Not signed out yet. Keep this page open.
               </p>
             )}
             {joinFirst ? (

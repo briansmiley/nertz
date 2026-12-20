@@ -1,19 +1,25 @@
 // Who is signed in on this browser, and who they are at the table, as the server says (server/profile.ts). Signing in
 // is with Google or with a code sent to one's email; the server keeps the session in a cookie, so this file holds
-// nothing of its own (but `WHOSE_KEY`): it asks. The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
+// nothing of its own: it asks, and writes down who it is (client/who.ts) for every window of this browser. It asks again
+// as another window does so, as this one comes back in front, as something it asked is refused, and as the line to its
+// table says someone else. Only an answer to that says who is signed in; the answer to a change says what became of what
+// was changed, and nothing else (`change`). The same for their record (`/stats`), someone's page (`/stats/<handle>`), who they follow
 // and who follows them (`/profile/people`), the real games they wrote down or are in (`/real`), and for an admin how
 // much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { askJson, each, useAnswer, whole, type Answer } from './ask';
-import { cameIn, here, leaveFor, leavePage, moved } from './address';
-import { reach, subscribe as onNet } from './net';
-import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
-import { heard, owesSignOut, remembered, signedOut } from './record';
-import { forgetPush, settlePush } from './push';
+import { askJson, each, onRefused, useAnswer, whole, type Answer, type Asking } from './ask';
+import { leftBy, writingSaver } from './realKeep';
+import type { Said, Saver } from './realSheet';
+import { addressIn, cameIn, here, leaveFor, leavePage, moved } from './address';
+import { onSignedOnLine, reach, redial, signedOnLine, subscribe as onNet } from './net';
+import { dropRounds } from './record';
+import './push'; // (pings to this browser go by who is signed in: client/who.ts `onWho`)
+import { forgetStyle } from './style'; // (and so does how the cards are dressed)
 import { store } from './store';
-import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
-import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
-import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
+import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
+import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
+import { BEACONS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -27,12 +33,28 @@ export const signedIn = (s: Signed): Account | null => (typeof s === 'object' &&
 export const waysIn = (s: Signed): Way[] | null => (typeof s === 'object' && 'ways' in s ? s.ways : null);
 
 const signed = store<Signed>('unknown');
+/** The server has said who is signed in, or it is not known any more: this window shows that, and all that goes by it is told (client/who.ts `heard`). What was being changed of anyone else is let go of. */
 const set = (next: Signed): void => {
   const you = signedIn(next);
-  heard(you ?? (waysIn(next) ? null : undefined)); // (rounds played offline go to whoever this is: client/record.ts)
+  if (you?.id !== shown()) changing.clear();
+  const was = signedIn(signed.get());
   if (you) cameIn(you.handle); // (signed in from the way in: it is your page)
+  if (you && was?.id === you.id && was.handle !== you.handle) moved(was.handle, you.handle); // (the address following your page)
   signed.set(next);
+  heard(you ?? (waysIn(next) ? null : undefined));
+  // (A real game written here that the server has not heard: its sheet, if that is up, sends it itself.)
+  const at = typeof location === 'undefined' ? null : addressIn(location.pathname);
+  if (you && leftBy(you.id) && !(at?.list === 'real' && !at.game)) void writer(you.id).refresh();
 };
+/** Nobody is signed in here, whatever the server has yet to say: the ways in are for it to say. */
+const nobody = (over: () => void): void => {
+  changing.clear();
+  leaveYourPage();
+  if (reach().server) signed.set('unknown');
+  over();
+};
+/** Who this window shows, to whoever looks at it (an account's id): online, as the server said; offline, whoever was last. Null for nobody, or not known. */
+export const displayed = (): string | null => shown() ?? (reach().server ? null : (remembered()?.id ?? null));
 
 /**
  * Who sits down, at the top of the pad. Signed in (with a name): you, your picture and name, which open your page.
@@ -61,10 +83,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; session?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off' };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(typeof v.session === 'string' && { session: v.session }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -76,70 +98,90 @@ const AGAIN_MS = [1000, 2000, 5000, 30_000];
 /** The next try, while the last ask got no answer (one at a time: any ask puts it off), and how many in a row got none. */
 let again: ReturnType<typeof setTimeout> | undefined;
 let unanswered = 0;
+/** How long the server is waited for to take a sign-out. */
+const PATIENCE_MS = 5000;
 /** How often it has been asked: only the last answer is heard (one from before a sign-in must not undo it). */
 let asks = 0;
-/** How many times a deck style has been saved to the account (`saveStyle`): an answer asked for before one may have that from before it. */
-let saves = 0;
+/** Whether it has been asked at all: until something wants to know, nothing is asked of itself. */
+let asked = false;
 
-/** Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. */
+/**
+ * Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. A sign-out
+ * owed it (client/who.ts `forget`) is told it first, by which signing in it is: it ends that one if it is the one here
+ * still, and no other. Until it has, they are not taken to be signed in again.
+ */
 async function ask(): Promise<void> {
+  asked = true;
   const n = ++asks;
-  const before = saves;
   clearTimeout(again);
   again = undefined;
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
-  const { status, body } = await askJson(PROFILE_PATH);
+  const owed = owing();
+  if (owed) {
+    const { status } = await askJson(owed.session ? `${SESSION_PATH}?of=${owed.session}` : SESSION_PATH, { method: 'DELETE', as: owed.id, patience: PATIENCE_MS });
+    if (status === 204 || status === 401) paid(owed); // (401: nobody is signed in there any more, or someone else is)
+    if (n !== asks || !reach().server) return;
+  }
+  const before = changed();
+  const { status, body } = await askJson(PROFILE_PATH, { as: null }); // (as nobody in particular: who it is is what is asked)
   if (n !== asks || !reach().server) return; // (asked again meanwhile, or offline, which asks again itself)
-  if (before !== saves) return ask();
+  if (before !== changed()) return ask(); // (something of theirs was changed meanwhile, in whichever window: this may be from before it)
   const said = read(status, body);
   const you = signedIn(said);
-  if (you && owesSignOut(you.id)) {
-    // Signed out here while offline (client/record.ts): until the server takes the sign-out, nobody is known to be
-    // signed in here, and it is tried again as a `/profile` with no answer is.
-    const res = await post('/sign-out', {}).catch(() => null);
-    if (n !== asks || !reach().server) return;
-    if (res?.ok) {
-      signedOut();
-      return ask();
-    }
-    set('unknown');
-  } else if (said !== 'unknown') {
-    if (you || waysIn(said)) signedOut(); // (nobody signed in, or someone else: no sign-out is owed; with no accounts kept, it waits for them)
+  if (you && owedOf(you)) set('unknown');
+  else if (said !== 'unknown') {
     unanswered = 0;
-    set(said);
-    if (you || waysIn(said)) void settlePush(you?.id ?? null).catch(() => {});
-    return settleStyle(said);
+    return set(said);
   }
   again = setTimeout(() => void ask(), AGAIN_MS[Math.min(unanswered++, AGAIN_MS.length - 1)]);
 }
 
-// Back in front, or the network back, while the server has not answered: asked now, not at the next try.
+let looking: Promise<void> | null = null;
+/** Who is signed in is asked again, if anything here has wanted to know: once, for all that has it do so while it is at it. */
+const look = (): void => {
+  if (asked && reach().server) looking ??= ask().finally(() => (looking = null));
+};
+
+// Back in front, or the network back: asked again. (Another window may have said nothing of what was done in it: one
+// with no storage has no way to.)
 if (typeof window !== 'undefined') {
-  const inFront = (): void => void (again !== undefined && document.visibilityState !== 'hidden' && ask());
+  const inFront = (): void => {
+    if (document.visibilityState === 'hidden') return;
+    dialled = false;
+    look();
+  };
   window.addEventListener('focus', inFront);
   window.addEventListener('online', inFront);
   document.addEventListener('visibilitychange', inFront);
 }
+// Something asked as whoever this window shows was refused (client/ask.ts): it learns why.
+onRefused((as) => void (as === shown() && look()));
+// Another window of this browser has been told that someone else is signed in, or has changed something of theirs.
+onElsewhere(() => void (asked && reach().server && ask()));
 
+/** The line to this window's table has been opened anew for who it shows, and has not said them yet: until it does, or the window is next in front, that is not tried again. */
+let dialled = false;
 /**
- * The status of an answer to any of the accounts calls but `/profile`'s own asking, heard: a 401 while someone is signed
- * in here is the signing in ended (signed out in another window, or the cookie run out), so who is signed in is asked
- * again, and this window learns it: once, for any number of 401s heard together.
+ * The line to this window's table says who it was as it opened. If the server has since said someone else, it is opened
+ * anew, and its seat, its hand and the round's record go on as whoever it is now, by their name (or a guest's, if they
+ * are at that table already). (Signed out, the server tells it itself.)
  */
-function lapsed(status: number): number {
-  if (status === 401 && signedIn(signed.get()) && !reasking) reasking = ask().finally(() => (reasking = null));
-  return status;
-}
-let reasking: Promise<void> | null = null;
+onWho(() => {
+  const [line, now] = [signedOnLine(), shown()];
+  if (line === undefined || now === undefined || owing()) return;
+  if (line === now) dialled = false;
+  else if (!dialled) dialled = redial();
+});
+onSignedOnLine((line) => {
+  if (line === undefined || shown() === undefined) return;
+  if (line === shown()) dialled = false;
+  else look();
+});
 
-let asked = false;
 /** The first to want to know sets the asking off. */
 const subscribe = (l: () => void): (() => void) => {
   const off = signed.subscribe(l);
-  if (!asked) {
-    asked = true;
-    void ask();
-  }
+  if (!asked) void ask();
   return off;
 };
 
@@ -188,6 +230,7 @@ export type Entered = 'in' | 'wrong' | 'spent' | 'busy' | 'failed';
 export async function enterCode(email: string, otp: string): Promise<Entered> {
   const res = await post('/sign-in/email-otp', { email, otp }).catch(() => null);
   if (res?.ok) {
+    paid(); // (whoever was signed in before is no more: there is no one left to sign out)
     await ask();
     return 'in';
   }
@@ -202,134 +245,75 @@ function leaveYourPage(): void {
   if (you) leavePage(you.handle);
 }
 
+/** Signed out: here at once, in every window, and at the server as soon as it can be told (`ask`), if it cannot be now. */
 export async function signOut(): Promise<void> {
-  await forgetPush().catch(() => {});
-  await post('/sign-out', {}).catch(() => null);
-  leaveYourPage();
-  await ask();
+  const you = shown();
+  if (you && remembered() && remembered()!.id !== you) return ask(); // (someone else has signed in since in another window, and this one is yet to hear: nobody is signed out but who was shown)
+  nobody(forget);
+  if (reach().server) await ask();
 }
 
-/** Asks the server to change what is said of your profile: with an `id`, only if that is who is signed in (else a 401). Null for no answer. */
-const put = (fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon; deckStyle?: DeckStyle; id?: string }): Promise<Response | null> =>
-  fetch(PROFILE_PATH, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) }).catch(() => null);
+/** What of your account can be changed, and shown as the server's answer says it now is. */
+type Part = 'name' | 'handle' | 'private' | 'beacon' | 'picture';
+/** The last change begun of each part, while it is on its way. */
+const changing = new Map<Part, symbol>();
 
-/** Some of your profile changed: whether it was taken (and the address following your page, if that moved); else, the server's no (0 for none). */
-async function change(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
-  const res = await put(fields);
-  if (!res?.ok) return lapsed(res?.status ?? 0);
-  const was = signedIn(signed.get())?.handle;
-  const next = read(res.status, await res.json().catch(() => null));
-  if (typeof next !== 'object') return 0;
-  asks++; // (an answer still on its way to who is signed in may be from before this)
-  set(next);
-  const now = signedIn(next)?.handle;
-  if (was && now && now !== was) moved(was, now);
-  return true;
+/**
+ * `parts` of your account changed, as `asking` says: you as the server now has you, or else its no (0 for none). What
+ * this window shows of each part is the answer's, if it is still you it shows, and nothing has been begun here since to
+ * change that part again. With anything of yours changed meanwhile, in whichever window, or no answer (it may have been
+ * taken all the same), the server is asked how it all came out. Every window hears of it.
+ */
+async function change(parts: Part[], path: string, asking: Asking): Promise<Account | number> {
+  const as = asking.as ?? shown();
+  if (!as) return 0;
+  const mine = Symbol();
+  for (const part of parts) changing.set(part, mine);
+  const before = changed();
+  const { status, body } = await askJson(path, { ...asking, as });
+  const next = signedIn(read(status, body));
+  const last = parts.filter((part) => changing.get(part) === mine);
+  for (const part of last) changing.delete(part);
+  if (!next) {
+    if (status < 400 || status >= 500) (changedHere(), await ask());
+    return status === 200 ? 0 : status;
+  }
+  const alone = before === changed();
+  changedHere();
+  const you = signedIn(signed.get());
+  if (shown() !== as || you?.id !== next.id) return next; // (taken, but this window shows someone else by now, or nobody)
+  if (!alone) return (await ask(), next);
+  const now: Account = { ...you, ...Object.fromEntries(last.map((part) => [part, next[part]])) };
+  signed.set(now);
+  revised(now);
+  if (you.handle !== now.handle) moved(you.handle, now.handle); // (the address following your page)
+  if (last.length < parts.length) void ask();
+  return next;
+}
+/** Some of your profile changed: whether it was taken; else, the server's no. (Your page goes by your name, until you choose its handle.) */
+async function put(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
+  const parts = Object.keys(fields) as Part[];
+  const now = await change(fields.name === undefined ? parts : [...parts, 'handle'], PROFILE_PATH, { method: 'PUT', body: fields });
+  return typeof now === 'number' ? now : true;
 }
 
 /** A new name to go by (cleaned by the server): whether it was taken. */
-export const rename = async (name: string): Promise<boolean> => (await change({ name })) === true;
+export const rename = async (name: string): Promise<boolean> => (await put({ name })) === true;
 
 /** What came of claiming a handle: yours now; someone else's, or the site's; or not, for no answer, or any other no. */
 export type Claimed = 'yours' | 'taken' | 'failed';
 
-/** What the server's answer to a claim comes to (`change`'s: taken, or its no, 0 for none). */
+/** What the server's answer to a claim comes to (`put`'s: taken, or its no, 0 for none). */
 export const claimedBy = (answer: true | number): Claimed => (answer === true ? 'yours' : answer === 409 ? 'taken' : 'failed');
 
 /** Your page moved to `handle` (in any case: the server keeps it in lower). */
-export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(await change({ handle }));
+export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(await put({ handle }));
 
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
-export const setPrivate = async (on: boolean): Promise<boolean> => (await change({ private: on })) === true;
+export const setPrivate = async (on: boolean): Promise<boolean> => (await put({ private: on })) === true;
 
 /** Who your Beacon pings when you sit down at a public table: whether it was taken. */
-export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await change({ beacon })) === true;
-
-// Your deck style (with which side your nertz pile is on) is kept with your account, so that it is yours wherever you sign in. The screen goes by this browser's
-// (client/prefs.ts); here it is taken from the account when the server says who is signed in, and saved to it as you
-// change it.
-
-/**
- * Whose this browser's deck style is (an account's id, or '' for whoever the server will say is signed in), and whether
- * that account has it yet. Until it has (however long the server could not be reached, and through a reload), what it has
- * does not undo it. Null for nobody's: chosen by a guest, or before any was kept with an account.
- */
-interface Whose {
-  of: string;
-  saved: boolean;
-}
-const WHOSE_KEY = 'nertz.deckStyle';
-function whose(): Whose | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(WHOSE_KEY) ?? 'null') as Partial<Record<keyof Whose, unknown>> | null;
-    return typeof v?.of === 'string' ? { of: v.of, saved: v.saved === true } : null;
-  } catch {
-    return null;
-  }
-}
-function setWhose(next: Whose | null): void {
-  try {
-    if (next) localStorage.setItem(WHOSE_KEY, JSON.stringify(next));
-    else localStorage.removeItem(WHOSE_KEY);
-  } catch {
-    // no storage: it is saved now or not at all
-  }
-}
-
-/** Whether this browser's deck style is still to be saved to account `id`: never one someone else chose. (With no storage, whose it is is not known: it is.) */
-const due = (id: string): boolean => {
-  const w = whose();
-  return !w || (!w.saved && (w.of === id || w.of === ''));
-};
-
-let saving = false;
-/**
- * This browser's deck style saved to the account signed in, while it is `due` there: one save at a time, then again if it
- * was changed meanwhile, so that the last chosen is the last saved. With no answer, who is signed in is asked again in a
- * while, which saves it (`settleStyle`). The answer is not heard as who is signed in: they may have signed out since.
- */
-async function saveStyle(): Promise<void> {
-  if (saving) return;
-  saving = true;
-  for (let you = signedIn(signed.get()); you && due(you.id); you = signedIn(signed.get())) {
-    const deckStyle = deckStyleOf(getPrefs());
-    const res = await put({ deckStyle, id: you.id });
-    if (!res?.ok) {
-      if (read(lapsed(res?.status ?? 0), null) === 'unknown') again ??= setTimeout(() => void ask(), AGAIN_MS.at(-1));
-      break;
-    }
-    saves++;
-    if (!due(you.id) || !sameStyle(deckStyle, deckStyleOf(getPrefs()))) continue;
-    setWhose({ of: you.id, saved: true });
-    break;
-  }
-  saving = false;
-}
-
-/**
- * The server has said who is signed in: their account's deck style is taken as this browser's. But if one chosen here is
- * still to be saved to it, that is; and if it has none, it is given this browser's, unless that is the default, or
- * someone else's.
- */
-function settleStyle(said: Signed): void {
-  const had = whose();
-  const you = signedIn(said);
-  if (!you) return void (waysIn(said) && had?.of === '' && setWhose(null)); // (it was a guest who chose it)
-  const owed = had && due(you.id);
-  if (!owed && you.deckStyle) {
-    takeStyle(you.deckStyle);
-    return setWhose({ of: you.id, saved: true });
-  }
-  if (!owed && (had || sameStyle(deckStyleOf(getPrefs()), deckStyleOf(DEFAULT_PREFS)))) return;
-  setWhose({ of: you.id, saved: false });
-  void saveStyle();
-}
-
-onStyleChosen(() => {
-  const now = signed.get();
-  setWhose(waysIn(now) ? null : { of: signedIn(now)?.id ?? remembered()?.id ?? '', saved: false });
-  void saveStyle();
-});
+export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await put({ beacon })) === true;
 
 /** The longest side of a picture as it is sent: the server draws it afresh (server/pictures.ts); this only keeps what is sent small, whatever a phone's camera made. */
 const SENT_SIDE = 1024;
@@ -355,32 +339,35 @@ export const originalOf = (picture: string): string => `${PICTURE_PATH}?of=${pic
 
 /**
  * A picture of you put up: the square `crop` of a file, or (for its address) another square of the original of the one
- * you have, which the server cuts. Or yours taken down, for null. Whether it went, or `unread` for a file that could not be read as a picture.
+ * you have, which the server cuts. Or yours taken down, for null. Whether it went; or `unread` for a file that could not be read as a picture, or `busy` for a server with no room for another just now.
  */
-export async function repicture(picture: Blob | string, crop: Crop): Promise<boolean | 'unread'>;
+export async function repicture(picture: Blob | string, crop: Crop): Promise<boolean | 'unread' | 'busy'>;
 export async function repicture(picture: null): Promise<boolean>;
-export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread'> {
+export async function repicture(picture: Blob | string | null, crop?: Crop): Promise<boolean | 'unread' | 'busy'> {
+  const as = shown(); // (whose window it is now: not who may be signed in by the time the picture is shrunk)
   const body = picture instanceof Blob ? await shrunk(picture).catch(() => null) : undefined;
   if (body === null) return 'unread';
   const square = crop && `crop=${crop.x},${crop.y},${crop.side}`;
   const at = typeof picture === 'string' ? `${originalOf(picture)}&${square}` : square ? `${PICTURE_PATH}?${square}` : PICTURE_PATH;
-  const res = await fetch(at, { method: picture ? 'PUT' : 'DELETE', credentials: 'same-origin', ...(body && { headers: { 'content-type': body.type }, body }) }).catch(() => null);
-  if (!res?.ok) {
-    lapsed(res?.status ?? 0);
-    if (res?.status === 409) void ask(); // (changed in another window: here is the one you have)
-    return false;
-  }
-  const next = read(res.status, await res.json().catch(() => null));
-  if (typeof next === 'object') set(next);
-  return typeof next === 'object';
+  const now = await change(['picture'], at, { method: picture ? 'PUT' : 'DELETE', as, ...(body && { body }) });
+  if (now === 409) void ask(); // (changed in another window: here is the one you have)
+  return now === 429 ? 'busy' : typeof now !== 'number';
 }
 
-/** The account gone for good, and with it the signing in: whether it went. */
+/** The account gone for good, and with it the signing in, and what this browser keeps of it, from when the server says so: whether it went. */
 export async function deleteAccount(): Promise<boolean> {
-  const res = await fetch(PROFILE_PATH, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
-  if (res?.ok) leaveYourPage();
-  await ask();
-  return !!res?.ok;
+  const id = shown();
+  if (!id) return false;
+  const { status } = await askJson(PROFILE_PATH, { method: 'DELETE' });
+  const gone = status === 204;
+  if (gone) {
+    forgetAll(id);
+    forgetStyle(id);
+    void dropRounds(id);
+    if (shown() === id && (remembered()?.id ?? id) === id) nobody(() => heard(null));
+  }
+  void ask();
+  return gone;
 }
 
 function readResults({ contested, won, tied }: Partial<Record<keyof Results, unknown>>): Results | null {
@@ -439,9 +426,10 @@ const record = store<{ of: string; stats: Counted<Stats> | null } | null>(null);
 export function useStats(among: RecordAmong = 'all'): Counted<Stats> | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = record.use();
+  // (And afresh as a real game is written down or taken off: `realChanges`.)
   useAnswer(
     who && `${STATS_PATH}?among=${among}`,
-    (status, body) => readStats(lapsed(status), body),
+    (status, body) => readStats(status, body),
     (stats) => who && record.set({ of: who, stats: stats && { ...stats, among } }),
     { again: `${who} ${realChanges.use()}` },
   );
@@ -457,7 +445,7 @@ export function usePage(handle: string, among: RecordAmong): [page: TheirPage | 
   const [tries, setTries] = useState(0);
   useAnswer(
     `${STATS_PATH}/${handle}?among=${among}&results`,
-    (status, body) => readPage(lapsed(status), body),
+    (status, body) => readPage(status, body),
     (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among } : page }),
     { again: `${who} ${tries}` },
   );
@@ -490,103 +478,199 @@ export function readPeople(status: number, body: unknown): Person[] | null {
   return each(body, read);
 }
 
+/** A real game's player, as the server said them on a line of a list. */
+function readListed(p: unknown): RealLine['players'][number] | null {
+  const said = p as { name?: unknown; you?: unknown; handle?: unknown } | null;
+  return said && text(said.name) && typeof said.you === 'boolean' && (said.handle === null || (text(said.handle) && handleOf(said.handle) === said.handle)) ? { name: said.name, you: said.you, handle: said.handle } : null;
+}
+/** And on its sheet. */
+function readPlayer(p: unknown): RealPlayer | null {
+  const listed = readListed(p);
+  const { id, who } = (p ?? {}) as { id?: unknown; who?: unknown };
+  return listed && text(id) && (who === null || text(who)) ? { id, who, ...listed } : null;
+}
+
 /** A real game, as the server said it: null for what is not one. */
-function readGame(g: unknown): RealGame | null {
-  const v = g as { id?: unknown; at?: unknown; mine?: unknown; draft?: unknown; finished?: unknown; players?: unknown; rounds?: unknown } | null;
-  if (!v || !text(v.id) || !whole(v.at) || typeof v.mine !== 'boolean' || typeof v.finished !== 'boolean' || (v.draft !== undefined && !text(v.draft))) return null;
-  const players = each(v.players, (p) => {
-    const said = p as { name?: unknown; you?: unknown; handle?: unknown } | null;
-    return said && text(said.name) && typeof said.you === 'boolean' && (said.handle === null || (text(said.handle) && handleOf(said.handle) === said.handle)) ? { name: said.name, you: said.you, handle: said.handle } : null;
-  });
-  const rounds = players && each(v.rounds, (r) => (Array.isArray(r) && r.length === players.length && r.every((n) => n === null || whole(n)) ? (r as (number | null)[]) : null));
-  return players && rounds ? { id: v.id, at: v.at, mine: v.mine, ...(v.draft !== undefined && { draft: v.draft }), finished: v.finished, players, rounds } : null;
+export function readGame(g: unknown): RealGame | null {
+  const v = g as Partial<Record<keyof RealGame, unknown>> | null;
+  const players = each(v?.players, readPlayer);
+  const rounds = players && each(v!.rounds, (r) => (Array.isArray(r) && r.length === players.length && r.every((n) => n === null || whole(n)) ? (r as (number | null)[]) : null));
+  const yours = v?.yours as { draft?: unknown; rev?: unknown } | null | undefined;
+  if (!v || !players || !rounds || !text(v.id) || !whole(v.at) || typeof v.finished !== 'boolean' || yours === undefined || (yours && (!text(yours.draft) || !text(yours.rev)))) return null;
+  return { id: v.id, at: v.at, yours: yours && { draft: yours.draft as string, rev: yours.rev as string }, finished: v.finished, players, rounds };
 }
 
 /** What an answer about your real games comes to: null for none to show (nobody signed in, no good answer). */
-export function readReal(status: number, body: unknown): RealGame[] | null {
-  return status === 200 ? each(body, readGame) : null;
-}
+export const readReal = (status: number, body: unknown): RealLine[] | null =>
+  status !== 200
+    ? null
+    : each(body, (g) => {
+        const v = g as Partial<Record<keyof RealLine, unknown>> | null;
+        const players = each(v?.players, readListed);
+        return v && players && text(v.id) && whole(v.at) && typeof v.finished === 'boolean' && (v.total === null || whole(v.total)) ? { id: v.id, at: v.at, finished: v.finished, players, total: v.total } : null;
+      });
 
-/** Your real games as last heard (the first `REAL_LISTED`), and who you are. */
-const real = store<{ of: string; games: RealGame[] } | null>(null);
+/** Your real games as last heard: the first of them, as many as have been asked for, and whether those are `all`; and who you are. */
+interface Reals {
+  of: string;
+  games: RealLine[];
+  all: boolean;
+}
+const real = store<Reals | null>(null);
 /** How many times a real game has been finished, edited or taken off here: your record of them is asked for afresh at each. */
 const realChanges = store(0);
+/** How often they have been asked for: only the last asking is heard. */
+let realAsks = 0;
 
-async function askReal(who: string): Promise<void> {
-  const { status, body } = await askJson(REAL_PATH);
-  const games = readReal(lapsed(status), body);
-  if (games && signedIn(signed.get())?.id === who) real.set({ of: who, games });
+/** Asks for the first of `who`'s real games afresh, until there are more than `past` of them or no more: list by list, each those after the last of the one before. */
+async function askReal(who: string, past = 0): Promise<void> {
+  const n = ++realAsks;
+  const games: RealLine[] = [];
+  for (let all = false; !all && games.length <= past; ) {
+    const last = games.at(-1);
+    const { status, body } = await askJson(last ? `${REAL_PATH}?${new URLSearchParams({ at: String(last.at), id: last.id })}` : REAL_PATH, { as: who });
+    const got = readReal(status, body);
+    if (!got || n !== realAsks || signedIn(signed.get())?.id !== who) return;
+    games.push(...got);
+    all = got.length < REAL_LISTED;
+    if (all || games.length > past) real.set({ of: who, games, all });
+  }
 }
+/** As many of them afresh as are listed. */
+const againReal = (who: string): Promise<void> => askReal(who, Math.max(0, (real.get()?.of === who ? real.get()!.games.length : 0) - 1));
 
-/** The real games you wrote down or are in, your unfinished one first, then the latest, asked for afresh each time something that shows them comes up: null until they are known. */
-export function useReal(): RealGame[] | null {
+/**
+ * The real games you wrote down or are in, your unfinished one first, then the latest: as many as have been asked for
+ * (`more`, for as many again as are listed at once), asked for afresh each time something that shows them comes up. Null until they are known.
+ */
+export function useReal(): (Pick<Reals, 'games' | 'all'> & { more: () => Promise<void> }) | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = real.use();
-  useEffect(() => void (who && askReal(who)), [who]);
-  return known?.of === who ? known.games : null;
+  useEffect(() => void (who && againReal(who)), [who]);
+  return who && known?.of === who ? { games: known.games, all: known.all, more: () => askReal(who, known.games.length) } : null;
 }
 
-/** Your real games past the first `skip`, as many as are listed at once: null for no answer. */
-export async function moreReal(skip: number): Promise<RealGame[] | null> {
-  const { status, body } = await askJson(`${REAL_PATH}?skip=${skip}`);
-  return readReal(lapsed(status), body);
+/** The real game `by` is writing, as it is kept: null for none, undefined for no answer. */
+export async function realWriting(by: string): Promise<RealGame | null | undefined> {
+  const { status, body } = await askJson(REAL_WRITING_PATH, { as: by });
+  const game = status === 200 ? (body as { game?: unknown } | null)?.game : undefined; // (an answer cut short is none)
+  return game === null ? null : (readGame(game) ?? undefined);
 }
+
+/** Each real game as it was last heard of, however it was (asked for, or answered to a change of it), by whose window heard and its id: 'none' for none of theirs. */
+const heardGames = store<Record<string, RealGame | 'none'>>({});
+const heardGame = (of: string, id: string, game: RealGame | 'none'): void => heardGames.set({ ...heardGames.get(), [`${of} ${id}`]: game });
 
 /** The real game `id`, yours or one you are in, afresh as one is changed here: 'none' for none of those, null until known. */
 export function useRealGame(id: string): RealGame | 'none' | null {
   const who = signedIn(useAccount())?.id ?? null;
-  const [game, setGame] = useState<{ id: string; game: RealGame | 'none' }>();
+  const heard = heardGames.use();
   useAnswer(
     who && `${REAL_PATH}/${encodeURIComponent(id)}`,
-    (status, body) => (lapsed(status) === 404 ? 'none' : status === 200 ? readGame(body) : null),
-    (g) => g && setGame({ id, game: g }),
-    { again: realChanges.use() },
+    (status, body) => (status === 404 ? 'none' : status === 200 ? readGame(body) : null),
+    (g) => g && who && heardGame(who, id, g),
+    { again: realChanges.use(), as: who },
   );
-  return game?.id === id ? game.game : null;
+  return heard[`${who} ${id}`] ?? null;
 }
 
-/** A change to your real games, asked of the server: what it answered (status 0 for nothing); once taken, and `counts`, your games and your record of them asked for afresh. */
-async function changeReal(path: string, method: 'POST' | 'DELETE', body?: object, counts = true): Promise<Answer> {
-  const who = signedIn(signed.get())?.id;
-  const res = who ? await fetch(path, { method, credentials: 'same-origin', ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => null) : null;
-  const answer = { status: lapsed(res?.status ?? 0), body: res ? await res.json().catch(() => null) : null };
-  if (who && res?.ok && counts) {
-    await askReal(who);
+/**
+ * A change to the real games of `by`, whose window this is, asked of the server (which does nothing for anyone else):
+ * what it answered (status 0 for nothing); once taken, and `counts`, or if one was changed elsewhere, your games and your
+ * record of them asked for afresh.
+ */
+async function changeReal(path: string, method: 'POST' | 'DELETE', by: string, body?: object, counts = true): Promise<Answer> {
+  const answer = await askJson(path, { method, body, as: by });
+  const game = readGame((answer.body as { game?: unknown } | null)?.game);
+  if (game) heardGame(by, game.id, game);
+  if ((answer.status === 200 && counts) || answer.status === 409) {
+    await againReal(by);
     realChanges.set(realChanges.get() + 1);
   }
   return answer;
 }
 
-/**
- * Keeps a real game as it is written now (server/real.ts): its id (null, for an unfinished one emptied). `{ player }`
- * for one not taken because of that player, by their place on the sheet; null for one not taken otherwise.
- */
-export async function saveReal(game: RealGameSent): Promise<{ id: string | null } | { player: number } | null> {
-  const { status, body } = await changeReal(REAL_PATH, 'POST', game, game.finished);
-  const said = body as { id?: unknown; player?: unknown } | null;
-  if (status === 200) return said && (said.id === null || text(said.id)) ? { id: said.id } : null;
-  if (status !== 400 || !said || !whole(said.player)) return null;
-  // (Who you know, asked afresh: added again, that player is whoever they are now.)
-  const who = signedIn(signed.get())?.id;
-  if (who) await askPeople(who);
-  return { player: said.player };
+/** What an answer to a sheet sent comes to. */
+export function readSaid(status: number, body: unknown): Said {
+  const said = body as { game?: unknown; off?: unknown; full?: unknown } | null;
+  if (status === 200 || status === 409) {
+    const game = readGame(said?.game);
+    return game ? (status === 200 ? { game } : { stale: game }) : status === 409 && said?.game === null ? { stale: null } : null;
+  }
+  if (status === 0 || status === 401 || status === 429 || status >= 500) return null; // (401: it waits for its writer)
+  const off = status === 400 && said?.off && typeof said.off === 'object' ? Object.entries(said.off).filter((o): o is [string, string] => text(o[1])) : [];
+  if (off.length) return { off: Object.fromEntries(off) };
+  return status === 400 && said?.full === true ? 'full' : 'no';
 }
 
-/** How many of the finished real games you wrote down have a guest of this name in them, and not the person of this handle: none, for no answer. */
-export async function guestGames(name: string, handle: string): Promise<number> {
-  const { status, body } = await askJson(`${REAL_GUESTS_PATH}?${new URLSearchParams({ name, handle })}`);
-  const said = body as { games?: unknown } | null;
-  return lapsed(status) === 200 && said && whole(said.games) ? said.games : 0;
+/** Sends the sheet of a real game of `by`'s as it is now written, to be kept (server/real.ts). */
+export async function saveReal(by: string, game: RealGameSent): Promise<Said> {
+  const { status, body } = await changeReal(REAL_PATH, 'POST', by, game, game.finished);
+  const said = readSaid(status, body);
+  if (said && typeof said === 'object' && 'off' in said) knownAsks.set(knownAsks.get() + 1);
+  return said;
 }
 
-/** Makes the guest of this name that person in all of those (`guestGames`): whether it was done. */
-export const linkGuests = async (name: string, handle: string): Promise<boolean> => (await changeReal(REAL_GUESTS_PATH, 'POST', { name, handle })).status === 200;
+/** The saver of the real game `of` is writing. */
+export const writer = (of: string): Saver => writingSaver(of, { post: (sheet) => saveReal(of, sheet), read: () => realWriting(of) });
 
-/** Takes the real game `id` off your record (the game itself, if you wrote it down): whether it was taken. */
-export const unreal = async (id: string): Promise<boolean> => (await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE')).status === 200;
+/** Who can be put in a real game, as last heard, and whose window heard. */
+const known = store<{ of: string; list: RealPerson[] } | null>(null);
+/** How many times someone was found not to be one of them: they are asked for afresh at each. */
+const knownAsks = store(0);
+
+/** What an answer to who can be put in one comes to: null for no good one. */
+export const readKnown = (status: number, body: unknown): RealPerson[] | null =>
+  status !== 200
+    ? null
+    : each(body, (p) => {
+        const listed = readListed(p);
+        const { who } = (p ?? {}) as { who?: unknown };
+        return listed && listed.handle !== null && text(who) ? { who, name: listed.name, handle: listed.handle, you: listed.you } : null;
+      });
+
+/** Who you can put in a real game, you first, afresh each time something that offers them comes up: none until they are known. */
+export function useKnown(): RealPerson[] {
+  const who = signedIn(useAccount())?.id ?? null;
+  const heard = known.use();
+  useAnswer(who && REAL_PEOPLE_PATH, readKnown, (list) => list && who && known.set({ of: who, list }), { again: knownAsks.use(), as: who });
+  return heard?.of === who ? heard.list : NOBODY;
+}
+const NOBODY: RealPerson[] = [];
+
+/** The same as they are now: null until the server has said since this came up, and said again every so often, for as long as it is. */
+export function useKnownNow(by: string): RealPerson[] | null {
+  const [now, setNow] = useState<RealPerson[] | null>(null);
+  useAnswer(REAL_PEOPLE_PATH, readKnown, (list) => list && setNow(list), { every: KNOWN_MS, as: by });
+  return now;
+}
+const KNOWN_MS = 5000;
+
+/** The finished real games `by` wrote down that have a guest of this name in them, and not `who`, each at its revision: none, for no answer. */
+export async function guestGames(by: string, name: string, who: string): Promise<Record<string, string>> {
+  const { status, body } = await askJson(`${REAL_GUESTS_PATH}?${new URLSearchParams({ name, who })}`, { as: by });
+  const games = status === 200 && (body as { games?: unknown } | null)?.games;
+  return games && typeof games === 'object' ? Object.fromEntries(Object.entries(games).filter((g): g is [string, string] => text(g[1]))) : {};
+}
+
+/** Makes the guest of this name `who` in those `games` (`guestGames`), where they are as they were: whether it was heard. (`guestGames` again says which were not.) */
+export const linkGuests = async (by: string, name: string, who: string, games: Record<string, string>): Promise<boolean> => (await changeReal(REAL_GUESTS_PATH, 'POST', by, { name, who, games })).status === 200;
+
+/** Deletes a real game `by` wrote down, as it was at this revision: whether it is gone. (Another by now, it is not, and `useRealGame` has it.) */
+export async function deleteReal(by: string, id: string, rev: string): Promise<boolean> {
+  const { status } = await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}`, 'DELETE', by, { rev });
+  return status === 200 || status === 404;
+}
+/** Takes `by` off a real game someone else wrote down: whether they are off it. */
+export async function leaveReal(by: string, id: string): Promise<boolean> {
+  const { status } = await changeReal(`${REAL_PATH}/${encodeURIComponent(id)}/me`, 'DELETE', by);
+  return status === 200 || status === 404;
+}
 
 /** Who you follow and who follows you as last heard, and who you are. */
 const people = store<{ of: string; list: Person[] } | null>(null);
+/** How long a follow waits for its answer, and the next for it. Longer than a question: it may have been taken all the same, so then the list is asked for again. */
+const FOLLOW_MS = 15_000;
 // Every answer is the whole list. Ask in order so a read cannot undo a change, nor one change undo another.
 // Everyone wanting the same list at once shares the last ask.
 let lastPeople: { reading: string | null; answer: Promise<boolean> } | null = null;
@@ -598,8 +682,8 @@ function askPeople(who: string, change?: { handle: string; on: boolean }): Promi
     await before;
     if (signedIn(signed.get())?.id !== who) return false;
     const path = change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH;
-    const { status, body } = await askJson(`${path}?list`, change ? (change.on ? 'PUT' : 'DELETE') : 'GET');
-    const list = readPeople(lapsed(status), body);
+    const { status, body } = await askJson(`${path}?list`, change ? { method: change.on ? 'PUT' : 'DELETE', as: who, patience: FOLLOW_MS } : { as: who });
+    const list = readPeople(status, body);
     if (!list) {
       if (change && (!status || status === 200)) void askPeople(who); // (no answer, or one that does not read: it may have been taken all the same)
       return false;
@@ -624,7 +708,7 @@ export function useComparisons(): Map<string, Results> | null {
   const who = signedIn(useAccount())?.id ?? null;
   const [known, setKnown] = useState<{ of: string; results: Map<string, Results> | null }>();
   useAnswer(who && `${PEOPLE_PATH}?versus`, (status, body) => {
-    if (lapsed(status) !== 200 || !Array.isArray(body)) return null;
+    if (status !== 200 || !Array.isArray(body)) return null;
     const results = new Map<string, Results>();
     for (const row of body) {
       if (!row || typeof row.handle !== 'string' || handleOf(row.handle) !== row.handle) continue;
@@ -728,7 +812,7 @@ export function useUsage(among: Among, back: number): (Usage & { total: Played; 
     const had = totals.current?.among === among ? totals.current.total : undefined;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void askJson(`${USAGE_PATH}?zone=${encodeURIComponent(zone)}&among=${among}&back=${back}${had ? '' : '&total'}`).then(({ status, body }) => {
-      const u = readUsage(lapsed(status), body);
+      const u = readUsage(status, body);
       const total = u?.total ?? had;
       if (u?.total) totals.current = { among, total: u.total };
       if (!stale) setUsage(u && total ? { ...u, total, back } : null);
@@ -741,6 +825,6 @@ export function useUsage(among: Among, back: number): (Usage & { total: Played; 
 /** The score sheet of a sitting `useUsage` listed among those `among` picks (`GET /usage/<game>`), for an admin: undefined until it is known; null for no good answer. */
 export function useSitting(game: string, among: Among): RoundResult[] | null | undefined {
   const [sheet, setSheet] = useState<{ of: string; rounds: RoundResult[] | null }>();
-  useAnswer(`${USAGE_PATH}/${encodeURIComponent(game)}?among=${among}`, (status, body) => readSitting(lapsed(status), body), (rounds) => setSheet({ of: game, rounds }));
+  useAnswer(`${USAGE_PATH}/${encodeURIComponent(game)}?among=${among}`, (status, body) => readSitting(status, body), (rounds) => setSheet({ of: game, rounds }));
   return sheet?.of === game ? sheet.rounds : undefined;
 }

@@ -92,22 +92,22 @@ export interface Choice {
  * built-in bot; there is none for a hand that is stuck with nothing left to draw). Null too where none of them is
  * legal: nothing to ask about, nor to pay for. One choice is nothing to ask about.
  */
-export function turn(view: GameState, seat: number, memory: BotMemory, rng: Rng): { reflex: { intent: Intent; memory: BotMemory } } | { choices: Choice[] } | null {
+export function turn(view: GameState, seat: number, now: number, memory: BotMemory, rng: Rng): { reflex: { intent: Intent; memory: BotMemory } } | { choices: Choice[] } | null {
   const me = view.players.find((p) => p.seat === seat);
   if (!me) return null;
   // (The built-in bot missing nothing does first what needs no deciding. Whether there is anything else to do is not
   // its to say: it never lifts part of a run, which may be the only move a hand has left.)
-  const most = chooseIntent(view, seat, freshMemory(), rng, 1, 1);
+  const most = chooseIntent(view, seat, now, freshMemory(), rng, 1, 1);
   if (most?.intent.k === 'nertz' || most?.intent.k === 'clear') return { reflex: { intent: most.intent, memory: { ...memory, draws: 0, last: null } } };
   // Each card it could take up: its nertz top, its waste top, and every face-up card of its work piles.
   const cards: { card: Card; from: 'nertz' | 'waste' | number }[] = [
     ...[top(me.nertz)].map((card) => ({ card, from: 'nertz' as const })),
     ...[top(me.waste)].map((card) => ({ card, from: 'waste' as const })),
     ...me.work.flatMap((pile, i) => faceUp(pile).map((card) => ({ card, from: i }))),
-  ].filter((c): c is { card: Card; from: 'nertz' | 'waste' | number } => !!c.card && !isHidden(c.card) && grab(view, seat, c.card.id) !== null);
+  ].filter((c): c is { card: Card; from: 'nertz' | 'waste' | number } => !!c.card && !isHidden(c.card) && grab(view, seat, c.card.id, now) !== null);
   const choices: Choice[] = cards.flatMap(({ card, from }) => {
-    const lifted = grab(view, seat, card.id)!.cards.length;
-    const drops = legalDrops(view, seat, card.id);
+    const lifted = grab(view, seat, card.id, now)!.cards.length;
+    const drops = legalDrops(view, seat, card.id, now);
     const where = from === 'nertz' ? 'your nertz pile' : from === 'waste' ? 'your waste' : `work pile ${from + 1}`;
     const what = `${face(card)}${lifted > 1 ? ` and the ${lifted - 1} on it` : ''} from ${where}`;
     const memo = (): BotMemory => ({ draws: 0, last: typeof from === 'number' ? { cardId: card.id, from } : null, blind: [] });
@@ -115,7 +115,7 @@ export function turn(view: GameState, seat: number, memory: BotMemory, rng: Rng)
       key: `${face(card)} m`,
       says: `${what} to the middle`,
       legal: lifted === 1 && drops.some((d) => d.k !== 'work'),
-      take: () => ({ intent: { k: 'move', cardId: card.id, count: 1, to: slotFor(view, seat, card, rng)! }, memory: memo() }),
+      take: () => ({ intent: { k: 'move', cardId: card.id, count: 1, to: slotFor(view, seat, card, now, rng)! }, memory: memo() }),
     };
     const works = Array.from({ length: WORK_PILES }, (_, i) => i)
       .filter((i) => i !== from)

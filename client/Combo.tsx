@@ -5,6 +5,8 @@ import { touchOnly } from './prefs';
 export interface Offer {
   name: string;
   handle?: string;
+  /** Who they are (shared/types.ts `RealPerson.who`), where that is wanted. */
+  who?: string;
   note?: string;
   now?: boolean;
 }
@@ -15,18 +17,17 @@ export interface Offer {
  * not only while the field has the focus: a tap on a phone takes the focus from the field before it lands, and a list
  * shown only with it would be gone from under the finger. One pressed leaves the focus where it was: on the field, for
  * the next; off it, no keyboard brought up on a phone. `focus`: it is there to be typed in at once, but for a phone,
- * whose keyboard would cover the names. `mark`: what is drawn before the line, to say what writing on it does. `more`:
- * how many there are besides those offered, said after them: pressed, it is the field, to find them by.
+ * whose keyboard would cover the names. `mark`: what is drawn before the line, to say what writing on it does. With
+ * them, how many there are besides (`more`), said after them: pressed, it is the field, to find them by.
  */
-export function Combo({ label, placeholder, maxLength, focus, mark, more, offers, choose }: { label: string; placeholder: string; maxLength?: number; focus?: boolean; mark?: ReactNode; more?: (typed: string) => number; offers: (typed: string) => Offer[]; choose: (o: Offer) => void }) {
+export function Combo({ label, placeholder, maxLength, focus, mark, offers, choose }: { label: string; placeholder: string; maxLength?: number; focus?: boolean; mark?: ReactNode; offers: (typed: string) => { offers: Offer[]; more?: number }; choose: (o: Offer) => void }) {
   const [typed, setTyped] = useState('');
   /** The one the arrows are on: null before they are used. */
   const [moved, setMoved] = useState<number | null>(null);
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const offered = offers(typed);
-  const besides = more?.(typed) ?? 0;
+  const { offers: offered, more = 0 } = offers(typed);
   const at = Math.min(moved ?? (typed.trim() ? 0 : -1), offered.length - 1);
   // (After the card it may be on has put the focus on its own button.)
   useEffect(() => {
@@ -43,7 +44,7 @@ export function Combo({ label, placeholder, maxLength, focus, mark, more, offers
     if (offered.length) setMoved(e.key === 'ArrowDown' ? (at + 1) % offered.length : at <= 0 ? offered.length - 1 : at - 1);
   };
   return (
-    <form className="combo" style={{ '--offers': offers('').length } as CSSProperties} onSubmit={(e) => (e.preventDefault(), chosen(offered[at]))}>
+    <form className="combo" style={{ '--offers': (typed ? offers('').offers : offered).length } as CSSProperties} onSubmit={(e) => (e.preventDefault(), chosen(offered[at]))}>
       <label>
         {mark}
         <input
@@ -72,9 +73,9 @@ export function Combo({ label, placeholder, maxLength, focus, mark, more, offers
             </button>
           ))}
         </div>
-        {besides > 0 && (
+        {more > 0 && (
           <button type="button" className="more" tabIndex={-1} onClick={() => field.current?.focus()}>
-            and {besides} more
+            and {more} more
           </button>
         )}
       </div>

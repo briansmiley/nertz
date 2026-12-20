@@ -3,6 +3,7 @@
 import { signedIn, useAccount, waysIn, type Signed } from './account';
 import { addressIn, decksIn, useAddress, type Address } from './address';
 import { reachOf, useNet, type NetState } from './net';
+import { useRemembered } from './who';
 
 /**
  * The sides of the home page's pad: the form, the way in, your page, on it who you follow or who follows you, a real
@@ -19,15 +20,17 @@ export type View = { k: 'wait' } | { k: 'table' } | { k: 'decks' } | HomeView;
 /**
  * What is up. A table, whatever the address says. Else by the address: the decks page; someone's page, on the home
  * page's pad (yours, on it who you follow or who follows you or a real game, or someone else's, for you signed in; otherwise the way in, which comes back
- * to it); the way in; or the form. With no server to ask, a page is no one's.
+ * to it); the way in; or the form. `remembered`: this browser knows who was signed in here last. With no server to ask, a page is no one's.
  */
-export function view(at: Address, net: Pick<NetState, 'room' | 'status' | 'offline'>, account: Signed): View {
+export function view(at: Address, net: Pick<NetState, 'room' | 'status' | 'offline'>, account: Signed, remembered = false): View {
   if (net.room) return { k: 'table' };
   // (A reload at a table sits straight back down: nothing of the home page meanwhile, unless it cannot.)
   if (net.status === 'rejoining') return { k: 'wait' };
   if (decksIn(at.path)) return { k: 'decks' };
   const page = reachOf(net).server ? addressIn(at.path) : null;
-  // (Whose page it is, yours or not, and whether there is a way in, is not known until the server says who is signed in.)
+  // (Whose page it is, yours or not, and whether there is a way in, is not known until the server says who is signed in.
+  // But the real game being written is in this browser, under whoever was signed in here last.)
+  if (page?.list === 'real' && !page.game && account === 'unknown' && remembered) return { k: 'home', side: 'real', game: null };
   if ((page || at.wayIn) && account === 'unknown') return { k: 'home', side: 'wait' };
   const you = signedIn(account);
   if (page && you) {
@@ -37,4 +40,4 @@ export function view(at: Address, net: Pick<NetState, 'room' | 'status' | 'offli
   return { k: 'home', side: (page || at.wayIn) && waysIn(account) ? 'in' : 'form' };
 }
 
-export const useView = (): View => view(useAddress(), useNet(), useAccount());
+export const useView = (): View => view(useAddress(), useNet(), useAccount(), !!useRemembered());

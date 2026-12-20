@@ -2,7 +2,7 @@
 // server/room.ts has it (`look`, `decide`, `wake`), a move taking its flight time out of the next pause. Seeded, so the
 // same code gives the same round. The game never runs it: the server's tests play rounds with it (server/roundlog.test.ts,
 // server/fill.test.ts), and so do the lab's tools (lab/botsim.ts, lab/noticesim.ts).
-import { applyIntent, calledBy, deal, finishDeal, isLive, landed, landsAt, openPlay, startCountdown, viewFor, type Rng } from '../shared/engine';
+import { applyIntent, calledBy, deal, finishDeal, inFlight, isLive, landsAt, openPlay, startCountdown, viewFor, type Rng } from '../shared/engine';
 import { mulberry32 } from '../shared/numbers';
 import { FLIGHT_MS, FLIGHT_STEP_MS } from '../shared/flight';
 import type { BotLevel, GameState, Intent } from '../shared/types';
@@ -44,14 +44,14 @@ export function round(levels: readonly (BotLevel | BotPlay)[], seed: number, saw
 
   const decide = (seat: number, now: number, spent: number) => {
     const b = bots[seat]!;
-    const draw = state.players[seat]!.draw;
-    if (draw && landsAt(draw) > now) {
+    const draw = inFlight(state, state.players[seat]!, now);
+    if (draw) {
       b.next = landsAt(draw); // it waits to see what its draw turns up
       return;
     }
     // (Only its look is ahead of the table's clock, by the flight of the card it just put down: the table is not.)
     const { observance, release, focus, delayMs, hand, pageMs, plans } = level(b);
-    b.pending = chooseIntent(viewFor(landed(state, now), seat), seat, b.memory, rng, observance, release, focus, plans);
+    b.pending = chooseIntent(viewFor(state, seat), seat, now, b.memory, rng, observance, release, focus, plans);
     if (b.pending) b.memory = { ...b.memory, blind: b.pending.memory.blind }; // (as Room.choose)
     const k = b.pending?.intent.k;
     const react = Math.min(BOT_REACT_MS, delayMs) * (0.75 + 0.5 * rng());
@@ -65,7 +65,6 @@ export function round(levels: readonly (BotLevel | BotPlay)[], seed: number, saw
     const seat = seats.reduce((a, s) => (bots[s]!.next < bots[a]!.next ? s : a));
     const b = bots[seat]!;
     now = b.next;
-    state = landed(state, now);
     let spent = 0;
     if (b.pending) {
       const { intent, memory } = b.pending;
@@ -78,7 +77,7 @@ export function round(levels: readonly (BotLevel | BotPlay)[], seed: number, saw
         if (intent.k === 'move') spent = (intent.to.k === 'work' ? FLIGHT_MS.row : FLIGHT_MS.centre) * level(b).hand;
       }
       const was = state;
-      state = settled(state, how);
+      state = settled(state, how, now);
       if (state !== was) log.events.push([now, null, how]);
       saw(state, now);
     }

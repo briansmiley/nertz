@@ -2,8 +2,8 @@
 // Nothing is measured here (there is no page): the buttons are fixed rectangles, about where the stylesheet puts them.
 import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
-import { clockAt, nameAt, pillsAt, rowEnd } from './fittings';
-import { computeLayout, meets, NO_FITTINGS, shapeOf, type Fittings, type Layout } from './layout';
+import { clockAt, FIELD, LINE, linesAt, nameAt, pillsAt, rowEnd, UNDER } from './fittings';
+import { computeLayout, grow, meets, NO_FITTINGS, tagged, shapeOf, type Fittings, type Layout } from './layout';
 
 /** The buttons in the corners of a window, and the clock as large as it is drawn (where: nowhere yet). */
 function corners(W: number, H: number): Fittings {
@@ -141,5 +141,47 @@ describe('the room of "I\'m stuck" and the vote', () => {
     const [room, name] = [pillsAt(L)!, nameAt(L)!];
     expect([room.x, room.w]).toEqual([name.x, name.w]);
     expect(room.y).toBeGreaterThan(name.y);
+  });
+});
+
+describe('the chat\'s lines', () => {
+  const sizes = [[393, 852], [360, 640], [320, 568], [852, 393], [667, 375], [932, 430], [1280, 800], [1024, 768], [820, 1180], [1920, 1080], [700, 500], [900, 600]] as const; // prettier-ignore
+  const table = (W: number, H: number, n: number): Layout => computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, { fit: corners(W, H) });
+
+  it('keep off the felt and everything of yours, at every size and with any number of players, with room for one at least', () => {
+    for (const [W, H] of sizes) {
+      for (let n = 2; n <= 10; n++) {
+        const L = table(W, H, n);
+        const at = linesAt(L)!;
+        for (const room of [at.still, at.passing]) {
+          const box = { x: L.fit.chat!.x + 2, y: L.fit.chat!.y + L.fit.chat!.h + UNDER, ...room };
+          expect(meets(box, grow(L.middle, L.rim)), `${W}x${H}, ${n}: the felt`).toBe(false);
+          expect(meets(box, L.me!.box), `${W}x${H}, ${n}: your cards`).toBe(false);
+          expect(room.h, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(LINE.one);
+          expect(room.w, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(90);
+        }
+        // As wide as is worth typing in, wherever the room above the felt is high enough for the field and a line.
+        const above = grow(L.middle, L.rim).y - 4 - (L.fit.chat!.y + L.fit.chat!.h + UNDER);
+        if (above >= FIELD + LINE.one) expect(at.still.w, `${W}x${H}, ${n}: the field`).toBeGreaterThanOrEqual(LINE.least);
+        // The field to type in leaves a line its room under it, or is in the row of the buttons: clear of them, and of the felt.
+        const chat = L.fit.chat!;
+        if (!at.field) expect(at.still.h, `${W}x${H}, ${n}`).toBeGreaterThanOrEqual(FIELD + LINE.one);
+        else {
+          const row = { x: chat.x + 2 + at.field.left, y: chat.y, w: at.field.width, h: chat.h };
+          expect(meets(row, chat), `${W}x${H}, ${n}: the buttons`).toBe(false);
+          expect(meets(row, grow(L.middle, L.rim)), `${W}x${H}, ${n}: the felt`).toBe(false);
+          expect(row.w).toBeGreaterThanOrEqual(LINE.least);
+          expect(row.x + row.w).toBeLessThanOrEqual(W);
+        }
+      }
+    }
+  });
+
+  it('keep off everyone else\'s cards too, on a desktop', () => {
+    for (let n = 2; n <= 10; n++) {
+      const L = table(1280, 800, n);
+      const box = { x: L.fit.chat!.x + 2, y: L.fit.chat!.y + L.fit.chat!.h + UNDER, ...linesAt(L)!.passing };
+      for (const o of L.opponents) expect(meets(box, tagged(o)), `${n} players`).toBe(false);
+    }
   });
 });

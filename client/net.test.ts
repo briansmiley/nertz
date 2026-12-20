@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { FakeConn, roomWith, send as told, startRound } from '../server/testkit';
-import { applyIntent, deal as dealRound, finishDeal, inGrace, isHidden, landed, landsAt, refused, startCountdown } from '../shared/engine';
+import { applyIntent, deal as dealRound, finishDeal, inGrace, isHidden, landsAt, startCountdown } from '../shared/engine';
 import { STOCK_CARD_MS } from '../shared/protocol';
-import { checkInvariants, card as c, felt, inPlay, lcg, move, pile, roomOf, slot, table, toPlay, upWork, wire, withPile, work } from '../shared/testkit';
-import type { Card, GameState, Intent } from '../shared/types';
-import { dealOut, dealtBy, freshDealing, freshLink, freshSync, glideMs, hearsCall, hello, onSend, onSnapshot, predict, roundNow, type Sync } from './net';
+import { checkInvariants, card as c, felt, inPlay, lcg, move, onto, pile, roomOf, table, toPlay, upWork, wire, withPile, work } from '../shared/testkit';
+import type { Card, GameState, Intent, Sent } from '../shared/types';
+import { glideMs } from './glide';
+import { allowed, asSent, dealOut, freshDealing, freshLink, freshSync, hearsCall, hello, onSend, onSnapshot, predict, roundNow, type Sync } from './net';
 
-/** How long a group that is down takes on screen to glide onto the waste (net.ts `glideMs`). */
+/** How long a group that is down takes on screen to glide onto the waste (client/glide.ts). */
 const GLIDE = glideMs();
 
 /** A tiny authoritative server for one player's messages. */
@@ -19,9 +20,9 @@ function server(game: GameState, you: number) {
     },
     snapshot: () => ({ rev, ack, room: roomOf(game, you) }),
     /** Processes one intent from `seat`; from `you` it also advances ack. */
-    apply(seat: number, intent: Intent, seq?: number) {
+    apply(seat: number, intent: Sent, seq?: number) {
       const r = applyIntent(game, seat, intent);
-      game = r.ok ? r.state : refused(game, seat, intent); // as server/room.ts does
+      game = r.state; // as server/room.ts does
       if (seq !== undefined) ack = seq;
       rev++;
       return r.ok;
@@ -37,6 +38,7 @@ function dealWithAces(): GameState {
   }
   throw new Error('no suitable deal');
 }
+
 
 const send = (sync: Sync, intent: Intent): Sync => onSend(sync, intent);
 
@@ -93,7 +95,8 @@ describe('prediction', () => {
       players: g.players.map((p) => (p.seat === 0 ? { ...p, nertz: rest.slice(0, 3), work: upWork([[king], [], [], []]), stock: rest.slice(3), waste: [] } : p)),
     };
     expect(checkInvariants(rigged)).toBeNull();
-    const kingMove: Intent = { k: 'move', cardId: king.id, count: 1, to: { k: 'slot', i: 0 } };
+    const ace = rigged.slots[0]!.cards[0].id;
+    const kingMove = move(king.id, onto(ace));
     const s = server(rigged, 0);
     let sync = onSnapshot(freshSync, s.snapshot());
     sync = send(sync, kingMove);
@@ -101,10 +104,10 @@ describe('prediction', () => {
     expect(blocked.slots[0]!.cards).toHaveLength(13);
     // What `net.send` asks: everything but the clear is refused on the predicted table, before the server has said a word.
     const nertzTop = blocked.players[0]!.nertz.at(-1)!.id;
-    for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }, { k: 'hold', cardId: nertzTop }] as Intent[]) expect(applyIntent(blocked, 0, intent).ok).toBe(false);
-    expect(applyIntent(blocked, 0, { k: 'clear', slot: 0 }).ok).toBe(true);
+    for (const intent of [{ k: 'draw' }, { k: 'stuck', on: true }, { k: 'hold', cardId: nertzTop }] as Sent[]) expect(applyIntent(blocked, 0, intent).ok).toBe(false);
+    expect(applyIntent(blocked, 0, { k: 'clear', ace }).ok).toBe(true);
     // King and clear in flight together; a flip sent between them (a stale client) is dropped by both sides.
-    sync = send(send(sync, { k: 'draw' }), { k: 'clear', slot: 0 });
+    sync = send(send(sync, { k: 'draw' }), { k: 'clear', ace });
     expect(predict(sync)!.game!.slots[0]).toBeNull();
     expect(predict(sync)!.game!.tray.map((pile) => pile.length)).toEqual([13]);
     expect(predict(sync)!.game!.players[0]!.waste).toHaveLength(0);
@@ -154,50 +157,7 @@ describe('prediction', () => {
     expect(applyIntent(predict(sync)!.game!, 0, { k: 'hold', cardId: top }, down).ok).toBe(true);
     // What is sent is replayed by the round's clock as it read when it was sent.
     expect(predict(onSend(sync, { k: 'hold', cardId: top }, down - 1))!.game!.players[0]!.holding).toBeNull();
-    expect(predict(onSend(sync, { k: 'hold', cardId: top }, down))!.game!.players[0]).toMatchObject({ holding: top, draw: null });
-  });
-
-  it('a group in flight is dealt out by the round\'s clock: a card off the stock every step, the rest on the stock yet, and the group down at its time', () => {
-    const start = inPlay([0, 1], lcg(2));
-    const AT = 1000;
-    const r = applyIntent(start, 0, { k: 'draw' }, AT);
-    if (!r.ok) throw new Error(r.reason);
-    const p = r.state.players[0]!;
-    const ids = (cards: readonly { id: string }[]) => cards.map((c) => c.id);
-    const group = ids(p.waste.slice(-3)); // in the order dealt
-    expect(p.draw).toEqual({ n: 3, at: AT });
-    expect(dealtBy(start.players[0]!, AT, AT)).toBe(start.players[0]); // no draw: the hand as it is
-    for (const k of [1, 2, 3]) {
-      const seen = dealtBy(p, AT + (k - 1) * STOCK_CARD_MS, AT);
-      expect(seen.draw).toEqual({ n: 3, at: AT, off: k }); // the group keeps its size
-      expect(ids(seen.waste)).toEqual(group.slice(0, k));
-      expect(ids(seen.stock)).toEqual([...ids(p.stock), ...group.slice(k).reverse()]); // the next to come off is on top
-      expect([...seen.waste, ...seen.stock.slice(p.stock.length)].every(isHidden)).toBe(true);
-    }
-    expect(dealtBy(p, AT + STOCK_CARD_MS - 1, AT).draw!.off).toBe(1);
-    expect(dealtBy(p, AT - 50, AT).draw!.off).toBe(1); // (the first card is off when the draw is seen)
-    // The group is held whole a step, then down: the hand as it is, faces up, gliding onto the waste (the card under it
-    // can still be taken: `down`), and once it is there, with no draw.
-    expect(dealtBy(p, landsAt(p.draw!) - 1, AT).draw!.off).toBe(3);
-    expect(dealtBy(p, landsAt(p.draw!), AT)).toEqual({ ...p, draw: { n: 3, at: AT, down: true } });
-    expect(dealtBy(p, landsAt(p.draw!) + GLIDE - 1, AT).draw).toEqual({ n: 3, at: AT, down: true });
-    expect(dealtBy(p, landsAt(p.draw!) + GLIDE, AT)).toEqual({ ...p, draw: null });
-    // A window that has it late finds the cards due by then already off, and one long after, the group down.
-    expect(dealtBy(p, AT + STOCK_CARD_MS + 5, AT).draw!.off).toBe(2);
-    expect(dealtBy(p, AT + 60_000, AT).draw).toBeNull();
-    // The cards leave from when the draw was first seen here; the group lands by the draw's own time (your own draw's is the server's, once it answers).
-    const answered = { ...p, draw: { n: 3, at: AT + 80 } };
-    expect(dealtBy(answered, AT + STOCK_CARD_MS, AT).draw!.off).toBe(2);
-    expect(dealtBy(answered, AT + 3 * STOCK_CARD_MS, AT).draw!.off).toBe(3);
-    expect(dealtBy(answered, AT + 80 + 3 * STOCK_CARD_MS, AT).draw!.down).toBe(true);
-    // Seen a little late, its cards still leave a step apart from then, and it is down a step after the last of them.
-    expect(dealtBy(p, landsAt(p.draw!), AT + 100).draw!.off).toBe(3);
-    expect(dealtBy(p, AT + 100 + 3 * STOCK_CARD_MS, AT + 100).draw!.down).toBe(true);
-    // Your own draw before the server has answered: its faces are not here, so it does not turn up, however late.
-    const mine = applyIntent(roomOf(start, 0).game!, 0, { k: 'draw' }, AT);
-    if (!mine.ok) throw new Error(mine.reason);
-    expect(mine.state.players[0]!.waste.every(isHidden)).toBe(true);
-    expect(dealtBy(mine.state.players[0]!, AT + 60_000, AT).draw).toEqual({ n: 3, at: AT, off: 3 });
+    expect(predict(onSend(sync, { k: 'hold', cardId: top }, down))!.game!.players[0]).toMatchObject({ holding: top });
   });
 
   it('deals out a group in flight at this window\'s own pace, from when it first had the draw, whenever the snapshots come', () => {
@@ -207,35 +167,35 @@ describe('prediction', () => {
     if (!r.ok) throw new Error(r.reason);
     // (This window's clock and the round's read alike, until a quicker snapshot puts the round's forward.)
     const snap = (rev: number, game: GameState, ms: number) => ({ rev, ack: -1, room: { ...roomOf(game, 0), clock: { ms, running: true } } });
-    const theirs = (out: ReturnType<typeof dealOut>) => out.room!.game!.players[1]!;
+    const theirs = (out: ReturnType<typeof dealOut>) => out.dealing.glides.get(card);
+    const card = r.state.players[1]!.waste.at(-1)!.id;
     // On screen before the draw: nothing is due.
     let sync = onSnapshot(freshSync, snap(0, start, AT - 500), AT - 500);
     let out = dealOut(freshDealing, sync, AT - 500);
-    expect([out.wait, out.dealing.looking, out.dealing.flights.size]).toEqual([null, true, 0]);
-    // Their draw reaches this window 400 ms late: its first card leaves now, and the next a step on.
-    const seen = AT + 400;
+    expect([out.wait, out.dealing.looking, out.dealing.glides.size]).toEqual([null, true, 0]);
+    // Their draw reaches this window 100 ms late: its first card leaves now, and the next a step on.
+    const seen = AT + 100;
     sync = onSnapshot(sync, snap(1, r.state, seen), seen);
     out = dealOut(out.dealing, sync, seen);
-    expect([theirs(out).draw, out.wait, out.dealing.flights.get(1)]).toEqual([{ n: 3, at: AT, off: 1 }, STOCK_CARD_MS, { card: r.state.players[1]!.waste.at(-3)!.id, at: seen }]);
-    // Dealt on when its timer is up: a card a step, then held whole a step, then down. The group keeps its size (`n`).
+    expect([theirs(out), out.wait]).toEqual([{ seat: 1, at: 1, ran: 0 }, STOCK_CARD_MS]);
+    expect(out.room!.game!.players[1]).toEqual(sync.server!.game!.players[1]); // (the draw itself is as the engine has it, whatever is on screen)
+    // Dealt on when its timer is up: a card a step, then held whole a step, then down.
     out = dealOut(out.dealing, sync, seen + STOCK_CARD_MS);
-    expect([theirs(out).draw, out.wait]).toEqual([{ n: 3, at: AT, off: 2 }, STOCK_CARD_MS]);
+    expect([theirs(out)!.at, out.wait]).toEqual([2, STOCK_CARD_MS]);
     out = dealOut(out.dealing, sync, seen + 2 * STOCK_CARD_MS);
-    expect([theirs(out).draw, out.wait]).toEqual([{ n: 3, at: AT, off: 3 }, STOCK_CARD_MS]);
+    expect([theirs(out)!.at, out.wait]).toEqual([3, STOCK_CARD_MS - 100]); // (down by the rules 100 ms before it is here)
     const held = out.dealing;
-    // Another snapshot of the same draw does not start it over; one that came 100 ms quicker puts its cards forward with the clock.
-    const quicker = onSnapshot(sync, snap(2, r.state, seen + 2 * STOCK_CARD_MS + 100), seen + 2 * STOCK_CARD_MS);
-    expect(dealOut(held, quicker, seen + 2 * STOCK_CARD_MS).dealing.flights.get(1)!.at).toBe(seen + 100);
-    out = dealOut(held, onSnapshot(sync, snap(2, r.state, seen + 2 * STOCK_CARD_MS), seen + 2 * STOCK_CARD_MS), seen + 2 * STOCK_CARD_MS + 1);
-    expect(out.dealing.flights.get(1)!.at).toBe(seen);
+    // Another snapshot of the same draw does not start it over, nor does one that came 60 ms quicker hurry it: that puts the round's clock forward, not what is shown.
+    const quicker = dealOut(held, onSnapshot(sync, snap(2, r.state, seen + 2 * STOCK_CARD_MS + 60), seen + 2 * STOCK_CARD_MS), seen + 2 * STOCK_CARD_MS + 1);
+    expect([quicker.now, theirs(quicker)]).toEqual([seen + 2 * STOCK_CARD_MS + 61, { seat: 1, at: 3, ran: 2 * STOCK_CARD_MS + 1 }]);
     out = dealOut(held, sync, seen + 3 * STOCK_CARD_MS);
-    expect([theirs(out).draw, out.wait]).toEqual([{ n: 3, at: AT, down: true }, GLIDE]); // down here, though the snapshot has it in flight yet, and gliding onto the waste
+    expect([theirs(out)!.at, out.wait]).toEqual(['gliding', GLIDE]); // down here, though the snapshot has it in flight yet, and gliding onto the waste
     out = dealOut(out.dealing, sync, seen + 3 * STOCK_CARD_MS + GLIDE);
-    expect([theirs(out).draw, out.wait]).toEqual([null, null]);
+    expect([theirs(out)!.at, out.wait]).toEqual(['over', null]);
     // A window that was not looking when the draw was made (it has just sat back down) goes by the draw's own time,
     // and finds the cards due by then already off.
-    const back = dealOut({ ...held, looking: false, flights: new Map() }, onSnapshot(freshSync, snap(0, r.state, seen), seen), seen);
-    expect([back.dealing.flights.get(1)!.at, theirs(back).draw!.off]).toEqual([AT, 3]);
+    const back = dealOut({ ...held, looking: false }, onSnapshot(freshSync, snap(0, r.state, AT + 400), AT + 400), AT + 400);
+    expect(theirs(back)).toEqual({ seat: 1, at: 3, ran: 400 });
   });
 
   it('holds a group in flight where it lies once the round is not live, and starts afresh at no table', () => {
@@ -246,15 +206,19 @@ describe('prediction', () => {
     let sync = onSnapshot(freshSync, snap(0, r.state, 1000), 1000);
     let out = dealOut(freshDealing, onSnapshot(freshSync, snap(0, start, 1000), 1000), 1000);
     out = dealOut(out.dealing, sync, 1000);
-    expect(out.room!.game!.players[1]!.draw!.off).toBe(1);
+    const theirs = (out: ReturnType<typeof dealOut>) => out.dealing.glides.get(r.state.players[1]!.waste.at(-1)!.id)!.at;
+    expect(theirs(out)).toBe(1);
     // Nertz is called: the group stays as it lies however long the window looks (until the round is over, and it is back on the stock).
-    const called: GameState = { ...r.state, status: { at: 'grace', calledBy: 0, unheard: [1] } };
+    const called: GameState = { ...r.state, status: { at: 'grace', calledBy: 0, unheard: [1], clock: 1000 } };
     sync = onSnapshot(sync, snap(1, called, 1000 + 2 * STOCK_CARD_MS), 1000 + 2 * STOCK_CARD_MS);
     out = dealOut(out.dealing, sync, 60_000);
-    expect([out.room!.game!.players[1]!.draw!.off, out.wait, out.dealing.at]).toEqual([1, null, 1000]);
+    expect([theirs(out), out.wait]).toEqual([1, null]);
+    // A window that comes back to it has it as the call did, not as the clock has gone on since.
+    const back = dealOut({ ...out.dealing, looking: false }, onSnapshot(freshSync, snap(0, called, 3000), 3000), 3000);
+    expect([theirs(back), back.wait]).toEqual([1, null]);
     // No table: nothing in flight and nothing remembered, but that the window was looking.
     out = dealOut(out.dealing, freshSync, 60_000);
-    expect([out.room, out.wait, out.dealing]).toEqual([null, null, { flights: new Map(), led: null, pace: 1, looking: true, at: null, queued: null }]);
+    expect([out.room, out.wait, out.dealing]).toEqual([null, null, { ...freshDealing, looking: true }]);
   });
 
   it('a queued draw waits for its group to lie on the waste here, its faces and its glide and all, and goes once', () => {
@@ -273,18 +237,18 @@ describe('prediction', () => {
     expect(dealOut(queued, answered, due - 1)).toMatchObject({ next: false, wait: 1, dealing: { queued: queued.queued } });
     const goes = dealOut(queued, answered, due);
     expect(goes).toMatchObject({ next: true, dealing: { queued: null } });
-    expect(applyIntent(goes.room!.game!, 0, { k: 'draw' }).ok).toBe(true);
+    expect(allowed(goes.room, due, { k: 'draw' })).toBe(true);
     expect(dealOut(goes.dealing, answered, due + 1).next).toBe(false);
-    // Down at the server: it glides here all the same, and then the hand is the snapshot's own, not one made anew each time.
-    const down = onSnapshot(answered, snap(landed(r.state, due), 2, 1, due - GLIDE), due - GLIDE);
+    // Down at the server: it glides here all the same, and the room is the snapshot's own throughout, not one made anew each time.
+    const down = onSnapshot(answered, snap(r.state, 2, 1, due - GLIDE), due - GLIDE);
     const gliding = dealOut(queued, down, due - 1);
-    expect([gliding.next, gliding.room!.game!.players[0]!.draw]).toEqual([false, { n: 3, at: AT, down: true }]);
+    expect([gliding.next, gliding.dealing.glides.get(queued.queued)!.at, gliding.room]).toEqual([false, 'gliding', down.server]);
     const lies = dealOut(gliding.dealing, down, due);
-    expect([lies.next, lies.room, lies.dealing.flights.size]).toEqual([true, down.server, 0]);
+    expect([lies.next, lies.dealing.glides.get(queued.queued)!.at]).toEqual([true, 'over']);
     // Nothing left to wait for: paused, or over.
     const paused = onSnapshot(answered, snap(r.state, 2, 1, AT, { paused: { by: 'player', id: 1 } }), AT);
     expect(dealOut(queued, paused, AT + 10).dealing.queued).toBeNull();
-    const called = onSnapshot(answered, snap({ ...r.state, status: { at: 'grace', calledBy: 1, unheard: [0] } }, 2, 1, AT), AT);
+    const called = onSnapshot(answered, snap({ ...r.state, status: { at: 'grace', calledBy: 1, unheard: [0], clock: AT } }, 2, 1, AT), AT);
     expect(dealOut(queued, called, AT + 10).dealing.queued).toBeNull();
   });
 
@@ -329,7 +293,7 @@ describe('prediction', () => {
     const r = applyIntent(start, 1, { k: 'draw' }, AT);
     if (!r.ok) throw new Error(r.reason);
     const snap = (rev: number, game: GameState, ms: number, pace: number) => ({ rev, ack: -1, room: { ...roomOf(game, 0), clock: { ms, running: true, pace } } });
-    const off = (out: ReturnType<typeof dealOut>) => out.room!.game!.players[1]!.draw?.off;
+    const off = (out: ReturnType<typeof dealOut>) => out.dealing.glides.get(r.state.players[1]!.waste.at(-1)!.id)!.at;
     // On screen before the draw, at half speed; their draw comes 1000 ms later here, 500 on the round's clock.
     let sync = onSnapshot(freshSync, snap(0, start, AT - 500, 0.5), 4000);
     let out = dealOut(freshDealing, sync, 4000);
@@ -431,7 +395,7 @@ describe('prediction', () => {
     s.apply(0, { k: 'move', cardId: myAce.id, count: 1, to: { k: 'felt', x: 0, y: 0 } });
 
     let sync = onSnapshot(freshSync, s.snapshot());
-    const to = { k: 'slot', i: 0 } as const;
+    const to = onto(myAce.id);
     sync = send(sync, { k: 'move', cardId: mine.id, count: 1, to });
     expect(predict(sync)!.game!.slots[0]!.cards.at(-1)!.id).toBe(mine.id);
 
@@ -562,14 +526,15 @@ describe('prediction', () => {
     };
     expect(checkInvariants(rigged)).toBeNull();
 
+    const ace = rigged.slots[3]!.cards[0].id;
     const theirs = server(rigged, 1);
     let sync = onSnapshot(freshSync, theirs.snapshot());
-    sync = send(sync, { k: 'clear', slot: 3 });
+    sync = send(sync, { k: 'clear', ace });
     expect(predict(sync)!.game!.tray).toHaveLength(0); // not theirs to clear: the replay skips it
 
     const mine = server(rigged, 0);
     sync = onSnapshot(freshSync, mine.snapshot());
-    sync = send(sync, { k: 'clear', slot: 3 });
+    sync = send(sync, { k: 'clear', ace });
     const game = predict(sync)!.game!;
     expect(game.slots[3]).toBeNull();
     expect(game.tray.map((t) => t.at(-1)!.rank)).toEqual([13]);
@@ -612,10 +577,86 @@ describe('prediction', () => {
     expect(sync).toEqual({ rev: -1, pending: [], seq: 0, synced: false, server: had.server, lead: had.lead });
     expect(predict(sync)).toBe(had.server); // (what was sent and not answered died with the line)
     expect(roundNow(sync, 5100)).toBe(1100);
-    sync = onSnapshot(sync, snap(0, 3000), 7050); // e.g. the server restarted: rev is low again. (And 50 ms slower on the way: the clock is not put back.)
+    sync = onSnapshot(sync, snap(0, 3000), 7050); // e.g. the server restarted: rev is low again. And the clock is reckoned afresh: it may have been stopped meanwhile.
     expect(sync).toMatchObject({ rev: 0, synced: true });
-    expect(roundNow(sync, 7050)).toBe(3050);
+    expect(roundNow(sync, 7050)).toBe(3000);
     expect(send(sync, { k: 'draw' }).pending[0]!.seq).toBe(1);
+  });
+});
+
+describe('a window behind the server', () => {
+  const snap = (game: GameState, you: number, rev: number, ack: number, ms: number) => ({ rev, ack, room: { ...roomOf(game, you), clock: { ms, running: true } } });
+  const taken = (r: ReturnType<typeof applyIntent>): GameState => {
+    if (!r.ok) throw new Error(r.reason);
+    return r.state;
+  };
+
+  it('plays on an Ace of its own before the server has said where its pile is: another Ace let go first does not send the card to the other pile', () => {
+    for (const other of ['SA', 'HA']) {
+      const s = server(table([{ work: [other] }, { work: ['HA', 'H2'] }]), 1);
+      let sync = onSnapshot(freshSync, s.snapshot());
+      sync = send(sync, move('1:HA', felt(0.5, 0)));
+      sync = send(sync, move('1:H2', onto('1:HA')));
+      expect(predict(sync)!.game!.slots[0]!.cards.map((x) => x.id)).toEqual(['1:HA', '1:H2']);
+      s.apply(0, move(`0:${other}`, felt(-0.5, 0))); // there first, and has the slot
+      expect(sync.pending.map((p) => s.apply(1, p.intent, p.seq))).toEqual([true, true]);
+      expect(s.game.slots.slice(0, 2).map((p) => p!.cards.map((x) => x.id))).toEqual([[`0:${other}`], ['1:HA', '1:H2']]);
+    }
+  });
+
+  it('can take the card under its own group for as long as it shows the group in flight, on a line slower than a draw: the server calls the draw off too', () => {
+    const game = table([{ waste: 'D9', stock: 'C2 C3 C4 C5 C6 C7', work: ['S5'] }, {}]);
+    // Its clock is 80 ms behind the server's (the way here), and the draw takes 80 ms more to get there.
+    let sync = onSnapshot(freshSync, snap(game, 0, 0, -1, 1000), 80);
+    let out = dealOut({ ...freshDealing, looking: true }, sync, 80);
+    sync = onSend(sync, { k: 'draw' }, roundNow(sync, 100));
+    const drawn = roundNow(sync, 100) + 160;
+    const there = taken(applyIntent(game, 0, { k: 'draw' }, drawn));
+    // 600 ms on and still unanswered, the group's faces are not here: it is held in flight, and the 9 can be taken.
+    out = dealOut(out.dealing, sync, 100);
+    out = dealOut(out.dealing, sync, 700);
+    expect([...out.dealing.glides.values()]).toMatchObject([{ at: 3 }]);
+    expect(allowed(out.room, out.now, { k: 'hold', cardId: '0:D9' })).toBe(true);
+    // It gets there 600 ms after the draw did, the group down 90 ms.
+    expect(applyIntent(there, 0, { k: 'hold', cardId: '0:D9' }, drawn + 600)).toMatchObject({ ok: true, state: { players: [{ holding: '0:D9', draw: null, waste: { length: 1 } }, {}] } });
+  });
+
+  it('reckons the clock afresh on a new line: a pause it missed does not turn a group up early, nor offer a draw the server would refuse', () => {
+    const game = table([{ waste: 'C3', work: ['H4', 'S5'] }, {}]);
+    const there = taken(applyIntent(game, 0, { k: 'draw' }, 1050));
+    const before = onSnapshot(onSnapshot(freshSync, snap(game, 0, 1, 0, 1000), 1000), snap(there, 0, 2, 1, 1060), 1060);
+    const screen = dealOut({ ...freshDealing, looking: true }, before, 1060);
+    // The line drops; the round is paused at 1100 and goes on 2 s later; back at 1200 by its clock.
+    const back = onSnapshot({ ...before, ...freshLink }, snap(there, 0, 0, 0, 1200), 3200);
+    expect(roundNow(back, 3200)).toBe(1200);
+    const seen = dealOut({ ...screen.dealing, looking: false }, back, 3200); // (a new connection, as `connect` has it)
+    // 150 ms into the draw: one card off, and the next due in 20.
+    expect([[...seen.dealing.glides.values()].map((g) => g.at), seen.wait]).toEqual([[1], 20]);
+    expect(allowed(seen.room, 1200, { k: 'draw' })).toBe(false);
+  });
+
+  it('calls Nertz as the room will have it, the others yet to hear: the round waits here too, and is not over and then going on again', () => {
+    const game = table([{ nertz: [], work: ['S5'] }, { nertz: 'C3', work: ['H4'] }]);
+    const drawn = taken(applyIntent(game, 1, { k: 'draw' }, 1000));
+    let sync = onSnapshot(freshSync, snap(drawn, 0, 0, -1, 1000), 0);
+    sync = onSend(sync, asSent(sync.server, { k: 'nertz' }), 1050);
+    expect(predict(sync)!.game).toMatchObject({ status: { at: 'grace', calledBy: 0, unheard: [1] }, players: [{}, { draw: { n: 3 }, waste: { length: 3 } }] });
+    sync = onSnapshot(sync, snap(taken(applyIntent(drawn, 0, { k: 'nertz', unheard: [1] }, 1080)), 0, 1, 1, 1080), 80);
+    expect(predict(sync)!.game).toMatchObject({ status: { at: 'grace' }, players: [{}, { draw: { n: 3 }, waste: { length: 3 } }] });
+  });
+
+  it('a group down at the table before this window ever had it just lies there; one it was dealing out is down here too', () => {
+    const game = table([{ stock: 'C2 C3 C4 C5' }, {}]);
+    const there = taken(applyIntent(game, 0, { k: 'draw' }, 1000));
+    const at = (out: ReturnType<typeof dealOut>) => [...out.dealing.glides.values()].map((g) => g.at);
+    const late = onSnapshot(freshSync, snap(there, 1, 0, -1, 1510), 0);
+    const came = dealOut({ ...freshDealing, looking: true }, late, 0);
+    expect([at(came), came.wait]).toEqual([['over'], null]);
+    const had = dealOut({ ...freshDealing, looking: true }, onSnapshot(freshSync, snap(there, 1, 0, -1, 1400), 0), 0);
+    expect(at(had)).toEqual([1]);
+    const sync = onSnapshot(onSnapshot(freshSync, snap(there, 1, 0, -1, 1400), 0), snap(there, 1, 1, -1, 1520), 120);
+    const next = dealOut(had.dealing, sync, 120);
+    expect([at(next), next.wait]).toEqual([['gliding'], GLIDE]);
   });
 });
 
@@ -623,7 +664,7 @@ describe('a refused drop in the replay', () => {
   it('ends the hold, as it will on the server: the predicted hand is empty once the race is known to be lost', () => {
     const s = server(table([{ work: ['S2', 'D5', 'C9', 'H9'] }, { work: ['S2'] }], { slots: [pile('SA')] }), 0);
     const [mine, theirs] = s.game.players.map((p) => p.work[0]!.cards[0]!) as [Card, Card];
-    const to = slot(0);
+    const to = onto(s.game.slots[0]!.cards[0].id);
     let sync = onSnapshot(freshSync, s.snapshot());
     sync = send(sync, { k: 'hold', cardId: mine.id });
     sync = send(sync, { k: 'move', cardId: mine.id, count: 1, to });

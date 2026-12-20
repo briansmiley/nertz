@@ -1,5 +1,6 @@
 // The score sheet: of the rounds at the table (`Results`), and of a sitting kept (`Sheet`, client/Usage.tsx).
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useModalFocus } from './dismiss';
 import { hasSeat } from '../shared/protocol';
 import type { PlayerView, RoomView, RoundLine, RoundResult } from '../shared/types';
 import { useBackColour, useColourOf } from './colours';
@@ -13,7 +14,7 @@ import { Pad } from './Pad';
 import { Crown } from './icons';
 import { inRound, scoredMost } from '../shared/engine';
 import type { Onward } from './stage';
-import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, Unseat, Watching } from './Seats';
+import { Act, AddBot, AwayMark, BotName, enoughToDeal, Named, seatless, Short, StandUp, SEAT_STATUS, Unseat, Watching } from './Seats';
 
 const timeOfDay = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 /** When something ended, as it is written: `6 Dec, 21:04`. */
@@ -86,18 +87,21 @@ export const onwardSays = (onward: Onward, brief: boolean): string => (onward.re
  * who is seated and who is not, the table's reset; or, the next round dealt already, the way to it (`onward`). Opened
  * while a round is on (`onClose` puts it away, as Done and a press beside it do), it is only to read.
  */
-export function Results({ room, onward, onClose }: { room: RoomView; onward?: Onward | null; onClose?: () => void }) {
+export function Results({ room, onward, onClose, returnTo }: { room: RoomView; onward?: Onward | null; onClose?: () => void; returnTo?: RefObject<HTMLElement | null> }) {
   const colourOf = useColourOf();
   const me = room.players.find((p) => p.id === room.me);
   const host = room.players.find((p) => p.isHost);
   const between = !onClose;
+  const root = useRef<HTMLElement>(null);
+  const done = useRef<HTMLButtonElement>(null);
+  useModalFocus(root, !between, { initial: done, returnTo });
   const deals = between && !!me?.isHost;
   /** Whether they have a hand of the round on the table. */
   const dealt = (p: PlayerView) => !!room.game && inRound(room.game, p.seat);
   /** Whose line of the round this is, if they are still in the room: a line goes by who played it, not by who has its seat now. */
   const of = (s: { id: number }) => room.players.find((p) => p.id === s.id);
   return (
-    <main className="solo over" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
+    <main ref={root} className="solo over" role={onClose && 'dialog'} aria-modal={onClose && true} aria-label={onClose && 'Score sheet'} onClick={(e) => e.target === e.currentTarget && onClose?.()}>
       <Pad wide className="results">
         <Sheet
           rounds={room.rounds}
@@ -106,7 +110,7 @@ export function Results({ room, onward, onClose }: { room: RoomView; onward?: On
           line={(s, earlier) => {
             const p = of(s);
             /** On the latest round, which is also who will be dealt next: no longer at the table (stood up since, watching or waiting for a seat again, or left), their line faint and their name not in the colour they played in; the name says why. An earlier round is a record, everyone in it as they played. */
-            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : seatless(p);
+            const up = earlier ? null : !p ? 'Left' : hasSeat(p) ? null : SEAT_STATUS[seatless(room, p).status];
             /** Where their page is: as the room tells it while they are in it, and as their line kept it once they have left. */
             const handle = p ? p.handle : s.handle;
             return {
@@ -157,7 +161,7 @@ export function Results({ room, onward, onClose }: { room: RoomView; onward?: On
           under={between && <Watching room={room} />}
         />
         {onClose ? (
-          <button type="button" className="go" autoFocus onClick={onClose}>
+          <button type="button" className="go" ref={done} onClick={onClose}>
             Done
           </button>
         ) : onward ? (

@@ -12,12 +12,12 @@
 //   Whoever hosts finds the table's own settings at the bottom of theirs: chat
 //   and voice, whether the table is listed, and between rounds the seats.
 // - `TableRules`: the seats and whether the table is private, as art on the lobby sheet, for everyone to read.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { percent } from '../shared/numbers';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
 import { BEACONS, type Account, type Beacon, type RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
-import { actionsAt, pauseKeyAction, perform } from './actions';
+import { actionsAt } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
 import { Bug, Gear, Incognito, MenuIcon, Turn, WholeScreenIcon, warmMenuIcons } from './icons';
 import { OwnBacks } from './BackPicker';
@@ -27,7 +27,7 @@ import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
 import { setBeacon, signedIn, useAccount } from './account';
 import { usePush } from './push';
-import { useRemembered } from './record';
+import { useRemembered } from './who';
 import { fitting } from './fittings';
 import { useWindow } from './viewport';
 import { shapeOf } from './layout';
@@ -149,9 +149,10 @@ function YourBeacon({ you }: { you: Account }) {
           <>
             <label htmlFor="beacon-receive">Receive</label>
             <div className="check">
-              <input id="beacon-receive" type="checkbox" checked={pushes === 'on'} disabled={pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
+              <input id="beacon-receive" type="checkbox" checked={pushes === 'on' || pushes === 'stuck'} disabled={pushes === 'blocked'} onChange={(e) => void setPush(e.target.checked)} />
               {pushes === 'blocked' && <small>Blocked in browser settings</small>}
-              {pushes === 'failed' && <small role="alert">Couldn't turn on. Try again.</small>}
+              {pushes === 'failed' && <small role="alert">Couldn't turn it on. Try again.</small>}
+              {pushes === 'stuck' && <small role="alert">Couldn't turn it off yet. Try again.</small>}
             </div>
           </>
         )
@@ -313,10 +314,6 @@ export function Corner({ room }: { room?: RoomView | null }) {
     setPrefs({ muted });
     return muted ? 'Muted' : 'Unmuted';
   });
-  // The pause key pauses or unpauses, when you may; the card over a paused table says so, not the button.
-  const pausing = pauseKeyAction(room);
-  useHotkey(prefs.pauseKey, room && pausing ? () => (perform(pausing, room), pausing === 'pause' ? 'Paused' : 'Resumed') : null);
-
   /** What can be done to the table now (actions.ts). */
   const actions = actionsAt(room ?? null, useReach(), useConnected());
   useDismiss(root, !!open, () => openCorner(null));
@@ -326,6 +323,11 @@ export function Corner({ room }: { room?: RoomView | null }) {
   const shape = shapeOf(W, H - pad.b);
   /** Feedback has a button of its own, bottom right; where there is no room for it (a phone), the menu leads to it. */
   const own = shape === 'wide';
+  const menu = useRef<HTMLButtonElement>(null);
+  const knob = useCallback((button: HTMLButtonElement | null) => {
+    menu.current = button;
+    fitting('knobs')(button);
+  }, []);
   /** The score sheet can be opened: there are rounds on it, and one is on (between rounds it is up, or on its way). */
   const scores = !!room && room.phase === 'playing' && room.rounds.length > 0;
   useEffect(() => {
@@ -340,7 +342,7 @@ export function Corner({ room }: { room?: RoomView | null }) {
       <div className={`corner${shape === 'tall' ? ' top' : ''}`}>
         <button
           type="button"
-          ref={fitting('knobs')}
+          ref={knob}
           className={`knob${menuUp ? ' on' : ''}`}
           aria-expanded={menuUp}
           aria-controls="menu"
@@ -380,7 +382,7 @@ export function Corner({ room }: { room?: RoomView | null }) {
           {feedback}
         </div>
       )}
-      {open === 'scores' && scores && <Results room={room} onClose={() => openCorner(null)} />}
+      {open === 'scores' && scores && <Results room={room} returnTo={menu} onClose={() => openCorner(null)} />}
     </div>
   );
 }

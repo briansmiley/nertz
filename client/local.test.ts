@@ -111,6 +111,22 @@ describe('a local line', () => {
     expect(bots((await seated()).room()!)).toEqual([]);
   });
 
+  // SMI-711: the table said one name, and its round went to the record of whoever had signed in since in another window.
+  it('you are whoever was last signed in here, by their name, from the moment that changes; and so is whose the round is', async () => {
+    const { heard, forget } = await import('./who');
+    heard({ id: 'priya', name: 'Priya', picture: null });
+    const w = await seated();
+    const me = () => w.room()!.players.map((p) => [p.name, !!p.guest]);
+    expect(me()).toEqual([['Priya', false]]);
+    heard({ id: 'ruth', name: 'Ruth', picture: null });
+    await settled();
+    expect(me()).toEqual([['Ruth', false]]);
+    forget();
+    await settled();
+    expect(me()).toEqual([['Ruth', true]]);
+    w.line.close();
+  });
+
   it('has no table but the one it opens: one asked for by its code is not found, and nonsense for a hello ends it', async () => {
     const asked = dial();
     await settled();

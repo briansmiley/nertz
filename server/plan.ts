@@ -66,9 +66,9 @@ function handOf(view: GameState, seat: number, room: boolean): Hand | null {
   return {
     nertz: known(top(me.nertz)),
     left: me.nertz.length,
-    // (A group in flight is not there to play yet, and its faces are not shown. Nor is any card under the top one: what
-    // lies there is found out when the top is played, as a person finds it out.)
-    waste: me.draw ? null : known(top(me.waste)),
+    // (Never asked with a group in flight: bot.ts. Nor is any card under the top one looked at: what lies there is found
+    // out when the top is played, as a person finds it out.)
+    waste: known(top(me.waste)),
     work: me.work.map((w) => ({ down: w.down, up: faceUp(w).filter((c): c is Card => !isHidden(c)), shut: false })),
     mid,
     free: room ? view.slots.filter((s) => s === null).length : 0,

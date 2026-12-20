@@ -1,7 +1,7 @@
 // Wire protocol (JSON over one websocket) and inbound validation.
 import { parseSocialMsg, type SocialClientMsg, type SocialServerMsg, isId as isPlayerId } from './chat';
 import { TABLE } from './table';
-import type { AnyCard, BotLevel, GameState, Intent, PileRef, PlayerView, RoomView, RoundResult, Seats } from './types';
+import type { AnyCard, BotLevel, GameState, PileRef, PlayerView, RoomView, RoundResult, Seats, Sent } from './types';
 import { round3 } from './numbers';
 import { BACK_KINDS, BACKS, type Back } from './backs';
 
@@ -102,7 +102,7 @@ export type ClientMsg =
   /** Open a new table, and sit down at it; the server picks the code and answers with the first snapshot (`room.code`). */
   | { t: 'create'; name: string; token: string }
   /** Come into (or reconnect to) an existing table: to a seat if one is free and no round is being played, and else to watch, until you ask for one (`sit`). An unknown code is an error. */
-  | { t: 'join'; room: string; name: string; token: string }
+  | { t: 'join'; room: string; name: string; token: string; back?: true }
   | { t: 'start' }
   /** For trying things out, refused by a server in production: the table, just opened, is built into a screen at once (`SCREENS`). Whoever deals, in the lobby before the first round. */
   | ({ t: 'screen' } & ScreenAsked)
@@ -116,7 +116,7 @@ export type ClientMsg =
   | { t: 'seats'; step: 1 | -1 }
   /** Whoever deals, at any time: keep the table off the home page's list of tables (on), or put it back there (off). Its code still lets anyone in. */
   | { t: 'unlisted'; on: boolean }
-  | { t: 'intent'; seq: number; intent: Intent }
+  | { t: 'intent'; seq: number; intent: Sent }
   | { t: 'leave' }
   /** Whoever deals, between rounds: start over. Everyone's score goes back to nothing and the table to its lobby, as before the first deal. */
   | { t: 'reset' }
@@ -162,8 +162,8 @@ export type ClientMsg =
   | SocialClientMsg;
 
 export type ServerMsg =
-  /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built. A page of another build is loaded again (client/net.ts `renew`). */
-  | { t: 'welcome'; build: string | null }
+  /** The first thing every socket is told: the build of the client this server serves (shared/build.ts), or null with none built (a page of another build is loaded again: client/net.ts `renew`); and who the socket is signed in as (`Account.id`), or null for nobody. Said again if it is signed out while it is open, in whichever window. */
+  | { t: 'welcome'; build: string | null; as?: string | null }
   /** Full snapshot. `rev` rises on every room change; `ack` is the highest intent seq processed from this client. */
   | { t: 'state'; rev: number; ack: number; room: RoomView }
   /** A complaint about something this connection sent. It changes nothing: the connection goes on. */
@@ -309,6 +309,8 @@ export const hasSeat = (p: PlayerView): p is SeatedView => p.seat !== null;
  */
 export const taking = <P extends { seat: number | null; out?: unknown }>(p: P): p is P & { seat: number } => p.seat !== null && !p.out;
 export const MAX_PLAYERS = 10; // (more than six is new: the table was drawn for six, and is laid out more tightly beyond)
+/** Standing can put more than MAX_WATCHERS on the side, but never opens another place in the room as a whole. */
+export const MAX_MEMBERS = MAX_PLAYERS + MAX_WATCHERS;
 /** How many seats are still to be had: none when as many are taken as the table has (or more, if it was lowered while they were). */
 export const freeSeats = (s: Seats): number => Math.max(0, s.of - s.taken);
 /** The fewest seats the table may be set to: never fewer than are taken (nobody is stood up), nor than a round needs. */
@@ -320,12 +322,14 @@ export const NERTZ_SIZE = 13;
 export const SLOTS_PER_PLAYER = 4;
 /** How long a player who was holding a card when Nertz was called has to put it down. */
 export const GRACE_MS = 4000;
-/** How long after a call shows in a window a card can still be taken up there, to be put down within `GRACE_MS`: then the window says it has heard. */
+/** How long after a call shows in a window a card can still be taken up there, to be put down within `GRACE_MS`: then the window says it has heard. The window keeps this time itself: the server only hears, in order, what it sent before and after. */
 export const GRAB_MS = 100;
 /**
  * The longest a call waits to be heard in a window, from when it is made (within `GRACE_MS`). A window says it has
  * heard a round trip and `GRAB_MS` after the call; one that has not by then (asleep in the background, or on a line
- * slower than this) is taken to have, and a card it takes up from then on is too late.
+ * slower than this) is taken to have, and a card it takes up from then on is too late. So a window that chose to say
+ * nothing would have most of this second for one card. Waiting less would cost honest players theirs, whenever a line or
+ * a page stands still for a moment: from the server the two look alike.
  */
 export const HEAR_MS = 1000;
 /**
@@ -341,13 +345,13 @@ export const DEAL_MS = DEAL.lead + DEAL.work + DEAL.pause + (NERTZ_SIZE - 1) * D
  * Dealing from the stock takes time, as it does with real cards: one draw deals a group of three, and its cards
  * come off the stock one at a time, this far apart, the group turning up this long after the third. So a draw takes
  * half a second, and the next can start once its group is up. The server puts the group on the waste in one step and
- * holds everyone to that time by the round's clock (`PlayerState.draw`); each window deals the cards out on its own.
+ * holds everyone to that time by the round's clock (`Draw`); each window deals the cards out on its own.
  */
 export const STOCK_CARD_MS = 170;
 /**
- * How long after its group is down by the server's clock a draw can still be called off by a take its owner's window
- * made with the group in flight on screen (`Intent` `callsOff`): that window has it down a round trip later. Past it,
- * the take is too stale to rewind a draw long looked at.
+ * How long after its group is down by the round's clock a draw can still be called off by a take of the card under it:
+ * the window that took it had the group in flight yet, a round trip behind. Past it, the take is too stale to rewind a
+ * draw long looked at.
  */
 export const CALL_OFF_MS = 1000;
 /** The dealer's "1, 2, 3, NERTZ!": one beat per number, and play opens on the word. */
@@ -405,9 +409,10 @@ export const MAX_SLOTS = SLOTS_PER_PLAYER * MAX_PLAYERS;
 /** The longest run there is: King down to Ace. */
 const MAX_RUN = 13;
 
-function parsePileRef(raw: unknown): PileRef | null {
+function parsePileRef(raw: unknown): PileRef | { k: 'slot'; i: number } | null {
   if (!isObj(raw)) return null;
   if (raw.k === 'work') return isIndex(raw.i, WORK_PILES) ? { k: 'work', i: raw.i } : null;
+  if (raw.k === 'pile') return isId(raw.ace) ? { k: 'pile', ace: raw.ace } : null;
   if (raw.k === 'slot') return isIndex(raw.i, MAX_SLOTS) ? { k: 'slot', i: raw.i } : null;
   if (raw.k === 'felt') return isCoord(raw.x, TABLE.hw) && isCoord(raw.y, 1) ? { k: 'felt', x: round3(raw.x), y: round3(raw.y) } : null;
   return null;
@@ -422,19 +427,16 @@ function parseDrag(v: Record<string, unknown>): DragAt | null {
   return isId(v.id) && isCoord(v.w, 2) && v.w >= 0 && h && p ? { id: v.id, w: round3(v.w), h, p } : null;
 }
 
-/** A take's `callsOff`, if it is a time on the round's clock; dropped otherwise. */
-const callsOff = (raw: Record<string, unknown>): { callsOff?: number } =>
-  typeof raw.callsOff === 'number' && Number.isFinite(raw.callsOff) ? { callsOff: raw.callsOff } : {};
-
-/** Returns a clean copy of a well-formed intent, or null. Never throws. */
-export function parseIntent(raw: unknown): Intent | null {
+/** Returns a clean copy of a well-formed intent, or null. Never throws. (One from before SMI-715 may say which draw a take calls off, `callsOff`: the card taken says that, and it is dropped.) */
+export function parseIntent(raw: unknown): Sent | null {
   if (!isObj(raw)) return null;
   switch (raw.k) {
     case 'move': {
       const to = parsePileRef(raw.to);
       const count = raw.count;
       if (!isId(raw.cardId) || !Number.isInteger(count) || !to || !isIndex((count as number) - 1, MAX_RUN)) return null;
-      return { k: 'move', cardId: raw.cardId, count: count as number, to, ...callsOff(raw) };
+      const move = { k: 'move' as const, cardId: raw.cardId, count: count as number };
+      return to.k === 'slot' ? { ...move, to } : { ...move, to };
     }
     case 'draw':
       return { k: 'draw' };
@@ -450,9 +452,9 @@ export function parseIntent(raw: unknown): Intent | null {
     case 'heard':
       return { k: 'heard' };
     case 'clear':
-      return isIndex(raw.slot, MAX_SLOTS) ? { k: 'clear', slot: raw.slot } : null;
+      return isId(raw.ace) ? { k: 'clear', ace: raw.ace } : isIndex(raw.slot, MAX_SLOTS) ? { k: 'clear', slot: raw.slot } : null;
     case 'hold':
-      return isId(raw.cardId) ? { k: 'hold', cardId: raw.cardId, ...callsOff(raw) } : null;
+      return isId(raw.cardId) ? { k: 'hold', cardId: raw.cardId } : null;
     case 'release':
       return { k: 'release' };
     default:
@@ -514,7 +516,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       if (!name || !TOKEN_RE.test(v.token)) return null;
       if (v.t === 'create') return { t: 'create', name, token: v.token };
       const room = typeof v.room === 'string' ? v.room.trim().toUpperCase() : '';
-      return isRoomCode(room) ? { t: 'join', room, name, token: v.token } : null;
+      return isRoomCode(room) ? { t: 'join', room, name, token: v.token, ...(v.back === true && { back: true as const }) } : null;
     }
     case 'start':
       return { t: 'start' };

@@ -198,7 +198,7 @@ body:has(main.home):has(.corner.top) .banner.net {
   }
 }
 
-/* Watching, or sitting down next round (App.tsx): chalk on the felt along the foot of the window, where whoever is
+/* Watching, or sitting down next round (Seats.tsx): chalk on the felt along the foot of the window, where whoever is
    watching has no cards (the table is laid out above it: layout.ts `WATCH`, one line 40 high, 12 above the bottom).
    The eye or the chair, what you are, why in quieter chalk, and what you can do about it, as "I'm stuck" is drawn. */
 .spectating {
@@ -256,25 +256,11 @@ body:has(main.home):has(.corner.top) .banner.net {
   font-weight: 500;
 }
 
-/* What it offers: a chalk word underlined (as the first page's Sign out is), tipped a little so it reads as a thing to
-   press, and further under the pointer. */
-.spectating button {
+.spectating .sit {
   flex: none;
   display: inline-flex;
-  align-items: baseline; /* (its words, not its icon, are what it stands on the line by) */
+  align-items: baseline;
   gap: 4px;
-  margin-left: 10px;
-  padding: 5px 2px 6px;
-  border: 0;
-  background: none;
-  color: var(--chalk);
-  font: 600 14px/1.1 var(--ui);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.22em;
-  rotate: -3deg;
-  transition: rotate 0.15s ease;
 }
 
 .spectating button img.art {
@@ -282,13 +268,6 @@ body:has(main.home):has(.corner.top) .banner.net {
   width: 22px;
   height: 22px;
   margin: -4px 0;
-}
-
-@media (hover: hover) {
-  .spectating button:hover {
-    rotate: -7deg;
-    text-decoration-color: currentColor;
-  }
 }
 
 /* What the connection card offers while the line is down (LineCard.tsx `Line`): the menu's globe and words, small and

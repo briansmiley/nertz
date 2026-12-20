@@ -225,6 +225,34 @@ describe('the way in', () => {
   });
 });
 
+describe('a real game finished', () => {
+  it('is at its own address, in the place of its sheet: and nowhere else', async () => {
+    const a = await open('/u/ada');
+    a.showPage('ada', 'real');
+    a.keptAs('0a1b');
+    expect(trail()).toBe('/u/ada [/u/ada/real/0a1b]');
+    a.keptAs('2c');
+    expect(trail()).toBe('/u/ada [/u/ada/real/0a1b]');
+    a.goBack();
+    expect(trail()).toBe('[/u/ada] /u/ada/real/0a1b');
+  });
+});
+
+describe('a window with something in it that would be lost', () => {
+  it('asks before it goes until everyone who holds it has let go', async () => {
+    const asks = new Set<unknown>();
+    vi.stubGlobal('addEventListener', (_: string, f: unknown) => asks.add(f));
+    vi.stubGlobal('removeEventListener', (_: string, f: unknown) => asks.delete(f));
+    const a = await open('/u/ada/real');
+    const unsent = a.holdWindow();
+    const edited = a.holdPage(() => {});
+    edited();
+    expect(asks.size).toBe(1);
+    unsent();
+    expect(asks.size).toBe(0);
+  });
+});
+
 describe('at a table', () => {
   it('the address names it at home, and nothing else of the query is touched; left, it names none', async () => {
     const a = await open('/?deal=aces');
