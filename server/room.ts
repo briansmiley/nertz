@@ -193,13 +193,13 @@ export const BOT_NAMES = [
  * change deletes every upgrade from a version older than production's (the `kept` of https://nertz.fly.dev/healthz):
  * once production writes a version, no table of an older one is left.
  */
-export const KEPT = 16;
+export const KEPT = 17;
 /**
  * The shape of a `Kept` of each version: its fingerprint, as server/room.test.ts takes it (every path in one, and the
  * kind of value there). That test fails when a table's shape is not the one written here for `KEPT`: then put `KEPT`
  * up by one and add the new shape under it. Never change one already here.
  */
-export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41', 16: '68c85b667a48' };
+export const KEPT_SHAPES: Readonly<Record<number, string>> = { 10: 'd77d3ea3223e', 11: 'd77d3ea3223e', 12: '2c06f461ee3c', 13: '566085320da7', 14: 'a4bcf50c6679', 15: '545e914fab41', 16: '68c85b667a48', 17: 'd8fb1b3b4d75' };
 
 /**
  * How a `Kept` of each version before `KEPT` becomes one of the next, on the JSON as it was written: `Room.restored`
@@ -226,6 +226,8 @@ const UPGRADES: Readonly<Partial<Record<number, (kept: Kept) => Kept>>> = {
     const players = kept.players.map(({ chatFrom: _, ...p }: KeptPlayer & { chatFrom?: number }) => p);
     return { ...kept, social: { text, voice, watchText, watchVoice }, players };
   },
+  // A round says when it ended (SMI-718): those scored before do not (`RoundResult.at`).
+  16: (kept) => kept,
 };
 
 /** Whether a table kept as version `v` comes back: it is `KEPT`, or `UPGRADES` has a step from it and from each version after it up to `KEPT`. The deploy asks this (scripts/kept.ts). */
