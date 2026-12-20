@@ -78,8 +78,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
     Faster: `10f_nA`); then the hands, in seat order, yours first. One hand alone is everyone's; with several, each its
     own, and a hand left empty or not given is dealt as usual (`3_nA_`: three at the table, only yours set up).
   - a hand is its piles separated by `.`, each a letter and its cards, top first: `n` the nertz pile, `1`-`4` the work
-    piles from the left, `w` the waste, `s` the stock, `m` the middle (each card the top of a pile of that deck's
-    from its Ace: `m5H` puts A♥-5♥ down).
+    piles, from the one beside the nertz pile out (so from the right, unless **Nertz on left** is on), `w` the waste,
+    `s` the stock, `m` the middle (each card the top of a pile of that deck's from its Ace: `m5H` puts A♥-5♥ down).
   - a card is a rank (`A`, `2`-`9`, `T` or `10`, `J`, `Q`, `K`) and a suit (`S`, `H`, `D`, `C`); a rank alone
     is all four suits (`A` = `ASAHADAC`; `A*` works too).
   - under the cards named, as many of the deal's own lie as would have been dealt there (face down, on a work pile);
@@ -837,6 +837,7 @@ server/   Node http + ws
   chat.ts       one table's chat as it is passed on, rate limit, host switches, voice presence and signalling relay. No IO.
   index.ts      http server, websocket upgrade on /ws, room registry, static files from dist/, /healthz, /tables (the home page's list) and /tables/<code> (whether an invite link's table is there), /api/auth, /profile, /stats and /stats/<handle>
   db.ts         what outlives the process: the one SQLite file, and the tables of ours in it
+  forget.ts     what goes with an account, both as it goes and at the next boot
   accounts.ts   signing in with Google or a code by email (Better Auth): the only file that knows how
   profile.ts    /profile: one's own name to go by, and one's account deleted
   stats.ts      /stats: one's own record; /stats/<handle>: someone's page, their record and yours against them
@@ -860,7 +861,7 @@ scripts/  what a deployed server may need run by hand (in the production image)
 lab/      code the game never runs: hand-run tools, measurements, work in progress; lab/README.md lists them
 ```
 
-Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves) and `tsx`
+Dependencies at runtime: `ws`, `better-auth` (accounts), `sharp` (pictures people put up of themselves), `web-push` (Beacon's pings) and `tsx`
 (runs the TypeScript server directly, so there is no server build step). `react`, `react-dom` and `motion` (card
 animation) are the client's, built into `dist/`, so they are development dependencies. (The image still gets `react` and `react-dom`, as optional peers of `better-auth`.)
 
@@ -875,11 +876,12 @@ is a few kilobytes and a busy table is a few messages a second.
 - Two apps, each one `shared-cpu-1x` machine serving the built client and the websocket from the same origin: `nertz` and
   `nertz-staging`. The `Dockerfile` and `fly.toml` are their whole configuration: port 8080, health check on `/healthz`,
   connection-based concurrency.
-- `.github/workflows/deploy.yml` deploys them: a push to `staging` runs the checks and deploys staging; a push to `main`
-  runs the checks and deploys prod, games or not (they come back paused, below), unless what a table keeps has changed
-  (`KEPT`, against the `kept` the live server gives on `/healthz`): then it waits up to 90 minutes for no game on (even
-  where those tables can be upgraded, below). Exactly one machine each (`--ha=false`): two would split tables across
-  processes.
+- `.github/workflows/deploy.yml` runs the checks on each push to `staging` or `main`, then deploys staging or production.
+  If the live server says it has had trouble keeping games, or has no database, the deploy waits up to 90 minutes for
+  no game on, or for that server to be keeping games again. On `main` it waits the same way if this build cannot read the tables the live server keeps (its `kept`
+  on `/healthz`, against `scripts/kept.ts`). An upgrade alone never delays the deploy. A game counts while someone
+  is connected to a table that has dealt, even between rounds. Three unanswered checks in a row let the deploy go ahead.
+  Each app has just one machine (`--ha=false`), since two would split tables across processes.
 - An idle machine is suspended, memory kept (`auto_stop_machines = "suspend"`), and resumed on the next request. Fly only
   suspends a machine with no open connections, and every player at a table holds a websocket, so a game in progress keeps
   it up.
@@ -898,10 +900,32 @@ is a few kilobytes and a busy table is a few messages a second.
   A table nobody comes back to is forgotten as ever. A change
   to what a table keeps puts `KEPT` (in `server/room.ts`) up by one and adds to `UPGRADES` how a table of the last
   version becomes one of this, where it can: a table kept by a server from before is brought back upgraded, and one
-  that cannot be is not brought back. The same change deletes every upgrade from a version older than production's (the
+  that cannot be is not brought back. A table from a newer build stays on the volume untouched, its code still taken.
+  The same change deletes every upgrade from a version older than production's (the
   `kept` on its `/healthz`). With no database (no `DATA_DIR`), every table and score is gone, as before.
 - Outgrowing one machine (unlikely) means routing by table code, for example with Fly's `fly-replay` header, so that a table
   always lands on the machine that owns it.
+
+### If a release goes wrong
+
+The way to put a bad release right is another change through staging. Never put the old image on the upgraded
+volume or run an old Deploy job again. That job builds the old commit. The old code can lose open tables, leave a deleted
+player's name on a score sheet, show the wrong part of a picture or fail to take down a real game. Take a volume snapshot just before a release
+in case the file is ruined. Restoring it loses everything written since and can bring back deleted accounts. The game
+keeps no list of deletions, so there is no way to tell from the snapshot which accounts those were.
+
+Fly goes by the HTTP status of `/healthz`, which stays 200 so that players can get back to the one machine.
+After the switch Deploy reads the answer too. On either app it fails if `ok` is false or `database` is anything
+but `open`, and leaves the new server running.
+
+- With `failed` the log says `nothing is kept: the database could not be opened`, followed by the reason. Guests
+  can play, but their rounds are lost. With `off` no database was asked for. Both apps should have `DATA_DIR` set.
+- With `lost` the file went away or the server failed to keep a table or a round. The log says which write failed.
+  Later writes may work, but only a restart clears the warning.
+- If the database opened but sign-in failed, the log says `accounts are off` and why.
+
+If the wait before the switch runs out, the old server is still up. Once no game is on, start a new run of
+Deploy in Actions on the latest commit of the branch.
 
 ### Previews
 
@@ -916,8 +940,8 @@ is a few kilobytes and a busy table is a few messages a second.
   the workflow starts the preview over: it destroys the machine and volume, makes a new volume seeded from staging as
   for a new preview, deploys once more, and says so on the PR comment. Anything made on the preview before is gone.
 - A new preview starts from a copy of **staging's database**, taken once, after its volume is made: read-only
-  from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code and account token, then
-  put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
+  from `nertz-staging` (never `nertz`), scrubbed on the runner of every session, sign-in code, account token and Beacon
+  subscription, then put in place and the machine restarted. Accounts, profiles, rounds, hands and reports come over, and people's
   pictures (`pictures/`) with them; the originals those were cut from (`originals/`) and report screenshots do not, so those are missing there. Until the copy is in place the app has
   an `UNSEEDED` secret, so a run cancelled by the next push leaves the copy to that run. If staging cannot be reached,
   the preview starts empty, with a warning on the run, and the next push tries again (over anything made on it since).
@@ -1012,7 +1036,6 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   over the line of text under your nertz pile.
 - **Chat in a small window.** With the panel open during a round in a window under about 1250 px wide, it lies over the
   captions under your nertz pile and, narrower still, over the pile's edge. Hide it to play.
-- **No spectators.**
 
 ## Accounts
 
@@ -1033,7 +1056,7 @@ address stays as it is (so Google comes back to it), and the browser's back turn
 address is the table's (`/?room=<code>`): wherever the browser's back or forward lands, it is put back, so a reload sits
 back down. Only `client/address.ts` writes the address, and `client/view.ts` alone says what is up from it.
 
-Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and the picture they put up (never Google's; their initial without one), their record, and under it the
+Everyone signed in also has a page for others to see, at `/u/<handle>`, the home page with the pad turned to it: their name and their picture (their initial without one; Google's is put up for them the first time, below), their record, and under it the
 record of whoever is looking against them. Only someone signed in can see it (anyone else is shown the way in, on the pad, which
 comes back to it). At a table, someone signed in sees the names of the others signed in there as links to their pages,
 in the lobby and on the score sheet; each opens in a tab of its own, so the table stays where it is. A page made
@@ -1051,10 +1074,16 @@ file cannot be opened the game runs without it, and the log says so (`nothing is
   at it (`game`: from the table's opening, or its last start-over), how it ended, how long it took, each hand's score,
   who played it within the sitting, the name it was played under and whether they had left before the end, and each snipe (who sniped whom, with which card). A hand played signed in also
   carries the account's id. A hand nobody played (no move, draw or card taken up in the round: idle, or gone unnoticed) is
-  left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone, or the server restarted) is not kept. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
+  left out, and so is any snipe of it; a round with none played is not kept. A round left unfinished (everyone gone for good) is not kept; one under way as the server stops comes back with its table, and is kept once it is played out. Tables of ours are made by the list of migrations in `server/db.ts`: to change one, add an entry.
+- **Tables** (`room`): every open table, as a restart brings it back (see [Hosting](#hosting)); gone with the table.
+- **Round logs** (`round_log`): how a round was played, move by move; the oldest go as room is needed.
+- **Offline sittings** (`offline_sitting`): which account a sitting played offline belongs to.
+- **Real games** (`real_game`, `real_player`, `real_score`): games with real cards, written down by someone signed in, and who took themselves off one.
+- **Follows** (`follow`): who follows whom.
+- **Browsers** (`device`): where Beacon's pings go, for whoever has Receive on there.
 - **Reports** (`server/reports.ts`): what players send with the bug button (see [Feedback](#feedback)).
 - **Accounts**: Better Auth's own tables (user, session, account, verification), which it brings up to date on boot:
-  who signed in, as Google or their email says. Nothing of ours writes to them.
+  who signed in, as Google or their email says. Deleting an account takes its sign-ins with it.
 - **Profiles** (`profile`): who someone is at the table, theirs to change: for now the name they go by (null until a
   new email account chooses one). Made with the account (from Google's first name), and gone with it. With it its
   `handle`, naming their page (`/u/<handle>`): made from the name they go by (`Zoë Q` is `zoe-q`; `ada-2`, `ada-3`, …
@@ -1073,24 +1102,35 @@ a page is private, and a guest not even that. Only a socket opened from a page o
 page it is a guest's. The same account in two windows (or on two devices) is one player at a table: the newer window takes them over and
 the older is closed (`Room.join`), so a round has at most one hand of an account, and the database holds it to that.
 
-`GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
+`GET /stats?among=all|humans|mixed|bots|real` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
 a person): no bots (humans; a round played alone is one too, though nobody is beaten in it), two people or more and bots
-(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Your page and
-someone else's choose among them under the record: the one chosen, as its drawing and its word (All, Humans, Humans and
-bots, Bots), and pressed, all four to choose from; the choice is remembered in the browser, and until one is made it is Humans. A record counts rounds
-played, rounds won (nobody in the round scored more, and somebody else played), rounds they called Nertz in, points and
+(mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Real life
+counts the scores written down for finished games played with real cards, apart from every round played here.
+The choice above the figures is remembered in the browser, and until one is made it is Humans. While the next
+figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
+A record counts rounds played, rounds won, rounds they called Nertz in, points and
 cards played to the middle in all and the most of each in one round, nertz cards left in all, how far ahead they finish,
 and snipes made and suffered. 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
 the others in a round who scored less, a tie counting half, averaged over the rounds with someone else in them: 1 for
 first, 0 for last and ½ for the middle of a table of any size (an average place would mean something else at two than at
 six). Your page shows it as a percentage, and the sums as so much a round.
 
-`GET /stats/<handle>?among=...` is someone's page (`Page`): the name they go by, the picture they put up, their record, and the asker's against
+`GET /stats/<handle>?among=...&results` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
 them (`Versus`: the rounds both played signed in, how many each finished ahead in, the edge (how far ahead of the other the asker finished on average: the places between them over the table less one, a tie counting half, shown as a signed percentage), and each one's points over them; null
 on one's own page). The handle may come in any case. 401 for nobody signed in, before anything is looked up, so nobody else can tell whether a handle is
 anyone's; 404 for a handle that is nobody's (an account deleted takes its page with it), and for a private page asked
 for by anyone but its owner, so that it cannot be told from one that is nobody's.
+
+A round on your own counts for your points and averages. Only a round with someone to beat counts for W–L. Beat the
+best of the other scores, or match it, and you win: a shared first is a win for each. Against one person it is their
+score alone you have to beat, and to match it is a tie. Ties go between wins and losses (W–T–L). Press the figure, or the word over either list
+of people, for a win percentage, a tie counting half. One choice, kept in the browser, for all of them.
+
+`GET /profile/people?list` asks who you follow and who follows you. Following and Followers alone ask for
+`?versus` too, your record against each of them over the rounds played here. Someone whose page is private has
+no handle in the list and no figures. You can still unfollow them in the margin of Following. The game asks
+first, as you cannot follow them again while their page is private.
 
 Rounds played offline count too, for whoever was last signed in in that browser (a sign-in that was good is trusted
 offline: there is nobody to ask), unless **Save stats** (in the settings while offline, when someone was signed in
@@ -1110,9 +1150,12 @@ in: a 200, so that a guest's page load logs no error); `PUT {name?, handle?, pri
 lower), whether their page is private, their Beacon (below), or any of them together (anything else, or none, is a 400; a handle someone else
 has, or one kept for the site, is a 409, and then nothing is changed); `DELETE` the account. Changes are taken only from `PUBLIC_URL`.
 Deleting takes the profile, the user, its sessions and its link to Google in one transaction, and leaves their hands and
-reports kept as nobody's, with no name to them; any table they are sitting at plays on with them as a guest. Someone who
+reports kept as nobody's, with no name to them (`server/forget.ts` says, for each thing above, whether it goes or stays as nobody's); any table they are sitting at plays on with them as a guest. Someone who
 asks with the bug button instead (`public/privacy.html` says they may) is deleted by hand: with the database open, run
-the statements of the three `forget`s (`server/accounts.ts`, `rounds.ts`, `reports.ts`) for their id in one transaction.
+the statements of `server/forget.ts` and the two deletes in `server/accounts.ts` for their id in one transaction.
+At boot the server uses the same rules to clear what an older server left of anyone gone, and removes pictures
+and originals no profile names. If either fails the server logs it and carries on. It skips both on a database
+from a newer build.
 
 ### Beacon
 
@@ -1153,7 +1196,7 @@ takes that to mean there is no signing in and shows nothing about it. The same w
 be opened: the game runs without them, and the log says why (`accounts are off: ...`).
 
 Of someone signed in with Google, the name, email address and picture Google has are kept, taken afresh each time they
-sign in; of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
+sign in (the picture is put up as theirs the first time only, unless they have put up one of their own, and is theirs to change or take down); of someone signed in by email, the address. Nothing else: not the address or browser they signed in from, and not Google's tokens for their account
 (`public/privacy.html` says so, to them).
 
 To turn them on (names as in `.env.example`; on Fly, `fly secrets set NAME=value -a <app>`, once per app):

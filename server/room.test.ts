@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -3493,7 +3494,7 @@ describe('server over real sockets', () => {
 
   it('answers /healthz, serves the client with an SPA fallback and does not leak files', async () => {
     const get = (path: string) => fetch(`http://127.0.0.1:${server.port}${path}`);
-    expect(await (await get('/healthz')).json()).toMatchObject({ ok: true, games: 0, kept: KEPT, testing: true });
+    expect(await (await get('/healthz')).json()).toMatchObject({ ok: true, database: 'off', games: 0, kept: KEPT, testing: true });
     vi.stubEnv('NODE_ENV', 'production');
     try {
       expect(await (await get('/healthz')).json()).toMatchObject({ testing: false });
@@ -4247,6 +4248,49 @@ describe('a table kept over a restart of the server', () => {
     afterEach(async () => {
       await server.close();
       rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('leaves a table from a newer server where it is, even as the others are forgotten', async () => {
+      const file = join(dir, 'nertz.db');
+      const db = new DatabaseSync(file);
+      const kept = JSON.stringify({ v: KEPT + 1, code: 'NEXT', more: [1, 2] });
+      db.prepare('insert into room values (?, ?)').run('NEXT', kept);
+      db.prepare('insert into room values (?, ?)').run('PAST', '{"v":1}');
+      db.close();
+      const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        await restarted();
+        expect(said).toHaveBeenCalledWith('1 table from a newer server left alone');
+      } finally {
+        said.mockRestore();
+      }
+      expect(server.rooms.size).toBe(0);
+      server.sweep(Date.now() + 11 * 60_000);
+      server.update();
+      expect(rows(file, 'room')).toEqual([{ code: 'NEXT', kept }]);
+    });
+
+    it('says when it stops keeping tables without cutting off a game', async () => {
+      const a = await Client.open(server.port, null, 'Ann');
+      const b = await Client.open(server.port, a.code, 'Bob');
+      await startOver(server.rooms.get(a.code)!, a, [a, b]);
+      const health = () => fetch(`http://127.0.0.1:${server.port}/healthz`);
+      expect(await (await health()).json()).toMatchObject({ ok: true, database: 'open', games: 1 });
+      const db = new DatabaseSync(join(dir, 'nertz.db'));
+      db.exec("create trigger full before insert on room begin select raise(abort, 'full'); end");
+      db.close();
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        server.keep();
+        const res = await health();
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ ok: false, database: 'lost', games: 1, rooms: 1 });
+        await a.did({ k: 'draw' });
+      } finally {
+        said.mockRestore();
+        await a.close();
+        await b.close();
+      }
     });
 
     it('stopped for an update, the server pauses every round, tells every window why as it closes it, and keeps the tables; the next one has them back, and a window sits back down by its token', async () => {

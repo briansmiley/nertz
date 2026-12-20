@@ -13,7 +13,7 @@ import { json, readJson, readUpTo, TOO_BIG } from './http';
 import { MAX_SENT_BYTES, pictureAt, type Pictures } from './pictures';
 import { transaction, type Db } from './db';
 import type { Reports } from './reports';
-import type { Rounds } from './rounds';
+import { oldList, type Rounds } from './rounds';
 
 /** All of it that can be changed, and room to spare. */
 const MAX_BODY_BYTES = 1024;
@@ -114,9 +114,9 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
   };
 
   /**
-   * GET who you follow and who follows you (with you against each one, for a page that is not theirs alone); PUT
-   * someone's handle (in any case) to follow them, DELETE it to unfollow them: answered with them all as they now are. Only someone whose page you can see is anyone to follow: a handle that is nobody's, or a
-   * private page's, is 404, as at `/stats/<handle>`; your own, 400. Unfollowing is answered alike whoever the handle is.
+   * GET ?list for the people, ?versus for your record against each whose page you can see. A window from before
+   * they were asked apart gets both together. PUT a public handle to follow, DELETE it to unfollow. For a private
+   * page only the follower has a way to undo it. Unfollowing is answered alike whether there was a follow or not.
    */
   async function people(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const method = req.method ?? 'GET';
@@ -133,8 +133,18 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
       accounts.follow(me.id, them.id, true);
     }
     if (method === 'DELETE' && them) accounts.follow(me.id, them.id, false);
-    const known: Person[] = accounts.people(me.id).map(({ id, name, handle, picture, following, follower }) => ({ name, handle, picture, versus: handle && rounds ? rounds.versus(me.id, id) : null, table: (handle && tableOf?.(id)) || null, following, follower }));
-    json(res, 200, known);
+    const undo = method === 'DELETE' && at?.startsWith('private/') ? at.slice('private/'.length) : undefined;
+    const list = accounts.people(me.id, undo);
+    const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    if (method === 'GET' && query.has('versus')) {
+      const byId = rounds && list.some((p) => p.handle) ? rounds.comparisons(me.id) : null;
+      const results = list.flatMap(({ id, handle }) => handle && byId ? [{ handle, ...(byId.get(id) ?? { contested: 0, won: 0, tied: 0 }) }] : []);
+      return json(res, 200, results);
+    }
+    const known = list.map((person) => ({ ...person, table: (person.handle && tableOf?.(person.id)) || null }));
+    if (!query.has('list')) return json(res, 200, oldList(rounds && db, me.id, known));
+    const people: Person[] = known.map(({ id, ...person }) => person);
+    json(res, 200, people);
   }
 
   /**
