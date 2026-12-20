@@ -36,9 +36,9 @@ const iPhone = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (n
 const onHomeScreen = (): boolean => (navigator as { standalone?: boolean }).standalone === true;
 
 const OF_KEY = 'nertz.pushOf';
-/** Whose pings this browser takes (an account's id), if it takes any. */
+/** Whose pings this browser takes (an account's id), if it takes any. (One with no room to keep that takes none: loaded again, it could neither say so nor end them.) */
 const takenFor = (): string | null => readKey(OF_KEY);
-const setTakenFor = (who: string | null): void => (writeKey(OF_KEY, who), void writeKey(OFF_KEY, null));
+const setTakenFor = (who: string | null): boolean => (writeKey(OFF_KEY, null), writeKey(OF_KEY, who));
 /** Kept while they were turned off and neither end has heard. */
 const OFF_KEY = 'nertz.pushOff';
 
@@ -113,9 +113,9 @@ async function take(push: PushManager, who: string, key: string): Promise<boolea
   if (had && !madeWith(had, key)) had = (await drop(push), null);
   const now = had ?? (await push.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   const taken = await tell(who, now);
-  if (taken) setTakenFor(who);
-  else if (!had) await now.unsubscribe(); // (one there was already is left: it may be someone else's, signed in here since)
-  return taken;
+  if (taken) return setTakenFor(who) || (await drop(push), false);
+  if (!had) await now.unsubscribe(); // (one there was already is left: it may be someone else's, signed in here since)
+  return false;
 }
 
 /** How this browser stands with the pings of `who`, the server's key being `key`. One that takes them is told to the server again, in case it has forgotten; and one that did with an older key takes them with this one. */

@@ -90,10 +90,10 @@ describe('rounds played offline', () => {
     await record.keep(round(2));
     expect(kept()).toEqual([['ada', 1]]);
     record = await load();
-    expect(record.owing()).toBe('ada');
-    record.paid('bob'); // (not theirs)
-    expect(record.owing()).toBe('ada');
-    record.paid('ada');
+    expect(record.owing()?.id).toBe('ada');
+    record.paid({ id: 'bob' }); // (not theirs)
+    expect(record.owing()?.id).toBe('ada');
+    record.paid({ id: 'ada' });
     expect(record.owing()).toBeNull();
     expect(kept()).toEqual([['ada', 1]]);
   });

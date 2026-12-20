@@ -144,7 +144,7 @@ describe('signed out here while offline, and back online', () => {
     browser.heard(ada);
     browser.forget();
     await account.signIn(); // (with no way to Google, who is signed in is asked)
-    return { owes: () => browser.owing() === 'u1', who: () => browser.remembered()?.id ?? null };
+    return { owes: () => browser.owing()?.id === 'u1', who: () => browser.remembered()?.id ?? null };
   }
 
   beforeEach(() => {
@@ -771,6 +771,6 @@ describe('a picture put up', () => {
   it('did not go when there is no answer', async () => {
     sent.mockRejectedValue(new TypeError('offline'));
     expect(await repicture(null)).toBe(false);
-    expect(sent).toHaveBeenCalledOnce();
+    expect(sent.mock.calls.map(([url]) => url)).toEqual([PICTURE_PATH, PROFILE_PATH]); // (it may have been taken: how it came out is asked)
   });
 });

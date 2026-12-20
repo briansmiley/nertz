@@ -372,6 +372,8 @@ export interface Account {
   admin?: true;
   /** Their Beacon: who is pinged when they sit down at a public table with a seat free (server/beacon.ts). */
   beacon: Beacon;
+  /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
+  session?: string;
 }
 
 /** Who someone's Beacon pings: nobody; those who follow them and whom they follow back; or everyone who follows them. */

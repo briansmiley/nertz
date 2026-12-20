@@ -41,12 +41,18 @@ export interface Accounts {
   /** Answers a request under `AUTH_PATH`. */
   handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
   /**
-   * Who a request's cookie says is signed in: null for nobody (and for an account gone, or signed out elsewhere, whose
-   * cookie may still be good for a few minutes). Never rejects: asking gone wrong is said in the log, and is nobody.
+   * Who a request's cookie says is signed in: null for nobody (and for an account gone, or signed out elsewhere). Never
+   * rejects: asking gone wrong is said in the log, and is nobody.
    */
   who(headers: IncomingHttpHeaders): Promise<Account | null>;
   /** As `who`, with which signing in of theirs it is: the id of its session, which stands until it is signed out or runs out. */
   session(headers: IncomingHttpHeaders): Promise<SignIn | null>;
+  /**
+   * As `session`, asked by a window to know who it shows (server/profile.ts): the one place a signing in is made to last
+   * SIGNED_IN_FOR from now again, once a day at most, its row and its cookie together. `cookies`: the Set-Cookie lines
+   * that tell the browser so, none if it was not.
+   */
+  comeBack(headers: IncomingHttpHeaders): Promise<{ as: SignIn | null; cookies: string[] }>;
   /** Whether session `id` still stands: begun, not ended since, and not run out. (None said: no.) */
   stands(id: string | undefined): boolean;
   /** Ends session `id`: signed out. */
@@ -273,6 +279,10 @@ export async function fetchPicture(url: string): Promise<Buffer | null> {
   }
 }
 
+/** How long someone stays signed in, from when they were last here (`comeBack`), and how often that is counted afresh, in seconds. */
+const SIGNED_IN_FOR = 90 * 24 * 60 * 60;
+const COUNTED_EVERY = 24 * 60 * 60;
+
 /** Google's keys to someone's account, which signing in hands over and nothing here needs. */
 const NO_KEYS = { accessToken: null, refreshToken: null, idToken: null };
 
@@ -351,8 +361,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         update: { before: async (account) => ({ data: { ...account, ...NO_KEYS } }) },
       },
     },
-    // A cookie that is good for five minutes without asking the database: a socket reconnecting does not cost a query.
-    session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
+    session: { expiresIn: SIGNED_IN_FOR, updateAge: COUNTED_EVERY },
   } satisfies Parameters<typeof betterAuth>[0];
   await (await getMigrations(config)).runMigrations();
   // Anyone signed up before there were profiles has one made now, as if just signed up. (Here, not in db.ts: `user` is
@@ -447,23 +456,27 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const handler = toNodeHandler(auth);
   const until = db.prepare('select expiresAt from session where id = ?');
   const ending = db.prepare('delete from session where id = ?');
-  // (A cookie is good by itself for a few minutes: whether what it says still stands is the database's to say.)
   const stands = (id: string | undefined): boolean => {
     const row = id === undefined ? undefined : (until.get(id) as { expiresAt: string } | undefined);
     return !!row && Date.parse(row.expiresAt) > Date.now();
   };
-  const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => {
+  const { sessionToken } = (await auth.$context).authCookies;
+  const asked = async (headers: IncomingHttpHeaders, renew: boolean): Promise<{ as: SignIn | null; cookies: string[] }> => {
     // (Asking gone wrong is nobody signed in; said in the log, since a hand played meanwhile is then nobody's.)
-    const signed = await auth.api.getSession({ headers: fromNodeHeaders(headers) }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
+    const answer = await auth.api.getSession({ headers: fromNodeHeaders(headers), query: { disableRefresh: !renew }, returnHeaders: true }).catch((err: unknown) => (console.error('accounts: asking who is signed in', err), null));
+    const signed = answer?.response;
     const profile = signed && stands(signed.session.id) ? current(signed.user.id) : null;
-    const admin = !!signed && !!options.admins?.includes(signed.user.email.toLowerCase());
-    return signed && profile ? { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }) }, session: signed.session.id } : null;
+    if (!signed || !profile) return { as: null, cookies: [] }; // (no cookie is taken back either: by the time that was heard it could be someone else's)
+    const admin = !!options.admins?.includes(signed.user.email.toLowerCase());
+    return { as: { account: { id: signed.user.id, ...profile, ...(admin && { admin: true as const }) }, session: signed.session.id }, cookies: answer.headers.getSetCookie().filter((line) => line.startsWith(`${sessionToken.name}=`)) };
   };
+  const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => (await asked(headers, false)).as;
   return {
     ways: [...(options.google ? (['google'] as const) : []), ...(options.email ? (['email'] as const) : [])],
     handle: (req, res) => sending.run({ failed: false }, () => handler(req, res)),
     who: async (headers) => (await session(headers))?.account ?? null,
     session,
+    comeBack: (headers) => asked(headers, true),
     stands,
     end: (id) => (ending.run(id), over()),
     onEnded: (l) => void ended.push(l),

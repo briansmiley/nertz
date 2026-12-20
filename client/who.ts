@@ -16,7 +16,7 @@ import { signal } from './store';
 
 /** Who was signed in, the last the server said: who you still are offline. */
 const ACCOUNT_KEY = 'nertz.account';
-/** Signed out here: the id of the account the server still has signed in, until it has taken the sign-out. */
+/** Signed out here: the signing in the server still has (`Owed`), until it has taken the sign-out. */
 const OWED_KEY = 'nertz.signOut';
 /** Another each time a window has changed something of the account's on the server. */
 const CHANGES_KEY = 'nertz.changes';
@@ -45,7 +45,7 @@ export function writeKey(key: string, value: string | null): boolean {
 }
 
 /** Who was signed in here last, as the server said: their id, and what is shown of them offline. */
-export type Remembered = Pick<Account, 'id' | 'name' | 'picture'>;
+export type Remembered = Pick<Account, 'id' | 'name' | 'picture' | 'session'>;
 
 /** What was last read of who is remembered, as it was kept: read again only when what is kept changes. */
 let read: { kept: string | null; who: Remembered | null } = { kept: null, who: null };
@@ -62,7 +62,8 @@ function rememberedFrom(kept: string | null): Remembered | null {
   try {
     const v = kept && (JSON.parse(kept) as Partial<Record<keyof Remembered, unknown>> | null);
     const id = v && text(v.id);
-    return id ? { id, name: text(v.name), picture: text(v.picture) } : null;
+    const session = v && text(v.session);
+    return id ? { id, name: text(v.name), picture: text(v.picture), ...(session && { session }) } : null;
   } catch {
     return null;
   }
@@ -80,9 +81,9 @@ const known = signal<Known | null>();
 /** Calls `l` each time it is known who is signed in here (null for nobody), changed or not. Returns the way to stop. */
 export const onWho = known.on;
 
-let here: string | null | undefined;
+let here: Remembered | null | undefined;
 /** Who this window shows as signed in, as the server last told it (an account's id): null for nobody, undefined while that is not known (offline, or not answered yet). */
-export const shown = (): string | null | undefined => here;
+export const shown = (): string | null | undefined => here && here.id;
 
 /**
  * Who is signed in, as it is now known: an account (remembered from now on); nobody (then nobody is remembered either:
@@ -90,13 +91,13 @@ export const shown = (): string | null | undefined => here;
  * was remembered still is).
  */
 export function heard(account: Known | null | undefined): void {
-  here = account === undefined ? undefined : (account?.id ?? null);
+  here = account;
   if (account === undefined) return;
   remember(account);
   known.tell(account);
 }
 const remember = (account: Remembered | null): void => {
-  writeKey(ACCOUNT_KEY, account && JSON.stringify({ id: account.id, name: account.name, picture: account.picture }));
+  writeKey(ACCOUNT_KEY, account && JSON.stringify({ id: account.id, name: account.name, picture: account.picture, session: account.session }));
   reread.tell();
 };
 /** Something of `account`'s is now so: remembered, if that is who is. Who is signed in is none of its business. */
@@ -109,20 +110,25 @@ export function revised(account: Remembered): void {
  * (The account's room is given back first: the debt is smaller, so it is kept wherever the account could be.)
  */
 export function forget(): void {
-  const id = remembered()?.id;
-  if (id) (writeKey(ACCOUNT_KEY, null), writeKey(OWED_KEY, id));
+  const was = remembered() ?? here;
+  if (was) (writeKey(ACCOUNT_KEY, null), writeKey(OWED_KEY, JSON.stringify({ id: was.id, session: was.session } satisfies Owed)));
   heard(null);
 }
 
-/** Whose sign-out the server is owed (`forget`), by their id: null for nobody's. (A debt kept before they named anyone, `'1'`, is nobody's: it could only end whoever is signed in by now.) */
-export const owing = (): string | null => {
-  const owed = readKey(OWED_KEY);
-  return owed === '1' ? null : owed;
-};
+/** A sign-out the server is owed (`forget`): of whom (an account's id), and which signing in of theirs (none said: whichever is, for one remembered from before that was). */
+export type Owed = { id: string; session?: string };
+/** The sign-out the server is owed: null for none. (A debt kept before they named anyone, `'1'`, is none: it could only end whoever is signed in by now.) */
+export const owing = (): Owed | null => rememberedFrom(readKey(OWED_KEY));
+/** Whether `you` are signed in by the very signing in the server is owed the end of. */
+export function owedOf(you: Remembered): boolean {
+  const owed = owing();
+  return owed?.id === you.id && (owed.session === undefined || owed.session === you.session);
+}
 
-/** The server is owed the sign-out of `id` no more: it took it, or they are signed in here no longer. (None said: of anyone, for someone has just signed in here.) */
-export function paid(id = owing()): void {
-  if (owing() !== id) return;
+/** The server is owed `owed` no more: it took it, or that signing in is here no longer. (None said: whichever it is, for someone has just signed in here.) */
+export function paid(owed?: Owed): void {
+  const now = owing();
+  if (owed && now && (now.id !== owed.id || now.session !== owed.session)) return;
   writeKey(OWED_KEY, null);
   reread.tell();
 }

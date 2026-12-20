@@ -14,6 +14,7 @@ import { openDb, type Db } from './db';
 import { startServer, type NertzServer } from './index';
 import type { RoundLog } from './roundlog';
 import { openReports } from './reports';
+import { Room, type Kept, type SignedAs } from './room';
 import { openRounds, USAGE_DAYS, USAGE_LISTED, type RoundRecord } from './rounds';
 import { offlineRound } from './stats';
 import { ACCOUNTS, ADA, BOB, Browser, Client, fakeGoogle, FakeConn, roomWith, rows, signedAs, startOver, startRound } from './testkit';
@@ -40,6 +41,14 @@ describe('rounds kept', () => {
     rounds.keep(round([hand(0, 'ada', 7), hand(1, null, 3)], { by: 'jam' }, 3));
     expect(rounds.stats('ada')).toEqual({ rounds: 3, won: 2, nertz: 2, points: 15, bestPoints: 12, cards: 19, bestCards: 12, nertzLeft: 2, ahead: 2 / 3, snipes: 0, sniped: 0 });
     expect(rounds.stats('bob')).toEqual({ rounds: 2, won: 1, nertz: 1, points: 25, bestPoints: 20, cards: 25, bestCards: 20, nertzLeft: 0, ahead: 0.5, snipes: 0, sniped: 0 });
+  });
+
+  // SMI-711: the database refused the second hand, and the round of everyone at the table went with it.
+  it('come with two hands of one account, a round is kept for everyone, the second hand as nobody\'s', () => {
+    const rounds = openRounds(db);
+    rounds.keep(round([hand(0, 'ada', 12), hand(1, 'ada', 5), hand(2, 'bob', 3), hand(3, null, 1), hand(4, null, 1)]));
+    expect([rounds.stats('ada'), rounds.stats('bob')]).toMatchObject([{ rounds: 1, points: 12 }, { rounds: 1, points: 3 }]);
+    expect(db.prepare('select account from hand order by seat').all().map((h) => h.account)).toEqual(['ada', null, 'bob', null, null]);
   });
 
   it('a round is won by everyone with its best score, against a guest or a bot as against anyone; alone, by nobody', () => {
@@ -729,6 +738,69 @@ describe('a room hands its rounds over', () => {
     expect(one.last.room.seat).toBe(1);
   });
 
+  // SMI-711: the hand of someone who had left was not seen, and with two hands of one account the round was kept for nobody.
+  describe('someone has left with a hand of theirs in the round, and another window that has one too becomes them', () => {
+    const doors: Record<string, (room: Room, ada: FakeConn, bob: FakeConn, as: SignedAs) => void> = {
+      'back as them, after they left': (room, ada, bob, as) => {
+        room.handle(bob, { t: 'leave' });
+        room.disconnect(ada);
+        room.join(new FakeConn(), 'Ada', 'tok-000a', false, as, true);
+      },
+      'back as them, after they were sent away': (room, ada, _, as) => {
+        room.handle(ada, { t: 'kick', id: 1 });
+        room.disconnect(ada);
+        room.join(new FakeConn(), 'Ada', 'tok-000a', false, as, true);
+      },
+      'a guest beside them, loaded again after they left': (room, ada, bob, as) => {
+        room.disconnect(ada);
+        const guest = new FakeConn();
+        room.join(guest, 'Ada', 'tok-000a', false, as, true);
+        room.handle(bob, { t: 'leave' });
+        room.disconnect(guest);
+        room.join(new FakeConn(), 'Ada', 'tok-000a', false, as, true);
+      },
+      'come as them, by a page of the build before': (room, _, bob, as) => {
+        room.handle(bob, { t: 'leave' });
+        room.join(new FakeConn(), 'Ada', 'tok-000a', false, as);
+      },
+      'signed in as them where it is, as at an offline table': (room, ada, bob, as) => {
+        room.handle(bob, { t: 'leave' });
+        room.resigned(ada, as);
+      },
+    };
+    it.each(Object.keys(doors))('%s: the hand they left is theirs, this one a guest\'s, and the round everyone\'s', (door) => {
+      const kept: RoundRecord[] = [];
+      const { room } = roomWith(0, { record: (r) => kept.push(r) });
+      const people = ['ada', 'bob', 'cy'].map((id) => ({ conn: new FakeConn(), id }));
+      for (const { conn, id } of people) room.join(conn, id, `tok-000${id[0]}`, true, signedAs(id));
+      startRound(room, people[0]!.conn);
+      for (const { conn } of people) room.handle(conn, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+      doors[door]!(room, people[0]!.conn, people[1]!.conn, signedAs('bob'));
+      const ada = [...(room as unknown as { conns: Map<FakeConn, { token: string }> }).conns].find(([, p]) => p.token === 'tok-000a')![0];
+      for (const conn of [ada, people[2]!.conn]) room.handle(conn, { t: 'intent', seq: 1, intent: { k: 'end', on: true } });
+      expect(kept[0]!.hands.map((h) => h.account)).toEqual([null, 'bob', 'cy']);
+    });
+  });
+
+  // SMI-711: a table kept by the build before does not say by which signing in anyone sits there.
+  it('kept by the build before, a seat is whose it says until its window is back or the round is scored', () => {
+    const { room } = roomWith(0);
+    const conns = [new FakeConn(), new FakeConn(), new FakeConn()];
+    ['ada', 'bob', 'cy'].forEach((id, i) => room.join(conns[i]!, id, `tok-000${id[0]}`, true, signedAs(id)));
+    startRound(room, conns[0]!);
+    for (const conn of conns) room.handle(conn, { t: 'intent', seq: 0, intent: { k: 'draw' } });
+    const kept: RoundRecord[] = [];
+    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())) as Kept, { schedule: () => {}, record: (r) => kept.push(r), stands: (session) => session === 'ada-1' })!;
+    back.lapse();
+    const [ada, cy] = [new FakeConn(), new FakeConn()];
+    back.join(ada, 'ada', 'tok-000a', false, { ...signedAs('ada'), session: 'ada-1' }, true);
+    back.join(cy, 'cy', 'tok-000c', false, null, true); // (signed out since)
+    for (const conn of [ada, cy]) back.handle(conn, { t: 'intent', seq: 0, intent: { k: 'end', on: true } });
+    expect(kept[0]!.hands.map((h) => h.account)).toEqual(['ada', 'bob', null]);
+    back.flush();
+    expect(ada.last.room.players.map((p) => !!p.guest)).toEqual([false, true, true]);
+  });
+
   it('a window back to a place its player has since taken up in another is told so, and does not take it back', () => {
     const { room } = roomWith(0);
     const [laptop, phone, late] = [new FakeConn(), new FakeConn(), new FakeConn()];
@@ -861,7 +933,7 @@ describe('over the wire', () => {
     expect(welcomes(a)).toEqual([me, null]);
     await other.synced();
     expect([welcomes(other), guest(other)]).toEqual([[me], false]);
-    // (Nor does a copy of its cookie, good by itself a few minutes more, sign anyone in again.)
+    // (Nor does a copy of its cookie sign anyone in again.)
     const late = await Client.open(server.port, null, 'Ada', undefined, true, stale);
     expect([welcomes(late), guest(late)]).toEqual([[null], true]);
     for (const c of [a, other, late]) await c.close();
@@ -1267,6 +1339,27 @@ describe('over the wire', () => {
   });
 
   // SMI-711: a signing in that ran out was gone by every page, and went on counting at the table.
+  // SMI-711: the row was made to last longer each day, and the cookie ran out a week after signing in all the same.
+  it('a signing in lasts ninety days from when its window last asked who is signed in, its cookie and its row alike; one that is over is not begun again', async () => {
+    const [ada, day, file] = [new Browser(server.port), 86_400_000, join(dir, 'nertz.db')];
+    await ada.signIn(ADA);
+    const ends = (days: number): void => {
+      const db = new DatabaseSync(file);
+      db.prepare('update session set expiresAt = ?').run(new Date(Date.now() + days * day).toISOString());
+      db.close();
+    };
+    const left = () => Math.round((Date.parse(String(rows(file, 'session')[0]?.expiresAt)) - Date.now()) / day);
+    const told = async (path: string) => (await ada.ask(path)).headers.getSetCookie().map((line) => [line.split('=')[0], /max-age=(\d+)/i.exec(line)?.[1]]);
+    expect(left()).toBe(90);
+    expect(await told('/profile')).toEqual([]); // (counted already today)
+    ends(3); // (as one begun by the build before, four days ago)
+    expect([await told('/stats'), left()]).toEqual([[], 3]); // (asked in passing, neither is)
+    expect([await told('/profile'), left()]).toEqual([[['__Secure-better-auth.session_token', String(90 * 86_400)]], 90]);
+    expect((await (await ada.ask('/profile')).json()) as object).toHaveProperty('handle');
+    ends(-1);
+    expect([await told('/profile'), await (await ada.ask('/profile')).json()]).toEqual([[], { ways: ['google', 'email'] }]);
+  });
+
   it('a signing in that runs out while its hand is played leaves the round nobody\'s', async () => {
     const ada = new Browser(server.port);
     await ada.signIn(ADA);

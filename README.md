@@ -1074,7 +1074,8 @@ in only where the others signed in have their pages (`PlayerView.handle`), unles
 that. Only a socket opened from a page of ours (its `Origin` is `PUBLIC_URL`) is signed in as anyone: from any other page
 it is a guest's. The same account come to a table from a second window (or device) is one player there: the newer window
 takes them over and the older is closed (`Room.join`), so a round has at most one hand of an account, and the database
-holds it to that.
+holds it to that: someone who has left with a hand still in the round counts, so another window with a hand in it that becomes them is a guest
+for that round, and should two hands of an account ever come to the record, the second is kept as nobody's (`Rounds.keep`).
 
 `GET /stats?among=all|humans|mixed|bots` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
@@ -1124,8 +1125,8 @@ told in one way (`onWho`); the answer to a change touches only what was changed.
 somebody else is signed in by then it is a 401 and nothing is done, and the window learns who it is. A
 change that does not say is refused; for this release only, a window from the one before is served by its cookie for what
 it could change then, but not to delete the account (`unnamed`, server/http.ts). Signing out is `DELETE /profile/session`:
-it ends the signing in of whoever the window says, if that is who the cookie is, and nobody else's; until the server has
-taken it, the browser keeps whose it owes (`nertz.signOut`). The cookie is left, good for nothing. What is kept for an account and not at the server yet (a deck
+it ends the signing in the window means (`?of=`, its id, as `GET /profile` said it), if that is the cookie's, and no other, nor
+another of the same person's begun since; until the server has taken it, the browser keeps which it owes (`nertz.signOut`). The cookie is left, good for nothing. What is kept for an account and not at the server yet (a deck
 style, a real game being written) is kept under its id, waits for it whoever is signed in meanwhile, and goes with the
 account when that is deleted.
 
@@ -1159,7 +1160,9 @@ of whoever it did, and one that took none is a 404.
 
 `server/accounts.ts` is the only file that knows how: it hands the work to [Better Auth](https://better-auth.com), which
 does the exchange with Google, sends and checks codes by email (its `emailOTP` plugin, sent through Resend), keeps the
-session in a cookie, and keeps its tables in the database. Everything of Better Auth's is served under `/api/auth`. One
+session in a cookie, and keeps its tables in the database. Someone stays signed in for 90 days from when they were last
+here: `GET /profile`, which every window asks as it opens and as it comes back in front, makes the session's row and its
+cookie last that long again, once a day at most (`comeBack`), and nothing else does. Everything of Better Auth's is served under `/api/auth`. One
 email address is one account whichever way someone comes in: Google's word for an address and a code sent to it are both
 proof of it. A code is six digits, good for ten minutes and three tries, kept hashed, and asked for at most three times a
 minute from one place; any one address is sent eight a day at most, whoever asks (`CODES_A_DAY`), which caps the guesses

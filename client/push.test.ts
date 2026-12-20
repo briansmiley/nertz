@@ -16,10 +16,12 @@ describe('pings to this browser', () => {
   let n: number;
   /** Whether the browser gives up its subscription when asked. */
   let lets: boolean;
+  /** Whether it has room to keep anything more. */
+  let room: boolean;
   beforeEach(() => {
-    [sub, told, shown, server, leave, n, lets] = [null, [], [], true, 'granted', 0, true];
+    [sub, told, shown, server, leave, n, lets, room] = [null, [], [], true, 'granted', 0, true, true];
     const kept = new Map<string, string>();
-    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { if (!room) throw new Error('QuotaExceededError'); kept.set(k, v); }, removeItem: (k: string) => void kept.delete(k) });
     const given = () =>
       sub && { endpoint: sub.endpoint, options: { applicationServerKey: bytes(atob(sub.made)) }, toJSON: () => ({ endpoint: sub!.endpoint }), unsubscribe: async () => (lets ? ((sub = null), true) : false) };
     const pushManager = { getSubscription: async () => given(), subscribe: async ({ applicationServerKey }: { applicationServerKey: string }) => ((sub = { made: applicationServerKey, endpoint: `e${++n}` }), given()) };
@@ -89,6 +91,14 @@ describe('pings to this browser', () => {
   });
 
   // SMI-711: a window yet to hear that someone else had signed in took their notifications from them.
+  // SMI-711: on for as long as the window was open; loaded again it said off, and the pings went on coming.
+  it('are not turned on in a browser with no room to keep whose they are, and neither end is left with any', async () => {
+    room = false;
+    expect(await turnOn('ada', KEY)).toBe('failed');
+    expect([sub, told, shown]).toEqual([null, ['PUT e1', 'DELETE e1'], []]);
+    expect(await pushesFor('ada', KEY)).toBe('off');
+  });
+
   it('that the server will not take for the window that asks leave what the browser had', async () => {
     await turnOn('bob', KEY);
     server = false;

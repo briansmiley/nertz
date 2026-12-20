@@ -69,19 +69,26 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
   /** The accounts a picture is being read or drawn for. */
   const drawing = new Set<string>();
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<void> => {
-    // Signed out: the signing in of whoever the window says it is, and nobody else's (someone else's cookie by now is 401:
-    // whoever it was is signed in here no more). The cookie is left, good for nothing: told to forget it, a browser would
+    // Signed out: the signing in of whoever the window says it is, and nobody else's, nor another of theirs begun since
+    // (`of`, the one meant; any other's cookie by now is 401: the one meant is signed in here no more). The cookie is left, good for nothing: told to forget it, a browser would
     // forget whatever cookie it had by the time it heard.
     if (path === SESSION_PATH) {
-      if (await who(req, res, ['DELETE'])) (accounts.end(session(req)), res.writeHead(204, { 'cache-control': 'no-store' }).end());
-      return;
+      if (!(await who(req, res, ['DELETE']))) return;
+      const of = new URL(req.url ?? '/', 'http://localhost').searchParams.get('of');
+      if (of !== null && of !== session(req)) return void nobody(res);
+      accounts.end(session(req));
+      return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
     }
     if (path === PICTURE_PATH) return picture(req, res);
     if (path === PUSH_PATH) return push(req, res);
     if (path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) return people(req, res, path);
     // (Who is signed in, asked by a window to know whose it is: anyone may. Nobody is an answer, not a refusal, so a
-    // guest's every page load does not log an error: the ways in there are.)
-    if ((req.method ?? 'GET') === 'GET') return json(res, 200, (await accounts.who(req.headers)) ?? { ways: accounts.ways });
+    // guest's every page load does not log an error: the ways in there are. And whoever it is was here just now: they stay signed in from now.)
+    if ((req.method ?? 'GET') === 'GET') {
+      const { as, cookies } = await accounts.comeBack(req.headers);
+      if (cookies.length) res.setHeader('set-cookie', cookies);
+      return json(res, 200, as ? { ...as.account, session: as.session } : { ways: accounts.ways });
+    }
     const asker = await who(req, res, ['GET', 'PUT', 'DELETE']);
     if (!asker) return;
     if (req.method === 'PUT') {

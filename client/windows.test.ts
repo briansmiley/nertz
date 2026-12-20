@@ -14,6 +14,8 @@ let storage: Map<string, string>;
 let windows: Map<string, ((e: object) => void)[]>[];
 /** The server's: whose cookie the browser has, and everyone's profile. */
 let cookie: string | null;
+/** How many have signed in with a code: the last of them by the signing in of that number. */
+let begun: number;
 let profiles: Record<string, { name: string; deckStyle?: DeckStyle }>;
 /** What it was asked, as `METHOD path`, with whose window asked (`-` for not said). */
 let asked: string[];
@@ -29,6 +31,7 @@ let room: number;
 let delaying: ((ask: string) => Promise<void> | undefined) | null;
 let worker: object | undefined;
 
+const session = (id: string | null) => `${id}-${begun}`;
 const profile = (id: string) => ({ id, handle: id, picture: null, private: false, ...profiles[id] });
 async function server(url: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}): Promise<Response> {
   const method = init.method ?? 'GET';
@@ -39,14 +42,15 @@ async function server(url: string, init: { method?: string; body?: string; heade
   const answer = ((): Response => {
     const no = failing?.(ask);
     if (no) return new Response('null', { status: no });
-    if (url === SESSION_PATH) return cookie && as === cookie ? ((cookie = null), new Response(null, { status: 204 })) : new Response('null', { status: 401 });
-    if (url === `${AUTH_PATH}/sign-in/email-otp`) return ((cookie = (JSON.parse(init.body!) as { email: string }).email), new Response('{}'));
+    const [path, of] = url.split('?of=');
+    if (path === SESSION_PATH) return cookie && as === cookie && (!of || of === session(cookie)) ? ((cookie = null), new Response(null, { status: 204 })) : new Response('null', { status: 401 });
+    if (url === `${AUTH_PATH}/sign-in/email-otp`) return (begun++, (cookie = (JSON.parse(init.body!) as { email: string }).email), new Response('{}'));
     if (url === PUSH_PATH) return new Response(method === 'GET' ? JSON.stringify({ key: 'a2V5' }) : null, { status: method === 'GET' ? 200 : 204 });
     if (url !== PROFILE_PATH) return new Response('{}');
     if (!cookie || (as && as !== cookie)) return new Response(JSON.stringify({ ways: ['email'] }), { status: method === 'GET' && !as ? 200 : 401 });
     if (method === 'DELETE') return ((cookie = null), new Response(null, { status: 204 }));
     if (method === 'PUT') profiles[cookie] = { ...profiles[cookie]!, ...(JSON.parse(init.body!) as object) };
-    return new Response(JSON.stringify(profile(cookie)));
+    return new Response(JSON.stringify({ ...profile(cookie), ...(method === 'GET' && { session: session(cookie) }) }));
   })();
   await holding?.(ask);
   return answer;
@@ -72,7 +76,7 @@ const styleOf = ({ prefs }: Page): DeckStyle => prefs.deckStyleOf(prefs.getPrefs
 const pick = ({ prefs }: Page, back: string): void => prefs.setPrefs({ back, random: null } as Parameters<typeof prefs.setPrefs>[0]);
 
 beforeEach(() => {
-  [storage, windows, cookie, asked, holding, delaying, worker, failing, room, telling] = [new Map(), [], null, [], null, null, undefined, null, Infinity, true];
+  [storage, windows, cookie, asked, holding, delaying, worker, failing, room, telling, begun] = [new Map(), [], null, [], null, null, undefined, null, Infinity, true, 0];
   profiles = { ada: { name: 'Ada' }, bob: { name: 'Bob' } };
   vi.stubGlobal('fetch', server);
   // (Every window is told of each change, the one that made it too, which a browser would not: to hear of its own again changes nothing.)
@@ -151,7 +155,7 @@ describe('several windows of one browser', () => {
   it('someone else signed in as a sign-out is on its way is not signed out by it', async () => {
     const one = await signedIn('ada');
     const held: (() => void)[] = [];
-    delaying = (ask) => (ask === 'DELETE /profile/session' ? new Promise<void>((ok) => void held.push(ok)) : undefined);
+    delaying = (ask) => (ask.startsWith('DELETE /profile/session') ? new Promise<void>((ok) => void held.push(ok)) : undefined);
     const out = one.account.signOut();
     await settled();
     [cookie, delaying] = ['bob', null];
@@ -159,6 +163,19 @@ describe('several windows of one browser', () => {
     await out;
     await settled();
     expect([cookie, remembered(), storage.has('nertz.signOut')]).toEqual(['bob', 'bob', false]);
+  });
+
+  it('signed in afresh as the same person before a sign-out got through, they stay so: it was of the signing in before', async () => {
+    const one = await signedIn('ada');
+    failing = () => 503;
+    void one.account.signOut();
+    await settled();
+    expect(remembered()).toBeNull();
+    [failing, begun] = [null, begun + 1]; // (by Google, which says nothing of it here)
+    const back = await open();
+    await back.account.signIn();
+    await settled();
+    expect([cookie, remembered(), storage.has('nertz.signOut')]).toEqual(['ada', 'ada', false]);
   });
 
   it('a sign-out kept before it named anyone ends nothing', async () => {
@@ -196,6 +213,34 @@ describe('several windows of one browser', () => {
     await Promise.all([first, hidden, second]);
     await settled();
     expect((JSON.parse(storage.get('nertz.account')!) as { name: string }).name).toBe('Two');
+  });
+
+  it('a change answered after another window made one of the same thing does not put the older back', async () => {
+    const [one, two] = [await signedIn('ada'), await signedIn('ada')];
+    telling = false; // (so that only what the first knows by itself can tell it)
+    let go: (() => void) | undefined;
+    holding = (ask) => (ask === 'PUT /profile' && !go ? new Promise<void>((ok) => (go = ok)) : undefined);
+    const first = one.account.rename('One');
+    await settled();
+    await two.account.rename('Two');
+    go!();
+    await first;
+    await settled();
+    expect((JSON.parse(storage.get('nertz.account')!) as { name: string }).name).toBe('Two');
+  });
+
+  it('a change whose answer is lost is asked after: it may have been taken', async () => {
+    const one = await signedIn('ada');
+    telling = false;
+    const ask = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: object) => {
+      const res = await ask(url, init);
+      if (url === PROFILE_PATH && (init as { method?: string }).method === 'PUT') throw new TypeError('Failed to fetch');
+      return res;
+    });
+    expect(await one.account.rename('Ada Two')).toBe(false);
+    await settled();
+    expect((JSON.parse(storage.get('nertz.account')!) as { name: string }).name).toBe('Ada Two');
   });
 
   it('back in front, a window asks again who is signed in: no word of it may have come', async () => {

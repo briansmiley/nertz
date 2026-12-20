@@ -52,7 +52,7 @@ describe('profile', () => {
     const ada = await signedIn(ADA);
     const id = (rows('user')[0] as { id: string }).id;
     const { handle } = (await profile(ada)) as { handle: string };
-    expect(await profile(ada)).toEqual({ id, name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off' });
+    expect(await profile(ada)).toEqual({ id, session: expect.any(String), name: 'Ada', picture: null, handle: 'ada', private: false, beacon: 'off' });
     expect(handle).not.toBe(id); // (where their page is: their name's, never who they are signed in as)
     expect(rows('profile')).toEqual([{ account: id, name: 'Ada', picture: null, handle: 'ada', private: 0, handle_chosen: 0, google_picture: 1, deck_style: null, beacon: 'off' }]);
     expect(firstName('  Grace  Brewster Hopper')).toBe('Grace');
@@ -788,6 +788,14 @@ describe('profile', () => {
     expect([left.status, left.headers.getSetCookie()]).toEqual([204, []]); // (no cookie is touched: by now it may be someone else's)
     const whose = async (browser: Browser) => ((await (await browser.ask('/profile')).json()) as { name?: string }).name ?? null;
     expect([await whose(ada), await whose(phone), await whose(bob)]).toEqual([null, 'Ada', 'Bob']);
+  });
+
+  it('signs out only the signing in that is meant, where one is said: the same person signed in afresh since stays so', async () => {
+    const ada = await signedIn(ADA);
+    const { id, session } = (await (await ada.ask('/profile')).json()) as { id: string; session: string };
+    await ada.signIn(ADA);
+    const out = async () => (await ada.ask(`/profile/session?of=${session}`, undefined, { method: 'DELETE', as: id })).status;
+    expect([await out(), ((await (await ada.ask('/profile')).json()) as { id?: string }).id]).toEqual([401, id]);
   });
 
   // For main's open tabs, which do not say whose window they are: this release only (server/http.ts `unnamed`).

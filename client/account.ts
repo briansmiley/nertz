@@ -14,7 +14,7 @@ import { dropRounds } from './record';
 import './push'; // (pings to this browser go by who is signed in: client/who.ts `onWho`)
 import './style'; // (and so does how the cards are dressed)
 import { store } from './store';
-import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owing, paid, remembered, revised, shown } from './who';
+import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
@@ -35,7 +35,9 @@ const signed = store<Signed>('unknown');
 const set = (next: Signed): void => {
   const you = signedIn(next);
   if (you?.id !== shown()) changing.clear();
+  const was = signedIn(signed.get());
   if (you) cameIn(you.handle); // (signed in from the way in: it is your page)
+  if (you && was?.id === you.id && was.handle !== you.handle) moved(was.handle, you.handle); // (the address following your page)
   signed.set(next);
   heard(you ?? (waysIn(next) ? null : undefined));
 };
@@ -76,10 +78,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; session?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off' };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(typeof v.session === 'string' && { session: v.session }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -100,8 +102,8 @@ let asked = false;
 
 /**
  * Who is signed in, asked of the server; with no answer, what was known stays as it was and it is asked again. A sign-out
- * owed it (client/who.ts `forget`) is told it first, by whose it is: it ends their signing in if that is who is signed in
- * here still, and nobody else's. Until it has, they are not taken to be signed in again.
+ * owed it (client/who.ts `forget`) is told it first, by which signing in it is: it ends that one if it is the one here
+ * still, and no other. Until it has, they are not taken to be signed in again.
  */
 async function ask(): Promise<void> {
   asked = true;
@@ -111,8 +113,8 @@ async function ask(): Promise<void> {
   if (!reach().server) return set('off'); // no server to ask: nobody is signed in, and there is no signing in
   const owed = owing();
   if (owed) {
-    const { status } = await askJson(SESSION_PATH, { method: 'DELETE', as: owed, patience: PATIENCE_MS });
-    if (status === 204 || status === 401) paid(owed); // (401: nobody is signed in there any more, or someone else is)
+    const { status } = await askJson(owed.session ? `${SESSION_PATH}?of=${owed.session}` : SESSION_PATH, { method: 'DELETE', as: owed.id, patience: PATIENCE_MS });
+    if (status === 204 || status === 401) paid(owed); // (401: nobody is signed in there any more, or someone else is, or they are afresh)
     if (n !== asks || !reach().server) return;
   }
   const before = changed();
@@ -121,7 +123,7 @@ async function ask(): Promise<void> {
   if (before !== changed()) return ask(); // (something of theirs was changed meanwhile, in whichever window: this may be from before it)
   const said = read(status, body);
   const you = signedIn(said);
-  if (you && you.id === owing()) set('unknown');
+  if (you && owedOf(you)) set('unknown');
   else if (said !== 'unknown') {
     unanswered = 0;
     return set(said);
@@ -253,22 +255,29 @@ const changing = new Map<Part, symbol>();
 
 /**
  * `parts` of your account changed, as `asking` says: you as the server now has you, or else its no (0 for none). What
- * this window shows of each part is the answer's, if it is still you it shows, and nothing has been begun since to
- * change that part again: then the server is asked how it all came out. Every window hears of it.
+ * this window shows of each part is the answer's, if it is still you it shows, and nothing has been begun here since to
+ * change that part again. With anything of yours changed meanwhile, in whichever window, or no answer (it may have been
+ * taken all the same), the server is asked how it all came out. Every window hears of it.
  */
 async function change(parts: Part[], path: string, asking: Asking): Promise<Account | number> {
   const as = asking.as ?? shown();
   if (!as) return 0;
   const mine = Symbol();
   for (const part of parts) changing.set(part, mine);
+  const before = changed();
   const { status, body } = await askJson(path, { ...asking, as });
   const next = signedIn(read(status, body));
   const last = parts.filter((part) => changing.get(part) === mine);
   for (const part of last) changing.delete(part);
-  if (!next) return status === 200 ? 0 : status;
+  if (!next) {
+    if (status < 400 || status >= 500) (changedHere(), await ask());
+    return status === 200 ? 0 : status;
+  }
+  const alone = before === changed();
   changedHere();
   const you = signedIn(signed.get());
   if (shown() !== as || you?.id !== next.id) return next; // (taken, but this window shows someone else by now, or nobody)
+  if (!alone) return (await ask(), next);
   const now: Account = { ...you, ...Object.fromEntries(last.map((part) => [part, next[part]])) };
   signed.set(now);
   revised(now);
