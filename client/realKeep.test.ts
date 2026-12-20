@@ -1,4 +1,4 @@
-// What a window keeps of the real games' sheets it has written on (client/realKeep.ts): several windows of one browser,
+// What a window keeps of the real game being written (client/realKeep.ts): several windows of one browser,
 // each a load of the page's script of its own, with one storage and one set of locks between them.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Keeps, RealSheet } from './realSheet';
@@ -13,8 +13,11 @@ let waiting: ((() => void) | undefined)[];
 let windows: number;
 let asks: Set<unknown>;
 
-/** Another window, at that sheet; `gone`, it is closed. */
-async function open(of = 'writing'): Promise<Keeps & { gone: () => void }> {
+/** Every window's ear for what another says. */
+let ears: { heard: (data: unknown) => void; of: unknown }[];
+
+/** Another window, at the sheet being written; `gone`, it is closed. */
+async function open(account = 'u1'): Promise<Keeps & Pick<typeof import('./realKeep'), 'forgetSheets' | 'writingSaver'> & { gone: () => void }> {
   const me = ++windows;
   const request = async (name: string, a: unknown, b?: unknown): Promise<unknown> => {
     const [{ signal }, does] = typeof a === 'function' ? [{} as { signal?: AbortSignal }, a as () => unknown] : [a as { signal?: AbortSignal }, b as () => unknown];
@@ -46,10 +49,21 @@ async function open(of = 'writing'): Promise<Keeps & { gone: () => void }> {
   vi.stubGlobal('navigator', { locks: { request } });
   vi.stubGlobal('addEventListener', (_: string, f: unknown) => asks.add(f));
   vi.stubGlobal('removeEventListener', (_: string, f: unknown) => asks.delete(f));
+  vi.stubGlobal(
+    'BroadcastChannel',
+    class {
+      set onmessage(f: (e: { data: unknown }) => void) {
+        ears.push({ heard: (data) => f({ data }), of: this });
+      }
+      postMessage = (data: unknown): void => ears.filter((e) => e.of !== this).forEach((e) => e.heard(data));
+    },
+  );
   vi.resetModules();
-  const { keepsOf } = await import('./realKeep');
+  const { keepsOf, forgetSheets, writingSaver } = await import('./realKeep');
   return {
-    ...keepsOf('u1', of),
+    ...keepsOf(account),
+    forgetSheets,
+    writingSaver,
     gone: () => {
       for (const [name, whose] of locks) if (whose === me) locks.delete(name);
       for (const free of waiting.splice(0)) free?.();
@@ -57,7 +71,7 @@ async function open(of = 'writing'): Promise<Keeps & { gone: () => void }> {
   };
 }
 
-beforeEach(() => void ([kept, full, locks, waiting, windows, asks] = [new Map(), false, new Map(), [], 0, new Set()]));
+beforeEach(() => void ([kept, full, locks, waiting, windows, asks, ears] = [new Map(), false, new Map(), [], 0, new Set(), []]));
 afterEach(() => void vi.unstubAllGlobals());
 
 describe('what a window has written on a real game that is not kept yet', () => {
@@ -77,28 +91,41 @@ describe('what a window has written on a real game that is not kept yet', () => 
     expect(kept.size).toBe(0);
   });
 
-  it('is taken over as its window reloads, its lock let go of a moment late; the latest first, of more', async () => {
-    const [a, b] = [await open(), await open()];
+  it('is taken over as its window reloads, its lock let go of a moment late', async () => {
+    const a = await open();
     await a.take();
-    await b.take();
-    vi.spyOn(Date, 'now').mockReturnValueOnce(2).mockReturnValueOnce(1);
     a.keep(sheet(1));
-    b.keep(sheet(2));
-    b.gone();
     setTimeout(a.gone, 50);
-    const c = await open();
-    expect(await c.take()).toEqual(sheet(1));
-    c.gone();
-    vi.restoreAllMocks();
+    expect(await (await open()).take()).toEqual(sheet(1));
   });
 
-  it('is of one sheet: an edit of a finished game is no part of the one being written', async () => {
-    const a = await open('d');
-    a.keep(sheet(5));
-    const b = await open();
-    expect(await b.take()).toBeNull();
-    const c = await open('d');
-    expect(await c.take()).toEqual(sheet(5));
+  it('is its writer\'s: nobody else signed in here has it; and their account deleted, or signed out of, none of it is left, in any window, though one was still to hear from the server', async () => {
+    const [a, b, others] = [await open(), await open(), await open('u2')];
+    others.keep(sheet(3));
+    kept.set('nertz.real.u1', '{}');
+    let answer = (): void => {};
+    const its = a.writingSaver('u1', { read: async () => null, post: () => new Promise((r) => (answer = () => r(null))) });
+    its.open();
+    await vi.waitFor(() => expect(its.state.get().standing).toBe('still'));
+    its.write({ players: sheet(8).players, rounds: [[8]] });
+    void its.save();
+    expect(kept.size).toBe(2);
+    b.forgetSheets('u1');
+    answer();
+    await Promise.resolve();
+    its.write({ players: sheet(8).players, rounds: [[9]] });
+    expect([...kept.keys()]).toEqual([expect.stringMatching(/^nertz\.real\.u2\//)]);
+    expect(its.state.get().sheet.rounds).toEqual([]);
+  });
+
+  it('has one saver in a window, gone back to, until the game is finished', async () => {
+    const a = await open();
+    const how = { read: async () => null, post: async () => null };
+    const its = a.writingSaver('u1', how);
+    expect(a.writingSaver('u1', how)).toBe(its);
+    expect(a.writingSaver('u2', how)).not.toBe(its);
+    its.state.set({ ...its.state.get(), kept: 'g' });
+    expect(a.writingSaver('u1', how)).not.toBe(its);
   });
 
   it('with no room for it in the browser, the window asks before it goes, and nothing older is come back to', async () => {
@@ -112,10 +139,14 @@ describe('what a window has written on a real game that is not kept yet', () => 
     expect([kept.size, asks.size]).toEqual([1, 0]);
   });
 
-  it('kept by staging before each window had its own, is read once, its players to be found again', async () => {
+  it('kept by staging before each window had its own, is read once, its players guests; and what the server had by then goes unread', async () => {
     kept.set('nertz.real.u1', JSON.stringify({ id: 'old', players: [{ name: 'Bob', handle: 'bob' }], rounds: [[3]], saved: false }));
     const a = await open();
-    expect(await a.take()).toMatchObject({ draft: 'old', players: [{ name: 'Bob', who: null, off: 'lost' }], rounds: [[3]] });
-    expect([...kept.keys()]).toEqual([expect.stringMatching(/^nertz\.real\.u1\/writing\//)]);
+    expect(await a.take()).toMatchObject({ draft: 'old', players: [{ name: 'Bob', who: null }], rounds: [[3]] });
+    expect([...kept.keys()]).toEqual([expect.stringMatching(/^nertz\.real\.u1\//)]);
+    a.keep(null);
+    kept.set('nertz.real.u1', JSON.stringify({ id: 'old', players: [], rounds: [], saved: true }));
+    expect(await a.take()).toBeNull();
+    expect(kept.size).toBe(0);
   });
 });

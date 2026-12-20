@@ -4,13 +4,13 @@
 //
 // - `GET /real`: those one wrote down or is in (`RealLine[]`), one's unfinished one first, then the latest; `?at=&id=`, those
 //   after the finished one begun then and of that id.
-// - `GET /real/<id>`: one of them (`RealGame`; 404 for none). `GET /real/writing`: one's unfinished one, or null.
+// - `GET /real/<id>`: one of them (`RealGame`; 404 for none). `GET /real/writing`: one's unfinished one (`{ game }`), or null for it.
 // - `GET /real/people`: who one can put in a game (`RealPerson[]`), oneself first. Whoever is meant is said by the word
 //   given there (`who`), never by a name or a handle, which may be someone else's by the time it is heard.
 // - `POST /real`: keeps one as it is now written (`RealGameSent`), and is answered `{ game }`, as it is kept (null for an
 //   unfinished one emptied, which goes). 409 for one made from another revision than the one kept, with `{ game }`, the
-//   one kept (null for none). 400 for one that is none: with `{ off }`, the columns, by id, of those it cannot be kept
-//   with, and why (`RealOff`), or `{ full }`, if one has as many as are kept.
+//   one kept (null for none, or one deleted). 400 for one that is none: with `{ off }`, the columns, by id, of those it
+//   cannot be kept with, and the name each is left as a guest's under, or `{ full }`, if one has as many as are kept.
 // - `DELETE /real/<id>`: deletes it, for whoever wrote it down, as it was at the revision they saw (`rev`): 409 for another,
 //   with `{ game }`, as it is. `DELETE /real/<id>/me`: takes one off it, for anyone else in it, for good. 404 for a game
 //   that is not so one's.
@@ -98,7 +98,7 @@ export function realHandler({ accounts, rounds, home }: { accounts: Accounts; ro
     if (method === 'GET') {
       const by = searchParams.get('by');
       if (by !== null && by !== me.id) return json(res, 401, null);
-      if (at === 'writing') return json(res, 200, told(rounds.realWriting(me.id)));
+      if (at === 'writing') return json(res, 200, { game: told(rounds.realWriting(me.id)) });
       if (at === 'people') return json(res, 200, people().map(({ who, name, handle, you }): RealPerson => ({ who, name, handle, you })));
       if (at === 'game') {
         const game = told(rounds.realGame(me.id, id));

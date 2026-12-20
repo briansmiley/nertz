@@ -351,13 +351,23 @@
   }
 }
 
+/* A guest's name is in pencil, and says so under it, as who anyone is does where two sheets are looked at. */
 .real-table .guest {
   color: var(--ink-soft);
   font-style: italic;
 }
 
-.real-table .off {
-  color: var(--red);
+.real-table thead small {
+  display: block;
+  padding-bottom: 0.35rem;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  font-size: 0.7rem;
+  line-height: 1.1;
+}
+
+.real-table .guest .nm {
+  line-height: 1.4rem;
 }
 
 /* Where the game being written stands with the server: a word in pencil at the end of its head. */
@@ -372,7 +382,7 @@
 }
 
 /* Looked at beside the game's other sheet: what is not the same on that is struck with a highlighter. Its names are
-   written out in full, with who it is under one that is not the same person's; and they, the totals and the way to
+   written out in full, and they, the totals and the way to
    choose stay in sight however many rounds there are, the sheet scrolling under them. */
 .real-table .marked {
   background: linear-gradient(color-mix(in srgb, var(--marigold) 45%, transparent) 0 0), var(--card);
@@ -397,16 +407,13 @@
 
 .beside .real-table .nm {
   font-size: 0.75rem;
+  line-height: inherit;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 .beside .real-table thead small {
-  display: block;
-  padding-top: 0.15rem;
-  overflow-wrap: anywhere;
-  font-weight: 400;
-  font-size: 0.7rem;
+  padding: 0.15rem 0 0;
 }
 
 .beside .real-table tfoot > tr > * {

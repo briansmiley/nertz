@@ -1,24 +1,26 @@
 // A real game's sheet, kept through a server played here: two windows of one writer at once, answers lost, and what is
 // written meanwhile. The server's half of it is tested in server/real.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RealGame, RealGameSent, RealOff, RealRounds } from '../shared/types';
-import { blank, changed, onto, readSheet, RETRY_MS, SAVE_MS, saver, sheetOf, writtenOf, type Player, type RealSheet, type Said, type Saver, type Written } from './realSheet';
+import type { RealGame, RealGameSent, RealRounds } from '../shared/types';
+import { blank, changed, readSheet, RETRY_MS, SAVE_MS, saver, sheetOf, writtenOf, type Keeps, type Player, type RealSheet, type Said, type Saver } from './realSheet';
 
 const ADA: Player = { id: 'a', name: 'Ada', who: 'ada' };
 const BOB: Player = { id: 'b', name: 'Bob', who: 'bob' };
 const CY: Player = { id: 'c', name: 'Cy', who: null };
 
-/** The server, as far as one writer's games go (server/rounds.ts `saveReal`, in its order): `lost`, the next answer is not heard; `down`, nor is the next asking; `held`, none is before it is let go; `refuse`, who a game cannot be kept with. */
+/** The server, as far as one writer's games go (server/rounds.ts `saveReal`, in its order): `lost`, the next answer is not heard; `down`, nor is the next asking; `held`, none is before it is let go; `refuse`, who a game cannot be kept with, and the name they leave; `gone`, the drafts deleted. */
+let gone: string[];
 let games: RealGame[];
 let lost: boolean, down: boolean;
 let held: Promise<void> | null;
-let refuse: Record<string, RealOff>;
+let refuse: Record<string, string>;
 let sent: Omit<RealGameSent, 'by'>[];
 const writing = (): RealGame | null => games.find((g) => !g.finished) ?? null;
 async function post(sheet: Omit<RealGameSent, 'by'>): Promise<Said> {
   sent.push(sheet);
   if (down) return null;
   const said = ((): Said => {
+    if (gone.includes(sheet.draft)) return { stale: null };
     const there = games.find((g) => g.yours!.draft === sheet.draft) ?? (sheet.finished ? null : writing());
     if (there?.yours!.rev === sheet.rev) return { game: there };
     if ((there?.yours!.rev ?? null) !== sheet.was || (there?.finished && !sheet.finished)) return { stale: there };
@@ -53,7 +55,7 @@ interface Window {
   left: { sheet: RealSheet | null };
   close: () => void;
 }
-const keepsIn = (left: Window['left']) => ({ take: async () => readSheet(JSON.parse(JSON.stringify(left.sheet))), keep: (sheet: RealSheet | null) => void (left.sheet = sheet) });
+const keepsIn = (left: Window['left']): Keeps => ({ take: async () => readSheet(JSON.parse(JSON.stringify(left.sheet))), keep: (sheet: RealSheet | null) => void (left.sheet = sheet) });
 const open = async (left: Window['left'] = { sheet: null }): Promise<Window> => {
   const it = saver({ post, keeps: keepsIn(left), read: async () => (down ? undefined : writing()) });
   const close = it.open();
@@ -70,14 +72,13 @@ const kept = (): [string[], RealRounds, boolean][] => games.map((g) => [g.player
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [games, sent, lost, down, held, refuse] = [[], [], false, false, null, {}];
+  [games, sent, lost, down, held, refuse, gone] = [[], [], false, false, null, {}, []];
 });
 afterEach(() => void vi.useRealTimers());
 
 describe('a real game being written', () => {
   it('is kept once it has been still a moment, each save made from the one before, and taken up where it was left', async () => {
     const a = await open();
-    await settle(0);
     expect(sent).toEqual([]);
     write(a, [ADA, CY], []);
     write(a, [ADA, CY, BOB], [[1, 2, 3], [null, null, null]]);
@@ -89,7 +90,6 @@ describe('a real game being written', () => {
     expect(sent[1]!.players).toEqual([ADA, CY, BOB]);
     expect(changed(a.it.state.get().sheet)).toBe(false);
     const b = await open();
-    await settle(0);
     expect(says(b)).toEqual([['Ada', 'Cy', 'Bob'], [[1, 2, 4]]]);
   });
 
@@ -100,7 +100,6 @@ describe('a real game being written', () => {
     expect(a.it.state.get().kept).toBe(games[0]!.id);
     expect(kept()).toEqual([[['ada', 'bob'], [[1, 2]], true]]);
     const b = await open(a.left);
-    await settle(0);
     expect(says(b)).toEqual([[], []]);
     write(b, [CY], []);
     await settle();
@@ -128,7 +127,6 @@ describe('a real game being written', () => {
       write(a, [ADA, BOB], [[1, 2]]);
       await settle();
       const b = await open();
-      await settle(0);
       scores(a, [[1, 2], [10, 20]]);
       await a.it.save(true);
       scores(b, [[8, 2]]);
@@ -182,14 +180,68 @@ describe('a real game being written', () => {
     expect(says(c)).toEqual([['Cy'], []]);
   });
 
-  it('deleted elsewhere and written on here, it is a game still', async () => {
+  it('deleted elsewhere and written on here, it is deleted: nothing more is sent or kept of it', async () => {
     const a = await open();
     write(a, [ADA, BOB], [[1, 2]]);
     await settle();
-    games = [];
+    gone = [games.pop()!.yours!.draft];
     scores(a, [[1, 3]]);
     await settle();
-    expect(kept()).toEqual([[['ada', 'bob'], [[1, 3]], false]]);
+    expect([a.it.state.get().standing, a.left.sheet, games]).toEqual(['deleted', null, []]);
+    scores(a, [[1, 4]]);
+    await a.it.save(true);
+    expect([sent.length, says(a)[1]]).toEqual([2, [[1, 3]]]);
+  });
+
+  it('is said to be kept only as it is kept: an answer lost, and it changed elsewhere before it is sent again, it asks, though it is written back as it was before', async () => {
+    const a = await open();
+    write(a, [ADA, BOB], [[1, 2]]);
+    await settle();
+    lost = true;
+    scores(a, [[8, 2]]);
+    await settle();
+    elsewhere(games[0]!, (g) => (g.rounds = [[8, 9]]));
+    scores(a, [[1, 2]]);
+    await settle(RETRY_MS);
+    expect(a.it.state.get()).toMatchObject({ standing: { game: { rounds: [[8, 9]] } }, sheet: { rounds: [[1, 2]] } });
+    // (And through a reload.)
+    const b = await open(a.left);
+    expect(b.it.state.get()).toMatchObject({ standing: { game: { rounds: [[8, 9]] } }, sheet: { rounds: [[1, 2]] } });
+    b.it.pick(true);
+    await settle(0);
+    expect([kept(), b.it.state.get().standing, b.left.sheet]).toEqual([[[['ada', 'bob'], [[1, 2]], false]], 'still', null]);
+  });
+
+  it('who was said here to be someone is not changed for who they are elsewhere: it asks, and Here is whole', async () => {
+    const a = await open();
+    lost = true;
+    write(a, [ADA, CY], [[1, 19]]);
+    await settle();
+    write(a, [ADA, { ...CY, who: 'bob' }], [[1, 19]]);
+    elsewhere(games[0]!, (g) => Object.assign(g, { finished: true, players: [g.players[0], { ...g.players[1], who: 'drew', handle: 'drew' }] }));
+    await settle(RETRY_MS);
+    expect(a.it.state.get()).toMatchObject({ standing: { game: games[0] }, sheet: { players: [ADA, { id: 'c', who: 'bob' }] } });
+    a.it.pick(true);
+    await settle(0);
+    expect(kept()).toEqual([[['ada', 'bob'], [[1, 19]], true]]);
+  });
+
+  it('come back to after a first asking answered late, it has what was written since', async () => {
+    const a = await open();
+    write(a, [ADA], [[1]]);
+    await settle();
+    let go = (): void => {};
+    const left = { sheet: null as RealSheet | null };
+    const it = saver({ post, keeps: keepsIn(left), read: () => new Promise((r) => (go = () => r(structuredClone(writing())))) });
+    it.open()();
+    it.open();
+    await settle(0);
+    go();
+    await settle(0);
+    write({ it }, [ADA], [[7]]);
+    go();
+    await settle(0);
+    expect([says({ it })[1], left.sheet?.rounds]).toEqual([[[7]], [[7]]]);
   });
 
   it('an answer lost is of no matter: the same is sent again, and what was written since after it, through a reload too', async () => {
@@ -201,25 +253,11 @@ describe('a real game being written', () => {
     // (The columns change places meanwhile with someone taken out: each is still whose it was.)
     write(a, [BOB, CY], [[2, 9]]);
     const b = await open(a.left);
-    await settle(0);
+    await settle();
     expect(sent[1]).toEqual(sent[0]);
-    expect(sent[2]!.players).toEqual([BOB, CY]);
+    expect(sent.at(-1)!.players).toEqual([BOB, CY]);
     expect(kept()).toEqual([[['bob', 'Cy'], [[2, 9]], false]]);
     expect(b.it.state.get().standing).toBe('still');
-  });
-
-  it('with no answer it is sent again until there is one, while it is up', async () => {
-    const a = await open();
-    down = true;
-    write(a, [ADA], []);
-    await settle();
-    await settle(RETRY_MS);
-    expect(sent).toHaveLength(2);
-    a.close();
-    await settle(0);
-    const before = sent.length;
-    await settle(RETRY_MS * 2);
-    expect(sent).toHaveLength(before);
   });
 
   it('asked to be finished, it is as it was seen then: not written on before that is answered, through a reload too', async () => {
@@ -240,10 +278,10 @@ describe('a real game being written', () => {
     expect([kept(), b.left.sheet]).toEqual([[[['ada', 'bob'], [[2, 3]], true]], null]);
   });
 
-  it('is kept without those it is refused for: guests for now, their scores as they were, and not finished unseen, asked for before that was heard or after', async () => {
+  it('those it is refused for are guests, in every window, their scores as they were; and it is not finished unseen, asked for before that was heard or after', async () => {
     for (const first of [true, false]) {
       games = [];
-      refuse = { bob: 'lost' };
+      refuse = { bob: 'Bob' };
       const a = await open();
       const go = hold();
       write(a, [ADA, BOB], [[7, 19]]);
@@ -251,130 +289,92 @@ describe('a real game being written', () => {
       const done = a.it.save(true);
       go();
       await done;
-      await settle();
-      expect(a.it.state.get()).toMatchObject({ kept: null, finishing: false, standing: 'still' });
-      expect(a.it.state.get().sheet.players).toMatchObject([ADA, { id: 'b', name: 'Bob', who: null, off: 'lost' }]);
-      expect(kept()).toEqual([[['ada', 'Bob'], [[7, 19]], false]]);
-      // It is said through a reload, though the server has it all, until it is settled: they are a guest, or someone.
-      const b = await open(a.left);
-      expect(b.it.state.get().sheet.players[1]).toMatchObject({ who: null, off: 'lost' });
-      refuse = {};
-      write(b, [ADA, first ? { ...BOB, who: null } : BOB], [[7, 19]]);
-      await settle();
-      expect(b.left.sheet).toBeNull();
-      expect(kept()[0]![0]).toEqual(['ada', first ? 'Bob' : 'bob']);
+      expect(a.it.state.get()).toMatchObject({ kept: null, finishing: false, standing: 'refused', sheet: { players: [ADA, { id: 'b', name: 'Bob', who: null }] } });
+      a.close();
+      await settle(0);
+      expect([kept(), a.left.sheet]).toEqual([[[['ada', 'Bob'], [[7, 19]], false]], null]);
+      const b = await open();
+      expect(says(b)).toEqual([['Ada', 'Bob'], [[7, 19]]]);
+      expect(b.it.state.get().sheet.players[1]!.who).toBeNull();
+      await b.it.save(true);
+      expect(kept()[0]![2]).toBe(true);
     }
-  });
-
-  it('a save taken, its answer lost, is no refusal, whoever in it can no longer be found', async () => {
-    const a = await open();
-    lost = true;
-    write(a, [ADA, BOB], [[1, 2]]);
-    await settle();
-    refuse = { bob: 'lost' };
-    await settle(RETRY_MS);
-    expect(a.it.state.get()).toMatchObject({ standing: 'still', sheet: { players: [ADA, BOB] } });
-    expect(kept()).toEqual([[['ada', 'bob'], [[1, 2]], false]]);
   });
 });
 
 describe('a finished real game edited', () => {
   const player = (p: Player) => ({ ...p, you: p.who === 'ada', handle: p.who });
   const game: RealGame = { id: 'g', at: 1, yours: { draft: 'd', rev: 'r' }, finished: true, players: [ADA, BOB, CY].map(player), rounds: [[1, 2, 3]] };
-  const edit = (left: Window['left'] = { sheet: null }) => {
-    const it = saver({ post, keeps: keepsIn(left), start: left.sheet ?? sheetOf(game) });
-    return { it, left, close: it.open() };
+  const edit = () => {
+    const it = saver({ post, start: sheetOf(game) });
+    return { it, close: it.open() };
   };
   beforeEach(() => void (games = [structuredClone(game)]));
 
-  it('is sent only as it is saved, and unchanged, not at all; given up, nothing is left of it', async () => {
+  it('is sent only as it is saved, and unchanged, not at all; left, it is as it was', async () => {
     const a = edit();
     scores(a, [[1, 2, 4]]);
     a.close();
     await settle(RETRY_MS);
     expect(sent).toEqual([]);
-    // (Reloaded, it is there still.)
-    const again = edit(a.left);
-    expect(says(again)[1]).toEqual([[1, 2, 4]]);
-    await again.it.save(true);
-    expect([kept()[0]![1], again.it.state.get().kept, again.left.sheet]).toEqual([[[1, 2, 4]], 'g', null]);
-    sent = [];
-    games = [structuredClone(game)];
     const b = edit();
+    expect(says(b)[1]).toEqual([[1, 2, 3]]);
     await b.it.save(true);
     expect([sent, b.it.state.get().kept]).toEqual([[], 'g']);
-    const c = edit();
-    scores(c, [[5, 5, 5]]);
-    const go = hold();
-    down = true;
-    void c.it.save(true);
-    c.it.letGo();
-    go();
-    await settle(RETRY_MS);
-    expect(c.left.sheet).toBeNull();
   });
 
-  it('saved with no answer, it is sent again once it is come back to', async () => {
+  it('keeps what was written through a save refused or not heard, and is sent again only while it is up', async () => {
     const a = edit();
+    refuse = { drew: 'Drew' };
+    write(a, [ADA, BOB, CY, { id: 'd', name: 'Drew', who: 'drew' }], [[1, 2, 4, 5]]);
+    await a.it.save(true);
+    expect(a.it.state.get()).toMatchObject({ standing: 'refused', kept: null, sheet: { players: [ADA, BOB, CY, { name: 'Drew', who: null }], rounds: [[1, 2, 4, 5]] } });
     down = true;
-    scores(a, [[1, 2, 4]]);
     await a.it.save(true);
+    expect(a.it.state.get()).toMatchObject({ standing: 'failed', finishing: true, sheet: { rounds: [[1, 2, 4, 5]] } });
     a.close();
+    const before = sent.length;
+    await settle(RETRY_MS * 2);
+    expect(sent).toHaveLength(before);
     down = false;
-    const b = edit(a.left);
+    a.it.open();
     await settle(0);
-    expect([b.it.state.get().kept, kept()[0]![1]]).toEqual(['g', [[1, 2, 4]]]);
+    expect([a.it.state.get().kept, kept()]).toEqual(['g', [[['ada', 'bob', 'Cy', 'Drew'], [[1, 2, 4, 5]], true]]]);
   });
 
-  it('changed elsewhere since, asks, and again after a reload; kept all the same, who is who is as it is there, but where it was said here', async () => {
-    const DREW: Player = { id: 'd', name: 'Drew', who: 'drew' };
-    games[0]!.players.push(player(DREW));
-    games[0]!.rounds = [[1, 2, 3, 4]];
-    const a = edit({ sheet: sheetOf(structuredClone(games[0]!)) });
-    scores(a, [[1, 2, 8, 4]]);
-    // Bob takes himself off it, Drew's account goes, and Cy is found to be someone.
-    elsewhere(games[0]!, (g) => {
-      g.players = [player(ADA), player({ ...BOB, who: null }), player({ ...CY, who: 'cyrus' }), player({ id: 'd', name: '—', who: null })];
-    });
-    await a.it.save(true);
-    expect(a.it.state.get().standing).toEqual({ game: games[0] });
-    const b = edit(a.left);
-    await b.it.save(true);
-    expect(b.it.state.get().standing).toEqual({ game: games[0] });
-    b.it.pick(true);
-    await settle(0);
-    expect(kept()).toEqual([[['ada', 'Bob', 'cyrus', '—'], [[1, 2, 8, 4]], true]]);
+  it('changed elsewhere since, asks which: this one is kept as it is here, or that one as it is there', async () => {
+    for (const mine of [true, false]) {
+      games = [structuredClone(game)];
+      const a = edit();
+      scores(a, [[1, 2, 8]]);
+      // (Bob takes himself off it, and Cy is found to be someone.)
+      elsewhere(games[0]!, (g) => (g.players = [player(ADA), player({ ...BOB, who: null }), player({ ...CY, who: 'cyrus' })]));
+      await a.it.save(true);
+      expect(a.it.state.get()).toMatchObject({ standing: { game: games[0] }, sheet: { players: [ADA, BOB, CY], rounds: [[1, 2, 8]] } });
+      a.it.pick(mine);
+      await settle(0);
+      expect(kept()).toEqual([mine ? [['ada', 'bob', 'Cy'], [[1, 2, 8]], true] : [['ada', 'Bob', 'cyrus'], [[1, 2, 3]], true]]);
+      expect(a.it.state.get().kept).toBe('g');
+    }
   });
 
-  it('who was said here to be someone is, and is in no other column for being put in one elsewhere', () => {
-    const s = { ...sheetOf(game), players: [ADA, BOB, { ...CY, who: 'cyrus' }] };
-    const there = { ...game, players: [player({ ...ADA, who: 'cyrus' }), player({ ...BOB, name: 'Bo' }), player(CY)] };
-    expect(onto(s, there).players.map((p) => [p.name, p.who])).toEqual([['Ada', null], ['Bo', 'bob'], ['Cy', 'cyrus']]);
-  });
-
-  it('deleted elsewhere since, is not made again before it is said to be kept; and someone gone by then leaves no name', async () => {
+  it('deleted elsewhere since, is deleted', async () => {
     const a = edit();
     scores(a, [[1, 2, 4]]);
     games = [];
     await a.it.save(true);
-    expect([games, a.it.state.get().standing]).toEqual([[], { game: null }]);
-    refuse = { bob: 'gone' };
-    a.it.pick(true);
-    await settle(0);
-    expect(a.it.state.get().sheet.players[1]).toMatchObject({ name: '—', who: null, off: 'gone' });
     await a.it.save(true);
-    expect(kept()).toEqual([[['ada', '—', 'Cy'], [[1, 2, 4]], true]]);
+    expect([games, sent.length, a.it.state.get().standing]).toEqual([[], 1, 'deleted']);
   });
 });
 
 describe('a sheet kept in a browser', () => {
-  it('is read as it was; from before columns had ids, its players are guests to be found again, and what the server had then is the server\'s', () => {
-    const written: Written = { players: [ADA, { ...CY, off: 'lost' }], rounds: [[1, null]] };
-    const sheet: RealSheet = { ...blank(), ...written };
+  it('is read as it was; from before columns had ids, its players are guests, and what the server had then is the server\'s', () => {
+    const sheet: RealSheet = { ...blank(), players: [ADA, CY], rounds: [[1, null]] };
     expect(readSheet(JSON.parse(JSON.stringify(sheet)))).toEqual(sheet);
     const old = { id: 'd', players: [{ name: 'Ada', handle: 'ada' }, { name: 'Cy' }], rounds: [[1, null]] };
     expect(readSheet({ ...old, saved: true })).toBeNull();
-    expect(readSheet({ ...old, saved: false })).toEqual({ draft: 'd', game: null, players: [{ id: expect.any(String), name: 'Ada', who: null, off: 'lost' }, { id: expect.any(String), name: 'Cy', who: null }], rounds: [[1, null]], sent: null });
+    expect(readSheet({ ...old, saved: false })).toEqual({ draft: 'd', game: null, players: [{ id: expect.any(String), name: 'Ada', who: null }, { id: expect.any(String), name: 'Cy', who: null }], rounds: [[1, null]], sent: null });
     for (const not of [null, 7, {}, { ...sheet, rounds: [[1]] }, { ...sheet, players: [null] }, { ...sheet, players: [{ name: 'Ada' }, CY] }, { ...sheet, draft: undefined }, { ...sheet, game: { id: 'g' } }, { ...sheet, sent: {} }]) expect(readSheet(not)).toBeNull();
   });
   it('a game\'s sheet says no more than the game', () => {

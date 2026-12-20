@@ -1,13 +1,12 @@
-// What this window has written on real games' sheets that the server has not taken yet (client/realSheet.ts `Keeps`): kept
-// in the browser until it has, or the writer lets it go. Each window has its own, a sheet each (the game being written,
-// and each finished one edited), under a name that says whose, of which sheet and which window's: two windows at one game
+// What this window has written on the real game being written that the server has not taken yet (client/realSheet.ts
+// `Keeps`): kept in the browser until it has, under a name that says whose and which window's: two windows at one game
 // never write over or clear each other's. A window holds a lock for as long as it is there, so that what one since closed
-// (or reloaded) has left is known for that, and taken over by the next to open that sheet. And each sheet here has one
-// saver, gone back to as its page is: what a full browser could not keep is not lost by leaving the page, and the browser
-// asks before the window goes with it.
+// (or reloaded) has left is known for that, and taken over by the next to open the sheet. Each account has one saver
+// here at a time, gone back to as its page is: no older one is left to clear what a newer keeps. With its writer's
+// account deleted, or signed out of, all of it goes, in every window (`forgetSheets`).
 import { uuid } from '../shared/ids';
-import { realWriting, saveReal } from './account';
-import { owed, readSheet, saver, type Keeps, type RealSheet, type Saver } from './realSheet';
+import type { RealGame } from '../shared/types';
+import { readSheet, saver, type Keeps, type RealSheet, type Saver } from './realSheet';
 
 const WINDOW = uuid();
 const lockOf = (window: string): string => `nertz.real.${window}`;
@@ -36,70 +35,56 @@ async function ifGone(window: string, does: () => RealSheet | null): Promise<Rea
   }
 }
 
-/** Those the browser had no room for: this window alone has them. */
-const roomless = new Set<string>();
-const asks = (e: BeforeUnloadEvent): void => e.preventDefault();
-const unkept = (key: string, is: boolean): void => {
-  if (is) roomless.add(key);
-  else roomless.delete(key);
-  if (roomless.size) addEventListener('beforeunload', asks);
-  else removeEventListener('beforeunload', asks);
+/** Has the browser ask before the window goes, for something in it that is nowhere else. */
+export const askFirst = (e: BeforeUnloadEvent): void => e.preventDefault();
+
+const keysOf = (account: string): string[] => {
+  try {
+    return Object.keys(localStorage).filter((k) => k === `nertz.real.${account}` || k.startsWith(`nertz.real.${account}/`));
+  } catch {
+    return []; // storage unavailable altogether
+  }
+};
+const kept = (key: string): RealSheet | null => {
+  try {
+    return readSheet(JSON.parse(localStorage.getItem(key) ?? 'null'));
+  } catch {
+    return null;
+  }
 };
 
-/** What is kept of `account`'s sheet `of`: the id of a finished game, or 'writing' for the one being written. */
-export function keepsOf(account: string, of: string): Keeps {
-  const all = `nertz.real.${account}/${of}/`;
-  const own = all + WINDOW;
-  /** Where staging kept the one being written before this: one for all its windows. */
-  const old = of === 'writing' ? `nertz.real.${account}` : null;
+/** What is kept of the game `account` is writing. */
+export function keepsOf(account: string): Keeps {
+  /** Where staging kept it before this: one for all its windows. */
+  const old = `nertz.real.${account}`;
+  const own = `${old}/${WINDOW}`;
   const keep = (sheet: RealSheet | null): void => {
-    let kept = true;
+    let room = true;
     try {
-      if (sheet) localStorage.setItem(own, JSON.stringify({ ...sheet, at: Date.now() }));
-      else localStorage.removeItem(own);
+      localStorage.removeItem(own); // (an older one is not to be come back to, if there is no room for this)
+      if (sheet) localStorage.setItem(own, JSON.stringify(sheet));
     } catch {
-      kept = !sheet;
-      try {
-        localStorage.removeItem(own); // (an older one than this: not to be come back to for it)
-      } catch {
-        // storage unavailable altogether
-      }
+      room = !sheet;
     }
-    unkept(own, !kept);
+    if (room) removeEventListener('beforeunload', askFirst);
+    else addEventListener('beforeunload', askFirst);
   };
-  const said = (key: string): unknown => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? 'null');
-    } catch {
-      return null;
-    }
-  };
-  const parsed = (key: string): RealSheet | null => readSheet(said(key));
-  /** When it was kept. */
-  const at = (key: string): number => Number((said(key) as { at?: unknown } | null)?.at ?? 0);
-  /** What is there, here from now on. */
+  /** What is there, here from now on, and there no more (nor what does not read, or was the server's already). */
   const moved = (key: string): RealSheet | null => {
-    const sheet = parsed(key);
-    if (!sheet) return null;
-    keep(sheet);
-    if (!roomless.has(own)) localStorage.removeItem(key);
+    const sheet = kept(key);
+    localStorage.removeItem(key);
+    if (sheet) keep(sheet);
     return sheet;
   };
   return {
     keep,
     take: async () => {
       hold();
-      const mine = parsed(own);
+      const mine = kept(own);
       if (mine) return mine;
-      let keys: string[] = [];
-      try {
-        keys = Object.keys(localStorage).filter((k) => (k.startsWith(all) && k !== own) || k === old);
-      } catch {
-        return null;
-      }
-      // (The latest first. Any more are come to as this one is done with.)
-      for (const key of keys.filter(parsed).sort((a, b) => at(b) - at(a))) {
-        const sheet = key === old ? moved(key) : await ifGone(key.slice(all.length), () => moved(key));
+      // (One of them: any more are come to as it is done with.)
+      for (const key of keysOf(account)) {
+        const sheet = key === old ? moved(key) : await ifGone(key.slice(old.length + 1), () => moved(key));
         if (sheet) return sheet;
       }
       return null;
@@ -107,27 +92,37 @@ export function keepsOf(account: string, of: string): Keeps {
   };
 }
 
-/** The savers of this window's sheets, by whose and which: each gone back to while there is something of it to keep, or to ask. */
 const savers = new Map<string, Saver>();
-const waits = ({ state }: Saver): boolean => state.get().kept === null && owed(state.get().sheet);
-function one(account: string, of: string, make: (keeps: Keeps) => Saver): Saver {
-  const key = `${account}/${of}`;
-  const had = savers.get(key);
-  if (had && waits(had)) return had;
-  const its = make(keepsOf(account, of));
-  const here = { ...its, letGo: () => (its.letGo(), void savers.delete(key)) };
-  savers.set(key, here);
-  return here;
+
+/** The saver of the game `account` is writing: the one there was, until that is finished or deleted. */
+export function writingSaver(account: string, its: Pick<Parameters<typeof saver>[0], 'post'> & { read: () => Promise<RealGame | null | undefined> }): Saver {
+  const had = savers.get(account);
+  const now = had?.state.get();
+  if (had && now?.kept === null && now.standing !== 'deleted') return had;
+  const made = saver({ ...its, keeps: keepsOf(account) });
+  savers.set(account, made);
+  others();
+  return made;
 }
 
-/** The saver of the game `account` is writing. */
-export const writingSaver = (account: string): Saver => one(account, 'writing', (keeps) => saver({ post: (sheet) => saveReal({ by: account, ...sheet }), keeps, read: () => realWriting(account) }));
+const forget = (account: string): void => {
+  savers.get(account)?.retire();
+  savers.delete(account);
+  for (const key of keysOf(account)) localStorage.removeItem(key);
+};
 
-/** The saver of `account`'s finished game `id`, edited from `start`. */
-export const editingSaver = (account: string, id: string, start: RealSheet): Saver => one(account, id, (keeps) => saver({ post: (sheet) => saveReal({ by: account, ...sheet }), keeps, start }));
+let channel: BroadcastChannel | null = null;
+/** This browser's other windows, to tell whose sheets to forget, and be told. */
+function others(): BroadcastChannel | null {
+  if (!channel && typeof BroadcastChannel !== 'undefined') {
+    channel = new BroadcastChannel('nertz.real');
+    channel.onmessage = (e) => forget(String(e.data));
+  }
+  return channel;
+}
 
-/** What was left of an edit of that game, here or in a window since gone: null for nothing. (The game itself may be gone by then.) */
-export async function leftOf(account: string, id: string): Promise<RealSheet | null> {
-  const here = savers.get(`${account}/${id}`);
-  return here && waits(here) ? here.state.get().sheet : keepsOf(account, id).take();
+/** Nothing `account` was writing is left in this browser: it is deleted, or signed out of. */
+export function forgetSheets(account: string): void {
+  forget(account);
+  others()?.postMessage(account);
 }

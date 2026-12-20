@@ -432,12 +432,6 @@ export interface RealGameSent {
   finished: boolean;
 }
 
-/**
- * Why a sheet could not be kept with someone in it: they are not found among those you can put in a game (they do not
- * follow you back any more, or are in it already); they took themselves off it; or their account is gone.
- */
-export type RealOff = 'lost' | 'left' | 'gone';
-
 /** Someone you can put in a real game (`GET /real/people`): you, and those you follow who follow you. */
 export interface RealPerson {
   /** Who they are, to you and nobody else, whatever they go by and wherever their page is: the same each time, and nothing to anyone but you. */

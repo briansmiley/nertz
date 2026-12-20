@@ -167,10 +167,24 @@ export function setRoom(code: string | null): void {
   changed();
 }
 
+/** The page held (`holdPage`), and what is told of the browser leaving it. */
+let holding: { path: string; left: () => void } | null = null;
+
+/** Holds the window at the page it is on, for something there that would be lost: the browser's back (or forward) comes to nothing but `left`, until it is let go of (what this returns). */
+export function holdPage(left: () => void): () => void {
+  const mine = (holding = { path: here(), left });
+  return () => void (holding === mine && (holding = null));
+}
+
 /**
  * The browser's back or forward has landed on another address. At a table that address is put back as the table's:
  * left as it landed, it would name a page with the table still up, and a reload would go there instead of sitting
- * back down.
+ * back down. Off a page that is held, that page is put back, to be gone back from once it is let go of.
  */
-const landed = (): void => (table ? setRoom(table) : changed());
+const landed = (): void => {
+  if (table) return setRoom(table);
+  if (!holding) return changed();
+  history.pushState(FROM_HERE, '', holding.path);
+  holding.left();
+};
 if (typeof window !== 'undefined') window.addEventListener('popstate', landed);

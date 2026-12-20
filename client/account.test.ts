@@ -628,8 +628,8 @@ describe('your real games, as the server says them', () => {
     expect(readSaid(200, { game: null })).toEqual({ game: null });
     expect(readSaid(409, { game })).toEqual({ stale: game });
     expect(readSaid(409, { game: null })).toEqual({ stale: null });
-    expect(readSaid(400, { off: { c1: 'lost', c2: 'left', c3: 'gone' } })).toEqual({ off: { c1: 'lost', c2: 'left', c3: 'gone' } });
-    expect(readSaid(400, { off: { c1: 'asleep' } })).toBe('no');
+    expect(readSaid(400, { off: { c1: 'Bob', c2: '—' } })).toEqual({ off: { c1: 'Bob', c2: '—' } });
+    expect(readSaid(400, { off: { c1: 7 } })).toBe('no');
     expect(readSaid(400, { full: true })).toBe('full');
     for (const status of [400, 401, 403, 413]) expect(readSaid(status, null)).toBe('no');
     for (const status of [0, 429, 502]) expect(readSaid(status, null)).toBeNull();

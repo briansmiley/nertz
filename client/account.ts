@@ -5,6 +5,7 @@
 // much the game is played (`/usage`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole, type Answer } from './ask';
+import { forgetSheets } from './realKeep';
 import type { Said } from './realSheet';
 import { cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
@@ -14,7 +15,7 @@ import { forgetPush, settlePush } from './push';
 import { store } from './store';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle, type DeckStyle } from '../shared/protocol';
-import { BEACONS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealOff, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { BEACONS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -101,6 +102,7 @@ async function ask(): Promise<void> {
     if (n !== asks || !reach().server) return;
     if (res?.ok) {
       signedOut();
+      forgetSheets(you.id);
       return ask();
     }
     set('unknown');
@@ -205,7 +207,9 @@ function leaveYourPage(): void {
 
 export async function signOut(): Promise<void> {
   await forgetPush().catch(() => {});
-  await post('/sign-out', {}).catch(() => null);
+  const you = signedIn(signed.get());
+  const res = await post('/sign-out', {}).catch(() => null);
+  if (you && res?.ok) forgetSheets(you.id);
   leaveYourPage();
   await ask();
 }
@@ -378,7 +382,9 @@ export async function repicture(picture: Blob | string | null, crop?: Crop): Pro
 
 /** The account gone for good, and with it the signing in: whether it went. */
 export async function deleteAccount(): Promise<boolean> {
+  const you = signedIn(signed.get());
   const res = await fetch(PROFILE_PATH, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null);
+  if (you && res?.ok) forgetSheets(you.id);
   if (res?.ok) leaveYourPage();
   await ask();
   return !!res?.ok;
@@ -550,23 +556,25 @@ export function useReal(): (Pick<Reals, 'games' | 'all'> & { more: () => Promise
 /** The real game `by` is writing, as it is kept: null for none, undefined for no answer. */
 export async function realWriting(by: string): Promise<RealGame | null | undefined> {
   const { status, body } = await askJson(realAt(REAL_WRITING_PATH, by));
-  return lapsed(status) !== 200 ? undefined : body === null ? null : (readGame(body) ?? undefined);
+  const game = lapsed(status) === 200 ? (body as { game?: unknown } | null)?.game : undefined; // (an answer cut short is none)
+  return game === null ? null : (readGame(game) ?? undefined);
 }
 
-/** The real game last heard of, however it was (asked for, or answered to a change of it): whose window heard, and 'none' for none of theirs. */
-const heardGame = store<{ of: string; id: string; game: RealGame | 'none' } | null>(null);
+/** Each real game as it was last heard of, however it was (asked for, or answered to a change of it), by whose window heard and its id: 'none' for none of theirs. */
+const heardGames = store<Record<string, RealGame | 'none'>>({});
+const heardGame = (of: string, id: string, game: RealGame | 'none'): void => heardGames.set({ ...heardGames.get(), [`${of} ${id}`]: game });
 
 /** The real game `id`, yours or one you are in, afresh as one is changed here: 'none' for none of those, null until known. */
 export function useRealGame(id: string): RealGame | 'none' | null {
   const who = signedIn(useAccount())?.id ?? null;
-  const heard = heardGame.use();
+  const heard = heardGames.use();
   useAnswer(
     who && realAt(`${REAL_PATH}/${encodeURIComponent(id)}`, who),
     (status, body) => (lapsed(status) === 404 ? 'none' : status === 200 ? readGame(body) : null),
-    (g) => g && who && heardGame.set({ of: who, id, game: g }),
+    (g) => g && who && heardGame(who, id, g),
     { again: realChanges.use() },
   );
-  return heard?.id === id && heard.of === who ? heard.game : null;
+  return heard[`${who} ${id}`] ?? null;
 }
 
 /**
@@ -578,7 +586,7 @@ async function changeReal(path: string, method: 'POST' | 'DELETE', by: string, b
   const res = await fetch(path, { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, by }) }).catch(() => null);
   const answer = { status: lapsed(res?.status ?? 0), body: res ? await res.json().catch(() => null) : null };
   const game = readGame((answer.body as { game?: unknown } | null)?.game);
-  if (game) heardGame.set({ of: by, id: game.id, game });
+  if (game) heardGame(by, game.id, game);
   if ((res?.ok && counts) || res?.status === 409) {
     await againReal(by);
     realChanges.set(realChanges.get() + 1);
@@ -586,7 +594,6 @@ async function changeReal(path: string, method: 'POST' | 'DELETE', by: string, b
   return answer;
 }
 
-const OFF = new Set<RealOff>(['lost', 'left', 'gone']);
 /** What an answer to a sheet sent comes to. */
 export function readSaid(status: number, body: unknown): Said {
   const said = body as { game?: unknown; off?: unknown; full?: unknown } | null;
@@ -595,7 +602,7 @@ export function readSaid(status: number, body: unknown): Said {
     return game === null && said?.game !== null ? null : status === 200 ? { game } : { stale: game };
   }
   if (status === 0 || status === 429 || status >= 500) return null;
-  const off = status === 400 && said?.off && typeof said.off === 'object' ? Object.entries(said.off).filter((o): o is [string, RealOff] => OFF.has(o[1] as RealOff)) : [];
+  const off = status === 400 && said?.off && typeof said.off === 'object' ? Object.entries(said.off).filter((o): o is [string, string] => text(o[1])) : [];
   if (off.length) return { off: Object.fromEntries(off) };
   return status === 400 && said?.full === true ? 'full' : 'no';
 }
@@ -639,7 +646,7 @@ export async function guestGames(by: string, name: string, who: string): Promise
   return games && typeof games === 'object' ? Object.fromEntries(Object.entries(games).filter((g): g is [string, string] => text(g[1]))) : {};
 }
 
-/** Makes the guest of this name `who` in those `games` (`guestGames`), where they are as they were: whether it was done. */
+/** Makes the guest of this name `who` in those `games` (`guestGames`), where they are as they were: whether it was heard. (`guestGames` again says which were not.) */
 export const linkGuests = async (by: string, name: string, who: string, games: Record<string, string>): Promise<boolean> => (await changeReal(REAL_GUESTS_PATH, 'POST', by, { name, who, games })).status === 200;
 
 /** Deletes a real game `by` wrote down, as it was at this revision: whether it is gone, or is another by now (`changed`, as `useRealGame` then has it); null for no answer. */

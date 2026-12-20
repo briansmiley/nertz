@@ -293,29 +293,25 @@ const MIGRATIONS: string[] = [
        from real_score s join real_player p on p.game = s.game and p.seat = s.seat join real_game g on g.id = s.game
       where g.finished_at is not null;`,
   // `rev`: which revision of a real game is kept, another at every change to its sheet, so that nothing made from an older
-  // one is written over it (server/rounds.ts `saveReal`). `real_left`: who took themselves off a game, for its writer not
-  // to put them back on it.
+  // one is written over it (server/rounds.ts `saveReal`). Each column of its sheet has an id of its own, its writer's
+  // browser's to draw, the same through every change; those from before have one that starts with a dash, as none drawn
+  // does: nothing says which of their guests were someone who took themselves off. `real_left`: who has since, for its
+  // writer not to put them back. `real_gone`: the drafts of those deleted, for no window left open to make them again.
   `alter table real_game add column rev text not null default '';
    update real_game set rev = lower(hex(randomblob(16)));
+   alter table real_player add column id text not null default '';
+   update real_player set id = '-' || lower(hex(randomblob(16)));
+   create unique index real_player_id on real_player (game, id);
    create table real_left (
      game text not null references real_game (id) on delete cascade,
      account text not null,
      primary key (game, account)
-   ) strict, without rowid;`,
-  // A column of a real game's sheet has an id of its own, its writer's browser's to draw, the same through every change to
-  // the sheet. And who took themselves off a game is kept by its draft, not by the game: deleted, and then kept again
-  // from a sheet still open somewhere, it is not theirs again.
-  `alter table real_player add column id text not null default '';
-   update real_player set id = lower(hex(randomblob(16)));
-   create unique index real_player_id on real_player (game, id);
-   create table real_off (
+   ) strict, without rowid;
+   create table real_gone (
      logged_by text not null,
      draft text not null,
-     account text not null,
-     primary key (logged_by, draft, account)
-   ) strict, without rowid;
-   insert into real_off select g.logged_by, g.draft, l.account from real_left l join real_game g on g.id = l.game where g.logged_by is not null;
-   drop table real_left;`,
+     primary key (logged_by, draft)
+   ) strict, without rowid;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */
