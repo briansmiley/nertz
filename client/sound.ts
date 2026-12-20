@@ -19,6 +19,7 @@ import type { Sorting } from './Finale';
 import { dealTimes, type Stage } from './layout';
 import { Pending, type Start, type Stop } from './pending';
 import { getPrefs, loudness, watchPrefs } from './prefs';
+import type { Glides } from './glide';
 import { graceTicking, soundCues, trayCue, type Cue, type Frame, type Who } from './soundEvents';
 import { Voices, type Voice } from './voices';
 
@@ -575,13 +576,13 @@ export function useTraySound(out: boolean, live: boolean): void {
 }
 
 /** Sounds for whatever changes between one rendered room and the next, and the tick of the grace countdown. */
-export function useSounds(room: RoomView | null, online: boolean): void {
+export function useSounds(room: RoomView | null, glides: Glides, online: boolean): void {
   const last = useRef<Frame | null>(null);
   useEffect(() => {
-    const next: Frame = { room, online };
+    const next: Frame = { room, glides, online };
     for (const cue of soundCues(last.current, next)) play(cue);
     last.current = next;
-  }, [room, online]);
+  }, [room, glides, online]);
 
   const ticking = graceTicking(room);
   useEffect(() => {

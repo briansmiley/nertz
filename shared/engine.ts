@@ -6,7 +6,7 @@
 import { CALL_OFF_MS, MAX_PLAYERS, NERTZ_SIZE, parseIntent, SLOTS_PER_PLAYER, STOCK_CARD_MS, WORK_PILES } from './protocol';
 import { faceDown } from './settings';
 import { placeNear, type Pt } from './table';
-import type { AnyCard, Card, CentrePile, GameState, HiddenCard, Intent, PileRef, PlayerState, PlayerView, RoundEnd, RoundScore, Suit, WorkPile } from './types';
+import type { AnyCard, Card, CentrePile, Draw, GameState, HiddenCard, Intent, PileRef, PlayerState, PlayerView, RoundEnd, RoundScore, Sent, Suit, WorkPile } from './types';
 
 export { DEAL, DEAL_MS, GRACE_MS, NERTZ_SIZE, WORK_PILES } from './protocol';
 export const SUITS: readonly Suit[] = ['S', 'H', 'D', 'C'];
@@ -15,7 +15,8 @@ export const DRAW_COUNT = 3;
 export const KING = 13;
 
 export type Rng = () => number;
-export type Result = { ok: true; state: GameState } | { ok: false; reason: string };
+/** What an intent came to. Refused, there is a state too: what it did all the same (`refused`), the very one it was given if nothing. */
+export type Result = { ok: true; state: GameState } | { ok: false; reason: string; state: GameState };
 
 /** Where a grabbed card comes from (always one of the acting seat's own piles). */
 export type Source = { k: 'nertz' } | { k: 'waste' } | { k: 'work'; i: number };
@@ -125,26 +126,48 @@ const slotAccepts = ({ cards }: CentrePile, card: Card): boolean => cards.length
 /** The places of the piles lying in these slots. */
 export const piled = (slots: GameState['slots']): Pt[] => slots.flatMap((pile) => (pile ? [pile.at] : []));
 
-/** How many cards of `p`'s group in flight lie on its waste: all of them, but on screen only those dealt off the stock so far (`draw.off`). None with no draw under way. */
-const dealt = (p: PlayerState): number => (p.draw ? (p.draw.off ?? p.draw.n) : 0);
+/** Which slot the pile on `ace` (its Ace's id) lies in; -1 if there is no such pile in the middle. */
+export const slotOf = (slots: GameState['slots'], ace: string): number => slots.findIndex((pile) => pile?.cards[0].id === ace);
 
-/** The card `p`'s group in flight is being dealt onto: taking it calls the draw off. None with no draw under way. */
-export const covered = (p: PlayerState): AnyCard | undefined => (p.draw ? p.waste[p.waste.length - 1 - dealt(p)] : undefined);
+/** `sent` in today's form: a pile of the middle it names by its slot (`Sent`) named by its Ace, going by what lies there in `state`. A slot with no pile in it names none. */
+export function named(state: GameState, sent: Sent): Intent {
+  const ace = (slot: number): string => state.slots[slot]?.cards[0].id ?? `slot ${slot}`;
+  if (sent.k === 'move' && sent.to.k === 'slot') return { ...sent, to: { k: 'pile', ace: ace(sent.to.i) } };
+  if (sent.k === 'clear' && 'slot' in sent) return { k: 'clear', ace: ace(sent.slot) };
+  return sent as Intent;
+}
+
+// A draw by the round's clock (`Draw`), all of it: `now` is what the clock reads, here and in everything that asks.
+
+/** When a draw's group is down: a step for each of its cards, the last of them the turning up. */
+export const landsAt = (draw: Draw): number => draw.at + draw.n * STOCK_CARD_MS;
+
+/** `p`'s draw while its group is in flight; null with none, or once it is down. From a call on it stays as it was at the call, till the round is over (`endRound`). */
+export const inFlight = ({ status }: GameState, { draw }: PlayerState, now: number): Draw | null =>
+  draw && (status.at === 'grace' ? Math.min(now, status.clock) : now) < landsAt(draw) ? draw : null;
+
+/** The card under `p`'s latest group: the one taking which calls the draw off. */
+const covered = (p: PlayerState): AnyCard | undefined => (p.draw ? p.waste[p.waste.length - 1 - p.draw.n] : undefined);
+
+/**
+ * Can `p`'s latest draw still be called off? While its group is in flight; and for CALL_OFF_MS after while the round is
+ * live, for a window has its own group down a round trip after the server does, and takes the card under it meanwhile.
+ */
+const callable = (state: GameState, p: PlayerState, now: number): boolean => !!p.draw && (inFlight(state, p, now) !== null || (isLive(state) && now <= landsAt(p.draw) + CALL_OFF_MS));
 
 /**
  * What `seat` would pick up by grabbing `cardId`: the top of their nertz pile
- * or waste (under a group in flight onto it, the card the group is covering: taking that one calls the draw off, and
- * no card of the group can be taken), or a face-up card in one of their work piles together with
+ * or waste (no card of a group in flight; but the card under their latest group, while that calls the draw off:
+ * `callable`), or a face-up card in one of their work piles together with
  * everything on top of it. Null if the card is not theirs to move, is
  * face-down, or its face is not known in this (redacted) state.
  */
-export function grab(state: GameState, seat: number, cardId: string): Grab | null {
+export function grab(state: GameState, seat: number, cardId: string, now: number): Grab | null {
   const p = state.players.find((p) => p.seat === seat);
   if (!p) return null;
   const lift = (from: Source, cards: AnyCard[]): Grab | null => (cards.some(isHidden) ? null : { from, cards: cards as Card[] });
   if (top(p.nertz)?.id === cardId) return lift({ k: 'nertz' }, p.nertz.slice(-1));
-  // (On screen, a group gliding onto the waste (`draw.down`) is down: its top can be taken as well.)
-  const waste = [p.draw ? covered(p) : undefined, !p.draw || p.draw.down ? top(p.waste) : undefined].find((c) => c?.id === cardId);
+  const waste = [callable(state, p, now) ? covered(p) : undefined, inFlight(state, p, now) ? undefined : top(p.waste)].find((c) => c?.id === cardId);
   if (waste) return lift({ k: 'waste' }, [waste]);
   for (const [i, pile] of p.work.entries()) {
     const at = pile.cards.findIndex((c) => c.id === cardId);
@@ -174,9 +197,9 @@ export function pileOf(state: GameState, seat: number, cardId: string): Source |
  * mover believes they lifted (omitted: whatever lies there). Ignores whether
  * the round is still on.
  */
-function planMove(state: GameState, seat: number, cardId: string, to: PileRef, count?: number): Grab | string {
+function planMove(state: GameState, seat: number, cardId: string, to: PileRef, now: number, count?: number): Grab | string {
   const me = state.players.find((p) => p.seat === seat);
-  const g = grab(state, seat, cardId);
+  const g = grab(state, seat, cardId, now);
   if (!me || !g) return 'That card cannot be moved';
   if (count !== undefined && g.cards.length !== count) return 'Those are not the cards that were lifted';
   const card = g.cards[0]!;
@@ -185,10 +208,9 @@ function planMove(state: GameState, seat: number, cardId: string, to: PileRef, c
     if (card.rank !== 1) return 'Only an Ace starts a pile';
     return state.slots.includes(null) ? g : 'No room for a pile';
   }
-  if (to.k === 'slot') {
-    const pile = state.slots[to.i];
-    if (pile === undefined) return 'No such slot';
-    if (pile === null) return 'No pile there';
+  if (to.k === 'pile') {
+    const pile = state.slots[slotOf(state.slots, to.ace)];
+    if (!pile) return 'No pile there';
     return slotAccepts(pile, card) ? g : 'Does not fit there';
   }
   const pile = me.work[to.i];
@@ -208,13 +230,13 @@ function planMove(state: GameState, seat: number, cardId: string, to: PileRef, c
  * An Ace can be let go anywhere over the felt: that is listed as ONE such
  * drop, at its middle, while there is room for a pile.
  */
-export function legalDrops(state: GameState, seat: number, cardId: string): PileRef[] {
+export function legalDrops(state: GameState, seat: number, cardId: string, now: number): PileRef[] {
   const targets: PileRef[] = [
     ...Array.from({ length: WORK_PILES }, (_, i): PileRef => ({ k: 'work', i })),
-    ...state.slots.map((_, i): PileRef => ({ k: 'slot', i })),
+    ...state.slots.flatMap((pile): PileRef[] => (pile ? [{ k: 'pile', ace: pile.cards[0].id }] : [])),
     { k: 'felt', x: 0, y: 0 },
   ];
-  return targets.filter((to) => typeof planMove(state, seat, cardId, to) !== 'string');
+  return targets.filter((to) => typeof planMove(state, seat, cardId, to, now) !== 'string');
 }
 
 /**
@@ -222,14 +244,13 @@ export function legalDrops(state: GameState, seat: number, cardId: string): Pile
  * same verdict `applyIntent` gives the move, including the frozen table after
  * a Nertz call and the one-held-card rule during grace.
  */
-export function canDrop(state: GameState, seat: number, cardId: string, to: PileRef): boolean {
-  const count = grab(state, seat, cardId)?.cards.length;
-  return count !== undefined && applyIntent(state, seat, { k: 'move', cardId, count, to }).ok;
+export function canDrop(state: GameState, seat: number, cardId: string, to: PileRef, now: number): boolean {
+  const count = grab(state, seat, cardId, now)?.cards.length;
+  return count !== undefined && applyIntent(state, seat, { k: 'move', cardId, count, to }, now).ok;
 }
 
 // ---------------------------------------------------------------- reducer
 
-const fail = (reason: string): Result => ({ ok: false, reason });
 
 /** The top `n` cards lifted off a work pile. If that leaves only face-down cards, the top one of them turns over. */
 function liftOff(pile: WorkPile, n: number): WorkPile {
@@ -245,7 +266,7 @@ const putOn = (pile: WorkPile, cards: readonly Card[]): WorkPile => ({ ...pile, 
  * next state or the reason for refusing. `now`: the round's clock. Never mutates `state`.
  */
 function play(state: GameState, index: number, intent: Intent, now: number): GameState | string {
-  if (intent.k === 'hold' || intent.k === 'move') state = calledOff(state, index, intent, now);
+  if (intent.k === 'hold' || intent.k === 'move') state = calledOff(state, index, intent.cardId, now);
   const old = state.players[index]!;
   const seat = old.seat;
   const me: PlayerState = {
@@ -259,8 +280,7 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
 
   switch (intent.k) {
     case 'draw': {
-      if (me.draw) return 'A draw is under way';
-      delete me.drew; // (a draw down can be called off no more)
+      if (inFlight(state, me, now)) return 'A draw is under way';
       // The waste's top is buried by the group, or turned over with the rest: held, it is in hand no longer.
       if (me.holding === top(me.waste)?.id) me.holding = null;
       if (me.stock.length > 0) {
@@ -268,7 +288,7 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
         const group = me.stock.splice(-DRAW_COUNT).reverse();
         me.waste.push(...group);
         me.draw = { n: group.length, at: now };
-      } else if (me.waste.length > 0) [me.stock, me.waste] = [me.waste.reverse(), []]; // turn the waste over: first card dealt is on top again
+      } else if (me.waste.length > 0) [me.stock, me.waste, me.draw] = [me.waste.reverse(), [], null]; // turn the waste over: first card dealt is on top again
       else return 'Nothing to draw';
       break;
     }
@@ -286,7 +306,7 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
       me.holding = null; // the caller pressed a button, they are not dragging: the caller is never in grace
       // (Nor waited for: the call is theirs. Only seats of the round can hear it.)
       const unheard = state.players.flatMap((p) => (p.seat !== seat && intent.unheard?.includes(p.seat) ? [p.seat] : []));
-      next = { ...state, status: { at: 'grace', calledBy: seat, unheard } };
+      next = { ...state, status: { at: 'grace', calledBy: seat, unheard, clock: now } };
       break;
     }
     case 'heard': {
@@ -295,7 +315,7 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
       break;
     }
     case 'hold': {
-      if (!grab(state, seat, intent.cardId)) return 'That card cannot be picked up';
+      if (!grab(state, seat, intent.cardId, now)) return 'That card cannot be picked up';
       me.holding = intent.cardId;
       break;
     }
@@ -305,29 +325,31 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
       break;
     }
     case 'clear': {
-      const pile = state.slots[intent.slot];
+      const slot = slotOf(state.slots, intent.ace);
+      const pile = state.slots[slot];
       if (!pile || completedBy(pile) !== seat) return 'Only the player who placed the King can clear a finished pile';
       me.stuck = false;
       next = {
         ...state,
         // The felt it lay on is anybody's again.
-        slots: state.slots.map((s, i) => (i === intent.slot ? null : s)),
+        slots: state.slots.map((s, i) => (i === slot ? null : s)),
         tray: [...state.tray, pile.cards],
       };
       break;
     }
     case 'move': {
-      const g = planMove(state, seat, intent.cardId, intent.to, intent.count);
+      const g = planMove(state, seat, intent.cardId, intent.to, now, intent.count);
       if (typeof g === 'string') return g;
       const { from, cards } = g;
       // (A card turned over on a redacted view keeps its face unknown until the next snapshot.)
       if (from.k === 'work') me.work[from.i] = liftOff(me.work[from.i]!, cards.length);
       else me[from.k].pop();
+      if (from.k === 'waste') me.draw = null; // (its top is another card now: the draw is done with)
       me.stuck = false;
       me.holding = null;
       const to = intent.to;
       if (to.k === 'work') me.work[to.i] = putOn(me.work[to.i]!, cards);
-      else if (to.k === 'slot') next = { ...state, slots: state.slots.map((s, i): CentrePile | null => (s && i === to.i ? { ...s, cards: [...s.cards, cards[0]!] } : s)) };
+      else if (to.k === 'pile') next = { ...state, slots: state.slots.map((s): CentrePile | null => (s && s.cards[0].id === to.ace ? { ...s, cards: [...s.cards, cards[0]!] } : s)) };
       else {
         // A new pile, in the first slot nobody is using, at the free place nearest where the Ace was let go. (With a
         // slot free there always is one: there are more places than slots. So of two Aces for one place both land.)
@@ -342,66 +364,33 @@ function play(state: GameState, index: number, intent: Intent, now: number): Gam
 }
 
 /**
- * How many cards of `p`'s latest group a take naming `named` (`callsOff`) would put back on the stock, calling its
- * draw off, `now` by the round's clock; null if it calls nothing off. While the group is in flight, those of it on
- * the waste, whatever the take names. Once it is down (`PlayerState.drew`), only if the take names that draw, the
- * round is live (no call since), the group lies untouched on top of the waste, and it has been down no longer than
- * CALL_OFF_MS: the sender's window had it in flight, a round trip behind. The one place that says whether a draw can
- * still be called off.
+ * A take of the card under `index`'s latest group, if that still calls the draw off (`callable`): the state with that
+ * draw undone, in which the take is then judged. Undone, the card is the waste's top, as it was before the draw.
+ * Otherwise `state`.
  */
-function callable(state: GameState, p: PlayerState, named: number | undefined, now: number): number | null {
-  if (p.draw) return dealt(p);
-  const d = p.drew;
-  return d && d.at === named && isLive(state) && now <= landsAt(d) + CALL_OFF_MS && top(p.waste)?.id === d.top ? d.n : null;
-}
-
-/**
- * A take of the card under `index`'s latest group, if the draw can still be called off (`callable`): the state with
- * that draw undone, its group back on the stock as it came off and no draw under way, in which the take is then
- * judged. Undone, the card is the waste's top, as it was before the draw. Otherwise `state`.
- */
-function calledOff(state: GameState, index: number, take: Extract<Intent, { k: 'hold' | 'move' }>, now: number): GameState {
+function calledOff(state: GameState, index: number, cardId: string, now: number): GameState {
   const p = state.players[index]!;
-  const n = callable(state, p, take.callsOff, now);
-  if (n === null) return state;
-  const next = { ...state, players: state.players.map((q, i) => (i === index ? undrawn(q, n) : q)) };
-  return grab(next, p.seat, take.cardId)?.from.k === 'waste' ? next : state;
+  return covered(p)?.id === cardId && callable(state, p, now) ? { ...state, players: state.players.map((q, i) => (i === index ? undrawn(q) : q)) } : state;
 }
 
-/** `p` with the latest `n` cards dealt off its stock back on it as they came off, and no draw under way: the draw undone. */
-function undrawn(p: PlayerState, n: number): PlayerState {
-  const undone: PlayerState = { ...p, stock: [...p.stock, ...p.waste.slice(p.waste.length - n).reverse()], waste: p.waste.slice(0, p.waste.length - n), draw: null };
-  delete undone.drew;
-  return undone;
-}
-
-/** When a group in flight is down, on the round's clock: a step for each of its cards, the last of them the turning up. */
-export const landsAt = (draw: NonNullable<PlayerState['draw']>): number => draw.at + draw.n * STOCK_CARD_MS;
-
-/**
- * How a draw ends, unless it is called off first (`calledOff`): every group in flight whose time has come by `now` (the
- * round's clock) is down, and its top card can be played. It is kept as `drew` a moment longer, to be called off yet by
- * a take made while it was in flight on its window. Only while the round is live: a group in flight at a call stays as
- * it is, and goes back on the stock when the round is over (`endRound`). The SAME state object if there is none.
- */
-export function landed(state: GameState, now: number): GameState {
-  const down = (p: PlayerState): p is PlayerState & { draw: NonNullable<PlayerState['draw']> } => !!p.draw && now >= landsAt(p.draw);
-  const land = (p: PlayerState): PlayerState => (down(p) ? { ...p, draw: null, drew: { n: p.draw.n, at: p.draw.at, top: top(p.waste)!.id } } : p);
-  return isLive(state) && state.players.some(down) ? { ...state, players: state.players.map(land) } : state;
+/** `p` with its latest draw undone: its group back on the stock as it came off. */
+function undrawn(p: PlayerState): PlayerState {
+  const under = p.waste.length - (p.draw?.n ?? 0);
+  return { ...p, stock: [...p.stock, ...p.waste.slice(under).reverse()], waste: p.waste.slice(0, under), draw: null };
 }
 
 /**
  * The round is over, in the one way every round ends: whatever is in anyone's hand goes back (a card held, and a group
- * still in flight off the stock, onto the stock as it came off), and nothing changes after.
+ * still in flight off the stock, onto the stock as it came off), no draw is left, and nothing changes after.
  */
-function endRound(state: GameState, end: RoundEnd): GameState {
-  const back = (p: PlayerState): PlayerState => (p.draw ? undrawn(p, dealt(p)) : p);
-  return { ...state, status: { at: 'over', end }, players: state.players.map((p) => back(p.holding === null ? p : { ...p, holding: null })) };
+function endRound(state: GameState, end: RoundEnd, now: number): GameState {
+  const back = (p: PlayerState): PlayerState => (inFlight(state, p, now) ? undrawn(p) : p);
+  return { ...state, status: { at: 'over', end }, players: state.players.map((p) => (p.holding === null && !p.draw ? p : { ...back(p), holding: null, draw: null })) };
 }
 
 /** The end of grace: the round is over by the call, and whoever has an empty nertz pile then got Nertz. */
 function endCalled(state: GameState, calledBy: number): GameState {
-  return endRound(state, { by: 'nertz', seat: calledBy, out: emptied(state) });
+  return endRound(state, { by: 'nertz', seat: calledBy, out: emptied(state) }, Infinity); // (its draws have stood still since the call)
 }
 
 /**
@@ -409,9 +398,9 @@ function endCalled(state: GameState, calledBy: number): GameState {
  * taken out of their hand (their drag is cancelled), which leaves in grace those still holding one. With nobody left
  * in it, and nobody left to hear the call, the round is over: the one way out of grace.
  */
-function settleGrace(state: GameState): GameState {
+function settleGrace(state: GameState, now: number): GameState {
   if (state.status.at !== 'grace') return state;
-  const players = state.players.map((p) => (p.holding === null || legalDrops(state, p.seat, p.holding).length > 0 ? p : { ...p, holding: null }));
+  const players = state.players.map((p) => (p.holding === null || legalDrops(state, p.seat, p.holding, now).length > 0 ? p : { ...p, holding: null }));
   return players.some((p) => p.holding !== null) || state.status.unheard.length > 0 ? { ...state, players } : endCalled(state, state.status.calledBy);
 }
 
@@ -513,11 +502,11 @@ const CLOSED = { dealing: 'The cards are still being dealt', ready: 'Waiting for
  * its hold was on its way to the server. Its one play is the seat's last: made,
  * the seat has heard the call too.
  *
- * `now` is the round's clock (ms played), which only the draw goes by: a draw says when it was made, and a group in
- * flight whose time has come by then is down first (`landed`), so until it has, another draw and its top card are
- * refused, and the card it is covering can still be taken, which calls the draw off (as can a take naming it, a moment
- * after: `callable`). Left out, no time passes: a
- * group stays in flight until `landed` says otherwise.
+ * `now` is the round's clock (ms played), which only the draw goes by (`Draw`): while its group is in flight another
+ * draw and its top card are refused, and the card under it can be taken, which calls the draw off (and for a moment
+ * after: `callable`). Left out, no time passes: a group drawn so is in flight still.
+ *
+ * Refused, it may still do something (`refused`): the result has the state either way.
  *
  * Clear-first: a seat with a finished centre pile of its own still on the table
  * (`mustClear`) may only `clear` it, or call Nertz (with an empty nertz pile); every other intent is refused until
@@ -526,10 +515,11 @@ const CLOSED = { dealing: 'The cards are still being dealt', ready: 'Waiting for
  * anything up since. If Nertz is called first (by that seat or another) the pile
  * simply stays where it is and scores as it lies.
  */
-export function applyIntent(state: GameState, seat: number, rawIntent: Intent, now = 0): Result {
-  const intent = parseIntent(rawIntent);
-  if (!intent) return fail('Malformed intent');
-  state = landed(state, now);
+export function applyIntent(state: GameState, seat: number, rawIntent: Sent, now = 0): Result {
+  const sent = parseIntent(rawIntent);
+  if (!sent) return { ok: false, reason: 'Malformed intent', state };
+  const intent = named(state, sent);
+  const fail = (reason: string): Result => ({ ok: false, reason, state: refused(state, seat, intent, now) });
   const index = state.players.findIndex((p) => p.seat === seat);
   if (index < 0) return fail('Not playing in this round');
   switch (state.status.at) {
@@ -557,7 +547,7 @@ export function applyIntent(state: GameState, seat: number, rawIntent: Intent, n
   const next = play(state, index, intent, now);
   if (typeof next === 'string') return fail(next);
   // A card in hand at the call has one play: once it is made, that window is not waited for either.
-  return { ok: true, state: settleGrace(intent.k === 'move' || intent.k === 'release' ? hears(next, seat) : next) };
+  return { ok: true, state: settleGrace(intent.k === 'move' || intent.k === 'release' ? hears(next, seat) : next, now) };
 }
 
 /**
@@ -567,12 +557,11 @@ export function applyIntent(state: GameState, seat: number, rawIntent: Intent, n
  * the server would go on believing a card is held that went home long ago,
  * and a Nertz call would open a grace window for it. In grace it is what makes
  * "exactly one move" true: a refused drop takes the seat out of grace.
- * Returns the same object when nothing changes.
+ * Returns the same object when nothing changes. (`applyIntent` gives it with the refusal. Asked by itself only of an
+ * intent already known to have been refused: server/roundlog.ts.)
  */
-export function refused(state: GameState, seat: number, intent: Intent): GameState {
-  if (intent.k !== 'move') return state;
-  const result = applyIntent(state, seat, { k: 'release' });
-  return result.ok ? result.state : state;
+export function refused(state: GameState, seat: number, intent: Sent, now: number): GameState {
+  return intent.k === 'move' ? applyIntent(state, seat, { k: 'release' }, now).state : state;
 }
 
 /**
@@ -583,8 +572,8 @@ export function refused(state: GameState, seat: number, intent: Intent): GameSta
  * there already, or a card that never went there, is no snipe, only a card with nowhere to go. Returns who did it and
  * with which card. (The server's question: the full state, and the pile is the record of who played what on it.)
  */
-export function snipedBy(state: GameState, seat: number, cardId: string, slot: number, seen: string | null): { by: number; card: string } | null {
-  const lifted = grab(state, seat, cardId)?.cards;
+export function snipedBy(state: GameState, seat: number, cardId: string, slot: number, seen: string | null, now: number): { by: number; card: string } | null {
+  const lifted = grab(state, seat, cardId, now)?.cards;
   const pile = state.slots[slot]?.cards;
   if (lifted?.length !== 1 || !pile) return null;
   const card = lifted[0]!;
@@ -670,11 +659,11 @@ export function canProgress(state: GameState, seat: number): boolean {
  * to be scored as it stands. With no hand played at all it is jammed. `canProgress` says no only when that is certain,
  * so this needs nobody's word: the stuck vote asks it (`resolveStuck`), and so does the room once the table has been
  * quiet a moment (server/room.ts `QUIET_MS`). Returns the SAME state object when it is not (always, unless the round
- * is live).
+ * is live). `now`: the round's clock, as ever.
  */
-export function resolveJam(state: GameState, played: Iterable<number> = state.players.map((p) => p.seat)): GameState {
+export function resolveJam(state: GameState, now: number, played: Iterable<number> = state.players.map((p) => p.seat)): GameState {
   if (!isLive(state) || [...played].some((seat) => canProgress(state, seat))) return state;
-  return endRound({ ...state, players: state.players.map((p) => ({ ...p, stuck: false })) }, { by: 'jam' });
+  return endRound({ ...state, players: state.players.map((p) => ({ ...p, stuck: false })) }, { by: 'jam' }, now);
 }
 
 /**
@@ -686,14 +675,14 @@ export function resolveJam(state: GameState, played: Iterable<number> = state.pl
  *   all flags clear, and the round has one more reshuffle to its count (`GameState.reshuffles`).
  * Returns the SAME state object when nothing happens (always, unless the round is live).
  */
-export function resolveStuck(state: GameState, activeSeats: Iterable<number>, played: Iterable<number> = state.players.map((p) => p.seat)): GameState {
+export function resolveStuck(state: GameState, now: number, activeSeats: Iterable<number>, played: Iterable<number> = state.players.map((p) => p.seat)): GameState {
   if (!isLive(state)) return state;
   const hands = [...played];
-  if (hands.length === 0) return resolveJam(state, hands); // nobody plays it any more: there is nobody to say so
+  if (hands.length === 0) return resolveJam(state, now, hands); // nobody plays it any more: there is nobody to say so
   const active = new Set(activeSeats);
   const voters = state.players.filter((p) => active.has(p.seat));
   if (voters.length === 0 || !voters.every((p) => p.stuck)) return state;
-  const jammed = resolveJam(state, hands);
+  const jammed = resolveJam(state, now, hands);
   if (jammed !== state) return jammed;
   const players = state.players.map((p): PlayerState => {
     const stock = [...p.stock, ...p.waste.toReversed()];
@@ -748,11 +737,11 @@ export const seatedPeople = (players: readonly PlayerView[]): number[] => player
  * If everyone with a say in the `endVote` has voted to end the round, it ends there, to be scored as it stands
  * (over by a `vote`). Same state object otherwise.
  */
-export function resolveEndVote(state: GameState, people: Iterable<number>): GameState {
+export function resolveEndVote(state: GameState, now: number, people: Iterable<number>): GameState {
   if (!isLive(state)) return state;
   const { voters, voted } = endVote(state, people);
   if (voters === 0 || voted < voters) return state;
-  return endRound(state, { by: 'vote', voters });
+  return endRound(state, { by: 'vote', voters }, now);
 }
 
 // ---------------------------------------------------------------- views, scoring, invariants

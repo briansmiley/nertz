@@ -3,7 +3,7 @@
 // intent, or nothing. The Room owns the timers and submits the intent through
 // the same path as a human's, so the engine may still refuse it (a lost race):
 // the bot then simply looks again later.
-import { completedBy, DRAW_COUNT, faceUp, isHidden, isLive, legalDrops, piled, type Rng } from '../shared/engine';
+import { completedBy, DRAW_COUNT, faceUp, inFlight, isHidden, isLive, legalDrops, piled, type Rng } from '../shared/engine';
 import { SLOTS_PER_PLAYER } from '../shared/protocol';
 import { feltHw, placeNear } from '../shared/table';
 import { plan } from './plan';
@@ -137,9 +137,9 @@ export interface Candidate {
 /**
  * Every move of rules c to g (see `chooseIntent`) that `seat` could make in `view`, in that order, going purely by the
  * cards (as `legalDrops` does). The one list of what there is to notice: a bot looks it over, and a hand is measured
- * against it (lab/notice.ts).
+ * against it (lab/notice.ts). `now`, here and below: the round's clock, which says whether its draw is down.
  */
-export function candidates(view: GameState, seat: number): Candidate[] {
+export function candidates(view: GameState, seat: number, now: number): Candidate[] {
   const me = view.players.find((p) => p.seat === seat);
   if (!me) return [];
   const nertz = top(me.nertz);
@@ -147,7 +147,7 @@ export function candidates(view: GameState, seat: number): Candidate[] {
   // (Asked once of each card: a card is looked at under more than one rule, and a hand is measured at every change.)
   const asked = new Map<string, PileRef[]>();
   const drops = (card: AnyCard): PileRef[] => {
-    const places = asked.get(card.id) ?? legalDrops(view, seat, card.id);
+    const places = asked.get(card.id) ?? legalDrops(view, seat, card.id, now);
     asked.set(card.id, places);
     return places;
   };
@@ -161,7 +161,7 @@ export function candidates(view: GameState, seat: number): Candidate[] {
   const toMiddle = (kind: MoveKind, card: AnyCard): void => {
     const places = drops(card).filter((to) => to.k !== 'work');
     // (A place in the middle is only ever taken by the card it takes, so which places take the card says what lies there.)
-    if (places.length) found.push({ kind, key: `${card.id}>mid:${places.map((to) => (to.k === 'slot' ? to.i : 'felt')).join(',')}`, card, count: 1 });
+    if (places.length) found.push({ kind, key: `${card.id}>mid:${places.map((to) => (to.k === 'pile' ? to.ace : 'felt')).join(',')}`, card, count: 1 });
   };
   // c
   if (nertz) toMiddle('nertz-middle', nertz);
@@ -189,8 +189,8 @@ export function candidates(view: GameState, seat: number): Candidate[] {
  * Ace starts its pile at any free place: of a handful it glances at all over
  * the felt, the one nearest the middle.
  */
-export function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng): PileRef | undefined {
-  const slots = legalDrops(view, seat, card.id).filter((to) => to.k !== 'work');
+export function slotFor(view: GameState, seat: number, card: AnyCard, now: number, rng: Rng): PileRef | undefined {
+  const slots = legalDrops(view, seat, card.id, now).filter((to) => to.k !== 'work');
   const any = slots.length > 1 ? slots[Math.min(slots.length - 1, Math.floor(rng() * slots.length))] : slots[0];
   if (any?.k !== 'felt') return any;
   let best = any;
@@ -205,8 +205,8 @@ export function slotFor(view: GameState, seat: number, card: AnyCard, rng: Rng):
 }
 
 /** The intent that makes the move `c` (one of `candidates(view, seat)`): onto its work pile, or out to a place in the middle that takes it (`slotFor`). */
-function candidateIntent(view: GameState, seat: number, c: Candidate, rng: Rng): Intent {
-  return { k: 'move', cardId: c.card.id, count: c.count, to: c.to ?? slotFor(view, seat, c.card, rng)! };
+function candidateIntent(view: GameState, seat: number, c: Candidate, now: number, rng: Rng): Intent {
+  return { k: 'move', cardId: c.card.id, count: c.count, to: c.to ?? slotFor(view, seat, c.card, now, rng)! };
 }
 
 /**
@@ -248,6 +248,7 @@ export function drawOn(me: PlayerState, memory: BotMemory): { intent: Intent; me
 export function chooseIntent(
   view: GameState,
   seat: number,
+  now: number,
   memory: BotMemory,
   rng: Rng,
   observance = 1,
@@ -260,8 +261,9 @@ export function chooseIntent(
   if (!me || !isLive(view)) return null;
   const nertz = top(me.nertz);
   const waste = top(me.waste);
+  const flying = inFlight(view, me, now);
   // Cards that are face-up in play but hidden in this view: the table is not open yet. Look again later.
-  if ([nertz, ...(me.draw ? [] : [waste]), ...me.work.map((w) => top(w.cards))].some((c) => c && isHidden(c))) return null;
+  if ([nertz, ...(flying ? [] : [waste]), ...me.work.map((w) => top(w.cards))].some((c) => c && isHidden(c))) return null;
 
   const noticed = (by: number): boolean => rng() < observance ** by;
   /** Nobody overlooks an Ace: it always goes out to the middle. */
@@ -272,30 +274,30 @@ export function chooseIntent(
   // a
   if (!nertz) return acted({ k: 'nertz' });
   // b
-  const finished = view.slots.findIndex((pile) => completedBy(pile) === seat);
-  if (finished >= 0) return acted({ k: 'clear', slot: finished });
-  if (me.draw) return null;
+  const finished = view.slots.find((pile) => completedBy(pile) === seat);
+  if (finished) return acted({ k: 'clear', ace: finished.cards[0].id });
+  if (flying) return null;
   if (plans) {
     // In place of c to g: the first move of the best few it can see ahead (server/plan.ts), never its own last run undone.
     const step = plan(view, seat, view.slots.includes(null), (s) => s.from !== undefined && memory.last?.cardId === s.card.id && memory.last.from === s.to);
-    const to: PileRef | undefined = step ? (step.to === undefined ? slotFor(view, seat, step.card, rng) : { k: 'work', i: step.to }) : undefined;
+    const to: PileRef | undefined = step ? (step.to === undefined ? slotFor(view, seat, step.card, now, rng) : { k: 'work', i: step.to }) : undefined;
     if (step && to) return acted({ k: 'move', cardId: step.card.id, count: step.count, to }, step.from === undefined ? null : { cardId: step.card.id, from: step.from });
     // Nothing gains: g, the waste's top onto a work pile it builds down on (in reach there, and the card under it up).
-    const dig = candidates(view, seat).find((c) => c.kind === 'waste-work');
-    if (dig) return acted(candidateIntent(view, seat, dig, rng));
+    const dig = candidates(view, seat, now).find((c) => c.kind === 'waste-work');
+    if (dig) return acted(candidateIntent(view, seat, dig, now, rng));
   }
   // c to g: every move it could make, in priority order. Each is looked at in turn until one is noticed and taken;
   // the ones below it are not looked at, so not overlooked either. One it overlooked before stays overlooked unless it
   // comes to see it now (`release`); one it looks at and does not notice is overlooked from now on.
   type Option = { key: string; always: boolean; focus: number; take: () => { intent: Intent; memory: BotMemory } };
-  const options = (plans ? [] : candidates(view, seat))
+  const options = (plans ? [] : candidates(view, seat, now))
     .filter((c) => !(c.kind === 'run' && memory.last?.cardId === c.card.id && memory.last.from === c.to!.i)) // never undo its own last move
     .map(
       (c): Option => ({
         key: c.key,
         always: !c.to && ace(c.card),
         focus: focus[c.kind],
-        take: () => acted(candidateIntent(view, seat, c, rng), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
+        take: () => acted(candidateIntent(view, seat, c, now, rng), c.from === undefined ? null : { cardId: c.card.id, from: c.from }),
       }),
     );
 
@@ -318,6 +320,6 @@ export function chooseIntent(
   // h
   const pass = drawOn(me, memory);
   // Before saying stuck, it looks the whole table over properly: nothing it overlooked stays overlooked.
-  if (pass?.intent.k === 'stuck' && !fresh && memory.blind.length > 0) return chooseIntent(view, seat, { ...memory, blind: [] }, rng, observance, release, focus, plans, true);
+  if (pass?.intent.k === 'stuck' && !fresh && memory.blind.length > 0) return chooseIntent(view, seat, now, { ...memory, blind: [] }, rng, observance, release, focus, plans, true);
   return pass;
 }

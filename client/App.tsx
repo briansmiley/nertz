@@ -109,7 +109,7 @@ function Screen({ room, onward }: { room: RoomView | null; onward: Onward | null
   const net = useNet();
   const reach = reachOf(net);
   const up = useView();
-  useSounds(room, net.status === 'online');
+  useSounds(room, net.glides, net.status === 'online');
   const line = useLine(net);
   const card = line.says && !line.shut && <Line says={line.says} room={room} onShut={() => line.setShut(true)} />;
   if (up.k === 'wait') return null;

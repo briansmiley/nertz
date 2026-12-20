@@ -10,7 +10,7 @@ import type { DragAt } from '../shared/protocol';
 import type { Pt } from '../shared/table';
 import { roomOf } from '../shared/testkit';
 import { pastTops } from '../shared/tops';
-import type { GameState, Intent, RoomView } from '../shared/types';
+import type { GameState, Intent, RoomView, Sent } from '../shared/types';
 import { CARD_H, CARD_W } from './cards/Face';
 import { waitingPile } from './clearFirst';
 import { decide, EMPTY, reporter, sight, type Effect, type Gesture, type Grasp, type Hand, type Scene, type Sight } from './hand';
@@ -48,7 +48,7 @@ export interface Seated {
   /** Any gesture at all (another pointer, a cancel, Escape). */
   act(g: Gesture): void;
   /** Someone else at the table plays, and the snapshot reaches this window. */
-  plays(seat: number, intent: Intent): void;
+  plays(seat: number, intent: Sent): void;
 }
 
 const mid = (r: Rect): Pt => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -70,6 +70,7 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
   const telling = reporter((at) => seat.reports.push(at));
   const look = (): Scene => ({
     game: view,
+    now: 0,
     you,
     L,
     byId: new Map(L.cards.map((c) => [c.card.id, c])),
@@ -79,6 +80,7 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
     tapToMove: true,
     waiting: waitingPile(roomOf(game, you, room)),
     looking,
+    dealing: false,
     plays: (intent) => applyIntent(view, you, intent).ok,
     topsThen: past.then,
     ...scene,

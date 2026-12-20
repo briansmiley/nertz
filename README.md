@@ -282,10 +282,10 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   landed on the waste the chance is gone. When the stock is empty, a click turns the whole waste back over into the stock.
 - **The pace is the server's.** A draw is one intent; the server puts its group on the waste in one step, and until
   the group's time is up it refuses another draw and a play of its top card. Each window deals the cards out at that
-  pace on its own clock. Your window has your group down a round trip after the server does, so a take of the card
-  under it says which draw it calls off, and the server takes it for up to a second after the group is down there, if
+  pace on its own clock. Your window has your group down a round trip after the server does, so the server
+  takes a take of the card under it as calling the draw off for up to a second after the group is down there, if
   nothing has come of the draw since (no card played off it, no other draw, no Nertz call). The windows are trusted to
-  say so honestly.
+  make one only while they show the group on its way.
 - **Stuck**: each player can toggle "I'm stuck". When every connected player who plays the round is stuck (not anyone
   who has got up from their cards: see table management), the server (which knows every card) checks whether any hand
   still played, here or away, can ever get anywhere (`canProgress`): put a card in the middle, or take one off its nertz
@@ -314,7 +314,9 @@ To try the production shape locally: `npm run build && npm start`, then open htt
   is not such a card: its time stops there, and once the round is over it goes back on the stock as it came off.
   "The moment of the call" is 0.1 s (`GRAB_MS`) after it reaches your screen: a card you take up before then counts as
   in your hand at the call. So the round waits for each player's window to say it has heard the call, at most 1 second
-  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have.
+  (`HEAR_MS`); a window that has not said by then (asleep in the background, say) is taken to have. The 0.1 s is the
+  window's own to keep: the server cannot see when a screen showed the call, nor tell a slow line from a window that
+  keeps quiet, and waits the second for either, so that nobody loses their last card to a line that stood still.
 - **Scoring**, strictly: +1 for each of your cards in the middle (piles and tray), −2 for each card left in your nertz pile.
   No bonus for going out. Scores add up over rounds. A hand nobody touched (no move, draw or card taken up: away since
   the deal, or idle) is not scored: it has no line on the score sheet, costs its player nothing and is not among their
@@ -635,25 +637,28 @@ sent that are not yet acknowledged. What you see is those pending intents replay
 that no longer apply. So your card moves the instant you let go, and if you lost a race the next snapshot simply no longer
 supports your move: the card animates back. There is no rollback code. (`client/net.ts`: `onSnapshot`, `onSend`, `predict`.)
 
-**No fallback.** A move names its destination exactly: `{ k: 'work', i }` (one of your own piles), `{ k: 'slot', i }` (one
-pile of the middle) or, for an Ace, `{ k: 'felt', x, y }` (a point of the table, to a thousandth of a unit: its
-pile goes to the free place nearest there). The engine
+**No fallback.** A move names its destination exactly: `{ k: 'work', i }` (one of your own piles), `{ k: 'pile', ace }` (one
+pile of the middle, by the id of the Ace it starts with) or, for an Ace, `{ k: 'felt', x, y }` (a point of the table, to
+a thousandth of a unit: its pile goes to the free place nearest there). The engine
 judges that pile and nothing else. Two players dropping on the same pile are simply two messages: the
 first to arrive lands, the second is rejected and its sender's next snapshot no longer supports the predicted move, so
 the card animates home. A pile started on the felt takes the first slot nobody is using; if another Ace got in first
 the server may file it under a different slot than the client predicted, which nobody can see, and if that Ace was let
-go at the same place, yours moves over to the next.
+go at the same place, yours moves over to the next. Either way it is the same pile by its Ace, so a card played on it
+before the server has answered goes where you put it. (Windows and logs of before SMI-715 name a pile by its slot:
+`Sent`, which the engine's `named` makes today's.)
 
 **Holds and the grace window.** The server has to know who is mid-drag when Nertz is called, so drags are intents too:
 `{ k: 'hold', cardId }` when a drag starts (accepted only for a card that seat could pick up), `{ k: 'release' }` when it
-ends without a move. A move ends the hold by itself whether it is accepted or refused (`refused` in the engine: a drop that
+ends without a move. A move ends the hold by itself whether it is accepted or refused (a refusal carries the state it leaves, `Result`: a drop that
 lost a race still emptied the hand, and the client that sent it does not know yet that it lost), and so does losing the
 connection. So the server never believes in a held card that went home. `PlayerState.holding` is part of every view, and
 the client's replay applies the same rule. All the rules of grace live in the pure engine:
 
 - `nertz` takes the round's status to `grace` (with who called, and `unheard`: below), and the hold of everyone whose
   card has no legal destination is dropped. Who is in grace is not kept anywhere: it is exactly the seats still holding
-  a card (`inGrace`). All of everyone else's intents are rejected from then on.
+  a card (`inGrace`). All of everyone else's intents are rejected from then on. (A bot decides nothing more: a card it
+  was carrying over at the call still lands, and that is all.)
 - A seat in grace may send exactly one more intent: a `move` of its held card, or a `release`. Either empties its hand
   and so takes it out of grace, the move even when it is refused; any other seat whose held card now has nowhere to go
   is taken out with it.
@@ -663,8 +668,8 @@ the client's replay applies the same rule. All the rules of grace live in the pu
   their own, not a bot nor anyone away or standing). Until a seat sends `{ k: 'heard' }` it may still `hold`, as it
   could a moment before, and that card puts it in grace like any other. The window sends `heard` 0.1 s (`GRAB_MS`) after
   a snapshot first shows it the call (client/net.ts), on the same socket as its intents: so a hold sent before that comes
-  before, and one after, after. Without `unheard` (the engine's own tests, a client predicting its own call) everyone
-  hears it at once.
+  before, and one after, after. A window predicts its own call with everyone else yet to hear it (`asSent`), so the round
+  waits there as it does at the table. Without `unheard` (the engine's own tests) everyone hears it at once.
 - When nobody is left in grace and nobody is left to hear the call, the status is `over`, by that Nertz.
   `expireGrace(state)` takes it there at once.
 
@@ -720,26 +725,36 @@ which says where they go. The window keeps what it was sent (`withRounds` in `sh
 comes: `onSnapshot`), so the score sheet steps back through all of them.
 
 **One intent per draw, one step, one snapshot.** `{ k: 'draw' }` puts the whole group (three cards, or what the stock has
-left) on the waste and records the group in flight: `PlayerState.draw` is `{ n, at }`, how many cards and when the draw
-was made on the round's clock (`RoomView.clock`, which a pause stops). The group counts as dealt one card every
-`STOCK_CARD_MS` and turned up one step after the last, so it is down at `at + n * STOCK_CARD_MS` (`landsAt`). There is
-no timer for it: `applyIntent` is handed the clock, and first takes down every group whose time has come (`landed`, how
-a draw ends unless it is called off, and only while the round is live: a group in flight at a call stays as it lies,
-and when the round is over `endRound` puts whatever is still in flight back on its stock).
-Until then another draw is refused, and `grab` refuses the group's cards and gives the card under them: a `hold` or
-`move` of that one calls the draw off (the group goes back on the stock, and `draw` is null). A window has its own group
-down a round trip later, so a take it makes while the group is in flight there, or gliding onto the waste after
-(`draw.down`, for as long as the glide takes: `glideMs`), names the draw (`callsOff`: its `at`).
-A group the server has down is kept as `drew`, and such a take still calls it off up to `CALL_OFF_MS` (1 s) after,
-while the round is live and the group lies untouched on top of the waste (any draw clears `drew`): the engine's
-`callable`, the one place that says whether a draw can still be called off, which the window's prediction asks too.
-The faces of the group go out in that one snapshot. Each
-window deals it out itself (`client/net.ts`: `show`, `dealtBy`): it reckons the round's clock from the snapshot that
-reached it quickest, shows the cards leaving the stock one step apart from when it first had the draw, however late
-that snapshot came (only a window that was not there when the draw was made, back from a reload or a reconnect, goes by
-the draw's own time and finds the cards already due off the stock), face-down, and turns the group up at its time and
-not before all its cards are off; for your own draw that time is the server's: it lands when the server would take a
-play from it. A bot waits for its group to be down
+left) on the waste and records the draw: `PlayerState.draw` is `{ n, at }`, how many cards and when it was made on the
+round's clock (`RoomView.clock`, which a pause stops). That is all there is of a draw, and it stays so for as long as its
+group is the top of the waste: another draw takes its place, and its top card played, the waste turned over or the draw
+called off leaves none. Everything else about it follows from the clock, which whoever asks the engine hands it. The
+group counts as dealt one card every `STOCK_CARD_MS` and turned up one step after the last, so it is down at
+`at + n * STOCK_CARD_MS` (`landsAt`), and before that in flight (`inFlight`): another draw is refused, and `grab` refuses
+the group's cards and gives the card under them. There is no timer for it, and nothing is written when its time comes.
+(From a call on, a group in flight stays as it lies: the status keeps when the call was made, `clock`. When the round is
+over `endRound` puts it back on its stock.)
+A `hold` or `move` of the card under the group calls the draw off (the group goes back on the stock). A window has its
+own group down a round trip later than the server, so a take it makes while the group is in flight there, or gliding
+onto the waste after, may come once the group is down: it calls the draw off all the same up to `CALL_OFF_MS` (1 s)
+after, while the round is live. `callable` is the one place that says whether a draw can still be called off, which the
+window's prediction asks too. Once the group lies on the waste that card is under it, with nothing of it to press, and a press
+let go only then takes nothing up (`client/hand.ts`: `take`); and the card names the draw: there is nothing else to send.
+What may be done is asked of that and the clock alone, in the window as at the server: the stock pressed, a card taken
+up, what a call caught in flight (`client/net.ts`: `allowed`). The window reckons the round's clock from the snapshot that
+reached it quickest on this connection (the clock may have been stopped while a line was down). Once the server's answer
+shows how much later your draw was there, what you have sent since is replayed as much later (`lateness`).
+The faces of the group go out in that one snapshot, and each window shows the draw by itself (`dealOut`): beside the draw it
+keeps one record of how far it has got with that (`Glide`, `client/glide.ts`: cards off the stock, gliding onto the waste,
+or over), and what is drawn and heard goes by the record. It runs by the window's own time, from when it first had the
+draw, however late that snapshot came (only a window that was not there when the draw was made, back from a reload or a
+reconnect, goes by the draw's own time and finds the cards already due off the stock), and to its end once, never
+back, whatever snapshots and refusals come meanwhile (one that has the group down already brings it down here too). The cards leave the stock one step apart, face-down; the group turns up when it is
+down by the rules, its cards are all off and its faces are here. A group whose top card is taken up lies there for good. For
+your own draw the server's time holds: it lands when the server would take a play from it. A press on the stock while your
+group is on its way here is kept until it lies there, and is yours by the rules then (`pressStock`). The window looks again
+at the first moment that anything changes, of any hand: a group down by the rules, or a record going on.
+A bot waits for its group to be down
 before it looks again. On an empty stock the same intent turns the waste over, which can only happen with no group in
 flight.
 
