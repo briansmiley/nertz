@@ -561,6 +561,7 @@ describe('profile', () => {
       const followed = await follow(ada, 'Bob');
       expect(followed.status).toBe(200);
       expect(await followed.json()).toEqual([seen('Bob', 'bob')]);
+      expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([{ handle: 'bob', contested: 0, won: 0, tied: 0 }]);
       expect((await follow(ada, 'bob')).status).toBe(200); // (twice is once)
       expect(await (await follow(ada, 'cyrus')).json()).toEqual([
         seen('Bob', 'bob'),
@@ -589,6 +590,42 @@ describe('profile', () => {
       expect(await followingOf(ada)).toEqual([hidden('Bob')]);
       await bob.ask('/profile', { private: false }, { method: 'PUT' });
       expect(await followingOf(ada)).toEqual([seen('Bob', 'bob')]);
+    });
+
+    it('a private page with no name can still be unfollowed, and makes no blank line in an older window', async () => {
+      const ada = await signedIn(ADA);
+      await signedIn(BOB);
+      await follow(ada, 'bob');
+      write("update profile set private = 1, name = null where handle = 'bob'");
+      expect(await followingOf(ada)).toEqual([]);
+      const [row] = (await (await ada.ask(FOLLOWING + '?list')).json()) as { unfollow: string }[];
+      expect(row).toEqual({ name: null, handle: null, picture: null, table: null, following: true, follower: false, unfollow: expect.any(String) });
+      expect(await (await unfollow(ada, 'private/' + row!.unfollow + '?list')).json()).toEqual([]);
+      expect(rows('follow')).toEqual([]);
+    });
+
+    it('a private follow can be undone from the list, only by its owner, without either id or handle', async () => {
+      fakeGoogle([ADA, BOB, CY]);
+      const ada = await signedIn(ADA);
+      const bob = await signedIn(BOB);
+      const cy = await signedIn(CY);
+      await follow(ada, 'bob');
+      await follow(cy, 'bob');
+      await follow(bob, 'ada');
+      await bob.ask('/profile', { private: true }, { method: 'PUT' });
+      const list = async (who: Browser) => (await (await who.ask(FOLLOWING + '?list')).json()) as { unfollow: string }[];
+      const [row] = await list(ada);
+      const privateBob = { name: 'Bob', handle: null, picture: null, table: null };
+      expect(row).toEqual({ ...privateBob, ...BOTH, unfollow: expect.stringMatching(/^[a-f0-9]{64}$/) });
+      const path = 'private/' + row!.unfollow;
+      expect((await list(cy))[0]!.unfollow).not.toBe(row!.unfollow);
+      await unfollow(cy, path);
+      expect(await list(cy)).toEqual([{ ...privateBob, following: true, follower: false, unfollow: expect.any(String) }]);
+      expect(await list(ada)).toEqual([row]);
+      expect((await follow(ada, path)).status).toBe(404);
+      expect(await (await unfollow(ada, path + '?list')).json()).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
+      expect(await list(ada)).toEqual([{ ...privateBob, ...FOLLOWS_YOU }]);
+      expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([]);
     });
 
     it('lists who follows you once, followed back or not, and one whose page is private by name alone', async () => {
@@ -648,7 +685,7 @@ describe('profile', () => {
 
     it('says you against each one, over every round you both played', async () => {
       const ada = await signedIn(ADA);
-      await signedIn(BOB);
+      const bob = await signedIn(BOB);
       const [a, b] = rows('user').map((u) => u.id as string);
       for (const [round, adas, bobs] of [
         [1, 12, 5],
@@ -659,7 +696,14 @@ describe('profile', () => {
         write('insert into hand (round, seat, player, name, account, played, nertz_left, delta, nertz) values (?, 0, 0, \'Ada\', ?, 0, 0, ?, 0)', round, a!, adas);
         write('insert into hand (round, seat, player, name, account, played, nertz_left, delta, nertz) values (?, 1, 1, \'Bob\', ?, 0, 0, ?, 0)', round, b!, bobs);
       }
+      const listed = { name: 'Bob', handle: 'bob', picture: null, table: null, following: true, follower: false };
+      expect(await (await follow(ada, 'bob?list')).json()).toEqual([listed]);
+      expect(await (await ada.ask(FOLLOWING + '?list')).json()).toEqual([listed]);
+      expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([{ handle: 'bob', contested: 3, won: 2, tied: 0 }]);
       expect(await (await follow(ada, 'bob')).json()).toEqual([{ ...seen('Bob', 'bob'), versus: { rounds: 3, ahead: 2, behind: 1, edge: 1 / 3, points: 22, theirs: 18, snipes: 0, sniped: 0 } }]);
+      expect(await (await bob.ask(FOLLOWING + '?versus')).json()).toEqual([{ handle: 'ada', contested: 3, won: 1, tied: 0 }]);
+      await bob.ask('/profile', { private: true }, { method: 'PUT' });
+      expect(await (await ada.ask(FOLLOWING + '?versus')).json()).toEqual([]);
     });
 
     it('goes with either account', async () => {

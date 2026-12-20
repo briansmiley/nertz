@@ -21,16 +21,14 @@ export function each<T>(list: unknown, read: (v: unknown) => T | null): T[] | nu
   return all.every((v) => v !== null) ? all : null;
 }
 
-/** How long an answer to a question (GET) is waited for: one not all in by then is no answer (a stalled one would hang as long as the browser lets it). */
+/** Give a change longer than a question: it may have taken even if the answer never comes. The next follow waits for it. */
 const PATIENCE_MS = 5000;
+const CHANGE_MS = 15_000;
 
-/**
- * Asks the server `url`, as whoever is signed in here, and never of the browser's own copy. A change (a follow) is
- * waited out, not given up on: one taken late is still taken, and giving up would say it was not.
- */
+/** Asks the server `url`, as whoever is signed in here, and never of the browser's own copy. */
 export async function askJson(url: string, method = 'GET'): Promise<Answer> {
   const waiting = new AbortController();
-  const late = method === 'GET' ? setTimeout(() => waiting.abort(), PATIENCE_MS) : undefined;
+  const late = setTimeout(() => waiting.abort(), method === 'GET' ? PATIENCE_MS : CHANGE_MS);
   try {
     const res = await fetch(url, { method, credentials: 'same-origin', cache: 'no-store', signal: waiting.signal });
     const body = await res.json().catch(() => null);
