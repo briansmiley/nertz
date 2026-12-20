@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useDismiss } from './dismiss';
 
 /**
@@ -50,6 +50,14 @@ export function Dropdown<T extends string>({
   }, [open]);
   /** Put away, with the focus back on what opened it. */
   const shut = (): void => (setOpen(false), shown.current?.focus());
+  // Turned on its side (or made wider or narrower), the page is laid out anew and the list would stand where its button was.
+  useEffect(() => {
+    if (!open) return;
+    const wide = innerWidth; // (only the width: a phone's address bar coming and going changes the height)
+    const onResize = (): void => void (innerWidth !== wide && shut());
+    addEventListener('resize', onResize);
+    return () => removeEventListener('resize', onResize);
+  }, [open]);
   const onKey = (e: React.KeyboardEvent): void => {
     if (!open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') (e.preventDefault(), setOpen(true));
