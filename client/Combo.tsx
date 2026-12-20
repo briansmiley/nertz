@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { touchOnly } from './prefs';
 
 /** One of those a `Combo` offers: `note`, a word in pencil after the name; `now`, it is the one already chosen. */
@@ -15,9 +15,10 @@ export interface Offer {
  * not only while the field has the focus: a tap on a phone takes the focus from the field before it lands, and a list
  * shown only with it would be gone from under the finger. One pressed leaves the focus where it was: on the field, for
  * the next; off it, no keyboard brought up on a phone. `focus`: it is there to be typed in at once, but for a phone,
- * whose keyboard would cover the names.
+ * whose keyboard would cover the names. `mark`: what is drawn before the line, to say what writing on it does. `more`:
+ * how many there are besides those offered, said after them: pressed, it is the field, to find them by.
  */
-export function Combo({ label, placeholder, maxLength, focus, offers, choose }: { label: string; placeholder: string; maxLength?: number; focus?: boolean; offers: (typed: string) => Offer[]; choose: (o: Offer) => void }) {
+export function Combo({ label, placeholder, maxLength, focus, mark, more, offers, choose }: { label: string; placeholder: string; maxLength?: number; focus?: boolean; mark?: ReactNode; more?: (typed: string) => number; offers: (typed: string) => Offer[]; choose: (o: Offer) => void }) {
   const [typed, setTyped] = useState('');
   /** The one the arrows are on: null before they are used. */
   const [moved, setMoved] = useState<number | null>(null);
@@ -25,6 +26,7 @@ export function Combo({ label, placeholder, maxLength, focus, offers, choose }: 
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const offered = offers(typed);
+  const besides = more?.(typed) ?? 0;
   const at = Math.min(moved ?? (typed.trim() ? 0 : -1), offered.length - 1);
   // (After the card it may be on has put the focus on its own button.)
   useEffect(() => {
@@ -42,29 +44,39 @@ export function Combo({ label, placeholder, maxLength, focus, offers, choose }: 
   };
   return (
     <form className="combo" style={{ '--offers': offers('').length } as CSSProperties} onSubmit={(e) => (e.preventDefault(), chosen(offered[at]))}>
-      <input
-        ref={field}
-        role="combobox"
-        aria-label={label}
-        aria-autocomplete="list"
-        aria-expanded={offered.length > 0}
-        aria-controls={id}
-        aria-activedescendant={at >= 0 ? `${id}${at}` : undefined}
-        placeholder={placeholder}
-        value={typed}
-        maxLength={maxLength}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(e) => type(e.target.value)}
-        onKeyDown={onKey}
-      />
-      <div ref={list} id={id} role="listbox" aria-label={label} onMouseDown={(e) => e.preventDefault()}>
-        {offered.map((o, i) => (
-          <button key={o.handle ?? ''} id={`${id}${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === at} aria-current={o.now} onClick={() => chosen(o)}>
-            {o.name}
-            {o.note && <small> {o.note}</small>}
+      <label>
+        {mark}
+        <input
+          ref={field}
+          role="combobox"
+          aria-label={label}
+          aria-autocomplete="list"
+          aria-expanded={offered.length > 0}
+          aria-controls={id}
+          aria-activedescendant={at >= 0 ? `${id}${at}` : undefined}
+          placeholder={placeholder}
+          value={typed}
+          maxLength={maxLength}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => type(e.target.value)}
+          onKeyDown={onKey}
+        />
+      </label>
+      <div className="offers" onMouseDown={(e) => e.preventDefault()}>
+        <div ref={list} id={id} role="listbox" aria-label={label}>
+          {offered.map((o, i) => (
+            <button key={o.handle ?? ''} id={`${id}${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === at} aria-current={o.now} onClick={() => chosen(o)}>
+              {o.name}
+              {o.note && <small> {o.note}</small>}
+            </button>
+          ))}
+        </div>
+        {besides > 0 && (
+          <button type="button" className="more" tabIndex={-1} onClick={() => field.current?.focus()}>
+            and {besides} more
           </button>
-        ))}
+        )}
       </div>
     </form>
   );

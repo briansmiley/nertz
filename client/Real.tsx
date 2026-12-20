@@ -1,18 +1,21 @@
 // A game played with real cards, written down for the record (server/real.ts). On your page (client/Profile.tsx), the
 // latest of yours (`RealGames`), all of them a page of their own (`RealHistory`), and the way to write one down: the
 // pad turned to the sheet as it is being written (`RealSide`): its players across the top, each someone you follow
-// and who follows you (or you), or a guest by a name; a line a round, a score each; the totals at the foot. It is kept as
+// and who follows you (or you), or a guest by a name; a line a round, a score each; the totals at the foot. Who plays
+// is said in one way wherever a sheet is written on (`Writable`): the next on a line over it, one out by the cross over
+// their name, and who one is by pressing the name. It is kept as
 // it is written, on the server (and in this browser, until the server has it), unfinished and seen by you alone until
 // Finish, and from then on the record of everyone with an account in it. One kept (`RealKept`) is its sheet: whoever
 // wrote it down can edit it (and say who is who in it) or delete it, and anyone else in it take themselves off.
 import { useEffect, useRef, useState } from 'react';
 import { uuid } from '../shared/ids';
-import { cleanName, MAX_NAME_LENGTH } from '../shared/protocol';
+import { MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, REAL_LISTED, type Account, type RealGame, type RealRounds } from '../shared/types';
 import { guestGames, linkGuests, moreReal, saveReal, unreal, usePeople, useReal, useRealGame } from './account';
 import { showPage } from './address';
 import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
+import { called, hasScore, latestFirst, named, toAdd, type Known } from './realPlayers';
 
 /** A player of a game being written, by the name their column is written under: someone with an account, by their handle, or a guest. */
 interface Player {
@@ -150,18 +153,20 @@ const typed = (s: string): number | null => {
   return s.trim() === '' || !Number.isFinite(n) ? null : Math.max(-MAX_REAL_SCORE, Math.min(MAX_REAL_SCORE, n));
 };
 
-/** What is being taken out of the sheet, asked once more: a player, or a round. */
+/** What is being taken out of the sheet: a player, or a round. */
 type Dropping = { player: number } | { round: number };
 
 /**
  * The sheet: a column a player, a line a round, the totals under a double rule, the best of them ringed. Written
- * on (`edit`), each score is a field, there is a line more than there are rounds, and a player's name or a round's
- * number, pressed, takes it out (asked first); a player the game was not taken for (`off`) is in red. Where it can be
- * said who a column is (`link`), guests' names are in pencil, and any name pressed is asked after: whoever of `who` it is
- * (the one it is now among them), or out.
+ * on (`edit`), each score is a field and there is a line more than there are rounds. Over each name is a cross that
+ * takes that player out, at once unless they have a score (then asked first, as a round is, taken out by its number).
+ * Guests' names are in pencil, and a name pressed is asked after: whoever of `who` it is (the one it is now among them).
+ * A player the game was not taken for (`off`) is in red.
  */
-function Sheet({ players, rounds, edit }: { players: { name: string; you?: boolean; off?: boolean; guest?: boolean }[]; rounds: RealRounds; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; link?: { who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } } }) {
+function Sheet({ players, rounds, edit }: { players: { name: string; you?: boolean; off?: boolean; guest?: boolean }[]; rounds: RealRounds; edit?: { score: (round: number, seat: number, n: number | null) => void; drop: (what: Dropping) => void; who: (seat: number) => Offer[]; as: (seat: number, who: Offer) => void } }) {
   const [dropping, setDropping] = useState<Dropping | null>(null);
+  /** The column asked after. */
+  const [asking, setAsking] = useState<number | null>(null);
   const totals = players.map((_, seat) => rounds.reduce((sum, r) => sum + (r[seat] ?? 0), 0));
   /** The best total, once the totals differ. */
   const best = new Set(totals).size > 1 ? Math.max(...totals) : null;
@@ -169,10 +174,12 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
   const asked = dropping && ('player' in dropping ? players[dropping.player]?.name : `round ${dropping.round + 1}`);
   /** Who the column at `seat` can be said to be: nobody, if that is only who it is already. */
   const whoAt = (seat: number): Offer[] => {
-    const who = edit?.link?.who(seat) ?? [];
+    const who = edit?.who(seat) ?? [];
     return who.some((o) => !o.now) ? who : [];
   };
-  const who = dropping && 'player' in dropping ? whoAt(dropping.player) : [];
+  const who = asking !== null && players[asking] ? whoAt(asking) : [];
+  /** Out at once, but for one with a score, or a round: asked first. */
+  const drop = (what: Dropping): void => ('player' in what && !hasScore(rounds, what.player) ? edit!.drop(what) : setDropping(what));
   return (
     <div className="real-sheet">
       {/* (Every column as wide as the next, and none narrower than a score: past the pad's width, the sheet scrolls sideways.) */}
@@ -182,12 +189,17 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
             <th className="n" />
             {players.map((p, seat) => (
               <th key={seat} scope="col" className={p.you ? 'yours' : undefined}>
-                {edit ? (
-                  <button type="button" className={`nm${p.off ? ' off' : edit.link && p.guest ? ' guest' : ''}`} data-tip={whoAt(seat).length ? `Who is ${p.name}?` : `Remove ${p.name}`} onClick={() => setDropping({ player: seat })}>
+                {edit && (
+                  <button type="button" className="x" aria-label={`Remove ${p.name}`} data-tip="Remove" onClick={() => drop({ player: seat })}>
+                    ×
+                  </button>
+                )}
+                {edit && whoAt(seat).length ? (
+                  <button type="button" className={`nm${p.off ? ' off' : p.guest ? ' guest' : ''}`} data-tip={`Who is ${p.name}?`} onClick={() => setAsking(seat)}>
                     {p.name}
                   </button>
                 ) : (
-                  <span className="nm">{p.name}</span>
+                  <span className={`nm${p.off ? ' off' : edit && p.guest ? ' guest' : ''}`}>{p.name}</span>
                 )}
               </th>
             ))}
@@ -198,7 +210,7 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
             <tr key={i}>
               <th scope="row" className="n">
                 {edit && i < rounds.length ? (
-                  <button type="button" aria-label={`Remove round ${i + 1}`} data-tip="Remove round" onClick={() => setDropping({ round: i })}>
+                  <button type="button" aria-label={`Remove round ${i + 1}`} data-tip="Remove round" onClick={() => drop({ round: i })}>
                     {i + 1}
                   </button>
                 ) : (
@@ -229,46 +241,34 @@ function Sheet({ players, rounds, edit }: { players: { name: string; you?: boole
           </tr>
         </tfoot>
       </table>
-      {dropping && edit && asked && (
-        <Asked question={who.length ? `Who is ${asked}?` : `Remove ${asked}?`} label="Remove" danger yes={() => (edit.drop(dropping), setDropping(null))} no={() => setDropping(null)}>
-          {who.length > 0 && 'player' in dropping && (
-            <Combo
-              label={`Who is ${asked}?`}
-              placeholder="Find someone"
-              focus
-              // (Who it can be is a person: typed for, a guest is none of them.)
-              offers={(typed) => who.filter((o) => !typed.trim() || (o.handle && named(o.name, typed)))}
-              choose={(o) => (edit.link!.as(dropping.player, o), setDropping(null))}
-            />
-          )}
+      {dropping && edit && asked && <Asked question={`Remove ${asked}?`} label="Remove" danger yes={() => (edit.drop(dropping), setDropping(null))} no={() => setDropping(null)} />}
+      {asking !== null && edit && who.length > 0 && (
+        <Asked question={`Who is ${players[asking]!.name}?`} label="Who" no={() => setAsking(null)}>
+          <Combo
+            label={`Who is ${players[asking]!.name}?`}
+            placeholder="Find someone"
+            focus
+            // (Who it can be is a person: typed for, a guest is none of them.)
+            offers={(typed) => who.filter((o) => !typed.trim() || (o.handle && named(o.name, typed)))}
+            choose={(o) => (edit.as(asking, o), setAsking(null))}
+          />
         </Asked>
       )}
     </div>
   );
 }
 
-/** Someone with an account, who can be put in a game. */
-type Known = Required<Player>;
-
-/** Who can be put in a game: you first, then those you follow and who follow you. */
+/** Who can be put in a game: you first, then those you follow and who follow you, those of your latest real games before the rest. */
 function useKnown(account: Account): Known[] {
   const people = usePeople() ?? [];
-  return [{ name: account.name ?? account.handle, handle: account.handle }, ...people.flatMap((p) => (p.handle && p.following && p.follower ? [{ name: p.name ?? p.handle, handle: p.handle }] : []))];
+  const games = useReal() ?? [];
+  const mutuals = people.flatMap((p) => (p.handle && p.following && p.follower ? [{ name: p.name ?? p.handle, handle: p.handle }] : []));
+  return [{ name: account.name ?? account.handle, handle: account.handle }, ...latestFirst(mutuals, games)];
 }
 
-/** Whether what is typed is in that name. */
-const named = (name: string, typed: string): boolean => name.toLowerCase().includes(typed.trim().toLowerCase());
-
-/** The most of those you know that are offered at once over the sheet: typing narrows them. */
-const OFFERED = 8;
-
-/** Another player for the sheet: typed, a guest by that name; or one of `free`, who you know and are not on it yet. */
-function AddPlayer({ free, add }: { free: Offer[]; add: (p: Player) => void }) {
-  const offers = (typed: string): Offer[] => {
-    const guest = cleanName(typed);
-    return [...(guest ? [{ name: guest, note: 'guest' }] : []), ...free.filter((k) => named(k.name, guest)).slice(0, OFFERED)];
-  };
-  return <Combo label="Add a player" placeholder="Add a player" maxLength={MAX_NAME_LENGTH} offers={offers} choose={({ name, handle }) => add({ name, ...(handle && { handle }) })} />;
+/** Another player for the sheet (`toAdd`). `focus`: the sheet is new, and this is where it starts. */
+function AddPlayer({ free, add, focus }: { free: Offer[]; add: (p: Player) => void; focus: boolean }) {
+  return <Combo label="Add a player" placeholder="Add a player" mark="+" focus={focus} maxLength={MAX_NAME_LENGTH} offers={(typed) => toAdd(free, typed).offers} more={(typed) => toAdd(free, typed).more} choose={({ name, handle }) => add({ name, ...(handle && { handle }) })} />;
 }
 
 /** When a game was begun, as it is said: `6 Dec 2026`. */
@@ -276,24 +276,26 @@ const dated = (at: number): string => new Date(at).toLocaleDateString(undefined,
 
 /**
  * A sheet written on: another player over it (while there is room for one), and each score a field. A player the game
- * was not taken for (`off`) is in red. On a game kept, with these in it (`kept`), it can be said of each column who it
- * is: a guest, or anyone who could be added, or who was in the game already. The column keeps its scores and the name it
- * is written under.
+ * was not taken for (`off`) is in red. It can be said of each column who it is: a guest, or anyone who could be added,
+ * or (on a game kept, with these in it: `kept`) who was in the game already. The column keeps its scores and the name
+ * it is written under.
  */
 function Writable({ account, sheet, write, off, kept }: { account: Account; sheet: Written; write: (next: Written) => void; off: number | null; kept?: Player[] }) {
   const { players, rounds } = sheet;
   const mutuals = useKnown(account);
   const known = [...mutuals, ...(kept ?? []).filter((p): p is Known => !!p.handle && !mutuals.some((k) => k.handle === p.handle))];
-  const free: Offer[] = known.filter((k) => !players.some((p) => p.handle === k.handle)).map((k) => (k.handle === account.handle ? { ...k, note: 'you' } : k));
+  /** One of them as offered: you said to be you, and one of a name another has too told apart by their handle. */
+  const offered = (k: Known): Offer => (k.handle === account.handle ? { ...k, note: 'you' } : called(k.name, known).length > 1 ? { ...k, note: k.handle } : k);
+  const free = known.filter((k) => !players.some((p) => p.handle === k.handle)).map(offered);
   /** Who the column at `seat` can be: a guest, or the one it is now, or anyone not on the sheet. */
   const who = (seat: number): Offer[] => {
     const { name, handle } = players[seat]!;
     const them = known.find((k) => k.handle === handle);
-    return [{ name, note: 'guest', now: !handle }, ...(them ? [{ ...them, ...(handle === account.handle && { note: 'you' }), now: true }] : []), ...free];
+    return [{ name, note: 'guest', now: !handle }, ...(them ? [{ ...offered(them), now: true }] : []), ...free];
   };
   return (
     <>
-      {players.length < MAX_REAL_PLAYERS && <AddPlayer free={free} add={(p) => write({ players: [...players, p], rounds: rounds.map((r) => [...r, null]) })} />}
+      {players.length < MAX_REAL_PLAYERS && <AddPlayer free={free} focus={!kept && !players.length} add={(p) => write({ players: [...players, p], rounds: rounds.map((r) => [...r, null]) })} />}
       {players.length > 0 && (
         <Sheet
           players={players.map((p, seat) => ({ name: p.name, you: p.handle === account.handle, off: seat === off, guest: !p.handle }))}
@@ -302,7 +304,8 @@ function Writable({ account, sheet, write, off, kept }: { account: Account; shee
             // (On the line past the last round, it is the next round's first score.)
             score: (round, seat, n) => write({ players, rounds: [...rounds, ...(round === rounds.length ? [players.map((): number | null => null)] : [])].map((r, i) => (i === round ? r.map((was, s) => (s === seat ? n : was)) : r)) }),
             drop: (what) => write('player' in what ? { players: players.filter((_, s) => s !== what.player), rounds: rounds.map((r) => r.filter((_, s) => s !== what.player)) } : { players, rounds: rounds.filter((_, i) => i !== what.round) }),
-            ...(kept && { link: { who, as: (seat, { handle }) => write({ players: players.map((p, s) => (s === seat ? { name: p.name, ...(handle && { handle }) } : p)), rounds }) } }),
+            who,
+            as: (seat, { handle }) => write({ players: players.map((p, s) => (s === seat ? { name: p.name, ...(handle && { handle }) } : p)), rounds }),
           }}
         />
       )}
@@ -342,9 +345,6 @@ export function RealKept({ account, game, back }: { account: Account; game: Real
     </>
   );
 }
-
-/** Those of these of this name, in any case. */
-const called = <T extends { name: string }>(name: string, players: T[]): T[] => players.filter((p) => p.name.toLowerCase() === name.toLowerCase());
 
 /**
  * A finished game of yours, written on again: Save keeps it so (on the record of everyone in it at once), the way back

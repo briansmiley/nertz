@@ -205,11 +205,11 @@ const SHORT = 300;
 /**
  * Asked once more, over everything (`question`, by default are you sure), of what the one button on it says (in red for
  * `danger`, and waiting while `busy`: the yes is on its way), with whatever else it could be answered with over that
- * (`children`): Esc or a tap beside it is no, as the button under it is (`not`). Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
+ * (`children`: those alone, with no `yes`): Esc or a tap beside it is no, as the button under it is (`not`). Put straight into the page, so that a slip or a turned name it is asked from does not hold it, and a
  * press or a key on it reaches nothing under it (Space there is not a draw, nor Esc the slip's). With a phone's keyboard
  * up, for a field in it, it is in the middle of what that leaves.
  */
-export function Asked({ question, label, not = 'Cancel', icon, danger, busy, yes, no, children }: { question?: string; label: string; not?: string; icon?: ReactNode; danger?: boolean; busy?: boolean; yes: () => void; no: () => void; children?: ReactNode }) {
+export function Asked({ question, label, not = 'Cancel', icon, danger, busy, yes, no, children }: { question?: string; label: string; not?: string; icon?: ReactNode; danger?: boolean; busy?: boolean; yes?: () => void; no: () => void; children?: ReactNode }) {
   useEscape(no);
   const seen = useAboveKeyboard(true);
   return createPortal(
@@ -217,10 +217,12 @@ export function Asked({ question, label, not = 'Cancel', icon, danger, busy, yes
       <div className={`paper-card${seen && seen.h < SHORT ? ' short' : ''}`} style={seen ? ({ top: seen.y + seen.h / 2, '--seen': `${seen.h}px` } as CSSProperties) : undefined} role="alertdialog" aria-label={question ?? `${label}: are you sure?`}>
         <h2>{question ?? 'Are you sure?'}</h2>
         {children}
-        <button type="button" className={`go${danger ? ' danger' : ''}`} disabled={busy} onClick={yes}>
-          {icon}
-          {label}
-        </button>
+        {yes && (
+          <button type="button" className={`go${danger ? ' danger' : ''}`} disabled={busy} onClick={yes}>
+            {icon}
+            {label}
+          </button>
+        )}
         <button type="button" className="quiet" autoFocus onClick={no}>
           {not}
         </button>
