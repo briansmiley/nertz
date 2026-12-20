@@ -7,7 +7,7 @@
 // Of two players the one with the lower id always makes the offer, so two
 // offers can never cross.
 import { HOLD_MS, type VoiceMember } from '../shared/chat';
-import { current, post } from './net';
+import { current, lastWord, onWord, post } from './net';
 import { GATE_MAX, gateLevel, getPrefs, loudness, micGain, setPrefs, watchPrefs } from './prefs';
 import { store } from './store';
 import { note } from './voiceLog';
@@ -28,6 +28,8 @@ export function setIce(servers: readonly RTCIceServer[] | undefined): void {
 
 const SPEAKING_LEVEL = 0.02;
 const METER_MS = 120;
+/** Without a word from the server for this long (the line down, the laptop asleep, the tab frozen), a page in voice comes back muted (`wake`). */
+const AWAY_MS = 60_000;
 
 interface VoiceState {
   /**
@@ -102,6 +104,8 @@ interface Handed {
   room: string;
   me: number;
   muted: boolean;
+  /** Its `lastWord`. */
+  word: number;
 }
 const HANDED_KEY = 'nertz.voice';
 /** What the page before this one left, until this one is seated. */
@@ -116,7 +120,7 @@ if (typeof addEventListener !== 'undefined') {
   addEventListener('pagehide', () => {
     const { room } = current();
     const { inVoice, muted } = state.get();
-    const next = inVoice && room ? { room: room.code, me: room.me, muted } : handed;
+    const next = inVoice && room ? { room: room.code, me: room.me, muted, word: lastWord() } : handed;
     try {
       if (next) sessionStorage.setItem(HANDED_KEY, JSON.stringify(next));
     } catch {
@@ -133,6 +137,21 @@ if (typeof addEventListener !== 'undefined') {
   });
 }
 
+/** Whether a page that last had a word from the server at `since` was away too long to come back with its microphone open: whoever is at it may not know that it is. The one place that is decided. */
+const long = (since: number | undefined): boolean => !(Date.now() - since! < AWAY_MS);
+/** Back from such a time already, though the server has yet to say a word: muted for it, or Join pressed since. So a press of the microphone then holds. */
+let awake = false;
+/** Muted, if the page was away for long. Asked before each word of the server's is taken in, so before anything it leads to; and by the meter, the first thing to run in a page awake again. */
+function wake(): void {
+  if (awake || !state.get().inVoice || !long(lastWord())) return;
+  awake = true;
+  setMuted(true);
+}
+onWord(() => {
+  wake();
+  awake = false;
+});
+
 /** Tells the server, if this window is seated: in voice as we are now, or out of it. */
 function tell(on: boolean): void {
   if (current().status === 'online') post({ t: 'voice', on, muted: state.get().muted });
@@ -148,6 +167,7 @@ function hush(): void {
 /** Join: in voice at this table from now. Call from a click. (Not with the line down: there is no one to say whether we may.) */
 export function joinVoice(): Promise<void> {
   if (current().status !== 'online') return Promise.resolve();
+  awake = long(lastWord());
   set({ error: null, inVoice: true });
   return take();
 }
@@ -393,15 +413,15 @@ export function dropped(): void {
 
 /**
  * This window has been seated at its table, and says where it stands. A page that has been running goes by itself: in
- * voice it carries on, muted as it is now, and otherwise it gives up any place the server still holds. Only a page
+ * voice it carries on, muted as it is now (or away for long, `wake`), and otherwise it gives up any place the server still holds. Only a page
  * loaded again has the server's word to go by, `held`: in voice if the page before it was and the place is held still,
- * muted if either says so.
+ * muted if either says so, or it was away for long.
  */
 export function seated(held: readonly VoiceMember[]): void {
   clearTimeout(hold);
   const { room } = current();
   const place = held.find((m) => m.id === room?.me);
-  if (handed && place && handed.room === room?.code && handed.me === place.id) set({ inVoice: true, muted: place.muted || handed.muted !== false });
+  if (handed && place && handed.room === room?.code && handed.me === place.id) set({ inVoice: true, muted: place.muted || handed.muted !== false || long(handed.word) });
   else if (ran && place && !state.get().inVoice) tell(false);
   handed = null;
   ran = true;
@@ -531,6 +551,7 @@ function rms(node: AnalyserNode): number {
 }
 
 function measure(): void {
+  wake();
   const speaking: number[] = [];
   for (const [id, { node }] of meters) if (rms(node) > SPEAKING_LEVEL) speaking.push(id);
   speaking.sort((a, b) => a - b);

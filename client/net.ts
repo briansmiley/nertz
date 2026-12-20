@@ -388,6 +388,15 @@ export const onSnipe = snipes.on;
 const social = signal<SocialServerMsg>();
 export const onSocial = social.on;
 
+/**
+ * When the server last said anything (`Date.now()`, which a laptop asleep goes by too). A new connection is not a word
+ * yet, unlike `heard`: so as the first one comes, `onWord` is told, and this still says how long the page was away.
+ */
+let word = 0;
+export const lastWord = (): number => word;
+const words = signal<void>();
+export const onWord = words.on;
+
 /** Reports of where another player's held card is go to the table (client/Table.tsx). Returns the way to stop listening. */
 const drags = signal<Extract<ServerMsg, { t: 'drag' }>>();
 export const onDrag = drags.on;
@@ -609,7 +618,8 @@ function connect(): void {
     },
     message: (text) => {
       if (socket !== line) return;
-      heard = Date.now();
+      words.tell();
+      heard = word = Date.now();
       let msg: ServerMsg;
       try {
         msg = fromWire(text);

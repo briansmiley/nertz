@@ -801,7 +801,9 @@ its room, and with a card in hand none of it takes any.
   client/voice.ts): from a press of Join until Leave, leaving the table, the host's switches, or being another player
   there (kicked, signed in or out). A page that keeps running goes by that alone: with the line down its microphone is let
   go after ten seconds (`HOLD_MS`), and as it is back, however long that took and whatever the server has kept, it is in
-  voice again if it was, muted as it is now. Leaving or muting with the line down counts.
+  voice again if it was, muted as it is now. Leaving or muting with the line down counts. But a page that had no word from
+  the server for a minute (`AWAY_MS`: the line down, a laptop asleep, a frozen tab) comes back muted, also if it is loaded
+  again: they hear the others, and press the microphone to speak.
 - **A page loaded again** has no such memory, and goes by what the page before left it as it went (`Handed`) and by the
   server, which must still hold the place: then it is in voice again, muted if either says so, and the browser may ask for
   the microphone again. Any other window (another tab, another device, a copy of this tab) presses Join, which takes the

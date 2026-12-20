@@ -706,6 +706,50 @@ describe('voice', () => {
       }
     });
 
+    it('is muted once a minute has gone by without a word from the server, and as it was before that, however the page comes back', async () => {
+      /** The laptop sleeps: the clock goes on, and no timer does. */
+      const sleep = (ms: number) => void vi.setSystemTime(Date.now() + ms);
+      const ways: [string, (ms: number, v: Awaited<ReturnType<typeof inVoice>>) => Promise<unknown>][] = [
+        ['the line down', async (ms) => (drop(), await away(ms), drop(), await away(5000), back(you()))],
+        ['asleep, the line gone unnoticed', async (ms) => (sleep(ms), drop(), await away(300), back([]))],
+        ['down, then asleep while the microphone is held', async (ms) => (drop(), sleep(ms), await away(300), back(you()))],
+        ['asleep, the line still up: the first word', async (ms) => (sleep(ms), FakeSocket.last!.deliver(voices(you())))],
+        ['asleep, the line still up: before any word', async (ms) => (sleep(ms), away(120))],
+        ['down, and loaded again', async (ms) => (drop(), await away(ms), reload(you()))],
+        ['asleep, and loaded again', async (ms) => (sleep(ms), reload(you()))],
+      ];
+      for (const [how, go] of ways) {
+        for (const [ms, muted] of [[50_000, false], [61_000, true], [3_600_000, true]] as const) {
+          vi.clearAllTimers();
+          given = [];
+          const v = await inVoice();
+          await go(ms, v);
+          const now = await import('./voice');
+          expect([held(), heard(), now.currentVoice().inVoice, now.currentVoice().muted], `${how}, ${ms}`).toEqual([1, muted ? 0 : 1, true, muted]);
+          expect(told().at(-1), `${how}, ${ms}`).toEqual({ t: 'voice', on: true, muted });
+          now.setMuted(false); // (the microphone, pressed)
+          FakeSocket.last!.deliver(voices(you()));
+          await away(240);
+          expect(heard(), `${how}, ${ms}: pressed`).toBe(1);
+        }
+      }
+    });
+
+    it('is silent from the first moment awake, and a press then holds though the server has yet to say a word', async () => {
+      const v = await inVoice();
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await away(120);
+      expect(heard()).toBe(0);
+      v.setMuted(false);
+      await away(240);
+      expect(heard()).toBe(1);
+      v.leaveVoice();
+      vi.setSystemTime(Date.now() + 3_600_000);
+      await v.joinVoice();
+      FakeSocket.last!.deliver(voices(you()));
+      expect(heard()).toBe(1);
+    });
+
     it('is let go at once by a window back as someone else: sent away, or signed in, whatever place they have', async () => {
       for (const place of [[], [{ id: 2, muted: false }]]) {
         given = [];
