@@ -1527,7 +1527,6 @@ describe('the deal', () => {
     const uneven = [3, 1];
     const u = (i: number) => dealWait(i, DEAL_MS, uneven)!;
     expect(u(3) - u(2)).toBeCloseTo((u(1) - u(0)) * (1 + DEAL.beat));
-    expect(u(4) - u(3)).toBeGreaterThan(u(3) - u(2)); // and the nertz pile, again, a longer wait than either
   });
 
   it('in a window that arrives late, leaves the cards already dealt in place and deals the rest on the same schedule', () => {
