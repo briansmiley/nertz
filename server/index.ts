@@ -237,7 +237,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
   const profile = db && accounts && home ? profileHandler({ db, accounts, rounds, reports, pictures, home, gone, changed, tableOf, pushKey }) : null;
   // (Nowhere to send a ping without the keys: then there is no Beacon, and nothing of it is shown.)
   const pings = options.pings ?? (options.push ? byPush(options.push) : null);
-  const beacon = accounts && home && pings ? openBeacon({ accounts, url: home, push: pings }) : null;
+  const beacon = accounts && home && pings ? openBeacon({ accounts, push: pings }) : null;
   /**
    * Someone signed in has come to a table: their followers are pinged if they may be called to it (`Room.calls`), and
    * for a table just opened only once it would be on the home page's list, its host's time to make it private first.

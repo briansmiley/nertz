@@ -41,7 +41,7 @@ const address = (url: string): string => {
  * it was asked past the browser's own cache, and `had` is what is in the caches as it starts, each address kept as
  * `kept <address>` or as given (to begin with, its own, installed).
  */
-function worker(network: (url: string, reload: boolean) => Answer | Promise<Answer>, files = FILES, had: Record<string, string[] | Record<string, Answer>> = { 'nertz-test': files }) {
+function worker(network: (url: string, reload: boolean) => Answer | Promise<Answer>, files = FILES, had: Record<string, string[] | Record<string, Answer>> = { 'nertz-test': files }, hostname = new URL(ORIGIN).hostname) {
   const stores = new Map(Object.entries(had).map(([name, kept]) => [name, new Map(Array.isArray(kept) ? kept.map((f): [string, Answer] => [f, answer(`kept ${f}`)]) : Object.entries(kept))]));
   const store = (name: string) => stores.get(name) ?? stores.set(name, new Map()).get(name)!;
   const handlers: Record<string, (e: never) => void> = {};
@@ -54,13 +54,18 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
     matchAll: async () => windows.map((path) => ({ url: ORIGIN + path, focus: async () => void focused.push(path) })),
     openWindow: async (url: string) => void opened.push(url),
   };
-  const registration = { showNotification: async (...said: unknown[]) => void shown.push(said) };
-  const self = { registration, location: { origin: ORIGIN }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients };
+  /** What this browser's push service gives a worker that asks to be reached. */
+  const given = { endpoint: 'new', unsubscribed: false, toJSON: () => ({ endpoint: 'new' }), unsubscribe: async () => void (given.unsubscribed = true) };
+  const registration = { showNotification: async (...said: unknown[]) => void shown.push(said), pushManager: { subscribe: async () => given } };
+  const self = { registration, location: { origin: ORIGIN, hostname }, addEventListener: (type: string, fn: (e: never) => void) => void (handlers[type] = fn), skipWaiting: async () => {}, clients };
   const asked: string[] = [];
   let full = false;
-  const fetch = async (request: string | { url: string }, init?: { cache?: string }): Promise<Answer> => {
+  /** What was sent to the server, as `METHOD` and what it said. */
+  const told: [string, unknown][] = [];
+  const fetch = async (request: string | { url: string }, init?: { cache?: string; method?: string; body?: string }): Promise<Answer> => {
     const url = typeof request === 'string' ? new URL(request, ORIGIN).href : request.url;
     asked.push(address(url));
+    if (init?.method) told.push([init.method, JSON.parse(init.body!)]);
     return network(url, init?.cache === 'reload');
   };
   const caches = {
@@ -105,7 +110,13 @@ function worker(network: (url: string, reload: boolean) => Answer | Promise<Answ
     handlers[type]!({ data: { json: () => data }, notification: { data, close: () => {} }, waitUntil: (p: Promise<unknown>) => void (done = p) } as never);
     await done;
   };
-  return { get, asked, run, held, fill, ping, windows, focused, opened, shown };
+  /** The push service gives up the address this browser had, `old`. */
+  const moved = async (old: object) => {
+    let done: Promise<unknown> = Promise.resolve();
+    handlers.pushsubscriptionchange!({ oldSubscription: old, waitUntil: (p: Promise<unknown>) => void (done = p) } as never);
+    await done;
+  };
+  return { get, asked, run, held, fill, ping, moved, told, given, windows, focused, opened, shown };
 }
 const down = (): never => {
   throw new TypeError('Failed to fetch');
@@ -293,6 +304,26 @@ describe('a ping', () => {
     expect(w.shown).toEqual([['Ada is at a table', expect.objectContaining({ body: 'Table ABCD', data: url })]]);
   });
 
+  it("wears the site's own icon: with its wrench anywhere but production, by the same list as the page's", async () => {
+    const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const production = JSON.parse(/if \(!(\[[^\]]+\])\.includes\(location\.hostname\)\)/.exec(page)![1]!.replaceAll("'", '"')) as string[];
+    for (const host of [...production, 'nertz-staging.fly.dev', 'localhost']) {
+      const w = worker(down, undefined, undefined, host);
+      await w.ping('push', { title: 'Ada is at a table', body: 'Table ABCD', url: '/?room=ABCD' });
+      expect([host, w.shown[0]![1]]).toEqual([host, expect.objectContaining({ icon: production.includes(host) ? '/icon-512.png' : '/icon-512-dev.png' })]);
+    }
+  });
+
+  it('goes on reaching a browser whose push service has given it another address, if someone is signed in there still', async () => {
+    const old = { endpoint: 'old', options: { applicationServerKey: 'key' } };
+    const w = worker(() => answer('', 204));
+    await w.moved(old);
+    expect([w.told, w.given.unsubscribed]).toEqual([[['DELETE', { endpoint: 'old' }], ['PUT', { endpoint: 'new' }]], false]);
+    const nobody = worker(() => answer('', 401));
+    await nobody.moved(old);
+    expect(nobody.given.unsubscribed).toBe(true);
+  });
+
   it('tapped, brings the window at that table to the front, or opens a new one: never another, where a game may be on', async () => {
     const w = worker(down);
     w.windows.push('/', '/?room=WXYZ', '/u/ada');
@@ -301,6 +332,8 @@ describe('a ping', () => {
     w.windows.push('/?setup=2&room=ABCD');
     await w.ping('notificationclick', url);
     expect([w.focused, w.opened]).toEqual([['/?setup=2&room=ABCD'], [url]]);
+    await w.ping('notificationclick', '/?room=ABCD'); // (as it is sent: a path)
+    expect(w.focused).toHaveLength(2);
     for (const not of [undefined, 'https://evil.example/?room=ABCD']) await w.ping('notificationclick', not);
     expect(w.opened).toEqual([url]);
   });

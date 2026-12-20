@@ -78,14 +78,14 @@ export interface Accounts {
   follow(account: string, followed: string, on: boolean): void;
   /** Sets who `account`'s Beacon pings. */
   setBeacon(account: string, beacon: Beacon): void;
-  /** This browser takes `account`'s pings from now on (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
-  subscribe(account: string, device: Device): void;
+  /** This browser takes the pings of whoever `as` is, for as long as that signing in stands (and nobody else's: it was whoever's it was before). Past MAX_DEVICES, the one longest not heard from takes no more. */
+  subscribe(as: SignIn, device: Device): void;
   /** The browser reached at `endpoint` takes no more pings. */
   unsubscribe(endpoint: string): void;
   /**
    * Who is pinged when `account` sits down, by its Beacon: nobody for one that is off, else those who follow it (for
-   * `mutuals`, only those it follows back), each with the browsers they take pings on. Whoever takes them on none is
-   * left out.
+   * `mutuals`, only those it follows back), each with the browsers they take pings on and are still signed in in.
+   * Whoever takes them on none is left out.
    */
   pinged(account: string): Pinged[];
   /**
@@ -405,14 +405,16 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   const follow = db.prepare('insert into follow (account, followed) values (?, ?) on conflict do nothing');
   const unfollow = db.prepare('delete from follow where account = ? and followed = ?');
   const setBeacon = db.prepare('update profile set beacon = ? where account = ?');
-  const subscribe = db.prepare('insert or replace into device (endpoint, account, p256dh, auth, added) values (?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
+  const subscribe = db.prepare('insert or replace into device (endpoint, account, session, p256dh, auth, added) values (?, ?, ?, ?, ?, (select coalesce(max(added), 0) + 1 from device))');
   const trim = db.prepare('delete from device where account = :me and endpoint not in (select endpoint from device where account = :me order by added desc limit :most)');
   const unsubscribe = db.prepare('delete from device where endpoint = ?');
-  const devices = db.prepare('select endpoint, p256dh, auth from device where account = ?');
-  // Who follows them (`mutuals`: and is followed back).
+  // The browsers of whoever follows them (`mutuals`: and is followed back), signed in there still.
   const followers = db.prepare(
-    `select follow.account as id from follow
-     where follow.followed = ? and (? = 'followers' or exists (select 1 from follow back where back.account = ? and back.followed = follow.account))`,
+    `select follow.account as id, endpoint, p256dh, auth
+       from follow join device on device.account = follow.account join session on session.id = device.session and session.userId = device.account
+      where follow.followed = :me and session.expiresAt > :now
+        and (:beacon = 'followers' or exists (select 1 from follow back where back.account = :me and back.followed = follow.account))
+      order by follow.account, device.added`,
   );
   const forgets = ['delete from follow where ? in (account, followed)', 'delete from device where account = ?', 'delete from profile where account = ?', 'delete from session where userId = ?', 'delete from account where userId = ?', 'delete from "user" where id = ?'].map((sql) => db.prepare(sql));
   const auth = betterAuth(config);
@@ -480,16 +482,21 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       })),
     follow: (account, followed, on) => void (on ? follow : unfollow).run(account, followed),
     setBeacon: (account, beacon) => void setBeacon.run(beacon, account),
-    subscribe: (account, { endpoint, p256dh, auth }) =>
+    subscribe: ({ account, session }, { endpoint, p256dh, auth }) =>
       transaction(db, () => {
-        subscribe.run(endpoint, account, p256dh, auth);
-        trim.run({ me: account, most: MAX_DEVICES });
+        subscribe.run(endpoint, account.id, session, p256dh, auth);
+        trim.run({ me: account.id, most: MAX_DEVICES });
       }),
     unsubscribe: (endpoint) => void unsubscribe.run(endpoint),
     pinged: (account) => {
       const beacon = (named.get(account) as { beacon: Beacon } | undefined)?.beacon ?? 'off';
       if (beacon === 'off') return [];
-      return (followers.all(account, beacon, account) as { id: string }[]).map((to) => ({ id: to.id, devices: devices.all(to.id) as unknown as Device[] })).filter((to) => to.devices.length > 0);
+      const pinged: Pinged[] = [];
+      for (const { id, ...device } of followers.all({ me: account, beacon, now: new Date().toISOString() }) as unknown as (Device & { id: string })[]) {
+        if (pinged.at(-1)?.id !== id) pinged.push({ id, devices: [] });
+        pinged.at(-1)!.devices.push(device);
+      }
+      return pinged;
     },
     signInAs: async (handle) => {
       const them = whose.get(handle) as { id: string } | undefined;

@@ -50,6 +50,9 @@ export interface ProfileKeeping {
 /** The longest a browser's address at its push service, or a key of its, is taken to be. */
 const MAX_ENDPOINT = 1000;
 const MAX_DEVICE_BYTES = 4096;
+/** What a browser's keys are: a point on P-256, whole, and a secret of so many bytes at least. With any others a ping cannot be written to it. */
+const P256DH_BYTES = 65;
+const AUTH_BYTES = 16;
 
 /** The push services browsers are reached at (Chrome and most others, Firefox, Safari, Edge), each by its host or what that ends in: the server writes to no other address it is given. */
 const PUSH_HOSTS = ['fcm.googleapis.com', 'jmt17.google.com', '.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com'];
@@ -60,7 +63,7 @@ export function deviceIn(said: unknown): Device | null {
   const { endpoint, keys } = (said ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } | null };
   const { p256dh, auth } = keys ?? {};
   const short = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_ENDPOINT;
-  if (!short(endpoint) || !short(p256dh) || !short(auth) || !URL.canParse(endpoint) || !pushHost(new URL(endpoint))) return null;
+  if (!short(endpoint) || !short(p256dh) || !short(auth) || Buffer.from(p256dh, 'base64url').length !== P256DH_BYTES || Buffer.from(auth, 'base64url').length < AUTH_BYTES || !URL.canParse(endpoint) || !pushHost(new URL(endpoint))) return null;
   return { endpoint, p256dh, auth };
 }
 
@@ -164,7 +167,9 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     if (!sent) return;
     const device = deviceIn(sent.said);
     if (!device) return json(res, 400, null);
-    accounts.subscribe(sent.me.id, device);
+    const as = await accounts.session(req.headers);
+    if (as?.account.id !== me.id) return void nobody(res);
+    accounts.subscribe(as, device);
     res.writeHead(204).end();
   }
 
