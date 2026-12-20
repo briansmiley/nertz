@@ -10,7 +10,7 @@
 // made new for each square cut (so the address of an old one is never another's, and a new one is never cached as the
 // old), and is the only thing that goes into a path.
 import { randomBytes } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -41,6 +41,8 @@ export const pictureUrl = (id: string): string => `${PICTURES_PATH}/${id}.webp`;
 export const pictureAt = (path: string): string | null => /^\/pictures\/([0-9a-f]{16})\.webp$/.exec(path)?.[1] ?? null;
 
 export interface Pictures {
+  /** At boot, before any new picture is drawn: remove any square or original no profile names any more. */
+  tidy(kept: ReadonlySet<string>): void;
   /** Draws what was sent afresh and keeps it, with the square `crop` of it (else its middle one): its id, or null for what is not a picture we take. Throws if it cannot be written. */
   put(sent: Buffer, crop?: Crop): Promise<string | null>;
   /** Cuts another square from picture `id`'s original, which is kept on as it is: the id of the two as a new picture, for `id` to be removed. Null if it is not there. */
@@ -142,6 +144,15 @@ export function openPictures(dir: string): Pictures {
       .pipe(res);
   };
   return {
+    tidy(kept) {
+      for (const at of [dir, originals]) {
+        if (!existsSync(at)) continue;
+        for (const name of readdirSync(at)) {
+          const id = pictureAt(`${PICTURES_PATH}/${name}`);
+          if (id && !kept.has(id)) remove(id);
+        }
+      }
+    },
     async put(sent, crop) {
       const drawn = await inTurn(async () => {
         const original = await redraw(sent);

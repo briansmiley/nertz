@@ -573,12 +573,16 @@ export interface OpenTables {
 
 /** What `GET /healthz` answers. */
 export interface Health {
-  ok: true;
+  /** Whether what was asked for is working. The HTTP status says only whether the game is up. */
+  ok: boolean;
+  /** No database asked for, opened, failed to open, or a failure keeping games since it opened. */
+  database: 'off' | 'open' | 'failed' | 'lost';
+  accounts: 'off' | 'open' | 'failed';
   rooms: number;
   connections: number;
   /** Tables someone is at that have dealt (in a round or between rounds). */
   games: number;
-  /** The shape this server keeps its tables in (server/room.ts `KEPT`). A deploy to main whose `KEPT` is not this one waits for no game on (.github/workflows/deploy.yml). */
+  /** The shape this server keeps its tables in (server/room.ts `KEPT`). A deploy to main that cannot read this version waits for no game on (.github/workflows/deploy.yml). */
   kept: number;
   /** Whether the aids for trying things out are on (never on production). */
   testing: boolean;
