@@ -161,10 +161,7 @@ const counted = (id: string): string =>
   `($among = 'all' or $among = (select case when sum(k.bot is not null) = 0 then 'humans' when sum(k.bot is null) >= 2 then 'mixed' else 'bots' end
                                   from hand k where k.round = ${id}))`;
 
-/**
- * A score against the best of the others (a record), or against one of them (you against them).
- * With nobody to beat one of the scores is null, and the round counts for none of the three.
- */
+/** A score against one of the others: a round only one of them has a score in counts for none of the three. */
 const results = (score: string, against: string, prefix = '') => `
   count(*) filter (where ${score} is not null and ${against} is not null) as ${prefix}contested,
   count(*) filter (where ${score} > ${against}) as ${prefix}won,
@@ -218,7 +215,7 @@ const against = (s: typeof playedHere) => `${results('score', 'delta', 'vs_')},
   coalesce(sum(score), 0) as yours, coalesce(sum(delta) filter (where score is not null), 0) as theirs,
   ${s.onThem} as onThem, ${s.onYou} as onYou`;
 const figures = (source: string, s: typeof playedHere) => `${source}
-  select count(*) as rounds, ${results('delta', 'best')},
+  select count(*) as rounds, count(best) as contested, count(*) filter (where delta >= best) as won,
          coalesce(sum(nertz), 0) as nertz, coalesce(sum(delta), 0) as points, max(delta) as bestPoints,
          coalesce(sum(played), 0) as cards, max(played) as bestCards, coalesce(sum(nertz_left), 0) as nertzLeft,
          avg(ownerPlace / others) as ahead, ${s.made} as snipes, ${s.suffered} as sniped,
@@ -254,8 +251,8 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
   const record: Rounds['record'] = (account, viewer, among = 'all') => {
     const who = { $account: account, $viewer: viewer === account ? null : viewer };
     const s = (among === 'real' ? written.get(who) : played.get({ ...who, $among: among })) as unknown as Stats & Comparison;
-    const { rounds, contested, won, tied, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped } = s;
-    return { stats: { rounds, contested, won, tied, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped }, versus: viewer === account ? null : comparison(s) };
+    const { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped } = s;
+    return { stats: { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped }, versus: viewer === account ? null : comparison(s) };
   };
   const comparisons = db.prepare(`select h.account, ${results('v.delta', 'h.delta')}
     from hand v join hand h on h.round = v.round
@@ -512,10 +509,9 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
 }
 
 // Tabs opened before this release. Remove this block after the release, along with the calls for asks without
-// ?list or &results. They count a shared first as a win, and read all of Versus even in a list showing only W–L.
-export const oldStats = ({ contested, tied, won, ...stats }: Stats) => ({ ...stats, won: won + tied });
+// ?list or &results. They read all of Versus even in a list showing only W–L.
 const oldCounts = ({ contested, won, tied, ...rest }: Versus) => ({ ...rest, rounds: contested, ahead: won, behind: lost({ contested, won, tied }) });
-export const oldPage = ({ stats, versus, ...page }: Page) => ({ ...page, stats: oldStats(stats), versus: versus && oldCounts(versus) });
+export const oldPage = ({ versus, ...page }: Page) => ({ ...page, versus: versus && oldCounts(versus) });
 
 function opponents(db: Db, account: string) {
   const together = places(

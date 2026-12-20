@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lost, percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
-import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus } from '../shared/types';
+import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus, type Wins } from '../shared/types';
 import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signOut, useAccount, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { Dropdown } from './Dropdown';
@@ -136,9 +136,9 @@ const rateColour = (share: number): string => {
 
 const winLabel = (rate: Rate, tied: boolean): string => (rate.percent ? 'win %' : tied ? 'W–T–L' : 'W–L');
 
-/** Against the table or one person: a tie counts half, a round alone counts for nothing. */
-function Wins({ result, rate, own }: { result: Results; rate: Rate; own?: boolean }) {
-  const { contested, won, tied } = result;
+/** Against the table (`own`) or one person, where a tie counts half. A round alone counts for nothing. */
+function WinLoss({ result, rate, own }: { result: Wins & Partial<Results>; rate: Rate; own?: boolean }) {
+  const { contested, won, tied = 0 } = result;
   if (!contested) return '–';
   if (rate.percent) {
     const share = (won + tied / 2) / contested;
@@ -153,12 +153,12 @@ function Wins({ result, rate, own }: { result: Results; rate: Rate; own?: boolea
   );
 }
 
-function wins(result: Results, rate: Rate, own = false): Figure {
-  const label = winLabel(rate, result.tied > 0);
+function wins(result: Wins & Partial<Results>, rate: Rate, own = false): Figure {
+  const label = winLabel(rate, !!result.tied);
   if (!result.contested) return ['–', label];
   return [
     <button type="button" className="rate" data-tip={rate.percent ? 'Show wins and losses' : 'Show win percentage'} onClick={rate.flip}>
-      <Wins result={result} rate={rate} own={own} />
+      <WinLoss result={result} rate={rate} own={own} />
     </button>,
     label,
   ];
@@ -471,7 +471,7 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
                   >
                     <TheirPicture picture={picture} name={called} />
                     <span className="name">{called}</span>
-                    <span className="wl">{result && <Wins result={result} rate={rate} />}</span>
+                    <span className="wl">{result && <WinLoss result={result} rate={rate} />}</span>
                   </a>
                 ) : (
                   <span className="private" data-tip="Private page">

@@ -396,10 +396,10 @@ export function readStats(status: number, body: unknown): Stats | null {
   if (status !== 200 || !v) return null;
   const { rounds, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped } = v;
   if (!whole(rounds) || !whole(won) || !whole(nertz) || !whole(points) || !most(bestPoints) || !whole(cards) || !most(bestCards) || !whole(nertzLeft) || !share(ahead) || !whole(snipes) || !whole(sniped)) return null;
-  // An older server counted ties as wins and did not say how many rounds had someone to beat.
-  const results = readResults(v.contested === undefined && v.tied === undefined ? { won, contested: ahead === null ? 0 : rounds, tied: 0 } : v);
-  if (!results || results.contested > rounds) return null;
-  return { rounds, ...results, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped };
+  // An older server did not say how many rounds had someone to beat.
+  const contested = v.contested === undefined ? (ahead === null ? 0 : rounds) : v.contested;
+  if (!whole(contested) || contested > rounds || won < 0 || won > contested) return null;
+  return { rounds, contested, won, nertz, points, bestPoints, cards, bestCards, nertzLeft, ahead, snipes, sniped };
 }
 
 /** How you have done against someone, as the server says it: null for an answer that is not that. */
@@ -440,7 +440,7 @@ export function useStats(among: RecordAmong = 'all'): Counted<Stats> | null {
   const who = signedIn(useAccount())?.id ?? null;
   const known = record.use();
   useAnswer(
-    who && `${STATS_PATH}?among=${among}&results`,
+    who && `${STATS_PATH}?among=${among}`,
     (status, body) => readStats(lapsed(status), body),
     (stats) => who && record.set({ of: who, stats: stats && { ...stats, among } }),
     { again: `${who} ${realChanges.use()}` },

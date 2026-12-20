@@ -1,8 +1,8 @@
 // Small sums, and how a figure is written: one definition each.
-import type { Results } from './types';
+import type { Results, Wins } from './types';
 
 /** Only rounds with someone to beat go on either side of a record. */
-export const lost = ({ contested, won, tied }: Results): number => contested - won - tied;
+export const lost = ({ contested, won, tied = 0 }: Wins & Partial<Results>): number => contested - won - tied;
 
 /** `v`, kept between `lo` and `hi` (`lo` where `hi` is below it). */
 export const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));

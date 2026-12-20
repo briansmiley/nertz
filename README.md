@@ -1067,14 +1067,14 @@ a page is private, and a guest not even that. Only a socket opened from a page o
 page it is a guest's. The same account in two windows (or on two devices) is one player at a table: the newer window takes them over and
 the older is closed (`Room.join`), so a round has at most one hand of an account, and the database holds it to that.
 
-`GET /stats?among=all|humans|mixed|bots|real&results` answers whoever asks, by their cookie, with their own record (`Stats`,
+`GET /stats?among=all|humans|mixed|bots|real` answers whoever asks, by their cookie, with their own record (`Stats`,
 shared/types.ts) over every round, or those of one kind (`GAME_KINDS`, by who held hands in the round, a guest counting as
 a person): no bots (humans; a round played alone is one too, though nobody is beaten in it), two people or more and bots
 (mixed: you, someone else and bots), or one person or none with the rest bots (bots: you alone with bots). Real life
 counts the scores written down for finished games played with real cards, apart from every round played here.
 The choice above the figures is remembered in the browser, and until one is made it is Humans. While the next
 figures are on the way, the last ones for that page stay up, dimmed. They go if the answer fails.
-A record counts rounds played, rounds won and tied, rounds they called Nertz in, points and
+A record counts rounds played, rounds won, rounds they called Nertz in, points and
 cards played to the middle in all and the most of each in one round, nertz cards left in all, how far ahead they finish,
 and snipes made and suffered. 401 for nobody signed in; 404 where there are no accounts. How far ahead is the share of
 the others in a round who scored less, a tie counting half, averaged over the rounds with someone else in them: 1 for
@@ -1088,8 +1088,8 @@ anyone's; 404 for a handle that is nobody's (an account deleted takes its page w
 for by anyone but its owner, so that it cannot be told from one that is nobody's.
 
 A round on your own counts for your points and averages. Only a round with someone to beat counts for W–L. Beat the
-best of the other scores and you win, match it and you tie. Against one person it is their score alone you have to
-beat. Where there are ties they go between wins and losses (W–T–L). Press the figure, or the word over either list
+best of the other scores, or match it, and you win: a shared first is a win for each. Against one person it is their
+score alone you have to beat, and to match it is a tie. Ties go between wins and losses (W–T–L). Press the figure, or the word over either list
 of people, for a win percentage, a tie counting half. One choice, kept in the browser, for all of them.
 
 `GET /profile/people?list` asks who you follow and who follows you. Following and Followers alone ask for

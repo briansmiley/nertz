@@ -443,18 +443,22 @@ export interface RealGame {
   rounds: RealRounds;
 }
 
-/** Rounds with someone to beat, how many were won outright and how many were tied. The rest were lost. */
-export interface Results {
+/** Rounds with someone to beat, and how many were won. Those neither won nor tied (`Results`) were lost. */
+export interface Wins {
   contested: number;
   won: number;
+}
+
+/** Against one person a round may be tied too, and is then not won. */
+export interface Results extends Wins {
   tied: number;
 }
 
 /**
  * One person's record, over the rounds they played to the end signed in (server/rounds.ts): all of them, or some
- * (`RecordAmong`). Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
+ * (`RecordAmong`). A round is won by whoever nobody beat: a shared first is a win for each. Of a real game only the points are known: its cards, Nertz calls and snipes count as none.
  */
-export interface Stats extends Results {
+export interface Stats extends Wins {
   /** Every round played, even one with nobody else in it. */
   rounds: number;
   /** Rounds they ended by calling Nertz. */

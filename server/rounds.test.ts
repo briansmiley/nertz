@@ -29,7 +29,7 @@ describe('rounds kept', () => {
   afterEach(() => db.close());
 
   it('someone who has played nothing has a record of noughts', () => {
-    expect(openRounds(db).stats('ada')).toEqual({ rounds: 0, contested: 0, won: 0, tied: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 } satisfies Stats);
+    expect(openRounds(db).stats('ada')).toEqual({ rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 } satisfies Stats);
   });
 
   it("adds up one person's rounds: how many, their points, cards played and nertz left, the most of each, and the ones they got Nertz in", () => {
@@ -37,18 +37,18 @@ describe('rounds kept', () => {
     rounds.keep(round([hand(0, 'ada', 12), hand(1, 'bob', 5)], { by: 'nertz', seat: 0, out: [0] }));
     rounds.keep(round([hand(0, 'bob', 20), hand(1, 'ada', -4)], { by: 'nertz', seat: 0, out: [0, 1] }, 2)); // (ada went out too, without calling)
     rounds.keep(round([hand(0, 'ada', 7), hand(1, null, 3)], { by: 'jam' }, 3));
-    expect(rounds.stats('ada')).toEqual({ rounds: 3, contested: 3, won: 2, tied: 0, nertz: 2, points: 15, bestPoints: 12, cards: 19, bestCards: 12, nertzLeft: 2, ahead: 2 / 3, snipes: 0, sniped: 0 });
-    expect(rounds.stats('bob')).toEqual({ rounds: 2, contested: 2, won: 1, tied: 0, nertz: 1, points: 25, bestPoints: 20, cards: 25, bestCards: 20, nertzLeft: 0, ahead: 0.5, snipes: 0, sniped: 0 });
+    expect(rounds.stats('ada')).toEqual({ rounds: 3, contested: 3, won: 2, nertz: 2, points: 15, bestPoints: 12, cards: 19, bestCards: 12, nertzLeft: 2, ahead: 2 / 3, snipes: 0, sniped: 0 });
+    expect(rounds.stats('bob')).toEqual({ rounds: 2, contested: 2, won: 1, nertz: 1, points: 25, bestPoints: 20, cards: 25, bestCards: 20, nertzLeft: 0, ahead: 0.5, snipes: 0, sniped: 0 });
   });
 
-  it('a clear first wins, a shared first ties, and a hand alone has nobody to beat', () => {
+  it('a first wins, shared or not (between those two it is a tie), and a hand alone has nobody to beat', () => {
     const rounds = openRounds(db);
     rounds.keep(round([hand(0, 'ada', 9), hand(1, 'bob', 9), hand(2, null, 2)]));
     rounds.keep(round([hand(0, 'ada', 4), hand(1, null, 6, 'slow')], undefined, 2));
     rounds.keep(round([hand(0, 'ada', 30)], undefined, 3));
-    expect(rounds.stats('ada')).toMatchObject({ rounds: 3, contested: 2, won: 0, tied: 1 });
-    expect(rounds.stats('bob')).toMatchObject({ rounds: 1, contested: 1, won: 0, tied: 1 });
-    expect(rounds.stats('ada', 'bots')).toMatchObject({ contested: 1, won: 0, tied: 0 });
+    expect(rounds.stats('ada')).toMatchObject({ rounds: 3, contested: 2, won: 1 });
+    expect(rounds.stats('bob')).toMatchObject({ rounds: 1, contested: 1, won: 1 });
+    expect(rounds.stats('ada', 'bots')).toMatchObject({ contested: 1, won: 0 });
     expect(rounds.comparisons('ada').get('bob')).toEqual({ contested: 1, won: 0, tied: 1 });
   });
 
@@ -57,7 +57,7 @@ describe('rounds kept', () => {
     rounds.keep(round([hand(0, 'ada', 9), hand(1, 'bob', 9), hand(2, null, 12)])); // ada: 0 of 2 beaten, 1 tied
     rounds.keep(round([hand(0, 'ada', 1), hand(1, null, 6), hand(2, null, 5)], undefined, 2)); // last of three
     rounds.keep(round([hand(0, 'ada', 30)], undefined, 3)); // (alone: nobody to be ahead of)
-    expect(rounds.stats('ada')).toMatchObject({ rounds: 3, contested: 2, won: 0, tied: 0, ahead: (0.25 + 0) / 2 });
+    expect(rounds.stats('ada')).toMatchObject({ rounds: 3, contested: 2, won: 0, ahead: (0.25 + 0) / 2 });
     expect(rounds.stats('bob')).toMatchObject({ ahead: 0.25 });
     // The middle of a table is a half whatever its size; first is 1 and last 0 at two as at six.
     const middle = openDb(':memory:');
@@ -735,7 +735,7 @@ describe('over the wire', () => {
     const [ada, bob, guest] = [new Browser(server.port), new Browser(server.port), new Browser(server.port)];
     await ada.signIn(ADA);
     await bob.signIn(BOB);
-    expect(await (await ada.ask('/stats?results')).json()).toEqual({ rounds: 0, contested: 0, won: 0, tied: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 });
+    expect(await (await ada.ask('/stats')).json()).toEqual({ rounds: 0, contested: 0, won: 0, nertz: 0, points: 0, bestPoints: null, cards: 0, bestCards: null, nertzLeft: 0, ahead: null, snipes: 0, sniped: 0 });
     expect(await (await ada.ask('/stats?among=humans')).json()).toMatchObject({ rounds: 0 });
     expect((await ada.ask('/stats?among=no-bots')).status).toBe(400); // (as it once was said)
     expect((await ada.ask('/stats?among=robots')).status).toBe(400);
@@ -751,7 +751,7 @@ describe('over the wire', () => {
     await g.did({ k: 'end', on: true });
     await vi.waitFor(() => expect(room.phase).toBe('results'));
 
-    const mine = (await (await ada.ask('/stats?results')).json()) as Stats;
+    const mine = (await (await ada.ask('/stats')).json()) as Stats;
     const line = room.lastRound!.scores.find((s) => s.id === a.last.room.me)!;
     expect(mine).toMatchObject({ rounds: 1, nertz: 0, points: line.delta, bestPoints: line.delta, cards: line.played, bestCards: line.played, nertzLeft: line.nertzLeft });
     expect(await (await bob.ask('/stats')).json()).toMatchObject({ rounds: 0 });
@@ -1081,7 +1081,7 @@ describe('over the wire', () => {
     expect(page).toEqual({
       name: 'Bob',
       picture: null, // (none put up: Google's is never shown to anyone else)
-      stats: await (await bob.ask('/stats?results')).json(),
+      stats: await (await bob.ask('/stats')).json(),
       versus: { contested: 1, won: Number(line(a) > line(b)), tied: Number(line(a) === line(b)), edge: expect.any(Number), points: line(a), theirs: line(b), snipes: 0, sniped: 0 },
     });
     expect(await (await bob.ask(`/stats/${adas}?among=humans`)).json()).toMatchObject({ versus: { rounds: 1, points: line(b), theirs: line(a), snipes: 0, sniped: 0 } });
