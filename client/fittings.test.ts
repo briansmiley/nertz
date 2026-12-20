@@ -81,6 +81,16 @@ describe('with your nertz pile on the right', () => {
     }
   });
 
+  it('your line starts below the clock where that stands above the menu\'s button, however wide its figures', () => {
+    const [W, H] = [900, 510];
+    const fit = { ...corners(W, H), name: { x: 0, y: 0, w: 300, h: 18 }, clock: { x: -999, y: 0, w: 52, h: 22 } };
+    const clock = { ...clockAt(laid(W, H, fit))!, w: 52, h: 22 };
+    expect(clock.y + clock.h).toBeLessThan(fit.knobs!.y); // above the button
+    const at = nameAt(laid(W, H, { ...fit, clock }))!;
+    expect(at.x).toBeLessThan(clock.x + clock.w); // (a full line reaches over it)
+    expect(at.y).toBeGreaterThanOrEqual(clock.y + clock.h);
+  });
+
   it('"I\'m stuck" and the vote may reach left only short of the count on it', () => {
     const L = laid(1280, 800);
     const room = pillsAt(L)!;
