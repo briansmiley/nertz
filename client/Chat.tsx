@@ -2,7 +2,7 @@
 // said is written on the cloth under the buttons, and "Chat" only adds a line to type in above it. The headset opens a
 // small slip for voice: who is there, and Join; once in, mute yourself and Leave.
 import { Fragment, useEffect, useRef, useState, type FormEvent, useLayoutEffect, type RefObject } from 'react';
-import { CHAT_MAX_LENGTH, type ChatLine, type Named } from '../shared/chat';
+import { CHAT_MAX_LENGTH, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
 import { whereabouts } from '../shared/engine';
 import type { PlayerView, RoomView } from '../shared/types';
@@ -20,7 +20,7 @@ import { fitting } from './fittings';
 import { useCovered } from './Menu';
 import { shapeOf, type Rect } from './layout';
 import { sit } from './net';
-import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Open, type SocialState } from './social';
+import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Heard, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
 
@@ -32,8 +32,8 @@ const SLOW_MS = 2000;
 /** The colour a name is written in: that of the seat its player has now. Someone watching (or gone) has no seat and no colour: the colour of the words. */
 type Colour = (who: number) => string | undefined;
 
-/** One line: a name in its colour and what was said; or how a round went. */
-function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
+/** One line: a name in its colour and what was said; or who came or went; or how a round went. */
+function Line({ line, colour }: { line: Heard; colour: Colour }) {
   const named = (n: Named) => <b style={{ color: colour(n.who) }}>{n.name}</b>;
   /** "A", "A and B", "A, B and C". */
   const all = (them: readonly Named[]) =>
@@ -48,6 +48,13 @@ function Line({ line, colour }: { line: ChatLine; colour: Colour }) {
       <>
         {named(line.by)} {line.text}
       </>
+    );
+  }
+  if (line.k === 'coming') {
+    return (
+      <em className="notice">
+        {all(line.by)} {line.on ? 'joined' : 'left'} {line.to === 'voice' ? 'voice' : 'the table'}
+      </em>
     );
   }
   // Everyone who got Nertz is named first; then whoever scored most in the round wins it (as the table says at its

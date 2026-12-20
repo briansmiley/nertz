@@ -774,8 +774,12 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   the game snapshot: a line is its own message (`{ t: 'chat' }`), passed on to everyone connected and kept nowhere on the
   server. Each window keeps the last 50 it has had (`LINES_KEPT`): a page loaded again starts with none, and what is said
   while a window's line is down, it never hears of.
-- **How a round went** is the one line the table writes there itself ("Round 3 over: Ada got Nertz, Bo wins (+12)"), as
+- **How a round went** is the one line the server writes there itself ("Round 3 over: Ada got Nertz, Bo wins (+12)"), as
   the table in each window has shown it. Not while text chat is off.
+- **Who comes and goes** is written by each window itself, from who is at the table and in voice (`look`, client/social.ts):
+  "Ada joined the table", "Ada left the table", "Ada joined voice", "Ada left voice". Those within half a second of the
+  first share a line (`GATHER_MS`). Nothing is said of yourself, of bots, or of someone whose connection drops and comes
+  back, at the table or in voice. Not while text chat is off.
 - **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and the microphone is asked for only when you
   press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
   who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
@@ -791,8 +795,8 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
   seconds; back sooner, the client rejoins by itself; down longer, the microphone is released and taken again once back
   if it was unmuted. A page loaded again at its table (as every page is after a deploy) rejoins too, muted if it was:
   the browser may ask for the microphone again.
-  Someone joining or leaving voice is a soft boop for everyone else, rising or falling (your own channel), and one each
-  way for those within half a second of the first (`VOICE_GATHER_MS`, client/social.ts).
+  Someone joining or leaving voice is a soft boop for everyone else, rising or falling (your own channel), with its line
+  in the chat.
 - **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which

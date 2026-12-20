@@ -216,30 +216,101 @@ describe('the lines kept', () => {
   });
 });
 
-describe('the boop for someone in or out of voice', () => {
-  it('is for the others, once for those close together, and not for who was in it as you came or came back', async () => {
+describe('who comes and goes', () => {
+  /** The table as it is with `others` at it besides you (Ada, 0), and whoever of them is `voice` in voice. */
+  const now = (others: { id: number; away?: true; up?: 'left'; bot?: 'slow' }[], voice: number[], { code = 'ABCD', on = true, text = true } = {}) => {
+    const socket = FakeSocket.last!;
+    const base = table(code);
+    const [me, other] = base.room.players;
+    const players = [me!, ...others.map(({ id, away, ...p }) => ({ ...other!, name: `P${id}`, id, connected: !away, ...p }))];
+    socket.deliver({ t: 'social', text, voice: on, watchText: true, watchVoice: true, inVoice: voice.map((id) => ({ id, muted: false })) });
+    socket.deliver({ ...base, rev: ++rev, room: { ...base.room, players } });
+  };
+  let rev = 0;
+  const [P1, P2, P3] = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  async function watched() {
     vi.useFakeTimers();
+    rev = 0;
     const t = await atTable();
     const came = vi.spyOn(await import('./sound'), 'voiceCame').mockImplementation(() => {});
-    const inVoice = (...ids: number[]) => FakeSocket.last!.deliver({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: ids.map((n) => ({ id: n, muted: false })) });
-    const heard = () => (vi.advanceTimersByTime(t.VOICE_GATHER_MS), came.mock.calls.splice(0).map(([on]) => on));
-    inVoice(1);
-    expect(heard()).toEqual([]); // there as you came
-    inVoice(1, 0);
-    expect(heard()).toEqual([]); // you
-    inVoice(1, 0, 2);
-    inVoice(1, 0, 2, 3);
-    expect(heard()).toEqual([true]);
-    inVoice(0, 2, 3, 4);
-    expect(heard()).toEqual([true, false]);
-    inVoice(0, 2, 3);
-    inVoice(0, 2, 3, 4); // gone and back before it is heard
-    expect(heard()).toEqual([]);
-    reconnect();
-    inVoice(5);
-    expect(heard()).toEqual([]);
-    inVoice();
-    expect(heard()).toEqual([false]);
+    now([P1], []);
+    let had = 0;
+    /** The lines told since last asked, once the moment they are gathered over has gone by, and the boops. */
+    const told = () => {
+      vi.advanceTimersByTime(t.GATHER_MS);
+      const lines = t.state().lines.slice(had).flatMap((l) => (l.k === 'coming' ? [`${l.by.map((n) => n.name).join(', ')} ${l.on ? 'joined' : 'left'} ${l.to}`] : []));
+      had = t.state().lines.length;
+      return [lines, came.mock.calls.splice(0).map(([on]) => on)];
+    };
+    told();
+    return { ...t, told };
+  }
+
+  it('is told in a line, those close together in one, with a boop for voice; not of you, a bot, or who was there as you came', async () => {
+    const t = await watched();
+    expect(t.state().lines).toEqual([]);
+    now([P1, P2], []);
+    now([P1, P2, P3, { id: 4, bot: 'slow' }], [0]);
+    expect(t.told()).toEqual([['P2, P3 joined table'], []]);
+    now([P1, P2, P3], [0, 1]);
+    now([P1, P2, P3], [0, 1, 2]);
+    expect(t.told()).toEqual([['P1, P2 joined voice'], [true]]);
+    now([P1, P2, P3], [2, 3]);
+    expect(t.told()).toEqual([['P3 joined voice', 'P1 left voice'], [true, false]]);
+    now([P1, P2, P3], [2, 3, 1]);
+    now([P1, P2, P3], [2, 3]); // in and out again before it is told
+    expect(t.told()).toEqual([[], []]);
+    // Gone from the table (up from their cards for good, which lie there still), and so from voice: one line.
+    now([P1, P2, { id: 3, up: 'left' }], [2]);
+    expect(t.told()).toEqual([['P3 left table'], [false]]);
+    now([P1, P2], [2]);
+    expect(t.told()).toEqual([[], []]);
+    expect(t.state().unread).toEqual([]);
+  });
+
+  it('is not told of someone whose line drops and comes back, at the table or in voice', async () => {
+    const t = await watched();
+    now([P1], [1]);
+    t.told();
+    now([{ id: 1, away: true }], []);
+    expect(t.told()).toEqual([[], []]);
+    now([P1], []);
+    now([P1], [1]);
+    expect(t.told()).toEqual([[], []]);
+    // Back, and not in voice again: then they have left it.
+    now([{ id: 1, away: true }], []);
+    t.told();
+    now([P1], []);
+    expect(t.told()).toEqual([['P1 left voice'], [false]]);
+  });
+
+  it('is told once this window\'s own line is back, of who came and went meanwhile and nobody else', async () => {
+    const t = await watched();
+    now([P1, P2], [1, 2]);
+    t.told();
+    FakeSocket.last!.onclose?.({ code: 1006, reason: '' });
+    vi.advanceTimersByTime(300);
+    FakeSocket.last!.readyState = FakeSocket.OPEN;
+    FakeSocket.last!.onopen?.();
+    expect(t.told()).toEqual([[], []]);
+    now([P1, P3], [1]);
+    expect(t.told()).toEqual([['P3 joined table', 'P2 left table'], [false]]);
+  });
+
+  it('has no line with text chat off, nor for voice switched off, and nothing at the next table of the last', async () => {
+    const t = await watched();
+    now([P1, P2], [1], { text: false });
+    expect(t.told()).toEqual([[], [true]]);
+    now([P1, P2], [1]);
+    expect(t.told()).toEqual([[], []]);
+    now([P1, P2], [], { on: false });
+    expect(t.told()).toEqual([[], [false]]);
+    t.leave();
+    t.create('Ada');
+    FakeSocket.last!.readyState = FakeSocket.OPEN;
+    FakeSocket.last!.onopen?.();
+    now([P3], [3], { code: 'WXYZ' });
+    expect(t.told()).toEqual([[], []]);
   });
 });
 
