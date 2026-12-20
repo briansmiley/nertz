@@ -473,6 +473,37 @@
   text-underline-offset: 0.3em;
 }
 
+/* Of two games, one to keep: what is in each, under its word; and the button, which says what goes, on a line of its own. */
+.which.two [role='radiogroup'] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: start;
+  width: 100%;
+}
+
+.which.two [role='radio'] {
+  margin: 0;
+  text-align: left;
+  text-decoration: none;
+}
+
+.which.two [role='radio'][aria-checked='true'] span {
+  text-decoration: underline 2px var(--marigold-edge);
+  text-underline-offset: 0.3em;
+}
+
+.which.two small {
+  display: block;
+  font: 500 0.85rem/1.25 var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.which.two .go {
+  margin: 0.4rem 0 0.6rem auto;
+  text-align: left;
+}
+
 /* Your real games, on your page (the latest few, See all under them) and on a page of their own: a line each, as high
    as the pad's rules are apart, when and who and what you came to; the unfinished one in pencil. Over them, Log a
    real game, at the end of the line. */

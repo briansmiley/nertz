@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { askJson, each, useAnswer, whole, type Answer } from './ask';
 import { forgetSheets, leftBy, writingSaver } from './realKeep';
 import type { Said, Saver } from './realSheet';
-import { cameIn, here, leaveFor, leavePage, moved } from './address';
+import { addressIn, cameIn, here, leaveFor, leavePage, moved } from './address';
 import { reach, subscribe as onNet } from './net';
 import { deckStyleOf, DEFAULT_PREFS, getPrefs, onStyleChosen, sameStyle, takeStyle } from './prefs';
 import { heard, owesSignOut, remembered, signedOut } from './record';
@@ -34,7 +34,9 @@ const set = (next: Signed): void => {
   heard(you ?? (waysIn(next) ? null : undefined)); // (rounds played offline go to whoever this is: client/record.ts)
   if (you) cameIn(you.handle); // (signed in from the way in: it is your page)
   signed.set(next);
-  if (you && leftBy(you.id)) void writer(you.id).refresh(); // (a real game written here that the server has not heard)
+  // (A real game written here that the server has not heard: its sheet, if that is up, sends it itself.)
+  const at = typeof location === 'undefined' ? null : addressIn(location.pathname);
+  if (you && leftBy(you.id) && !(at?.list === 'real' && !at.game)) void writer(you.id).refresh();
 };
 
 /**

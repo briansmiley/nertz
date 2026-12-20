@@ -1,9 +1,14 @@
 // What a window keeps of the real game being written (client/realKeep.ts): several windows of one browser,
 // each a load of the page's script of its own, with one storage and one set of locks between them.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Keeps, RealSheet } from './realSheet';
+import { sheetOf, type Keeps, type RealSheet } from './realSheet';
 
-const sheet = (score: number): RealSheet => ({ draft: 'd', game: null, players: [{ id: 'a', name: 'Ada', who: 'ada' }], rounds: [[score]], sent: null });
+const sheet = (score: number): RealSheet => ({ draft: 'd', game: null, players: [{ id: 'a', name: 'Ada', who: 'ada' }], rounds: [[score]], sent: null, finish: false });
+/** The same with a game the server has, written on since as `score`: none, as it was. */
+const saved = (score?: number): RealSheet => {
+  const its = sheetOf({ id: 'g', at: 1, finished: false, yours: { draft: 'd', rev: 'r' }, players: [{ id: 'a', name: 'Ada', who: 'ada', you: true, handle: 'ada' }], rounds: [[1]] });
+  return score === undefined ? its : { ...its, rounds: [[score]] };
+};
 
 let kept: Map<string, string>;
 let full: boolean;
@@ -80,6 +85,31 @@ describe('what a window has written on a real game that is not kept yet', () => 
     expect(kept.size).toBe(0);
   });
 
+  it('saved, it is there still, as the server last had it, for any window: but what one had not saved comes first; and it goes as the game does', async () => {
+    const a = await open();
+    a.keep(saved());
+    const b = await open();
+    expect(await b.take()).toEqual(saved());
+    b.keep(saved(5));
+    expect(await (await open()).take()).toEqual(saved()); // (5 is b's, which is there still)
+    b.gone();
+    const c = await open();
+    expect(await c.take()).toEqual(saved(5));
+    c.keep(null);
+    expect(kept.size).toBe(0);
+  });
+
+  it('as the server last had it, is not put back as it was by a window that has not heard since', async () => {
+    const [a, b] = [await open(), await open()];
+    a.keep(saved());
+    const old = (await b.take())!;
+    const newer = sheetOf({ ...saved().game!, yours: { draft: 'd', rev: 's' }, rounds: [[2]] });
+    a.keep(newer);
+    b.keep({ ...old, rounds: [[7]] });
+    b.keep(old);
+    expect(await (await open()).take()).toEqual(newer);
+  });
+
   it('is taken over as its window reloads, its lock let go of a moment late', async () => {
     const a = await open();
     await a.take();
@@ -111,6 +141,7 @@ describe('what a window has written on a real game that is not kept yet', () => 
     const [a, b, others] = [await open(), await open(), await open('u2')];
     others.keep(sheet(3));
     kept.set('nertz.real.u1', '{}');
+    b.keep(saved());
     a.keep(sheet(8));
     b.forgetSheets('u1');
     a.keep(sheet(9));

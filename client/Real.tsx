@@ -15,13 +15,16 @@ import { MAX_NAME_LENGTH } from '../shared/protocol';
 import { MAX_REAL_GAMES, MAX_REAL_PLAYERS, MAX_REAL_ROUNDS, MAX_REAL_SCORE, type Account, type RealGame, type RealLine, type RealPerson, type RealRounds } from '../shared/types';
 import { uuid } from '../shared/ids';
 import { deleteReal, guestGames, leaveReal, linkGuests, saveReal, useKnown, useKnownNow, useReal, useRealGame, writer } from './account';
-import { holdPage, showPage } from './address';
+import { holdPage, keptAs, showPage } from './address';
 import { Combo, type Offer } from './Combo';
 import { Asked, Back } from './Menu';
 import { setPrefs, usePrefs } from './prefs';
 import { useDismiss, useModalFocus } from './dismiss';
 import { bestOf, called, comesTo, found, hasScore, latestFirst, offered, toAdd } from './realPlayers';
 import { owed, saver, scored, sheetOf, writtenOf, type Player, type RealSheet, type Saver, type Saving, type Standing, type Written } from './realSheet';
+
+/** Whose page a real game is on, as far as it needs to know. */
+type Writer = Pick<Account, 'id' | 'handle'>;
 
 /** The sheet is up: one being written is sent as the page is left or hidden, and looked at afresh as it is back in front. */
 function useOpen(saver: Saver): void {
@@ -284,52 +287,62 @@ const Why = ({ standing }: { standing: Standing }) =>
  * the other, with what is not the same marked, and the one looked at to keep, whole. Who is in each is as the server says
  * it now, and is kept so: whoever here can be put in it no more is a guest, and one with somebody it has not told of yet
  * (`?`) cannot be kept. The game kept may have been finished since, or (being written) be another, which goes if it is
- * not the one kept.
+ * not the one kept: then neither is up before one is pressed, each says what there is in it, and the button what goes.
  */
-function Two({ account, sheet, game, pick, back }: { account: Account; sheet: RealSheet; game: RealGame; pick: Saver['pick']; back: () => void }) {
-  const { asked, ask } = useQuestion<'Elsewhere'>(says(sheet) + says(game));
-  const mine = !asked;
+function Two({ account, sheet, game, pick, back }: { account: Writer; sheet: RealSheet; game: RealGame; pick: Saver['pick']; back: () => void }) {
+  const { asked, ask } = useQuestion<'Here' | 'Elsewhere'>(says(sheet) + says(game));
   const known = useKnownNow(account.id);
   const another = game.yours?.draft !== sheet.draft;
+  const side = asked ?? (another ? null : 'Here');
+  const mine = side === 'Here';
   const there = writtenOf(game);
   const here: Written = {
     rounds: scored(sheet.rounds),
     players: sheet.players.map((p) => {
       const now = p.who === null ? undefined : [...(known ?? []), ...there.players].find((k) => k.who === p.who);
       // (A column kept has the name it is kept with.)
-      return { id: p.id, name: there.players.find((q) => q.id === p.id)?.name ?? p.name, who: known && !now ? null : p.who, ...(now && { handle: now.handle, you: now.you }) };
+      return { id: p.id, name: there.players.find((q) => q.id === p.id)?.name ?? p.name, who: known && !now ? null : p.who, you: now?.you ?? p.you, ...(now && { handle: now.handle }) };
     }),
   };
   const up = mine ? here : there;
   const whoIn = ({ players }: Written, id: string) => players.find((p) => p.id === id)?.who;
   const unlike = new Set(another ? [] : up.players.map((p) => p.id).filter((id) => whoIn(here, id) !== whoIn(there, id)));
-  const [one, other] = mine ? ['Here', 'Elsewhere'] : ['Elsewhere', 'Here'];
   return (
     <>
       <Head back={back} is={another ? 'Two games' : game.finished && !sheet.game?.finished ? 'Finished elsewhere' : 'Changed elsewhere'} />
-      <div className="which">
+      <div className={`which${another ? ' two' : ''}`}>
         <span role="radiogroup" aria-label="Which one">
-          {[true, false].map((here) => (
-            <button key={String(here)} type="button" role="radio" aria-checked={mine === here} onClick={() => ask(here ? null : 'Elsewhere')}>
-              {here ? 'Here' : 'Elsewhere'}
+          {(['Here', 'Elsewhere'] as const).map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={side === s} onClick={() => ask(s)}>
+              <span>{s}</span>
+              {another && <small>{inIt(s === 'Here' ? here : there)}</small>}
             </button>
           ))}
         </span>
         {/* (What is here cannot be a finished game's sheet before it could be one's own.) */}
-        <button type="button" className="go" disabled={mine && ((game.finished && !finishable(here)) || here.players.some((p) => p.who !== null && !p.handle))} onClick={() => pick(mine ? here : null)}>
-          {another ? `Keep ${one}, delete ${other}` : `Keep ${one}`}
-        </button>
+        {side && (
+          <button type="button" className="go" disabled={mine && ((game.finished && !finishable(here)) || here.players.some((p) => p.who !== null && !p.handle))} onClick={() => pick(mine ? here : null)}>
+            {another && scored((mine ? there : here).rounds).length ? `Keep ${side}, delete ${inIt(mine ? there : here)}` : `Keep ${side}`}
+          </button>
+        )}
       </div>
-      <Sheet players={up.players} rounds={up.rounds} leaves={false} beside={{ other: another ? null : mine ? there : here, unlike }} />
+      {side && <Sheet players={up.players} rounds={up.rounds} leaves={false} beside={{ other: another ? null : mine ? there : here, unlike }} />}
     </>
   );
+}
+
+/** What there is in a game: how many rounds, and with whom besides you. */
+function inIt({ players, rounds }: Written): string {
+  const [n, names] = [scored(rounds).length, players.filter((p) => !p.you).map((p) => p.name)];
+  const named = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
+  return `${n || 'no'} ${n === 1 ? 'round' : 'rounds'}${named.length ? ` with ${new Intl.ListFormat('en-GB').format(named)}` : ''}`;
 }
 
 /** Whether a sheet can be a finished game: two players, and a score. */
 const finishable = ({ players, rounds }: Written): boolean => players.length >= 2 && scored(rounds).length > 0;
 
 /** A real game kept, as its sheet, and under it the way to take it off your record: the game itself if you wrote it down, else yourself from it (asked first). Yours, it is edited (`edit`). */
-function RealKept({ account, game, edit, back }: { account: Account; game: RealGame; edit: () => void; back: () => void }) {
+function RealKept({ account, game, edit, back }: { account: Writer; game: RealGame; edit: () => void; back: () => void }) {
   const { asked, passed, ask, then } = useQuestion<'asked' | 'going'>(JSON.stringify(game));
   const { id, yours } = game;
   const label = yours ? 'Delete game' : 'Take me off';
@@ -363,10 +376,10 @@ function RealKept({ account, game, edit, back }: { account: Account; game: RealG
  * is saved. Saved with a guest now someone, it is asked whether the guest of that name in your other games is them too,
  * where there are any.
  */
-function Editing({ account, game, done }: { account: Account; game: RealGame; done: () => void }) {
+function Editing({ account, game, done }: { account: Writer; game: RealGame; done: () => void }) {
   const [its] = useState(() => saver({ post: (sheet) => saveReal({ by: account.id, ...sheet }), start: sheetOf(game) }));
   useOpen(its);
-  const { sheet, standing, finishing, kept } = its.state.use();
+  const { sheet, standing, kept } = its.state.use();
   const unsaved = kept === null && standing !== 'deleted' && owed(sheet);
   const [leaving, setLeaving] = useState(false);
   const leave = (): void => (unsaved ? setLeaving(true) : done());
@@ -385,7 +398,7 @@ function Editing({ account, game, done }: { account: Account; game: RealGame; do
     setAlso({ those, games, going: true });
     then(linkGuests(account.id, those[0]!.name, those[0]!.who!, games), (done) => (done ? ask(those) : setAlso({ those, games })));
   };
-  const busy = finishing || kept !== null;
+  const busy = sheet.finish || kept !== null;
   const many = also ? Object.keys(also.games).length : 0;
   const form = (
     <>
@@ -494,12 +507,12 @@ export function RealHistory({ account, back }: { account: Account; back: () => v
 }
 
 /** The pad turned to a real game: kept, the one `game` names (nothing but the way back, for one not, or not yet, known); else the one being written. */
-export function RealSide({ account, game, back }: { account: Account; game: string | null; back: () => void }) {
+export function RealSide({ account, game, back }: { account: Writer; game: string | null; back: () => void }) {
   return <div className="profile real">{game === null ? <Writing account={account} back={back} /> : <Kept key={game} account={account} id={game} back={back} />}</div>;
 }
 
 /** The real game of that id, or, yours, an edit of it (which stays up whatever becomes of the game). */
-function Kept({ account, id, back }: { account: Account; id: string; back: () => void }) {
+function Kept({ account, id, back }: { account: Writer; id: string; back: () => void }) {
   const kept = useRealGame(id);
   const [editing, setEditing] = useState<RealGame | null>(null);
   if (editing) return <Editing account={account} game={editing} done={() => setEditing(null)} />;
@@ -511,15 +524,16 @@ function Kept({ account, id, back }: { account: Account; id: string; back: () =>
 }
 
 /** Where the game being written stands with the server, said quietly by its name: nothing, for one kept elsewhere as finished, which waits for Finish. */
-const saidOf = ({ sheet, standing, finishing }: Saving): string =>
-  standing === 'failed' || standing === 'full' || standing === 'refused' ? 'Not saved' : finishing ? 'Finishing…' : sheet.game?.finished ? '' : standing === 'saving' || owed(sheet) ? 'Saving…' : 'Saved';
+const saidOf = ({ sheet, standing }: Saving): string =>
+  standing === 'failed' || standing === 'full' || standing === 'refused' ? 'Not saved' : sheet.finish ? 'Finishing…' : sheet.game?.finished ? '' : standing === 'saving' || owed(sheet) ? 'Saving…' : 'Saved';
 
 /** The game being written; once finished, as it was kept. */
-function Writing({ account, back }: { account: Account; back: () => void }) {
+function Writing({ account, back }: { account: Writer; back: () => void }) {
   const [its] = useState(() => writer(account.id));
   useOpen(its);
   const saving = its.state.use();
-  const { sheet, standing, finishing, kept } = saving;
+  const { sheet, standing, kept } = saving;
+  useEffect(() => void (kept !== null && keptAs(kept)), [kept]);
   if (kept !== null) return <Kept account={account} id={kept} back={back} />;
   if (standing === 'deleted') return <Head back={back} is="Deleted elsewhere" />;
   if (typeof standing === 'object') return <Two account={account} sheet={sheet} game={standing.game} pick={its.pick} back={back} />;
@@ -541,12 +555,12 @@ function Writing({ account, back }: { account: Account; back: () => void }) {
           </button>
         </div>
       )}
-      {known && (finishing ? <Sheet players={sheet.players} rounds={sheet.rounds} leaves={false} /> : <Writable sheet={sheet} write={its.write} />)}
+      {known && (sheet.finish ? <Sheet players={sheet.players} rounds={sheet.rounds} leaves={false} /> : <Writable sheet={sheet} write={its.write} />)}
       {known && sheet.players.length > 0 && (
         <div className="real-foot">
           <Why standing={standing} />
-          <button type="button" className="go" disabled={!finishable(sheet) || (finishing && standing !== 'failed')} onClick={() => void its.save(true)}>
-            {finishing && standing === 'failed' ? 'Try again' : 'Finish'}
+          <button type="button" className="go" disabled={!finishable(sheet) || (sheet.finish && standing !== 'failed')} onClick={() => void its.save(true)}>
+            {sheet.finish && standing === 'failed' ? 'Try again' : 'Finish'}
           </button>
         </div>
       )}

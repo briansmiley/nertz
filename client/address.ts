@@ -108,6 +108,14 @@ export function switchList(list: List): void {
   changed();
 }
 
+/** The real game being written is kept, as `game`: its own address in the place of the sheet's, where that is up. */
+export function keptAs(game: string): void {
+  const at = addressIn(location.pathname);
+  if (at?.list !== 'real' || at.game) return;
+  history.replaceState(history.state, '', pathOf({ ...at, game }));
+  changed();
+}
+
 /** Goes to the decks page, from here (unless already on it): the browser's back comes back. */
 export function showDecks(): void {
   if (!decksIn(location.pathname)) go('/decks');

@@ -2,7 +2,7 @@
 // written meanwhile. The server's half of it is tested in server/real.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RealGame, RealGameSent, RealRounds } from '../shared/types';
-import { blank, changed, readSheet, RETRY_MS, SAVE_MS, saver, sheetOf, writtenOf, type Keeps, type Player, type RealSheet, type Said, type Saver } from './realSheet';
+import { blank, changed, owed, readSheet, RETRY_MS, SAVE_MS, saver, sheetOf, writtenOf, type Keeps, type Player, type RealSheet, type Said, type Saver } from './realSheet';
 
 const ADA: Player = { id: 'a', name: 'Ada', who: 'ada' };
 const BOB: Player = { id: 'b', name: 'Bob', who: 'bob' };
@@ -48,13 +48,16 @@ const elsewhere = (g: RealGame, change: (g: RealGame) => void): void => {
   g.yours = { ...g.yours!, rev: `${g.yours!.rev}+` };
   change(g);
 };
-/** A window of the writer's, with the sheet being written up in it; `left`, what its browser has of it. */
+/** A window of the writer's, with the sheet being written up in it; `left`, what its browser has of it: not saved, and as it last was. */
 interface Window {
   it: Saver;
-  left: { sheet: RealSheet | null };
+  left: { sheet: RealSheet | null; game?: RealGame | null };
   close: () => void;
 }
-const keepsIn = (left: Window['left']): Keeps => ({ take: async () => readSheet(JSON.parse(JSON.stringify(left.sheet))), keep: (sheet: RealSheet | null) => void (left.sheet = sheet) });
+const keepsIn = (left: Window['left']): Keeps => ({
+  take: async () => readSheet(JSON.parse(JSON.stringify(left.sheet ?? (left.game ? sheetOf(left.game) : null)))),
+  keep: (sheet: RealSheet | null) => void ([left.sheet, left.game] = [sheet && owed(sheet) ? sheet : null, sheet?.game?.finished ? null : (sheet?.game ?? null)]),
+});
 const open = async (left: Window['left'] = { sheet: null }): Promise<Window> => {
   const it = saver({ post, keeps: keepsIn(left), read: async () => (down ? undefined : writing()) });
   const close = it.open();
@@ -242,6 +245,80 @@ describe('a real game being written', () => {
     expect(says(c)).toEqual([['Cy'], []]);
   });
 
+  it('is there to write on whether or not the server answers, saved as it was: come back to, reloaded, or its tab killed; and what is written then is kept on it as the line is back', async () => {
+    for (const how of ['back', 'reload', 'killed'] as const) {
+      games = [];
+      const a = await open();
+      write(a, [ADA, BOB], [[1, 2], [3, 4], [5, 6]]);
+      await settle();
+      const draft = games[0]!.yours!.draft;
+      if (how !== 'killed') a.close();
+      down = true;
+      const b = how === 'back' ? { ...a, close: a.it.open() } : await open(a.left);
+      await settle(0);
+      expect([how, b.it.state.get().standing, says(b)]).toEqual([how, 'still', [['Ada', 'Bob'], [[1, 2], [3, 4], [5, 6]]]]);
+      scores(b, [[1, 2], [3, 4], [5, 6], [7, 8]]);
+      await settle();
+      scores(b, [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]]);
+      await settle(RETRY_MS);
+      expect(b.it.state.get().standing).toBe('failed');
+      down = false;
+      await settle(RETRY_MS);
+      await settle();
+      expect([b.it.state.get().standing, kept(), games[0]!.yours!.draft]).toEqual(['still', [[['ada', 'bob'], [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]], false]], draft]);
+    }
+  });
+
+  it('opened with no answer where it is old, it is asked about like any other once there is one', async () => {
+    const a = await open();
+    write(a, [ADA, BOB], [[1, 2]]);
+    await settle();
+    const old = structuredClone(a.left);
+    scores(a, [[1, 2], [3, 4]]);
+    await settle();
+    down = true;
+    const b = await open(structuredClone(old));
+    scores(b, [[1, 2], [5, 5]]);
+    await settle();
+    down = false;
+    await settle(RETRY_MS);
+    expect(b.it.state.get()).toMatchObject({ standing: { game: games[0] }, sheet: { rounds: [[1, 2], [5, 5]] } });
+    // (And with nothing written on it, what the server has is taken up as it answers.)
+    expect(says(await open(structuredClone(old)))[1]).toEqual([[1, 2], [3, 4]]);
+  });
+
+  it('of two answers to what the server has, the last asked for is heard', async () => {
+    const a = await open();
+    write(a, [ADA], [[1]]);
+    await settle();
+    const first = structuredClone(writing());
+    scores(a, [[2]]);
+    await settle();
+    const answers: ((g: RealGame | null) => void)[] = [];
+    const left = structuredClone(a.left);
+    const it = saver({ post, keeps: keepsIn({ ...left, game: first }), read: () => new Promise((r) => answers.push(r)) });
+    it.open()();
+    it.open();
+    await settle(0);
+    void it.refresh();
+    answers.at(0)!(first && { ...first, yours: { ...first.yours!, rev: 'older' } });
+    answers.at(-1)!(writing());
+    await settle(0);
+    expect(says({ it })[1]).toEqual([[2]]);
+  });
+
+  it('Finish pressed while a save is out is gone on with through a reload', async () => {
+    const left: Window['left'] = { sheet: null };
+    const a = saver({ post: () => new Promise(() => {}), keeps: keepsIn(left), read: async () => null }); // (gone before it is answered)
+    a.open();
+    await settle(0);
+    write({ it: a }, [ADA, BOB], [[1, 3]]);
+    await settle();
+    void a.save(true);
+    const b = await open(JSON.parse(JSON.stringify(left)) as Window['left']);
+    expect([kept(), b.it.state.get().kept, b.left.sheet]).toEqual([[[['ada', 'bob'], [[1, 3]], true]], games[0]!.id, null]);
+  });
+
   it('deleted elsewhere and written on here, it is deleted: nothing more is sent or kept of it', async () => {
     const a = await open();
     write(a, [ADA, BOB], [[1, 2]]);
@@ -327,13 +404,13 @@ describe('a real game being written', () => {
     write(a, [ADA, BOB], [[2, 3]]);
     down = true;
     await a.it.save(true);
-    expect(a.it.state.get()).toMatchObject({ standing: 'failed', finishing: true });
+    expect(a.it.state.get()).toMatchObject({ standing: 'failed', sheet: { finish: true } });
     scores(a, []);
     expect(says(a)[1]).toEqual([[2, 3]]);
     a.close();
     await settle(0);
     const b = await open(a.left);
-    expect(b.it.state.get().finishing).toBe(true);
+    expect(b.it.state.get().sheet.finish).toBe(true);
     down = false;
     await settle(RETRY_MS);
     expect(b.it.state.get().kept).toBe(games[0]!.id);
@@ -351,7 +428,7 @@ describe('a real game being written', () => {
       const done = a.it.save(true);
       go();
       await done;
-      expect(a.it.state.get()).toMatchObject({ kept: null, finishing: false, standing: 'refused', sheet: { players: [ADA, { id: 'b', name: 'Bob', who: null }] } });
+      expect(a.it.state.get()).toMatchObject({ kept: null, standing: 'refused', sheet: { finish: false, players: [ADA, { id: 'b', name: 'Bob', who: null }] } });
       a.close();
       await settle(0);
       expect([kept(), a.left.sheet]).toEqual([[[['ada', 'Bob'], [[7, 19]], false]], null]);
@@ -393,7 +470,7 @@ describe('a finished real game edited', () => {
     expect(a.it.state.get()).toMatchObject({ standing: 'refused', kept: null, sheet: { players: [ADA, BOB, CY, { name: 'Drew', who: null }], rounds: [[1, 2, 4, 5]] } });
     down = true;
     await a.it.save(true);
-    expect(a.it.state.get()).toMatchObject({ standing: 'failed', finishing: true, sheet: { rounds: [[1, 2, 4, 5]] } });
+    expect(a.it.state.get()).toMatchObject({ standing: 'failed', sheet: { finish: true, rounds: [[1, 2, 4, 5]] } });
     a.close();
     const before = sent.length;
     await settle(RETRY_MS * 2);
@@ -436,7 +513,7 @@ describe('a sheet kept in a browser', () => {
     expect(readSheet(JSON.parse(JSON.stringify(sheet)))).toEqual(sheet);
     const old = { id: 'd', players: [{ name: 'Ada', handle: 'ada' }, { name: 'Cy' }], rounds: [[1, null]] };
     expect(readSheet({ ...old, saved: true })).toBeNull();
-    expect(readSheet({ ...old, saved: false })).toEqual({ draft: 'd', game: null, players: [{ id: expect.any(String), name: 'Ada', who: null }, { id: expect.any(String), name: 'Cy', who: null }], rounds: [[1, null]], sent: null });
+    expect(readSheet({ ...old, saved: false })).toEqual({ draft: 'd', game: null, players: [{ id: expect.any(String), name: 'Ada', who: null }, { id: expect.any(String), name: 'Cy', who: null }], rounds: [[1, null]], sent: null, finish: false });
     for (const not of [null, 7, {}, { ...sheet, rounds: [[1]] }, { ...sheet, players: [null] }, { ...sheet, players: [{ name: 'Ada' }, CY] }, { ...sheet, draft: undefined }, { ...sheet, game: { id: 'g' } }, { ...sheet, sent: {} }]) expect(readSheet(not)).toBeNull();
   });
   it('a game\'s sheet says no more than the game', () => {

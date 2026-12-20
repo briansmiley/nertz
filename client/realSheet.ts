@@ -5,9 +5,9 @@
 // of one is ever put in the other. Deleted by then (by its writer: nothing else deletes one), it stays so. A save with no answer may have been taken: it is sent
 // again just as it was before anything later is, which the server knows for the same.
 //
-// Its columns are told apart by their ids, and who is in them by the word the server gave for them, never by a name. What
-// the server has not taken yet of one being written is kept in this browser (`Keeps`, client/realKeep.ts); an edit of a
-// finished game is its page's alone.
+// Its columns are told apart by their ids, and who is in them by the word the server gave for them, never by a name. The
+// one being written is kept in this browser (`Keeps`, client/realKeep.ts), saved or not, so that it is there to write on
+// whether or not the server answers; an edit of a finished game is its page's alone.
 import { uuid } from '../shared/ids';
 import type { RealGame, RealGameSent, RealRounds } from '../shared/types';
 import { store, type Store } from './store';
@@ -27,16 +27,17 @@ export interface Written {
   rounds: RealRounds;
 }
 
-/** A sheet: its draft, the game it was made from (null for none), and what was sent of it and has not been settled: not answered, or kept otherwise since and its writer asked. */
+/** A sheet: its draft, the game it was made from (null for none), and what was sent of it and has not been settled: not answered, or kept otherwise since and its writer asked. `finish`: it is to be finished (or, finished, kept as it was edited) just as it is, and is not to be written on before the server has said: what it counts is what was seen. */
 export interface RealSheet extends Written {
   draft: string;
   game: RealGame | null;
   sent: (Written & { rev: string; finished: boolean }) | null;
+  finish: boolean;
 }
 
 /**
- * How a sheet stands with the server: not yet known which game is being written (`opening`), or no answer to that
- * (`unread`); nothing under way, being sent, not heard or not taken; not taken for as many games as one can have; not
+ * How a sheet stands with the server: with none in this browser, not yet known which game is being written (`opening`), or
+ * no answer to that (`unread`); nothing under way, being sent, not heard or not taken; not taken for as many games as one can have; not
  * finished, for someone in it made a guest (`refused`); deleted; or, to be asked about, kept otherwise, as that game.
  */
 export type Standing = 'opening' | 'unread' | 'still' | 'saving' | 'failed' | 'full' | 'refused' | 'deleted' | { game: RealGame };
@@ -49,10 +50,10 @@ export const scored = (rounds: RealRounds): RealRounds => rounds.filter((r) => r
 
 export const writtenOf = (g: RealGame): Written => ({ players: g.players.map(({ id, name, who, handle, you }) => ({ id, name, who, ...(handle !== null && { handle }), ...(you && { you }) })), rounds: g.rounds });
 
-export const blank = (): RealSheet => ({ draft: uuid(), game: null, players: [], rounds: [], sent: null });
+export const blank = (): RealSheet => ({ draft: uuid(), game: null, players: [], rounds: [], sent: null, finish: false });
 
 /** A kept game of yours, to write on. */
-export const sheetOf = (g: RealGame): RealSheet => ({ draft: g.yours?.draft ?? uuid(), game: g, ...writtenOf(g), sent: null });
+export const sheetOf = (g: RealGame): RealSheet => ({ draft: g.yours?.draft ?? uuid(), game: g, ...writtenOf(g), sent: null, finish: false });
 
 /** Whether two sheets are the same: the same columns, with the same names, people and scores. */
 const same = (a: Written, b: Written): boolean => {
@@ -64,7 +65,7 @@ const same = (a: Written, b: Written): boolean => {
 export const changed = (s: RealSheet): boolean => !same(s, s.game ? writtenOf(s.game) : { players: [], rounds: [] });
 
 /** Whether there is anything of the sheet the server has not taken, or its writer not been asked about. */
-export const owed = (s: RealSheet): boolean => changed(s) || s.sent !== null;
+export const owed = (s: RealSheet): boolean => changed(s) || s.sent !== null || s.finish;
 
 /**
  * A sheet as it was kept in a browser: null for what does not read as one. One from before columns had ids (staging's
@@ -77,9 +78,9 @@ export function readSheet(v: unknown): RealSheet | null {
   const written = (w: { players?: Player[]; rounds?: RealRounds }): boolean => lines(w) && w.players!.every((p) => typeof p.id === 'string' && (p.who === null || typeof p.who === 'string'));
   if (!s || !lines(s)) return null;
   const { players, rounds } = s as Written;
-  if (typeof s.id === 'string') return s.saved === true ? null : { draft: s.id, game: null, players: players.map(({ name }) => ({ id: uuid(), name, who: null })), rounds, sent: null };
+  if (typeof s.id === 'string') return s.saved === true ? null : { draft: s.id, game: null, players: players.map(({ name }) => ({ id: uuid(), name, who: null })), rounds, sent: null, finish: false };
   if (!written(s) || typeof s.draft !== 'string' || (s.game && (!written(s.game as Written) || typeof s.game.yours?.rev !== 'string')) || (s.sent && (!written(s.sent) || typeof s.sent.rev !== 'string'))) return null;
-  return { draft: s.draft, game: s.game ?? null, players, rounds, sent: s.sent ?? null };
+  return { draft: s.draft, game: s.game ?? null, players, rounds, sent: s.sent ?? null, finish: s.finish === true };
 }
 
 /** How long a sheet is left still before it is sent: a score's few keys, typed. */
@@ -87,7 +88,7 @@ export const SAVE_MS = 700;
 /** How long after no answer it is sent again. */
 export const RETRY_MS = 5000;
 
-/** Where what the server has not taken of the sheet being written is kept, for this window alone to change: `take`, what was left of one by a window since gone; `keep`, what there is now, null for nothing. */
+/** Where the sheet being written is kept in this browser: `take`, what was left in it of one, not saved by a window since gone, or else as the server last had it; `keep`, what there is now, null for none. */
 export interface Keeps {
   take(): Promise<RealSheet | null>;
   keep(sheet: RealSheet | null): void;
@@ -96,8 +97,6 @@ export interface Keeps {
 export interface Saving {
   sheet: RealSheet;
   standing: Standing;
-  /** It is to be finished (or, finished, kept as it was edited) just as it is, and is not to be written on before the server has said: what it counts is what was seen. */
-  finishing: boolean;
   /** The finished game it is now kept as, by its id: there is nothing more to write. */
   kept: string | null;
 }
@@ -111,7 +110,7 @@ export interface Saver {
   pick(shown: Written | null): void;
   /** Back in front: what the server has is taken up, over a sheet with nothing it has not heard; else that is sent. */
   refresh(): Promise<void>;
-  /** With no answer which game is being written: a new one is. */
+  /** With none in this browser, and no answer which is being written: a new one is. */
   fresh(): void;
   /** The sheet is up, until what this returns is called: then what is left of one being written is sent once, and nothing is tried again. */
   open(): () => void;
@@ -119,33 +118,30 @@ export interface Saver {
 
 /**
  * Keeps a sheet by `post`: one being written (`read`: which, undefined for no answer) whenever it has been still for
- * SAVE_MS, and in the browser until then (`keeps`); a finished one edited (`start`), when asked.
+ * SAVE_MS, and in the browser (`keeps`); a finished one edited (`start`), when asked.
  */
 export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>) => Promise<Said> } & ({ read: () => Promise<RealGame | null | undefined>; keeps: Keeps } | { start: RealSheet })): Saver {
   const writing = 'read' in its ? its : null;
-  const state = store<Saving>({ sheet: 'start' in its ? its.start : blank(), standing: writing ? 'opening' : 'still', finishing: false, kept: null });
+  const state = store<Saving>({ sheet: 'start' in its ? its.start : blank(), standing: writing ? 'opening' : 'still', kept: null });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: Promise<void> = Promise.resolve();
   let up = false;
   let busy = false;
-  /** Finish was asked for, and is still to be sent. */
-  let finish = false;
+  /** How often the server has been asked what it has: only the last answer is heard. */
+  let asks = 0;
 
-  const set = (next: Partial<Saving>): void => {
-    const now = { ...state.get(), ...next };
-    state.set({ ...now, finishing: finish || !!now.sheet.sent?.finished });
-  };
+  const set = (next: Partial<Saving>): void => state.set({ ...state.get(), ...next });
   const put = (sheet: RealSheet, standing: Standing): void => {
     set({ sheet, standing });
-    writing?.keeps.keep(standing !== 'deleted' && owed(sheet) ? sheet : null);
+    writing?.keeps.keep(standing === 'deleted' ? null : sheet);
   };
   const later = (ms: number): void => {
     clearTimeout(timer);
     if (up) timer = setTimeout(() => void save(), ms);
   };
-  /** The server's game in the place of what is here: its sheet to write on, or finished, the game itself. */
-  const takeUp = (game: RealGame | null): void => {
-    put(game ? sheetOf(game) : blank(), 'still');
+  /** The server's game in the place of what is here: its sheet to write on (or to `finish` still), or finished, the game itself. */
+  const takeUp = (game: RealGame | null, finish = false): void => {
+    put({ ...(game ? sheetOf(game) : blank()), finish }, 'still');
     if (game?.finished) set({ kept: game.id });
   };
 
@@ -158,14 +154,10 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
         if (kept !== null || typeof standing === 'object' || standing === 'opening' || standing === 'unread' || standing === 'deleted') return;
         const done = !!sheet.game?.finished;
         if (!sheet.sent) {
-          if (!finish && (done || !writing)) return;
-          if (!changed(sheet) && (done || !finish)) {
-            finish = false;
-            return done ? takeUp(sheet.game) : put(sheet, 'still');
-          }
+          if (!sheet.finish && (done || !writing)) return;
+          if (!changed(sheet) && (done || !sheet.finish)) return done ? takeUp(sheet.game) : put(sheet, 'still');
         }
-        const sent = sheet.sent ?? { rev: uuid(), players: sheet.players, rounds: scored(sheet.rounds), finished: finish };
-        if (sent.finished) finish = false;
+        const sent = sheet.sent ?? { rev: uuid(), players: sheet.players, rounds: scored(sheet.rounds), finished: sheet.finish };
         put({ ...sheet, sent }, 'saving');
         const said = await post({ draft: sheet.draft, was: sheet.game?.yours?.rev ?? null, rev: sent.rev, players: sent.players.map(({ id, name, who }) => ({ id, name, who })), rounds: sent.rounds, finished: sent.finished });
         if (said === null) {
@@ -174,34 +166,27 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
         }
         const now = { ...state.get().sheet, sent: null }; // (it may have been written on meanwhile)
         /** What is kept is what was sent: anything written since is written on that. */
-        const taken = (game: RealGame): void => (same(now, sent) ? takeUp(game) : put({ ...now, game }, 'still'));
+        const taken = (game: RealGame): void => (same(now, sent) ? takeUp(game, now.finish && !game.finished) : put({ ...now, game }, 'still'));
         if (typeof said === 'object' && 'game' in said) taken(said.game);
         else if (typeof said === 'object' && 'stale' in said) {
           const there = said.stale;
-          const asked = finish || sent.finished;
-          finish = false; // (what was seen as it was asked for is not how it is: it is asked for again)
           if (!there) return put(now, 'deleted');
-          if (same(now, writtenOf(there))) {
-            finish = asked && !there.finished;
-            takeUp(there);
-          } else if (!there.finished && same(sent, writtenOf(there))) {
-            finish = asked;
-            taken(there);
-          } else if (!there.finished && !there.players.length) {
+          if (same(now, writtenOf(there))) takeUp(there, now.finish && !there.finished);
+          else if (!there.finished && same(sent, writtenOf(there))) taken(there);
+          else if (!there.finished && !there.players.length) {
             // (Emptied elsewhere: nothing to choose between, and this is written on it.)
-            finish = asked;
             put({ ...now, game: there }, 'still');
-          } else return put({ ...now, sent }, { game: there });
+          } else return put({ ...now, sent, finish: false }, { game: there }); // (what was seen as Finish was pressed is not how it is: it is pressed again)
         } else {
-          const asked = finish || sent.finished;
-          finish = false;
+          const asked = now.finish;
+          now.finish = false;
           if (typeof said === 'string') return put(now, said === 'no' ? 'failed' : 'full');
           // (Guests, then, unless said to be someone else since: their columns and scores are not to be lost with them.)
           const players = now.players.map((p) => (said.off[p.id] !== undefined && sent.players.find((q) => q.id === p.id)?.who === p.who ? { id: p.id, name: said.off[p.id]!, who: null } : p));
           put({ ...now, players }, asked ? 'refused' : 'still');
           if (asked) return;
         }
-        if (up && !finish && changed(state.get().sheet)) return later(SAVE_MS);
+        if (up && !state.get().sheet.finish && changed(state.get().sheet)) return later(SAVE_MS);
       }
     } finally {
       busy = false;
@@ -209,10 +194,8 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
   };
   const save = (asked = false): Promise<void> => {
     clearTimeout(timer);
-    if (asked && !finish) {
-      finish = true;
-      set({});
-    }
+    const { sheet, standing } = state.get();
+    if (asked && !sheet.finish) put({ ...sheet, finish: true }, standing);
     return busy ? last : (last = sending());
   };
   const refresh = async (): Promise<void> => {
@@ -220,13 +203,14 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
     const { sheet, standing, kept } = asked;
     if (kept !== null || typeof standing === 'object' || standing === 'deleted') return;
     if (standing === 'opening' || standing === 'unread') return begin();
-    if (sheet.sent || (writing && changed(sheet))) return save();
+    if (sheet.sent || (writing && owed(sheet))) return save();
+    const n = ++asks;
     const game = await writing?.read();
-    if (game === undefined || !up || state.get() !== asked || game?.yours?.rev === sheet.game?.yours?.rev) return;
+    if (game === undefined || !up || n !== asks || state.get() !== asked || game?.yours?.rev === sheet.game?.yours?.rev) return;
     takeUp(game);
   };
   let beginning: Promise<void> | null = null;
-  /** Which game is being written: what was left here of one that the server has not taken, or else the server's. */
+  /** Which game is being written: what this browser has of one, there to write on while the server is asked; or else the server's. */
   const begin = (): Promise<void> =>
     (beginning ??= (async () => {
       set({ standing: 'opening' });
@@ -245,8 +229,8 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
     save,
     refresh,
     write: (next) => {
-      const { sheet, standing, finishing, kept } = state.get();
-      if (finishing || kept !== null || standing === 'opening' || standing === 'unread' || standing === 'deleted' || typeof standing === 'object') return;
+      const { sheet, standing, kept } = state.get();
+      if (sheet.finish || kept !== null || standing === 'opening' || standing === 'unread' || standing === 'deleted' || typeof standing === 'object') return;
       // (A round with no score left in it, at the end, is the line still to write.)
       const rounds = [...next.rounds];
       while (rounds.length && rounds.at(-1)!.every((n) => n === null)) rounds.pop();
@@ -263,9 +247,7 @@ export function saver({ post, ...its }: { post: (sheet: Omit<RealGameSent, 'by'>
     fresh: () => state.get().standing === 'unread' && takeUp(null),
     open: () => {
       up = true;
-      const { sheet, standing, kept } = state.get();
-      // (Come back to with nothing of its own: what is kept now is asked before it is said to be.)
-      void (writing && kept === null && standing !== 'deleted' && typeof standing !== 'object' && !owed(sheet) ? begin() : refresh());
+      void refresh();
       return () => {
         up = false;
         clearTimeout(timer);
