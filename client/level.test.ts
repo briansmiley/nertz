@@ -98,7 +98,7 @@ describe('a card\'s level', () => {
       const game = withPile(inPlay(seats(n), lcg(n)), 1, 0, 'H', 3);
       for (const [W, H] of [[1174, 1043], [1280, 800], [852, 393], [393, 665]] as const) {
         for (const peek of [null, 2]) {
-          const L = computeLayout(W, H, game, 0, 'live', peek);
+          const L = computeLayout(W, H, game, 0, { peek });
           const where = `${n} players, ${W}x${H}${peek === null ? '' : ', looking at a pile'}`;
           const yours = L.cards.filter((c) => whoseOf(c) === 'yours').map((c) => c.z);
           const others = L.cards.filter((c) => whoseOf(c) !== 'yours').map((c) => c.z);

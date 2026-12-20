@@ -8,7 +8,7 @@
 // second), and `tick` below glides the very same card element after those
 // reports until the snapshot that ends the hold lets it land or go home.
 import { animate, m, useMotionValue, useMotionValueEvent, type MotionValue } from 'motion/react';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { beforeStart, calledBy, completedBy, DEAL, DEAL_MS, GRACE_MS, grab, hasSay, inGrace, isHidden, isLive, plays, reburiedSince, reshuffledSince, wentOut, whereabouts } from '../shared/engine';
 import { PLAIN_LOOK, shownBack, type Back, type Deck, type DragAt, type Look } from '../shared/protocol';
 import { offFelt, TABLE, type Pt } from '../shared/table';
@@ -16,14 +16,14 @@ import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, nertzCanWait, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { clockAt, fitting, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
 import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening } from './Opening';
-import { ending, handsAt, stageOf, stepAtMount, unrevealed, type Onward } from './stage';
+import { ending, handsAt, leftAt, seatedAt, stageOf, stepAtMount, unrevealed, type Onward } from './stage';
 import { setBoard, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
@@ -136,14 +136,14 @@ const flat = (rot: number, turn: number): string => {
 
 /**
  * A card that lies on the stock when the deal is first seen: where it lies, how many cards under it are dealt after it,
- * how long until it is dealt (null: it stays, the stock's own), and until it is seen (it shows no edge till the card
- * over it has gone).
+ * when it is dealt (null: it stays, the stock's own), and when it is seen (it shows no edge till the card over it has
+ * gone; 0: from the start), on the performance clock.
  */
 interface Dealt {
   x: number;
   y: number;
   under: number;
-  wait: number | null;
+  leaves: number | null;
   seen: number;
 }
 
@@ -196,7 +196,7 @@ const CardView = memo(function CardView(p: CardProps) {
   const backColour = useBackColour();
   const dealt = useRef(p.deal).current;
   /** What it is doing: in the deck until it is dealt, if it was in one when it first appeared (it is dealt once). */
-  const doing = useRef<Doing>(dealt && dealt.wait !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
+  const doing = useRef<Doing>(dealt && dealt.leaves !== null ? { k: 'deck', under: dealt.under, by: p.whose } : IN_PILE);
   const start = dealt ? null : p.from;
   const x = useMotionValue(dealt?.x ?? start?.x ?? p.x);
   const y = useMotionValue(dealt?.y ?? start?.y ?? p.y);
@@ -251,9 +251,8 @@ const CardView = memo(function CardView(p: CardProps) {
     const move = animate(turn, turnedTo(p.face), turnOf(was, p.face, slow.current, slide.current));
     return () => move.stop();
   }, [p.face, turn]);
-  /** When this card leaves the deck (performance clock), if it is in one. */
-  const leaves = useRef(dealt ? performance.now() + (dealt.wait ?? 0) : 0).current;
-  const seen = useRef(dealt ? performance.now() + dealt.seen : 0).current;
+  const leaves = dealt?.leaves ?? 0;
+  const seen = dealt?.seen ?? 0;
 
   /** The card takes up something else, or the layout has it lie at another level: the one place its level is set. */
   const be = useCallback((d: Doing) => {
@@ -693,9 +692,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const p = info(seat);
     return (seat === you && (!l || l.id === room.me) ? myLook : (p && (!l || p.id === l.id) ? p.look : l?.look)) ?? PLAIN_LOOK;
   };
-  /** The seats whose hands have their nertz pile on the left (`Look.nertzLeft`). */
-  const onLeft = game.players.filter((p) => dress(p.seat).nertzLeft).map((p) => p.seat).join();
-  const nertzLeft = useMemo(() => (onLeft ? onLeft.split(',').map(Number) : []), [onLeft]);
   // What stands round the cards (the buttons in the corners, the clock, your name, "I'm stuck" and the vote) is drawn
   // by the stylesheet and measured off the page (fittings.ts): the cards are laid out round it as it was measured.
   const fit = useFittings();
@@ -704,7 +700,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
    * sorting: where the wash lies and each pile is gathered, and whether the table is cleared for them (`Plan.clears`).
    * (The game cannot change once the round is scored: the round is the dependency, not each snapshot of it.)
    */
-  const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, 'sort', null, pad, [], fit), game) : null), [results, room.round, W, H, you, pad, fit]);
+  const plan = useMemo(() => (results ? planFinale(computeLayout(W, H, game, you, { stage: 'sort', keep: pad, fit }), game) : null), [results, room.round, W, H, you, pad, fit]);
   const clears = !!plan?.clears;
   /** The table jammed a moment ago: it stands as it was, its hands dimming, before its end is shown (on every window's own clock, from the same snapshot). */
   const dimming = useDimming(results && game.status.at === 'over' && game.status.end.by === 'jam', room.round);
@@ -746,8 +742,11 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const peekWait = useRef<{ i: number; t: number } | null>(null);
   useEffect(() => () => void (peekWait.current && clearTimeout(peekWait.current.t)), []);
   // (Everyone at the table has a place round it: whoever is not in the round, an empty one while it is played.)
-  const seated = room.players.filter((p) => p.seat !== null).map((p) => p.seat).join(); // (those watching have no place at it)
+  const seated = seatedAt(room).join();
   const sitting = useMemo(() => (seated ? seated.split(',').map(Number) : []), [seated]);
+  /** The seats whose hands, and empty places, have the nertz pile on the left (`Look.nertzLeft`). */
+  const lefts = leftAt(room, dress).join();
+  const onLeft = useMemo(() => (lefts ? lefts.split(',').map(Number) : []), [lefts]);
   // The round's hands at the table: once the score sheet is up, only of those still sitting where they played them.
   const kept = handsAt(stage, room).join();
   const hands = useMemo(() => game.players.filter((g) => kept.split(',').includes(`${g.seat}`)), [game, kept]);
@@ -765,9 +764,22 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
     const t = setTimeout(() => setOpened(null), TURN_OVER().duration * 1000);
     return () => clearTimeout(t);
   }, [opened]);
+  const dealing = game.status.at === 'dealing' || replaying;
+  /** Dealt one card after another, as it is but with reduced motion. */
+  const dealt = dealing && !calm();
+  /** How much of the deal is left, as the window was last told. */
+  const dealMs = replaying ? DEAL_MS : room.timerMs;
   /** Where the tray is (`trayOf`). */
   const tray = trayOf(stage, carrying || opened !== null);
-  const L = useMemo(() => computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, nertzLeft]);
+  /**
+   * Those cards of the others' nertz piles that are there only to be dealt (layout.ts `LayoutOptions.dealt`): put on the
+   * table just after the rest, in their own time (React's, a little of them at a time), so that the deal's first frame
+   * does not wait for them. They are the last to leave the deck, and lie in it unseen. Once they are about to be dealt, or
+   * some are (`nertzCanWait`), they are there with the rest.
+   */
+  const after = useDeferredValue(dealt, false);
+  const all = dealt && (after || dealMs === null || !nertzCanWait(dealMs));
+  const L = useMemo(() => computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands, tray, onLeft, dealt: all }), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, onLeft, all]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
@@ -933,7 +945,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const ended = end && end.by !== 'nertz' && !(end.by === 'vote' && end.voters <= 1) ? end.by : null;
   /** Those who got Nertz: the caller, and anyone else whose nertz pile is empty. */
   const out = wentOut(game);
-  const dealing = game.status.at === 'dealing' || replaying;
   /** The round is paused (the card over the table says by whom), and the table is not on its score sheet. */
   const paused = !!room.paused && !results;
   /** The line to the table is up: until it is, the card over a paused table offers nothing (an update: the table is on its way back). */
@@ -967,29 +978,33 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   // at once, each card on its own clock; a card that shows no edge is seen once the one over it has gone, so the stock
   // lowers as it would. `timerMs` says how far along the server is: in a window that arrives late (a reload) the cards
   // already dealt are simply in place and the rest follow on time.
-  const dealMs = replaying ? DEAL_MS : room.timerMs;
+  /** When the window was told so: every card of the deal goes by this one moment, whenever it is put on the table. */
+  const told = useMemo(() => performance.now(), [replaying ? replay : room]);
   const deck = useMemo(() => {
     const plan = new Map<string, Dealt>();
-    if (!dealing || dealMs === null || calm()) return plan;
-    const laid = computeLayout(W, H, game, you, stage, peek, pad, sitting, fit, hands.map((p) => undealt(p, dealMs)), undefined, nertzLeft);
+    if (!dealt || dealMs === null) return plan;
+    const laid = computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands: hands.map((p) => undealt(p, dealMs)), onLeft });
     const on = new Map(laid.cards.map((c) => [c.card.id, c]));
     for (const p of hands) {
       const out = dealOrder(p);
       const work = out.length - p.nertz.length;
-      const leaves = (i: number) => dealWait(i, dealMs, work);
+      const leaves = (i: number): number | null => {
+        const wait = dealWait(i, dealMs, work);
+        return wait === null ? null : told + wait;
+      };
       out.forEach((c, i) => {
-        const wait = leaves(i);
+        const goes = leaves(i);
         const at = on.get(c.id);
-        if (wait === null || !at) return;
-        plan.set(c.id, { x: at.x, y: at.y, under: out.length - i, wait, seen: at.hid ? (leaves(i - 1) ?? 0) : 0 });
+        if (goes === null || !at) return;
+        plan.set(c.id, { x: at.x, y: at.y, under: out.length - i, leaves: goes, seen: at.hid ? (leaves(i - 1) ?? 0) : 0 });
       });
       // The stock's own top lies under the deck until the deck's last card has gone.
       const top = byId.get(p.stock.at(-1)?.id ?? '');
       const last = leaves(out.length - 1);
-      if (top && last !== null && !on.get(top.card.id)) plan.set(top.card.id, { x: top.x, y: top.y, under: 0, wait: null, seen: last });
+      if (top && last !== null && !on.get(top.card.id)) plan.set(top.card.id, { x: top.x, y: top.y, under: 0, leaves: null, seen: last });
     }
     return plan;
-  }, [dealing, dealMs, W, H, game, you, stage, peek, pad, sitting, fit, hands, byId]);
+  }, [dealt, dealMs, told, W, H, game, you, stage, peek, pad, sitting, fit, hands, onLeft, byId]);
   const grace = inGrace(game);
   /** Who paused the round, if it is paused (`Pause`). */
   const pausedBy = room.paused;

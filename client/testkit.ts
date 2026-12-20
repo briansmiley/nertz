@@ -63,10 +63,10 @@ export function seatAt(game: GameState, { you = 0, W = 1440, H = 900, touch = fa
   let view = viewFor(game, you);
   /** The tray stands slid out to be looked at (hand.ts 'look'), and the layout has it so, as in Table.tsx. */
   let looking = false;
-  let L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, trayOf('live', false), left ? [you] : []);
+  let L = computeLayout(W, H, view, you, { hands: view.players, tray: trayOf('live', false), onLeft: left ? [you] : [] });
   /** The middle's piles over the last moment, as Table.tsx keeps them. */
   const past = pastTops(view);
-  const lay = () => (L = computeLayout(W, H, view, you, 'live', null, undefined, [], undefined, view.players, trayOf('live', looking), left ? [you] : []));
+  const lay = () => (L = computeLayout(W, H, view, you, { hands: view.players, tray: trayOf('live', looking), onLeft: left ? [you] : [] }));
   const telling = reporter((at) => seat.reports.push(at));
   const look = (): Scene => ({
     game: view,

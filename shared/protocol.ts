@@ -54,12 +54,13 @@ export interface Look {
   backs: Backs;
   bare: boolean;
   colour?: number;
+  /** (Not how many cards are left in it, which is a score line's `nertzLeft`, types.ts. The name is kept with accounts, tables and browsers.) */
   nertzLeft?: boolean;
 }
 /**
  * What is kept with an account (`Account.deckStyle`): one's look, which is all that is chosen on the Deck style page
  * (client/BackPicker.tsx) and, from the settings, the nertz pile on the left (`Look.nertzLeft`; not there: on the
- * left); and whether one sees every card in four colours, which no table is told.
+ * right); and whether one sees every card in four colours, which no table is told.
  */
 export interface DeckStyle {
   look: Look;
