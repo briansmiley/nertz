@@ -309,11 +309,13 @@ describe('a signing in that has ended (signed out in another window, or the cook
     expect(asked).toEqual(['/profile/people/bob?list', '/profile/people/jen?list']);
   });
 
-  it('gives up on an unanswered change so the next follow can go', async () => {
+  it('gives up on an unanswered change so the next follow can go, and asks what came of it', async () => {
     const account = await signedInHere();
     vi.useFakeTimers();
     try {
-      vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const sent: string[] = [];
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        sent.push(`${init.method} ${url}`);
         if (init.method === 'DELETE') await new Promise((_, fail) => init.signal!.addEventListener('abort', () => fail(new Error('aborted'))));
         return new Response('[]');
       });
@@ -321,6 +323,8 @@ describe('a signing in that has ended (signed out in another window, or the cook
       void Promise.all([account.follow('bob', false), account.follow('jen', true)]).then(answered);
       await vi.advanceTimersByTimeAsync(15_000);
       expect(answered).toHaveBeenCalledWith([false, true]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(['DELETE /profile/people/bob?list', 'PUT /profile/people/jen?list', 'GET /profile/people?list']); // (and then what came of it)
     } finally {
       vi.useRealTimers();
     }

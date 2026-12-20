@@ -481,7 +481,7 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
                 )}
                 {list === 'followers' && handle && <Follow handle={handle} name={called} small />}
                 {list === 'followers' && !handle && following && <SmallFollow name={called} on />}
-                {list === 'following' && unfollow && <PrivateFollow name={called} unfollow={unfollow} />}
+                {list === 'following' && unfollow && <PrivateFollow name={name ?? 'this private page'} unfollow={unfollow} />}
                 {table && onTable && <AtTable code={table} name={called} onTable={onTable} />}
               </li>
             );
