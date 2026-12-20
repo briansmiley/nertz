@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, SIGNAL_MAX_LENGTH } from '../shared/chat';
+import { CHAT_MAX_LENGTH, CHAT_RATE_COUNT, CHAT_RATE_MS, cleanChat, HOLD_MS, SIGNAL_MAX_LENGTH } from '../shared/chat';
 import { MAX_MESSAGE_BYTES, parseClientMsg, type ClientMsg } from '../shared/protocol';
 import type { RoundLine } from '../shared/types';
 import { roundOver } from './chat';
-import type { Room } from './room';
+import { Room } from './room';
 import { FakeConn, roomWith, send } from './testkit';
 
 afterEach(() => vi.useRealTimers());
@@ -53,6 +53,15 @@ describe('text chat', () => {
       ]);
     }
     expect(other.conns[0]!.lines).toEqual([]);
+  });
+
+  it('is sent so that a page on the build before, which reads a list of numbered lines, has it too', () => {
+    const { room, conns } = roomWith(2);
+    for (const text of ['one', 'two']) send(room, conns[0]!, { t: 'chat', text });
+    expect(conns[1]!.of('chat').map((m) => [m.lines, m.history])).toEqual([
+      [[{ k: 'said', by: { who: 0, name: 'P0' }, text: 'one', id: 1 }], false],
+      [[{ k: 'said', by: { who: 0, name: 'P0' }, text: 'two', id: 2 }], false],
+    ]);
   });
 
   it('is never part of a snapshot', () => {
@@ -247,24 +256,47 @@ describe('voice', () => {
     expect(b.of('signal')).toHaveLength(1);
   });
 
-  it('a player who disconnects, is replaced by a newer socket, or leaves is out of voice', () => {
+  it('keeps the place of a player who disconnects, or is replaced by a newer socket, for as long as their microphone is held; one who leaves is out', () => {
+    vi.useFakeTimers();
     const { room, conns } = roomWith(3);
     const [a, b, c] = conns as [FakeConn, FakeConn, FakeConn];
     join(room, a, b, c);
     room.disconnect(b);
-    expect(a.social.inVoice.map((m) => m.id)).toEqual([0, 2]);
+    const [here, away] = [(id: number) => ({ id, muted: false }), (id: number) => ({ id, muted: false, away: true })];
+    expect(a.social.inVoice).toEqual([here(0), away(1), here(2)]);
     send(room, a, { t: 'signal', to: 1, data: '.x' }); // b is seated but away
     expect(b.of('signal')).toEqual([]);
 
-    const c2 = new FakeConn(); // same token, second socket: it starts outside voice
+    const c2 = new FakeConn(); // same token, second socket: in voice once it says so
     room.join(c2, 'P2', 'tok-0002', true);
     expect(c.closed).toBe(true);
-    expect(a.social.inVoice.map((m) => m.id)).toEqual([0]);
-    expect(c2.social.inVoice.map((m) => m.id)).toEqual([0]);
+    for (const conn of [a, c2]) expect(conn.social.inVoice).toEqual([here(0), away(1), away(2)]);
+    send(room, a, { t: 'signal', to: 2, data: '.x' });
+    expect(c2.of('signal')).toEqual([]);
     join(room, c2);
-    expect(a.social.inVoice.map((m) => m.id)).toEqual([0, 2]);
+    expect(a.social.inVoice).toEqual([here(0), away(1), here(2)]);
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(a.social.inVoice).toEqual([here(0), here(2)]);
 
     send(room, c2, { t: 'leave' });
     expect(a.social.inVoice.map((m) => m.id)).toEqual([0]);
+    room.close();
+  });
+
+  it('keeps their places over a restart of the server, as over any drop', () => {
+    vi.useFakeTimers();
+    const { room, conns } = roomWith(3);
+    join(room, conns[1]!);
+    send(room, conns[2]!, { t: 'voice', on: true, muted: true });
+    const back = Room.restored(JSON.parse(JSON.stringify(room.kept())))!;
+    room.close();
+    const [a, c] = [new FakeConn(), new FakeConn()];
+    back.join(a, 'P0', 'tok-0000', true);
+    back.join(c, 'P2', 'tok-0002', true);
+    expect(a.social.inVoice).toEqual([{ id: 1, muted: false, away: true }, { id: 2, muted: true, away: true }]); // prettier-ignore
+    send(back, c, { t: 'voice', on: true, muted: true });
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(a.social.inVoice).toEqual([{ id: 2, muted: true }]);
+    back.close();
   });
 });

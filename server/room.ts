@@ -485,7 +485,7 @@ export class Room {
     Object.assign(player, { name, account: as, conn, ack: -1, told: 0 });
     this.conns.set(conn, player);
     this.note(player, { k: 'here' });
-    this.social.joined(player, this.players);
+    this.social.joined(player, () => this.players);
     if (fresh && (sit || (!this.roundOn && this.seatFor(player) !== null))) player.queued = ++this.queue;
     this.fill(); // a seat for them if they are waiting for one; cards, if theirs were dealt while they were away
     this.settle();
@@ -648,6 +648,7 @@ export class Room {
 
   /** The room is being forgotten: stops its timers and its bots. */
   close(): void {
+    this.social.close();
     this.stopRoundTimer();
     this.stopBots();
     this.cancel(this.hostAway?.timer);
@@ -736,7 +737,6 @@ export class Room {
     room.rounds = kept.rounds;
     room.capacity = kept.capacity;
     room.unlisted = kept.unlisted ?? false;
-    room.social.restore(kept.social);
     room.snipes = kept.snipes;
     room.sitting = kept.sitting;
     room.queue = kept.queue;
@@ -745,6 +745,7 @@ export class Room {
     room.state = kept.state;
     room.aside = kept.aside;
     room.players = kept.players.map(({ bot, ...p }): Player => ({ ...p, conn: bot ? BOT_CONN : null, ack: -1, dirty: false, told: 0, ...(bot ? { bot: { level: bot, memory: freshMemory(), timer: null, pending: null } } : {}) }));
+    room.social.restore(kept.social, () => room.players);
     room.host = room.players.find((p) => p.id === kept.host) ?? null;
     room.played = kept.played;
     room.halt({ by: 'update', done: true }); // (back with the table: the update is over)
@@ -1298,7 +1299,7 @@ export class Room {
     this.note(player, { k: 'away' });
     this.letGo(player);
     this.dealIn();
-    this.social.away(player, this.players);
+    this.social.dropped(player, () => this.players);
     this.settle(); // the remaining connected players may now all be stuck
     this.changed();
   }

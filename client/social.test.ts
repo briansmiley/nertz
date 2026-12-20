@@ -1,7 +1,7 @@
 // The chat's lines as this window shows them (client/social.ts), fed by the server over a fake socket: the notice that
 // a round is over waits until the table here has shown how it ended.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHAT_RATE_COUNT, CHAT_RATE_MS, type ChatLine } from '../shared/chat';
+import { CHAT_RATE_COUNT, CHAT_RATE_MS, HOLD_MS, type ChatLine } from '../shared/chat';
 import { inPlay, lcg, roomOf } from '../shared/testkit';
 
 class FakeSocket {
@@ -38,12 +38,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A window at a table, its chat empty. */
-async function atTable() {
+/** A window at a table, its chat empty: one that opened it, or (`again`) a page loaded again that was at it. */
+async function atTable(again = false) {
   vi.resetModules();
   const net = await import('./net');
   const social = await import('./social');
-  net.create('Ada');
+  if (again) {
+    sessionStorage.setItem('nertz.seat', JSON.stringify({ room: 'ABCD', name: 'Ada' }));
+    location.search = '?room=ABCD';
+    net.resume();
+  } else net.create('Ada');
   const socket = FakeSocket.last!;
   socket.readyState = FakeSocket.OPEN;
   socket.onopen?.();
@@ -218,12 +222,12 @@ describe('the lines kept', () => {
 
 describe('who comes and goes', () => {
   /** The table as it is with `others` at it besides you (Ada, 0), and whoever of them is `voice` in voice. */
-  const now = (others: { id: number; away?: true; up?: 'left'; bot?: 'slow' }[], voice: number[], { code = 'ABCD', on = true, text = true } = {}) => {
+  const now = (others: { id: number; away?: true; up?: 'left'; bot?: 'slow' }[], voice: number[], /* (a place in voice is kept for whoever is away: server/chat.ts) */ { code = 'ABCD', on = true, text = true } = {}) => {
     const socket = FakeSocket.last!;
     const base = table(code);
     const [me, other] = base.room.players;
     const players = [me!, ...others.map(({ id, away, ...p }) => ({ ...other!, name: `P${id}`, id, connected: !away, ...p }))];
-    socket.deliver({ t: 'social', text, voice: on, watchText: true, watchVoice: true, inVoice: voice.map((id) => ({ id, muted: false })) });
+    socket.deliver({ t: 'social', text, voice: on, watchText: true, watchVoice: true, inVoice: voice.map((id) => ({ id, muted: false, ...(others.some((o) => o.id === id && o.away) && { away: true }) })) });
     socket.deliver({ ...base, rev: ++rev, room: { ...base.room, players } });
   };
   let rev = 0;
@@ -272,13 +276,12 @@ describe('who comes and goes', () => {
     const t = await watched();
     now([P1], [1]);
     t.told();
-    now([{ id: 1, away: true }], []);
+    now([{ id: 1, away: true }], [1]);
     expect(t.told()).toEqual([[], []]);
-    now([P1], []);
     now([P1], [1]);
     expect(t.told()).toEqual([[], []]);
-    // Back, and not in voice again: then they have left it.
-    now([{ id: 1, away: true }], []);
+    // Their place kept for them no longer: then they have left it.
+    now([{ id: 1, away: true }], [1]);
     t.told();
     now([P1], []);
     expect(t.told()).toEqual([['P1 left voice'], [false]]);
@@ -297,6 +300,15 @@ describe('who comes and goes', () => {
     expect(t.told()).toEqual([['P3 joined table', 'P2 left table'], [false]]);
   });
 
+  it('has no line for what happened while text chat was off, though it is switched on the moment after', async () => {
+    const t = await watched();
+    now([P1], [], { text: false });
+    now([P1], [1], { text: false });
+    vi.advanceTimersByTime(t.GATHER_MS / 2);
+    now([P1], [1]);
+    expect(t.told()).toEqual([[], [true]]);
+  });
+
   it('has no line with text chat off, nor for voice switched off, and nothing at the next table of the last', async () => {
     const t = await watched();
     now([P1, P2], [1], { text: false });
@@ -311,6 +323,32 @@ describe('who comes and goes', () => {
     FakeSocket.last!.onopen?.();
     now([P3], [3], { code: 'WXYZ' });
     expect(t.told()).toEqual([[], []]);
+  });
+});
+
+describe('a page loaded again with everyone else\'s, for a new build', () => {
+  it('says nothing of those who come back to voice: their places were kept', async () => {
+    vi.useFakeTimers();
+    const t = await atTable(true);
+    const came = vi.spyOn(await import('./sound'), 'voiceCame').mockImplementation(() => {});
+    const voice = (away: boolean) => FakeSocket.last!.deliver({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: [{ id: 1, muted: false, ...(away && { away: true }) }] });
+    const at = (rev: number, connected: boolean) => {
+      const base = table('ABCD');
+      const [me, other] = base.room.players;
+      FakeSocket.last!.deliver({ ...base, rev, room: { ...base.room, players: [me, { ...other, id: 1, name: 'Bo', connected }] } });
+    };
+    t.leave();
+    t.join('ABCD', 'Ada');
+    FakeSocket.last!.readyState = FakeSocket.OPEN;
+    FakeSocket.last!.onopen?.();
+    voice(true);
+    at(1, false);
+    vi.advanceTimersByTime(t.GATHER_MS);
+    at(2, true);
+    voice(false);
+    vi.advanceTimersByTime(t.GATHER_MS);
+    expect(t.state().lines).toEqual([]);
+    expect(came).not.toHaveBeenCalled();
   });
 });
 
@@ -345,7 +383,7 @@ describe('voice', () => {
   it('is come back to by a page loaded again at its table (as every page is for a new build), muted if it was', async () => {
     const track = withMic();
     sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: true }));
-    await atTable();
+    await atTable(true);
     const voice = await import('./voice');
     await settled();
     expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
@@ -361,11 +399,11 @@ describe('voice', () => {
   it('is still come back to after a page loaded again before its microphone was given (a stale copy, renewed at once)', async () => {
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise(() => {}) } });
     sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: true }));
-    await atTable();
+    await atTable(true);
     await settled();
     expect(kept()).toEqual({ room: 'ABCD', muted: true });
     withMic();
-    await atTable();
+    await atTable(true);
     await settled();
     expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
   });
@@ -515,13 +553,22 @@ describe('voice', () => {
   it('is not joined by a page that was in it at another table, or in none', async () => {
     withMic();
     sessionStorage.setItem(KEY, JSON.stringify({ room: 'WXYZ', muted: false }));
+    await atTable(true);
+    await settled();
+    expect(told()).toEqual([]);
+    expect(kept()).toBeNull();
+    await atTable(true);
+    await settled();
+    expect(told()).toEqual([]);
+  });
+
+  it('is not joined by a page that was in it at that very table, if it did not sit back down there but came by itself', async () => {
+    withMic();
+    sessionStorage.setItem(KEY, JSON.stringify({ room: 'ABCD', muted: false }));
     await atTable();
     await settled();
     expect(told()).toEqual([]);
     expect(kept()).toBeNull();
-    await atTable();
-    await settled();
-    expect(told()).toEqual([]);
   });
 
   describe('through a dropped connection', () => {
@@ -560,21 +607,21 @@ describe('voice', () => {
     };
 
     it('keeps the microphone through a short one, asking for nothing again', async () => {
-      const v = await inVoice();
+      await inVoice();
       drop();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS - 1000);
+      await vi.advanceTimersByTimeAsync(HOLD_MS - 1000);
       expect(given[0]?.stopped).toBe(false);
       await back();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
       expect(given).toHaveLength(1);
       expect(given[0]?.stopped).toBe(false);
       expect(kept()).toEqual({ room: 'ABCD', muted: true });
     });
 
     it('lets it go after HOLD_MS, and takes it again once back at the table if it was unmuted', async () => {
-      const v = await inVoice(false);
+      await inVoice(false);
       drop();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
       expect(given[0]?.stopped).toBe(true);
       expect(told()).toEqual([]); // (there is no server to hear it)
       await back();
@@ -585,13 +632,87 @@ describe('voice', () => {
     });
 
     it('lets it go after HOLD_MS and does not take it again if it was muted', async () => {
-      const v = await inVoice();
+      await inVoice();
       drop();
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
       expect(given[0]?.stopped).toBe(true);
       expect(kept()).toBeNull();
       await back();
       expect(given).toHaveLength(1);
+    });
+
+    it('is taken again muted, if muted after it was let go', async () => {
+      const v = await inVoice(false);
+      drop();
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      v.setMicLevel(0);
+      await back();
+      expect(given[1]).toMatchObject({ enabled: false, stopped: false });
+      expect(told()).toEqual([{ t: 'voice', on: true, muted: true }]);
+    });
+
+    it('is not taken again if voice, or the table, was left after it was let go', async () => {
+      for (const how of ['voice', 'table'] as const) {
+        given = [];
+        const v = await inVoice(false);
+        drop();
+        await vi.advanceTimersByTimeAsync(HOLD_MS);
+        expect(kept()).toEqual({ room: 'ABCD', muted: false });
+        if (how === 'voice') v.leaveVoice();
+        else {
+          v.leave();
+          v.join('ABCD', 'Ada');
+        }
+        expect(kept()).toBeNull();
+        await back();
+        expect(given).toHaveLength(1);
+        expect(told()).toEqual([]);
+      }
+    });
+
+    it('is let go on time though the browser gave it only after the line went down', async () => {
+      const v = await atTable();
+      const voice = await import('./voice');
+      const joining = voice.joinVoice();
+      drop();
+      await joining;
+      expect(given[0]?.stopped).toBe(false);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
+      expect(given[0]?.stopped).toBe(true);
+      await back();
+      expect(given).toHaveLength(2);
+      expect(told()).toEqual([{ t: 'voice', on: true, muted: false }]);
+      v.leave();
+      expect(given[1]?.stopped).toBe(true);
+    });
+
+    it('is let go as it comes, if the browser gives it once that time is over, or after Leave', async () => {
+      for (const how of ['late', 'left'] as const) {
+        const track = { enabled: true, stopped: false, stop: () => void (track.stopped = true) };
+        let give = () => {};
+        vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => new Promise((done) => (give = () => done({ getTracks: () => [track], getAudioTracks: () => [track] }))) } });
+        await atTable();
+        const voice = await import('./voice');
+        const joining = voice.joinVoice();
+        drop();
+        if (how === 'left') voice.leaveVoice();
+        else await vi.advanceTimersByTimeAsync(HOLD_MS);
+        give();
+        await joining;
+        expect(track.stopped).toBe(true);
+      }
+    });
+
+    it('gives up the place the server kept, if voice was left with the line down', async () => {
+      const v = await inVoice();
+      drop();
+      v.leaveVoice();
+      await vi.advanceTimersByTimeAsync(300);
+      const socket = FakeSocket.last!;
+      socket.readyState = FakeSocket.OPEN;
+      socket.onopen?.();
+      socket.deliver({ t: 'social', text: true, voice: true, watchText: true, watchVoice: true, inVoice: [{ id: 0, muted: true, away: true }] });
+      expect(told()).toEqual([{ t: 'voice', on: false, muted: true }]);
     });
 
     it('is not taken again if voice is left while it is held', async () => {
@@ -600,7 +721,7 @@ describe('voice', () => {
       await vi.advanceTimersByTimeAsync(1000);
       v.outOfVoice();
       expect(given[0]?.stopped).toBe(true);
-      await vi.advanceTimersByTimeAsync(v.HOLD_MS);
+      await vi.advanceTimersByTimeAsync(HOLD_MS);
       await back();
       expect(given).toHaveLength(1);
       expect(kept()).toBeNull();

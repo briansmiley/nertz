@@ -66,7 +66,8 @@
   position: absolute;
   left: 2px;
   top: 100%;
-  width: min(340px, 60vw);
+  width: var(--w, 100%);
+  max-height: var(--h, 138px);
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
@@ -94,8 +95,24 @@
   visibility: hidden;
 }
 
-.chat:not(.aside) .passing:not(.still) li {
+/* Two rows of a line are enough over a game: the rest of it is in the chat (Chat.tsx, `Passing`). */
+.passing:not(.still) li {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--rows, 2);
+  overflow: hidden;
+}
+
+.passing li.out {
+  position: absolute;
+  visibility: hidden;
+}
+
+.chat:not(.aside) .passing li {
   pointer-events: auto;
+}
+
+.chat:not(.aside) .passing:not(.still) li {
   cursor: pointer;
 }
 
@@ -488,11 +505,18 @@
 }
 
 .chat-under .passing {
-  position: static;
-  width: auto;
+  position: relative;
+  left: 0;
 }
 
-/* While you type, the last lines stand still: they do not fade. */
+/* With the chat open the lines stand still, whole, and scroll where there are more than fit; the line to type in is above them, in the same room. */
+.passing.still {
+  max-height: calc(var(--h, 50vh) - 46px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+
 .passing.still li {
   animation: none;
 }

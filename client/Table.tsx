@@ -16,15 +16,15 @@ import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
-import { clockAt, fitting, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
+import { aloftAt, computeLayout, countBox, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { clockAt, fitting, linesAt, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
 import { decide, drawnAt, EMPTY, reporter, sight, type Gesture, type Grasp, type Hand, type Held, type InHand, type Scene } from './hand';
 import { inHand, levelOf, mover, moving, whoseOf, IN_PILE, type Doing, type Whose } from './level';
 import { Opening } from './Opening';
 import { ending, handsAt, stageOf, stepAtMount, unrevealed, type Onward } from './stage';
-import { setBoard, setUnrevealed } from './social';
+import { setSpace, setUnrevealed } from './social';
 import { useFeed, useSlide } from './feed';
 import { useAids } from './aids';
 import { BotWait } from './BotSight';
@@ -771,10 +771,9 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
   useLayoutEffect(measure);
-  // The lines under the chat stop short of the felt and its rim (none once a phone's table is cleared for the sorted piles).
-  const board = useMemo(() => (cleared ? null : grow(L.middle, L.rim)), [cleared, L]);
-  useLayoutEffect(() => setBoard(board), [board]);
-  useEffect(() => () => setBoard(null), []);
+  // The chat's lines keep to what the table leaves them (none once a phone's is cleared for the sorted piles).
+  useLayoutEffect(() => setSpace(cleared ? null : linesAt(L)), [cleared, L]);
+  useEffect(() => () => setSpace(null), []);
   const byId = useMemo(() => new Map(L.cards.map((c) => [c.card.id, c])), [L]);
   // The table as it was drawn before this game came (the last layout of the game before it), for the cards reburied since (`REBURY`).
   const drawnAs = useRef({ game, byId, before: null as { game: GameState; byId: ReadonlyMap<string, Placed> } | null });

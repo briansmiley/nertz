@@ -1,7 +1,7 @@
 // Chat and voice, in the top-left corner of every screen of a table. Nothing here is a panel over the table: what is
 // said is written on the cloth under the buttons, and "Chat" only adds a line to type in above it. The headset opens a
 // small slip for voice: who is there, and Join; once in, mute yourself and Leave.
-import { Fragment, useEffect, useRef, useState, type FormEvent, useLayoutEffect, type RefObject } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, useLayoutEffect } from 'react';
 import { CHAT_MAX_LENGTH, type Named } from '../shared/chat';
 import { signed } from '../shared/numbers';
 import { whereabouts } from '../shared/engine';
@@ -16,16 +16,14 @@ import { Eye, RobotBroken, Sit, Speaker } from './icons';
 import { AskKick } from './Host';
 import { AwayMark } from './Seats';
 import { MicLevels } from './MicLevels';
-import { fitting } from './fittings';
+import { fitting, LINE, type LinesAt } from './fittings';
 import { useCovered } from './Menu';
-import { shapeOf, type Rect } from './layout';
+import { shapeOf } from './layout';
 import { sit } from './net';
 import { PASSING_MS, readPassing, say, setOpen, tooFast, useSocial, type Heard, type Open, type SocialState } from './social';
 import { useWindow } from './viewport';
 import { joinVoice, leaveVoice, toggleMuted, useVoice } from './voice';
 
-/** How many of the last lines stand under the line you type in, at most: fewer where the felt is near (`useLinesAbove`). */
-const SHOWN = 8;
 /** How long "Slow down" stays in the line you type in, when a line is too fast to send (the stylesheet's `slow` runs as long). */
 const SLOW_MS = 2000;
 
@@ -80,32 +78,32 @@ function Line({ line, colour }: { line: Heard; colour: Colour }) {
   );
 }
 
-/**
- * How many lines of the list at the ref stand under the chat's buttons before they would run onto the felt (`board`),
- * measured off the page: from where the list starts, by how high its last line is drawn. At least one; with no felt
- * shown, or none under the list, as many as there are. The newest are the ones shown.
- */
-function useLinesAbove(board: Rect | null): [RefObject<HTMLOListElement | null>, number] {
-  const list = useRef<HTMLOListElement>(null);
-  const [room, setRoom] = useState(Infinity);
-  useLayoutEffect(() => {
-    const last = list.current?.lastElementChild;
-    if (!list.current || !last) return;
-    const [all, line, margins] = [list.current.getBoundingClientRect(), last.getBoundingClientRect(), getComputedStyle(last)];
-    const apart = Math.max(parseFloat(margins.marginTop) || 0, parseFloat(margins.marginBottom) || 0);
-    const under = board && board.x < all.right && board.x + board.w > all.left;
-    setRoom(under && line.height > 0 ? Math.max(1, Math.floor((board.y - 4 - all.top + apart) / (line.height + apart))) : Infinity);
-  });
-  return [list, room];
-}
+/** The room the lines have (`LinesAt`), for the stylesheet; its own measure where no table is shown. */
+const within = (at: LinesAt['still'] | undefined): CSSProperties | undefined => at && ({ '--w': `${at.w}px`, '--h': `${at.h}px`, '--rows': at.h < LINE.two ? 1 : 2 } as CSSProperties);
 
-/** What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a while. Only the words take the pointer: a tap on one reads them all and sends them away. `covered`: a slip or a sheet is over the table, and the lines are hidden under it, not taken away, so each fades on its own clock. */
-function Passing({ lines, colour, board, covered }: { lines: SocialState['passing']; colour: Colour; board: Rect | null; covered: boolean }) {
+/**
+ * What has just been said, under the buttons while you are not typing: plain words over the table, gone again after a
+ * while. The newest that fit the room they have, each cut short after two rows (or one, where there is no room for more). Only the words take the pointer: a tap
+ * on one reads them all and sends them away, and on one cut short opens the chat, where it is whole. `covered`: a slip
+ * or a sheet is over the table, and the lines are hidden under it, not taken away, so each fades on its own clock.
+ */
+function Passing({ lines, colour, space, covered }: { lines: SocialState['passing']; colour: Colour; space: LinesAt | null; covered: boolean }) {
   const [, tick] = useState(0);
-  const [list, most] = useLinesAbove(board);
+  const list = useRef<HTMLOListElement>(null);
+  /** How many of the first lines do not fit: still in the list, out of sight, for their height. */
+  const [out, setOut] = useState(0);
   const now = Date.now();
-  const shown = lines.filter((p) => now - p.at < PASSING_MS).slice(-most);
+  const shown = lines.filter((p) => now - p.at < PASSING_MS);
   const next = shown[0] ? shown[0].at + PASSING_MS - now : null;
+  const { w, h } = space?.passing ?? {};
+  useLayoutEffect(() => {
+    if (!list.current) return;
+    const max = parseFloat(getComputedStyle(list.current).maxHeight);
+    const heights = [...list.current.children].map((li) => (li as HTMLElement).offsetHeight + 3);
+    let [used, fits] = [0, 0];
+    while (fits < heights.length && (used += heights[heights.length - 1 - fits]!) <= max + 3) fits++;
+    setOut(heights.length - fits);
+  }, [lines, shown.length, w, h]);
   useEffect(() => {
     if (next === null) return;
     const t = setTimeout(() => tick((n) => n + 1), next + 20);
@@ -113,10 +111,27 @@ function Passing({ lines, colour, board, covered }: { lines: SocialState['passin
   }, [next, lines]);
   if (!shown.length) return null;
   return (
-    <ol className={covered ? 'passing covered' : 'passing'} aria-live="polite" ref={list}>
-      {shown.map(({ line }) => (
-        <li key={line.id} onClick={readPassing}>
+    <ol className={covered ? 'passing covered' : 'passing'} style={within(space?.passing)} aria-live="polite" ref={list}>
+      {shown.map(({ line }, i) => (
+        <li key={line.id} className={i < out ? 'out' : undefined} onClick={(e) => (e.currentTarget.scrollHeight > e.currentTarget.clientHeight + 2 ? setOpen('chat') : readPassing())}>
           <Line line={line} colour={colour} />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Every line this window has, whole, under the line you type in: the newest in sight, and the rest a scroll away. */
+function Still({ lines, unread, colour, space }: { lines: readonly Heard[]; unread: readonly number[]; colour: Colour; space: LinesAt | null }) {
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [lines, space]);
+  return (
+    <ol className="passing still" style={within(space?.still)} aria-live="polite" ref={list}>
+      {lines.map((l) => (
+        <li key={l.id} className={unread.includes(l.id) ? 'new' : undefined}>
+          <Line line={l} colour={colour} />
         </li>
       ))}
     </ol>
@@ -155,20 +170,21 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
   };
   // With a card in hand everything here lets the pointer through, so it can never take a drop or a click meant for the table.
   const holding = room.phase === 'playing' && !!room.game?.players.find((p) => p.seat === room.seat)?.holding;
-  const inVoice = voice.status === 'on';
+  const inVoice = voice.wanted !== null;
   /** Those without a seat (waiting for one, or just watching), and whether you are one: the host may keep them out of the chat, or of voice. */
   const watchers = room.players.filter((p) => p.seat === null);
   const watching = room.seat === null;
   const mayText = social.text && (!watching || social.watchText);
   const mayVoice = social.voice && (!watching || social.watchVoice);
-  const typing = open === 'chat' && mayText;
+  /** Whoever may not type can still read: the chat opens for them once there is something in it. */
+  const mayRead = mayText || (social.text && social.lines.length > 0);
+  const reading = open === 'chat' && mayRead;
   /** The buttons stand where the stylesheet puts them, each as wide as what is on it; the table measures the row (fittings.ts) and keeps clear of it. */
   const { W, H, pad } = useWindow();
   const shape = shapeOf(W, H - pad.b);
   /** On a phone on its side the eye stands top right on its own: there the chat's row would reach over the felt. */
   const eyeAlone = shape === 'low';
   const covered = useCovered();
-  const [still, stillFit] = useLinesAbove(social.board);
   const voiceSlip = open === 'voice' && mayVoice;
   // A press anywhere else puts a slip away.
   const slip = voiceSlip || open === 'watchers';
@@ -258,10 +274,10 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
       onClick={(e) => e.detail > 0 && (e.target as HTMLElement).closest<HTMLElement>('button')?.blur()}
     >
       <div className="chat-bar" ref={fitting('chat')}>
-        {mayText && (
-          <button type="button" className={`chat-toggle${typing ? ' on' : ''}`} aria-expanded={typing} aria-label="Chat" data-tip="Chat" onClick={() => toggle('chat')}>
+        {mayRead && (
+          <button type="button" className={`chat-toggle${reading ? ' on' : ''}`} aria-expanded={reading} aria-label="Chat" data-tip="Chat" onClick={() => toggle('chat')}>
             <img className="art" src="/icons/chat.png" alt="" aria-hidden="true" />
-            {!typing && social.unread.length > 0 && <i className="dot" aria-label={`${social.unread.length} unread`} />}
+            {!reading && social.unread.length > 0 && <i className="dot" aria-label={`${social.unread.length} unread`} />}
           </button>
         )}
         {/* The headset opens the voice slip. Out of voice it beckons while anyone is in it: yellow, with how many. */}
@@ -275,7 +291,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
             onClick={() => toggle('voice')}
           >
             {headset}
-            {(inVoice || social.inVoice.length > 0) && social.inVoice.length}
+            {social.inVoice.length > 0 && social.inVoice.length}
           </button>
         )}
         {mute}
@@ -314,7 +330,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
                 Leave
               </button>
             ) : (
-              <button type="button" className="go join" disabled={voice.status === 'asking'} onClick={() => void joinVoice()}>
+              <button type="button" className="go join" onClick={() => void joinVoice()}>
                 Join
               </button>
             )}
@@ -341,6 +357,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
                         </span>
                       )
                     )}
+                    {m.away && <AwayMark />}
                     {!me && voice.links[m.id] === 'failed' && <small className="bad" data-tip="Your two networks cannot reach each other directly">can't connect</small>}
                     {!me && voice.links[m.id] === 'connecting' && <small>connecting…</small>}
                   </li>
@@ -355,7 +372,7 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
       {/* Under the buttons, on the cloth: the line to type in (once Chat is pressed), and what is being said. */}
       {social.text && !slip && (
         <div className="chat-under">
-          {typing && (
+          {reading && mayText && (
             <form onSubmit={submit}>
               <input autoFocus value={draft} maxLength={CHAT_MAX_LENGTH} onChange={(e) => setDraft(e.target.value)} placeholder="Say something" aria-label="Message" autoComplete="off" enterKeyHint="send" />
               {slow !== null && (
@@ -365,19 +382,9 @@ export function Chat({ room, lost }: { room: RoomView; lost?: { words: string; s
               )}
             </form>
           )}
-          {typing ? (
-            social.lines.length > 0 && (
-              <ol className="passing still" aria-live="polite" ref={still}>
-                {social.lines.slice(-Math.min(SHOWN, stillFit)).map((l) => (
-                  <li key={l.id} className={social.unread.includes(l.id) ? 'new' : undefined}>
-                    <Line line={l} colour={colour} />
-                  </li>
-                ))}
-              </ol>
-            )
-          ) : (
-            prefs.chatOver && <Passing lines={social.passing} colour={colour} board={social.board} covered={covered} />
-          )}
+          {reading
+            ? social.lines.length > 0 && <Still lines={social.lines} unread={social.unread} colour={colour} space={social.space} />
+            : prefs.chatOver && <Passing lines={social.passing} colour={colour} space={social.space} covered={covered} />}
         </div>
       )}
     </aside>

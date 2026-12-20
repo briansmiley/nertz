@@ -14,6 +14,8 @@ export const CHAT_RATE_MS = 5000;
  * still fits one websocket frame (MAX_MESSAGE_BYTES).
  */
 export const SIGNAL_MAX_LENGTH = 8000;
+/** How long a dropped connection keeps its place in voice: the window its microphone (client/voice.ts, `dropped`), the server whoever it was on the list (server/chat.ts, `dropped`). Back sooner, nobody is told anything. */
+export const HOLD_MS = 10_000;
 
 /** Is `v` a player's id (`PlayerView.id`), as far as its shape goes? */
 export const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -50,6 +52,8 @@ export interface VoiceMember {
   /** Their `PlayerView.id`. */
   id: number;
   muted: boolean;
+  /** Their connection dropped a moment ago, and their place is kept for it (`HOLD_MS`): there is nothing to connect to until they are back. */
+  away?: true;
 }
 
 /** A server that helps two players' voice connections find each other (STUN), or carries the sound between them when they cannot reach each other directly (TURN: with a name and a password). */
@@ -61,7 +65,7 @@ export interface IceServer {
 
 export type SocialClientMsg =
   | { t: 'chat'; text: string }
-  /** Host only: flip one or both switches. */
+  /** Host only: flip any of the four switches. */
   | { t: 'social'; text?: boolean; voice?: boolean; watchText?: boolean; watchVoice?: boolean }
   /** Join or leave the table's voice chat, and say whether the microphone is muted. */
   | { t: 'voice'; on: boolean; muted: boolean }
@@ -70,8 +74,8 @@ export type SocialClientMsg =
 
 export type SocialServerMsg =
   /** A line, as it is said: to everyone with a connection then, and kept nowhere but in their windows. */
-  | { t: 'chat'; line: ChatLine }
-  /** The switches and who is in voice. Sent when a connection sits down and whenever any of it changes. */
+  | { t: 'chat'; line: ChatLine; lines: [ChatLine & { id: number }]; history: false } // TODO: `lines` and `history` are for a page still on the build before SMI-653 (a report half written holds it there, client/net.ts `holdReload`), which reads nothing else: take them out after the release that has both
+  /** The switches and who is in voice (those whose connection dropped a moment ago among them). Sent when a connection sits down and whenever any of it changes. */
   | ({ t: 'social'; inVoice: VoiceMember[]; ice?: IceServer[] } & SocialSettings)
   /** To one connection: the host's switches keep it out of voice. Its `voice` on was refused, or it has just been put out (sent before the `social` without it). */
   | { t: 'outOfVoice' }
