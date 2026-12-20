@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { inPlay, lcg, seats } from '../shared/testkit';
 import { clockAt, nameAt, pillsAt, rowEnd } from './fittings';
-import { computeLayout, NO_FITTINGS, shapeOf, type Fittings, type Layout } from './layout';
+import { computeLayout, meets, NO_FITTINGS, shapeOf, type Fittings, type Layout } from './layout';
 
 /** The buttons in the corners of a window, and the clock as large as it is drawn (where: nowhere yet). */
 function corners(W: number, H: number): Fittings {
@@ -81,14 +81,31 @@ describe('with your nertz pile on the right', () => {
     }
   });
 
-  it('your line starts below the clock where that stands above the menu\'s button, however wide its figures', () => {
-    const [W, H] = [900, 510];
-    const fit = { ...corners(W, H), name: { x: 0, y: 0, w: 300, h: 18 }, clock: { x: -999, y: 0, w: 52, h: 22 } };
-    const clock = { ...clockAt(laid(W, H, fit))!, w: 52, h: 22 };
-    expect(clock.y + clock.h).toBeLessThan(fit.knobs!.y); // above the button
-    const at = nameAt(laid(W, H, { ...fit, clock }))!;
-    expect(at.x).toBeLessThan(clock.x + clock.w); // (a full line reaches over it)
-    expect(at.y).toBeGreaterThanOrEqual(clock.y + clock.h);
+  it('your line as it is written keeps clear of the clock, wherever that stands; and where it does, the clock moves nothing', () => {
+    const size = { w: 52, h: 22 }; // "10:00"
+    const under: string[] = [];
+    for (const [W, H] of [[900, 510], [1024, 600], [1100, 700], [1280, 800], [852, 393]] as const) {
+      for (const n of [2, 10]) {
+        for (const left of [false, true]) {
+          for (const w of [60, 170]) {
+            const at = (fit: Fittings) => computeLayout(W, H, inPlay(seats(n), lcg(n)), 0, { fit, onLeft: left ? [0] : [] });
+            const fit = { ...corners(W, H), name: { x: 0, y: 0, w, h: 20 }, clock: { x: -999, y: 0, ...size } };
+            const placed = clockAt(at(fit));
+            const clock = { ...(placed ?? fit.clock), ...size };
+            const L = at({ ...fit, clock });
+            const line = nameAt(L)!;
+            const where = `${W}x${H}, ${n} players, ${left ? 'left' : 'right'}, a name ${w} wide`;
+            const written = (l: typeof line) => ({ x: l.from === 'end' ? l.x + Math.max(0, l.w - w) : l.x, y: l.y, w: Math.min(w, l.w), h: 20 });
+            expect(meets(written(line), clock), where).toBe(false);
+            const without = nameAt(at({ ...fit, clock: { ...clock, x: -999 } }))!;
+            // (In line after the menu's button it only shortens the line.)
+            if (clock.y > fit.knobs!.y || !meets(written(without), clock)) expect([line.from, line.y], where).toEqual([without.from, without.y]);
+            else if (line.from === 'end' && line.y > without.y) under.push(`${W}x${H}`);
+          }
+        }
+      }
+    }
+    expect(under).toEqual(expect.arrayContaining(['1024x600', '1100x700']));
   });
 
   it('"I\'m stuck" and the vote may reach left only short of the count on it', () => {

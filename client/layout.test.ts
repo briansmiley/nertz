@@ -6,7 +6,7 @@ import { CARD_RATIO, cardSize, feltHw, offFelt, placeNear, TABLE, type Spot } fr
 import { checkInvariants, inPlay, lcg, pile, seats, table, upWork, withPile } from '../shared/testkit';
 import type { AnyCard, Card, CentrePile, GameState, PlayerState } from '../shared/types';
 import { blockParts, boxOf, clearedAt, frameAt, LABEL, planFinale, redraw, restAt, sortAt, sortMs, stampAt, TILT, TIMING, trayAt, washedAt, type Box, type Shown } from './Finale';
-import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
+import { aloftAt, aloftPath, computeLayout, NO_FITTINGS, pileFor, countBox, countdownTop, dealOrder, dealWait, drawnMini, dropTarget, fanOut, inside, isTall, MINI_BELOW, MINI_SLACK, nertzCanWait, onCanvas, seatDir, seating, TAG_H, TAG_SIDE_W, tagged, toScreen, toTable, trayOf, undealt, WATCH, type Layout, type Rect, type Stage } from './layout';
 import { CARD_H, CARD_W } from './cards/Face';
 import { dealtBy } from './net';
 
@@ -1520,6 +1520,13 @@ describe('the deal', () => {
     expect(gone).toBeLessThan(LEAVING);
     waits.forEach((w, i) => expect(w).toBe(i < gone ? null : dealWait(i, DEAL_MS)! - late));
     expect(Array.from({ length: LEAVING }, (_, i) => dealWait(i, 0)).every((w) => w === null)).toBe(true); // nothing left to deal
+  });
+
+  it("has the rest of the others' nertz piles wait for the first frame only while there is time before they are dealt", () => {
+    const first = DEAL.lead + DEAL.work + DEAL.pause;
+    expect(nertzCanWait(DEAL_MS)).toBe(true);
+    expect(nertzCanWait(DEAL_MS - (first - 600))).toBe(true);
+    for (const gone of [first - 400, first, first + 300, DEAL_MS]) expect(nertzCanWait(DEAL_MS - gone), `${gone} ms in`).toBe(false);
   });
 
   it('deals the work piles a row at a time, each pile bottom first, then the nertz pile', () => {

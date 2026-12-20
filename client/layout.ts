@@ -1326,6 +1326,11 @@ export function dealWait(i: number, dealMs: number, work = 10): number | null {
   return wait >= 0 ? wait : null;
 }
 
+/** How long before the first nertz card leaves its deck there is still time to put more cards on the table for it, in ms: many times what it takes a slow phone. */
+const IN_TIME = 500;
+/** Whether the nertz piles are still far enough off, `dealMs` of the deal left, for those cards of them that are there only to be dealt to come after the rest (`LayoutOptions.dealt`). */
+export const nertzCanWait = (dealMs: number): boolean => (dealWait(10, dealMs) ?? 0) > IN_TIME;
+
 /**
  * A hand as it is drawn while the round is dealt, `dealMs` of the deal left: the cards yet to leave its deck (`dealWait`)
  * lie on its stock as more of it, the next to leave on top, and are not yet in the piles they are dealt to.

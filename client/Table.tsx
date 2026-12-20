@@ -16,7 +16,7 @@ import type { GameState, PlayerView, RoomView, Suit } from '../shared/types';
 import { backOf, nameColour, CARD_H, CARD_W, Face, warm } from './cards/Face';
 import { useBackColour } from './colours';
 import { clearedAt, Finale, finaleSteps, gatherTurns, planFinale, sortings, turnsOf } from './Finale';
-import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
+import { aloftAt, computeLayout, countBox, grow, inside, countdownTop, dealOrder, dealWait, drawnMini, MOTION, nertzCanWait, onCanvas, SLIDE, TAG_H, TAG_SIDE_W, tagOf, trayOf, undealt, type Placed, type Rect, type Seat, type Showing, type Stage, type Tray } from './layout';
 import { clockAt, fitting, measure, nameAt, pillsAt, skipAt, useFittings } from './fittings';
 import { useWindow } from './viewport';
 import { nag, send, useClearFirst } from './clearFirst';
@@ -767,14 +767,18 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   const dealing = game.status.at === 'dealing' || replaying;
   /** Dealt one card after another, as it is but with reduced motion. */
   const dealt = dealing && !calm();
+  /** How much of the deal is left, as the window was last told. */
+  const dealMs = replaying ? DEAL_MS : room.timerMs;
   /** Where the tray is (`trayOf`). */
   const tray = trayOf(stage, carrying || opened !== null);
   /**
    * Those cards of the others' nertz piles that are there only to be dealt (layout.ts `LayoutOptions.dealt`): put on the
    * table just after the rest, in their own time (React's, a little of them at a time), so that the deal's first frame
-   * does not wait for them. They are the last to leave the deck, and lie in it unseen.
+   * does not wait for them. They are the last to leave the deck, and lie in it unseen. Once they are about to be dealt, or
+   * some are (`nertzCanWait`), they are there with the rest.
    */
-  const all = useDeferredValue(dealt, false) && dealt;
+  const after = useDeferredValue(dealt, false);
+  const all = dealt && (after || dealMs === null || !nertzCanWait(dealMs));
   const L = useMemo(() => computeLayout(W, H, game, you, { stage, peek, keep: pad, sitting, fit, hands, tray, onLeft, dealt: all }), [W, H, game, you, stage, peek, pad, sitting, fit, hands, tray, onLeft, all]);
   // What stands round the cards is measured again once it is drawn: a piece that has moved without changing size (its
   // place follows your hand) tells nobody. Before the browser paints, so the cards are never seen round the old places.
@@ -974,7 +978,6 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
   // at once, each card on its own clock; a card that shows no edge is seen once the one over it has gone, so the stock
   // lowers as it would. `timerMs` says how far along the server is: in a window that arrives late (a reload) the cards
   // already dealt are simply in place and the rest follow on time.
-  const dealMs = replaying ? DEAL_MS : room.timerMs;
   /** When the window was told so: every card of the deal goes by this one moment, whenever it is put on the table. */
   const told = useMemo(() => performance.now(), [replaying ? replay : room]);
   const deck = useMemo(() => {
