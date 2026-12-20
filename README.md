@@ -762,12 +762,20 @@ minutes (with testing on, any number): filling it takes many addresses. There is
 
 ## Chat and voice
 
-A small **Chat** button sits in the top-left corner of the lobby, the table and the score sheet. It opens a panel with
-text chat, voice controls and the host's two switches; **Hide** folds it back to the button, which shows a red diamond when there
-is something unread; opened, the lines that were unread each have a red dot on their left until the chat is closed
-again. A line from someone else comes with a soft, low two-note boop (on your own channel, so Mute silences it). The lines shown under the button (over the table while it is closed, under the line to type in while open) are
-the newest that fit above the felt. During a round the open panel is only as wide as the room beside your hand and the felt, and while you
-hold a card it fades and lets the pointer through. Keys typed in the panel are never game hotkeys.
+Top left on every screen of a table, in one row: a speech bubble (**Chat**), a headset (**Voice**), and, where there are
+any, an eye with how many are watching. The bubble has a red diamond while something is unread. There is no panel: what
+is said is written on the cloth under the buttons, and Chat adds a line to type in above it. The lines that were unread
+each have a red dot on their left until the chat is closed again. A line from someone else comes with a soft, low two-note
+boop (on your own channel, so Mute silences it). While you hold a card all of it fades and lets the pointer through, and
+keys typed in it are never game hotkeys.
+
+With the chat closed, a line just said passes over the table for nine seconds (unless **Show chat over the table** is off
+in the settings). The lines have a room of their own, worked out from where the cards are laid (`linesAt`,
+client/fittings.ts): never on the felt or on anything of yours, and clear of everyone else's cards where the window has
+such a room. A phone has none: there they lie over no more of the others' cards than two lines take. The newest that fit
+are shown, each cut short after two rows (one, where there is room for no more). Pressing a line reads them all and
+sends them away; pressing one that is cut short opens the chat. With the chat open every line is whole, and they scroll, in a
+room that may lie over the others' cards but still not over the felt or yours.
 
 - **Text chat.** Enter sends. Plain text, at most 300 characters, shown with the sender's name in their colour. The
   server stamps the sender and allows each player 5 messages per 5 seconds (the excess is dropped; the client keeps the
@@ -780,33 +788,40 @@ hold a card it fades and lets the pointer through. Keys typed in the panel are n
 - **Who comes and goes** is written by each window itself, from who is at the table and in voice (`look`, client/social.ts):
   "Ada joined the table", "Ada left the table", "Ada joined voice", "Ada left voice". Those within half a second of the
   first share a line (`GATHER_MS`). Nothing is said of yourself, of bots, or of someone whose connection drops and comes
-  back, at the table or in voice. Not while text chat is off.
+  back, at the table or in voice. Not of anything that happened while text chat was off. Someone joining or leaving voice
+  is also a soft boop, rising or falling (your own channel).
 - **Voice chat.** Opt-in: the headset opens a slip of who is in voice, and the microphone is asked for only when you
-  press **Join** on it. Then: **Mute**, **Leave** (in Join's place; the slip stays open), a list of who is in voice and
-  who is muted, a ring around whoever is making sound (your own goes by what is sent), and your microphone's level and
-  gate. The microphone goes out through a Web Audio gain and a gate (an AudioWorklet) in the context made at Join; where
-  there is no running context it goes out as it is. A context that is not running (made by a page loaded again, with no
-  click; stopped by a phone that was locked or took a call) is asked to run again when it stops and at every press until
-  it does, and the microphone goes through it from then. It is a WebRTC mesh, audio only:
-  every pair of players in voice has one direct peer connection (15 for a full table of 6). Offers, answers and ICE
-  candidates go through the game's websocket (`{ t: 'signal', to: seat }`); the server forwards them only between two
-  players of the same table who have both joined voice, stamps the sender's seat, and never looks inside. The player in
-  the lower seat makes the offer. Leaving voice, leaving the table or the host switching voice off closes the connections
-  and releases the microphone. A dropped websocket closes the connections at once but keeps the microphone for ten
-  seconds; back sooner, the client rejoins by itself; down longer, the microphone is released and taken again once back
-  if it was unmuted. A page loaded again at its table (as every page is after a deploy) rejoins too, muted if it was:
-  the browser may ask for the microphone again.
-  Someone joining or leaving voice is a soft boop for everyone else, rising or falling (your own channel), with its line
-  in the chat.
-- **No relay (STUN only).** Peers find each other with a public STUN server (`stun:stun.l.google.com:19302`). That works
+  press **Join** on it. Then: **Leave** (in Join's place; the slip stays open), a microphone beside your name and in the
+  row of buttons that mutes you, who else is there and who is muted, a ring around whoever is making sound (your own goes
+  by what is sent), and your microphone's level and gate.
+- **When the microphone is on.** What you last chose is one thing, kept in one place (`Choice`, client/voice.ts): the table
+  you are in voice at, if any, and whether you are muted. Join, Leave and mute change it; leaving the table, the host
+  keeping you out, or the browser refusing the microphone ends it. The microphone only follows it. A dropped websocket
+  keeps the microphone for ten seconds (`HOLD_MS`): back sooner, nothing has changed. Down longer, it is released, or no
+  longer asked for, and taken again once back if you were unmuted; if you were muted you are out of voice. Muting or
+  leaving meanwhile counts. A page loaded again at its table (as every page is after a deploy) takes it again too, muted
+  if it was: the browser may ask for the microphone again.
+- **Who is in voice** is the server's to say (`inVoice`, server/chat.ts), by player. The place of someone whose connection
+  drops is kept for the same ten seconds, over a restart of the server too, and they are listed as away until their
+  window says it is in voice again: the list, the lines and the boops are all that one list.
+- **How voices travel.** A WebRTC mesh, audio only: every pair of players in voice has one direct peer connection (15 for
+  six of them), so each can see the others' network addresses. Offers, answers and ICE candidates go through the game's
+  websocket (`{ t: 'signal', to }`, `to` a player's id); the server forwards them only between two players of the same
+  table whose windows are both in voice, stamps the sender's id, and never looks inside. The player with the lower id
+  makes the offer. The microphone goes out through a Web Audio gain and a gate (an AudioWorklet) in the context made at
+  Join; where there is no running context it goes out as it is. A context that is not running (made by a page loaded
+  again, with no click; stopped by a phone that was locked or took a call) is asked to run again when it stops and at
+  every press until it does, and the microphone goes through it from then.
+- **No relay (STUN only).** Peers find each other with public STUN servers (`ICE_SERVERS` in client/voice.ts). That works
   when at least one of the two can be reached directly, as on most home networks. Two players who are both behind strict
   NATs or firewalls (some company, campus and mobile networks) will not hear each other: that needs a TURN relay, which
-  costs bandwidth and is not set up. The place for it is the one `ICE_SERVERS` constant in `client/voice.ts`.
-- **Host switches.** "Text chat" and "Voice chat", both on by default, are in the chat panel on every screen. Only the
-  host (whoever may deal) can flip them, at any time; everyone else sees them greyed out. Text off: the server refuses
-  messages and the chat is put away; the lines a window has are still there when it is switched back on.
-  Voice off: everyone is disconnected from voice at once and the Join button is hidden; switching it back on lets people
-  join again, nobody is put back automatically.
+  costs bandwidth and is not set up. The place for one is the server's `ICE_SERVERS` setting (`.env.example`), which it
+  passes on to every window: its name and password with it, so only ones that soon run out.
+- **Host switches.** **Allow text chat** and **Allow voice chat**, each with a second switch for those only watching, all
+  on at first. They are under **Host** in the settings of whoever hosts, at any time; nobody else sees them. Text off: the
+  server refuses messages and the chat is put away; the lines a window has are still there when it is switched back on.
+  Someone watching who may not type can still open the chat to read. Voice off: everyone it is off for is out of voice at
+  once and the headset is gone; switching it back on lets people join again, nobody is put back automatically.
 
 Voice has been checked in headless Chromium with fake microphones only (connection state and audio packet counters, not
 by ear), and not in Safari or Firefox or across real networks.
@@ -881,7 +896,7 @@ is a few kilobytes and a busy table is a few messages a second.
   it up.
 - **What a deploy or restart does to live games:** the process is replaced, and the tables come back with it. Told to
   stop (SIGTERM or SIGINT; `kill_timeout` in `fly.toml` gives it time), the server pauses every round, writes each open
-  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat switches; no card in
+  table to the database on the volume (`room`, one row of JSON a table: seats, cards, scores, chat switches, who is in voice; no card in
   hand, no timer) and closes every socket saying why. The windows say "Updating the game…" (for two minutes at most,
   then that the connection is lost) and keep trying; the next server brings the tables back with everyone away,
   and each window sits back down by its token, signed in or not, at a round still paused: anyone in it unpauses. A
@@ -972,7 +987,7 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
 - **Very long work piles.** There is little room between your hand and the felt, so a long pile is squeezed
   rather than rising: at 1280 x 720 a pile of two face-down and ten face-up cards shows its newest five or six cards
   with the whole rank, and the oldest as slivers about 11 px tall, which are hard to read and to grab.
-- **The open chat panel** lies over a neighbour seated at the left edge. Hide it to see them.
+- **The open chat** lies over a neighbour seated at the left edge. Close it to see them.
 - **The labels at the end of the round are tight with five or six players at 1280 x 720.** Six piles and six labels
   (176 px wide each) share the felt with the wash, so one or two labels sit above or below their pile, or half a
   label higher or lower beside it, instead of level with it; each has its player's colour chip. Label placement is
@@ -1004,8 +1019,6 @@ Any other host works if it runs the `Dockerfile` as exactly one always-on instan
   very first thing you do is something audible, it may be silent.
 - **In a very small window** (roughly under 700 px wide or 520 px high) the mute button and gear, bottom left, can sit
   over the line of text under your nertz pile.
-- **Chat in a small window.** With the panel open during a round in a window under about 1250 px wide, it lies over the
-  captions under your nertz pile and, narrower still, over the pile's edge. Hide it to play.
 - **No spectators.**
 
 ## Accounts
