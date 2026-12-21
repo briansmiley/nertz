@@ -5,10 +5,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lost, percent, written } from '../shared/numbers';
 import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
 import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus, type Wins } from '../shared/types';
-import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setPrivate, signedIn, signOut, useAccount, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
+import { useSwitch } from './choice';
 import { Dropdown } from './Dropdown';
-import { Pencil } from './icons';
+import { BellIcon, Pencil } from './icons';
 import { Asked } from './Menu';
 import { ChoosePicture, PictureCrop } from './PictureCrop';
 import { setPrefs, usePrefs } from './prefs';
@@ -313,34 +314,42 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
 }
 
 /**
- * A switch turned at once, and back if the server did not take it: `is` is what the server says now, and `ask` asks it
- * to turn. While it is asked, the switch shows what was asked for; once answered, what the server says again.
- */
-function useSwitch(is: boolean, ask: (on: boolean) => Promise<unknown>): [on: boolean, turn: () => void] {
-  const [asked, setAsked] = useState<boolean | null>(null);
-  const on = asked ?? is;
-  const turn = (): void => {
-    setAsked(!on);
-    void ask(!on).then(() => setAsked(null));
-  };
-  return [on, turn];
-}
-
-/**
  * Whoever's page `handle` is, followed or unfollowed: turned at once, and back if the server did not take it. Written
  * out on their page; at a table or in a list (`small`), a figure beside their name. Nothing until who you follow is known.
  */
 export function Follow({ handle, name, small }: { handle: string; name: string; small?: boolean }) {
   const people = usePeople();
-  const [on, turn] = useSwitch(!!people?.some((p) => p.handle === handle && p.following), (on) => follow(handle, on));
+  const person = people?.find((p) => p.handle === handle);
+  const [on, turn] = useSwitch(!!person?.following, (on) => follow(handle, on));
   if (!people) return null;
-  if (!small)
+  const bell = on && <Bell handle={handle} name={name} choice={person?.bell} />;
+  if (small)
     return (
+      <>
+        <SmallFollow name={name} on={on} turn={turn} />
+        {bell}
+      </>
+    );
+  return (
+    <span className="follow-actions">
       <button type="button" className="follow" onClick={turn}>
         {on ? 'Unfollow' : 'Follow'}
       </button>
-    );
-  return <SmallFollow name={name} on={on} turn={turn} />;
+      {bell}
+    </span>
+  );
+}
+
+/** A request to hear about them if they send. Their own settings stay private. */
+function Bell({ handle, name, choice }: { handle: string; name: string; choice: boolean | undefined }) {
+  const on = useBell(handle, choice);
+  if (on === undefined) return null;
+  const label = on ? `Mute pings about ${name}` : `Notify me about ${name}`;
+  return (
+    <button type="button" className="bell" aria-label={`Notifications about ${name}`} aria-pressed={on} data-tip={label} onClick={() => void setBell(handle, !on)}>
+      <BellIcon />
+    </button>
+  );
 }
 
 function SmallFollow({ name, on, turn }: { name: string; on: boolean; turn?: () => void }) {
@@ -436,6 +445,7 @@ function ListCounts({ handle }: { handle: string }) {
  */
 export function PeopleList({ list, head, onTable }: { list: List; head?: React.ReactNode; onTable?: (code: string) => void }) {
   const people = usePeople()?.filter(inList(list));
+  const bells = signedIn(useAccount())?.bells;
   const comparisons = useComparisons();
   const ties = people?.some(({ handle }) => handle && comparisons?.get(handle)?.tied) ?? false;
   const rate = useRate();
@@ -443,6 +453,17 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
     <div className={`profile peoplelist ${list}`}>
       <div className="you">
         {head}
+        {list === 'following' && bells && !!people?.length && (
+          <Dropdown
+            className="all-bells"
+            trigger={<BellIcon />}
+            label="Change all bells"
+            value={null}
+            options={['on', 'off'] as const}
+            said={(state) => `Turn all bells ${state}`}
+            choose={(state) => void setBell(null, state === 'on')}
+          />
+        )}
         <h2 className="lists">
           {LISTS.map((l) =>
             l === list ? (
@@ -462,7 +483,7 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
       </div>
       {people && (
         <ul>
-          {people.map(({ name, handle, picture, table, following, unfollow }, i) => {
+          {people.map(({ name, handle, picture, table, following, unfollow, bell }, i) => {
             const called = name ?? handle ?? 'Private page';
             const result = handle ? comparisons?.get(handle) : null;
             const rounds = result?.contested;
@@ -486,6 +507,7 @@ export function PeopleList({ list, head, onTable }: { list: List; head?: React.R
                 )}
                 {list === 'followers' && handle && <Follow handle={handle} name={called} small />}
                 {list === 'followers' && !handle && following && <SmallFollow name={called} on />}
+                {list === 'following' && (handle || unfollow) && <Bell handle={handle ?? `private/${unfollow}`} name={called} choice={bell} />}
                 {list === 'following' && unfollow && <PrivateFollow name={name ?? 'this private page'} unfollow={unfollow} />}
                 {table && onTable && <AtTable code={table} name={called} onTable={onTable} />}
               </li>

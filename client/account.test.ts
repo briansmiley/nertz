@@ -294,6 +294,61 @@ describe('a signing in that has ended (signed out in another window, or the cook
     return account;
   }
 
+  it('saves Send to in tap order so a delayed All followers cannot overwrite Off', async () => {
+    const account = await signedInHere();
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    let saved = 'off';
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const { beacon } = JSON.parse(String(init.body));
+      asked.push(beacon);
+      if (beacon === 'followers') await held;
+      saved = beacon;
+      return new Response(JSON.stringify({ ...you, beacon }));
+    });
+    const first = account.setBeacon('followers');
+    await vi.waitFor(() => expect(asked).toEqual(['followers']));
+    const last = account.setBeacon('off');
+    await settled();
+    const beforeRelease = [...asked];
+    release();
+    expect(await Promise.all([first, last])).toEqual([true, true]);
+    expect(beforeRelease).toEqual(['followers']);
+    expect(asked).toEqual(['followers', 'off']);
+    expect(saved).toBe('off');
+  });
+
+  it('drops a queued Send to change if someone else signed in while it waited', async () => {
+    const account = await signedInHere();
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === PROFILE_PATH && init.method === 'PUT') {
+        asked.push(JSON.parse(String(init.body)).beacon);
+        await held;
+        return new Response(JSON.stringify({ ...you, beacon: 'off' }));
+      }
+      return new Response(JSON.stringify({ ...you, id: 'u2', handle: 'bob' }));
+    });
+    const first = account.setBeacon('off');
+    await vi.waitFor(() => expect(asked).toEqual(['off']));
+    const queued = account.setBeacon('followers');
+    await account.enterCode('bob', '654321');
+    release();
+    expect(await Promise.all([first, queued])).toEqual([true, false]);
+    expect(asked).toEqual(['off']);
+  });
+
+  it('queues individual and bulk bells behind a new follow in tap order', async () => {
+    const account = await signedInHere();
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      asked.push(`${init.method} ${url} ${init.body ?? ''}`.trim());
+      return new Response('[]');
+    });
+    expect(await Promise.all([account.follow('bob', true), account.setBell(null, false), account.setBell('bob', true)])).toEqual([true, true, true]);
+    expect(asked).toEqual(['PUT /profile/people/bob', 'PUT /profile/people/all/bells {"bell":false}', 'PUT /profile/people/bob/bell {"bell":true}']);
+  });
+
   it('waits for one follow to be taken before asking for the next, even for someone else', async () => {
     const account = await signedInHere();
     let done!: () => void;
@@ -632,6 +687,13 @@ describe('your deck style, kept with your account', () => {
 
 describe('who you follow and who follows you, as the server says it', () => {
   const versus = { rounds: 3, ahead: 2, behind: 1, edge: -0.25, points: 40, theirs: 31, snipes: 0, sniped: 0 };
+  it('reads both bell states and ignores malformed choices', () => {
+    const bob = { name: 'Bob', handle: 'bob', picture: null, table: null, following: true, follower: false };
+    for (const bell of [true, false]) expect(readPeople(200, [{ ...bob, bell }])).toEqual([{ ...bob, bell }]);
+    expect(readPeople(200, [{ ...bob, bell: 'yes' }, bob])).toEqual([bob, bob]);
+    expect(read(200, { id: 'a', handle: 'ada', bells: true })).toMatchObject({ bells: true });
+  });
+
   it('are each a name, and where their page is and their picture, but for a private page', () => {
     expect(
       readPeople(200, [

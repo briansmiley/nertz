@@ -370,12 +370,14 @@ export interface Account {
   admin?: true;
   /** Their Beacon: who is pinged when they sit down at a public table with a seat free (server/beacon.ts). */
   beacon: Beacon;
+  /** This server supports per-person notification bells. */
+  bells?: true;
   /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
   session?: string;
 }
 
-/** Who someone's Beacon pings: nobody; those who follow them and whom they follow back; or everyone who follows them. */
-export const BEACONS = ['off', 'mutuals', 'followers'] as const;
+/** Who someone's Beacon pings, from all followers to those they follow back to nobody. */
+export const BEACONS = ['followers', 'mutuals', 'off'] as const;
 export type Beacon = (typeof BEACONS)[number];
 
 /** A browser that takes pings, as it gives itself to be reached (`PushSubscription.toJSON`), flat. */
@@ -550,6 +552,8 @@ export interface Person {
   table: string | null;
   /** You follow them. */
   following: boolean;
+  /** On or off for this follow. Absent for non-follows and servers without notifications. */
+  bell?: boolean;
   /** They follow you. */
   follower: boolean;
 }

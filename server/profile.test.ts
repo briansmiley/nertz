@@ -415,6 +415,30 @@ describe('profile', () => {
     }
   });
 
+  it('freezes inherited bells at their effective value and starts new follows with the bell on', () => {
+    const path = join(dir, 'inherited.db');
+    const old = openDb(path);
+    const version = Number(old.prepare('pragma user_version').get()!.user_version);
+    old.exec(`
+      alter table profile add column beacon_all integer not null default 1;
+      alter table follow drop column bell;
+      alter table follow add column bell integer;
+      insert into profile(account, beacon_all) values ('ada', 1), ('bob', 0);
+      insert into follow values ('ada', 'a', null), ('ada', 'b', 0), ('bob', 'a', null), ('bob', 'b', 1);
+      pragma user_version = ${version - 1};
+    `);
+    old.close();
+    const db = openDb(path);
+    try {
+      db.exec("insert into follow(account, followed) values ('bob', 'c')");
+      const bells = db.prepare('select bell from follow order by account, followed').all();
+      expect(bells.map((r) => r.bell)).toEqual([1, 0, 0, 1, 1]);
+      expect(() => db.exec('update follow set bell = null')).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+
   it('can still migrate and clear the sign-ins of an account deleted by hand', async () => {
     await signedIn(ADA);
     await server.close();
@@ -430,6 +454,7 @@ describe('profile', () => {
       drop table real_player;
       drop table real_game;
       drop table device;
+      alter table follow drop column bell;
       drop index follow_followed;
       alter table profile drop column beacon;
       alter table profile drop column deck_style;
@@ -507,7 +532,7 @@ describe('profile', () => {
     const db = openDb(file());
     db.exec(`
       insert into profile (account, name) values ('bob', 'Bob');
-      insert into follow values ('ada', 'bob'), ('bob', 'cy');
+      insert into follow (account, followed) values ('ada', 'bob'), ('bob', 'cy');
       insert into device values ('old', 'dee', 'key', 'auth', 1, null), ('here', 'bob', 'key', 'auth', 2, null);
       insert into offline_sitting values ('eve', 'old', 'abc');
       insert into report (id, created_at, status, name, account, admin, text) values ('r', 1, 'passed on', 'Flo', 'flo', 1, 'hi');

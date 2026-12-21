@@ -16,6 +16,7 @@ import { dropRounds } from './record';
 import './push'; // (pings to this browser go by who is signed in: client/who.ts `onWho`)
 import { forgetStyle } from './style'; // (and so does how the cards are dressed)
 import { store } from './store';
+import { alone } from './queue';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
@@ -83,10 +84,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; session?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; bells?: unknown; session?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(typeof v.session === 'string' && { session: v.session }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(v.bells === true && { bells: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -312,8 +313,21 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await put({ private: on })) === true;
 
-/** Who your Beacon pings when you sit down at a public table: whether it was taken. */
-export const setBeacon = async (beacon: Beacon): Promise<boolean> => (await put({ beacon })) === true;
+/** Save Send to in tap order, even across windows with Web Locks. Ignoring a stale reply alone would
+ * still let a slow earlier request overwrite Off on the server. Without locks, wait for this window's last save. */
+let lastBeacon: Promise<boolean> | undefined;
+export function setBeacon(beacon: Beacon): Promise<boolean> {
+  const you = signedIn(signed.get());
+  if (!you) return Promise.resolve(false);
+  const before = lastBeacon;
+  lastBeacon = alone('nertz.beacon', async () => {
+    await before;
+    const now = signedIn(signed.get());
+    if (now?.id !== you.id || now.session !== you.session) return false;
+    return (await put({ beacon })) === true;
+  }).catch(() => false);
+  return lastBeacon;
+}
 
 /** The longest side of a picture as it is sent: the server draws it afresh (server/pictures.ts); this only keeps what is sent small, whatever a phone's camera made. */
 const SENT_SIDE = 1024;
@@ -463,17 +477,18 @@ export function usePage(handle: string, among: RecordAmong): [page: TheirPage | 
 export function readPeople(status: number, body: unknown): Person[] | null {
   if (status !== 200) return null;
   const read = (f: unknown): Person | null => {
-    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; unfollow?: unknown; table?: unknown; following?: unknown; follower?: unknown } | null;
+    const v = f as { name?: unknown; handle?: unknown; picture?: unknown; unfollow?: unknown; table?: unknown; following?: unknown; bell?: unknown; follower?: unknown } | null;
     if (!v || (v.name !== null && typeof v.name !== 'string') || typeof v.following !== 'boolean' || typeof v.follower !== 'boolean') return null;
     const { following, follower } = v;
+    const choice = following && typeof v.bell === 'boolean' ? { bell: v.bell } : {};
     const name = v.name || null;
     if (v.handle === null) {
       const unfollow = following && typeof v.unfollow === 'string' && /^[a-f0-9]{64}$/.test(v.unfollow) ? v.unfollow : null;
-      return { name, handle: null, picture: null, table: null, following, follower, ...(unfollow && { unfollow }) };
+      return { name, handle: null, picture: null, table: null, following, follower, ...choice, ...(unfollow && { unfollow }) };
     }
     if (typeof v.handle !== 'string' || handleOf(v.handle) !== v.handle) return null;
     const table = typeof v.table === 'string' && isRoomCode(v.table) ? v.table : null; // (from a server before there were tables here: none)
-    return { name, handle: v.handle, picture: ownPicture(v.picture), table, following, follower };
+    return { name, handle: v.handle, picture: ownPicture(v.picture), table, following, follower, ...choice };
   };
   return each(body, read);
 }
@@ -675,19 +690,20 @@ const FOLLOW_MS = 15_000;
 // Everyone wanting the same list at once shares the last ask.
 let lastPeople: { reading: string | null; answer: Promise<boolean> } | null = null;
 
-function askPeople(who: string, change?: { handle: string; on: boolean }): Promise<boolean> {
+function askPeople(who: string, change?: { handle: string; method: 'PUT' | 'DELETE'; body?: { bell: boolean } }): Promise<boolean> {
   if (!change && lastPeople?.reading === who) return lastPeople.answer;
   const before = lastPeople?.answer;
   const ask = async (): Promise<boolean> => {
     await before;
     if (signedIn(signed.get())?.id !== who) return false;
     const path = change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH;
-    const { status, body } = await askJson(path, change ? { method: change.on ? 'PUT' : 'DELETE', as: who, patience: FOLLOW_MS } : { as: who });
+    const { status, body } = await askJson(path, change ? { method: change.method, body: change.body, as: who, patience: FOLLOW_MS } : { as: who });
     const list = readPeople(status, body);
     if (!list) {
       if (change && (!status || status === 200)) void askPeople(who); // (no answer, or one that does not read: it may have been taken all the same)
       return false;
     }
+    if (change) changedHere(); // another tab may have the same bell up at the table
     if (signedIn(signed.get())?.id === who) people.set({ of: who, list });
     return true;
   };
@@ -700,7 +716,31 @@ function askPeople(who: string, change?: { handle: string; on: boolean }): Promi
 
 export function follow(handle: string, on: boolean): Promise<boolean> {
   const who = signedIn(signed.get())?.id;
-  return who ? askPeople(who, { handle, on }) : Promise.resolve(false);
+  return who ? askPeople(who, { handle, method: on ? 'PUT' : 'DELETE' }) : Promise.resolve(false);
+}
+
+/** A bulk change and an individual tap share the follow queue. Show the last pending choice for each bell until
+ * the updated list arrives. A muted list followed by one tap can thus be set up without waiting between presses. */
+type BellChange = { who: string; handle: string | null; bell: boolean };
+const pendingBells = store<BellChange[]>([]);
+
+export function useBell(handle: string, saved = true): boolean | undefined {
+  const you = signedIn(useAccount());
+  const pending = pendingBells.use();
+  if (!you?.bells) return undefined;
+  return pending.findLast((p) => p.who === you.id && (p.handle === null || p.handle === handle))?.bell ?? saved;
+}
+
+/** A null handle addresses all current follows. The value itself is always on or off. */
+export function setBell(handle: string | null, bell: boolean): Promise<boolean> {
+  const who = signedIn(signed.get())?.id;
+  if (!who) return Promise.resolve(false);
+  const change = { who, handle, bell };
+  pendingBells.set([...pendingBells.get(), change]);
+  const target = handle === null ? 'all/bells' : `${handle}/bell`;
+  return askPeople(who, { handle: target, method: 'PUT', body: { bell } }).finally(() => {
+    pendingBells.set(pendingBells.get().filter((p) => p !== change));
+  });
 }
 
 /** Only the two lists themselves ask for your record against each person. Older servers send it with the list. */
@@ -725,10 +765,11 @@ export function useComparisons(): Map<string, Results> | null {
  * up (what was last heard staying up meanwhile): null until it is known, and if there is none to know.
  */
 export function usePeople(): Person[] | null {
-  const who = signedIn(useAccount())?.id ?? null;
+  const you = signedIn(useAccount());
   const known = people.use();
-  useEffect(() => void (who && askPeople(who)), [who]);
-  return known?.of === who ? known.list : null;
+  // A profile refresh also picks up a follow or bell changed in another window.
+  useEffect(() => void (you && askPeople(you.id)), [you]);
+  return known && known.of === you?.id ? known.list : null;
 }
 
 const text = (v: unknown): v is string => typeof v === 'string';

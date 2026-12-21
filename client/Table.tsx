@@ -1282,7 +1282,7 @@ export function Table({ room, sheet, onward, seats }: { room: RoomView; sheet: R
         return (
           <div key={o.seat} className={!st ? 'vacant' : idle.has(o.seat) && !where ? 'idle' : undefined}>
             <div
-              className={`tag${where ? ' away' : ''}${o.turn === -90 ? ' east' : ''}`}
+              className={`tag${where ? ' away' : ''}${o.turn === -90 || (!o.turn && tag.x > L.window.w / 2) ? ' east' : ''}`}
               style={o.turn ? { left: o.turn === 90 ? o.box.x : undefined, right: o.turn === -90 ? L.window.w - o.box.x - o.box.w : undefined, top: o.box.y - TAG_H, maxWidth: TAG_SIDE_W } : { left: tag.x, top: tag.y, width: tag.w, justifyContent: o.tag ? 'center' : undefined }}
             >
               <PictureBy picture={p?.picture} seat={o.seat} />
