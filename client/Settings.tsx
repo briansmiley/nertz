@@ -105,7 +105,7 @@ function lift(info: HTMLElement) {
 const BEACON_SAID: Record<Beacon, string> = { followers: 'All followers', mutuals: 'Mutuals', off: 'Off' };
 
 /** Each choice of how far apart the notifications you get are, as the settings list it. */
-const GAP_SAID: Record<PingGap, string> = { 0: 'Any time', 15: '15 min apart', 60: '1 hr apart', 180: '3 hr apart' };
+const GAP_SAID: Record<PingGap, string> = { 0: 'Off', 15: '15 min', 60: '1 hr', 180: '3 hr' };
 
 /** Sending is an account choice. The heading's bell is just for this device. Turning it off leaves each person's bell alone. */
 function YourBeacon({ you }: { you: Account }) {
@@ -145,9 +145,9 @@ function YourBeacon({ you }: { you: Account }) {
       {pushes === 'blocked' && <small>Notifications blocked in browser settings</small>}
       {pushes === 'failed' && <small role="alert">Couldn't turn notifications on. Try again.</small>}
       {pushes === 'stuck' && <small role="alert">Couldn't turn notifications off yet. Try again.</small>}
-      <span>Receive:</span>
+      <span>Space out:</span>
       <div className="faces">
-        <span role="radiogroup" aria-label="Receive notifications">
+        <span role="radiogroup" aria-label="Least time between notifications">
           {PING_GAPS.map((g) => (
             <button key={g} type="button" role="radio" aria-checked={gap === g} className={gap === g ? 'on' : ''} onClick={(e) => (apart(g), e.currentTarget.blur())}>
               {GAP_SAID[g]}
