@@ -13,7 +13,8 @@
 // And what a browser shows is kept true: while someone has been pinged, how things stand for them is looked at again
 // every so often, and once it has been otherwise for a while (`PING_GONE_MS`: not for a window that dropped and came
 // back) the notification is written over, quietly: with who is playing now, or that nobody is. Only while the server
-// is up to see it: with nobody connected at all it sleeps (fly.toml), so the last to leave is often not told of.
+// is up to see it: with nobody connected at all it sleeps (fly.toml), so the last to leave is often not told of. And
+// never to an iPhone, which makes a sound for every push: a sound should mean someone is playing.
 //
 // A room says who has come to it (`RoomOptions.came`) and who of it followers may be called by (`Room.callers`:
 // nobody at a private table, nor a full one); the server waits out a new table's first moments, its host's time to make
@@ -176,6 +177,8 @@ export function openBeacon({
       return false;
     }
   };
+  /** Whether a browser can be shown something without a sound. Not Apple's (tried on an iPhone: it sounds for every push, whatever it is asked): those are left saying what they said, until the next ping or the game is opened. */
+  const quietly = (device: Device): boolean => !/(^|\.)push\.apple\.com$/.test(new URL(device.endpoint).hostname);
   /** A few at a time. */
   const go = (sends: (() => Promise<void>)[]): void =>
     void (async () => {
@@ -244,7 +247,7 @@ export function openBeacon({
         if (now() - was.since >= gone + 2 * check) return (ping.codes.length === 0 ? shown.delete(id) : (was.since = now()), []);
         if (ping.codes.length === 0) shown.delete(id);
         else Object.assign(was, { says: key(ping), devices, since: null });
-        return (devices.length ? devices : was.devices).map((device) => async (): Promise<void> => void (await send(id, device, { ...ping, quiet: true })));
+        return (devices.length ? devices : was.devices).filter(quietly).map((device) => async (): Promise<void> => void (await send(id, device, { ...ping, quiet: true })));
       }),
     );
     watch();
