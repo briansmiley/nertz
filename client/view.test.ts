@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { RoomView } from '../shared/types';
 import type { Signed } from './account';
 import type { NetState } from './net';
-import { view } from './view';
+import { turnWay, view, type Side } from './view';
 
 const home = (path: string) => ({ path, wayIn: false });
 const idle: Pick<NetState, 'room' | 'status' | 'offline'> = { room: null, status: 'idle', offline: false };
@@ -70,5 +70,20 @@ describe('what is up', () => {
     expect(view(wayIn, idle, 'off')).toEqual({ k: 'home', side: 'form' });
     expect(view(wayIn, idle, ada)).toEqual({ k: 'home', side: 'form' });
     expect(view(wayIn, idle, 'unknown')).toEqual({ k: 'home', side: 'wait' });
+  });
+});
+
+describe("which way the home page's pad turns", () => {
+  it('deeper, over to the left (-1): your page, a list on it, a player off the list, a real game', () => {
+    const deeper: [Side, Side][] = [['form', 'in'], ['form', 'page'], ['wait', 'page'], ['in', 'page'], ['page', 'following'], ['page', 'followers'], ['following', 'theirs'], ['followers', 'theirs'], ['page', 'games'], ['page', 'real'], ['games', 'real'], ['real', 'theirs'], ['wait', 'following'], ['wait', 'theirs']];
+    for (const [from, to] of deeper) {
+      expect(turnWay(from, to), `${from} to ${to}`).toBe(-1);
+      // Back, each step, turns the other way.
+      expect(turnWay(to, from), `${to} back to ${from}`).toBe(1);
+    }
+  });
+
+  it('as deep, no turn: from one list to the other, or loading to the form', () => {
+    for (const [from, to] of [['following', 'followers'], ['followers', 'following'], ['wait', 'form']] as [Side, Side][]) expect(turnWay(from, to)).toBe(0);
   });
 });
