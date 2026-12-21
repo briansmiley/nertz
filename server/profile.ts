@@ -2,10 +2,10 @@
 // one's page is), whether one's page is private, who one's Beacon pings, or one's deck style (any of them, together or not), DELETE the account; and at
 // PICTURE_PATH, PUT a picture of oneself (the image itself, as the body), GET its original or DELETE it; and at PEOPLE_PATH, GET who
 // one follows and who follows one, or at PEOPLE_PATH/<handle> PUT to follow whoever's page that is or DELETE to unfollow them; and at
-// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at SESSION_PATH, DELETE the signing in. With the
+// PUSH_PATH, GET the key a browser subscribes to pings with, PUT this browser to take one's pings, or DELETE it; and at PASSWORD_PATH, PUT one's password; and at SESSION_PATH, DELETE the signing in. With the
 // account goes everything kept as theirs, their picture and who they follow too (and who follows them); the rounds they played and the reports they sent stay, as nobody's.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
+import { PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PUSH_PATH, SESSION_PATH } from '../shared/paths';
 import { cleanName, handleOf, parseDeckStyle } from '../shared/protocol';
 import { BEACONS, type Account, type Beacon, type Crop, type Device, type Person } from '../shared/types';
 import type { Accounts } from './accounts';
@@ -82,6 +82,7 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     }
     if (path === PICTURE_PATH) return picture(req, res);
     if (path === PUSH_PATH) return push(req, res);
+    if (path === PASSWORD_PATH) return password(req, res);
     if (path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) return people(req, res, path);
     // (Who is signed in, asked by a window to know whose it is: anyone may. Nobody is an answer, not a refusal, so a
     // guest's every page load does not log an error: the ways in there are. And whoever it is was here just now: they stay signed in from now.)
@@ -189,6 +190,16 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
    * where it is reached). PUT one with the address it had (`was`): the same browser, which its push service has moved; it
    * takes the pings it took, of whoever it did, and if it took none (or they have signed out), 404.
    */
+  /** A password set, by whoever is signed in (and so needs none to change it): 400 for one too short or too long. */
+  async function password(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const asker = await who(req, res, ['PUT']);
+    const sent = asker && (await body(req, res, asker, MAX_BODY_BYTES));
+    if (!sent) return;
+    const { password } = (sent.said ?? {}) as { password?: unknown };
+    if (typeof password !== 'string' || !(await accounts.setPassword(sent.me.id, password))) return json(res, 400, null);
+    res.writeHead(204, { 'cache-control': 'no-store' }).end();
+  }
+
   async function push(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
     const ways = ['GET', 'PUT', 'DELETE'];

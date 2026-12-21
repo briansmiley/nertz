@@ -1,11 +1,13 @@
-// The way in, where the home pad turns to it: two equal buttons, Google or email. Email opens in its own place into an
-// address and Send code, then the code sent to it typed back. Signed in, the pad is your page (client/Profile.tsx).
+// The way in, where the home pad turns to it: equal buttons, Google, email or a password. Email opens in its own place into an
+// address and Send code, then the code sent to it typed back; a password, into an address and the password. Signed in, the pad is your page (client/Profile.tsx).
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Way } from '../shared/types';
-import { enterCode, sendCode, signIn, type Asked, type Entered } from './account';
+import { enterCode, enterPassword, sendCode, signIn, type Asked, type Entered, type Opened } from './account';
 
 /** What went wrong, said shortly. */
 const SAID: Partial<Record<Asked | Entered, string>> = { bad: 'That isn’t an email address', busy: 'Too many tries: wait a minute', enough: 'Enough codes for this address today', unsent: 'Couldn’t send the code: try again', failed: 'Couldn’t reach the server', wrong: 'Not the code', spent: 'That code is used up: send another' };
+/** The same for a password, where it differs. */
+const SAID_PASSWORD: Partial<Record<Opened, string>> = { ...SAID, wrong: 'Wrong email or password', enough: 'Too many tries for this address today' };
 
 const CODE_LENGTH = 6;
 
@@ -21,6 +23,16 @@ function GoogleG() {
   );
 }
 
+/** A key, drawn in the button's ink as the envelope is. */
+function Key() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="7.5" cy="12" r="4" />
+      <path d="M11.5 12H21M17.5 12v3.5M20.5 12v2.5" />
+    </svg>
+  );
+}
+
 /** An envelope, drawn in the button's ink. */
 function Envelope() {
   return (
@@ -32,9 +44,10 @@ function Envelope() {
 }
 
 export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
-  /** Email chosen: its button has given way to the address. */
-  const [byEmail, setByEmail] = useState(false);
+  /** The way chosen of those that open under the buttons: email, or a password. */
+  const [by, setBy] = useState<'email' | 'password' | null>(null);
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   /** The address a code went to, once one has. */
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -56,6 +69,18 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
     if (got !== 'in') (setTrouble(SAID[got] ?? null), setCode(''));
   };
 
+  const submitPassword = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    const to = email.trim();
+    if (!to || !password || busy) return;
+    setBusy(true);
+    const got = await enterPassword(to, password);
+    setBusy(false); // (signed in, this page is gone)
+    if (got !== 'in') setTrouble(SAID_PASSWORD[got] ?? null);
+  };
+  /** Opens `way` under the buttons, or puts it away if it is open. */
+  const choose = (way: 'email' | 'password'): void => (setBy(by === way ? null : way), setSentTo(null), setTrouble(null));
+
   const submitEmail = (e: FormEvent) => {
     e.preventDefault();
     const to = email.trim();
@@ -72,8 +97,8 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
         {head}
         <h2>Sign in</h2>
       </div>
-      {/* The ways in, as their marks side by side (what each is, in its tip). The email one, pressed, stays pressed and
-          opens the address (then the code) on the line under them; pressed again, puts it away. */}
+      {/* The ways in, as their marks side by side (what each is, in its tip). Email or password, pressed, stays pressed and
+          opens what it asks for on the lines under them; pressed again, puts it away. */}
       <div className="bys">
         {ways.includes('google') && (
           <button type="button" className="by" aria-label="Sign in with Google" data-tip="Sign in with Google" onClick={() => void signIn()}>
@@ -81,13 +106,27 @@ export function SignIn({ ways, head }: { ways: Way[]; head: ReactNode }) {
           </button>
         )}
         {ways.includes('email') && (
-          <button type="button" className="by" aria-label="Sign in with email" aria-pressed={byEmail} data-tip="Sign in with email" onClick={() => (setByEmail(!byEmail), setSentTo(null), setTrouble(null))}>
+          <button type="button" className="by" aria-label="Sign in with email" aria-pressed={by === 'email'} data-tip="Sign in with email" onClick={() => choose('email')}>
             <Envelope />
           </button>
         )}
+        {ways.includes('password') && (
+          <button type="button" className="by" aria-label="Sign in with a password" aria-pressed={by === 'password'} data-tip="Sign in with a password" onClick={() => choose('password')}>
+            <Key />
+          </button>
+        )}
       </div>
+      {by === 'password' && (
+        <form className="mail password" onSubmit={(e) => void submitPassword(e)}>
+          <input type="email" aria-label="Email" placeholder="Email" value={email} onChange={(e) => (setEmail(e.target.value), setTrouble(null))} autoComplete="username" autoCapitalize="off" spellCheck={false} autoFocus required />
+          <input type="password" aria-label="Password" placeholder="Password" value={password} onChange={(e) => (setPassword(e.target.value), setTrouble(null))} autoComplete="current-password" required />
+          <button type="submit" className="go" disabled={busy || !email.trim() || !password}>
+            {busy ? '…' : 'Sign in'}
+          </button>
+        </form>
+      )}
       {ways.includes('email') &&
-        byEmail &&
+        by === 'email' &&
         (!sentTo ? (
           <form className="mail" onSubmit={submitEmail}>
             <input type="email" aria-label="Email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoCapitalize="off" spellCheck={false} autoFocus required />

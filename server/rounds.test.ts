@@ -1386,7 +1386,7 @@ describe('over the wire', () => {
     expect([await told('/profile'), left()]).toEqual([[['__Secure-better-auth.session_token', String(90 * 86_400)]], 90]);
     expect((await (await ada.ask('/profile')).json()) as object).toHaveProperty('handle');
     ends(-1);
-    expect([await told('/profile'), await (await ada.ask('/profile')).json()]).toEqual([[], { ways: ['google', 'email'] }]);
+    expect([await told('/profile'), await (await ada.ask('/profile')).json()]).toEqual([[], { ways: ['google', 'email', 'password'] }]);
   });
 
   it('a signing in that runs out while its hand is played leaves the round nobody\'s', async () => {

@@ -7,7 +7,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { buildIn } from '../shared/build';
-import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, FEEDBACK_PATH, HEALTHZ_PATH, LOGS_PATH, PASSWORD_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, PUSH_PATH, REAL_PATH, SESSION_PATH, STATS_PATH, TABLES_PATH, USAGE_PATH, WS_PATH } from '../shared/paths';
 import { CLOSE_OVER, CLOSE_UPDATE, handleOf, HEAR_MS, isRoomCode, MAX_MESSAGE_BYTES, PACKED, randomRoomCode, toWire, type ServerMsg } from '../shared/protocol';
 import type { Account, Health, OpenTables } from '../shared/types';
 import { accountsFromEnv, currentProfiles, openAccounts, type AccountsOptions, type SignIn } from './accounts';
@@ -377,7 +377,7 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       } else if (path.startsWith(`${PICTURES_PATH}/`)) {
         if (!pictures) return void res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found');
         pictures.serve(path, req, res);
-      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PUSH_PATH || path === SESSION_PATH || path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) {
+      } else if (path === PROFILE_PATH || path === PICTURE_PATH || path === PUSH_PATH || path === PASSWORD_PATH || path === SESSION_PATH || path === PEOPLE_PATH || path.startsWith(`${PEOPLE_PATH}/`)) {
         route(res, 'profile', profile ? () => profile(req, res, path) : null);
       } else if (path === FEEDBACK_PATH) {
         feedback.handle(req, res).catch(() => failed(res, { ok: false }));

@@ -3,8 +3,10 @@
 // database and pictures (.github/workflows/preview.yml): Main, and others around them,
 // each with a picture or not, a page anyone's or theirs alone, a name short or as long as a name can be, or none, and
 // who follows whom: Main follows most of them, and many follow Main, not all of them followed back. Signed in as any of
-// them at `/dev/as/<handle>` (server/index.ts). Made again from nothing each time: every account here, and only these,
+// them at `/dev/as/<handle>` (server/index.ts), or on the sign-in screen with `<handle>@seed.test` and SEED_PASSWORD: it is
+// no secret, and is only ever these accounts', which exist only where this runs. Made again from nothing each time: every account here, and only these,
 // is `seed-<handle>`, and nothing else in the database is touched. A handle someone real has already is left theirs: the one made here is then `seed-<handle>`.
+import { hashPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { transaction, type Db } from './db';
 import type { Crop } from '../shared/types';
@@ -12,6 +14,9 @@ import type { Pictures } from './pictures';
 
 /** Whose account `npm run seed` signs you in as first, and whom the follows are about. */
 export const MAIN = 'main';
+
+/** The password each account here signs in with, at `<handle>@seed.test`. */
+export const SEED_PASSWORD = 'password';
 
 export interface Seeded {
   handle: string;
@@ -91,22 +96,26 @@ export async function seed(db: Db, pictures: Pictures): Promise<string> {
   const had = db.prepare("select picture from profile where account like 'seed-%' and picture is not null").all() as { picture: string }[];
   const drawn = new Map<string, string>();
   for (const [n, s] of SEEDED.entries()) if (s.picture) drawn.set(s.handle, (await pictures.put(await portrait(n), s.crop))!);
+  const hash = await hashPassword(SEED_PASSWORD); // (as Better Auth hashes one set by anyone)
   const now = new Date().toISOString();
   transaction(db, () => {
     for (const sql of [
       "delete from follow where account like 'seed-%' or followed like 'seed-%'",
       "delete from session where userId like 'seed-%'",
+      "delete from account where userId like 'seed-%'",
       "delete from profile where account like 'seed-%'",
       `delete from "user" where id like 'seed-%'`,
     ])
       db.prepare(sql).run();
     const user = db.prepare('insert into "user" (id, name, email, emailVerified, image, createdAt, updatedAt) values (?, ?, ?, 1, null, ?, ?)');
+    const password = db.prepare("insert into account (id, accountId, providerId, userId, password, createdAt, updatedAt) values (?, ?, 'credential', ?, ?, ?, ?)");
     const profile = db.prepare('insert into profile (account, name, handle, picture, private, handle_chosen) values (?, ?, ?, ?, ?, 1)');
     const follow = db.prepare('insert into follow (account, followed) values (?, ?)');
     const taken = db.prepare('select 1 from profile where handle = ?');
     for (const s of SEEDED) {
       const handle = taken.get(s.handle) ? idOf(s.handle) : s.handle;
       user.run(idOf(s.handle), s.name ?? '', `${s.handle}@seed.test`, now, now);
+      password.run(idOf(s.handle), idOf(s.handle), idOf(s.handle), hash, now, now);
       profile.run(idOf(s.handle), s.name, handle, drawn.get(s.handle) ?? null, s.private ? 1 : 0);
     }
     for (const s of SEEDED) {

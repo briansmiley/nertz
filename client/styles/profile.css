@@ -545,6 +545,18 @@ input.choosepicture {
   }
 }
 
+/* A new password, opened from the buttons over it: the field, and Set at its end. */
+.profile .newpassword {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.8rem;
+}
+
+.profile .newpassword input {
+  min-width: 0;
+}
+
 .go.danger {
   color: var(--paper);
   background: var(--red);
@@ -614,8 +626,8 @@ input.choosepicture {
   font: 400 1.6rem/1.2 var(--display);
 }
 
-/* Google and email, two equal buttons. Google's is its own: white, a grey edge, its four-colour G (its sign-in
-   branding); email's is drawn the same, so neither leads. */
+/* Google, email and a password, equal buttons. Google's is its own: white, a grey edge, its four-colour G (its sign-in
+   branding); the others are drawn the same, so none leads. */
 .signin {
   gap: 0.8rem;
 }
@@ -653,7 +665,7 @@ input.choosepicture {
   }
 }
 
-/* Email, pressed: pushed in, with the ink's edge, while its address is open under it. */
+/* Email or a password, pressed: pushed in, with the ink's edge, while what it asks for is open under it. */
 .signin .by[aria-pressed='true'] {
   border-color: var(--ink);
   background: #ecebe6;
@@ -666,7 +678,8 @@ input.choosepicture {
   height: 1.5rem;
 }
 
-/* An email and its button; then the code and its, and under them where it went. */
+/* An email and its button; then the code and its, and under them where it went. For a password, the email over the
+   password and its button. */
 .signin .mail {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -676,6 +689,10 @@ input.choosepicture {
 
 .signin .mail input {
   min-width: 0;
+}
+
+.signin .password [type='email'] {
+  grid-column: 1 / -1;
 }
 
 .signin .mail .code {

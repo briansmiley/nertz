@@ -347,8 +347,8 @@ export interface RoomView {
   testing: boolean;
 }
 
-/** A way to sign in: with Google, or with a code sent to one's email. */
-export type Way = 'google' | 'email';
+/** A way to sign in: with Google, with a code sent to one's email, or with a password one has set signed in. */
+export type Way = 'google' | 'email' | 'password';
 
 /** The square of a picture that is shown of it: its top left corner, and how wide, in shares of the picture's shorter side (so the same at any size). */
 export type Crop = { x: number; y: number; side: number };

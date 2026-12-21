@@ -27,6 +27,8 @@ export const SESSION_PATH = `${PROFILE_PATH}/session`;
 export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 /** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device` (of yours; or with the address it had, `was`, the same one moved), `DELETE` one. */
 export const PUSH_PATH = `${PROFILE_PATH}/push`;
+/** Your password to sign in with (server/profile.ts): `PUT` `{ password }`, in place of any you had. */
+export const PASSWORD_PATH = `${PROFILE_PATH}/password`;
 /** Where a picture is served from: `${PICTURES_PATH}/<id>.webp` (server/pictures.ts). */
 export const PICTURES_PATH = '/pictures';
 /** Feedback (server/feedback.ts). */

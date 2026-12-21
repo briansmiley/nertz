@@ -32,7 +32,7 @@ describe('signing in by email', () => {
 
   it('sends a code, and signs in someone new with it, who has no name yet', async () => {
     const browser = new Browser(server.port);
-    expect(await (await browser.ask('/profile')).json()).toEqual({ ways: ['google', 'email'] });
+    expect(await (await browser.ask('/profile')).json()).toEqual({ ways: ['google', 'email', 'password'] });
     expect((await send(browser, 'grace@example.com')).status).toBe(200);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ from: ACCOUNTS.email!.from, to: ['grace@example.com'] });
@@ -77,7 +77,7 @@ describe('signing in by email', () => {
     const wrong = code === '000000' ? '111111' : '000000';
     for (let i = 0; i < 3; i++) expect((await enter(browser, 'grace@example.com', wrong)).status).toBeGreaterThanOrEqual(400);
     expect((await enter(browser, 'grace@example.com', code)).status).toBeGreaterThanOrEqual(400);
-    expect(await (await browser.ask('/profile')).json()).toEqual({ ways: ['google', 'email'] });
+    expect(await (await browser.ask('/profile')).json()).toEqual({ ways: ['google', 'email', 'password'] });
   });
 
   it('is one account for one email, whichever way they come in', async () => {

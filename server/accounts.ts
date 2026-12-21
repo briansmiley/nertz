@@ -1,5 +1,6 @@
 // Accounts: who someone is beyond one table. Signing in is with Google, or with a code sent to one's email (by
-// Resend); nobody has to.
+// Resend), or with a password; nobody has to. A password makes no account: it is one someone signed in already sets
+// for theirs (`setPassword`), as Google and a code prove the address and a password does not.
 //
 // Who signed in is Better Auth's `user`, as Google or their email says, and nothing here writes to it. One email is one
 // user, whichever way they come in by: Google's word for an address and a code sent to it are both proof of it. Who they are at the table is
@@ -23,7 +24,7 @@ import { emailOTP } from 'better-auth/plugins/email-otp';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import { AUTH_PATH } from '../shared/paths';
-import { cleanName, isHandle, MAX_HANDLE_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
+import { cleanName, isHandle, MAX_HANDLE_LENGTH, MIN_PASSWORD_LENGTH, parseDeckStyle, type DeckStyle } from '../shared/protocol';
 import type { Account, Beacon, Device, Way } from '../shared/types';
 import { transaction, type Db } from './db';
 import { forget } from './forget';
@@ -74,6 +75,8 @@ export interface Accounts {
    * nothing changed, for one that is someone else's or kept for the site's own.
    */
   rehandle(account: string, handle: string): boolean;
+  /** Gives `account` `password` to sign in with from now on, in place of any it had: false, and nothing changed, for one too short or too long. */
+  setPassword(account: string, password: string): Promise<boolean>;
   /** Makes `account`'s page its own alone, or anyone's signed in again. */
   setPrivate(account: string, on: boolean): void;
   /** Keeps the deck style `account` chose. */
@@ -152,6 +155,9 @@ export interface AccountsOptions {
 export const CODES_A_DAY = 8;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SEND_PATH = '/email-otp/send-verification-otp';
+const PASSWORD_PATH = '/sign-in/email';
+/** Tries of a password at any one address in a day, from anywhere: as many as the guesses at its codes. Whoever has had them signs in another way. */
+export const PASSWORD_TRIES_A_DAY = 3 * CODES_A_DAY;
 
 /** How many codes each address has been sent over the last day: `take` one if it may have another, `give` back one that never went. */
 export const codeAllowance = (limit = CODES_A_DAY, windowMs = DAY_MS, now: () => number = Date.now): Windowed<string> => windowed(limit, windowMs, now);
@@ -317,6 +323,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     giveHandle((handle) => made.run(account, name, handle), handlesFor(name));
   };
   const allowance = codeAllowance();
+  const tries = codeAllowance(PASSWORD_TRIES_A_DAY);
   const ended: (() => void)[] = [];
   /** A session has been ended: so has what it was told of. */
   const over = (): void => (tidy(), ended.forEach((l) => l()));
@@ -331,11 +338,12 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     // Whose request it is, for the limit on how often anyone may try to sign in: Fly's word for it, which a client cannot forge.
     advanced: { disableOriginCheck: false, disableCSRFCheck: false, ipAddress: { ipAddressHeaders: ['fly-client-ip'] } },
     // A code asked for: to an address that has had its day's codes, refused; one that did not go (Resend refused it),
-    // said so, as 502, rather than the 200 Better Auth gives, and not counted. Neither depends on whether there is an
-    // account at the address.
+    // said so, as 502, rather than the 200 Better Auth gives, and not counted. A password tried at an address that has
+    // had its day's tries, refused. None of it depends on whether there is an account at the address.
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === SEND_PATH && !allowance.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough codes for this address today', code: 'ADDRESS_LIMIT' });
+        if (ctx.path === PASSWORD_PATH && !tries.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough tries for this address today', code: 'ADDRESS_LIMIT' });
       }),
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== SEND_PATH || !sending.getStore()?.failed) return;
@@ -346,8 +354,11 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     // Name and picture are Google's, taken afresh at each signing in: nobody sets their own.
     socialProviders: options.google ? { google: { clientId: options.google.id, clientSecret: options.google.secret, overrideUserInfoOnSignIn: true } } : {},
     // By email, a code: asked for (three a minute from any one place, as Better Auth has it), sent, and typed back
-    // within ten minutes, three tries at most. Kept hashed. Only for signing in: there are no passwords here to reset.
+    // within ten minutes, three tries at most. Kept hashed. Only for signing in: a password forgotten is set afresh signed in by a code.
     plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: 3, storeOTP: 'hashed', sendVerificationOTP: sendCode(options.email) })] : [],
+    // By email and password: signing in only (its hash kept as Better Auth keeps it, in `account`), five tries a minute from any one place.
+    emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: MIN_PASSWORD_LENGTH },
+    rateLimit: { customRules: { [PASSWORD_PATH]: { window: 60, max: 5 } } },
     disabledPaths: [
       '/update-user',
       '/change-email',
@@ -362,6 +373,11 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
       '/email-otp/reset-password',
       '/email-otp/request-email-change',
       '/email-otp/change-email',
+      '/sign-up/email',
+      '/change-password',
+      '/request-password-reset',
+      '/reset-password',
+      '/verify-password',
     ],
     // Kept: who someone is (name, email, picture). Not kept: where they signed in from and on what, nor Google's own
     // keys to their account, which nothing here has a use for. (public/privacy.html says as much.)
@@ -490,7 +506,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
   };
   const session = async (headers: IncomingHttpHeaders): Promise<SignIn | null> => (await asked(headers, false)).as;
   return {
-    ways: [...(options.google ? (['google'] as const) : []), ...(options.email ? (['email'] as const) : [])],
+    ways: [...(options.google ? (['google'] as const) : []), ...(options.email ? (['email'] as const) : []), 'password'],
     handle: (req, res) => sending.run({ failed: false }, () => handler(req, res)),
     who: async (headers) => (await session(headers))?.account ?? null,
     session,
@@ -521,6 +537,16 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
         if (taken(err)) return false;
         throw err;
       }
+    },
+    // (As Better Auth's own set-password does, but for one who has a password already too: they are signed in, which is proof enough.)
+    setPassword: async (account, password) => {
+      const ctx = await auth.$context;
+      const { minPasswordLength, maxPasswordLength } = ctx.password.config;
+      if (password.length < minPasswordLength || password.length > maxPasswordLength) return false;
+      const hash = await ctx.password.hash(password);
+      if (await ctx.internalAdapter.findCredentialAccount(account)) await ctx.internalAdapter.updatePassword(account, hash);
+      else await ctx.internalAdapter.linkAccount({ userId: account, providerId: 'credential', accountId: account, password: hash });
+      return true;
     },
     setPrivate: (account, on) => void setPrivate.run(on ? 1 : 0, account),
     setDeckStyle: (account, style) => void setDeckStyle.run(JSON.stringify(style), account),

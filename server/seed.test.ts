@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEV_AS_PATH, PEOPLE_PATH, PROFILE_PATH } from '../shared/paths';
+import { AUTH_PATH, DEV_AS_PATH, PEOPLE_PATH, PROFILE_PATH } from '../shared/paths';
 import { openAccounts } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
 import { openPictures } from './pictures';
-import { MAIN, SEEDED, seed } from './seed';
-import { ACCOUNTS } from './testkit';
+import { MAIN, SEED_PASSWORD, SEEDED, seed } from './seed';
+import { ACCOUNTS, Browser } from './testkit';
 
 describe('seed', () => {
   let dir: string;
@@ -29,6 +29,9 @@ describe('seed', () => {
     for (const kept of ['pictures', 'originals']) expect(readdirSync(join(dir, kept))).toHaveLength(SEEDED.filter((s) => s.picture).length);
     expect(count(`select count(*) n from follow where account = 'seed-${MAIN}'`)).toBeGreaterThanOrEqual(20);
     expect(count(`select count(*) n from follow where followed = 'seed-${MAIN}'`)).toBe(SEEDED.filter((s) => s.follows).length);
+    // A password for each of them, and for nobody else.
+    expect(count(`select count(*) n from account where providerId = 'credential' and userId like 'seed-%'`)).toBe(SEEDED.length);
+    expect(count(`select count(*) n from account where userId not like 'seed-%'`)).toBe(0);
     db.close();
   });
 
@@ -54,6 +57,10 @@ describe('staging', () => {
     try {
       const res = await fetch(`http://localhost:${server.port}${DEV_AS_PATH}/${MAIN}`, { redirect: 'manual' });
       expect(res.status).toBe(302);
+      // And Main signs in by password, as anyone could on the sign-in screen.
+      const main = new Browser(server.port);
+      expect((await main.ask(`${AUTH_PATH}/sign-in/email`, { email: `${MAIN}@seed.test`, password: SEED_PASSWORD })).status).toBe(200);
+      expect(await (await main.ask(PROFILE_PATH)).json()).toMatchObject({ id: `seed-${MAIN}`, name: 'Main' });
     } finally {
       vi.unstubAllEnvs();
       await server.close();

@@ -1,11 +1,11 @@
 // You, signed in: the name you go by and where your page is (both yours to change), your record, your real games and the way to write one down (Real.tsx), whether your page is
-// yours alone, who you follow and who follows you, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
+// yours alone, who you follow and who follows you, a password to sign in with, and the ways out: signing out, and your account gone for good. Opened by pressing your name at the foot of the home page's pad. And someone else's page (`/u/<handle>`),
 // opened by pressing their name at a table: their record, yours against them, and following them or not.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { lost, percent, written } from '../shared/numbers';
-import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shared/protocol';
+import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH, MIN_PASSWORD_LENGTH } from '../shared/protocol';
 import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus, type Wins } from '../shared/types';
-import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
+import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPassword, setPrivate, signedIn, signOut, useAccount, useBell, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
 import { useSwitch } from './choice';
 import { Dropdown } from './Dropdown';
@@ -718,10 +718,36 @@ function Private({ account }: { account: Account }) {
   );
 }
 
+/** A new password to sign in with, in place of any you had: Set once it is long enough; taken, `done`; not, Failed on the button. */
+function NewPassword({ done }: { done: () => void }) {
+  const [password, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const set = async (e: FormEvent): Promise<void> => {
+    e.preventDefault();
+    if (busy || password.length < MIN_PASSWORD_LENGTH) return;
+    setBusy(true);
+    const taken = await setPassword(password);
+    setBusy(false);
+    if (taken) done();
+    else setFailed(true);
+  };
+  return (
+    <form className="newpassword" onSubmit={(e) => void set(e)}>
+      <input type="password" aria-label="New password" placeholder="New password" value={password} minLength={MIN_PASSWORD_LENGTH} autoComplete="new-password" autoFocus onChange={(e) => (setTyped(e.target.value), setFailed(false))} />
+      <button type="submit" className="go" disabled={busy || password.length < MIN_PASSWORD_LENGTH}>
+        {busy ? '…' : failed ? 'Failed' : 'Set'}
+      </button>
+    </form>
+  );
+}
+
 /** Everything about you, laid out the same wherever it is shown. */
 export function Profile({ account, head }: { account: Account; head?: React.ReactNode }) {
   /** Deleting the account: asked once more (`Asked`), then going, the button waiting on it; one that did not go puts the question away. */
   const [deleting, setDeleting] = useState<'asked' | 'going' | null>(null);
+  /** A new password: being typed under the buttons, or just set. */
+  const [password, setPasswordOpen] = useState<'open' | 'set' | null>(null);
   const [among, choose] = useAmong();
   const real = useReal();
   return (
@@ -742,10 +768,14 @@ export function Profile({ account, head }: { account: Account; head?: React.Reac
         <button type="button" className="gone" onClick={() => setDeleting('asked')}>
           Delete account
         </button>
+        <button type="button" aria-expanded={password === 'open'} onClick={() => setPasswordOpen(password === 'open' ? null : 'open')}>
+          {password === 'set' ? 'Password set' : 'Password'}
+        </button>
         <button type="button" onClick={() => void signOut()}>
           Sign out
         </button>
       </div>
+      {password === 'open' && <NewPassword done={() => setPasswordOpen('set')} />}
       {deleting && <Asked label="Delete account" danger busy={deleting === 'going'} yes={() => (setDeleting('going'), void deleteAccount().then((gone) => gone || setDeleting(null)))} no={() => setDeleting(null)} />}
     </div>
   );
