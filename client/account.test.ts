@@ -747,6 +747,8 @@ describe("a sitting's score sheet, as the server says it", () => {
       { ...round, end: { by: 'jam' } },
       { ...round, round: 2, end: { by: 'vote', voters: 1 }, snipes: [{ by: 0, of: 1, n: 2 }] },
     ]);
+    expect(readSitting(200, [{ ...round, at: 1_700_000_000_000 }])).toEqual([{ ...round, at: 1_700_000_000_000 }]); // (when it ended, if said)
+    expect(readSitting(200, [{ ...round, at: 'then' }])).toBeNull();
     expect(readSitting(200, [{ ...round, extra: 'x', scores: [{ ...line, account: 'u1' }] }])).toEqual([{ ...round, scores: [line] }]);
   });
 

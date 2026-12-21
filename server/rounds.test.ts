@@ -290,6 +290,7 @@ describe('rounds kept', () => {
       {
         round: 1,
         ms: 60_000,
+        at: 1000,
         end: { by: 'nertz', seat: 0, out: [0] },
         scores: [
           { seat: 0, id: 1, name: 'ada', played: 5, nertzLeft: 0, delta: 5, total: 5, rounds: 1, calls: 1 },
@@ -304,6 +305,7 @@ describe('rounds kept', () => {
       {
         round: 2,
         ms: 60_000,
+        at: 2000,
         end: { by: 'jam' },
         scores: [
           { seat: 0, id: 1, name: 'ada', played: 3, nertzLeft: 0, delta: 3, total: 8, rounds: 2, calls: 1 },

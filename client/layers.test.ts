@@ -9,7 +9,7 @@ const sheets = readdirSync(STYLES)
   .map((f) => ({ f, css: readFileSync(new URL(f, STYLES), 'utf8') }));
 
 /** A component's own parts among themselves, not layers: the numbers each stylesheet may use besides 0 and -1. */
-const LOCAL: Record<string, number[]> = { 'controls.css': [1, 2, 3, 60], 'gallery.css': [5], 'lobby.css': [30], 'real.css': [1, 2], 'settings.css': [1, 50] };
+const LOCAL: Record<string, number[]> = { 'controls.css': [1, 2, 3, 60], 'gallery.css': [5], 'lobby.css': [30], 'real.css': [1, 2], 'scores.css': [1], 'settings.css': [1, 50] };
 
 describe('layers', () => {
   it('are listed bottom to top', () => {
