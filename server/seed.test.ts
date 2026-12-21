@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUTH_PATH, DEV_AS_PATH, PEOPLE_PATH, PROFILE_PATH } from '../shared/paths';
+import { MIN_PASSWORD_LENGTH } from '../shared/protocol';
 import { openAccounts } from './accounts';
 import { openDb } from './db';
 import { startServer, type NertzServer } from './index';
@@ -61,6 +62,30 @@ describe('staging', () => {
       const main = new Browser(server.port);
       expect((await main.ask(`${AUTH_PATH}/sign-in/email`, { email: `${MAIN}@seed.test`, password: SEED_PASSWORD })).status).toBe(200);
       expect(await (await main.ask(PROFILE_PATH)).json()).toMatchObject({ id: `seed-${MAIN}`, name: 'Main' });
+    } finally {
+      vi.unstubAllEnvs();
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a preview', () => {
+  it('gives the made-up accounts their password back, taken out of its copy of staging with everyone else\'s', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nertz-preview-'));
+    const db = openDb(join(dir, 'nertz.db'));
+    await openAccounts(db, ACCOUNTS);
+    await seed(db, openPictures(join(dir, 'pictures')));
+    db.exec('update account set password = null'); // (as .github/workflows/preview.yml scrubs its copy)
+    db.close();
+    vi.stubEnv('TESTING', '1');
+    vi.stubEnv('NODE_ENV', 'production');
+    const server = await startServer({ port: 0, dist: '/nonexistent', data: join(dir, 'nertz.db'), accounts: ACCOUNTS });
+    try {
+      const main = new Browser(server.port);
+      expect((await main.ask(`${AUTH_PATH}/sign-in/email`, { email: `${MAIN}@seed.test`, password: SEED_PASSWORD })).status).toBe(200);
+      // (And no real account can have it: it is shorter than anyone may set.)
+      expect(SEED_PASSWORD.length).toBeLessThan(MIN_PASSWORD_LENGTH);
     } finally {
       vi.unstubAllEnvs();
       await server.close();

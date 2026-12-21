@@ -110,6 +110,8 @@ describe('accounts', () => {
     const ada = new Browser(server.port);
     await ada.signIn(ADA);
     expect((await ada.ask(PASSWORD_PATH, { password: 'the right one' }, { method: 'PUT' })).status).toBe(204);
+    // Signing in is no guess: however often (a made-up account shared by everyone trying things out), it is not counted.
+    for (let i = 0; i <= PASSWORD_TRIES_A_DAY; i++) expect((await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'ada@example.com', password: 'the right one' })).status).toBe(200);
     for (let i = 0; i < PASSWORD_TRIES_A_DAY; i++) expect((await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'ada@example.com', password: `guess ${i}` })).status).toBe(401);
     const last = await new Browser(server.port).ask(`${AUTH_PATH}/sign-in/email`, { email: 'ada@example.com', password: 'the right one' });
     expect([last.status, ((await last.json()) as { code?: string }).code]).toEqual([429, 'ADDRESS_LIMIT']);

@@ -183,13 +183,6 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     json(res, 200, people);
   }
 
-  /**
-   * GET the key a browser subscribes to pings with, for anyone (404 where none are sent to browsers). PUT a browser's
-   * subscription, signed in: it takes your pings from now on, for as long as you are signed in there. DELETE one, by its
-   * `endpoint` and whose pings it took (`of`): it takes no more of them (whoever asks: only the browser itself knows
-   * where it is reached). PUT one with the address it had (`was`): the same browser, which its push service has moved; it
-   * takes the pings it took, of whoever it did, and if it took none (or they have signed out), 404.
-   */
   /** A password set, by whoever is signed in (and so needs none to change it): 400 for one too short or too long. */
   async function password(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const asker = await who(req, res, ['PUT']);
@@ -200,6 +193,13 @@ export function profileHandler({ db, accounts, rounds, reports, pictures, home, 
     res.writeHead(204, { 'cache-control': 'no-store' }).end();
   }
 
+  /**
+   * GET the key a browser subscribes to pings with, for anyone (404 where none are sent to browsers). PUT a browser's
+   * subscription, signed in: it takes your pings from now on, for as long as you are signed in there. DELETE one, by its
+   * `endpoint` and whose pings it took (`of`): it takes no more of them (whoever asks: only the browser itself knows
+   * where it is reached). PUT one with the address it had (`was`): the same browser, which its push service has moved; it
+   * takes the pings it took, of whoever it did, and if it took none (or they have signed out), 404.
+   */
   async function push(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
     const ways = ['GET', 'PUT', 'DELETE'];

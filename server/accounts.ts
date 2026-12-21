@@ -155,8 +155,8 @@ export interface AccountsOptions {
 export const CODES_A_DAY = 8;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SEND_PATH = '/email-otp/send-verification-otp';
-const PASSWORD_PATH = '/sign-in/email';
-/** Tries of a password at any one address in a day, from anywhere: as many as the guesses at its codes. Whoever has had them signs in another way. */
+const SIGN_IN_PATH = '/sign-in/email';
+/** Wrong passwords tried at any one address in a day, from anywhere: as many as the guesses at its codes. Whoever has had them signs in another way. */
 export const PASSWORD_TRIES_A_DAY = 3 * CODES_A_DAY;
 
 /** How many codes each address has been sent over the last day: `take` one if it may have another, `give` back one that never went. */
@@ -339,13 +339,15 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     advanced: { disableOriginCheck: false, disableCSRFCheck: false, ipAddress: { ipAddressHeaders: ['fly-client-ip'] } },
     // A code asked for: to an address that has had its day's codes, refused; one that did not go (Resend refused it),
     // said so, as 502, rather than the 200 Better Auth gives, and not counted. A password tried at an address that has
-    // had its day's tries, refused. None of it depends on whether there is an account at the address.
+    // had its day's tries, refused; one that signs in was no guess, and is not counted. None of it depends on whether
+    // there is an account at the address.
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path === SEND_PATH && !allowance.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough codes for this address today', code: 'ADDRESS_LIMIT' });
-        if (ctx.path === PASSWORD_PATH && !tries.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough tries for this address today', code: 'ADDRESS_LIMIT' });
+        if (ctx.path === SIGN_IN_PATH && !tries.take(addressOf(ctx.body))) throw new APIError('TOO_MANY_REQUESTS', { message: 'Enough tries for this address today', code: 'ADDRESS_LIMIT' });
       }),
       after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === SIGN_IN_PATH && ctx.context.newSession) tries.give(addressOf(ctx.body));
         if (ctx.path !== SEND_PATH || !sending.getStore()?.failed) return;
         allowance.give(addressOf(ctx.body));
         throw new APIError('BAD_GATEWAY', { message: 'The code could not be sent', code: 'NOT_SENT' });
@@ -358,7 +360,7 @@ export async function openAccounts(db: Db, options: AccountsOptions, pictures: P
     plugins: options.email ? [emailOTP({ otpLength: 6, expiresIn: 10 * 60, allowedAttempts: 3, storeOTP: 'hashed', sendVerificationOTP: sendCode(options.email) })] : [],
     // By email and password: signing in only (its hash kept as Better Auth keeps it, in `account`), five tries a minute from any one place.
     emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: MIN_PASSWORD_LENGTH },
-    rateLimit: { customRules: { [PASSWORD_PATH]: { window: 60, max: 5 } } },
+    rateLimit: { customRules: { [SIGN_IN_PATH]: { window: 60, max: 5 } } },
     disabledPaths: [
       '/update-user',
       '/change-email',

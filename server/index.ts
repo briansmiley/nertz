@@ -15,7 +15,7 @@ import { profileHandler } from './profile';
 import { realHandler } from './real';
 import { byPush, openBeacon, pushFromEnv, type Push, type PushOptions } from './beacon';
 import { openPictures } from './pictures';
-import { isSeeded, seed } from './seed';
+import { givePasswords, isSeeded, seed } from './seed';
 import { dataFromEnv, openDb, transaction } from './db';
 import { sweepAccounts } from './forget';
 import { openReports } from './reports';
@@ -213,6 +213,9 @@ export async function startServer(options: ServerOptions = {}): Promise<NertzSer
       (main) => console.log(`seeded: sign in as Main at ${DEV_AS_PATH}/${main}`),
       (err: unknown) => console.error('the seed failed', err),
     );
+  } else if (deployedForTesting() && db && accounts) {
+    // A preview's are its copy of staging's, every password taken out: theirs given back, as on staging.
+    await givePasswords(db).catch((err: unknown) => console.error('the made-up accounts have no password', err));
   }
   const feedback = feedbackHandler(options.feedback, { reports, who: accounts?.who, build });
   const stats = accounts && rounds && statsHandler({ accounts, rounds, home });

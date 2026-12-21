@@ -70,8 +70,8 @@ Trying things out, locally and on [previews](#previews) (wherever the server has
   pictures, names at a table), sign in as one. On staging and previews they are there already (staging makes them at
   each boot, and a preview copies staging), and only they can be signed in as; locally, `npm run seed` makes them in
   `data/` (again, afresh, any time), and anyone there can be. Never on production. Each also signs in on the ordinary
-  sign-in screen (the key) as `<handle>@seed.test` with the password `password`: `main@seed.test` is Main, as in the
-  Home Screen app, which has no address bar to type `/dev/as/` in.
+  sign-in screen (the key) as `<handle>@seed.test` with the password `seed` (shorter than anyone may set, so no real
+  account has it): `main@seed.test` is Main, as in the Home Screen app, which has no address bar to type `/dev/as/` in.
 - `?setup=<code>` in the address: like `?screen=`, the page opens a new table, with bots seated, and the round in play
   at once, laid out as the code says, so a table can be shared as a link. `?setup=10_nA`: ten at the table, every
   nertz pile topped by its four Aces (40 Aces to go down). The code:
@@ -997,7 +997,7 @@ Deploy in Actions on the latest commit of the branch.
 - Staging has made-up accounts to try things out with (server/seed.ts), made afresh at each of its boots (`SEED=1`,
   `deploy.yml`), so every preview has them too: **https://nertz-pr-&lt;number&gt;.fly.dev/dev/as/main** (or staging's)
   signs you in as Main, with a picture and people followed and following (or, on the sign-in screen, the key, then
-  `main@seed.test` and `password`). There, `/dev/as/` signs in only as one of
+  `main@seed.test` and `seed`; a preview gives them it back at boot, its copy having had every password taken out). There, `/dev/as/` signs in only as one of
   these, never as anyone real, and a handle someone real has stays theirs (the made-up one is `seed-<handle>`).
 - What does not work there: **Google sign-in** (Google only sends people back to redirect addresses registered in advance,
   and one cannot be registered per preview; sign in by emailed code instead, which needs `RESEND_API_KEY`).
@@ -1271,7 +1271,8 @@ minute from one place; any one address is sent eight a day at most, whoever asks
 at it from everywhere together. A code Resend will not take is said to be unsent (502), and does not count. An account
 made by email takes no name or picture from the request that makes it: only Google's are kept. A password (Better Auth's
 email and password, its hash in its `account` table) makes no account: someone signed in sets one on their page, and
-signs in with it from then on; tries are limited by place and, like codes, by address (`PASSWORD_TRIES_A_DAY`).
+signs in with it from then on; tries are limited by place and, like codes, by address, where only wrong ones count
+(`PASSWORD_TRIES_A_DAY`).
 
 Accounts are **off unless set up**. With any of the settings below missing, `/api/auth` answers 404, and the client
 takes that to mean there is no signing in and shows nothing about it. The same with no database, or if accounts cannot
