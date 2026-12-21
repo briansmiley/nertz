@@ -448,7 +448,7 @@ label.check {
   display: grid;
   grid-template-columns: max-content 1fr;
   align-items: baseline;
-  gap: 0.6rem 1.1rem;
+  column-gap: 1.1rem;
   margin-top: 0.3rem;
   padding-top: 0.6rem;
   border-top: 1px solid var(--rule);
@@ -463,15 +463,9 @@ label.check {
 }
 
 .beacon-head {
-  position: relative; /* anchor the (i) to the heading */
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.beacon-head h3 {
-  display: flex;
-  align-items: center;
 }
 
 .beacon-head .bell {
@@ -483,6 +477,46 @@ label.check {
 .beacon-head .bell svg {
   width: 1.5rem;
   height: 1.5rem;
+}
+
+.beacon > :not(.beacon-head) {
+  margin-top: 0.6rem;
+}
+
+/* The From line keeps the Send to columns as it opens. Fold its leading gap away with it. */
+.beacon-from,
+.beacon-from > div {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.beacon-from {
+  grid-template-rows: 1fr;
+}
+
+.beacon-from > div {
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 3px; /* leave the underline and keyboard focus ring intact */
+  align-items: baseline;
+}
+
+.beacon .beacon-from[inert] {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .beacon-from {
+    transition: grid-template-rows 200ms ease-out, margin-top 200ms ease-out, opacity 140ms ease-out 60ms, visibility 200ms;
+  }
+
+  .beacon-from[inert] {
+    transition-delay: 0s;
+  }
 }
 
 .beacon .faces [role='radiogroup'] {
@@ -497,7 +531,6 @@ label.check {
 
 .beacon small {
   display: block;
-  margin: 0;
   font-weight: 400;
   font-size: 0.85rem;
   color: var(--ink-soft);

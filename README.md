@@ -1223,10 +1223,10 @@ account when that is deleted.
 ### Beacon
 
 When someone signed in sits down at a table, those who follow them can be pinged, and the ping opens that table
-(`server/beacon.ts`). Both halves are off until turned on, in **Settings** in the menu, under **Beacon**:
+(`server/beacon.ts`). Both halves are off until turned on, in **Settings** in the menu, under **Notifications**:
 
 - **Send to** chooses who can hear when you sit down. **All followers**, **Mutuals** (only followers you follow back) or **Off** (the default).
-- **The bell beside Beacon** turns notifications on or off in this browser (web push: one browser is one account's at a time, and
+- **The bell beside Notifications** turns notifications on or off in this browser (web push: one browser is one account's at a time, and
   that stops once someone else is signed in there, or nobody, signed out in any window, offline too: `settlePush`. The server takes a browser as
   that of the signing in it was turned on in, asks again as each ping goes out, and forgets it once that is over; it is told again each time it is known who is signed in; at most `MAX_DEVICES` to an account). It is off once either end has let go, and until one has, says so and tries again. Turned on, it shows a notification at once ("Notifications are on"): a device that hides
   them says so nowhere else. On an iPhone the game has to be on the Home Screen first, and tapping the bell shows how.

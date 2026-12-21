@@ -26,6 +26,7 @@ import { FeedbackSlip } from './Feedback';
 import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
 import { setBeacon, setBeaconAll, signedIn, useAccount } from './account';
+import { useChoice } from './choice';
 import { usePush } from './push';
 import { useRemembered } from './who';
 import { fitting } from './fittings';
@@ -54,7 +55,7 @@ const FACES_SAID: Record<Faces, [string, string]> = {
  * is lifted out of the menu's scrolling settings so they don't cut it off. A scroll puts a tapped tip away.
  * A tip pointed at or tabbed to goes along with its row.
  */
-function Info({ children, above }: { children: ReactNode; above?: boolean }) {
+function Info({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const info = ref.current!;
@@ -69,7 +70,6 @@ function Info({ children, above }: { children: ReactNode; above?: boolean }) {
     <span
       ref={ref}
       className="info"
-      data-above={above || undefined}
       data-tip=""
       role="button"
       tabIndex={0}
@@ -87,15 +87,10 @@ function Info({ children, above }: { children: ReactNode; above?: boolean }) {
   );
 }
 
-/** Fix the tip beside its row. A heading can ask for it above, leaving the choices below in view. */
+/** Fix the tip under its row, outside any scrolling box that would cut it off. */
 function lift(info: HTMLElement) {
   const tip = info.querySelector<HTMLElement>('.tip')!;
   tip.style.cssText = 'display: block';
-  if (info.dataset.above) {
-    tip.style.top = 'auto';
-    tip.style.bottom = 'calc(100% + 4px)';
-    if (tip.getBoundingClientRect().top < (info.closest('.slip')?.getBoundingClientRect().top ?? 0) + 8) tip.style.cssText = 'display: block';
-  }
   const want = tip.getBoundingClientRect();
   tip.style.cssText = `position: fixed; left: 0; top: 0; width: ${getComputedStyle(tip).width}`;
   // (Twice: the slip it is in is turned a little, so one step leaves it a few pixels off.)
@@ -112,41 +107,36 @@ const BEACON_SAID: Record<Beacon, string> = { followers: 'All followers', mutual
 /** Sending is an account choice. The heading's bell is just for this device. Turning it off leaves From and each person's bell alone. */
 function YourBeacon({ you }: { you: Account }) {
   const [pushes, setPush, sends] = usePush(you.id);
+  const [audience, sendTo] = useChoice(you.beacon, setBeacon);
+  const [following, receiveFrom] = useChoice(you.beaconAll ?? true, setBeaconAll);
   const [how, setHow] = useState(false);
   const section = useRef<HTMLDivElement>(null);
   if (!sends) return null;
   const receiving = pushes === 'on' || pushes === 'stuck';
   const home = pushes === 'home';
   const label = home ? 'How to receive notifications on this device' : 'Receive notifications on this device';
-  const toggle = async () => {
+  const reveal = () => section.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const toggle = () => {
     if (home) setHow(!how);
-    else await setPush(!receiving);
-    // From or a message may have appeared below the fold of the scrolling menu.
-    requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    else void setPush(!receiving);
+    // Reveal the new row even without motion. Don't pull the menu back after a slow permission prompt.
+    requestAnimationFrame(reveal);
   };
   return (
     <div className="beacon" ref={section}>
       <div className="beacon-head">
-        <h3>
-          Beacon
-          <Info above>
-            Notify followers when you open or join a public table. Mutuals are followers you follow back.
-            <span className="line">The bell controls alerts on this device.</span>
-            <span className="line">From sets your default on all devices. Use the bells in Following to pick people or mute them.</span>
-          </Info>
-        </h3>
+        <h3>Notifications</h3>
         {pushes !== 'none' && (
           <button
             type="button"
             className="bell"
             aria-label={label}
-            data-tip={label}
             aria-pressed={home ? undefined : receiving}
             aria-expanded={home ? how : undefined}
             disabled={pushes === 'blocked'}
-            onClick={() => void toggle()}
+            onClick={toggle}
           >
-            <BellIcon on={receiving} />
+            <BellIcon />
           </button>
         )}
       </div>
@@ -158,26 +148,34 @@ function YourBeacon({ you }: { you: Account }) {
       <div className="faces">
         <span role="radiogroup" aria-labelledby="beacon-send">
           {BEACONS.map((b) => (
-            <button key={b} type="button" role="radio" aria-checked={you.beacon === b} disabled={you.private} className={you.beacon === b ? 'on' : ''} onClick={(e) => (void setBeacon(b), e.currentTarget.blur())}>
+            <button key={b} type="button" role="radio" aria-checked={audience === b} disabled={you.private} className={audience === b ? 'on' : ''} onClick={(e) => (sendTo(b), e.currentTarget.blur())}>
               {BEACON_SAID[b]}
             </button>
           ))}
         </span>
         {you.private && <small>Your page is private</small>}
       </div>
-      {receiving && you.beaconAll !== undefined && (
-        <>
-          <span id="beacon-from">From</span>
-          <div className="faces">
-            <span role="radiogroup" aria-labelledby="beacon-from">
-              {([true, false] as const).map((all) => (
-                <button key={String(all)} type="button" role="radio" aria-checked={you.beaconAll === all} className={you.beaconAll === all ? 'on' : ''} onClick={() => void setBeaconAll(all)}>
-                  {all ? 'Following' : 'Selected'}
-                </button>
-              ))}
-            </span>
+      {you.beaconAll !== undefined && (
+        <div
+          className="beacon-from"
+          inert={!receiving}
+          onTransitionEnd={(e) => {
+            if (receiving && e.propertyName === 'grid-template-rows') reveal();
+          }}
+        >
+          <div>
+            <span id="beacon-from">From</span>
+            <div className="faces">
+              <span role="radiogroup" aria-labelledby="beacon-from">
+                {([true, false] as const).map((all) => (
+                  <button key={String(all)} type="button" role="radio" aria-checked={following === all} className={following === all ? 'on' : ''} onClick={() => receiveFrom(all)}>
+                    {all ? 'Following' : 'Selected'}
+                  </button>
+                ))}
+              </span>
+            </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

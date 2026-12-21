@@ -7,6 +7,7 @@ import { cleanName, handleOf, MAX_HANDLE_LENGTH, MAX_NAME_LENGTH } from '../shar
 import { RECORD_AMONG, type Account, type Person, type PlayerView, type RecordAmong, type Results, type Stats, type Versus, type Wins } from '../shared/types';
 import { deleteAccount, follow, originalOf, rehandle, rename, repicture, setBell, setPrivate, signedIn, signOut, useAccount, useComparisons, usePage, usePeople, useReal, useStats, waysIn } from './account';
 import { showPage, switchList, type List } from './address';
+import { useSwitch } from './choice';
 import { Dropdown } from './Dropdown';
 import { BellIcon, Pencil } from './icons';
 import { Asked } from './Menu';
@@ -313,24 +314,6 @@ export function Theirs({ handle, head }: { handle: string; head?: React.ReactNod
 }
 
 /**
- * A switch turned at once, and back if the server did not take it: `is` is what the server says now, and `ask` asks it
- * to turn. While it is asked, the switch shows what was asked for; once answered, what the server says again.
- */
-function useSwitch(is: boolean, ask: (on: boolean) => Promise<unknown>): [on: boolean, turn: () => void] {
-  const [asked, setAsked] = useState<boolean | null>(null);
-  const on = asked ?? is;
-  const latest = useRef(0);
-  const turn = (): void => {
-    setAsked(!on);
-    const request = ++latest.current;
-    void ask(!on).then(() => {
-      if (latest.current === request) setAsked(null);
-    });
-  };
-  return [on, turn];
-}
-
-/**
  * Whoever's page `handle` is, followed or unfollowed: turned at once, and back if the server did not take it. Written
  * out on their page; at a table or in a list (`small`), a figure beside their name. Nothing until who you follow is known.
  */
@@ -364,8 +347,8 @@ function Bell({ handle, name, choice }: { handle: string; name: string; choice: 
   if (all === undefined) return null;
   const label = on ? `Mute pings about ${name}` : `Notify me about ${name}`;
   return (
-    <button type="button" className="bell" aria-label={`Beacon pings about ${name}`} aria-pressed={on} data-tip={label} data-default={choice === undefined || undefined} onClick={turn}>
-      <BellIcon on={on} />
+    <button type="button" className="bell" aria-label={`Notifications about ${name}`} aria-pressed={on} data-tip={label} data-default={choice === undefined || undefined} onClick={turn}>
+      <BellIcon />
     </button>
   );
 }
