@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 
 /** Show a choice at once. Once the latest request settles, the server's value takes over again, including on failure. */
-export function useChoice<T extends boolean | string>(current: T, ask: (next: T) => Promise<unknown>): [T, (next: T) => void] {
+export function useChoice<T extends boolean | string | number>(current: T, ask: (next: T) => Promise<unknown>): [T, (next: T) => void] {
   const [asked, setAsked] = useState<T | null>(null);
   const latest = useRef(0);
   const choose = (next: T) => {

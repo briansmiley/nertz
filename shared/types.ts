@@ -370,6 +370,8 @@ export interface Account {
   admin?: true;
   /** Their Beacon: who is pinged when they sit down at a public table with a seat free (server/beacon.ts). */
   beacon: Beacon;
+  /** The least time between the pings they are sent, whoever they are of, in minutes: theirs to choose, 0 for none (server/beacon.ts). */
+  gap: PingGap;
   /** This server supports per-person notification bells. */
   bells?: true;
   /** Which signing in of theirs it is (its id, good for nothing by itself), said to the window that asks who is signed in: the one it signs out. */
@@ -379,6 +381,10 @@ export interface Account {
 /** Who someone's Beacon pings, from all followers to those they follow back to nobody. */
 export const BEACONS = ['followers', 'mutuals', 'off'] as const;
 export type Beacon = (typeof BEACONS)[number];
+
+/** The least time between the pings someone is sent, in minutes: from none, as often as there is something to say. */
+export const PING_GAPS = [0, 15, 60, 180] as const;
+export type PingGap = (typeof PING_GAPS)[number];
 
 /** A browser that takes pings, as it gives itself to be reached (`PushSubscription.toJSON`), flat. */
 export interface Device {

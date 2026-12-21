@@ -334,6 +334,8 @@ const MIGRATIONS: string[] = [
    alter table follow drop column bell;
    alter table follow rename column notify to bell;
    alter table profile drop column beacon_all;`,
+  // The least time between the pings someone is sent, in minutes (shared/types.ts `PING_GAPS`): none, until they say.
+  `alter table profile add column ping_gap integer not null default 0;`,
 ];
 
 /** The file the environment asks for: `nertz.db` in DATA_DIR, which outside production is ./data unless said; null for none. */

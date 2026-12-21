@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { percent } from '../shared/numbers';
 import { DECKS, fewestSeats, MAX_PLAYERS } from '../shared/protocol';
-import { BEACONS, type Account, type Beacon, type RoomView } from '../shared/types';
+import { BEACONS, PING_GAPS, type Account, type Beacon, type PingGap, type RoomView } from '../shared/types';
 import { setSeats, setUnlisted, useConnected, useReach } from './net';
 import { actionsAt } from './actions';
 import { Menu, openCorner, useCorner } from './Menu';
@@ -25,7 +25,7 @@ import { useDismiss } from './dismiss';
 import { FeedbackSlip } from './Feedback';
 import { Results } from './Sheet';
 import { UsageSlip } from './Usage';
-import { setBeacon, signedIn, useAccount } from './account';
+import { setBeacon, setGap, signedIn, useAccount } from './account';
 import { useChoice } from './choice';
 import { usePush } from './push';
 import { useRemembered } from './who';
@@ -104,10 +104,14 @@ function lift(info: HTMLElement) {
 /** Each choice of who your Beacon pings, as the settings list it. */
 const BEACON_SAID: Record<Beacon, string> = { followers: 'All followers', mutuals: 'Mutuals', off: 'Off' };
 
+/** Each choice of how far apart the notifications you get are, as the settings list it. */
+const GAP_SAID: Record<PingGap, string> = { 0: 'Any time', 15: '15 min apart', 60: '1 hr apart', 180: '3 hr apart' };
+
 /** Sending is an account choice. The heading's bell is just for this device. Turning it off leaves each person's bell alone. */
 function YourBeacon({ you }: { you: Account }) {
   const [pushes, setPush, sends] = usePush(you.id);
   const [audience, sendTo] = useChoice(you.beacon, setBeacon);
+  const [gap, apart] = useChoice(you.gap, setGap);
   const [how, setHow] = useState(false);
   const section = useRef<HTMLDivElement>(null);
   if (!sends) return null;
@@ -141,6 +145,16 @@ function YourBeacon({ you }: { you: Account }) {
       {pushes === 'blocked' && <small>Notifications blocked in browser settings</small>}
       {pushes === 'failed' && <small role="alert">Couldn't turn notifications on. Try again.</small>}
       {pushes === 'stuck' && <small role="alert">Couldn't turn notifications off yet. Try again.</small>}
+      <span>Receive:</span>
+      <div className="faces">
+        <span role="radiogroup" aria-label="Receive notifications">
+          {PING_GAPS.map((g) => (
+            <button key={g} type="button" role="radio" aria-checked={gap === g} className={gap === g ? 'on' : ''} onClick={(e) => (apart(g), e.currentTarget.blur())}>
+              {GAP_SAID[g]}
+            </button>
+          ))}
+        </span>
+      </div>
       <span>Send to:</span>
       <div className="faces">
         <span role="radiogroup" aria-label="Send notifications to">

@@ -20,7 +20,7 @@ import { alone } from './queue';
 import { change as changedHere, changed, forget, forgetAll, heard, onElsewhere, onWho, owedOf, owing, paid, remembered, revised, shown } from './who';
 import { AUTH_PATH, PEOPLE_PATH, PICTURE_PATH, PICTURES_PATH, PROFILE_PATH, REAL_GUESTS_PATH, REAL_PATH, REAL_PEOPLE_PATH, REAL_WRITING_PATH, SESSION_PATH, STATS_PATH, USAGE_PATH } from '../shared/paths';
 import { handleOf, isRoomCode, parseDeckStyle } from '../shared/protocol';
-import { BEACONS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
+import { BEACONS, PING_GAPS, REAL_LISTED, type Account, type Among, type Beacon, type Crop, type Page, type Person, type PingGap, type Played, type RealGame, type RealGameSent, type RealPerson, type RealLine, type RealPlayer, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type Stats, type Usage, type Versus, type Way } from '../shared/types';
 
 /**
  * `unknown` until the server has answered; `off` when there is no signing in (it keeps no accounts), and nothing about
@@ -84,10 +84,10 @@ export function read(status: number, body: unknown): Signed {
     const ways = (Array.isArray(said) ? said : []).filter((w): w is Way => w === 'google' || w === 'email');
     return ways.length ? { ways } : 'off';
   }
-  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; bells?: unknown; session?: unknown } | null;
+  const v = body as { id?: unknown; name?: unknown; image?: unknown; picture?: unknown; handle?: unknown; private?: unknown; deckStyle?: unknown; admin?: unknown; beacon?: unknown; gap?: unknown; bells?: unknown; session?: unknown } | null;
   if (status !== 200 || !v || typeof v.id !== 'string' || typeof v.handle !== 'string') return 'off';
   const deckStyle = parseDeckStyle(v.deckStyle);
-  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', ...(v.bells === true && { bells: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
+  return { id: v.id, name: typeof v.name === 'string' && v.name ? v.name : null, picture: ownPicture(v.picture), handle: v.handle, private: v.private === true, ...(deckStyle && { deckStyle }), ...(v.admin === true && { admin: true as const }), beacon: BEACONS.find((b) => b === v.beacon) ?? 'off', gap: PING_GAPS.find((g) => g === v.gap) ?? 0, ...(v.bells === true && { bells: true as const }), ...(typeof v.session === 'string' && { session: v.session }) };
 }
 
 const OWN_PICTURE = new RegExp(`^${PICTURES_PATH}/[0-9a-f]{16}\\.webp$`);
@@ -255,7 +255,7 @@ export async function signOut(): Promise<void> {
 }
 
 /** What of your account can be changed, and shown as the server's answer says it now is. */
-type Part = 'name' | 'handle' | 'private' | 'beacon' | 'picture';
+type Part = 'name' | 'handle' | 'private' | 'beacon' | 'gap' | 'picture';
 /** The last change begun of each part, while it is on its way. */
 const changing = new Map<Part, symbol>();
 
@@ -292,7 +292,7 @@ async function change(parts: Part[], path: string, asking: Asking): Promise<Acco
   return next;
 }
 /** Some of your profile changed: whether it was taken; else, the server's no. (Your page goes by your name, until you choose its handle.) */
-async function put(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon }): Promise<true | number> {
+async function put(fields: { name?: string; handle?: string; private?: boolean; beacon?: Beacon; gap?: PingGap }): Promise<true | number> {
   const parts = Object.keys(fields) as Part[];
   const now = await change(fields.name === undefined ? parts : [...parts, 'handle'], PROFILE_PATH, { method: 'PUT', body: fields });
   return typeof now === 'number' ? now : true;
@@ -312,6 +312,9 @@ export const rehandle = async (handle: string): Promise<Claimed> => claimedBy(aw
 
 /** Your page made yours alone, or anyone's signed in again: whether it was taken. */
 export const setPrivate = async (on: boolean): Promise<boolean> => (await put({ private: on })) === true;
+
+/** How far apart the pings you are sent are, at the least: whether it was taken. */
+export const setGap = async (gap: PingGap): Promise<boolean> => (await put({ gap })) === true;
 
 /** Save Send to in tap order, even across windows with Web Locks. Ignoring a stale reply alone would
  * still let a slow earlier request overwrite Off on the server. Without locks, wait for this window's last save. */
