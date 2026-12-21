@@ -19,7 +19,8 @@ const hold = (pad: HTMLElement, width?: number, height?: number): void => {
  * The score pad. Given a `side`, it is a slip with sides: a new side comes up by the pad turning over like a card,
  * showing what it had until it is edge-on and the new side from there: going deeper, its right edge lifted and over to
  * the left, and back out, the other way (client/view.ts `turnWay`). As it comes down, it eases from the size of the side
- * it turned away from to the new side's. Reduced motion (`calm`), or a side as deep as the one up: the new side, without the turn.
+ * it turned away from to the new side's. A side as deep as the one up: the new side, easing so, without the turn. Reduced
+ * motion (`calm`): the new side, without either.
  * `up`: the side up now, whoever gave `side` keeping it: behind `side` while the pad turns away from it, and asked to be `side` (`onUp`) once it is edge-on.
  */
 export function Pad({ children, wide, side, up = side, onUp, className }: { children: ReactNode; wide?: boolean; side?: Side; up?: Side; onUp?: (side: Side) => void; className?: string }) {
@@ -55,9 +56,11 @@ export function Pad({ children, wide, side, up = side, onUp, className }: { chil
         resize?.stop();
       };
     }
-    const way = side && up ? turnWay(up, side) * 90 : 0;
-    if (calm() || !way) return turn();
+    if (calm()) return turn();
     turned.current = true;
+    const way = side && up ? turnWay(up, side) * 90 : 0;
+    // As deep (one list to the other): no turn, but held at the size of the side going, for the new side to ease from.
+    if (!way) return (hold(pad, pad.offsetWidth, pad.offsetHeight), turn());
     let off = false;
     void animate(pad, { rotateY: way, transformPerspective: PAD_PERSPECTIVE }, { duration: PAD_HALF, ease: 'easeIn' }).then(() => {
       if (off) return;
