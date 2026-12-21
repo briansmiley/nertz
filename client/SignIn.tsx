@@ -27,8 +27,8 @@ function GoogleG() {
 function Key() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="7.5" cy="12" r="4" />
-      <path d="M11.5 12H21M17.5 12v3.5M20.5 12v2.5" />
+      <circle cx="7" cy="12" r="4.6" />
+      <path d="M11.6 12H22.2M18.2 12v4.2M21.4 12v3" />
     </svg>
   );
 }
