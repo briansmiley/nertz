@@ -429,10 +429,10 @@ describe('real games, over the wire', () => {
   it('says a shared first is a win for each on their record, and a tie between the two', async () => {
     await kept(ada, { ...SENT, rounds: [[9, 9, null, null], [null, 11, null, null]] });
     expect(await (await bob.ask('/stats?among=real')).json()).toMatchObject({ rounds: 2, won: 1 });
-    expect(await (await ada.ask('/stats/bob?among=real')).json()).toMatchObject({ stats: { rounds: 2, won: 1 }, versus: { rounds: 1, ahead: 0, behind: 0 } });
+    expect(await (await ada.ask('/stats/bob?among=real')).json()).toMatchObject({ stats: { rounds: 2, won: 1 }, versus: { contested: 1, won: 0, tied: 1 } });
     const stats = { rounds: 2, contested: 1, won: 1 };
     expect(await (await bob.ask('/stats?among=real')).json()).toMatchObject(stats);
-    expect(await (await ada.ask('/stats/bob?among=real&results')).json()).toMatchObject({ stats, versus: { contested: 1, won: 0, tied: 1 } });
+    expect(await (await ada.ask('/stats/bob?among=real')).json()).toMatchObject({ stats, versus: { contested: 1, won: 0, tied: 1 } });
   });
 
   it('one written down is on the record of everyone with an account in it, at once and unasked, as real rounds and no others', async () => {
@@ -450,7 +450,7 @@ describe('real games, over the wire', () => {
     expect(await lines(bob)).toEqual([{ id, at: expect.any(Number), finished: true, players: players(1), total: 12 }]);
     expect(await record(bob, 'real')).toMatchObject({ rounds: 2, won: 1, points: 12, bestPoints: 8 });
     expect(await record(bob, 'all')).toMatchObject({ rounds: 0 });
-    expect(((await (await ada.ask('/stats/bob?among=real')).json()) as { versus: { rounds: number } }).versus).toMatchObject({ rounds: 2, ahead: 1, behind: 1 });
+    expect(((await (await ada.ask('/stats/bob?among=real')).json()) as { versus: { contested: number } }).versus).toMatchObject({ contested: 2, won: 1, tied: 0 });
     // Sent again (its answer never came), it is the same game, counted once; and by a window that has not heard of it, none of it is kept.
     const again = { ...SENT, was: null, rev: (await games(ada))[0]!.yours!.rev, rounds: [[1, 1, 1, 1]] };
     expect(await kept(ada, again)).toBe(id);

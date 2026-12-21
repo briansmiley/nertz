@@ -2,8 +2,7 @@
 // asked of them after: one person's record, how they have done against someone else, and how much the game is played. A hand someone played signed
 // in is theirs; every hand, theirs or not, is kept with the name it was played under. And the games played with real
 // cards and written down after (`saveReal`): kept apart from the rounds played here, with a record of their own.
-import { lost } from '../shared/numbers';
-import { MAX_REAL_GAMES, REAL_LISTED, type Among, type BotLevel, type Page, type Person, type Played, type RealGame, type RealGameSent, type RealLine, type RealPlayer, type RealRounds, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type RoundScore, type Stats, type Usage, type Versus } from '../shared/types';
+import { MAX_REAL_GAMES, REAL_LISTED, type Among, type BotLevel, type Page, type Played, type RealGame, type RealGameSent, type RealLine, type RealPlayer, type RealRounds, type RecordAmong, type Results, type RoundEnd, type RoundLine, type RoundResult, type RoundScore, type Stats, type Usage, type Versus } from '../shared/types';
 import { transaction, type Db } from './db';
 import { forget } from './forget';
 import type { RoundLog } from './roundlog';
@@ -585,30 +584,4 @@ export function openRounds(db: Db, logsBytes = LOGS_BYTES): Rounds {
       logsKept = null;
     },
   };
-}
-
-// Tabs opened before this release. Remove this block after the release, along with the calls for asks without
-// ?list or &results. They read all of Versus even in a list showing only W–L.
-const oldCounts = ({ contested, won, tied, ...rest }: Versus) => ({ ...rest, rounds: contested, ahead: won, behind: lost({ contested, won, tied }) });
-export const oldPage = ({ versus, ...page }: Page) => ({ ...page, versus: versus && oldCounts(versus) });
-
-function opponents(db: Db, account: string) {
-  const together = places(
-    `hand v join hand h on h.round = v.round join hand o on o.round = h.round
-     where v.account = $viewer and h.account is not null and h.seat <> v.seat`,
-    'v.round, h.seat',
-  );
-  const query = db.prepare(`${together} select account, ${against(playedHere)} from placed group by account`);
-  const rows = query.all({ $viewer: account }) as unknown as (Comparison & { account: string })[];
-  return new Map(rows.map((row) => [row.account, comparison(row)]));
-}
-
-const NO_CONTEST: Versus = { contested: 0, won: 0, tied: 0, edge: 0, points: 0, theirs: 0, snipes: 0, sniped: 0 };
-
-export function oldList(db: Db | null, account: string, list: (Person & { id: string })[]) {
-  const both = db && list.some((p) => p.handle) ? opponents(db, account) : null;
-  return list.flatMap(({ id, unfollow, ...person }) => {
-    if (!person.handle && !person.name) return []; // (the older list would draw a blank line)
-    return [{ ...person, versus: person.handle && both ? oldCounts(both.get(id) ?? NO_CONTEST) : null }];
-  });
 }

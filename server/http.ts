@@ -2,7 +2,7 @@
 // request it is, what anything asked of one's own account must get past first (`preamble`), and a handler that may not
 // be set up on this server, or may throw.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
-import { AS_HEADER, PEOPLE_PATH } from '../shared/paths';
+import { AS_HEADER } from '../shared/paths';
 import type { Account } from '../shared/types';
 import type { Accounts } from './accounts';
 
@@ -69,16 +69,8 @@ export const readUpTo = (req: IncomingMessage, max: number, ms = READ_MS): Promi
 /** Whose request it is, as far as a rate goes: Fly's word for it, which a client cannot forge; with none (not behind Fly), where the socket comes from. */
 export const clientIp = (req: IncomingMessage): string => String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress ?? '');
 
-/**
- * FOR THIS RELEASE ONLY: the changes a window of the build before this (main's d004e57) asks for without saying whose it
- * is, which are then its cookie's, as they were there. (Deleting the account is none of them: such a window is to be loaded
- * again first.) With those windows gone this goes, and `named` with it.
- */
-const unnamed = (method: string, path: string): boolean =>
-  ['PUT /profile', 'PUT /profile/picture', 'DELETE /profile/picture', 'POST /stats'].includes(`${method} ${path}`) || (path.startsWith(`${PEOPLE_PATH}/`) && !path.startsWith(`${PEOPLE_PATH}/private/`));
 /** Whether a request has said enough of whose window it is from: what is only read goes by the cookie alone. */
-const named = (req: IncomingMessage): boolean =>
-  req.headers[AS_HEADER] !== undefined || (req.method ?? 'GET') === 'GET' || unnamed(req.method!, new URL(req.url ?? '/', 'http://localhost').pathname);
+const named = (req: IncomingMessage): boolean => req.headers[AS_HEADER] !== undefined || (req.method ?? 'GET') === 'GET';
 
 /**
  * What anything asked of one's own account gets past before its handler does a thing, in this order: it is asked in a way

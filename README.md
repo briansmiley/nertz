@@ -1167,7 +1167,7 @@ the others in a round who scored less, a tie counting half, averaged over the ro
 first, 0 for last and ½ for the middle of a table of any size (an average place would mean something else at two than at
 six). Your page shows it as a percentage, and the sums as so much a round.
 
-`GET /stats/<handle>?among=...&results` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
+`GET /stats/<handle>?among=...` is someone's page (`Page`): the name they go by, their picture, their record, and the asker's against
 them (`Versus`: the rounds both played signed in, how many each finished ahead in, the edge (how far ahead of the other the asker finished on average: the places between them over the table less one, a tie counting half, shown as a signed percentage), and each one's points over them; null
 on one's own page). The handle may come in any case. 401 for nobody signed in, before anything is looked up, so nobody else can tell whether a handle is
 anyone's; 404 for a handle that is nobody's (an account deleted takes its page with it), and for a private page asked
@@ -1178,7 +1178,7 @@ best of the other scores, or match it, and you win: a shared first is a win for 
 score alone you have to beat, and to match it is a tie. Ties go between wins and losses (W–T–L). Press the figure, or the word over either list
 of people, for a win percentage, a tie counting half. One choice, kept in the browser, for all of them.
 
-`GET /profile/people?list` asks who you follow and who follows you. Following and Followers alone ask for
+`GET /profile/people` asks who you follow and who follows you. Following and Followers alone ask for
 `?versus` too, your record against each of them over the rounds played here. Someone whose page is private has
 no handle in the list and no figures. You can still unfollow them in the margin of Following. The game asks
 first, as you cannot follow them again while their page is private.
@@ -1213,8 +1213,7 @@ them learns that it is someone else, or nobody, or changes something of the acco
 themselves, and each does as it comes back in front. Only that answer says who is signed in, and all that goes by it is
 told in one way (`onWho`); the answer to a change touches only what was changed. What a window asks is asked for whoever it shows: it says who (the header `x-nertz-as`, `AS_HEADER`), and where
 somebody else is signed in by then it is a 401 and nothing is done, and the window learns who it is. A
-change that does not say is refused; for this release only, a window from the one before is served by its cookie for what
-it could change then, but not to delete the account (`unnamed`, server/http.ts). Signing out is `DELETE /profile/session`:
+change that does not say is refused. Signing out is `DELETE /profile/session`:
 it ends the signing in the window means (`?of=`, its id, as `GET /profile` said it), if the cookie is that same person's, and
 no other: one of theirs begun since stands; until the server has taken it, the browser keeps which it owes (`nertz.signOut`). The cookie is left, good for nothing. What is kept for an account and not at the server yet (a deck
 style, a real game being written) is kept under its id, waits for it whoever is signed in meanwhile, and goes with the

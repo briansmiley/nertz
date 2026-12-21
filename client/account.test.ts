@@ -305,10 +305,10 @@ describe('a signing in that has ended (signed out in another window, or the cook
     });
     const both = Promise.all([account.follow('bob', true), account.follow('jen', true)]);
     await vi.waitFor(() => expect(asked.length).toBeGreaterThan(0));
-    expect(asked).toEqual(['/profile/people/bob?list']);
+    expect(asked).toEqual(['/profile/people/bob']);
     done();
     expect(await both).toEqual([true, true]);
-    expect(asked).toEqual(['/profile/people/bob?list', '/profile/people/jen?list']);
+    expect(asked).toEqual(['/profile/people/bob', '/profile/people/jen']);
   });
 
   it('asks what came of a change whose answer was cut short', async () => {
@@ -319,7 +319,7 @@ describe('a signing in that has ended (signed out in another window, or the cook
       return new Response(init.method === 'DELETE' ? '[{"name":"Bo' : '[]');
     });
     expect(await account.follow('bob', false)).toBe(false);
-    await vi.waitFor(() => expect(sent).toEqual(['DELETE /profile/people/bob?list', 'GET /profile/people?list']));
+    await vi.waitFor(() => expect(sent).toEqual(['DELETE /profile/people/bob', 'GET /profile/people']));
   });
 
   it('gives up on an unanswered change so the next follow can go, and asks what came of it', async () => {
@@ -337,7 +337,7 @@ describe('a signing in that has ended (signed out in another window, or the cook
       await vi.advanceTimersByTimeAsync(15_000);
       expect(answered).toHaveBeenCalledWith([false, true]);
       await vi.advanceTimersByTimeAsync(0);
-      expect(sent).toEqual(['DELETE /profile/people/bob?list', 'PUT /profile/people/jen?list', 'GET /profile/people?list']); // (and then what came of it)
+      expect(sent).toEqual(['DELETE /profile/people/bob', 'PUT /profile/people/jen', 'GET /profile/people']); // (and then what came of it)
     } finally {
       vi.useRealTimers();
     }
@@ -346,10 +346,10 @@ describe('a signing in that has ended (signed out in another window, or the cook
   it('asks who is signed in again when a follow comes back 401, and learns it is nobody', async () => {
     const account = await signedInHere();
     expect(await account.follow('jen', true)).toBe(false);
-    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile/people/jen?list', 'GET /profile']));
+    await vi.waitFor(() => expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']));
     await settled();
     expect(await account.follow('jen', true)).toBe(false); // (nobody signed in now: not even asked)
-    expect(asked).toEqual(['PUT /profile/people/jen?list', 'GET /profile']);
+    expect(asked).toEqual(['PUT /profile/people/jen', 'GET /profile']);
   });
 
   it('asks again when a change to the profile comes back 401, but not when nobody is signed in to begin with', async () => {

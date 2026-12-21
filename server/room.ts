@@ -1255,7 +1255,6 @@ export class Room {
     // (Handed over with each card named by its face, in the log and the snipes alike: play is over, and nothing is hidden.)
     const names = faces(this.state);
     this.record?.({ game: this.sitting, code: this.code, number: this.round, end: status.end, ms, hands, snipes: renamed(sniped, names), reshuffles: this.state.reshuffles, ...(log ? { log: renamed(log, names) } : {}) });
-    this.unsign(true);
     this.sendOff();
     this.fill(); // the round is over: whoever waited for a seat sits down, as far as there are seats
     this.keepNow();
@@ -1500,13 +1499,9 @@ export class Room {
 
   /**
    * Whoever here, or away, was signed in by a signing in that is over is nobody, and their hand nobody's. True if anyone was.
-   *
-   * FOR THIS RELEASE ONLY: a table kept by a build from before this did not say by which signing in (every seat taken
-   * since does). Whoever sits there so is taken at that build's word until their window is back (`sign`) or the round is
-   * `scored`, so that nobody's round is lost to the update. With no such table left, `scored` and what it does here go.
    */
-  private unsign(scored = false): boolean {
-    const over = this.players.filter((p) => p.account && !this.stands(p.account.session) && (scored || p.account.session !== undefined));
+  private unsign(): boolean {
+    const over = this.players.filter((p) => p.account && !this.stands(p.account.session));
     for (const p of over) this.become(p, null);
     if (over.length) this.signGuests();
     return over.length > 0;

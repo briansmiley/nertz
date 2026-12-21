@@ -22,7 +22,7 @@ export const PROFILE_PATH = '/profile';
 export const PICTURE_PATH = `${PROFILE_PATH}/picture`;
 /** One's signing in itself: `DELETE` it, and it is over (server/profile.ts). */
 export const SESSION_PATH = `${PROFILE_PATH}/session`;
-/** Who you follow and who follows you (`?list`), and you against them (`?versus`). PUT or DELETE a handle to follow or
+/** Who you follow and who follows you, and you against them (`?versus`). PUT or DELETE a handle to follow or
  * unfollow, or DELETE `private/<unfollow>` for a private page. */
 export const PEOPLE_PATH = `${PROFILE_PATH}/people`;
 /** Pings to this browser (server/profile.ts): `GET` the key to subscribe with, `PUT` a `Device` (of yours; or with the address it had, `was`, the same one moved), `DELETE` one. */

@@ -444,7 +444,7 @@ export function usePage(handle: string, among: RecordAmong): [page: TheirPage | 
   const [page, setPage] = useState<{ of: string; who: string | null; page: TheirPage }>();
   const [tries, setTries] = useState(0);
   useAnswer(
-    `${STATS_PATH}/${handle}?among=${among}&results`,
+    `${STATS_PATH}/${handle}?among=${among}`,
     (status, body) => readPage(status, body),
     (page) => setPage({ of: handle, who, page: typeof page === 'object' ? { ...page, among } : page }),
     { again: `${who} ${tries}` },
@@ -682,7 +682,7 @@ function askPeople(who: string, change?: { handle: string; on: boolean }): Promi
     await before;
     if (signedIn(signed.get())?.id !== who) return false;
     const path = change ? `${PEOPLE_PATH}/${change.handle}` : PEOPLE_PATH;
-    const { status, body } = await askJson(`${path}?list`, change ? { method: change.on ? 'PUT' : 'DELETE', as: who, patience: FOLLOW_MS } : { as: who });
+    const { status, body } = await askJson(path, change ? { method: change.on ? 'PUT' : 'DELETE', as: who, patience: FOLLOW_MS } : { as: who });
     const list = readPeople(status, body);
     if (!list) {
       if (change && (!status || status === 200)) void askPeople(who); // (no answer, or one that does not read: it may have been taken all the same)
